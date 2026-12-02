@@ -44,3 +44,8 @@ Tasks 005 through 019 came from one review pass over the app sources for reliabi
 - [Task 047 — Readable Connection and Path Labels](047-readable-connection-and-path-labels.md)
 - [Task 048 — Profile Editor Validation and Layout](048-profile-editor-validation-and-layout.md)
 - [Task 049 — RelayBar 1.6.0 Stable Release](049-relaybar-1.6.0-release.md)
+
+- [Task 090 — Folder opening](090-frame-folder-opening.md)
+- [Task 091 — Find in the document and search the library](091-frame-search.md)
+- [Task 092 — Inline comments](092-frame-inline-comments.md)
+- [Task 093 — Search and comments on linked SSH hosts](093-remote-search-and-comments.md)

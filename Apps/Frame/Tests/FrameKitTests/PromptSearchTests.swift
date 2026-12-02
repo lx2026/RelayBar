@@ -1,29 +1,15 @@
 import BridgeProtocol
 import Composition
+import PreviewSupport
 import XCTest
 @testable import FrameKit
 
+/// Prompt Search after Task 091: it no longer owns a field, a query or a menu item. It is a source of text for the
+/// core library search, reading an image's or a video's companions and a PNG's text as before; with it off, an image
+/// matches by name only.
 @MainActor
 final class PromptSearchTests: XCTestCase {
     private let source = BridgeSource(id: String(repeating: "c", count: 64), name: "Search fixture")
-
-    private func defaults() -> UserDefaults {
-        let suite = "FramePromptSearch.\(UUID())"
-        let defaults = UserDefaults(suiteName: suite)!
-        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
-        return defaults
-    }
-
-    private func waitFor(_ condition: () -> Bool) async throws {
-        for _ in 0..<500 {
-            if condition() {
-                return
-            }
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        XCTFail("Search did not reach the expected state")
-        throw BridgeError("Fixture timeout")
-    }
 
     /// A remote asset in `/photos` with one JSON companion of the given size and listing modification time.
     private func remotePhoto(_ name: String, companionSize: Int64 = 20, companionModified: String = "1") -> PhotoItem {
@@ -42,414 +28,189 @@ final class PromptSearchTests: XCTestCase {
         return photo
     }
 
-    /// A store showing a remote folder that lists `photos`, answers companion text through `files` and
-    /// performs file actions through `actions`.
-    private func remoteStore(_ photos: [PhotoItem], files: SearchFiles,
-                             actions: (any RemoteActionServing)? = nil) async -> (LibraryStore, FixedRemoteSession) {
-        let library = FixtureRemoteLibrary(loader: { _, path in
-            ScanResult(photos: photos, rootFolder: FolderNode(id: path, name: path, relativePath: path, photoCount: photos.count, children: []))
-        })
-        let session = FixedRemoteSession(PartialRemoteSession(library: library, files: files, actions: actions))
-        let store = LibraryStore(defaults: defaults(), previews: FrameComposition(remoteSession: session))
-        await store.openRemote(source, path: "/photos")
-        XCTAssertEqual(store.photos.count, photos.count)
-        return (store, session)
-    }
-
     /// Every feature's generation except the plugin's own.
     private func generations(_ composition: FrameComposition, excluding plugin: PluginDescriptor) -> [String: UInt64] {
         let others = composition.runtime.statuses.filter { !plugin.features.contains($0.id) }
         return Dictionary(uniqueKeysWithValues: others.map { ($0.id, $0.generation) })
     }
 
-    func testEveryWordMustAppearIgnoringCaseAndDiacritics() {
-        let text = "Golden harbor at dusk, \"café\" lights"
-        XCTAssertTrue(FramePromptSearchFeature.matches(text, query: "harbor"))
-        XCTAssertTrue(FramePromptSearchFeature.matches(text, query: "dusk golden"))
-        XCTAssertFalse(FramePromptSearchFeature.matches(text, query: "golden moon"))
-        XCTAssertTrue(FramePromptSearchFeature.matches(text, query: "\"café\""), "A quote is an ordinary character")
-        XCTAssertFalse(FramePromptSearchFeature.matches(text, query: "\"golden harbor\""), "Quotes do not make a phrase")
-        XCTAssertTrue(FramePromptSearchFeature.matches(text, query: ""))
-        XCTAssertTrue(FramePromptSearchFeature.matches(text, query: "  "))
-        XCTAssertTrue(FramePromptSearchFeature.matches(text, query: "CAFE"))
-        XCTAssertTrue(FramePromptSearchFeature.matches("Crème brûlée", query: "creme BRULEE"))
-        XCTAssertTrue(FramePromptSearchFeature.matches(text, query: "gOLDEN"))
-    }
+    private func names(_ store: LibraryStore) -> Set<String> { Set(store.searchResults.map(\.photo.name)) }
 
-    func testLocalFolderReturnsExactlyTheAssetsWhoseNameOrCompanionTextMatches() async throws {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent("FramePromptSearch-\(UUID())")
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        addTeardownBlock { try? FileManager.default.removeItem(at: root) }
-        try Data("jpeg".utf8).write(to: root.appendingPathComponent("harbor.jpg"))
-        try Data(#"{"prompt": "golden harbor at dusk"}"#.utf8).write(to: root.appendingPathComponent("harbor.json"))
-        try Data("jpeg".utf8).write(to: root.appendingPathComponent("terrace.jpg"))
-        try Data("Café terrace on a rainy evening".utf8).write(to: root.appendingPathComponent("terrace.txt"))
+    private func promptLibrary() throws -> URL {
+        let root = try makeSearchLibrary(self, [
+            "harbor.jpg": "jpeg", "harbor.json": #"{"prompt": "golden harbor at dusk"}"#,
+            "terrace.jpg": "jpeg", "terrace.txt": "Café terrace on a rainy evening",
+            "plain.jpg": "jpeg",
+        ])
         try pngData(text: "golden retriever on a beach").write(to: root.appendingPathComponent("retriever.png"))
-        try Data("jpeg".utf8).write(to: root.appendingPathComponent("plain.jpg"))
-        let photos = try FileScanner.scan(rootURL: root, rootID: UUID()).photos
-        XCTAssertEqual(photos.count, 4)
-        func ids(_ names: String...) -> Set<PhotoItem.ID> {
-            Set(photos.filter { names.contains($0.name) }.map(\.id))
-        }
-        let composition = FrameComposition()
-        try await composition.start()
-        let feature = try XCTUnwrap(composition.runtime.service(FrameServices.PromptSearch.self))
-        var found = try await feature.matches(in: photos, query: "golden")
-        XCTAssertEqual(found, ids("harbor.jpg", "retriever.png"))
-        found = try await feature.matches(in: photos, query: "golden HARBOR")
-        XCTAssertEqual(found, ids("harbor.jpg"))
-        found = try await feature.matches(in: photos, query: "cafe evening")
-        XCTAssertEqual(found, ids("terrace.jpg"))
-        found = try await feature.matches(in: photos, query: "plain")
-        XCTAssertEqual(found, ids("plain.jpg"), "The file name is searched too")
-        found = try await feature.matches(in: photos, query: "zebra")
-        XCTAssertEqual(found, [])
-        await composition.stop()
+        return root
     }
 
-    func testRemoteRealmAnswersAndWithdrawingTheSessionStopsAPendingSearch() async throws {
+    func testImagesMatchByTheirCompanionsAndPNGTextWhileThePluginIsOnAndByNameWhenItIsOff() async throws {
+        let (store, catalog) = try await openSearchStore(self, try promptLibrary())
+        defer { withExtendedLifetime(catalog) {} }
+        let composition = store.previews, plugin = FramePlugins.promptSearch
+        try await searchAndSettle(store, "golden")
+        XCTAssertEqual(names(store), ["harbor.jpg", "retriever.png"])
+        XCTAssertTrue(store.searchResults.allSatisfy(\.isTextMatch))
+        try await searchAndSettle(store, "golden HARBOR")
+        XCTAssertEqual(names(store), ["harbor.jpg"])
+        try await searchAndSettle(store, "cafe evening")
+        XCTAssertEqual(names(store), ["terrace.jpg"])
+        try await searchAndSettle(store, "plain")
+        XCTAssertEqual(names(store), ["plain.jpg"], "The file name is searched by the core search")
+        try await searchAndSettle(store, "zebra")
+        XCTAssertEqual(names(store), [])
+        let others = generations(composition, excluding: plugin)
+        try await composition.setPlugin(plugin, enabled: false)
+        XCTAssertTrue(store.isSearchAvailable, "Search is core: the field stays without the plugin")
+        XCTAssertEqual(store.searchQuery, "zebra", "Switching the plugin keeps the query")
+        try await searchAndSettle(store, "golden")
+        XCTAssertEqual(names(store), [], "With Prompt Search off an image's text is not searched")
+        try await searchAndSettle(store, "harbor")
+        XCTAssertEqual(names(store), ["harbor.jpg"], "and it still matches by name")
+        XCTAssertEqual(store.searchText.count(from: "prompt-search"), 0, "Its text left memory with it")
+        for id in plugin.features { XCTAssertNil(composition.runtime.status(id)) }
+        XCTAssertEqual(generations(composition, excluding: plugin), others, "Nothing else reloaded")
+        try await composition.setPlugin(plugin, enabled: true)
+        try await settleSearch(store)
+        try await searchAndSettle(store, "retriever beach")
+        XCTAssertEqual(names(store), ["retriever.png"])
+        XCTAssertEqual(generations(composition, excluding: plugin), others)
+    }
+
+    func testBorrowedDocumentBatchValidatesEachFileAndWaitsForAnOpen() async throws {
+        let root = try makeSearchLibrary(self, ["first.md": "first", "kept.md": "kept"])
+        let (store, catalog) = try await openSearchStore(self, root)
+        defer { withExtendedLifetime(catalog) {} }
+        let feature = try XCTUnwrap(store.previews.runtime.service(FrameServices.DocumentText.self))
+        let first = try XCTUnwrap(store.files(in: "").first { $0.name == "first.md" })
+        let kept = try XCTUnwrap(store.files(in: "").first { $0.name == "kept.md" })
+        let outside = try makeSearchLibrary(self, ["other.md": "outside"])
+        let other = try AssetFile.snapshot(outside.appendingPathComponent("other.md"), relativePath: "other.md")
+        let foreign = FileScanner.item(other, rootID: first.rootID, format: .markdown)
+        try Data("other".utf8).write(to: first.url, options: .atomic)
+        let priority = store.previews.searchReadPriority
+        priority.setOpening(true)
+        defer { priority.setOpening(false) }
+        var finished = false
+        let task = Task {
+            defer { finished = true }
+            return try await SearchReadPriority.$current.withValue(priority) {
+                try await feature.readBatch([first, kept, foreign])
+            }
+        }
+        try await Task.sleep(for: .milliseconds(20))
+        XCTAssertFalse(finished)
+        priority.setOpening(false)
+        let values = try await task.value
+        XCTAssertEqual(values.map { $0?.text }, [nil, "kept", nil])
+    }
+
+    func testTheSharedDescriptionSaysThePluginAddsTheTextOfImages() {
+        XCTAssertEqual(FramePlugins.promptSearch.summary, PreviewPlugins.searchSummary)
+        XCTAssertEqual(PreviewPlugins.searchSummary, "Lets search find images by the words in their prompts and notes.")
+        XCTAssertEqual(FramePlugins.promptSearch.features, ["prompt-search", "remote/prompt-search"])
+    }
+
+    func testTheWholeCompanionIsReadAndNeverTheSentenceShownForABinaryOne() async throws {
+        let padding = String(repeating: "node ", count: 12_000)
+        let root = try makeSearchLibrary(self, ["workflow.jpg": "jpeg", "workflow.txt": padding + "lighthouse", "binary.jpg": "jpeg"])
+        try Data([0x00, 0x01, 0x02, 0x03]).write(to: root.appendingPathComponent("binary.txt"))
+        let (store, catalog) = try await openSearchStore(self, root)
+        defer { withExtendedLifetime(catalog) {} }
+        try await searchAndSettle(store, "lighthouse")
+        XCTAssertEqual(names(store), ["workflow.jpg"])
+        try await searchAndSettle(store, "preview")
+        XCTAssertEqual(names(store), [], "The sentence for a binary companion is not searched")
+    }
+
+    func testAnEditThatKeepsTheSizeChangesTheStampSoTheTextIsReadAgain() throws {
+        let root = try makeSearchLibrary(self, ["note.jpg": "jpeg", "note.txt": "alpha"])
+        let rootID = UUID()
+        let before = try FileScanner.scan(rootURL: root, rootID: rootID).photos
+        let notes = root.appendingPathComponent("note.txt")
+        try Data("bravo".utf8).write(to: notes)
+        try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSinceNow: 120)], ofItemAtPath: notes.path)
+        let after = try FileScanner.scan(rootURL: root, rootID: rootID).photos
+        XCTAssertEqual(after.first?.companions.first?.size, before.first?.companions.first?.size)
+        let rule = SearchTextRule(source: "prompt-search", reads: { FramePromptSearchFeature.reads($0) }, stamp: { $0.metadataContentID })
+        XCTAssertTrue(rule.reads(try XCTUnwrap(after.first)))
+        XCTAssertNotEqual(rule.stamp(try XCTUnwrap(before.first)), rule.stamp(try XCTUnwrap(after.first)))
+        // A companion added or renamed changes it too.
+        var renamed = try XCTUnwrap(after.first)
+        renamed.companions = []
+        XCTAssertNotEqual(rule.stamp(renamed), rule.stamp(try XCTUnwrap(after.first)))
+    }
+
+    func testTheRemoteRealmReadsCompanionTextAndAWithdrawnSessionStopsARead() async throws {
         let gate = searchGate()
         addTeardownBlock { await gate.releaseAll() }
-        let photos = [remotePhoto("harbor.jpg"), remotePhoto("terrace.jpg"), remotePhoto("late.jpg")]
-        let texts = [photos[0].id: "golden harbor", photos[1].id: "rainy terrace", photos[2].id: "golden hour"]
-        let files = SearchFiles(texts: texts, calls: SearchCalls(), hold: { photo, call in
-            guard photo.name == "late.jpg" else { return }
-            await gate.wait("late#\(call)")
-        })
-        let (store, session) = await remoteStore(photos, files: files)
-        let runtime = store.previews.runtime
-        XCTAssertTrue(store.isSearchAvailable)
-        let feature = try XCTUnwrap(runtime.service(FrameServices.PromptSearch.self, realm: "remote"))
-        XCTAssertFalse(feature === runtime.service(FrameServices.PromptSearch.self), "Each world has its own instance")
-        let found = try await feature.matches(in: Array(photos.prefix(2)), query: "golden")
-        XCTAssertEqual(found, [photos[0].id])
-        store.setSearchQuery("golden")
-        try await gate.waitFor("late#1")
-        let pending = Task { try await feature.matches(in: photos, query: "golden") }
-        try await gate.waitFor("late#2")
-        // Withdrawal is synchronous: the query, the filter and the store's search are gone before any cleanup runs.
+        let photos = [remotePhoto("harbor.jpg"), remotePhoto("late.jpg")]
+        let files = SearchFiles(texts: [photos[0].id: "golden harbor", photos[1].id: "golden hour"], calls: SearchCalls(),
+                                hold: { photo, _ in if photo.name == "late.jpg" { await gate.wait() } })
+        let session = FixedRemoteSession(PartialRemoteSession(files: files))
+        let composition = FrameComposition(remoteSession: session)
+        try await composition.start()
+        let feature = try XCTUnwrap(composition.runtime.service(FrameServices.PromptSearch.self, realm: "remote"))
+        XCTAssertFalse(feature === composition.runtime.service(FrameServices.PromptSearch.self), "Each world has its own instance")
+        let read = try await feature.read(photos[0])
+        XCTAssertEqual(read?.text, "golden harbor")
+        XCTAssertEqual(read?.isComplete, true)
+        let pending = Task { try await feature.read(photos[1]) }
+        try await gate.waitFor()
         session.withdraw()
         XCTAssertFalse(feature.isActive)
-        XCTAssertFalse(store.isSearchAvailable)
-        XCTAssertEqual(store.searchQuery, "")
-        XCTAssertNil(store.searchMatchCount)
-        XCTAssertNil(store.searchTask)
-        XCTAssertEqual(store.visiblePhotos.count, photos.count)
         await gate.releaseAll()
         do {
             _ = try await pending.value
-            XCTFail("A search answered after its session was withdrawn")
+            XCTFail("A read answered after its session was withdrawn")
         } catch {}
-        session.restore()
-        await runtime.settled()
-        XCTAssertTrue(store.isSearchAvailable)
-        await store.shutdown()
-    }
-
-    func testSupersededSearchNeverOverwritesTheNewerResult() async throws {
-        let gate = searchGate()
-        addTeardownBlock { await gate.releaseAll() }
-        let photos = [remotePhoto("one.jpg"), remotePhoto("two.jpg"), remotePhoto("three.jpg")]
-        let texts = [photos[0].id: "alpha", photos[1].id: "bravo", photos[2].id: "alpha bravo"]
-        let files = SearchFiles(texts: texts, calls: SearchCalls(), hold: { photo, call in
-            guard photo.name == "one.jpg", call == 1 else { return }
-            await gate.wait()
-        })
-        let (store, _) = await remoteStore(photos, files: files)
-        store.setSearchQuery("alpha")
-        let older = try XCTUnwrap(store.searchTask)
-        try await gate.waitFor()
-        store.setSearchQuery("bravo")
-        XCTAssertNil(store.searchMatchCount, "Before the first result the list is not filtered")
-        XCTAssertEqual(store.visiblePhotos.count, photos.count)
-        let newer = try XCTUnwrap(store.searchTask)
-        await newer.value
-        XCTAssertEqual(Set(store.visiblePhotos.map(\.id)), [photos[1].id, photos[2].id])
-        XCTAssertEqual(store.searchMatchCount, 2)
-        await gate.release()
-        await older.value
-        XCTAssertEqual(store.searchQuery, "bravo")
-        XCTAssertEqual(Set(store.visiblePhotos.map(\.id)), [photos[1].id, photos[2].id], "The older result replaced the newer one")
-        store.setSearchQuery("alpha bravo")
-        XCTAssertEqual(store.searchMatchCount, 2, "The previous result stays until the new one arrives")
-        await store.searchTask?.value
-        XCTAssertEqual(store.visiblePhotos.map(\.id), [photos[2].id])
-        await store.shutdown()
-    }
-
-    func testCachedTextIsReusedUntilACompanionSizeChanges() async throws {
-        let photos = [remotePhoto("one.jpg"), remotePhoto("two.jpg")]
-        let calls = SearchCalls()
-        let files = SearchFiles(texts: [photos[0].id: "alpha", photos[1].id: "bravo"], calls: calls)
-        let composition = FrameComposition.fixture(files: files)
-        try await composition.start()
-        let feature = try XCTUnwrap(composition.runtime.service(FrameServices.PromptSearch.self, realm: "remote"))
-        var found = try await feature.matches(in: photos, query: "alpha")
-        XCTAssertEqual(found, [photos[0].id])
-        var reads = await calls.ids
-        XCTAssertEqual(reads.count, 2)
-        found = try await feature.matches(in: photos, query: "bravo")
-        XCTAssertEqual(found, [photos[1].id])
-        reads = await calls.ids
-        XCTAssertEqual(reads.count, 2, "The second search reads nothing")
-        let edited = remotePhoto("one.jpg", companionSize: 21)
-        found = try await feature.matches(in: [edited, photos[1]], query: "alpha")
-        XCTAssertEqual(found, [edited.id])
-        reads = await calls.ids
-        XCTAssertEqual(reads.count, 3, "Only the asset whose companion changed is read again")
-        XCTAssertEqual(reads.last, edited.id)
         await composition.stop()
     }
 
-    func testSwitchingThePluginOffRemovesTheSearchAndSwitchingItOnRestoresIt() async throws {
-        let photos = [remotePhoto("one.jpg"), remotePhoto("two.jpg"), remotePhoto("three.jpg")]
-        let texts = [photos[0].id: "alpha", photos[1].id: "bravo", photos[2].id: "alpha"]
-        let (store, _) = await remoteStore(photos, files: SearchFiles(texts: texts, calls: SearchCalls()))
-        let composition = store.previews
-        let plugin = FramePlugins.promptSearch
-        XCTAssertTrue(composition.isPluginEnabled(plugin))
-        store.setSearchQuery("alpha")
-        await store.searchTask?.value
-        XCTAssertEqual(store.searchMatchCount, 2)
-        let others = generations(composition, excluding: plugin)
-        try await composition.setPlugin(plugin, enabled: false)
-        XCTAssertFalse(composition.isPluginEnabled(plugin))
-        XCTAssertFalse(store.isSearchAvailable)
-        XCTAssertEqual(store.searchQuery, "")
-        XCTAssertNil(store.searchMatchCount)
-        XCTAssertEqual(store.visiblePhotos.count, photos.count)
-        for id in plugin.features {
-            XCTAssertNil(composition.runtime.status(id))
-        }
-        XCTAssertEqual(generations(composition, excluding: plugin), others)
-        store.setSearchQuery("bravo")
-        XCTAssertEqual(store.searchQuery, "", "Without the plugin there is nothing to search with")
-        try await composition.setPlugin(plugin, enabled: true)
-        XCTAssertTrue(store.isSearchAvailable)
-        for id in plugin.features {
-            XCTAssertNotNil(composition.active(id))
-        }
-        XCTAssertEqual(generations(composition, excluding: plugin), others)
-        await store.shutdown()
-    }
-
-    func testSelectionNeverStaysOutsideTheSearchResult() async throws {
-        let photos = [remotePhoto("one.jpg"), remotePhoto("two.jpg"), remotePhoto("three.jpg")]
-        let texts = [photos[0].id: "alpha", photos[1].id: "bravo", photos[2].id: "alpha"]
-        let (store, _) = await remoteStore(photos, files: SearchFiles(texts: texts, calls: SearchCalls()))
-        let hidden = try XCTUnwrap(store.photos.first { $0.id == photos[1].id })
-        store.select(hidden)
-        XCTAssertEqual(store.selectedPhoto?.id, hidden.id)
-        store.setSearchQuery("alpha")
-        await store.searchTask?.value
-        XCTAssertNotEqual(store.selectedPhoto?.id, hidden.id)
-        assertSelectionIsVisible(store)
-        store.setSearchQuery("")
-        assertSelectionIsVisible(store)
-        store.setViewMode(.contactSheet)
-        store.updateGridSelection(Set(photos.map(\.id)), currentID: hidden.id)
-        XCTAssertEqual(store.actionPhotos.count, photos.count)
-        store.setSearchQuery("alpha")
-        await store.searchTask?.value
-        XCTAssertEqual(Set(store.actionPhotos.map(\.id)), [photos[0].id, photos[2].id])
-        assertSelectionIsVisible(store)
-        store.setSearchQuery("")
-        assertSelectionIsVisible(store)
-        await store.shutdown()
-    }
-
-    func testLocalSearchReadsTheWholeCompanionAndNeverTheSentenceForABinaryOne() async throws {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent("FramePromptSearchWhole-\(UUID())")
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        addTeardownBlock {
-            try? FileManager.default.removeItem(at: root)
-        }
-        let padding = String(repeating: "node ", count: 12_000)
-        try Data("jpeg".utf8).write(to: root.appendingPathComponent("workflow.jpg"))
-        try Data((padding + "lighthouse").utf8).write(to: root.appendingPathComponent("workflow.txt"))
-        try Data("jpeg".utf8).write(to: root.appendingPathComponent("binary.jpg"))
-        try Data([0x00, 0x01, 0x02, 0x03]).write(to: root.appendingPathComponent("binary.txt"))
-        let photos = try FileScanner.scan(rootURL: root, rootID: UUID()).photos
-        XCTAssertEqual(photos.count, 2)
-        let composition = FrameComposition()
-        try await composition.start()
-        let feature = try XCTUnwrap(composition.runtime.service(FrameServices.PromptSearch.self))
-        var found = try await feature.matches(in: photos, query: "lighthouse")
-        XCTAssertEqual(found, Set(photos.filter { $0.name == "workflow.jpg" }.map(\.id)))
-        found = try await feature.matches(in: photos, query: "preview")
-        XCTAssertEqual(found, [], "The sentence shown for a binary companion is not searched")
-        await composition.stop()
-    }
-
-    func testUnreadableCompanionIsLeftOutAndReadAgainUntilItSucceeds() async throws {
+    func testTextShownInPlaceOfAnUnreadableOrOversizedCompanionIsNeverSearchedNorCached() async throws {
         let photos = [remotePhoto("flaky.jpg"), remotePhoto("large.jpg")]
-        let calls = SearchCalls()
         let texts = [photos[0].id: "golden harbor", photos[1].id: RelayRemoteClient.oversizedCompanionText]
-        let files = SearchFiles(texts: texts, calls: calls, failsFirstRead: [photos[0].id])
+        let files = SearchFiles(texts: texts, calls: SearchCalls(), failsFirstRead: [photos[0].id])
         let composition = FrameComposition.fixture(files: files)
         try await composition.start()
         let feature = try XCTUnwrap(composition.runtime.service(FrameServices.PromptSearch.self, realm: "remote"))
-        var found = try await feature.matches(in: photos, query: "cannot preview")
-        XCTAssertEqual(found, [], "The sentence for an unreadable companion is not searched")
-        found = try await feature.matches(in: photos, query: "exceeds")
-        XCTAssertEqual(found, [], "The sentence for an oversized companion is not searched")
-        found = try await feature.matches(in: photos, query: "golden")
-        XCTAssertEqual(found, [photos[0].id])
-        let reads = await calls.ids
-        XCTAssertEqual(reads.filter { $0 == photos[0].id }.count, 2, "The unreadable asset was not cached and was read again")
-        XCTAssertEqual(reads.filter { $0 == photos[1].id }.count, 1, "The oversized asset was cached")
+        var read = try await feature.read(photos[0])
+        XCTAssertEqual(read?.text, "", "The sentence for an unreadable companion is not text to search")
+        XCTAssertEqual(read?.isComplete, false, "so the asset is read again next time")
+        read = try await feature.read(photos[0])
+        XCTAssertEqual(read?.text, "golden harbor")
+        XCTAssertEqual(read?.isComplete, true)
+        read = try await feature.read(photos[1])
+        XCTAssertEqual(read?.text, "", "The sentence for an oversized companion is not searched")
+        XCTAssertEqual(read?.isComplete, true)
         await composition.stop()
     }
 
-    func testCacheStaysWithinItsBoundAndResultsStayCorrect() async throws {
-        let photos = (1...4).map { remotePhoto("p\($0).jpg") }
-        let texts = [photos[0].id: "alpha", photos[1].id: "alpha", photos[2].id: "alpha", photos[3].id: "bravo"]
-        let calls = SearchCalls()
-        let composition = FrameComposition.fixture(files: SearchFiles(texts: texts, calls: calls))
-        try await composition.start()
-        let feature = try XCTUnwrap(composition.runtime.service(FrameServices.PromptSearch.self, realm: "remote"))
-        // Each asset's text is "pN.jpg\nalpha": 12 characters, so two fit and a third empties the cache.
-        feature.cacheLimit = 30
-        var found = try await feature.matches(in: photos, query: "alpha")
-        XCTAssertEqual(found, Set(photos.prefix(3).map(\.id)))
-        XCTAssertGreaterThan(feature.cachedCharacters, 0)
-        XCTAssertLessThanOrEqual(feature.cachedCharacters, 30)
-        found = try await feature.matches(in: photos, query: "bravo")
-        XCTAssertEqual(found, [photos[3].id])
-        XCTAssertLessThanOrEqual(feature.cachedCharacters, 30)
-        found = try await feature.matches(in: photos, query: "alpha")
-        XCTAssertEqual(found, Set(photos.prefix(3).map(\.id)))
-        XCTAssertLessThanOrEqual(feature.cachedCharacters, 30)
-        let reads = await calls.ids
-        XCTAssertGreaterThan(reads.count, photos.count, "Text dropped from the full cache is read again")
-        // With a bound smaller than any one text nothing is cached, and each read is still matched correctly.
-        feature.cacheLimit = 1
-        found = try await feature.matches(in: photos.map { remotePhoto($0.name, companionModified: "2") }, query: "bravo")
-        XCTAssertEqual(found, [photos[3].id])
-        XCTAssertLessThanOrEqual(feature.cachedCharacters, 30)
-        await composition.stop()
-    }
-
-    func testViewsAreToldAtOnceWhenTheSearchFeatureComesAndGoes() async throws {
-        let photos = [remotePhoto("one.jpg")]
-        let (store, session) = await remoteStore(photos, files: SearchFiles(texts: [:], calls: SearchCalls()))
-        let plugin = FramePlugins.promptSearch
-        var available: [Bool] = []
-        let observation = store.objectWillChange.sink { _ in available.append(store.isSearchAvailable) }
-        try await store.previews.setPlugin(plugin, enabled: false)
-        XCTAssertEqual(available.last, false)
-        available.removeAll()
-        try await store.previews.setPlugin(plugin, enabled: true)
-        XCTAssertEqual(available.last, true)
-        // Without the remote library no folder index publishes on withdrawal, so the store alone tells its views.
-        try await store.previews.exclude("remote/library", true)
-        available.removeAll()
-        session.withdraw()
-        XCTAssertEqual(available, [false], "The views were not told at once that the field is gone")
-        observation.cancel()
-        await store.previews.runtime.settled()
-        await store.shutdown()
-    }
-
-    func testNothingTheSearchHidesCanBeActedOn() async throws {
-        let photos = [remotePhoto("one.jpg"), remotePhoto("two.jpg"), remotePhoto("three.jpg")]
-        let texts = [photos[0].id: "alpha", photos[1].id: "bravo", photos[2].id: "alpha"]
-        let deletions = SearchCalls()
-        let actions = FixtureRemoteActions(deletion: { targets, _ in
-            for target in targets {
-                _ = await deletions.record(target.id)
-            }
-            return []
-        })
-        let (store, _) = await remoteStore(photos, files: SearchFiles(texts: texts, calls: SearchCalls()), actions: actions)
-        let hidden = try XCTUnwrap(store.photos.first { $0.id == photos[1].id })
-        store.setSearchQuery("alpha")
-        await store.searchTask?.value
-        XCTAssertEqual(store.searchMatchCount, 2)
-        // Preview layout: a hidden asset shown in the viewer cannot be deleted, archived, exported or favourited.
-        store.inspect(hidden)
-        XCTAssertEqual(store.selectedPhoto?.id, hidden.id)
-        assertActionTargetsAreVisible(store)
-        XCTAssertFalse(store.canDelete)
-        XCTAssertFalse(store.canArchive)
-        XCTAssertFalse(store.canExport)
-        XCTAssertFalse(store.canFavorite)
-        await store.deleteSelection()
-        store.select(hidden)
-        assertActionTargetsAreVisible(store)
-        store.navigate(by: 1)
-        assertSelectionIsVisible(store)
-        // Grid: a multiple selection that names a hidden asset acts only on the visible ones.
-        store.setViewMode(.contactSheet)
-        store.updateGridSelection(Set(photos.map(\.id)), currentID: hidden.id)
-        assertSelectionIsVisible(store)
-        // Select mode: a hidden asset checked from the viewer is not a target either.
-        store.toggleSelectMode()
-        store.inspect(hidden)
-        store.toggleCurrentSelection()
-        let visible = try XCTUnwrap(store.photos.first { $0.id == photos[2].id })
-        store.select(visible)
-        store.toggleCurrentSelection()
-        XCTAssertTrue(store.batchSelection.ids.contains(hidden.id))
-        XCTAssertEqual(store.actionPhotos.map(\.id), [visible.id])
-        XCTAssertTrue(store.canDelete)
-        await store.deleteSelection()
-        let deleted = await deletions.ids
-        XCTAssertEqual(deleted, [visible.id], "Delete reached an asset the search hides")
-        store.toggleSelectMode()
-        // Sidebar and links: choosing a hidden asset ends the search, so it is visible again.
-        store.selectFile(hidden)
-        XCTAssertEqual(store.searchQuery, "")
-        XCTAssertNil(store.searchMatchCount)
-        XCTAssertEqual(store.selectedPhoto?.id, hidden.id)
-        assertSelectionIsVisible(store)
-        await store.shutdown()
-    }
-
-    func testShowAllFilesAlsoEndsTheSearch() async throws {
-        let photos = [remotePhoto("one.jpg"), remotePhoto("two.jpg")]
-        let texts = [photos[0].id: "alpha", photos[1].id: "bravo"]
-        let (store, _) = await remoteStore(photos, files: SearchFiles(texts: texts, calls: SearchCalls()))
-        store.setSearchQuery("zebra")
-        await store.searchTask?.value
-        XCTAssertEqual(store.searchMatchCount, 0)
-        XCTAssertTrue(store.visiblePhotos.isEmpty)
-        store.clearFileFilters()
-        XCTAssertEqual(store.searchQuery, "")
-        XCTAssertNil(store.searchMatchCount)
-        XCTAssertEqual(store.visiblePhotos.count, photos.count)
-        assertSelectionIsVisible(store)
-        await store.shutdown()
-    }
-
-    func testCancelledReadIsNeverCached() async throws {
+    func testACancelledRemoteReadIsIncomplete() async throws {
         let gate = searchGate()
         addTeardownBlock { await gate.releaseAll() }
         let photo = remotePhoto("late.jpg")
-        let calls = SearchCalls()
-        let files = SearchFiles(texts: [photo.id: "golden hour"], calls: calls, hold: { _, call in
-            guard call == 1 else { return }
-            await gate.wait()
+        let files = SearchFiles(texts: [photo.id: "golden hour"], calls: SearchCalls(), hold: { _, call in
+            if call == 1 { await gate.wait() }
         })
         let composition = FrameComposition.fixture(files: files)
         try await composition.start()
         let feature = try XCTUnwrap(composition.runtime.service(FrameServices.PromptSearch.self, realm: "remote"))
-        let cancelled = Task { try await feature.matches(in: [photo], query: "golden") }
+        let cancelled = Task { try await feature.read(photo) }
         try await gate.waitFor()
         cancelled.cancel()
         await gate.release()
-        do {
-            _ = try await cancelled.value
-            XCTFail("A cancelled search returned a result")
-        } catch {}
-        let found = try await feature.matches(in: [photo], query: "golden")
-        XCTAssertEqual(found, [photo.id], "The cancelled read left a file-name-only entry in the cache")
-        let reads = await calls.ids
-        XCTAssertEqual(reads.count, 2)
+        if let read = try? await cancelled.value {
+            XCTAssertFalse(read.isComplete, "A read cancelled part way would leave a name-only entry in the cache")
+        }
+        let read = try await feature.read(photo)
+        XCTAssertEqual(read?.text, "golden hour")
         await composition.stop()
     }
 
-    func testUnloadWaitsForASearchInProgressAndDropsItsResult() async throws {
+    func testUnloadWaitsForAReadInProgressAndDropsItsResult() async throws {
         let gate = searchGate()
         addTeardownBlock { await gate.releaseAll() }
         let photo = remotePhoto("late.jpg")
@@ -459,81 +220,25 @@ final class PromptSearchTests: XCTestCase {
         let composition = FrameComposition.fixture(files: files)
         try await composition.start()
         let feature = try XCTUnwrap(composition.runtime.service(FrameServices.PromptSearch.self, realm: "remote"))
-        let search = Task { try await feature.matches(in: [photo], query: "golden") }
+        let search = Task { try await feature.read(photo) }
         try await gate.waitFor()
         var unloaded = false
         let disable = Task {
             try await composition.exclude("remote/prompt-search", true)
             unloaded = true
         }
-        try await waitFor { !feature.isActive }
-        XCTAssertFalse(unloaded, "The feature finished unloading while a search was still running")
+        for _ in 0..<500 where feature.isActive { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertFalse(feature.isActive)
+        XCTAssertFalse(unloaded, "The feature finished unloading while a read was still running")
         await gate.release()
         do {
             _ = try await search.value
-            XCTFail("A withdrawn feature returned a result")
+            XCTFail("A withdrawn feature returned text")
         } catch {}
         try await disable.value
         XCTAssertTrue(unloaded)
         XCTAssertNil(composition.runtime.status("remote/prompt-search"))
         await composition.stop()
-    }
-
-    func testAnEditThatKeepsTheSizeIsReadAgain() async throws {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent("FramePromptSearchEdit-\(UUID())")
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        addTeardownBlock {
-            try? FileManager.default.removeItem(at: root)
-        }
-        let notes = root.appendingPathComponent("note.txt")
-        try Data("jpeg".utf8).write(to: root.appendingPathComponent("note.jpg"))
-        try Data("alpha".utf8).write(to: notes)
-        let rootID = UUID()
-        let composition = FrameComposition()
-        try await composition.start()
-        let feature = try XCTUnwrap(composition.runtime.service(FrameServices.PromptSearch.self))
-        let before = try FileScanner.scan(rootURL: root, rootID: rootID).photos
-        var found = try await feature.matches(in: before, query: "alpha")
-        XCTAssertEqual(found.count, 1)
-        try Data("bravo".utf8).write(to: notes)
-        try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSinceNow: 120)], ofItemAtPath: notes.path)
-        let after = try FileScanner.scan(rootURL: root, rootID: rootID).photos
-        XCTAssertEqual(after.first?.companions.first?.size, before.first?.companions.first?.size)
-        found = try await feature.matches(in: after, query: "bravo")
-        XCTAssertEqual(found, Set(after.map(\.id)), "A same-size edit was answered from the cache")
-        await composition.stop()
-    }
-
-    func testAChangedRemoteModificationTimeIsReadAgain() async throws {
-        let calls = SearchCalls()
-        let photo = remotePhoto("one.jpg")
-        let composition = FrameComposition.fixture(files: SearchFiles(texts: [photo.id: "alpha"], calls: calls))
-        try await composition.start()
-        let feature = try XCTUnwrap(composition.runtime.service(FrameServices.PromptSearch.self, realm: "remote"))
-        _ = try await feature.matches(in: [photo], query: "alpha")
-        _ = try await feature.matches(in: [photo], query: "alpha")
-        var reads = await calls.ids
-        XCTAssertEqual(reads.count, 1)
-        let edited = remotePhoto("one.jpg", companionModified: "2")
-        let found = try await feature.matches(in: [edited], query: "alpha")
-        XCTAssertEqual(found, [edited.id])
-        reads = await calls.ids
-        XCTAssertEqual(reads.count, 2, "A companion with a new modification time was answered from the cache")
-        await composition.stop()
-    }
-
-    private func assertActionTargetsAreVisible(_ store: LibraryStore, file: StaticString = #filePath, line: UInt = #line) {
-        let visible = Set(store.visiblePhotos.map(\.id))
-        XCTAssertTrue(Set(store.actionPhotos.map(\.id)).isSubset(of: visible), "Delete would act on a hidden asset", file: file, line: line)
-    }
-
-    private func assertSelectionIsVisible(_ store: LibraryStore, file: StaticString = #filePath, line: UInt = #line) {
-        let visible = Set(store.visiblePhotos.map(\.id))
-        if let selected = store.selectedPhoto {
-            XCTAssertTrue(visible.contains(selected.id), "The selected asset is hidden", file: file, line: line)
-        }
-        XCTAssertTrue(store.batchSelection.ids.isSubset(of: visible), "A hidden asset is still selected", file: file, line: line)
-        XCTAssertTrue(Set(store.actionPhotos.map(\.id)).isSubset(of: visible), "Delete would act on a hidden asset", file: file, line: line)
     }
 
     private func pngData(text: String) -> Data {

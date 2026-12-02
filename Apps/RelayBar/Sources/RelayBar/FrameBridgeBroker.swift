@@ -20,6 +20,13 @@ final class FrameBridgeBroker {
     private var serviceEffects = EffectScope()
     private var serviceRetirement: Task<Void, Never>?
     private var serviceRetirementID = UUID()
+    private struct OpenLibrary {
+        let connection: UUID?
+        let sourceID: String
+        let root: String
+        let opened: Date
+    }
+    private var libraries: [UUID: OpenLibrary] = [:]
     private var listings: [UUID: Listing] = [:]
     private var jobs: [UUID: Job] = [:]
     private var handoffs: [UUID: (Date, BridgeHandoff)] = [:]
@@ -78,7 +85,7 @@ final class FrameBridgeBroker {
     }
     func revoke() {
         defaults.set(false, forKey: "frameViewer.readAccess.v1")
-        handoffs.removeAll(); listings.removeAll()
+        handoffs.removeAll(); listings.removeAll(); libraries.removeAll()
         let pending = jobs.values.compactMap(\.task)
         for id in Array(jobs.keys) { release(id) }
         retireServices(waitingFor: pending)
@@ -91,13 +98,14 @@ final class FrameBridgeBroker {
 
     /// A session's connection has ended: Frame quit, crashed, or closed it. Its work stops now.
     func disconnected(_ connection: UUID) {
+        libraries = libraries.filter { $0.value.connection != connection }
         for (id, job) in jobs where job.connection == connection { release(id) }
     }
 
     /// Serves one call from a session. A status request for a job still in flight is answered when
     /// the job changes, or after a short interval with its progress, so Frame never polls on a timer.
     func respond(_ request: BridgeRequest, connection: UUID) async -> BridgeResponse {
-        if request.operation == "status", let id = request.jobID, jobs[id]?.task != nil {
+        if request.operation == "status", let id = request.jobID, jobs[id]?.connection == connection, jobs[id]?.task != nil {
             await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
                 guard jobs[id] != nil else { continuation.resume(); return }
                 let waiter = UUID()
@@ -118,7 +126,7 @@ final class FrameBridgeBroker {
         let pending = jobs.values.compactMap(\.task)
         for id in Array(jobs.keys) { release(id) }
         retireServices(waitingFor: pending)
-        listings.removeAll(); handoffs.removeAll(); servers.removeAll()
+        listings.removeAll(); handoffs.removeAll(); servers.removeAll(); libraries.removeAll()
         let root = cacheRoot; cacheRoot = nil
         retirement = Task {
             await endpoint?.close()
@@ -137,6 +145,7 @@ final class FrameBridgeBroker {
     private func catalogResponse() -> BridgeResponse {
         var result = BridgeResponse()
         let tunnels = tunnels()
+        result.capabilities = ["search", "comments", "names"]
         result.sources = catalog.servers(from: tunnels).map(source)
         result.locations = catalog.recentLocations(from: tunnels).map { location in
             BridgeLocation(id: location.id.uuidString, source: source(location.server), path: location.path)
@@ -159,7 +168,7 @@ final class FrameBridgeBroker {
         if !isAllowed {
             let alert = NSAlert()
             alert.messageText = "Allow Frame to access remote folders?"
-            alert.informativeText = "Frame can view, archive and permanently delete remote files. SSH credentials stay in RelayBar. Revoke access in Settings."
+            alert.informativeText = "Frame can view, comment on, archive and permanently delete remote files. SSH credentials stay in RelayBar. Revoke access in Settings."
             alert.addButton(withTitle: "Allow & Open"); alert.addButton(withTitle: "Not Now")
             guard alert.runModal() == .alertFirstButtonReturn else { return }
             defaults.set(true, forKey: "frameViewer.readAccess.v1")
@@ -220,13 +229,15 @@ final class FrameBridgeBroker {
             }
             var response = catalogResponse(); response.handoff = value.1; return response
         case "status":
-            guard let id = request.jobID, let job = jobs[id] else { return BridgeResponse(error: "This request expired. Refresh the remote folder.") }
+            guard let id = request.jobID, let job = jobs[id], job.connection == connection else { return BridgeResponse(error: "This request expired. Refresh the remote folder.") }
             return job.response
         case "cancel", "release":
-            if let id = request.jobID { release(id) }; return BridgeResponse()
+            if let id = request.jobID, jobs[id]?.connection == connection { release(id) }; return BridgeResponse()
         case "preview", "archive", "delete", "restore", "collection":
             return assetOperation(request)
         case "deleteBatch": return deleteBatch(request)
+        case "names", "search", "readComments", "saveComments":
+            return review(request, connection: connection)
         case "documentStat":
             guard let sourceID = request.sourceID, let server = servers[sourceID], let root = request.root,
                   FrameBridgeEnvironment.validPath(root), let paths = request.paths, !paths.isEmpty, paths.count <= PreviewLimits.requests,
@@ -264,6 +275,10 @@ final class FrameBridgeBroker {
                         }
                         self.listings[listingID] = Listing(sourceID: sourceID, path: path, entries: entries, date: .now)
                         var response = BridgeResponse(); response.listingID = listingID
+                        if request.openLibrary == true, !path.split(separator: "/").contains(where: { $0.lowercased() == ".frame" }) {
+                            response.libraryID = self.openLibrary(sourceID, path, connection)
+                            response.capabilities = ["search", "comments", "names"]
+                        }
                         response.entries = entries
                         self.finish(id, response)
                     } catch {
@@ -325,6 +340,53 @@ final class FrameBridgeBroker {
         default: return BridgeResponse(error: "This bridge operation is not supported.")
         }
     }
+    private func openLibrary(_ sourceID: String, _ path: String, _ connection: UUID?) -> UUID {
+        if let prior = libraries.first(where: { $0.value.connection == connection && $0.value.sourceID == sourceID && $0.value.root == path }) {
+            return prior.key
+        }
+        if libraries.count >= 32, let oldest = libraries.min(by: { $0.value.opened < $1.value.opened }) { libraries[oldest.key] = nil }
+        let id = UUID()
+        libraries[id] = OpenLibrary(connection: connection, sourceID: sourceID, root: path, opened: .now)
+        return id
+    }
+
+    private func review(_ request: BridgeRequest, connection: UUID?) -> BridgeResponse {
+        guard let id = request.libraryID, let library = libraries[id], library.connection == connection,
+              let server = servers[library.sourceID] else { return BridgeResponse(error: "Reopen the remote library and try again.") }
+        guard work.count < 4, jobs.count < 32 else { return BridgeResponse(error: "Remote viewer is busy. Retry shortly.") }
+        var input = BridgeAssetInput(action: request.operation, root: library.root)
+        if request.operation == "search" {
+            guard let query = request.query, !query.isEmpty, query.utf8.count <= 4096 else { return BridgeResponse(error: "Enter a shorter search.") }
+            input.query = query
+        } else if request.operation != "names" {
+            let prefix = library.root == "/" ? "/" : library.root + "/"
+            guard let path = request.path, FrameBridgeEnvironment.validPath(path), path.hasPrefix(prefix),
+                  path.utf8.count > prefix.utf8.count,
+                  !path.split(separator: "/").contains(where: { $0.lowercased() == ".frame" }),
+                  PreviewFileTypes.commentDocuments.contains((path as NSString).pathExtension.lowercased()) else {
+                return BridgeResponse(error: "Choose a document inside the opened library.")
+            }
+            input.document = path
+            if request.operation == "saveComments" {
+                guard let text = request.commentText, text.utf8.count <= 1024 * 1024, let expected = request.fingerprint,
+                      expected == "none" || (expected.utf8.count == 64 && expected.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }))
+                else { return BridgeResponse(error: "Invalid comments file or fingerprint.") }
+                input.commentText = text
+                input.fingerprint = expected
+            }
+        }
+        do {
+            let service = try service(library.sourceID)
+            return begin { [weak self] id in
+                do {
+                    var reply = BridgeResponse()
+                    reply.asset = try await service.frameAsset(server: server, input: input)
+                    self?.finish(id, reply)
+                } catch { self?.finish(id, BridgeResponse(error: error.localizedDescription)) }
+            }
+        } catch { return BridgeResponse(error: error.localizedDescription) }
+    }
+
     private func assetOperation(_ request: BridgeRequest) -> BridgeResponse {
         let mutation = ["archive", "delete", "restore"].contains(request.operation)
         guard work.count < 4, jobs.count < 32 else {

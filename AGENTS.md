@@ -54,6 +54,9 @@ Do not commit or push merely because a task is complete; follow the Git workflow
 
 `docs/system-specs/shared/ux-parity.md` lists each behaviour a person can notice in more than one of RelayBar, Frame and the mobile app.
 
+- An improvement to something a person can do in more than one app is delivered in every app that has that surface: RelayBar, Frame, and the mobile app on iPhone and iPad. Deliver it in the same task, or write the follow-up task spec in the same change and name it in the row.
+- Every task spec for a feature or a fix a person can notice says what each of the other apps gets, or why it has no such surface.
+- A row may rest at `Frame only`, `Mobile only`, `RelayBar only` or `To fix` only while a task that closes it is active. `Different on purpose` needs its reason in the row.
 - When a change alters a listed behaviour in any app, update its row in the same change, including what the other apps still owe.
 - Add a row for each new behaviour a person could notice in more than one app.
 - Prefer one definition in `Packages/AppComposition` over a copy per app. `./scripts/test.sh parity` reports the counts.

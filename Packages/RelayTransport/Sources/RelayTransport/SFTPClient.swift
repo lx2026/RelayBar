@@ -10,6 +10,8 @@ public actor SFTPClient {
     /// The largest single READ after applying the server's negotiated packet and read limits.
     public nonisolated var maximumReadLength: Int { chunk }
     private let chunk: Int
+    private let extensions: Set<String>
+    private let writeLimit: UInt64
     private let handleLimit: UInt64
     private let packetLimit: UInt64
     private var requestsAvailable: Int
@@ -23,7 +25,9 @@ public actor SFTPClient {
     private var waiters: [Waiter] = []
     var queuedReadCount: Int { waiters.count }
 
-    private init(_ wire: SFTPWire, policy: ReadPolicy, maxRead: UInt64, packet: UInt64, handles: UInt64) throws {
+    private init(_ wire: SFTPWire, policy: ReadPolicy, maxRead: UInt64, maxWrite: UInt64, extensions: Set<String>, packet: UInt64, handles: UInt64) throws {
+        self.extensions = extensions
+        writeLimit = maxWrite == 0 ? 32768 : min(32768, maxWrite)
         self.wire = wire
         let budget = max(1, policy.readAheadBytes)
         guard packet == 0 || packet > 13 else { throw SFTPError.malformedPacket }
@@ -47,17 +51,18 @@ public actor SFTPClient {
             throw TransportError.sftpUnavailable
         } catch { throw TransportError.translate(error) }
         do {
-            var packet: UInt64 = 0, read: UInt64 = 0, handles: UInt64 = 0
-            if try await wire.version.futureResult.get() {
+            var packet: UInt64 = 0, read: UInt64 = 0, write: UInt64 = 0, handles: UInt64 = 0
+            let extensions = try await wire.version.futureResult.get()
+            if extensions.contains("limits@openssh.com") {
                 var query = ByteBuffer()
                 query.putString("limits@openssh.com".utf8)
                 var limits = try await wire.request(200, query).expect(201)
                 packet = try limits.number()
                 read = try limits.number()
-                _ = try limits.number(UInt64.self)
+                write = try limits.number(UInt64.self)
                 handles = try limits.number()
             }
-            return try SFTPClient(wire, policy: policy, maxRead: read, packet: packet, handles: handles)
+            return try SFTPClient(wire, policy: policy, maxRead: read, maxWrite: write, extensions: extensions, packet: packet, handles: handles)
         } catch {
             wire.channel.close(promise: nil)
             throw error
@@ -67,6 +72,52 @@ public actor SFTPClient {
     private func request(_ type: UInt8, _ body: ByteBuffer, expecting: UInt8) async throws -> ByteBuffer {
         guard UInt64(body.readableBytes + 9) <= packetLimit else { throw SFTPError.malformedPacket }
         return try await wire.request(type, body).expect(expecting)
+    }
+
+    public func makePrivateDirectory(_ path: String) async throws {
+        var packet = try pathPacket(path)
+        packet.writeInteger(UInt32(4))
+        packet.writeInteger(UInt32(0o700))
+        _ = try await request(14, packet, expecting: 101)
+    }
+
+    /// An existing destination always fails exclusive creation. Only the new handle receives writes.
+    public func createPrivateFile(_ path: String) async throws -> SFTPFile {
+        let handle = try await openHandle(Data(path.utf8), directory: false, exclusive: true)
+        return SFTPFile(client: self, handle: handle, writable: true)
+    }
+
+    fileprivate func write(_ data: Data, handle: ByteBuffer) async throws {
+        let overhead = UInt64(handle.readableBytes + 21)
+        guard packetLimit > overhead else { throw SFTPError.malformedPacket }
+        let capacity = Int(min(writeLimit, packetLimit - overhead))
+        var cursor = data.startIndex
+        while cursor < data.endIndex {
+            try Task.checkCancellation()
+            let end = min(cursor + capacity, data.endIndex)
+            var packet = handle
+            packet.writeInteger(UInt64(cursor - data.startIndex))
+            packet.putString(data[cursor..<end])
+            _ = try await request(6, packet, expecting: 101)
+            cursor = end
+        }
+        if extensions.contains("fsync@openssh.com") {
+            var packet = ByteBuffer()
+            packet.putString("fsync@openssh.com".utf8)
+            packet.writeImmutableBuffer(handle)
+            _ = try await request(200, packet, expecting: 101)
+        }
+    }
+
+    /// Standard v3 rename is used for installation into an absent path. For replacement,
+    /// use POSIX rename if available. A v3 server may refuse replacement, leaving the old file intact.
+    public func rename(_ from: String, to: String, replacing: Bool) async throws {
+        var packet = ByteBuffer()
+        let posix = replacing && extensions.contains("posix-rename@openssh.com")
+        if posix { packet.putString("posix-rename@openssh.com".utf8) }
+        packet.writeImmutableBuffer(try pathPacket(from))
+        packet.writeImmutableBuffer(try pathPacket(to))
+        _ = try await request(posix ? 200 : 18, packet, expecting: 101)
     }
 
     public func realpath(_ path: String) async throws -> String {
@@ -98,14 +149,15 @@ public actor SFTPClient {
         return try FileAttributes(&result)
     }
 
-    private func openHandle(_ path: Data, directory: Bool) async throws -> ByteBuffer {
+    private func openHandle(_ path: Data, directory: Bool, exclusive: Bool = false) async throws -> ByteBuffer {
         var query = try pathPacket(path)
         guard UInt64(handles) < handleLimit else { throw SFTPError.handleLimit }
         handles += 1
         do {
             if !directory {
-                query.writeInteger(UInt32(1)) // SSH_FXF_READ
-                query.writeInteger(UInt32(0)) // attributes
+                query.writeInteger(UInt32(exclusive ? 0x2a : 1)) // WRITE | CREAT | EXCL, or READ
+                query.writeInteger(UInt32(exclusive ? 4 : 0))
+                if exclusive { query.writeInteger(UInt32(0o600)) }
             }
             var reply = try await request(directory ? 11 : 3, query, expecting: 102)
             let handle = try reply.field()
@@ -161,6 +213,7 @@ public actor SFTPClient {
 
     @discardableResult
     public func list(_ path: Data, limit: Int = 10_000,
+                     including: @Sendable (String) -> Bool = { _ in true },
                      visit: @Sendable (DirectoryEntry) async throws -> Void)
         async throws -> (count: Int, truncated: Bool) {
         let handle = try await openHandle(path, directory: true)
@@ -182,6 +235,7 @@ public actor SFTPClient {
                     guard !name.isEmpty, name.count <= 4096, !display.contains("/"),
                           display != ".", display != "..", display.rangeOfCharacter(from: .controlCharacters) == nil else { continue }
                     try Task.checkCancellation()
+                    guard including(display) else { continue }
                     guard delivered < limit else {
                         truncated = true
                         break pages
@@ -324,9 +378,11 @@ private actor ReadPipeline {
 
 public actor SFTPFile {
     private let client: SFTPClient
+    private let writable: Bool
     private var reading = false
     private var handle: ByteBuffer?
-    fileprivate init(client: SFTPClient, handle: ByteBuffer) {
+    fileprivate init(client: SFTPClient, handle: ByteBuffer, writable: Bool = false) {
+        self.writable = writable
         self.client = client
         self.handle = handle
     }
@@ -336,6 +392,14 @@ public actor SFTPFile {
             let client = client
             Task { try? await client.close(handle) }
         }
+    }
+
+    public func writeAndSync(_ data: Data) async throws {
+        guard let handle, writable else { throw SFTPError.permissionDenied }
+        guard !reading else { throw SFTPError.handleInUse }
+        reading = true
+        defer { reading = false }
+        try await client.write(data, handle: handle)
     }
 
     public func close() async throws {

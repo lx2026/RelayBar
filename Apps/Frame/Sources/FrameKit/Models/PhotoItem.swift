@@ -38,23 +38,53 @@ public enum PhotoFormat: String, Codable, CaseIterable, Sendable {
 }
 
 public struct PhotoItem: Identifiable, Hashable, Sendable {
-  public let id: String
-  public let rootID: UUID
-  public let url: URL
-  public let relativePath: String
-  public let folderRelativePath: String
-  public let name: String
+  private struct FileInfo: Hashable, Sendable {
+    let id: String
+    let rootID: UUID
+    let url: URL
+    let relativePath: String
+    let folderRelativePath: String
+    let name: String
+    let fileSize: Int64
+    let createdAt: Date?
+    let modifiedAt: Date?
+    let fileIdentifier: String?
+    let searchName: SearchMatching.Candidate
+  }
+  /// Immutable payload shared by value copies in the scan, sorted lists and search hits.
+  private final class Stored<Value: Hashable & Sendable>: Hashable, Sendable {
+    let value: Value
+    init(_ value: Value) { self.value = value }
+    static func == (a: Stored, b: Stored) -> Bool { a === b || a.value == b.value }
+    func hash(into hasher: inout Hasher) { hasher.combine(value) }
+  }
+  private let info: Stored<FileInfo>
+  public var id: String { info.value.id }
+  public var rootID: UUID { info.value.rootID }
+  public var url: URL { info.value.url }
+  public var relativePath: String { info.value.relativePath }
+  public var folderRelativePath: String { info.value.folderRelativePath }
+  public var name: String { info.value.name }
+  public var fileSize: Int64 { info.value.fileSize }
+  public var createdAt: Date? { info.value.createdAt }
+  public var modifiedAt: Date? { info.value.modifiedAt }
+  public var fileIdentifier: String? { info.value.fileIdentifier }
+  var searchName: SearchMatching.Candidate { info.value.searchName }
   public internal(set) var format: PhotoFormat
-  public let fileSize: Int64
-  public let createdAt: Date?
-  public let modifiedAt: Date?
-  public let fileIdentifier: String?
   public var companions: [AssetFile]
   /// The first JSON supplies the generation summary; every companion remains in the group.
   public var sidecar: AssetFile? { companions.first { $0.url.pathExtension.lowercased() == "json" } }
   public var archiveID: UUID?
-  public var archiveManifest: AssetFile?
-  public var remote: RemoteAssetReference?
+  private var storedArchiveManifest: Stored<AssetFile>?
+  public var archiveManifest: AssetFile? {
+    get { storedArchiveManifest?.value }
+    set { storedArchiveManifest = newValue.map(Stored.init) }
+  }
+  private var storedRemote: Stored<RemoteAssetReference>?
+  public var remote: RemoteAssetReference? {
+    get { storedRemote?.value }
+    set { storedRemote = newValue.map(Stored.init) }
+  }
   public var companionOwnerID: String?
   public var favoriteID: String { archiveID == nil ? id : FavoriteRecord.makeKey(rootID: rootID, relativePath: relativePath) }
 
@@ -82,20 +112,22 @@ public struct PhotoItem: Identifiable, Hashable, Sendable {
     archiveID: UUID? = nil,
     archiveManifest: AssetFile? = nil
   ) {
-    self.id = id
-    self.rootID = rootID
-    self.url = url
-    self.relativePath = relativePath
-    self.folderRelativePath = folderRelativePath
-    self.name = name
+    info = Stored(FileInfo(id: id, rootID: rootID, url: url, relativePath: relativePath,
+      folderRelativePath: Self.native(folderRelativePath), name: Self.native(name), fileSize: fileSize,
+      createdAt: createdAt, modifiedAt: modifiedAt, fileIdentifier: fileIdentifier,
+      searchName: SearchMatching.Candidate(name: name, path: relativePath)))
     self.format = format
-    self.fileSize = fileSize
-    self.createdAt = createdAt
-    self.modifiedAt = modifiedAt
-    self.fileIdentifier = fileIdentifier
     self.companions = companions
     self.archiveID = archiveID
     self.archiveManifest = archiveManifest
+  }
+}
+
+extension PhotoItem {
+  static func native(_ value: String) -> String {
+    var value = value
+    value.makeContiguousUTF8()
+    return value
   }
 }
 
@@ -103,12 +135,14 @@ public struct FolderNode: Identifiable, Hashable, Sendable {
   public let id: String
   public let name: String
   public let relativePath: String
+  let quickName: QuickName
   public let photoCount: Int
   public let children: [FolderNode]
 
   public init(
     id: String, name: String, relativePath: String, photoCount: Int, children: [FolderNode]
   ) {
+    quickName = QuickName(relativePath)
     self.id = id
     self.name = name
     self.relativePath = relativePath

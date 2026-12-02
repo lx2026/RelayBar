@@ -12,8 +12,9 @@ enum FrameRemoteHelper {
         var args = ["-T", "-a", "-x", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10",
                     "-o", "ClearAllForwardings=yes", "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=2"]
         if let socket { args += ["-S", socket.path, "-o", "ControlMaster=no"] }
-        let encoded = Data(script.utf8).base64EncodedString()
-        let command = "python3 -c 'import base64;exec(base64.b64decode(\"" + encoded + "\"))'"
+        // Keep the fixed command within the SSH control socket’s send buffer.
+        let encoded = try (Data(script.utf8) as NSData).compressed(using: .zlib).base64EncodedString()
+        let command = "python3 -c 'import base64,zlib;exec(zlib.decompress(base64.b64decode(\"" + encoded + "\"),-15))'"
         return args + server.additionalArguments + [server.sshHost, command]
     }
 
@@ -31,6 +32,9 @@ IMAGES = \#(pythonSet(PreviewFileTypes.images(extended: true)))
 VIDEOS = \#(pythonSet(PreviewFileTypes.video))
 MEDIA = IMAGES | VIDEOS
 DOCUMENTS = \#(pythonSet(PreviewFileTypes.markdown.union(PreviewFileTypes.html)))
+SEARCH_TEXT = \#(pythonSet(PreviewFileTypes.markdown.union(["txt", "text"])))
+COMMENT_DOCUMENTS = \#(pythonSet(PreviewFileTypes.commentDocuments))
+SKIPPED = set(\#(SkippedFolders.names.sorted()))
 MARKER = b'Frame Remote Assets 1\n'
 NOFOLLOW = os.O_NOFOLLOW
 
@@ -481,12 +485,25 @@ def preview(q):
     finally:
         for fd,s in opened: os.close(fd)
 
+\#(reviewScript)
+
 try:
-    q=json.loads(sys.stdin.buffer.read(8*1024*1024+1))
+    request = sys.stdin.buffer.readline(8*1024*1024+1)
+    q=json.loads(request)
+    # A newline-framed search keeps its SSH input open for the lifetime of the job.
+    if q.get('action') in ('search','names') and request.endswith(b'\n'):
+        import threading
+        def watch_search_channel():
+            os.read(0,1)
+            os._exit(0)
+        threading.Thread(target=watch_search_channel,daemon=True).start()
     root=check_path(q['root'])
     home_paths=home_mapping(root)
     action=q['action']
     if action=='list': result=list_folder(root)
+    elif action=='names': result=search_library(root,None)
+    elif action=='search': result=search_library(root,q['query'])
+    elif action in ('readComments','saveComments'): result=review_document(q,root,action=='saveComments')
     elif action=='collection': result=collection(root)
     elif action in ('archive','restore'): result=mutate(q)
     elif action=='delete': result=delete(q)
@@ -502,6 +519,9 @@ try:
             try:
                 fd,s=snapshot(path); os.close(fd); entries.append(entry(path,s))
             except FileNotFoundError: pass
+            except (ValueError, OSError):
+                # A malformed comments sidecar must not interrupt the page resource batch.
+                if '/.frame/comments/' not in path: raise
         result=dict(entries=entries)
     elif action=='stat':
         for e in q['members']:

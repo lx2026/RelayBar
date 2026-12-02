@@ -68,6 +68,12 @@ final class DeleteAndNavigationTests: XCTestCase {
     XCTAssertFalse(TypingGuard.isEditingText(notes))
     XCTAssertFalse(TypingGuard.isEditingText(NSView()))
     XCTAssertNil(TypingGuard.field(for: nil))
+    // The library search's results list takes every key typed in it, though it is not a text control.
+    let results = NSTableView()
+    results.identifier = TypingGuard.searchResultsIdentifier
+    XCTAssertEqual(TypingGuard.field(for: results), .results)
+    XCTAssertFalse(TypingGuard.isEditingText(results))
+    XCTAssertNil(TypingGuard.field(for: NSTableView()), "Any other table is not")
   }
   func testDeleteAndViewerArrowsIgnoreHardwareFlagsButNotTextEditing() {
     for key: UInt16 in [51, 117] {

@@ -30,3 +30,9 @@ Task verification reports record automated, visual, manual, security, and live-s
 - [Task 063 — One Markdown Renderer](063-one-markdown-renderer.md)
 - [Task 064 — Paired-app Release Preparation](064-release-preparation.md)
 - [Tasks 088–089: shared behaviour across RelayBar, Frame and mobile](088-089-ux-parity.md)
+
+- [Task 090 — Folder opening](090-frame-folder-opening.md)
+- [Task 091 — Find in the document and search the library](091-frame-search.md)
+- [Task 092 — Inline comments](092-frame-inline-comments.md)
+- [Task 093 — Search and comments on linked SSH hosts](093-remote-search-and-comments.md)
+- [Task 095 — Mobile document find, search and comments](095-mobile-find-search-comments.md)

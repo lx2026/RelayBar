@@ -1,4 +1,6 @@
+import PreviewSupport
 import Combine
+import CompositionFixtures
 import Foundation
 import RelayTransport
 import Testing
@@ -211,7 +213,7 @@ func checkingProgressDoesNotRetryAnInterruptedWalk(_ interruption: SFTPError) as
         entry: .init(name: (path as NSString).lastPathComponent, directory: false))
     }
     return NameMatcher.matches(
-      query, candidates: candidates, titles: ["/read/café.md": "Memo", "/x": "Café society"]
+      query, candidates: candidates, foldedTitles: ["/read/café.md": "Memo", "/x": "Café society"].mapValues(SearchMatching.fold)
     ).map(\.id)
   }
   #expect(
@@ -220,6 +222,19 @@ func checkingProgressDoesNotRetryAnInterruptedWalk(_ interruption: SFTPError) as
     ])
   #expect(hits("read memo", paths) == ["/read/café.md"])
   #expect(hits("cafe", (1...35).map { "cafe-\($0)" }).count == 30)
+}
+
+/// The shared search rule's cases, which Frame's library search runs too.
+@Test func sharedSearchRuleCases() {
+  for sample in SearchRuleFixture.allCases {
+    let candidates = sample.candidates.map { path in
+      NameMatcher.Candidate(
+        path: "/" + path, relative: path, rootLabel: nil,
+        entry: .init(name: (path as NSString).lastPathComponent, directory: false))
+    }
+    let found = NameMatcher.matches(sample.query, candidates: candidates, foldedTitles: [:]).map(\.id)
+    #expect(found == sample.expected.map { "/" + $0 }, "\(sample.rawValue)")
+  }
 }
 
 private actor PageTrafficFixture: RemoteFiles {
@@ -289,4 +304,146 @@ private actor PageTrafficFixture: RemoteFiles {
     !FileManager.default.fileExists(
       atPath: cache.appending(path: "file-search").appending(path: profile.id.uuidString).path))
   await core.runtime.shutdown()
+}
+
+@Test func orderedLetterFixturesKeepLiteralFileSearchOptIn() throws {
+  for sample in QuickOpenFixture.cases {
+    let query = try #require(SearchMatching.Query(sample.query))
+    let name = (sample.path as NSString).lastPathComponent
+    #expect(SearchMatching.quickRank(query, name: name, path: sample.path) == sample.rank)
+    #expect(SearchMatching.emphasis(query, in: sample.path) == sample.marks)
+    if (sample.rank ?? 0) >= 4 {
+      #expect(!SearchMatching.matches(query, path: SearchMatching.fold(sample.path), names: [SearchMatching.fold(name)]))
+    }
+  }
+}
+
+@Test func reservedFoldersAreAbsentFromListingsCompletionAndIndexedPlaces() async throws {
+  let store = URL.temporaryDirectory.appending(path: UUID().uuidString)
+  defer { try? FileManager.default.removeItem(at: store) }
+  let files = SearchFixture(["/home": [".FrAmE/", ".other/"], "/home/.FrAmE": ["secret.md"]])
+  #expect(try await files.listing("/home").rows.map(\.name) == [".other"])
+  #expect(try await completePath(".F", "/home", files).isEmpty)
+  let index = NameIndex(files: files, directory: store, profile: Profile(host: "test.invalid", account: "reader"),
+                        fingerprint: "pin", home: "/home", pins: ["/home/.FrAmE"])
+  await index.prepare(deferred: false)
+  #expect(try await finished(index, "secret").0.isEmpty)
+  #expect(await !files.listed.contains("/home/.FrAmE"))
+  await index.stop()
+}
+
+private actor TextIndexFixture: RemoteFiles {
+  var contents = ["report.md": "Alpha\nBody token", "older.txt": "old", "ignored.json": "token"]
+  var reads: [String] = []
+  func home() -> String { "/" }
+  func resolve(_ path: String) -> String { path }
+  func stat(_ path: String) throws -> FileStamp {
+    let name = (path as NSString).lastPathComponent
+    let body = try #require(contents[name])
+    return .init(size: UInt64(body.utf8.count), modified: name == "older.txt" ? 1 : 2, directory: false)
+  }
+  func list(_ path: String) throws -> [FileRow] {
+    try contents.keys.map { .init(name: $0, stamp: try stat("/" + $0)) }
+  }
+  func read(_ path: String, limit: Int) throws -> Data {
+    reads.append(path)
+    return Data(try #require(contents[(path as NSString).lastPathComponent]).utf8)
+  }
+  func update() { contents["report.md"] = "A changed quarterly report" }
+}
+
+@Test func textIndexMatchesAcrossFieldsResumesAndReplacesChangedFiles() async throws {
+  let directory = URL.temporaryDirectory.appending(path: UUID().uuidString)
+  defer { try? FileManager.default.removeItem(at: directory) }
+  let profile = Profile(host: "test.invalid", account: "reader")
+  let files = TextIndexFixture()
+  func index(limit: Int = 1, bytes: Int = 32 << 20) -> NameIndex {
+    NameIndex(files: files, directory: directory, profile: profile, fingerprint: "key",
+              home: "/", pins: [], documentLimit: limit, byteLimit: bytes)
+  }
+  let first = index()
+  await first.prepare(deferred: false)
+  let (hits, status) = try await finished(first, "report token")
+  #expect(hits.map(\.id) == ["/report.md"])
+  #expect(hits.first?.subtitle == "Body token" && hits.first?.line == 2)
+  #expect(status == NameIndex.textLimitNotice(1))
+  await first.stop()
+  let next = index()
+  await next.prepare(deferred: false)
+  #expect(try await finished(next, "token").0.count == 1)
+  #expect(await files.reads == ["/report.md"])
+  await files.update()
+  await next.observed(try await files.listing("/"), folder: "/")
+  #expect(try await finished(next, "changed").0.count == 1)
+  #expect(try await finished(next, "token").0.isEmpty)
+  await next.stop()
+  let smaller = index(limit: 2, bytes: 3)
+  await smaller.prepare(deferred: false)
+  #expect(try await finished(smaller, "old").0.map(\.id) == ["/older.txt"])
+  #expect(try await finished(smaller, "changed").0.isEmpty)
+  #expect(await files.reads == ["/report.md", "/report.md", "/older.txt"])
+  await smaller.stop()
+}
+
+@Test func fileSearchRecallsOnlyThisProfilesFilesAndRanksAnOrderedLetterHit() async throws {
+  let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
+  defer { try? FileManager.default.removeItem(at: root) }
+  let profile = Profile(host: "test.invalid", account: "reader")
+  let files = SearchFixture(["/home": ["report.md", "rpmd.md"]])
+  let index = NameIndex(files: files, directory: root, profile: profile, fingerprint: "key", home: "/home", pins: [])
+  await index.prepare(deferred: true)
+  let stamp = FileStamp(directory: false)
+  let first = Visit.following("/home/report.md", profile: profile.id, stamp: stamp)
+  var second = Visit.following("/home/rpmd.md", profile: profile.id, stamp: stamp)
+  second.date = first.date.addingTimeInterval(-1)
+  let foreign = Visit.following("/other.txt", profile: UUID(), stamp: stamp)
+  let hidden = Visit.following("/home/.frame/notes.json", profile: profile.id, stamp: stamp)
+  let history = [second, foreign, hidden, first]
+  let empty = await index.results("", visits: history, since: nil, waitForIndex: true)
+  #expect(empty?.1.map(\.id) == [first.path, second.path])
+  let matches = await index.results("rpmd", visits: history, since: nil)
+  #expect(matches?.1.map(\.id) == [second.path, first.path])
+  await index.stop()
+}
+
+@Test func fileSearchRespondsAtTheNameAndDocumentLimits() async throws {
+  let directory = URL.temporaryDirectory.appending(path: UUID().uuidString)
+  defer { try? FileManager.default.removeItem(at: directory) }
+  let files = SearchLimitFixture()
+  let index = NameIndex(files: files, directory: directory, profile: Profile(host: "test.invalid", account: "reader"),
+                        fingerprint: "pin", home: "/", pins: [])
+  await index.prepare(deferred: false)
+  _ = try await finished(index, "")
+  for (query, limit) in [("item19999", 100), ("bodyneedle", 300)] {
+    let start = ContinuousClock.now
+    let hits = try await finished(index, query).0
+    let elapsed = start.duration(to: .now)
+    print("096 mobile", limit, elapsed)
+    #expect(!hits.isEmpty)
+    #expect(elapsed < .milliseconds(limit), "Query took \(elapsed)")
+  }
+  await index.stop()
+}
+
+private struct SearchLimitFixture: RemoteFiles {
+  // 2,000 documents fill the 32 MiB budget, with the remainder in the first file.
+  func size(_ path: String) -> Int {
+    let base = (32 << 20) / 2_000
+    return path.hasSuffix("/item0.txt") ? base + (32 << 20) % 2_000 : base
+  }
+  func home() async throws -> String { "/" }
+  func resolve(_ path: String) async throws -> String { path }
+  func stat(_ path: String) async throws -> FileStamp {
+    .init(size: UInt64(size(path)), modified: 1, directory: false)
+  }
+  func list(_ path: String) async throws -> [FileRow] {
+    (0..<20_000).map { index in
+      let name = "item" + String(index) + (index < 2_000 ? ".txt" : ".bin")
+      return FileRow(name: name, stamp: .init(size: UInt64(size("/" + name)), modified: 1, directory: false))
+    }
+  }
+  func read(_ path: String, limit: Int) async throws -> Data {
+    let word = path.hasSuffix("/item0.txt") ? "bodyneedle" : ""
+    return Data((word + String(repeating: " ", count: size(path) - word.utf8.count)).utf8)
+  }
 }

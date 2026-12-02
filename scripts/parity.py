@@ -78,6 +78,15 @@ def main():
         total += expected
         if all(f"for sample in {loop}" in test for test in browsing_tests):
             covered += available
+    search_cases = enum_cases(sources["Search fixtures"], "SearchRuleFixture")
+    total += len(search_cases)
+    if all("for sample in SearchRuleFixture.allCases" in sources[label] for label in ("Mac search test", "Mobile search test")):
+        covered += len(search_cases)
+    quick_cases = sources["Search fixtures"].split("public enum QuickOpenFixture", 1)[1]
+    count = len(re.findall(r'^    \("', quick_cases, re.M))
+    total += count
+    if all("for sample in QuickOpenFixture.cases" in sources[label] for label in ("Mac search test", "Mobile search test")):
+        covered += count
     fixtures = f"{covered}/{total}"
     print(f"Definitions outside AppComposition: {definitions}")
     print(f"Shared fixture cases covered: {fixtures}")

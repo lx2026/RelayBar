@@ -12,13 +12,13 @@ struct FrameRootView: View {
   @State private var isFullScreen = false
 
   var body: some View {
+    if !store.isClosing { workspace }
+  }
+
+  private var workspace: some View {
     let showLibrary = (store.showsFolderOutline ?? true) && !store.isFocusMode
     let leading: LeadingControls = showLibrary || store.isFocusMode ? .none : (isFullScreen ? .controls : .windowControls)
-    ColumnSplitView(
-      showsFirst: showLibrary,
-      first: LibraryColumn(store: store).environmentObject(store.previews),
-      second: ReaderColumn(store: store, leading: leading).environmentObject(store.previews)
-    )
+    return WorkspaceColumns(store: store, showsLibrary: showLibrary, leading: leading).equatable()
     .ignoresSafeArea()
     .background(WindowChrome(isFullScreen: $isFullScreen))
     // Leaving full screen by any means, the green button included, ends the full-screen viewer.
@@ -28,7 +28,7 @@ struct FrameRootView: View {
     .background(FramePalette.paper)
     .background(MediaKeyboardShortcuts(store: store))
     .tint(FramePalette.ink)
-    .onExitCommand { if !DocumentFocus.ownsKeys(NSApp.keyWindow?.firstResponder) { store.escape() } }
+    .onExitCommand { if store.showsOpenChooser { store.showsOpenChooser = false } else if !DocumentFocus.ownsKeys(NSApp.keyWindow?.firstResponder) { store.escape() } }
     .overlay {
       if dropTarget {
         RoundedRectangle(cornerRadius: 10).strokeBorder(FramePalette.ink, style: StrokeStyle(lineWidth: 3, dash: [8]))
@@ -49,7 +49,7 @@ struct FrameRootView: View {
     )) {
       Button("OK") { store.errorMessage = nil }
     } message: { Text(store.errorMessage ?? "") }
-    .sheet(isPresented: $store.showsOpenChooser) { OpenFolderChooser(store: store) }
+    .overlay(alignment: .top) { if store.showsOpenChooser { QuickOpenPalette(store: store) } }
     .sheet(isPresented: Binding(get: { !store.fileActionFailures.isEmpty }, set: {
       if !$0 { store.fileActionFailures = [] }
     })) {
@@ -257,50 +257,20 @@ struct SidebarButton: View {
   }
 }
 
-/// Prompt Search's field: the native search field, with a clear button while it has text and Escape to clear it
-/// while it has focus. It sits above the tree, which is not rebuilt while someone types in it.
-struct PromptSearchField: NSViewRepresentable {
+struct LibrarySearchField: View {
   @ObservedObject var store: LibraryStore
-  func makeCoordinator() -> Coordinator { Coordinator(store: store) }
-  func makeNSView(context: Context) -> NSSearchField {
-    let field = NSSearchField()
-    field.identifier = TypingGuard.searchFieldIdentifier
-    field.placeholderString = "Search"
-    field.setAccessibilityLabel("Search prompts and notes")
-    field.sendsSearchStringImmediately = true
-    field.isBezeled = false
-    field.isBordered = false
-    field.drawsBackground = false
-    field.focusRingType = .none
-    field.font = .systemFont(ofSize: 13)
-    field.target = context.coordinator
-    field.action = #selector(Coordinator.search(_:))
-    return field
-  }
-  func updateNSView(_ field: NSSearchField, context: Context) {
-    let coordinator = context.coordinator
-    coordinator.store = store
-    if field.stringValue != store.searchQuery {
-      field.stringValue = store.searchQuery
-    }
-    field.isEnabled = context.environment.isEnabled
-    // A request counts as answered only once the field has the focus; until then each update tries again.
-    if coordinator.focusRequests != store.searchFocusRequests, field.window?.makeFirstResponder(field) == true {
-      coordinator.focusRequests = store.searchFocusRequests
-    }
-  }
-
-  @MainActor final class Coordinator: NSObject {
-    var store: LibraryStore
-    /// The focus requests already answered. A field made later does not answer earlier ones.
-    var focusRequests: Int
-    init(store: LibraryStore) {
-      self.store = store
-      focusRequests = store.searchFocusRequests
-    }
-    @objc func search(_ sender: NSSearchField) {
-      store.setSearchQuery(sender.stringValue)
-    }
+  var body: some View {
+    FrameSearchField(placeholder: "Search", identifier: TypingGuard.searchFieldIdentifier,
+      value: store.searchQuery, focusRequest: store.searchFocusRequests, change: store.setSearchQuery) { selector in
+        switch selector {
+        case #selector(NSResponder.cancelOperation(_:)): store.clearSearch()
+        case #selector(NSResponder.moveDown(_:)):
+          guard !store.searchResults.isEmpty else { return false }
+          store.focusSearchResults()
+        default: return false
+        }
+        return true
+      }
   }
 }
 
@@ -324,5 +294,23 @@ struct NoticeView: View {
     .background(FramePalette.paper, in: RoundedRectangle(cornerRadius: 8))
     .overlay { RoundedRectangle(cornerRadius: 8).stroke(FramePalette.muted, lineWidth: 1) }
     .shadow(color: .black.opacity(0.15), radius: 10, y: 3)
+  }
+}
+
+/// The hosted columns observe the store independently. Replace their roots only when a
+/// split-view input changes, so typing doesn't also remount both column hierarchies.
+private struct WorkspaceColumns: View, Equatable {
+  let store: LibraryStore
+  let showsLibrary: Bool
+  let leading: LeadingControls
+
+  static func == (lhs: Self, rhs: Self) -> Bool {
+    lhs.store === rhs.store && lhs.showsLibrary == rhs.showsLibrary && lhs.leading == rhs.leading
+  }
+
+  var body: some View {
+    ColumnSplitView(showsFirst: showsLibrary,
+      first: LibraryColumn(store: store).environmentObject(store.previews),
+      second: ReaderColumn(store: store, leading: leading).environmentObject(store.previews))
   }
 }

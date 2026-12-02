@@ -1,6 +1,7 @@
 import Composition
 
 public enum PreviewFileTypes {
+  public static var commentDocuments: Set<String> { markdown.union(html).union(text).union(json).union(table) }
     public static let markdown: Set<String> = ["md", "markdown", "mdown", "mkd"]
     public static let html: Set<String> = ["html", "htm"]
     public static let json: Set<String> = ["json"]
@@ -47,5 +48,5 @@ public enum PreviewPlugins {
     public static let websiteTitle = "Website Labels"
     public static let websiteSummary = "Show the product name or page title of a website."
     public static let searchTitle = "Prompt Search"
-    public static let searchSummary = "Find images by words in their prompts and notes."
+    public static let searchSummary = "Lets search find images by the words in their prompts and notes."
 }

@@ -3,7 +3,8 @@ import AppKit
 import FrameKit
 import SwiftUI
 
-/// The left column: the Files/Icons switch beside the window controls, search, the tree and the filters.
+/// The left column: the Files/Icons switch beside the window controls, search, the tree (or, while a query is typed,
+/// the results) and the filters.
 struct LibraryColumn: View {
   @ObservedObject var store: LibraryStore
   private var hasLibrary: Bool { store.activeRootID != nil && !store.rootUnavailable }
@@ -19,8 +20,12 @@ struct LibraryColumn: View {
       .frame(height: FrameMetrics.topRowHeight)
       .background(WindowDragArea())
       if hasLibrary {
-        if store.isSearchAvailable { SearchBar(store: store).padding(.horizontal, 8).padding(.bottom, 6) }
-        FileTree(store: store).disabled(store.isFileOperation)
+        SearchBar(store: store).padding(.horizontal, 8).padding(.bottom, 6)
+        if store.isSearching {
+          SearchResultsColumn(store: store).disabled(store.isFileOperation)
+        } else {
+          FileTree(store: store).disabled(store.isFileOperation)
+        }
         LibraryFooter(store: store)
       } else {
         Spacer(minLength: 0)
@@ -34,12 +39,7 @@ private struct SearchBar: View {
   @ObservedObject var store: LibraryStore
   var body: some View {
     HStack(spacing: 4) {
-      PromptSearchField(store: store)
-      if let matches = store.searchMatchCount {
-        Text("\(matches) of \(store.folderFileCount)")
-          .font(.system(size: 11).monospacedDigit()).foregroundStyle(FramePalette.muted).lineLimit(1).fixedSize()
-          .padding(.trailing, 5)
-      }
+      LibrarySearchField(store: store)
     }
     .padding(.leading, 3).padding(.trailing, 2)
     .frame(height: 28)
@@ -97,7 +97,7 @@ struct KindFilterMenu: View {
       Toggle("Show Sidecar Files", isOn: Binding(get: { store.showsSidecarFiles }, set: store.setShowsSidecarFiles))
       Divider()
       Button("Clear Filters", action: store.clearFileFilters)
-        .disabled(!store.hasFileFilters && store.searchQuery.isEmpty)
+        .disabled(!store.hasFileFilters)
     } label: {
       HStack(spacing: 4) {
         Text(store.fileTypeFilter.kindTitle + (store.filter == .notFavorited ? " · Hide pinned items" : ""))
@@ -114,8 +114,9 @@ struct KindFilterMenu: View {
   }
 }
 
-/// The library's folders and files in one outline.
-private struct FileTree: NSViewRepresentable {
+/// The library's folders and files in one outline. Rows are built for expanded folders only, from listings the
+/// store keeps by folder, so a tree change costs what is on show rather than everything a scan found.
+struct FileTree: NSViewRepresentable {
   @ObservedObject var store: LibraryStore
   func makeCoordinator() -> Coordinator { Coordinator(store) }
   func makeNSView(context: Context) -> NSScrollView {
@@ -166,13 +167,17 @@ private struct FileTree: NSViewRepresentable {
     private weak var lastSelectedNode: Node?
     private var updating = false
     init(_ store: LibraryStore) { self.store = store }
+    /// How long the last rebuild of the rows took, for the tests.
+    private(set) var lastRebuild: Duration?
     func update(_ store: LibraryStore) {
       self.store = store
       guard let outline else { return }
-      let key = "\(store.activeRootID?.uuidString ?? "")|\(store.remoteFolders?.rootPath ?? "")|\(store.localFolders?.revision ?? store.remoteFolders?.revision ?? 0)|\(store.showsSidecarFiles)|\(String(describing: store.revealedFolder))"
+      let expanded = store.remoteFolders?.expanded ?? store.localFolders?.expanded ?? [""]
+      let key = "\(store.activeRootID?.uuidString ?? "")|\(store.remoteFolders?.rootPath ?? "")|\(store.localFolders?.revision ?? store.remoteFolders?.revision ?? 0)|\(store.showsSidecarFiles)|\(String(describing: store.revealedFolder))|\(expanded.hashValue)|\(expanded.count)"
       updating = true
       defer { updating = false }
       if key != signature {
+      let started = ContinuousClock.now
       var retained: Set<String> = []
       func node(_ path: String, _ name: String, file: PhotoItem? = nil) -> Node {
         let key = (file == nil ? "d:" : "f:") + path
@@ -182,7 +187,8 @@ private struct FileTree: NSViewRepresentable {
       }
       func build(_ path: String, _ name: String, depth: Int) -> Node {
         let value = node(path, name)
-        guard depth < 64 else { return value }
+        // A collapsed folder gets its rows when it is expanded.
+        guard depth < 64, expanded.contains(path) else { value.children = []; return value }
         let folders = store.folderListing(in: path)
         let files = store.fileListing(in: path)
         value.children = folders.shown.map { build($0.path, $0.name, depth: depth + 1) }
@@ -203,8 +209,8 @@ private struct FileTree: NSViewRepresentable {
         signature = key; outline.reloadData()
         expansion = []
         outline.enclosingScrollView?.contentView.scroll(to: y)
+        lastRebuild = started.duration(to: .now)
       }
-      let expanded = store.remoteFolders?.expanded ?? store.localFolders?.expanded ?? [""]
       if expanded != expansion {
         for path in expanded.sorted(by: { $0.count < $1.count }) {
           if let value = nodes["d:" + path] { outline.expandItem(value) }
@@ -212,7 +218,7 @@ private struct FileTree: NSViewRepresentable {
         expansion = expanded
       }
       // Pins, the root row's actions and its progress are drawn by the cells; refresh them in place.
-      let state = "\(store.favorites.hashValue)|\(store.openedTimes.hashValue)|\(store.folderBaselines.hashValue)|\(store.isScanning)|\(store.isFileOperation)|\(store.canRefresh)|\(store.remotePath)"
+      let state = "\(store.favorites.hashValue)|\(store.openedTimes.hashValue)|\(store.folderBaselines.hashValue)|\(store.isScanning || store.isScanningSubfolders)|\(store.isFileOperation)|\(store.canRefresh)|\(store.remotePath)"
       if state != decoration {
         decoration = state
         let rows = outline.rows(in: outline.visibleRect)
@@ -257,7 +263,7 @@ private struct FileTree: NSViewRepresentable {
                      isRoot: node.isRoot, favorite: node.file.map(store.isFavorite) ?? false,
                      changed: node.file.map(store.isChanged) ?? false)
       if node.isRoot {
-        cell.showActions(menu: libraryMenu(), scanning: store.isScanning)
+        cell.showActions(menu: libraryMenu(), scanning: store.isScanning || store.isScanningSubfolders)
       }
       let companion = node.file.flatMap(store.companionDescription)
       cell.toolTip = error ?? (node.path + (companion.map { "\n" + $0 } ?? ""))
@@ -325,7 +331,7 @@ private enum TreeMetrics {
   static let iconX: CGFloat = 32
 }
 
-private final class FileOutline: NSOutlineView {
+final class FileOutline: NSOutlineView {
   var onDelete: (() -> Void)?
   var onRevealHidden: (() -> Bool)?
   override func keyDown(with event: NSEvent) {

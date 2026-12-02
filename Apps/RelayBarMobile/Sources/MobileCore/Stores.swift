@@ -1,3 +1,4 @@
+import DocumentReview
 import PreviewSupport
 import Composition
 import Foundation
@@ -36,10 +37,22 @@ package struct ReadingPosition: Equatable, Codable, Sendable {
   }
 }
 
+/// Reading history persists the original title. Derive its search field when it changes or is decoded.
+@propertyWrapper package struct VisitTitle: Codable, Equatable, Sendable {
+  package var wrappedValue: String { didSet { projectedValue = SearchMatching.fold(wrappedValue) } }
+  package private(set) var projectedValue: String
+  package init(wrappedValue: String) {
+    self.wrappedValue = wrappedValue
+    projectedValue = SearchMatching.fold(wrappedValue)
+  }
+  package init(from decoder: Decoder) throws { try self.init(wrappedValue: String(from: decoder)) }
+  package func encode(to encoder: Encoder) throws { try wrappedValue.encode(to: encoder) }
+}
+
 package struct Visit: Codable, Equatable, Sendable {
   package var profile: UUID
   package var path: String
-  package var title: String
+  @VisitTitle package var title: String
   package var pageKind: String?
   package var plainTable: Bool?
   package var excerpt: String
@@ -149,16 +162,22 @@ package struct FileRow: Identifiable, Sendable {
 package struct FolderListing: Sendable {
   package let rows: [FileRow]
   package let truncated: Bool
+  package init(rows: [FileRow], truncated: Bool) {
+    self.rows = rows.filter { !FrameReservedNames.isReserved($0.name) }
+    self.truncated = truncated
+  }
   package var notice: String { truncated ? "Showing the first 10,000 items" : "" }
 }
 
 extension RemoteFiles {
+  package var reviewFiles: (any ReviewFiles)? { nil }
   package func listing(_ path: String) async throws -> FolderListing {
     try await .init(rows: list(path), truncated: false)
   }
 }
 
 package protocol RemoteFiles: Sendable {
+  var reviewFiles: (any ReviewFiles)? { get }
   func home() async throws -> String
   func resolve(_ path: String) async throws -> String
   func stat(_ path: String) async throws -> FileStamp

@@ -13,6 +13,15 @@ private struct OriginalFile: Transferable {
   }
 }
 
+struct ReaderMarks: Hashable {
+  let words: [String]
+  let line: Int
+}
+
+extension EnvironmentValues {
+  @Entry var readerMarks: ReaderMarks?
+}
+
 struct OutlineHeading {
   let text: String
   let level: Int
@@ -32,6 +41,7 @@ struct ReaderScreen: View {
   @ObservedObject var reader: ServicePort<Reader>
   @ObservedObject var scriptPort: ServicePort<Bool>
   @ObservedObject var files: ServicePort<any RemoteFiles>
+  @Environment(\.readerMarks) private var marks
   @Environment(\.galleryRows) var facts
   @State private var siblings: [String] = []
   @State private var position: String?
@@ -56,6 +66,11 @@ struct ReaderScreen: View {
   @State private var sharing = false
   var galleryImage: CGImage? = nil
   @State var document: ReadDocument?
+  @Environment(\.scenePhase) private var phase
+  @StateObject var comments = ReaderComments()
+  @StateObject var find = ReaderFind()
+  @FocusState private var findFocused: Bool
+  @State private var clearedMarks: ReaderMarks?
   @State private var source = false
   @State private var outline = false
   @State private var headings: [OutlineHeading] = []
@@ -191,16 +206,50 @@ struct ReaderScreen: View {
                 label: "Open beside reader", symbol: "rectangle.split.2x1", circle: false,
                 action: controls.split)
             }
+            if !doc.isVideo && !doc.isImage && files.value?.reviewFiles != nil {
+              Button {
+                comments.listed = true
+              } label: {
+                HStack(spacing: 4) {
+                  Image(systemName: "text.bubble")
+                  Text(String(comments.entries.filter { $0.status == .open }.count)).monospacedDigit()
+                }.mobileFont(15, .medium).fixedSize().mobileControlTarget()
+              }.accessibilityLabel("Comments, " + String(comments.entries.filter { $0.status == .open }.count) + " open")
+              .popover(isPresented: $comments.listed) {
+                ReaderCommentList(comments: comments).frame(idealWidth: 420, idealHeight: 560).presentationCompactAdaptation(.sheet)
+              }
+              .popover(isPresented: Binding(get: { comments.draft != nil }, set: { if !$0 { comments.draft = nil } })) {
+                if let draft = comments.draft {
+                  ReaderCommentEditor(quote: draft.quote.exact, bodyText: "", comments: comments, save: comments.add)
+                    .commentEditorPresentation()
+                }
+              }
+            }
             #if os(iOS)
               Menu {
+                if !doc.isImage && !doc.isVideo {
+                  Button("Find in Document") {
+                    find.presented = true
+                    findFocused = true
+                  }.keyboardShortcut("f")
+                }
+                if let marks, clearedMarks != marks {
+                  Button("Clear search highlights") {
+                    clearedMarks = marks
+                    find.clearMarks()
+                  }
+                }
+                if comments.selection != nil {
+                  Button("Comment on selection") { comments.begin() }
+                }
                 Button("Share file") { prepare(doc, share: true) }
                 Button("Save to Files") { prepare(doc, share: false) }
               } label: {
-                Glyph("square.and.arrow.up").frame(width: 44, height: 44)
+                Glyph("ellipsis.circle").frame(width: 44, height: 44)
               }
-              .accessibilityLabel("Share or save").disabled(preparing != nil)
+              .accessibilityLabel("Document actions").disabled(preparing != nil)
             #else
-              Glyph("square.and.arrow.up").frame(width: 44, height: 44)
+              Glyph("ellipsis.circle").frame(width: 44, height: 44)
             #endif
             if let controls, !split {
               IconButton(
@@ -209,7 +258,32 @@ struct ReaderScreen: View {
             }
           }.padding(.leading, pad ? 12 : 22).padding(.trailing, 14)
         }
+        if find.presented && !doc.isImage && !doc.isVideo {
+          HStack(spacing: 4) {
+            HStack(spacing: 6) {
+              Glyph("magnifyingglass").foregroundStyle(HouseColor.muted)
+              if snapshot {
+                Text(find.query).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+              } else {
+                TextField("Find in document", text: Binding(get: { find.query }, set: find.search))
+                  .focused($findFocused).onSubmit { find.step(1) }
+              }
+              if !find.query.isEmpty {
+                Text(find.count == 0 ? "No matches" : "\(find.position) of \(find.count == 5000 ? "5,000+" : find.count.formatted())")
+                  .secondaryText().monospacedDigit().fixedSize()
+              }
+            }.mobileFont(16).padding(.horizontal, 10).frame(minHeight: 44).card(12)
+            IconButton(label: "Previous match", symbol: "chevron.up", circle: false) { find.step(-1) }
+              .keyboardShortcut("g", modifiers: [.command, .shift]).disabled(find.count == 0)
+            IconButton(label: "Next match", symbol: "chevron.down", circle: false) { find.step(1) }
+              .keyboardShortcut("g").disabled(find.count == 0)
+            Button { find.close() } label: { Text("Done").mobileFont(15, .semibold).mobileControlTarget() }
+          }.frame(maxWidth: 580).padding(.horizontal, 14).padding(.vertical, 5)
+            .frame(maxWidth: .infinity, alignment: .trailing)
+            .onAppear { if !snapshot { findFocused = true } }
+        }
         if pad { Hairline() }
+        if let issue = comments.issue { Text(issue).secondaryText().padding(.horizontal) }
         if doc.changed {
           Text("Changed since you read it").secondaryText().padding(.horizontal, 20)
         }
@@ -240,13 +314,15 @@ struct ReaderScreen: View {
                 ProgressView()
               }
             }.frame(maxWidth: .infinity, maxHeight: .infinity)
-              .task(id: [allowed, scripts, files.value != nil]) {
+              .id(files.generation).task(id: [allowed, scripts, files.value != nil]) {
                 preview?.web.stopLoading()
                 preview = nil
                 do {
                   let page = try await HTMLPreview(
                     path: path, html: doc.source, files: files.value, scripts: scripts,
-                    internet: allowed, host: profile.host)
+                    internet: allowed, host: profile.host, comments: comments)
+                  page.find = find
+                  page.onReady = { web in await comments.attach(web, document: doc, literal: false, files: files.value?.reviewFiles) }
                   try await page.load()
                   try Task.checkCancellation()
                   preview = page
@@ -272,13 +348,18 @@ struct ReaderScreen: View {
             HStack(alignment: .top, spacing: 0) {
               #if os(iOS)
                 MarkdownView(
-                  html: html, id: doc.id, path: path, files: files.value, position: doc.position,
+                  find: find, comments: comments, onReady: { web in
+                    await comments.attach(web, document: doc, literal: false, files: files.value?.reviewFiles)
+                    if let marks, marks != clearedMarks, !(await find.mark(words: marks.words, line: marks.line, document: doc, in: web, literal: false)) {
+                      source = true
+                    }
+                  }, html: html, id: doc.id, path: path, files: files.value, position: doc.position,
                   token: doc.token, blocks: doc.codeBlocks,
                   headings: $headings, jump: $jump,
                   track: {
                     currentHeading = $0
                     progress = $1
-                  }, save: save)
+                  }, save: save).id(files.generation)
               #else
                 if let galleryImage {
                   Image(decorative: galleryImage, scale: 1).resizable().frame(
@@ -303,11 +384,14 @@ struct ReaderScreen: View {
               ? .paper : .standard
             let html = plainTextPage(doc.source, form: form)
             MarkdownView(
-              html: html, id: doc.id, path: path, files: nil, position: doc.position,
+              find: find, comments: comments, literal: true, onReady: { web in
+                await comments.attach(web, document: doc, literal: true, files: files.value?.reviewFiles)
+                if let marks, marks != clearedMarks { _ = await find.mark(words: marks.words, line: marks.line, document: doc, in: web, literal: true) }
+              }, html: html, id: doc.id, path: path, files: nil, position: doc.position,
               token: "", blocks: [], headings: .constant([]), jump: .constant(nil)
             ) { position, excerpt in
               if doc.html == nil { save(position, excerpt) }
-            }
+            }.id(files.generation)
           #else
             Text(doc.source).font(.body.monospaced())
           #endif
@@ -324,6 +408,14 @@ struct ReaderScreen: View {
     }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).background(
       HouseColor.paper
     )
+    .onChange(of: files.generation) { comments.disconnect() }
+    .task(id: phase) {
+      guard !snapshot, phase == .active else { return }
+      repeat {
+        await comments.refresh()
+        do { try await Task.sleep(for: .seconds(15)) } catch { return }
+      } while !Task.isCancelled
+    }
     .task(
       id: ReaderUpdate(
         generation: reader.generation, choices: profiles.value.plugins,

@@ -15,6 +15,7 @@
     }
     var status = 0
     var loaded = false
+    var titleAtFinish: String?
     var failure: Error?
     func webView(_ webView: WKWebView, decidePolicyFor response: WKNavigationResponse) async
       -> WKNavigationResponsePolicy
@@ -22,7 +23,10 @@
       status = (response.response as? HTTPURLResponse)?.statusCode ?? 0
       return .allow
     }
-    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { loaded = true }
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+      titleAtFinish = webView.title
+      loaded = true
+    }
     func webView(
       _ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!,
       withError error: Error
@@ -159,7 +163,11 @@
     let prefs = core.runtime.service(Profiles.self)!
     try prefs.update { $0.set(networkPlugin, for: host.id, enabled: true) }
     core.runtime.service(Demand.self)?.show(host.id, in: UUID())
-    await core.runtime.settled()
+    // Demand can mount the host session on a later turn after the preferences graph settles.
+    let ready = ContinuousClock.now + .seconds(5)
+    while core.runtime.service(NetworkAccess.self, realm: host.realm) == nil, ContinuousClock.now < ready {
+      try await Task.sleep(for: .milliseconds(10))
+    }
     guard let service = core.runtime.service(NetworkAccess.self, realm: host.realm),
       let address = ServiceAddress.external("http://dashboard:6006/", profile: host),
       let url = address.url(host: host.host)
@@ -173,7 +181,17 @@
     do { try await nav.load(url, in: view) } catch {
       print("Destination check: " + error.localizedDescription)
     }
-    let loaded = view.title == "Run monitor" && !window.isVisible
+    // Read the completed document. WKWebView's title notification can follow didFinish.
+    let reportedTitle = view.title
+    let documentTitle = try await view.evaluateJavaScript("document.title") as? String
+    let deadline = ContinuousClock.now + .seconds(2)
+    while view.title != documentTitle && ContinuousClock.now < deadline {
+      try await Task.sleep(for: .milliseconds(10))
+    }
+    let loaded = nav.status == 200 && documentTitle == "Run monitor" && view.title == documentTitle && !window.isVisible
+    if !loaded || nav.titleAtFinish != documentTitle || reportedTitle != documentTitle {
+      print("Destination response \(nav.status), document \(documentTitle ?? "nil"), at finish \(nav.titleAtFinish ?? "nil"), view \(reportedTitle ?? "nil"), visible \(window.isVisible)")
+    }
     window.contentView = nil
     await service.close(id)
     await core.runtime.shutdown()

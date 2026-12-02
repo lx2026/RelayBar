@@ -16,6 +16,9 @@ private struct Anonymous: NIOSSHServerUserAuthenticationDelegate {
 }
 
 private struct PeerOptions: Sendable {
+    var writes = false
+    var writeExtensions = false
+    var events: @Sendable (String) -> Void = { _ in }
     var handleLimit: UInt64 = 1
     var readLimit: UInt32 = 4
     var deferProbeUntilClose = false
@@ -34,6 +37,7 @@ private final class SFTPPeer: ChannelInboundHandler {
     private var first: ByteBuffer?
     private var handles = Set<UInt8>()
     private var nextHandle: UInt8 = 0
+    private var created = Set<String>()
     private var listed = 0
     private var pendingProbe: ByteBuffer?
     private let options: PeerOptions
@@ -63,13 +67,44 @@ private final class SFTPPeer: ChannelInboundHandler {
                 payload.writeInteger(UInt32(3))
                 payload.putString("limits@openssh.com".utf8)
                 payload.putString("1".utf8)
+                if options.writeExtensions {
+                    for name in ["fsync@openssh.com", "posix-rename@openssh.com"] {
+                        payload.putString(name.utf8)
+                        payload.putString("1".utf8)
+                    }
+                }
             case 200:
-                #expect(try bytes.field() == Array("limits@openssh.com".utf8))
+                let name = String(decoding: try bytes.field(), as: UTF8.self)
+                if name == "fsync@openssh.com" {
+                    let handle = try bytes.field()
+                    #expect(handle.count == 1 && handles.contains(handle[0]))
+                    options.events("sync")
+                    payload = status(id, 0)
+                    break
+                }
+                if name == "posix-rename@openssh.com" {
+                    #expect(try bytes.field() == Array("/temporary".utf8))
+                    #expect(try bytes.field() == Array("/target".utf8))
+                    options.events("replace")
+                    payload = status(id, 0)
+                    break
+                }
+                #expect(name == "limits@openssh.com")
                 payload.writeInteger(UInt8(201))
                 payload.writeInteger(id)
                 for limit: UInt64 in [max(4096, UInt64(options.readLimit) + 64), UInt64(options.readLimit), 0, options.handleLimit] { payload.writeInteger(limit) }
             case 3, 11:
-                options.onPath(type, try bytes.field())
+                let name = try bytes.field()
+                options.onPath(type, name)
+                if options.writes && type == 3 {
+                    #expect(try bytes.number(UInt32.self) == 0x2a)
+                    #expect(try bytes.number(UInt32.self) == 4)
+                    #expect(try bytes.number(UInt32.self) == 0o600)
+                    guard created.insert(String(decoding: name, as: UTF8.self)).inserted else {
+                        payload = status(id, 4)
+                        break
+                    }
+                }
                 #expect(handles.count < Int(options.handleLimit))
                 nextHandle += 1
                 handles.insert(nextHandle)
@@ -87,6 +122,24 @@ private final class SFTPPeer: ChannelInboundHandler {
                 }
                 options.onClose()
                 payload = status(id, 0)
+            case 14:
+                #expect(try bytes.field() == Array("/comments".utf8))
+                #expect(try bytes.number(UInt32.self) == 4)
+                #expect(try bytes.number(UInt32.self) == 0o700)
+                options.events("mkdir")
+                payload = status(id, 0)
+            case 6:
+                let handle = try bytes.field()
+                #expect(handle.count == 1 && handles.contains(handle[0]))
+                #expect(try bytes.number(UInt64.self) == 0)
+                #expect(try bytes.field() == Array("review".utf8))
+                options.events("write")
+                payload = status(id, 0)
+            case 18:
+                #expect(try bytes.field() == Array("/temporary".utf8))
+                #expect(try bytes.field() == Array("/target".utf8))
+                options.events("rename")
+                payload = status(id, 4)
             case 5:
                 _ = try bytes.field()
                 let offset = try bytes.number(UInt64.self)
@@ -451,4 +504,29 @@ private func scriptedServer(_ options: PeerOptions = .init(), onProbe: @escaping
     await session.suspend()
     #expect(recovered)
     #expect(probes.withLock { $0 } == 1)
+}
+
+@Test(arguments: [true, false]) func exclusivePrivateWritesAndReplacement(_ extended: Bool) async throws {
+    let log = OSAllocatedUnfairLock(initialState: [String]())
+    var options = PeerOptions()
+    options.writes = true
+    options.writeExtensions = extended
+    options.events = { event in log.withLock { $0.append(event) } }
+    let server = try await scriptedServer(options)
+    defer { server.close(promise: nil) }
+    let port = UInt16(try #require(server.localAddress?.port))
+    let session = SSHSession(SessionConfiguration(host: "127.0.0.1", port: port, username: "test") { _ in true })
+    _ = try await session.resume()
+    let client = try await session.sftp()
+    try await client.makePrivateDirectory("/comments")
+    let handle = try await client.createPrivateFile("/temporary")
+    try await handle.writeAndSync(Data("review".utf8))
+    try await handle.close()
+    await #expect(throws: SFTPError.status(4)) { _ = try await client.createPrivateFile("/temporary") }
+    if extended { try await client.rename("/temporary", to: "/target", replacing: true) }
+    else {
+        await #expect(throws: SFTPError.status(4)) { try await client.rename("/temporary", to: "/target", replacing: true) }
+    }
+    #expect(log.withLock { $0 } == (extended ? ["mkdir", "write", "sync", "replace"] : ["mkdir", "write", "rename"]))
+    await session.suspend()
 }

@@ -93,6 +93,27 @@ LogLevel VERBOSE
     for name, binary, options in [("ssh-fixture", "ssh", ""), ("sftp-fixture", "sftp", ""),
                                   ("sftp-slow-fixture", "sftp", "-l 1024 ")]:
         write(directory / name, f'#!/bin/sh\nexec /usr/bin/{binary} -F {config} {options}"$@"\n', 0o700)
+    # Pause only the cancellation fixture's real host walk, with its channel watcher running.
+    probe = directory / "search-probe"
+    probe.mkdir()
+    write(probe / "sitecustomize.py", """import os, sys, time
+from pathlib import Path
+def entered(frame, event, arg):
+    if event == 'call' and frame.f_code.co_name == 'search_library':
+        sys.setprofile(None)
+        Path(frame.f_locals['root'], 'walking.pid').write_text(str(os.getpid()))
+        time.sleep(20)
+sys.setprofile(entered)
+""")
+    write(directory / "ssh-search-fixture", """#!/usr/bin/env python3
+import os, shlex, sys
+from pathlib import Path
+root = Path(__file__).parent
+args = sys.argv[1:]
+if args[-1].startswith('python3 -c '):
+    args[-1] = 'PYTHONPATH=' + shlex.quote(str(root / 'search-probe')) + ' ' + args[-1]
+os.execv('/usr/bin/ssh', ['ssh', '-F', str(root / 'client_config'), *args])
+""", 0o700)
     write(directory / "ssh-receipt-fixture", "#!/usr/bin/env python3\n" + RECEIPT_PROXY, 0o700)
     subprocess.run(["/usr/sbin/sshd", "-t", "-f", str(directory / "sshd_config")], check=True)
 
@@ -116,6 +137,8 @@ def main():
         parser.error("Run as an ordinary macOS user with Xcode installed.")
     for port in (2222, 8765, 9876):
         with socket.socket() as candidate:
+            # Match sshd and the HTTP fixture when an earlier run has connections in TIME_WAIT.
+            candidate.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             candidate.bind(("127.0.0.1", port))
     if args.output:
         output = args.output.resolve()

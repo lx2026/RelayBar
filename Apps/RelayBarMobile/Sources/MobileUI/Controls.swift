@@ -1,3 +1,4 @@
+import PreviewSupport
 import HouseStyle
 import MobileCore
 import SwiftUI
@@ -21,6 +22,10 @@ enum MobileAccent {
   #endif
 }
 extension View {
+  func mobileControlTarget() -> some View {
+    frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+  }
+
   func card(_ radius: CGFloat = 16) -> some View {
     background(HouseColor.card, in: RoundedRectangle(cornerRadius: radius))
       .overlay {
@@ -132,6 +137,25 @@ struct LocationBar: View {
     }
   }
 }
+func searchEmphasis(_ title: String, query: String, prepared: SearchMatching.Candidate? = nil) -> AttributedString {
+  guard let query = SearchMatching.Query(query) else { return AttributedString(title) }
+  let offsets = prepared?.emphasis(query, inName: true) ?? SearchMatching.emphasis(query, in: title)
+  var result = AttributedString()
+  for (index, character) in title.enumerated() {
+    var letter = AttributedString(String(character))
+    if offsets.contains(index) {
+      letter.inlinePresentationIntent = .stronglyEmphasized
+      letter.foregroundColor = MobileAccent.link
+    }
+    result.append(letter)
+  }
+  return result
+}
+
+func searchTitle(_ title: String, query: String, prepared: SearchMatching.Candidate? = nil) -> some View {
+  Text(searchEmphasis(title, query: query, prepared: prepared)).accessibilityLabel(Text(verbatim: title))
+}
+
 struct FileLine: View {
   @Environment(\.dynamicTypeSize) private var typeSize
   let icon: String
@@ -139,6 +163,7 @@ struct FileLine: View {
   let subtitle: String
   var time: String? = nil
   var changed = false
+  var searchQuery: String? = nil
   var chevron = false
   var rule = true
   var image: CGImage? = nil
@@ -156,10 +181,10 @@ struct FileLine: View {
             }
           }.frame(width: 40, height: 40).clipShape(RoundedRectangle(cornerRadius: 10))
           VStack(alignment: .leading, spacing: 1) {
-            Text(title).mobileFont(16, .medium)
-            if !subtitle.isEmpty { Text(subtitle).secondaryText() }
+            searchTitle(title, query: searchQuery ?? "").mobileFont(16, .medium)
+            if !subtitle.isEmpty { searchTitle(subtitle, query: searchQuery ?? "").secondaryText() }
             if typeSize.isAccessibilitySize, let time { Text(time).secondaryText() }
-          }
+          }.padding(.vertical, searchQuery == nil ? 0 : 7).multilineTextAlignment(.leading)
           Spacer(minLength: 4)
           if !typeSize.isAccessibilitySize, let time {
             Text(time).secondaryText().monospacedDigit()
@@ -201,9 +226,10 @@ struct MobileFont: ViewModifier {
     @Environment(\.dynamicTypeSize) var typeSize
     let base: CGFloat
     // macOS does not scale ScaledMetric with the iOS content size category.
-    // Match the iOS Body point sizes for the two gallery endpoints.
+    // Match the iOS Body point sizes for the gallery sizes.
     var points: CGFloat {
       switch typeSize {
+      case .xxxLarge: base * 23 / 17
       case .xSmall: base * 14 / 17
       case .accessibility5: base * 53 / 17
       default: base

@@ -1,3 +1,4 @@
+import DocumentReview
 import AssetGrouping
 import Composition
 import CryptoKit
@@ -64,6 +65,7 @@ package struct ReadDocument: Identifiable, Sendable {
   package let file: CachedFile
   package var wordCount = 0
   package var source = ""
+  package var positionedSource: String?
   package var token = ""
   package var codeBlocks: [String] = []
   package var html: String?
@@ -118,7 +120,7 @@ package enum Format: String, CaseIterable {
   }
 
   func render(
-    path: String, file: CachedFile, token: String = UUID().uuidString, form: HouseForm? = nil
+    path: String, file: CachedFile, token: String = UUID().uuidString, form: HouseForm? = nil, sourcePositions: Bool = true
   ) async throws
     -> ReadDocument
   {
@@ -172,7 +174,8 @@ package enum Format: String, CaseIterable {
         source,
         options: .init(
           referenceToken: token, images: .passthrough,
-          enriched: file.data.count <= MarkdownRenderer.maximumEnrichedByteCount))
+          enriched: file.data.count <= MarkdownRenderer.maximumEnrichedByteCount, sourcePositions: sourcePositions))
+      doc.positionedSource = page.positionedSource
       doc.token = token
       doc.codeBlocks = page.codeBlocks
       doc.html = await MarkdownRenderer.body(page, palette: DocumentPaper(form: form ?? HousePalette.form).palette)
@@ -210,7 +213,7 @@ package struct AssetFolder: Sendable {
       }
     }
     let target = try await files.resolve("/" + parts.joined(separator: "/"))
-    guard target.hasPrefix("/"), !target.split(separator: "/").contains("..") else {
+    guard !FrameReservedNames.isReserved(path: relative), !FrameReservedNames.isReserved(path: target), target.hasPrefix("/"), !target.split(separator: "/").contains("..") else {
       throw CompositionError("Invalid asset path.")
     }
     return try await files.read(target, limit: Int(Format.image.descriptor.maximumBytes))

@@ -1,3 +1,4 @@
+import DocumentReview
 import Foundation
 
 package struct Place: Codable, Equatable, Identifiable, Sendable {
@@ -31,7 +32,7 @@ extension Preferences {
 
   package func places(for host: UUID) -> [Place] {
     guard enabled("favorites", host: host) else { return [] }
-    return (pinnedPlaces?[host] ?? []).filter { $0.path != homeFolders?[host] }
+    return (pinnedPlaces?[host] ?? []).filter { $0.path != homeFolders?[host] && !FrameReservedNames.isReserved(path: $0.path) }
   }
 
   package mutating func togglePin(_ place: Place, host: UUID) {
@@ -87,7 +88,8 @@ package let completePath: CompletionSource = { query, base, files in
     return []
   }
   let folder = parent.count > 1 && parent.hasSuffix("/") ? String(parent.dropLast()) : parent
-  return try await files.list(folder).filter {
+  guard !FrameReservedNames.isReserved(path: folder) else { return [] }
+  return try await files.list(folder).filter { !FrameReservedNames.isReserved($0.name) &&
     $0.name.lowercased().hasPrefix(fragment)
   }
   .sorted { a, b in

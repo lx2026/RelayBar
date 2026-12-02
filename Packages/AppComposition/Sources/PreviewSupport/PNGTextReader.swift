@@ -12,42 +12,33 @@ public enum PNGTextReader {
     guard data.count >= signature.count, data.prefix(signature.count) == signature else {
       return [:]
     }
-    var offset = data.startIndex + signature.count
-    var values: [String: String] = [:]
-
-    var remaining = PreviewLimits.pngText
-    while remaining > 0, offset + 12 <= data.endIndex {
-      let length = Int(readUInt32(data, at: offset))
-      let typeStart = offset + 4
-      let payloadStart = typeStart + 4
-      let payloadEnd = payloadStart + length
-      let chunkEnd = payloadEnd + 4
-      guard chunkEnd <= data.endIndex else { break }
-
-      let typeData = data[typeStart..<(typeStart + 4)]
-      let type = String(data: typeData, encoding: .ascii) ?? ""
-      let payload = data[payloadStart..<payloadEnd]
-
-      var entry: (key: String, value: String, bytes: Int)?
-      switch type {
-      case "tEXt":
-        entry = parseText(payload)
-      case "zTXt":
-        entry = parseCompressedText(payload)
-      case "iTXt":
-        entry = parseInternationalText(payload)
-      case "IEND":
-        return values
-      default:
-        break
+    return data.withUnsafeBytes { buffer in
+      var offset = signature.count
+      var values: [String: String] = [:]
+      var remaining = PreviewLimits.pngText
+      while remaining > 0, offset + 12 <= buffer.count {
+        let length = Int(UInt32(bigEndian: buffer.loadUnaligned(fromByteOffset: offset, as: UInt32.self)))
+        let tag = UInt32(bigEndian: buffer.loadUnaligned(fromByteOffset: offset + 4, as: UInt32.self))
+        let end = offset + 12 + length
+        guard end <= buffer.count else { break }
+        defer { offset = end }
+        // Read the payload only for text. Image chunks can number in the thousands.
+        let payload = (data.startIndex + offset + 8)..<(data.startIndex + end - 4)
+        let entry: (key: String, value: String, bytes: Int)?
+        switch tag {
+        case 0x74455874: entry = parseText(data[payload])              // tEXt
+        case 0x7A545874: entry = parseCompressedText(data[payload])    // zTXt
+        case 0x69545874: entry = parseInternationalText(data[payload]) // iTXt
+        case 0x49454E44: return values                                 // IEND
+        default: continue
+        }
+        if let entry, entry.bytes <= min(PreviewLimits.pngChunk, remaining) {
+          values[entry.key] = entry.value
+          remaining -= entry.bytes
+        }
       }
-      if let entry, entry.bytes <= min(PreviewLimits.pngChunk, remaining) {
-        values[entry.key] = entry.value
-        remaining -= entry.bytes
-      }
-      offset = chunkEnd
+      return values
     }
-    return values
   }
 
   private static func parseText(_ payload: Data) -> (key: String, value: String, bytes: Int)? {
@@ -119,10 +110,6 @@ public enum PNGTextReader {
     guard status == Z_OK else { return nil }
     output.count = Int(length)
     return output
-  }
-
-  private static func readUInt32(_ data: Data, at offset: Int) -> UInt32 {
-    data[offset..<(offset + 4)].reduce(0) { ($0 << 8) | UInt32($1) }
   }
 
   private static func decodeLatin1(_ data: Data.SubSequence) -> String {

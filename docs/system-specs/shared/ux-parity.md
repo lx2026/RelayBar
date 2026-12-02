@@ -8,18 +8,24 @@ Read across for current behaviour. The last column records the direction of chan
 |---|---|---|---|---|---|---|
 | Folder order | Newest first within folders and files | Same | Same by default, with a saved Name option also used for image positions in Recent | [Folder listing] | Same | Break ties by natural name order. |
 | Hidden entries | Count and Show | Count and Show in local and remote folders | Count and Show | [Folder listing] | Same | Show reveals dot names for the current visit. Its accessibility label includes the count in all three apps. |
+| Frame’s reserved folder | Show reveals the metadata folder for file management | Excluded from listings, counts and search | Excluded from listings, counts, pinned places and search | [Reserved names], [Scanner], [Mobile search] | Different on purpose | RelayBar’s file manager can reveal and remove metadata. Both document readers reserve the folder. |
+| Comments on documents | Provides the linked-host operations for Frame | Passage editor and list, local or linked | Passage editor and list over SFTP, with attributed replies, source lines and one resolved group | [Frame comments], [Mobile comments], [Helper] | Same | Both readers share anchoring, the file format and Markdown export. RelayBar hands documents to Frame. |
 | Keeping an item | — | Pin / Unpin | Pin / Unpin | [Sidebar], [Screen], [Website browser] | Same | Use the pin glyph. |
 | Markdown extensions | md, markdown, mdown, mkd | md, markdown, mdown, mkd | md, markdown, mdown, mkd | [Preview policy], [Grouping] | Same | Group and render all four extensions. |
 | Image formats | JPEG and PNG plus More Image Formats | JPEG and PNG plus More Image Formats | JPEG and PNG plus More Image Formats | [Preview policy] | Same | More Image Formats starts enabled. |
 | Video formats | MP4, MOV, M4V | MP4, MOV, M4V | MP4, MOV, M4V | [Preview policy] | Same | Use the same list for opening and labelling video. |
 | Companion files | Bridge groups by owner name | Scanner attaches ranked sidecars | Folder row holds the same ordered companions | [Helper], [Grouping], [Frame pairs], [Reader] | Same | Keep folder boundaries, ambiguous stems and independent documents in the shared cases. |
 | Size of remote listings | 10,000 entries | 10,000 entries | 10,000 entries | [Preview policy], [Listing], [Helper], [Transport] | Same | Enforce the shared entry limit. |
+| Finding files by name | — | Library search: every file's name and path in the library; ties newest first | File Search: names and paths in Places; also matches visited titles, with recent files first within a tier | [Search rule], [Frame search], [Mobile search] | Same | Fold case and diacritics, require every word, rank name prefix, word prefix, contains, then path. |
+| Quick Open | Supplies a bounded names index to Frame | ⌘O finds ordered letters and recalls recently read files | ⌘O opens File Search with ordered-letter matching, accented matches in names and snippets, and recents per host | [Search rule], [Quick Open], [Mobile search] | Same | Both pickers share the name tiers, tie breaks and emphasis offsets. |
+| Searching document text | Runs bounded host searches for Frame | Searches Markdown and plain text locally or on a linked host. Local documents are read before image prompts | Indexes Markdown and plain text in Places, displays a matching line and reveals the match | [Frame text], [Mobile search], [Helper] | Same | Both readers require every word across the path, name and body, with a 2 MiB file limit. |
+| Find in the open document | Remote Files hands documents to Frame | Find bar with count, marks and wrapping navigation | Document find with count, marks and wrapping navigation. The website browser also offers WebKit find | [Frame find], [Mobile find], [Website browser] | Same | Both document readers use the same isolated script with ⌘F, ⌘G and ⇧⌘G. |
 
 ### Reading and image details
 
 | Behaviour | RelayBar | Frame | Mobile | Where decided | Status | Direction |
 |---|---|---|---|---|---|---|
-| Markdown layout | Shared renderer | Shared renderer | Shared renderer | [Relay Markdown], [Frame page], [Reader] | Same | Keep the common document cases. |
+| Markdown layout | Shared renderer | Shared renderer | Shared renderer | [Relay Markdown], [Frame page], [Reader] | Same | Keep the common document cases. CRLF and CR line endings are read as LF in all three. Frame alone asks for block source positions, which change nothing visible. |
 | Images in Markdown | Placeholder for a relative image | Resolves relative assets | Resolves relative assets through the host file service | [Relay Markdown], [Frame renderer], [Document scheme], [Reader] | Different on purpose | Preserve RelayBar’s self-contained preview and the readers’ file-backed images. |
 | Rendered Markdown colours | Reader paper and green accents | Reader paper and green accents | Reader paper and green accents | [Document paper] | Same | Use the shared light and dark rules. |
 | Plain-text page | — | Escaped text on reader paper | Escaped text on reader paper | [Document paper], [Frame page], [Reader] | Same | Follow the selected appearance for text and source. |
@@ -57,6 +63,8 @@ Read across for current behaviour. The last column records the direction of chan
 
 The browsing cases in [Browsing fixtures] cover both sort orders, hidden names, image metadata and connection failures. The [Mac browsing test] and [mobile grouping test] run those cases and read every PNG in the fixture directory. The Mac suite also sends those PNGs through the bridge helper when Pillow is configured.
 
+The search cases in [Search fixtures] cover the rank tiers, every word, diacritics, quotes and a blank query. A case counts when both the [Mac search test] and [mobile search test] loop over the whole fixture enum.
+
 **Outstanding rows.** Count each behaviour whose Status cell reads “To fix”. The total line repeats the three measures together. Only a missing linked file makes the check fail.
 
 [Bridge]: ../../../Apps/RelayBar/Sources/RelayBar/FrameBridgeBroker.swift
@@ -82,6 +90,8 @@ The browsing cases in [Browsing fixtures] cover both sort orders, hidden names, 
 [Frame metadata]: ../../../Apps/Frame/Sources/FrameKit/Services/ImageMetadataReader.swift
 [Frame sidecars]: ../../../Apps/Frame/Sources/FrameKit/Services/SidecarReader.swift
 [Remote client]: ../../../Apps/Frame/Sources/FrameKit/Services/RelayRemoteClient.swift
+[Reserved names]: ../../../Packages/AppComposition/Sources/DocumentReview/FrameReservedNames.swift
+[Frame comments]: ../../../Apps/Frame/Sources/FrameKit/Comments/DocumentComments.swift
 [Folder]: ../../../Apps/RelayBarMobile/Sources/MobileUI/FolderScreen.swift
 [Screen]: ../../../Apps/RelayBarMobile/Sources/MobileUI/ReaderScreen.swift
 [Reader]: ../../../Apps/RelayBarMobile/Sources/MobileCore/Reader.swift
@@ -108,4 +118,16 @@ The browsing cases in [Browsing fixtures] cover both sort orders, hidden names, 
 [Image details]: ../../../Packages/AppComposition/Sources/PreviewSupport/ImageDetails.swift
 [Connection failures]: ../../../Packages/AppComposition/Sources/PreviewSupport/ConnectionFailure.swift
 [Browsing fixtures]: ../../../Packages/AppComposition/Sources/CompositionFixtures/BrowsingFixtures.swift
+[Search rule]: ../../../Packages/AppComposition/Sources/PreviewSupport/SearchMatching.swift
+[Quick Open]: ../../../Apps/Frame/Sources/FrameKit/Search/QuickOpen.swift
+[Search fixtures]: ../../../Packages/AppComposition/Sources/CompositionFixtures/SearchRuleFixtures.swift
+[Frame search]: ../../../Apps/Frame/Sources/FrameKit/Search/LibrarySearch.swift
+[Frame text]: ../../../Apps/Frame/Sources/FrameKit/Search/DocumentTextSource.swift
+[Mobile search]: ../../../Apps/RelayBarMobile/Sources/MobileCore/FileSearch.swift
+[Mac search test]: ../../../Apps/Frame/Tests/FrameKitTests/LibrarySearchEngineTests.swift
+[Mobile search test]: ../../../Apps/RelayBarMobile/Tests/MobileCoreTests/FileSearchTests.swift
 [Mac browsing test]: ../../../Apps/RelayBar/Tests/RelayBarTests/FrameRemoteHelperTests.swift
+
+[Frame find]: ../../../Apps/Frame/Sources/FrameKit/Search/DocumentFind.swift
+[Mobile find]: ../../../Apps/RelayBarMobile/Sources/MobileCore/ReaderFind.swift
+[Mobile comments]: ../../../Apps/RelayBarMobile/Sources/MobileCore/ReaderComments.swift

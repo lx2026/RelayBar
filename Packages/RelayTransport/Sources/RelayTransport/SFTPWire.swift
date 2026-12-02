@@ -5,7 +5,7 @@ import NIOSSH
 final class SFTPWire: ChannelInboundHandler, @unchecked Sendable {
     typealias InboundIn = SSHChannelData
     let channel: Channel
-    let version: EventLoopPromise<Bool>
+    let version: EventLoopPromise<Set<String>>
     private var buffer = ByteBuffer()
     private var nextID: UInt32 = 0
     private var pending: [UInt32: EventLoopPromise<Packet>] = [:]
@@ -91,14 +91,15 @@ final class SFTPWire: ChannelInboundHandler, @unchecked Sendable {
                 let id = try payload.number(UInt32.self)
                 if !negotiated {
                     guard type == 2, id == 3 else { throw TransportError.sftpUnavailable }
-                    var limits = false
+                    var extensions = Set<String>()
                     while payload.readableBytes > 0 {
                         let name = try payload.field()
                         let value = try payload.field()
-                        if name.elementsEqual("limits@openssh.com".utf8), value == [49] { limits = true }
+                        if value == [49], let key = String(bytes: name, encoding: .utf8),
+                           ["limits@openssh.com", "posix-rename@openssh.com", "fsync@openssh.com"].contains(key) { extensions.insert(key) }
                     }
                     negotiated = true
-                    version.succeed(limits)
+                    version.succeed(extensions)
                 } else {
                     guard let promise = pending.removeValue(forKey: id) else { throw SFTPError.malformedPacket }
                     armSilenceTimer()

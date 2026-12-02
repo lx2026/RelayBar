@@ -21,6 +21,9 @@ import Foundation
   private var retirement: Task<Void, Never>?
   public var onChange: ((String, ScanResult) -> Void)?
   public var onFilesChanged: (() -> Void)?
+  /// Every change the file system reports below the root, by path within it, whether or not this tree lists the
+  /// folder; `all` when it could not say which paths changed.
+  public var onPathsChanged: ((_ paths: Set<String>, _ all: Bool) -> Void)?
   private var tasks: [String: Task<ScanResult, Error>] = [:]
   private var watcher: FolderWatcher?
   public init(root: URL, rootID: UUID, authorize: @escaping @MainActor () throws -> Void = {}) {
@@ -36,7 +39,7 @@ import Foundation
   public func stop() {
     guard !stopped else { return }
     stopped = true; watcher?.stop(); watcher = nil; work.invalidate()
-    onChange = nil; onFilesChanged = nil
+    onChange = nil; onFilesChanged = nil; onPathsChanged = nil
     let pending = Array(tasks.values)
     for task in pending { task.cancel() }
     tasks.removeAll(); loading.removeAll()
@@ -68,11 +71,13 @@ import Foundation
     }
     guard results[path] != nil || results.count < 64 else { throw BridgeError("Folder tree limit reached. Open a smaller folder.") }
     let root = root, rootID = rootID
-    let task = Task { [work] in
-      try await work.run {
-        let reader = Task.detached(priority: .userInitiated) { try FileScanner.directory(rootURL: root, rootID: rootID, path: path) }
-        return try await withTaskCancellationHandler { try await reader.value } onCancel: { reader.cancel() }
-      }
+    // Start the directory read before the first suspension, while the window lays out.
+    // stop() cancels and joins every reader in tasks before releasing the root.
+    let report = path.isEmpty ? FrameStage.topReadMeasured : nil
+    let task = Task.detached(priority: .userInitiated) {
+      let start = report == nil ? nil : ContinuousClock.now
+      defer { if let start { report?(start.duration(to: .now)) } }
+      return try FileScanner.directory(rootURL: root, rootID: rootID, path: path)
     }
     tasks[path] = task; loading.insert(path)
     defer { tasks.removeValue(forKey: path); loading.remove(path) }
@@ -98,6 +103,7 @@ import Foundation
       guard path == rootPath || path.hasPrefix(rootPath + "/") else { return nil }
       return path == rootPath ? "" : String(path.dropFirst(rootPath.count + 1))
     })
+    onPathsChanged?(affected, paths.contains(""))
     let targets = results.keys.filter { folder in
       paths.contains("") || affected.contains(folder) || affected.contains { ($0 as NSString).deletingLastPathComponent == folder }
     }

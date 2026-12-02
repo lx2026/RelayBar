@@ -128,8 +128,8 @@ final class MediaFeatureTests: XCTestCase {
         let gate = mediaGate(), photo = try photo()
         addTeardownBlock { await gate.releaseAll() }
         var operations = FrameMediaOperations()
-        operations.image = { photo, pixels, priority, repository in
-            let image = await repository.image(for: photo, maxPixelSize: pixels, priority: priority)
+        operations.image = { photo, pixels, priority, cacheImage, repository in
+            let image = await repository.image(for: photo, maxPixelSize: pixels, priority: priority, cacheImage: cacheImage)
             await gate.wait("image") // Deliberately ignores cancellation after decoding.
             return image
         }

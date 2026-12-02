@@ -7,10 +7,12 @@ import WebKit
 @MainActor package final class HTMLPreview: NSObject, WKNavigationDelegate, WKUIDelegate {
   package let web: WKWebView
   package let handler: DocumentSchemeHandler
+  package var onReady: ((WKWebView) async -> Void)?
+  package weak var find: ReaderFind?
   private let demoProxy: SOCKSProxy?
   private let host: String?
   private let internet: Bool
-  package init(path: String, html: String, files: (any RemoteFiles)?, scripts: Bool, internet: Bool, host: String? = nil) async throws
+  package init(path: String, html: String, files: (any RemoteFiles)?, scripts: Bool, internet: Bool, host: String? = nil, comments: ReaderComments? = nil) async throws
   {
     self.host = host
     self.internet = internet
@@ -24,6 +26,7 @@ import WebKit
         + html,
       files: files, folderOnly: true)
     let config = WKWebViewConfiguration()
+    ReaderFind.install(in: config)
     config.websiteDataStore = .nonPersistent()
     if let demo = files as? DemoHost {
       let server = try await SOCKSProxy.start(privateName: DemoHost.referenceHost, opener: demo)
@@ -44,7 +47,14 @@ import WebKit
       source: Self.disableRTC, injectionTime: .atDocumentStart, forMainFrameOnly: false, in: .page))
     config.defaultWebpagePreferences.allowsContentJavaScript = scripts
     config.setURLSchemeHandler(handler, forURLScheme: "relay-document")
-    web = WKWebView(frame: .zero, configuration: config)
+    comments?.install(in: config)
+    #if os(iOS)
+      let reader = ReviewWebView(frame: .zero, configuration: config)
+      reader.comments = comments
+      web = reader
+    #else
+      web = WKWebView(frame: .zero, configuration: config)
+    #endif
     super.init()
     web.navigationDelegate = self
     web.uiDelegate = self
@@ -72,6 +82,10 @@ import WebKit
   { .deny }
 
   deinit { if let demoProxy { Task { await demoProxy.stop() } } }
+  package func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+    find?.attach(webView, literal: false)
+    if let onReady { Task { await onReady(webView) } }
+  }
   package func load() async throws {
     let source =
       internet

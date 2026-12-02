@@ -1,4 +1,5 @@
 import AppKit
+import FrameKit
 
 /// The one kind of window Frame's tests make. It never appears: it sits far outside every screen and refuses to
 /// be moved back onto one, it is never key or main, and it is never ordered in front of anything. Making one also
@@ -27,6 +28,12 @@ final class QuietWindow: NSWindow {
   override func setFrameOrigin(_ point: NSPoint) { super.setFrameOrigin(Self.origin) }
   override func setFrame(_ frameRect: NSRect, display flag: Bool) {
     super.setFrame(NSRect(origin: Self.origin, size: frameRect.size), display: flag)
+  }
+  override func displayIfNeeded() {
+    FrameStage.measure("windowDisplay") { super.displayIfNeeded() }
+  }
+  override func update() {
+    FrameStage.measure("windowUpdate") { super.update() }
   }
   override var canBecomeKey: Bool { false }
   override var canBecomeMain: Bool { false }

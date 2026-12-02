@@ -197,23 +197,22 @@ final class VisualSnapshotHarness: XCTestCase {
                 },
                 to: file("six-rows")
             )
-            try withScrollBarsAlwaysShown {
-                for (position, offset) in [("top", nil), ("bottom", 1_000)] as [(String, CGFloat?)] {
-                    try capture(
-                        view: RelayBarRootView()
-                            .environmentObject(mixed.store)
-                            .environment(\.previewHoveredTunnel, mixed.hovered),
-                        appearance: appearance,
-                        scrollOffsetY: offset,
-                        assertHorizontalContainment: true,
-                        inspect: { host in
-                            let scrollView = try XCTUnwrap(self.firstScrollView(in: host))
-                            XCTAssertEqual(scrollView.scrollerStyle, .overlay)
-                            XCTAssertEqual(scrollView.contentView.bounds.width, scrollView.bounds.width, accuracy: 0.5)
-                        },
-                        to: file("scroll-bars-always-\(position)")
-                    )
-                }
+            for (position, offset) in [("top", nil), ("bottom", 1_000)] as [(String, CGFloat?)] {
+                try capture(
+                    view: RelayBarRootView()
+                        .environmentObject(mixed.store)
+                        .environment(\.previewHoveredTunnel, mixed.hovered),
+                    appearance: appearance,
+                    scrollOffsetY: offset,
+                    simulateLegacyScroller: true,
+                    assertHorizontalContainment: true,
+                    inspect: { host in
+                        let scrollView = try XCTUnwrap(self.firstScrollView(in: host))
+                        XCTAssertEqual(scrollView.scrollerStyle, .overlay)
+                        XCTAssertEqual(scrollView.contentView.bounds.width, scrollView.bounds.width, accuracy: 0.5)
+                    },
+                    to: file("scroll-bars-always-\(position)")
+                )
             }
             try capture(
                 view: RelayBarRootView().environmentObject(empty.store),
@@ -374,23 +373,6 @@ final class VisualSnapshotHarness: XCTestCase {
         }
         let hovered = store.tunnels.first { $0.name == "Hermes Dashboard" }?.id
         return SwitchboardFixture(store: store, hovered: names == nil ? hovered : nil)
-    }
-
-    /// Runs `body` as if "Show scroll bars" were set to Always.
-    private func withScrollBarsAlwaysShown(_ body: () throws -> Void) throws {
-        var arguments = UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)
-        let previous = arguments["AppleShowScrollBars"]
-        arguments["AppleShowScrollBars"] = "Always"
-        UserDefaults.standard.setVolatileDomain(arguments, forName: UserDefaults.argumentDomain)
-        NotificationCenter.default.post(name: NSScroller.preferredScrollerStyleDidChangeNotification, object: nil)
-        defer {
-            var restored = UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)
-            restored["AppleShowScrollBars"] = previous
-            UserDefaults.standard.setVolatileDomain(restored, forName: UserDefaults.argumentDomain)
-            NotificationCenter.default.post(name: NSScroller.preferredScrollerStyleDidChangeNotification, object: nil)
-        }
-        XCTAssertEqual(NSScroller.preferredScrollerStyle, .legacy)
-        try body()
     }
 
     /// The Settings window's content at its fixed width in every state that
@@ -1768,6 +1750,7 @@ final class VisualSnapshotHarness: XCTestCase {
         appearance: NSAppearance.Name,
         size: NSSize = RelayBarPopoverLayout.size,
         scrollOffsetY: CGFloat? = nil,
+        simulateLegacyScroller: Bool = false,
         assertHorizontalContainment: Bool = false,
         assertFitsViewport: Bool = false,
         inspect: (NSView) throws -> Void = { _ in },
@@ -1782,6 +1765,12 @@ final class VisualSnapshotHarness: XCTestCase {
         window.contentView = hosting
         window.orderInOffscreen()
         hosting.layoutSubtreeIfNeeded()
+
+        if simulateLegacyScroller {
+            let scroll = try XCTUnwrap(firstScrollView(in: hosting))
+            scroll.scrollerStyle = .legacy
+            NotificationCenter.default.post(name: NSScroller.preferredScrollerStyleDidChangeNotification, object: nil)
+        }
 
         // SwiftUI resolves its first layout pass on the run loop.
         let deadline = Date().addingTimeInterval(2)

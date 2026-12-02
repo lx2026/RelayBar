@@ -126,6 +126,152 @@ final class FrameRemoteHelperTests: XCTestCase {
         XCTAssertNil(try move(root, action: "delete", members: [current]).error)
         for name in ["a.md", "a.css", "a.js", "a.jpg"] { XCTAssertTrue(FileManager.default.fileExists(atPath: root.appendingPathComponent(name).path)) }
     }
+    func testRemoteSearchUsesSharedRankingFixtures() throws {
+        for sample in SearchRuleFixture.allCases {
+            let root = try fixture()
+            for path in sample.candidates {
+                let url = root.appendingPathComponent(path)
+                try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try Data().write(to: url)
+            }
+            var search = BridgeAssetInput(action: "search", root: root.path)
+            search.query = sample.query
+            let reply = try call(search)
+            XCTAssertNil(reply.error)
+            XCTAssertEqual(reply.search?.hits.map { String($0.entry.path.dropFirst(root.path.count + 1)) }, sample.expected)
+        }
+    }
+
+    func testNamesStopsAtTwentyThousandFilesWithAUsableReply() throws {
+        let root = try fixture()
+        for i in 0..<20_001 {
+            let folder = root.appendingPathComponent("group-\(i / 1000)")
+            if i.isMultiple(of: 1000) { try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true) }
+            try Data().write(to: folder.appendingPathComponent("report-\(i).md"))
+        }
+        let reply = try call(.init(action: "names", root: root.path))
+        let names = try XCTUnwrap(reply.names, reply.error ?? "")
+        XCTAssertEqual(names.files.count, 19_999, "One of the 20,000 visited files was a companion.")
+        XCTAssertEqual(names.modified.count, names.files.count)
+        XCTAssertTrue(names.notice?.contains("File limit") == true)
+        XCTAssertLessThan(try JSONEncoder().encode(reply).count, 7 * 1024 * 1024)
+    }
+
+    func testNamesScopeBoundsAndCompressedCommand() throws {
+        let root = try fixture()
+        for name in ["one/two/report.md", ".private/file", "build/generated", "one/photo.jpg", "one/photo.txt"] {
+            let url = root.appendingPathComponent(name)
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data().write(to: url)
+        }
+        try FileManager.default.createSymbolicLink(at: root.appendingPathComponent("link"), withDestinationURL: root)
+        let request = BridgeAssetInput(action: "names", root: root.path)
+        let index = try XCTUnwrap(try call(request).names)
+        XCTAssertEqual(Set(index.files), ["a.jpg", "one/two/report.md", "one/photo.jpg"])
+        XCTAssertEqual(index.modified.count, index.files.count)
+        XCTAssertEqual(Set(index.folders), ["one", "one/two"])
+        XCTAssertNil(index.notice)
+        for (source, replacement) in [("3000, 20000,", "1, 20000,"), ("3000, 20000,", "3000, 1,"),
+                                      ("cost > 7*1024**2", "cost > 525")] {
+            let limited = try XCTUnwrap(try call(request, script: FrameRemoteHelper.script.replacingOccurrences(of: source, with: replacement)).names)
+            XCTAssertNotNil(limited.notice)
+        }
+        XCTAssertNotNil(try call(.init(action: "names", root: root.path + "/../")).error)
+        let server = RemoteServer(id: UUID(), name: "Fixture", sshHost: "127.0.0.1", additionalArguments: [])
+        let command = try XCTUnwrap(FrameRemoteHelper.arguments(server: server, socket: nil).last)
+        print("Names helper command bytes", command.utf8.count)
+        XCTAssertLessThan(command.utf8.count, 16_384)
+    }
+
+    func testHostSearchScopeTextAndLimits() throws {
+        let root = try fixture()
+        for path in ["a/b/c/deep.md", "a/b/c/layout.html", "a/b/c/item.json", ".frame/private.txt",
+                     "build/skip.txt", "a.jpg.txt", "notes.text"] {
+            let url = root.appendingPathComponent(path)
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data("# Report\nAn éclair arrived".utf8).write(to: url)
+        }
+        var search = BridgeAssetInput(action: "search", root: root.path)
+        search.query = "ECLAIR"
+        let result = try XCTUnwrap(try call(search).search)
+        XCTAssertEqual(Set(result.hits.map(\.entry.name)), ["deep.md", "notes.text"])
+        XCTAssertTrue(result.hits.allSatisfy { $0.line == 2 && $0.snippet == "An éclair arrived" })
+        for limit in ["1, 20000, 64 * 1024**2", "3000, 1, 64 * 1024**2", "3000, 20000, 0"] {
+            let limited = FrameRemoteHelper.script.replacingOccurrences(of: "3000, 20000, 64 * 1024**2", with: limit)
+            XCTAssertNotNil(try call(search, script: limited).search?.notice)
+        }
+    }
+
+    func testCommentSavePreservesModeAndSyncsPublishedDirectoryEntry() throws {
+        let root = try fixture(), doc = root.appendingPathComponent("review.md")
+        try Data().write(to: doc)
+        let path = root.appendingPathComponent(".frame/comments/review.md.json").path
+        var save = BridgeAssetInput(action: "saveComments", root: root.path)
+        save.document = doc.path
+        save.commentText = #"{"format":"frame-comments","version":1,"comments":[]}"#
+        save.fingerprint = "none"
+        // Observe successful directory fsyncs in the helper and read the already published contents there.
+        let script = FrameRemoteHelper.script.replacingOccurrences(of: "def review_document(", with: """
+        real_sync = os.fsync
+        def observed_sync(fd):
+            real_sync(fd)
+            if stat.S_ISDIR(os.fstat(fd).st_mode):
+                with os.fdopen(os.open('review.md.json',os.O_RDONLY,dir_fd=fd),'rb') as saved:
+                    with open(\(String(reflecting: root.appendingPathComponent("synced").path)),'wb') as trace:
+                        trace.write(saved.read())
+        os.fsync = observed_sync
+        def review_document(
+        """)
+        for mode in [0o600, 0o640] {
+            if mode == 0o640 {
+                try FileManager.default.setAttributes([.posixPermissions: mode], ofItemAtPath: path)
+                var read = BridgeAssetInput(action: "readComments", root: root.path)
+                read.document = doc.path
+                save.fingerprint = try XCTUnwrap(try call(read).comments?.fingerprint)
+                save.commentText! += " "
+            }
+            XCTAssertNotNil(try call(save, script: script).comments?.fingerprint)
+            XCTAssertEqual(try FileManager.default.attributesOfItem(atPath: path)[.posixPermissions] as? Int, mode)
+            XCTAssertEqual(try String(contentsOf: root.appendingPathComponent("synced"), encoding: .utf8), save.commentText)
+        }
+    }
+
+    func testRemoteCommentWritesAreBoundToExistingDocumentsAndFingerprint() throws {
+        let root = try fixture(), doc = root.appendingPathComponent("report.md")
+        try Data("A passage".utf8).write(to: doc)
+        var save = BridgeAssetInput(action: "saveComments", root: root.path)
+        save.document = doc.path
+        save.commentText = #"{"format":"frame-comments","version":1,"comments":[]}"#
+        save.fingerprint = "none"
+        let saved = try XCTUnwrap(try call(save).comments?.fingerprint)
+        let url = root.appendingPathComponent(".frame/comments/report.md.json")
+        XCTAssertEqual(try String(contentsOf: url, encoding: .utf8), save.commentText)
+        var read = BridgeAssetInput(action: "readComments", root: root.path)
+        read.document = doc.path
+        XCTAssertEqual(try call(read).comments?.fingerprint, saved)
+        XCTAssertEqual(try call(save).comments?.conflict, true)
+        let original = try Data(contentsOf: url)
+        save.fingerprint = saved
+        for invalid in ["{}", String(repeating: "a", count: 1024 * 1024 + 1)] {
+            save.commentText = invalid
+            XCTAssertNotNil(try call(save).error)
+        }
+        save.commentText = String(decoding: original, as: UTF8.self)
+        for invalid in [root.path + "/missing.md", root.path + "/../document.md", root.path + "/a.jpg.json", root.path + "/.frame/comments/report.md.json"] {
+            save.document = invalid
+            XCTAssertNotNil(try call(save).error)
+        }
+        XCTAssertEqual(try Data(contentsOf: url), original)
+        let nested = root.appendingPathComponent("nested")
+        try FileManager.default.createDirectory(at: nested, withIntermediateDirectories: false)
+        try Data().write(to: nested.appendingPathComponent("other.md"))
+        try FileManager.default.createSymbolicLink(at: nested.appendingPathComponent(".frame"), withDestinationURL: root.appendingPathComponent(".frame"))
+        save.document = nested.appendingPathComponent("other.md").path
+        save.fingerprint = "none"
+        XCTAssertNotNil(try call(save).error)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: root.appendingPathComponent(".frame/comments/other.md.json").path))
+    }
+
     private func fixture() throws -> URL {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().appendingPathComponent(".build/FrameHelperTests-\(UUID())")

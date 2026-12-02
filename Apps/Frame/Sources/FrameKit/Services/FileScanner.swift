@@ -1,7 +1,9 @@
+import DocumentReview
 import PreviewSupport
 import Foundation
 
 public struct ScanResult: Sendable {
+  public var reviewLibrary: RemoteReviewLibrary?
   public let photos: [PhotoItem]
   public let rootFolder: FolderNode
   public let warnings: [String]
@@ -19,21 +21,25 @@ public enum FileScanner {
   /// One directory of metadata. No document contents, image decoding or recursive walk.
   public static func directory(rootURL: URL, rootID: UUID, path: String) throws -> ScanResult {
     let folder = path.isEmpty ? rootURL : try AssetPaths.below(rootURL, relativePath: path)
-    let urls = try FileManager.default.contentsOfDirectory(at: folder,
-      includingPropertiesForKeys: [.isDirectoryKey, .isSymbolicLinkKey, .isRegularFileKey, .contentModificationDateKey], options: [])
+    guard !FrameReservedNames.isReserved(path: folder.path) else { throw CocoaError(.fileReadNoPermission) }
+    let keys: Set<URLResourceKey> = [.isDirectoryKey, .isSymbolicLinkKey, .isRegularFileKey,
+      .contentModificationDateKey, .fileSizeKey, .fileResourceIdentifierKey]
+    let urls = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: Array(keys), options: [])
     var photos: [PhotoItem] = [], extras: [AssetFile] = [], children: [FolderNode] = []
     var folderDates: [String: Date] = [:]
     for url in urls {
       try Task.checkCancellation()
-      let values = try url.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey, .isRegularFileKey, .contentModificationDateKey])
-      if values.isSymbolicLink == true { continue }
-      let relative = relativePath(for: url, below: rootURL)
+      let values = try url.resourceValues(forKeys: keys)
+      if values.isSymbolicLink == true || FrameReservedNames.isReserved(url.lastPathComponent) { continue }
+      let relative = path.isEmpty ? url.lastPathComponent : path + "/" + url.lastPathComponent
       if values.isDirectory == true {
         if relative == "Archive", ArchiveService.isManaged(url) { continue }
         folderDates[relative] = values.contentModificationDate
         children.append(FolderNode(id: relative, name: url.lastPathComponent, relativePath: relative, photoCount: 0, children: []))
       } else if values.isRegularFile == true {
-        let file = try AssetFile.snapshot(url, relativePath: relative)
+        let file = AssetFile(url: folder.appendingPathComponent(url.lastPathComponent, isDirectory: false),
+          relativePath: relative, size: Int64(values.fileSize ?? 0), modifiedAt: values.contentModificationDate,
+          identifier: values.fileResourceIdentifier.map { String(describing: $0) })
         if let format = PhotoFormat(pathExtension: url.pathExtension) {
           photos.append(item(file, rootID: rootID, format: format))
         } else { extras.append(file) }
@@ -69,6 +75,7 @@ public enum FileScanner {
   public static func scan(rootURL: URL, rootID: UUID) throws -> ScanResult {
     let rootURL = rootURL.resolvingSymlinksInPath().standardizedFileURL
     let fileManager = FileManager.default
+    guard !FrameReservedNames.isReserved(path: rootURL.path) else { throw CocoaError(.fileReadNoPermission) }
     let rootValues = try rootURL.resourceValues(forKeys: [.isDirectoryKey, .isReadableKey])
     guard rootValues.isDirectory == true, rootValues.isReadable != false else {
       throw CocoaError(.fileReadNoPermission)
@@ -108,6 +115,7 @@ public enum FileScanner {
       if managedArchive, fileURL.standardizedFileURL == archiveURL {
         enumerator.skipDescendants(); continue
       }
+      if FrameReservedNames.isReserved(fileURL.lastPathComponent) { enumerator.skipDescendants(); continue }
       let kind = try fileURL.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
       if kind.isSymbolicLink == true { enumerator.skipDescendants(); continue }
       if kind.isDirectory == true {

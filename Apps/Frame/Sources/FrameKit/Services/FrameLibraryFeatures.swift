@@ -18,8 +18,9 @@ struct LibraryLocation: Sendable {
 final class FrameLibraryData {
     let context: ModelContext
     let defaults: UserDefaults
-    let scanner: FrameLibraryFeatures.Scanner
-    init(context: ModelContext, defaults: UserDefaults, scanner: @escaping FrameLibraryFeatures.Scanner) {
+    /// A scanner given in place of Frame's own walk, as tests do; nil uses the walk.
+    let scanner: FrameLibraryFeatures.Scanner?
+    init(context: ModelContext, defaults: UserDefaults, scanner: FrameLibraryFeatures.Scanner?) {
         self.context = context; self.defaults = defaults; self.scanner = scanner
     }
 }
@@ -134,12 +135,14 @@ final class FrameFavoritesFeature {
         try context.checkActive()
         return library.context
     }
+    // Every read fetches only the library's rows, or the rows asked for by key, never the whole catalog.
     func favorites(rootID: UUID) throws -> Set<PhotoItem.ID> {
-        let records = try model().fetch(FetchDescriptor<FavoriteRecord>())
-        return Set(records.filter { $0.rootID == rootID && $0.isFavorite }.map(\.key))
+        let records = try model().fetch(FetchDescriptor<FavoriteRecord>(predicate: #Predicate { $0.rootID == rootID && $0.isFavorite }))
+        return Set(records.map(\.key))
     }
     func set(_ photos: [PhotoItem], favorite: Bool) throws {
-        let model = try model(), records = try model.fetch(FetchDescriptor<FavoriteRecord>())
+        let model = try model(), keys = Array(Set(photos.map(\.favoriteID)))
+        let records = try model.fetch(FetchDescriptor<FavoriteRecord>(predicate: #Predicate { keys.contains($0.key) }))
         var byKey = Dictionary(records.map { ($0.key, $0) }, uniquingKeysWith: { first, _ in first })
         for photo in photos {
             if let record = byKey[photo.favoriteID] { record.isFavorite = favorite }
@@ -161,8 +164,8 @@ final class FrameFavoritesFeature {
     func changeState(rootID: UUID) throws -> (baselines: [String: Date], opened: [String: Date])? {
         guard tracksOpening else { return nil }
         let model = try model()
-        let baselines = try model.fetch(FetchDescriptor<FolderBaselineRecord>()).filter { $0.rootID == rootID }
-        let opened = try model.fetch(FetchDescriptor<OpenedFileRecord>()).filter { $0.rootID == rootID }
+        let baselines = try model.fetch(FetchDescriptor<FolderBaselineRecord>(predicate: #Predicate { $0.rootID == rootID }))
+        let opened = try model.fetch(FetchDescriptor<OpenedFileRecord>(predicate: #Predicate { $0.rootID == rootID }))
         return (Dictionary(baselines.map { ($0.folderPath, $0.baseline) }, uniquingKeysWith: { first, _ in first }),
                 Dictionary(opened.map { ($0.key, $0.openedAt) }, uniquingKeysWith: { first, _ in first }))
     }
@@ -171,16 +174,34 @@ final class FrameFavoritesFeature {
         guard tracksOpening else { return nil }
         let model = try model()
         let key = FavoriteRecord.makeKey(rootID: rootID, relativePath: folder)
-        if let record = try model.fetch(FetchDescriptor<FolderBaselineRecord>()).first(where: { $0.key == key }) { return record.baseline }
+        var descriptor = FetchDescriptor<FolderBaselineRecord>(predicate: #Predicate { $0.key == key })
+        descriptor.fetchLimit = 1
+        if let record = try model.fetch(descriptor).first { return record.baseline }
         model.insert(FolderBaselineRecord(rootID: rootID, folderPath: folder, baseline: baseline))
         try model.save()
         return baseline
+    }
+    /// Records the baselines of folders listed for the first time with one fetch of the library's baselines and
+    /// one save; an existing baseline is kept. Returns the baselines in force for the folders given.
+    func recordBaselines(rootID: UUID, _ baselines: [String: Date]) throws -> [String: Date]? {
+        guard tracksOpening else { return nil }
+        guard !baselines.isEmpty else { return [:] }
+        let model = try model()
+        let keys = baselines.keys.map { FavoriteRecord.makeKey(rootID: rootID, relativePath: $0) }
+        let records = try model.fetch(FetchDescriptor<FolderBaselineRecord>(predicate: #Predicate { keys.contains($0.key) }))
+        var known = Dictionary(records.map { ($0.folderPath, $0.baseline) }, uniquingKeysWith: { first, _ in first })
+        for (folder, baseline) in baselines where known[folder] == nil {
+            model.insert(FolderBaselineRecord(rootID: rootID, folderPath: folder, baseline: baseline))
+            known[folder] = baseline
+        }
+        if model.hasChanges { try model.save() }
+        return known.filter { baselines[$0.key] != nil }
     }
     func markOpened(rootID: UUID, relativePath: String, at date: Date) throws {
         guard tracksOpening else { return }
         let model = try model()
         let key = FavoriteRecord.makeKey(rootID: rootID, relativePath: relativePath)
-        if let record = try model.fetch(FetchDescriptor<OpenedFileRecord>()).first(where: { $0.key == key }) {
+        if let record = try model.fetch(FetchDescriptor<OpenedFileRecord>(predicate: #Predicate { $0.key == key })).first {
             record.openedAt = date; record.held = false
         } else {
             model.insert(OpenedFileRecord(rootID: rootID, relativePath: relativePath, openedAt: date))
@@ -190,8 +211,8 @@ final class FrameFavoritesFeature {
     /// Keeps these entries while Frame moves their files to the Trash or the Archive.
     func holdOpened(keys: Set<String>) throws {
         guard tracksOpening, !keys.isEmpty else { return }
-        let model = try model()
-        for record in try model.fetch(FetchDescriptor<OpenedFileRecord>()) where keys.contains(record.key) { record.held = true }
+        let model = try model(), keys = Array(keys)
+        for record in try model.fetch(FetchDescriptor<OpenedFileRecord>(predicate: #Predicate { keys.contains($0.key) })) { record.held = true }
         try model.save()
     }
     /// Drops the entries of files deleted for good: those in `keys` always, those in `heldKeys` only while still
@@ -199,9 +220,9 @@ final class FrameFavoritesFeature {
     @discardableResult
     func forgetOpened(keys: Set<String>, heldKeys: Set<String>) throws -> [String] {
         guard tracksOpening, !keys.isEmpty || !heldKeys.isEmpty else { return [] }
-        let model = try model()
+        let model = try model(), named = Array(keys.union(heldKeys))
         var dropped: [String] = []
-        for record in try model.fetch(FetchDescriptor<OpenedFileRecord>())
+        for record in try model.fetch(FetchDescriptor<OpenedFileRecord>(predicate: #Predicate { named.contains($0.key) }))
         where keys.contains(record.key) || (record.held && heldKeys.contains(record.key)) {
             dropped.append(record.key); model.delete(record)
         }
@@ -214,8 +235,8 @@ final class FrameFavoritesFeature {
     func pruneOpened(rootID: UUID, folder: String, keeping paths: Set<String>) throws -> [String] {
         guard tracksOpening else { return [] }
         let model = try model()
-        let records = try model.fetch(FetchDescriptor<OpenedFileRecord>()).filter {
-            $0.rootID == rootID && ($0.relativePath as NSString).deletingLastPathComponent == folder
+        let records = try model.fetch(FetchDescriptor<OpenedFileRecord>(predicate: #Predicate { $0.rootID == rootID })).filter {
+            ($0.relativePath as NSString).deletingLastPathComponent == folder
         }
         var dropped: [String] = []
         for record in records {
@@ -266,11 +287,50 @@ final class FrameScanningFeature {
         guard let context, !closed else { throw CompositionError("Local scanning is unavailable.") }
         try context.checkActive()
         let authorized = try catalog.authorizedRoot(rootID, matching: root)
-        let scanner = library.scanner
+        let scanner = library.scanner ?? { try FileScanner.scan(rootURL: $0, rootID: $1) }
         let result = try await work.run(roots: [authorized], rootID: rootID) { try await scanner(root, rootID) }
         guard !closed else { throw CancellationError() }
         try context.checkActive()
         return result
+    }
+    /// The whole-library scan behind Subfolders, walked off the main actor under the folder's access. Batches are
+    /// handed to `emit` from the walk as they are ready. A scanner given to the store instead (as tests do) runs to
+    /// its end and is handed over as one last batch.
+    /// Checks the scan's root against the catalog at once, so the walk itself never reads the catalog.
+    func authorizeLibraryScan(root: URL, rootID: UUID) throws -> URL {
+        guard let context, !closed else { throw CompositionError("Local scanning is unavailable.") }
+        try context.checkActive()
+        return try catalog.authorizedRoot(rootID, matching: root)
+    }
+    func scanLibrary(root: URL, authorized: URL, rootID: UUID, starts: [String], limits: LibraryScanLimits,
+                     inbox: LibraryScanInbox, emit: @escaping @Sendable (LibraryScanBatch) -> Void) async throws {
+        guard let context, !closed else { throw CompositionError("Local scanning is unavailable.") }
+        try context.checkActive()
+        let scanner = library.scanner
+        try await work.run(roots: [authorized], rootID: rootID) {
+            if let scanner {
+                inbox.close()
+                emit(LibraryScanWalker.batch(from: try await scanner(root, rootID)))
+            } else {
+                try LibraryScanWalker.walk(rootURL: root, rootID: rootID, starts: starts, limits: limits, inbox: inbox, emit: emit)
+            }
+        }
+        guard !closed else { throw CancellationError() }
+        try context.checkActive()
+    }
+    /// Lists folders the whole-library scan listed again, after the file system reported a change in them, under the
+    /// folder's access and off the main actor.
+    func relist(root: URL, rootID: UUID, folders: [String], known: Set<String>, previous: [String: [String]],
+                limit: Int) async throws -> LibraryScanBatch {
+        guard let context, !closed else { throw CompositionError("Local scanning is unavailable.") }
+        try context.checkActive()
+        let authorized = try catalog.authorizedRoot(rootID, matching: root)
+        let batch = try await work.run(roots: [authorized], rootID: rootID) {
+            try LibraryScanWalker.relist(rootURL: root, rootID: rootID, folders: folders, known: known, previous: previous, limit: limit)
+        }
+        guard !closed else { throw CancellationError() }
+        try context.checkActive()
+        return batch
     }
     func stop() { closed = true; work.cancel(); for owned in indexes.values { owned.index.stop() } }
     func shutdown() async {
@@ -320,7 +380,7 @@ public final class FrameLibraryFeatures {
     /// The open catalog. Its features join the tree once this is bound.
     private(set) var data: FrameLibraryData?
     private var defaults = UserDefaults.standard
-    private var scanner: Scanner = { try FileScanner.scan(rootURL: $0, rootID: $1) }
+    private var scanner: Scanner?
     private var runtime: FeatureRuntime?
     var access: FrameLocalAccessFeature? { runtime?.service(FrameServices.LocalAccess.self) }
     var catalog: FrameCatalogFeature? { runtime?.service(FrameServices.Catalog.self) }
@@ -333,7 +393,7 @@ public final class FrameLibraryFeatures {
     init(accessOperations: FrameSecurityScopeOperations) { self.accessOperations = accessOperations }
     func attach(_ runtime: FeatureRuntime) { self.runtime = runtime }
     func closeLocalRoot() { access?.closeRoot() }
-    func configure(defaults: UserDefaults, scanner: @escaping Scanner) {
+    func configure(defaults: UserDefaults, scanner: Scanner?) {
         guard data == nil else { return }
         self.defaults = defaults; self.scanner = scanner
     }

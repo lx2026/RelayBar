@@ -7,6 +7,12 @@ public struct TypingGuard: Equatable, Sendable {
   /// The text control that was being typed in.
   public enum Field: Equatable, Sendable {
     case search
+    case quickOpen
+    case find
+    /// The library search's results list. It takes every key typed in it, so none runs a shortcut.
+    case results
+    /// A comment editor: Return and Enter add a line and Tab a tab, so only Escape leaves it.
+    case comment
     case other
   }
 
@@ -14,15 +20,23 @@ public struct TypingGuard: Equatable, Sendable {
   public enum Outcome: Equatable, Sendable {
     /// Handle the key as usual.
     case pass
-    /// Drop the key. `refocusSearch` is true when the control that lost the focus was the search field.
+    /// Drop the key. `refocusSearch` is true when the control that lost the focus was the search field or its
+    /// results list.
     case swallow(refocusSearch: Bool)
   }
 
-  /// Names Prompt Search's field, so typing in it can be told from typing in any other text control.
+  /// Names the library search field, so typing in it can be told from typing in any other text control.
   public static let searchFieldIdentifier = NSUserInterfaceItemIdentifier("FramePromptSearch")
+  public static let quickOpenIdentifier = NSUserInterfaceItemIdentifier("FrameQuickOpen")
+  public static let findFieldIdentifier = NSUserInterfaceItemIdentifier("FrameDocumentFind")
+  /// Names the library search's results list.
+  public static let searchResultsIdentifier = NSUserInterfaceItemIdentifier("FrameSearchResults")
+  /// Names the comment editor's text view.
+  public static let commentFieldIdentifier = NSUserInterfaceItemIdentifier("FrameCommentEditor")
   private static let tab: UInt16 = 48
   /// Return, keypad Enter and Escape end editing in an ordinary field. The search field keeps the focus.
   private static let endingKeys: Set<UInt16> = [36, 76, 53]
+  private static let escape: UInt16 = 53
   private var typingIn: Field?
 
   public init() {}
@@ -37,15 +51,22 @@ public struct TypingGuard: Equatable, Sendable {
   ///
   /// Every key that arrives while a text control has the focus, including editing commands such as
   /// Command-A and Command-V, keeps the guard on. Only Tab, or Return, Enter or Escape in a field other
-  /// than search, releases it, because those are how someone leaves a field from the keyboard.
+  /// than search, releases it, because those are how someone leaves a field from the keyboard. In a comment
+  /// editor only Escape does: Return and Enter start a new line there and Tab types a tab.
   public mutating func key(code: UInt16, focused: Field?, wouldAct: Bool) -> Outcome {
     if let focused {
-      let leaves = code == Self.tab || (focused == .other && Self.endingKeys.contains(code))
+      let leaves: Bool
+      switch focused {
+      case .comment: leaves = code == Self.escape
+      case .quickOpen: leaves = false
+      case .find, .search, .results: leaves = code == Self.tab
+      case .other: leaves = code == Self.tab || Self.endingKeys.contains(code)
+      }
       typingIn = leaves ? nil : focused
       return .pass
     }
     guard let typingIn, wouldAct else { return .pass }
-    return .swallow(refocusSearch: typingIn == .search)
+    return .swallow(refocusSearch: typingIn == .search || typingIn == .results)
   }
 
   /// True when the responder is a text control being edited: an editable text view, which includes a field
@@ -54,12 +75,17 @@ public struct TypingGuard: Equatable, Sendable {
     (responder as? NSTextView)?.isEditable == true || responder is NSTextField
   }
 
-  /// The text control being edited, if any. A field editor stands for the field it edits.
+  /// The text control being edited, or the results list, if either has the focus. A field editor stands for the
+  /// field it edits.
   @MainActor public static func field(for responder: NSResponder?) -> Field? {
+    if (responder as? NSView)?.identifier == searchResultsIdentifier { return .results }
     guard isEditingText(responder) else { return nil }
     let editor = responder as? NSTextView
     let edited = editor?.isFieldEditor == true ? editor?.delegate as? NSView : nil
     let control = edited ?? responder as? NSView
+    if control?.identifier == quickOpenIdentifier { return .quickOpen }
+    if control?.identifier == findFieldIdentifier { return .find }
+    if control?.identifier == commentFieldIdentifier { return .comment }
     return control?.identifier == searchFieldIdentifier ? .search : .other
   }
 }

@@ -31,6 +31,12 @@ Completion does not authorize a commit, push, release, or deployment. Follow [`A
 
 ## Active tasks
 
+- [Task 096 — Large libraries](096-large-libraries.md) — active; Frame build 33 installed. Every automated line is met except the first text search on the large library, which completes in about 2.6 s against 2.5 s; the owner's checks remain open in the [verification record](../verification/096-large-libraries.md)
+
+- [Task 095 — Find, text search, Quick Open matching and comments on iPhone and iPad](095-mobile-find-search-comments.md) — proposed; brings Tasks 090 to 094 to the mobile app from one shared definition, with comments saved to the same files on the host
+
+- [Task 094 — Quick Open and the search field](094-frame-quick-open.md) — proposed; Command-O opens a palette to jump to a file by a few letters of its name, local or on a linked host, or to open a folder; the library search field no longer draws its text under its glyph
+
 - [Task 066 — Interface polish](066-interface-polish.md) — implemented; consistent button hierarchy, type, colour and spacing in both apps, with before-and-after captures; awaiting the owner's review
 
 - [Task 065 — Public-readiness cleanup](065-public-readiness.md) — implemented; Frame bundle identifier, Open in Frame plugin and removal of personal details before the first commit; automated checks pass, native acceptance not run
@@ -60,6 +66,11 @@ Completion does not authorize a commit, push, release, or deployment. Follow [`A
 No deferred tasks.
 
 ## Recent completed work
+
+- [Task 093 — Search and comments on linked SSH hosts](archive/093-remote-search-and-comments.md)
+- [Task 092 — Inline comments](archive/092-frame-inline-comments.md)
+- [Task 091 — Find in the document and search the library](archive/091-frame-search.md)
+- [Task 090 — Folder opening](archive/090-frame-folder-opening.md)
 
 - [Task 064 — Paired-app release preparation](archive/064-release-preparation.md) — complete; universal Frame packaging, app-specific notarization, README/site refresh and a verified review patch sequence; no publication
 

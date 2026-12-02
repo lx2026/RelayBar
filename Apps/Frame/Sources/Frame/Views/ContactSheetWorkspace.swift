@@ -13,13 +13,13 @@ struct IconsWorkspace: View {
   var body: some View {
     VStack(spacing: 0) {
       IconsRow(store: store, leading: leading)
-      if store.visiblePhotos.isEmpty && store.gridFolders.isEmpty {
-        EmptyFilesView(store: store)
-      } else {
-        NativeContactSheet(store: store)
-      }
-      let hidden = store.hiddenCount(in: store.selectedFolderPath)
-      if hidden > 0, store.filter != .archive {
+      let empty = store.visiblePhotos.isEmpty && store.gridFolders.isEmpty
+      NativeContactSheet(store: store)
+        .allowsHitTesting(!empty)
+        .accessibilityHidden(empty)
+        .overlay { if empty { EmptyFilesView(store: store) } }
+      let hidden = store.isSearching ? 0 : store.hiddenCount(in: store.selectedFolderPath)
+      if hidden > 0, store.filter != .archive, !store.isSearching {
         HStack {
           Text(FolderListing.hiddenLabel(hidden))
           Spacer()
@@ -36,28 +36,16 @@ private struct IconsRow: View {
   let leading: LeadingControls
   @State private var showsScanDetails = false
   var body: some View {
-    // The kind chips, then the item count, give way first when the column is narrow.
-    ViewThatFits(in: .horizontal) {
-      row(chips: true, count: true)
-      row(chips: false, count: true)
-      row(chips: false, count: false)
-    }
-    .padding(.leading, leading == .none ? FrameMetrics.readerLeading : FrameMetrics.inset)
-    .padding(.trailing, FrameMetrics.readerTrailing)
-    .frame(height: FrameMetrics.topRowHeight)
-    .background(WindowDragArea())
-  }
-
-  private func row(chips: Bool, count: Bool) -> some View {
     HStack(spacing: 6) {
       LeadingRowControls(store: store, leading: leading)
-      Text(store.shownFolderName).font(.system(size: 13, weight: .semibold)).lineLimit(1).truncationMode(.middle)
-        .padding(.trailing, 2)
-      if count {
-        Text(itemsLabel).font(.system(size: 12).monospacedDigit()).foregroundStyle(FramePalette.muted)
-          .lineLimit(1).fixedSize().padding(.trailing, 10)
+      Text(store.isSearching ? "Search Results" : store.shownFolderName).font(.system(size: 13, weight: .semibold))
+        .lineLimit(1).truncationMode(.middle).padding(.trailing, 2)
+      // Only the optional labels need alternate layouts. Keep one slider and one set of actions.
+      ViewThatFits(in: .horizontal) {
+        HStack(spacing: 6) { itemCount; KindChips(store: store) }.fixedSize()
+        itemCount
+        Color.clear.frame(width: 0, height: 1)
       }
-      if chips { KindChips(store: store) }
       Spacer(minLength: 12)
       subfolders
       Button(store.isSelecting ? "Done" : "Select", action: store.toggleSelectMode)
@@ -77,29 +65,44 @@ private struct IconsRow: View {
         FileActions(store: store)
       }
     }
+    .padding(.leading, leading == .none ? FrameMetrics.readerLeading : FrameMetrics.inset)
+    .padding(.trailing, FrameMetrics.readerTrailing)
+    .frame(height: FrameMetrics.topRowHeight)
+    .background(WindowDragArea())
+  }
+
+  private var itemCount: some View {
+    Text(itemsLabel).font(.system(size: 12).monospacedDigit()).foregroundStyle(FramePalette.muted)
+      .lineLimit(1).fixedSize().padding(.trailing, 10)
   }
 
   private var itemsLabel: String {
     let files = store.visiblePhotos.count
-    if store.hasFileFilters || store.searchMatchCount != nil { return "\(files) of \(store.folderFileCount) items" }
+    // While a search is active the count, like the chips, describes the results.
+    if store.isSearching {
+      let count = store.searchResultCount
+      return files < count ? "\(files) of \(count) results" : "\(count) \(count == 1 ? "result" : "results")"
+    }
+    if store.hasFileFilters { return "\(files) of \(store.folderFileCount) items" }
     let total = files + store.gridFolders.count
     return "\(total) \(total == 1 ? "item" : "items")"
   }
 
   @ViewBuilder private var subfolders: some View {
-    if store.filter != .archive {
+    // A search covers the whole library, whatever Subfolders shows.
+    if store.filter != .archive, !store.isSearching {
       HStack(spacing: 6) {
         Toggle("Subfolders", isOn: Binding(get: { store.includesSubfolders }, set: { value in Task { await store.setIncludesSubfolders(value) } }))
           .toggleStyle(.checkbox).controlSize(.small).disabled(store.isFileOperation).fixedSize()
         if store.isScanningSubfolders {
           ProgressView().controlSize(.mini)
-          Button("Stop", action: store.stopRemoteScan).buttonStyle(.plain).help("Stop scanning (Escape)")
-        } else if store.remoteScanIssue != nil {
+          Button("Stop", action: store.stopSubfolderScan).buttonStyle(.plain).help("Stop scanning (Escape)")
+        } else if store.subfolderScanIssue != nil {
           Button { showsScanDetails.toggle() } label: { Image(systemName: "exclamationmark.circle") }
             .buttonStyle(.plain).help("Some subfolders have not been read").accessibilityLabel("Scan incomplete")
             .popover(isPresented: $showsScanDetails) {
               VStack(alignment: .leading, spacing: 12) {
-                Text(store.remoteScanIssue ?? "").textSelection(.enabled)
+                Text(store.subfolderScanIssue ?? "").textSelection(.enabled)
                 Button("Retry") { showsScanDetails = false; store.refresh() }
               }.font(.callout).padding(16).frame(width: 320)
             }
@@ -115,7 +118,7 @@ private struct KindChips: View {
   @ObservedObject var store: LibraryStore
   var body: some View {
     let counts = store.kindCounts
-    let folders = store.includesSubfolders ? 0 : store.subfolders.count
+    let folders = store.includesSubfolders || store.isSearching ? 0 : store.subfolders.count
     HStack(spacing: 2) {
       chip(.all, "All", (counts[.all] ?? 0) + folders)
       chip(.documents, "Documents", counts[.documents] ?? 0)
@@ -175,15 +178,16 @@ struct EmptyFilesView: View {
   private var title: String {
     if store.isReadingFolder { return "Reading folder…" }
     if store.folderReadError != nil { return "Folder unavailable" }
+    if store.isSearching { return store.searchSummary.line.hasPrefix("Searching") ? "Searching…" : "No results" }
     if store.isScanningSubfolders { return "Scanning…" }
-    if store.hasFileFilters || store.searchMatchCount != nil { return "No matching files" }
+    if store.hasFileFilters { return "No matching files" }
     return store.filter == .archive ? "Archive is empty" : "No files in this folder"
   }
   private var detail: String {
     if store.isReadingFolder { return "" }
     if let error = store.folderReadError { return error }
+    if store.isSearching { return store.hasFileFilters ? "Change the search or the filter to see other files." : "" }
     if store.hasFileFilters { return "Change the filter to see other files." }
-    if store.searchMatchCount != nil { return "Change the search to see other files." }
     if store.filter != .archive, !store.includesSubfolders, store.folderContainsSubfolders {
       return "Choose a subfolder in the sidebar, or include subfolders."
     }
@@ -193,7 +197,9 @@ struct EmptyFilesView: View {
     WorkspaceMessage(symbol: store.filter == .archive ? "archivebox" : "folder", title: title, detail: detail) {
       if store.folderReadError != nil, !store.isReadingFolder {
         Button("Retry", action: store.retrySelectedFolder).buttonStyle(FilledButtonStyle())
-      } else if store.hasFileFilters || store.searchMatchCount != nil, !store.isReadingFolder {
+      } else if store.isSearching {
+        Button("Clear Search", action: store.clearSearch).buttonStyle(FilledButtonStyle())
+      } else if store.hasFileFilters, !store.isReadingFolder {
         Button("Show all files", action: store.clearFileFilters).buttonStyle(FilledButtonStyle())
       }
     }
@@ -218,18 +224,11 @@ struct NativeContactSheet: NSViewRepresentable {
     grid.backgroundColors = [HousePalette.paper.nsColor(in: HousePalette.form)]
     context.coordinator.paperObservation = NotificationCenter.default.publisher(for: HousePalette.didChangeNotification)
       .sink { [weak grid] _ in grid?.backgroundColors = [HousePalette.paper.nsColor(in: HousePalette.form)] }
-    let layout = NSCollectionViewFlowLayout()
-    let metrics = ContactSheetMetrics(preferredWidth: store.thumbnailWidth, viewportWidth: 1_000)
-    layout.itemSize = NSSize(width: metrics.width, height: metrics.height)
-    layout.minimumInteritemSpacing = ContactSheetMetrics.columnGap
-    layout.minimumLineSpacing = ContactSheetMetrics.rowGap
-    layout.sectionInset = NSEdgeInsets(top: ContactSheetMetrics.topInset, left: ContactSheetMetrics.inset,
-                                       bottom: ContactSheetMetrics.bottomInset, right: ContactSheetMetrics.inset)
-    grid.collectionViewLayout = layout
+    grid.collectionViewLayout = ContactSheetLayout()
     grid.register(MediaCell.self, forItemWithIdentifier: MediaCell.identifier)
     grid.delegate = context.coordinator
     context.coordinator.grid = grid
-    context.coordinator.installDataSource(grid)
+    grid.dataSource = context.coordinator
     grid.onPreview = { [weak coordinator = context.coordinator] index in coordinator?.preview(index) }
     grid.onInspect = { [weak coordinator = context.coordinator] in coordinator?.inspect() }
     grid.onOpenFolder = { [weak coordinator = context.coordinator] index in coordinator?.openFolder(index) }
@@ -243,6 +242,8 @@ struct NativeContactSheet: NSViewRepresentable {
     return scroll
   }
   func updateNSView(_ view: NSScrollView, context: Context) {
+    let stage = FrameStage.start()
+    defer { FrameStage.end("gridUpdate", stage) }
     let coordinator = context.coordinator
     coordinator.store = store
     guard let grid = coordinator.grid else { return }
@@ -277,18 +278,28 @@ struct NativeContactSheet: NSViewRepresentable {
     if let key = coordinator.scopeKey { coordinator.store.gridScrollPositions[key] = view.contentView.bounds.origin.y }
     for item in coordinator.grid?.visibleItems() ?? [] { (item as? MediaCell)?.cancelLoad() }
   }
-  @MainActor final class Coordinator: NSObject, NSCollectionViewDelegate {
+  @MainActor final class Coordinator: NSObject, NSCollectionViewDelegate, NSCollectionViewDataSource {
     var store: LibraryStore
     var photos: [PhotoItem] = []
     var folders: [FolderTile] = []
-    var byID: [String: PhotoItem] = [:]
-    var folderByID: [String: FolderTile] = [:]
-    var dataSource: NSCollectionViewDiffableDataSource<Int, String>!
+    var indexes: [String: Int] = [:]
     weak var grid: MediaCollectionView?
     var paperObservation: AnyCancellable?
     var synchronizing = false
     var applyingSnapshot = false
-    var snapshotGeneration = 0
+    private func id(at index: Int) -> String {
+      index < offset ? Self.folderID(folders[index]) : photos[index - offset].id
+    }
+    /// A grid needs positions only for selected files and a viewport anchor. Remember
+    /// those lookups; ordinary cells already have their position from the collection view.
+    private func position(of id: String) -> Int? {
+      if let saved = indexes[id] { return saved }
+      return FrameStage.measure("indexTable") {
+        let index = folders.firstIndex { Self.folderID($0) == id } ?? photos.firstIndex { $0.id == id }.map { offset + $0 }
+        indexes[id] = index
+        return index
+      }
+    }
     var lastPreviewID: String?
     var scopeKey: String?
     var restoreScroll = true
@@ -296,30 +307,23 @@ struct NativeContactSheet: NSViewRepresentable {
     /// Folder identifiers cannot collide with file identifiers, which always start with the root's UUID.
     static func folderID(_ tile: FolderTile) -> String { "folder\u{1F}" + tile.path }
     private var offset: Int { folders.count }
-    func installDataSource(_ grid: MediaCollectionView) {
-      dataSource = NSCollectionViewDiffableDataSource<Int, String>(collectionView: grid) { [weak self, weak grid] collection, path, id in
-        guard let self, let grid else { return nil }
-        let item = collection.makeItem(withIdentifier: MediaCell.identifier, for: path) as! MediaCell
-        if let tile = folderByID[id] {
-          item.configureFolder(tile, active: isActive(path.item))
-        } else if let photo = byID[id] {
-          item.configure(photo, favorite: store.isFavorite(photo), changed: store.isChanged(photo), active: isActive(path.item),
-            selecting: store.isSelecting, pixelSize: grid.thumbnailPixels, previews: store.previews, companion: store.companionDescription(photo))
-        } else { return nil }
-        item.onActivate = { [weak self, weak grid] in
-          guard let self, let index = gridIndex(of: id) else { return }
-          grid?.activateItem(at: index)
-        }
-        item.onToggle = { [weak self] in
-          guard let self, let photo = byID[id] else { return }
-          store.select(photo); store.toggleCurrentSelection()
-        }
-        return item
-      }
+    func collectionView(_ collectionView: NSCollectionView, numberOfItemsInSection section: Int) -> Int {
+      folders.count + photos.count
     }
-    private func gridIndex(of id: String) -> Int? {
-      if let index = folders.firstIndex(where: { Self.folderID($0) == id }) { return index }
-      return photos.firstIndex { $0.id == id }.map { $0 + offset }
+
+    func collectionView(_ collection: NSCollectionView, itemForRepresentedObjectAt path: IndexPath) -> NSCollectionViewItem {
+      let item = collection.makeItem(withIdentifier: MediaCell.identifier, for: path) as! MediaCell
+      configure(item, at: path.item)
+      item.onActivate = { [weak self, weak item] in
+        guard let self, let item, let index = grid?.indexPath(for: item)?.item else { return }
+        grid?.activateItem(at: index)
+      }
+      item.onToggle = { [weak self, weak item] in
+        guard let self, let item, let index = grid?.indexPath(for: item)?.item,
+              photos.indices.contains(index - offset) else { return }
+        store.select(photos[index - offset]); store.toggleCurrentSelection()
+      }
+      return item
     }
     /// The focused tile: a folder the keyboard moved to, otherwise the file on show.
     private func isActive(_ index: Int) -> Bool {
@@ -329,53 +333,60 @@ struct NativeContactSheet: NSViewRepresentable {
     }
     func apply(_ next: [PhotoItem], folders nextFolders: [FolderTile], preservingViewport: Bool) {
       guard let grid, let scroll = grid.enclosingScrollView else { return }
-      let oldIDs = folders.map(Self.folderID) + photos.map(\.id)
-      let newIDs = nextFolders.map(Self.folderID) + next.map(\.id)
+      let sameOrder = FrameStage.measure("orderedIDs") {
+        next.count == photos.count && nextFolders.count == folders.count &&
+          zip(nextFolders, folders).allSatisfy { $0.path == $1.path } && zip(next, photos).allSatisfy { $0.id == $1.id }
+      }
+      if sameOrder {
+        photos = next
+        folders = nextFolders
+        return
+      }
+      let oldPhotos = photos, oldFolders = folders
       let top = grid.indexPathsForVisibleItems().min { $0.item < $1.item }
-      let oldTop = top.flatMap { oldIDs.indices.contains($0.item) ? oldIDs[$0.item] : nil }
+      let oldTop = top.flatMap { $0.item < folders.count + photos.count ? id(at: $0.item) : nil }
       let offsetY = top.flatMap { grid.collectionViewLayout?.layoutAttributesForItem(at: $0) }
         .map { scroll.contentView.bounds.minY - $0.frame.minY } ?? 0
       photos = next
       folders = nextFolders
-      byID = Dictionary(uniqueKeysWithValues: next.map { ($0.id, $0) })
-      folderByID = Dictionary(nextFolders.map { (Self.folderID($0), $0) }, uniquingKeysWith: { first, _ in first })
       grid.folderCount = nextFolders.count
-      guard oldIDs != newIDs else { return }
+      indexes.removeAll(keepingCapacity: true)
       grid.resetAnchor()
-      var snapshot = NSDiffableDataSourceSnapshot<Int, String>()
-      snapshot.appendSections([0]); snapshot.appendItems(newIDs)
-      applyingSnapshot = true
-      snapshotGeneration += 1
-      let generation = snapshotGeneration
-      // Apply a real diff without animating hundreds of shifting cells.
-      NSAnimationContext.runAnimationGroup { context in
-        context.duration = 0
-        dataSource.apply(snapshot, animatingDifferences: !oldIDs.isEmpty) { [weak self] in
-          guard let self, snapshotGeneration == generation else { return }
-          applyingSnapshot = false
-          grid.layoutSubtreeIfNeeded()
-          if preservingViewport,
-             let anchor = MediaSelection.nextPreview(in: oldIDs, current: oldTop, removing: Set(oldIDs).subtracting(newIDs)),
-             let index = newIDs.firstIndex(of: anchor),
-             let attributes = grid.collectionViewLayout?.layoutAttributesForItem(at: IndexPath(item: index, section: 0)) {
-            let y = min(max(0, attributes.frame.minY + offsetY), max(0, grid.bounds.height - scroll.contentSize.height))
-            scroll.contentView.scroll(to: NSPoint(x: 0, y: y))
-            scroll.reflectScrolledClipView(scroll.contentView)
+      if oldPhotos.count + oldFolders.count != next.count + nextFolders.count {
+        applyingSnapshot = true
+        FrameStage.measure("gridReload") { grid.reloadData() }
+        applyingSnapshot = false
+      }
+      if preservingViewport, !next.isEmpty || !nextFolders.isEmpty, let oldTop, let top {
+        var anchorIndex = position(of: oldTop)
+        if anchorIndex == nil {
+          // Only a removed viewport anchor needs the successor in the previous order.
+          let surviving = Set(next.lazy.map(\.id)).union(nextFolders.map(Self.folderID))
+          func previousID(at index: Int) -> String {
+            index < oldFolders.count ? Self.folderID(oldFolders[index]) : oldPhotos[index - oldFolders.count].id
           }
-          synchronizing = true
-          synchronizeSelection()
-          synchronizing = false
+          let after = (top.item + 1)..<(oldFolders.count + oldPhotos.count)
+          let before = (0..<top.item).reversed()
+          let anchor = after.lazy.map(previousID).first(where: surviving.contains)
+            ?? before.lazy.map(previousID).first(where: surviving.contains)
+          anchorIndex = anchor.flatMap(position)
+        }
+        if let index = anchorIndex,
+           let attributes = grid.collectionViewLayout?.layoutAttributesForItem(at: IndexPath(item: index, section: 0)) {
+          let y = min(max(0, attributes.frame.minY + offsetY), max(0, grid.bounds.height - scroll.contentSize.height))
+          scroll.contentView.scroll(to: NSPoint(x: 0, y: y))
+          scroll.reflectScrolledClipView(scroll.contentView)
         }
       }
     }
     func synchronizeSelection() {
       guard !applyingSnapshot, let grid else { return }
       let offset = offset
-      let indexes = Set(photos.enumerated().compactMap { store.batchSelection.ids.contains($0.element.id) ? IndexPath(item: $0.offset + offset, section: 0) : nil })
+      let indexes = Set(store.batchSelection.ids.compactMap { self.position(of: $0).map { IndexPath(item: $0, section: 0) } })
       if grid.selectionIndexPaths != indexes { grid.selectionIndexPaths = indexes }
       let folderFocused = grid.currentIndex.map { $0 < offset } ?? false
       if !folderFocused || lastPreviewID != store.selectionID {
-        grid.currentIndex = photos.firstIndex { $0.id == store.selectionID }.map { $0 + offset }
+        grid.currentIndex = store.selectionID.flatMap(position)
       }
       if lastPreviewID != store.selectionID {
         lastPreviewID = store.selectionID
@@ -405,10 +416,12 @@ struct NativeContactSheet: NSViewRepresentable {
         let photo = photos[index - offset]
         cell.configure(photo, favorite: store.isFavorite(photo), changed: store.isChanged(photo), active: isActive(index),
           selecting: store.isSelecting, pixelSize: grid?.thumbnailPixels ?? 384, previews: store.previews,
-          companion: store.companionDescription(photo))
+          companion: store.companionDescription(photo), cacheImage: !store.isSearching || photo.remote != nil)
       }
     }
     func updateVisibleThumbnails() {
+      let stage = FrameStage.start()
+      defer { FrameStage.end("visibleCells", stage) }
       guard !applyingSnapshot, let grid else { return }
       for path in grid.indexPathsForVisibleItems() { configure(grid.item(at: path) as? MediaCell, at: path.item) }
     }
@@ -435,6 +448,37 @@ struct NativeContactSheet: NSViewRepresentable {
       store.selectFolder(folders[index].path)
     }
     func clear() { grid?.deselectAll(nil); syncSelection() }
+  }
+}
+
+/// Equal-sized tiles have an arithmetic position. Ask AppKit for cells only in the rows intersecting its rect.
+@MainActor private final class ContactSheetLayout: NSCollectionViewLayout {
+  var metrics = ContactSheetMetrics(preferredWidth: ContactSheetMetrics.defaultThumbnailWidth, viewportWidth: 1000)
+  private var count: Int { collectionView?.numberOfItems(inSection: 0) ?? 0 }
+  private var rowHeight: CGFloat { metrics.height + ContactSheetMetrics.rowGap }
+  override var collectionViewContentSize: NSSize {
+    let rows = (count + metrics.columns - 1) / metrics.columns
+    return NSSize(width: collectionView?.bounds.width ?? 0, height: ContactSheetMetrics.topInset +
+      CGFloat(rows) * rowHeight - (rows == 0 ? 0 : ContactSheetMetrics.rowGap) + ContactSheetMetrics.bottomInset)
+  }
+  override func layoutAttributesForItem(at path: IndexPath) -> NSCollectionViewLayoutAttributes? {
+    guard path.item < count else { return nil }
+    let attr = NSCollectionViewLayoutAttributes(forItemWith: path)
+    let column = path.item % metrics.columns, row = path.item / metrics.columns
+    let width = collectionView?.bounds.width ?? 0
+    let gap = metrics.columns > 1 ? max(ContactSheetMetrics.columnGap,
+      (width - 2 * ContactSheetMetrics.inset - CGFloat(metrics.columns) * metrics.width) / CGFloat(metrics.columns - 1)) : 0
+    attr.frame = NSRect(x: ContactSheetMetrics.inset + CGFloat(column) * (metrics.width + gap),
+      y: ContactSheetMetrics.topInset + CGFloat(row) * rowHeight, width: metrics.width, height: metrics.height)
+    return attr
+  }
+  override func layoutAttributesForElements(in rect: NSRect) -> [NSCollectionViewLayoutAttributes] {
+    guard count > 0 else { return [] }
+    let rows = CGFloat((count + metrics.columns - 1) / metrics.columns)
+    let first = Int(min(rows, max(0, floor((rect.minY - ContactSheetMetrics.topInset) / rowHeight)))) * metrics.columns
+    let end = min(count, Int(min(rows, max(0, ceil((rect.maxY - ContactSheetMetrics.topInset) / rowHeight)))) * metrics.columns)
+    guard first < end else { return [] }
+    return (first..<end).compactMap { layoutAttributesForItem(at: IndexPath(item: $0, section: 0)) }
   }
 }
 
@@ -483,14 +527,13 @@ struct NativeContactSheet: NSViewRepresentable {
     onLayoutChange?()
   }
   private func resizeThumbnails() {
-    guard bounds.width > 0, let layout = collectionViewLayout as? NSCollectionViewFlowLayout else { return }
-    let size = NSSize(width: metrics.width, height: metrics.height)
-    guard size != layout.itemSize else { return }
+    guard bounds.width > 0, let layout = collectionViewLayout as? ContactSheetLayout else { return }
+    guard layout.metrics != metrics else { return }
     let top = indexPathsForVisibleItems().min { $0.item < $1.item }
     let offset = top.flatMap { layout.layoutAttributesForItem(at: $0) }.map {
       (enclosingScrollView?.contentView.bounds.minY ?? 0) - $0.frame.minY
     } ?? 0
-    layout.itemSize = size
+    layout.metrics = metrics
     layout.invalidateLayout()
     layoutGeneration += 1
     let generation = layoutGeneration
@@ -508,8 +551,8 @@ struct NativeContactSheet: NSViewRepresentable {
   }
   override func viewDidMoveToWindow() {
     super.viewDidMoveToWindow()
-    // A grid rebuilt while someone types elsewhere must not take the keyboard from that text control.
-    guard let window, !TypingGuard.isEditingText(window.firstResponder) else { return }
+    // A grid rebuilt while someone types elsewhere must not take the keyboard from that text control or the results.
+    guard let window, TypingGuard.field(for: window.firstResponder) == nil else { return }
     window.makeFirstResponder(self)
   }
   override func mouseDown(with event: NSEvent) {
@@ -623,6 +666,8 @@ struct NativeContactSheet: NSViewRepresentable {
   private var task: Task<Void, Never>?
   private var contentID: String?
   private var previewSettingsID: String?
+  private var renderedPhoto: PhotoItem?
+  private var renderedCompanion: String?
   private var previewSession: PreviewSession<FramePreviewContent>?
   private var requestedPixels = 0
   private var loadedPixels = 0
@@ -637,13 +682,14 @@ struct NativeContactSheet: NSViewRepresentable {
   }
   override func loadView() { view = ThumbnailCard() }
   override var isSelected: Bool { didSet { card.selected = isSelected } }
-  override func prepareForReuse() { super.prepareForReuse(); cancelLoad(); contentID = nil; loadedPixels = 0 }
+  override func prepareForReuse() { super.prepareForReuse(); cancelLoad(); renderedPhoto = nil; contentID = nil; loadedPixels = 0 }
   func cancelLoad() {
     task?.cancel(); task = nil; requestedPixels = 0
     let session = previewSession; previewSession = nil; session?.invalidate()
     if let session { Task { await session.close() } }
   }
   func configureFolder(_ tile: FolderTile, active: Bool) {
+    renderedPhoto = nil
     if contentID != nil || card.kind != .folder {
       cancelLoad(); contentID = nil; loadedPixels = 0
       card.picture = nil
@@ -660,8 +706,13 @@ struct NativeContactSheet: NSViewRepresentable {
     card.toolTip = tile.path
   }
   func configure(_ photo: PhotoItem, favorite: Bool, changed: Bool, active: Bool, selecting: Bool, pixelSize: Int,
-                 previews: FrameComposition, companion: String?) {
+                 previews: FrameComposition, companion: String?, cacheImage: Bool = true) {
     let settingsID = previews.settingsID(for: photo)
+    if renderedPhoto == photo, renderedCompanion == companion, previewSettingsID == settingsID,
+       card.favorite == favorite, card.changed == changed, card.selecting == selecting, card.active == active,
+       photo.format.isDocument || max(loadedPixels, requestedPixels) >= pixelSize { return }
+    renderedPhoto = photo
+    renderedCompanion = companion
     card.favorite = favorite
     card.changed = changed
     card.selecting = selecting
@@ -696,7 +747,7 @@ struct NativeContactSheet: NSViewRepresentable {
       // Keep the previous pixels visible while dragging; decode only after resizing settles.
       try? await Task.sleep(for: .milliseconds(80))
       guard !Task.isCancelled else { return }
-      let session = try? await previews.image(photo, pixels: pixelSize, priority: 1)
+      let session = try? await previews.image(photo, pixels: pixelSize, priority: 1, cacheImage: cacheImage)
       guard !Task.isCancelled, session?.isClosed != true, let self, contentID == photo.contentID, previewSettingsID == settingsID else { await session?.close(); return }
       let old = previewSession; previewSession = session; old?.invalidate(); await old?.close()
       guard !Task.isCancelled, session?.isClosed != true, contentID == photo.contentID, previewSettingsID == settingsID else { await session?.close(); return }

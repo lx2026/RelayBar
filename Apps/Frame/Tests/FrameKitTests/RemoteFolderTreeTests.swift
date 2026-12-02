@@ -171,10 +171,10 @@ final class RemoteFolderTreeTests: XCTestCase {
       remoteOpenRecorder: { _, _ in })
     await store.openRemote(source, path: "/photos")
     await store.setIncludesSubfolders(true)
-    store.stopRemoteScan()
+    store.stopSubfolderScan()
     try await Task.sleep(for: .milliseconds(80))
     XCTAssertEqual(store.photos.count, 1)
-    XCTAssertNotNil(store.remoteScanIssue)
+    XCTAssertNotNil(store.subfolderScanIssue)
     await store.openRemote(source, path: "/photos/B")
     for _ in 0..<100 where store.isScanningSubfolders { try await Task.sleep(for: .milliseconds(5)) }
     XCTAssertTrue(store.photos.allSatisfy { $0.folderRelativePath == "/photos/B" })

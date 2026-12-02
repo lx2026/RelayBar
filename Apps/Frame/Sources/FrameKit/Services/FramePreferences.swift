@@ -28,6 +28,7 @@ struct FramePreferenceDocument: Codable, Equatable {
         var maximumBytes: Int64
     }
 
+    var recentFiles: [String: [String]] = [:]
     var display = FramePreferenceValues()
     /// Only formats the user changed are stored; every other format uses its default.
     var previews: [String: Preview] = [:]
@@ -64,6 +65,7 @@ extension FramePreferenceDocument {
     /// Reads every key as before. A document written before plugins existed has no `plugins` key and gets the defaults.
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
+        recentFiles = try container.decodeIfPresent([String: [String]].self, forKey: .recentFiles) ?? [:]
         display = try container.decode(FramePreferenceValues.self, forKey: .display)
         previews = try container.decode([String: Preview].self, forKey: .previews)
         importedDocumentLayouts = try container.decode(Bool.self, forKey: .importedDocumentLayouts)

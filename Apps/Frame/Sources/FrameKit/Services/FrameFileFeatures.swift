@@ -59,12 +59,40 @@ final class FrameFeatureWork {
         for cancel in cancellations.values { cancel() }
     }
 
-    func run<Value: Sendable>(roots: [URL], rootID: UUID? = nil, allowRetired: Bool = false, operation: @escaping @Sendable () async throws -> Value,
-                             receipt: @escaping @MainActor (Value) -> Void = { _ in }) async throws -> Value {
-        try await run(job: {
-            Task.detached(priority: .userInitiated) {
+    /// One borrow and owned worker for a short run of files from the current local listing.
+    func readSearchBatch(_ photos: [PhotoItem], makeReader: @escaping @Sendable () -> (PhotoItem) throws -> SearchTextRead?) async throws -> [SearchTextRead?] {
+        guard let id = photos.first?.rootID, let access else { throw CancellationError() }
+        let root = try SearchReadTiming.measure("access") { try access.borrowSearchRoot(id) }
+        defer { root.lease.release() }
+        let prefix = root.path == "/" ? "/" : root.path + "/"
+        let priority = SearchReadPriority.current
+        let values = try await run(roots: [], priority: .userInitiated) {
+            let read = makeReader()
+            var values: [SearchTextRead?] = []
+            for photo in photos {
                 try Task.checkCancellation()
-                return try await operation()
+                try await priority?.waitForDocument()
+                guard photo.rootID == id, photo.remote == nil,
+                      photo.fileMembers.allSatisfy({ $0.url.standardizedFileURL.path.hasPrefix(prefix) }) else {
+                    values.append(nil)
+                    continue
+                }
+                do { values.append(try autoreleasepool { try read(photo) } ?? SearchTextRead(text: "")) }
+                catch { values.append(nil) }
+            }
+            return values
+        }
+        guard isActive else { throw CancellationError() }
+        return values
+    }
+
+    func run<Value: Sendable>(roots: [URL], rootID: UUID? = nil, allowRetired: Bool = false, priority: TaskPriority = .userInitiated, operation: @escaping @Sendable () async throws -> Value,
+                             receipt: @escaping @MainActor (Value) -> Void = { _ in }) async throws -> Value {
+        let observer = SearchReadTiming.observe
+        return try await run(job: {
+            Task.detached(priority: priority) {
+                try Task.checkCancellation()
+                return try await SearchReadTiming.$observe.withValue(observer) { try await operation() }
             }
         }, receipt: receipt, roots: roots, rootID: rootID, allowRetired: allowRetired)
     }
@@ -79,14 +107,16 @@ final class FrameFeatureWork {
         guard let context else { throw CompositionError("File feature is unavailable.") }
         try context.checkActive()
         let generation = cancellationGeneration
+        let admitted = SearchReadTiming.start()
         return try await context.effects.run { [self] in
+            SearchReadTiming.end("admission", admitted)
             try context.checkActive()
             guard generation == cancellationGeneration else { throw CancellationError() }
             let lease: FrameLocalAccessLease?
             if roots.isEmpty { lease = nil }
             else {
                 guard let access else { throw CompositionError("Local folders are unavailable.") }
-                lease = try access.acquire(roots, rootID: rootID, allowRetired: allowRetired)
+                lease = try SearchReadTiming.measure("access") { try access.acquire(roots, rootID: rootID, allowRetired: allowRetired) }
             }
             defer { lease?.release() }
             let task = job()
