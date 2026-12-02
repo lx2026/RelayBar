@@ -353,7 +353,7 @@
                                         height: pad ? 850 : 600, width: pad ? 960 : 390, comments: review) { web in
             await review.attach(web, document: study, literal: false, files: demo)
             find.attach(web, literal: false)
-            find.search(query)
+            find.query = query
             let deadline = ContinuousClock.now + .seconds(4)
             while find.count == 0 {
               guard .now < deadline else { throw CompositionError("Gallery find fixture has no matches.") }

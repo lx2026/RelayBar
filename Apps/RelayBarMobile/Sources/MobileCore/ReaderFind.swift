@@ -4,7 +4,9 @@ import WebKit
 
 @MainActor package final class ReaderFind: ObservableObject {
   @Published package var presented = false
-  @Published package private(set) var query = ""
+  @Published package var query = "" {
+    didSet { applyQuery() }
+  }
   @Published package private(set) var count = 0
   @Published package private(set) var position = 0
   private weak var web: WKWebView?
@@ -23,14 +25,13 @@ import WebKit
   package func attach(_ view: WKWebView, literal: Bool) {
     web = view
     self.literal = literal
-    search(query)
+    applyQuery()
   }
 
-  package func search(_ value: String) {
-    query = value
+  private func applyQuery() {
     position = 0
     count = 0
-    run("return window.frameFind.query(text, literal)", ["text": value, "literal": literal])
+    run("return window.frameFind.query(text, literal)", ["text": query, "literal": literal])
   }
 
   package func mark(words: [String], line: Int, document: ReadDocument, in view: WKWebView, literal: Bool) async -> Bool {
@@ -58,7 +59,7 @@ import WebKit
 
   package func close() {
     presented = false
-    search("")
+    query = ""
   }
 
   private func run(_ script: String, _ arguments: [String: Any]) {

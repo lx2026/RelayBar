@@ -265,7 +265,7 @@ struct ReaderScreen: View {
               if snapshot {
                 Text(find.query).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
               } else {
-                TextField("Find in document", text: Binding(get: { find.query }, set: find.search))
+                TextField("Find in document", text: $find.query)
                   .focused($findFocused).onSubmit { find.step(1) }
               }
               if !find.query.isEmpty {

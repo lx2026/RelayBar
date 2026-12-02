@@ -9,7 +9,7 @@ import XCTest
       files: nil, scripts: false, internet: false)
     let find = ReaderFind()
     preview.find = find
-    find.search("cafe noir")
+    find.query = "cafe noir"
     try await preview.load()
     try await until { find.count == 2 && find.position == 1 }
     find.step(-1)
@@ -19,6 +19,8 @@ import XCTest
     let marks = try await preview.web.evaluateJavaScript("CSS.highlights.get('frame-find').size",
                                                          in: nil, contentWorld: .defaultClient)
     XCTAssertEqual(marks as? Int, 2)
+    find.query = "another"
+    try await until { find.count == 1 && find.position == 1 }
     find.close()
     let remaining = try await preview.web.evaluateJavaScript("CSS.highlights.has('frame-find')",
                                                              in: nil, contentWorld: .defaultClient)
@@ -46,7 +48,7 @@ extension ReaderFindTests {
     let preview = try await HTMLPreview(path: doc.path, html: XCTUnwrap(doc.html), files: nil, scripts: false, internet: false)
     let find = ReaderFind()
     preview.find = find
-    find.search("cafe noir")
+    find.query = "cafe noir"
     try await preview.load()
     try await until { find.count == 2 }
 
