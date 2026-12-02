@@ -218,7 +218,7 @@ final class FolderOpeningTests: XCTestCase {
       SearchReadTiming.$observe.withValue({ name, duration in
         costs.withLock { $0[name, default: .zero] += duration }
       }) {
-        FileListSearch.$observeRead.withValue({ read, matching in
+        SearchReadTiming.$observeRead.withValue({ read, matching in
           lastRead.withLock { $0 = .now }
           work.withLock { $0.0 += read; $0.1 += matching }
         }) { store.setSearchQuery(term) }

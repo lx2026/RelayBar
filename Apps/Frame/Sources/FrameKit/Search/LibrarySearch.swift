@@ -539,13 +539,11 @@ import PreviewSupport
     case matched([Read])
   }
 
-  /// The opt-in disk probe totals concurrent reader and matching work separately.
-  @TaskLocal nonisolated static var observeRead: (@Sendable (Duration, Duration) -> Void)?
   private nonisolated static func read(_ candidates: [Candidate], from source: any LibrarySearchTextSource,
                                        batch: SearchBatchReader?, rule: SearchTextRule,
                                        cache: SearchTextCache) async -> BatchEvent {
     let generation = cache.writeGeneration
-    let start = observeRead == nil ? nil : ContinuousClock.now
+    let start = SearchReadTiming.observeRead == nil ? nil : ContinuousClock.now
     let values: [SearchTextRead?]
     do {
       if let batch { values = try await batch(candidates.map { $0.entry.photo }) }
@@ -556,6 +554,7 @@ import PreviewSupport
   }
 
   private nonisolated static func match(_ batch: LoadedBatch, cache: SearchTextCache) -> [Read] {
+    let observeRead = SearchReadTiming.observeRead
     let start = observeRead == nil ? nil : ContinuousClock.now
     defer { if let start, let readTime = batch.readTime { observeRead?(readTime, start.duration(to: .now)) } }
     return batch.candidates.enumerated().map { index, candidate in

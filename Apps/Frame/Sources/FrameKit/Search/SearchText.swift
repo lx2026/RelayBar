@@ -205,6 +205,8 @@ public final class SearchTextCache: @unchecked Sendable {
 /// The release probe sums elapsed worker time. Detached file jobs explicitly inherit the observer.
 enum SearchReadTiming {
   @TaskLocal static var observe: (@Sendable (String, Duration) -> Void)?
+  /// Reports the time spent reading a batch and matching its text.
+  @TaskLocal static var observeRead: (@Sendable (Duration, Duration) -> Void)?
   static func start() -> ContinuousClock.Instant? { observe == nil ? nil : .now }
   static func end(_ name: String, _ start: ContinuousClock.Instant?) {
     if let start { observe?(name, start.duration(to: .now)) }
