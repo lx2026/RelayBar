@@ -481,7 +481,7 @@ final class SFTPRemoteFileService: RemoteFileServing, @unchecked Sendable {
         let data = try JSONEncoder().encode(input)
         guard data.count <= 8 * 1_024 * 1_024 else { throw BridgeError("Asset request is too large.") }
         let result = try await run(server: server, batchInput: String(decoding: data, as: UTF8.self),
-                                   frameHelper: true)
+                                   frameHelper: true, keepSearchInputOpen: ["search", "names"].contains(input.action))
         guard !result.exceededOutputLimit else { throw BridgeError("Remote preview exceeded its output limit.") }
         guard result.status == 0 else {
             let message = Self.friendlyMessage(from: result.error)
@@ -1154,7 +1154,8 @@ final class SFTPRemoteFileService: RemoteFileServing, @unchecked Sendable {
         batchInput: String,
         diagnosticLevel: Int = 0,
         requiredSessionToken: String? = nil,
-        frameHelper: Bool = false
+        frameHelper: Bool = false,
+        keepSearchInputOpen: Bool = false
     ) async throws -> CommandResult {
         let controlSocket: URL?
         if let connectionSession {
@@ -1234,6 +1235,7 @@ final class SFTPRemoteFileService: RemoteFileServing, @unchecked Sendable {
                     }
 
                     let finish: @Sendable (Int32) -> Void = { status in
+                        defer { withExtendedLifetime(inputPipe) {} }
                         outputMonitor.cancel()
                         if
                             Self.fileSize(at: outputURL) > outputLimit
@@ -1299,11 +1301,11 @@ final class SFTPRemoteFileService: RemoteFileServing, @unchecked Sendable {
                     }
 
                     do {
-                        try inputPipe.fileHandleForWriting.write(contentsOf: Data(batchInput.utf8))
+                        try inputPipe.fileHandleForWriting.write(contentsOf: Data((keepSearchInputOpen ? batchInput + "\n" : batchInput).utf8))
                     } catch {
                         processBox.cancel()
                     }
-                    try? inputPipe.fileHandleForWriting.close()
+                    if !keepSearchInputOpen { try? inputPipe.fileHandleForWriting.close() }
                 } catch {
                     try? fileManager.removeItem(at: temporaryDirectory)
                     continuation.resume(throwing: error)

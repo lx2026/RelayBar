@@ -29,6 +29,38 @@ public struct BridgeHandoff: Codable, Sendable {
   public let path: String
   public let focus: [String]
 }
+public struct BridgeSearchHit: Codable, Sendable {
+  public var entry: BridgeEntry
+  public var rank: Int
+  public var snippet: String?
+  public var line: Int?
+}
+
+public struct BridgeSearchResult: Codable, Sendable {
+  public var hits: [BridgeSearchHit]
+  public var files: Int
+  public var folders: Int
+  public var matched: Int
+  public var notice: String?
+}
+
+/// Paths are relative to the granted root. Modification times correspond to files by position.
+public struct BridgeNames: Codable, Sendable {
+  public let files: [String]
+  public let modified: [Double]
+  public let folders: [String]
+  public let notice: String?
+}
+
+public struct BridgeComments: Codable, Sendable {
+  /// A nil fingerprint means the file does not exist.
+  public var fingerprint: String?
+  public var text: String?
+  public var unreadable: Bool?
+  public var conflict: Bool?
+  public init() {}
+}
+
 public struct BridgeRequest: Codable, Sendable {
   public var version = FrameBridgeEnvironment.protocolVersion
   public var operation: String
@@ -44,6 +76,10 @@ public struct BridgeRequest: Codable, Sendable {
   public var fingerprint: String?
   public var targets: [BridgeDeleteTarget]?
   public var paths: [String]?
+  public var openLibrary: Bool?
+  public var libraryID: UUID?
+  public var query: String?
+  public var commentText: String?
   public init(_ operation: String) { self.operation = operation }
 }
 public struct BridgeDeleteTarget: Codable, Sendable {
@@ -67,6 +103,8 @@ public struct BridgeResponse: Codable, Sendable {
   /// A verified directory to retry when an explicitly opened library path contains a symlink.
   public var resolvedFolder: String?
   public var status = "ready"
+  public var capabilities: [String]?
+  public var libraryID: UUID?
   public var sources: [BridgeSource]?
   public var locations: [BridgeLocation]?
   public var entries: [BridgeEntry]?
@@ -105,9 +143,15 @@ public struct BridgeAssetInput: Codable, Sendable {
   public var fingerprint: String?
   public var batch: [BridgeAssetInput]?
   public var paths: [String]?
+  public var query: String?
+  public var document: String?
+  public var commentText: String?
   public init(action: String, root: String) { self.action = action; self.root = root }
 }
 public struct BridgeAssetResult: Codable, Sendable {
+  public var names: BridgeNames?
+  public var search: BridgeSearchResult?
+  public var comments: BridgeComments?
   public var companions: [BridgeCompanionText]?
   public var entries: [BridgeEntry]?
   public var fingerprint: String?

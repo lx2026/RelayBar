@@ -3,10 +3,10 @@
 Frame is a native macOS folder viewer for images, video, Markdown, HTML and text. Open an existing folder, browse its tree or thumbnails, and inspect files beside their metadata. Nothing is imported. General files stay visible even when they have no preview.
 
 - **Stable 1.6.0:** there is no stable Frame release, and stable RelayBar 1.6.0 does not include the Frame integration.
-- Frame 2.0.0 Beta 5 (build 26) runs on macOS 14 or later on Apple silicon. [Download Beta 5](https://github.com/lx2026/RelayBar/releases/tag/frame-v2.0.0-beta.5)
+- Frame 2.0.0 Beta 6 (build 34) runs on macOS 14 or later on Apple silicon. [Download Beta 6](https://github.com/lx2026/RelayBar/releases/tag/frame-v2.0.0-beta.6)
 - Frame 2.0.0 Beta 3 (build 23) runs on macOS 14 or later and is the final release for Intel Macs. Subsequent releases require Apple silicon. [Download Beta 3](https://github.com/lx2026/RelayBar/releases/tag/frame-v2.0.0-beta.3)
 
-Local folders work independently. For remote folders in Frame Beta 5, use [RelayBar Beta 5](https://github.com/lx2026/RelayBar/releases/tag/v2.0.0-beta.5). For remote folders in Beta 3, use RelayBar 2.0.0 Beta 3. Development builds can pair with RelayBar from the same source revision. [RelayBar Beta 3](https://github.com/lx2026/RelayBar/releases/tag/v2.0.0-beta.3)
+Local folders work independently. For remote folders in Frame Beta 6, use [RelayBar Beta 6](https://github.com/lx2026/RelayBar/releases/tag/v2.0.0-beta.6). For remote folders in Beta 3, use RelayBar 2.0.0 Beta 3. Development builds can pair with RelayBar from the same source revision. [RelayBar Beta 3](https://github.com/lx2026/RelayBar/releases/tag/v2.0.0-beta.3)
 
 Both apps use bridge v7, and older bridge versions are rejected. Frame updates manually. Hand acceptance in the running app and against live SSH hosts is not finished. See the [paired-app README](../../README.md) and the [reader layout verification](../../docs/verification/068-frame-reader-layout.md).
 
@@ -21,7 +21,9 @@ Both apps use bridge v7, and older bridge versions are rejected. Frame updates m
 - A dot marks files changed since they were last opened in Frame. Only file times are compared, never the Mac's clock, and the first listing of a folder sets its baseline, so nothing is marked then.
 - Local deletion uses macOS Trash with Undo. Remote Delete is immediate and permanent, without confirmation or Undo; Archive/Restore is a separate action.
 - Drag the divider to size the library column between 200 and 420 points. The column width and thumbnail size are remembered.
-- Prompt Search is on by default: filter by filenames and companion text, with Command-F to focus it. Paper Appearance, also on by default, draws Frame's warm paper colours; off, Frame uses standard macOS colours. Switch either in **Frame → Plugins…**, which also shows a map of the running features.
+- The field above the tree searches the whole library (Command-Shift-F): every file by name and path, and Markdown and plain-text files by their content. Prompt Search, on by default, adds the text of images (their prompts and notes). Paper Appearance, also on by default, draws Frame's warm paper colours; off, Frame uses standard macOS colours. Manage plugins in **Frame → Plugins…**, which also shows a map of the running features.
+
+Beta 6 searches linked libraries on the SSH host, including folders you haven’t opened. An older RelayBar limits the search to names in folders Frame has listed.
 
 ## Read documents
 
@@ -29,9 +31,25 @@ Markdown shares RelayBar's renderer: highlighted code with Copy, typeset math, f
 
 Markdown and HTML have a Rendered/Source switch; Source shows the file's own text, monospaced and wrapped. Beside rendered Markdown, **On this page** lists the second- and third-level headings, marks the section being read and scrolls to a heading you choose. It is hidden with fewer than two headings, when the column is too narrow, and after Hide Details.
 
+Use **⌘F** to find text in the open document. **⇧F** also opens find in Markdown, Source, text and JSON when the tree or document has focus. **⌘G** and **⇧⌘G** move between matches. **⇧⌘F** searches across documents.
+
+Select a passage and choose **Comment** or press **⌥⌘M**. The comments button opens existing notes and replies. Frame saves comments beside the document in `.frame/comments/<filename>.json` and hides that folder in the browser. On a compatible linked host, comments are saved in the same place over SSH. These features are available in Beta 6.
+
 HTML previews run page scripts and may load online resources. An HTML page fills the reader column as a white card. The viewer exposes no file-action, shell or clipboard bridge to HTML. Documents are limited to 10 MiB. [Document and bridge boundaries](../../docs/system-specs/shared/security-boundaries.md).
 
 Frame is sandboxed. Local access comes from user-selected folders. Remote access goes through RelayBar's authenticated local bridge; RelayBar owns SSH configuration and credentials, and asks once before Frame may reach remote folders. Remote folders need Python 3 on the server; image previews and metadata also need Pillow, and video posters ffmpeg and ffprobe. Nothing is installed on the server automatically. Preview caches are temporary and cleared when the session ends. Frame does not add to or change RelayBar's recent-folder history.
+
+## Answering comments with an agent
+
+For `notes/report.md`, open `notes/.frame/comments/report.md.json`. Point tools that skip hidden folders directly at the document’s sibling `.frame/comments` directory. Version 1 records the document path and hash. Each comment has an ID, status, body, quote with surrounding context, view and creation time. It can also have source lines, an edit time and replies. Copy All includes the file path and IDs.
+
+Three lines for a project’s AGENTS.md:
+
+```text
+Read review notes in the document’s sibling .frame/comments/<filename>.json.
+Answer by comment ID: append a reply with author, created (ISO 8601) and body, or set status to resolved.
+Preserve every other field and reread the file before saving concurrent edits.
+```
 
 ## Build and test
 

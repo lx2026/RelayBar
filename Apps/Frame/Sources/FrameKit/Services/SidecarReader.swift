@@ -9,11 +9,14 @@ public enum SidecarReader {
   /// The file's whole text for searching: not reformatted and not shortened for display.
   /// Nil for a file that is too large or is not text; throws when the file cannot be read.
   public static func searchableText(_ file: AssetFile) throws -> String? {
-    try file.validate()
+    try SearchReadTiming.measure("validation") { try file.validate() }
+    let started = SearchReadTiming.start()
+    defer { SearchReadTiming.end("read", started) }
     guard file.size <= maximumBytes else { return nil }
     let handle = try FileHandle(forReadingFrom: file.url)
     defer { try? handle.close() }
-    let data = try handle.read(upToCount: maximumBytes + 1) ?? Data()
+    let data = try handle.read(upToCount: min(maximumBytes, max(0, Int(file.size))) + 1) ?? Data()
+    guard data.count == file.size else { throw AssetError("File changed while reading.") }
     guard data.count <= maximumBytes, !data.contains(0) else { return nil }
     return String(data: data, encoding: .utf8)
   }

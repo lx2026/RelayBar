@@ -4,12 +4,33 @@ Notable RelayBar changes are recorded here, with Frame from 2.0.0.
 
 ## Unreleased
 
-- Frame lists folders and files newest first, groups dot names under a counted Show row and displays recovery instructions for recognized SSH failures.
-- File Search drops stale results from unreadable folders and uses space freed by removed folders when indexing replacements. Frame supports keyboard activation of the hidden-items row. Frame and mobile include the count in its accessibility label.
-- Frame reads compressed PNG prompts locally. Frame and mobile show generation settings and camera details under the same labels. Mobile sorts equal timestamps by name and uses the shared recovery text for recognized connection failures.
+- Frame finds every matching document when capitalization or trailing spaces change during a library search.
+- File Search prepares names as each folder arrives.
+- On iPhone and iPad, find within an open document, search Markdown and text by content, or open a recent file with Command-O. File Search highlights matching letters and opens body results at the matching passage.
+- Mobile readers can annotate passages on a host and exchange comments with Frame through the same version 1 files. The mobile comments list shows source lines and replies together and groups resolved comments under one disclosure.
+- File Search drops stale results from unreadable folders and uses space freed by removed folders when indexing replacements.
+- Mobile sorts equal timestamps by name and shows recovery instructions for recognized connection failures.
 
+## [Paired macOS 2.0.0 Beta 6](https://github.com/lx2026/RelayBar/releases/tag/v2.0.0-beta.6) - 2026-12-01
+
+RelayBar build 35 pairs with [Frame build 34](https://github.com/lx2026/RelayBar/releases/tag/frame-v2.0.0-beta.6). Both update by manual download.
+
+- Frame reuses file names across searches and keeps recently searched document and prompt text in memory. On this Mac it reads Markdown and plain text before image prompts, pausing between files when a document opens. The Icons grid lays out the rows in view.
+- Frame now records its shutdown steps and bounds the cleanup wait at ten seconds.
+- Frame’s Open Quickly… (⌘O) finds files and folders by letters in their names or paths, including in linked libraries, and remembers recently read files per library. Open Folder… (⇧⌘O) goes straight to the folder panel. Library search and document find now lay out the magnifier, editor and clear button separately.
+- Frame lists folders and files newest first, groups dot names under a counted Show row and displays recovery instructions for recognized SSH failures.
+- Frame supports keyboard activation of the hidden-items row and includes the count in its accessibility label.
+- Frame reads compressed PNG prompts locally. Frame shows generation settings and camera details under the same labels.
 - Frame opens `.mdown` and `.mkd` as Markdown and `.text` as plain text. Pin and Unpin use a pin icon and keep existing saved items.
 - Frame enables More Image Formats by default. Switching it off leaves JPEG and PNG previews enabled.
+- Frame opens any folder at its top level at once, even one with tens of thousands of entries, and fills Subfolders in progressively without holding the window. The Subfolders scan skips `node_modules`, `build` and similar folders (choosing one scans it), stops at 10,000 folders or 100,000 files, and can be stopped. "Reading folder…" offers Cancel after five seconds, and a remote listing with no reply for 75 seconds ends in the error state with Retry.
+- Frame searches the whole library from the field above the tree (Edit ▸ Search Library…, Command-Shift-F): every file by name and path, and Markdown and plain-text files by their content, in any folder whether or not it was opened. Results are listed in place of the tree and, in Icons mode, in the grid; typing never changes the file on show, and choosing a result opens it with the list kept. Prompt Search now adds the text of images to that search, and its description in Frame and the mobile app says so. With an updated RelayBar, the same search runs on the linked SSH host, including folders Frame has never opened. Older v7 hosts retain name search in listed folders.
+- Linked search waits 400 ms after typing. A single ASCII letter or digit shows listed-folder matches. Changing the query stops the previous host walk.
+- The rounded find field opens with ⌘F or with ⇧F in Markdown, Source, JSON and plain text. Library search marks use a quieter color than find or comment marks. ⌘G and ⇧⌘G move between matches. Choosing a library text result opens the matching passage.
+- Frame adds Comments, a plugin that is on by default. Select a passage in a local document or a document on a compatible linked SSH host and choose Comment, Edit ▸ Add Comment (⌥⌘M) or Add Comment in the page's menu. Comments are marked in the page, listed behind a button in the top row, and can be edited, resolved, reopened, deleted and copied as Markdown. They are saved beside the document in `.frame/comments/<name>.json`, which an agent or a person can read and reply to; Frame shows those replies and never writes them. A file Frame cannot read is left as it is.
+- Copy All includes the comments-file path, comment IDs and instructions for replying. Frame checks linked comments with the active reader’s document timestamps. RelayBar preserves file permissions when saving replies and resolutions.
+- Frame never lists, counts, scans or searches a folder named `.frame`, in local or remote libraries.
+- Markdown with CRLF or CR line endings is read line by line in all three apps, so front matter, footnotes and other Obsidian syntax work as they do with LF.
 
 ## [RelayBar 2.0.0 Beta 5](https://github.com/lx2026/RelayBar/releases/tag/v2.0.0-beta.5) - 2026-11-20
 

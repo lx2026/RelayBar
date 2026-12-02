@@ -1,5 +1,6 @@
 import AppKit
 import FrameKit
+import PreviewSupport
 import SwiftUI
 import WebKit
 
@@ -7,11 +8,13 @@ struct DocumentPreview: View {
   let photo: PhotoItem
   @ObservedObject var store: LibraryStore
   @ObservedObject private var renderer: DocumentRenderer
+  @ObservedObject private var comments: DocumentComments
   init(photo: PhotoItem, store: LibraryStore) {
-    self.photo = photo; self.store = store; renderer = store.documentRenderer
+    self.photo = photo; self.store = store; renderer = store.documentRenderer; comments = store.previews.comments
   }
   var body: some View {
     VStack(spacing: 0) {
+      DocumentFindBar(find: renderer.find)
       // Back and Forward live in the top row above (DocumentNavigation); only a failure takes a row here.
       if let error = renderer.error {
         HStack(spacing: 12) {
@@ -22,10 +25,12 @@ struct DocumentPreview: View {
         }.buttonStyle(.plain).padding(.horizontal, FrameMetrics.readerLeading).frame(height: FrameMetrics.barHeight)
           .background(FramePalette.panel)
       }
+      CommentsUnreadableRow(comments: comments)
       // A page brings its own layout and colours, so it is framed as a card; Markdown and text read on the paper.
       let card = photo.format == .html && !renderer.showsSource
       let showingSelection = renderer.isDisplaying(path: store.documentPath(photo), location: store.documentLocation)
       DocumentWebView(renderer: renderer, card: card)
+        .modifier(CommentsOnPage(comments: comments, shown: showingSelection))
         .overlay {
           if card {
             UnevenRoundedRectangle(topLeadingRadius: 10, topTrailingRadius: 10, style: .continuous)
@@ -45,19 +50,66 @@ struct DocumentPreview: View {
         .padding(.trailing, card ? FrameMetrics.readerTrailing : 0)
     }
     .onAppear { show() }
+    .onChange(of: store.searchRevealRequest) { _, _ in markSearchResult() }
+    .onChange(of: store.searchMarks) { _, _ in markSearchResult() }
+    .onChange(of: store.remoteFolders?.reviewLibrary) { _, _ in show() }
     .onChange(of: photo.id) { _, _ in show() }
     .onChange(of: store.previews.settingsID(for: photo)) { _, _ in
       if store.previews.enabledKinds.contains(FrameComposition.kind(for: photo)),
          photo.remote == nil || store.previews.link.isConnected { show() }
     }
-    .onChange(of: store.documentRevision) { _, _ in Task { await renderer.refresh() } }
+    .onChange(of: store.documentRevision) { _, _ in
+      Task {
+        await renderer.refresh()
+        if !store.isRemote { await comments.checkForChanges() }
+      }
+    }
     .onChange(of: photo.contentID) { _, _ in Task { await renderer.refresh() } }
-    .onDisappear { store.previews.stopDocument() }
+    .onDisappear { store.previews.stopDocument(); comments.setTarget(nil) }
   }
+  private func markSearchResult() {
+    renderer.find.mark(store.searchMarks, path: store.documentPath(photo), location: store.documentLocation, reveal: store.searchRevealRequest)
+  }
+
   private func show() {
+    markSearchResult()
     guard let location = store.documentLocation else { return }
+    // The host grants comment access for the opened library. Archives and companion files have no remote editor.
+    if case .local(let root) = location, photo.remote == nil, photo.archiveID == nil {
+      comments.setTarget(.init(root: root, rootID: photo.rootID, path: store.documentPath(photo)))
+    } else if let library = store.remoteFolders?.reviewLibrary, library.capabilities.contains("comments"),
+              photo.archiveID == nil, photo.companionOwnerID == nil, photo.remote != nil,
+              PreviewFileTypes.commentDocuments.contains((photo.name as NSString).pathExtension.lowercased()) {
+      comments.setTarget(.init(library: library, path: store.documentPath(photo), modified: photo.modifiedAt))
+    } else { comments.setTarget(nil) }
     renderer.onNavigate = { store.openDocumentLink($0) }
     store.previews.showDocument(photo, path: store.documentPath(photo), location: location)
+  }
+}
+
+/// The Comment button by a selection, and the editor anchored to the passage.
+private struct CommentsOnPage: ViewModifier {
+  @ObservedObject var comments: DocumentComments
+  let shown: Bool
+  func body(content: Content) -> some View {
+    content
+      .overlay(alignment: .topLeading) {
+        GeometryReader { geometry in
+          if shown, comments.isAvailable, !comments.isUnreadable, comments.draft == nil, let selection = comments.selection {
+            let width: CGFloat = selection.tooLong ? 210 : 104
+            let x = min(max(8, selection.rect.maxX - width), max(8, geometry.size.width - width - 8))
+            let above = selection.rect.minY - 34
+            let y = above >= 4 ? above : min(selection.rect.maxY + 6, geometry.size.height - 34)
+            CommentSelectionButton(comments: comments).offset(x: x, y: y)
+          }
+        }
+      }
+      .popover(item: Binding(get: { comments.draft }, set: { value in
+        if comments.draft != value { comments.draft = value }
+      }), attachmentAnchor: .rect(.rect(comments.draft?.rect ?? .zero)), arrowEdge: .bottom) { draft in
+        CommentEditor(comments: comments, quote: draft.quote.exact)
+      }
+      .onChange(of: comments.draft == nil) { _, closed in if closed { comments.returnFocusToDocument() } }
   }
 }
 

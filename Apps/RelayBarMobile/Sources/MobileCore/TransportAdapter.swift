@@ -1,3 +1,4 @@
+import DocumentReview
 import PreviewSupport
 import Composition
 import Foundation
@@ -122,9 +123,13 @@ struct RemoteAdapter: RangeFiles {
     try await listing(path).rows
   }
   func listing(_ path: String) async throws -> FolderListing {
+    guard !FrameReservedNames.isReserved(path: path) else { return .init(rows: [], truncated: false) }
     let listing = Listing()
     let client = try await session.sftp()
-    let result = try await client.list(Data(path.utf8), limit: PreviewLimits.entries) {
+    guard !FrameReservedNames.isReserved(path: try await client.realpath(path)) else {
+      return .init(rows: [], truncated: false)
+    }
+    let result = try await client.list(Data(path.utf8), limit: PreviewLimits.entries, including: { !FrameReservedNames.isReserved($0) }) {
       try await listing.add($0, parent: path, client: client)
     }
     let rows = await listing.rows.sorted {
@@ -144,9 +149,10 @@ struct RemoteAdapter: RangeFiles {
     do {
       var offset = range.lowerBound
       while offset < range.upperBound {
+        try await NameIndex.walker?.yieldToPages()
         let length = await restrict() ? client.maximumReadLength : 2 << 20
         let end = min(range.upperBound, offset + UInt64(length))
-        try await file.read(range: offset..<end, priority: interactive ? .interactive : .bulk) {
+        try await file.read(range: offset..<end, priority: interactive && NameIndex.walker == nil ? .interactive : .bulk) {
           try await bytes.append($0, limit: range.count)
         }
         if await bytes.data.count < Int(end - range.lowerBound) { break }

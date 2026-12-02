@@ -2,6 +2,7 @@
   import AppKit
   import Composition
   import CompositionUI
+  import DocumentReview
   import CompositionFixtures
   import WebKit
   import HouseStyle
@@ -100,14 +101,15 @@
         limit: 2 << 20,
         history: data.history, actions: nil, open: { _ in }, rows: try demo.list(DemoHost.folder))
       func reader(
-        _ doc: ReadDocument, page: CGImage? = nil, headings: [String] = [], internet: Bool? = nil
+        _ doc: ReadDocument, page: CGImage? = nil, headings: [String] = [], internet: Bool? = nil,
+        review: ReaderComments = ReaderComments(), find: ReaderFind = ReaderFind()
       ) -> ReaderScreen {
         ReaderScreen(
           path: doc.path, profile: profile, core: core, profiles: prefs,
           reader: workspace.readerPort,
           scriptPort: core.runtime.port(HTMLScripts.self, realm: profile.realm),
           files: workspace.files, galleryHeadings: headings, galleryInternet: internet,
-          galleryImage: doc.isImage ? image : page, document: doc)
+          galleryImage: doc.isImage ? image : page, document: doc, comments: review, find: find)
       }
       func chrome(_ view: some View, path: String, back: Bool = true, state: HostState = .connected)
         -> AnyView
@@ -153,11 +155,13 @@
       }
       let hits = await search.results("compar", visits: data.history, since: nil, waitForIndex: true)?.1 ?? []
       guard !hits.isEmpty else { throw CompositionError("The demo note was not indexed.") }
-      func searchPage(_ status: String) -> AnyView {
+      let recents = await search.results("", visits: data.history, since: nil)?.1 ?? []
+      let ordered = await search.results("rpmd", visits: data.history, since: nil)?.1 ?? []
+      func searchPage(_ status: String?, query: String = "compar", results: [NameHit]? = nil) -> AnyView {
         AnyView(
           GoPage(
             workspace: workspace, fromHome: true, hosts: galleryHosts, states: states,
-            query: "compar", hits: hits, searchStatus: status))
+            query: query, hits: results ?? hits, searchStatus: status))
       }
       let screens: [(String, AnyView)] = [
         (
@@ -250,6 +254,8 @@
             })
         ),
         ("FileSearch", searchPage(NameIndex.progress(26))),
+        ("FileSearchRecent", searchPage(nil, query: "", results: recents)),
+        ("FileSearchLetters", searchPage(nil, query: "rpmd", results: ordered)),
         ("FileSearchLimit", searchPage(NameIndex.limitNotice)),
         ("LongFolder", chrome(longFolder, path: displayPath(notes, home: demo.home()))),
         (
@@ -321,6 +327,75 @@
           core, profile, demo, scheme, width: 750, height: 960)
         let phoneArticle = try await snapshot(
           study, files: demo, scheme: scheme, selector: "h3:nth-of-type(4)", height: 654)
+        for pad in [false, true] {
+          let prefix = pad ? "Pad" : ""
+          let find = ReaderFind()
+          find.presented = true
+          let review = ReaderComments()
+          let query = "retrieval"
+          let quote = "Dropping layout exemplars costs nine points of preference."
+          if try await demo.comments(for: study.path) == nil {
+            let fixture = try CommentsFile(data: Data(#"""
+              {"format":"frame-comments","version":1,"comments":[
+                {"id":"comparison","status":"open","created":"2026-11-20T09:00:00Z",
+                 "body":"Check the comparison against the previous run.","quote":{"exact":"\#(quote)"},
+                 "replies":[{"author":"Reviewer","body":"The baseline matches Table 2."}]},
+                {"id":"revision","status":"open","created":"2026-11-20T09:15:00Z",
+                 "body":"Does this include the longer briefs?","quote":{"exact":"Across all briefs in the first run"}},
+                {"id":"baseline","status":"resolved","body":"Baseline verified.","quote":{"exact":"Setup"}}
+              ]}
+              """#.utf8))
+            for item in fixture.comments {
+              _ = try await demo.apply(.add(item), for: study.path, facts: .init(name: study.title), lines: [:])
+            }
+          }
+          let shot = try await snapshot(study, files: demo, scheme: scheme, selector: "h1",
+                                        height: pad ? 850 : 600, width: pad ? 960 : 390, comments: review) { web in
+            await review.attach(web, document: study, literal: false, files: demo)
+            find.attach(web, literal: false)
+            find.query = query
+            let deadline = ContinuousClock.now + .seconds(4)
+            while find.count == 0 {
+              guard .now < deadline else { throw CompositionError("Gallery find fixture has no matches.") }
+              try await Task.sleep(for: .milliseconds(15))
+            }
+          }
+          let document = reader(study, page: shot, headings: outline, review: review, find: find)
+          let base = chrome(document.environment(\.padReader, pad), path: study.title)
+          variants.append((prefix + "ReaderFind", base))
+          guard let bodyResult = hits.first(where: { $0.id == study.path && !$0.words.isEmpty }) else {
+            throw CompositionError("Missing gallery text result.")
+          }
+          let marks = ReaderFind()
+          let marked = try await snapshot(study, files: demo, scheme: scheme, selector: "h1",
+                                          height: pad ? 850 : 600, width: pad ? 960 : 390, comments: review) { web in
+            await review.attach(web, document: study, literal: false, files: demo)
+            marks.attach(web, literal: false)
+            guard await marks.mark(words: bodyResult.words, line: bodyResult.line, document: study, in: web, literal: false) else {
+              throw CompositionError("Missing gallery text highlight.")
+            }
+          }
+          let markedPage = reader(study, page: marked, headings: outline, review: review, find: marks)
+          let markedReader = chrome(markedPage.environment(\.padReader, pad), path: study.title)
+          variants.append((prefix + "SearchPassage", markedReader))
+          func overlay(_ view: some View, editor: Bool = false, over background: AnyView? = nil) -> AnyView {
+            AnyView((background ?? markedReader).overlay(alignment: pad ? .topTrailing : .bottom) {
+              view.frame(width: pad ? 420 : 390, height: editor ? (pad ? 300 : 370) : (pad ? 560 : 510))
+                .background(HouseColor.card, in: RoundedRectangle(cornerRadius: 16))
+                .clipShape(RoundedRectangle(cornerRadius: 16)).shadow(radius: 6).padding(pad ? 18 : 0)
+            })
+          }
+          variants.append((prefix + "Comments", overlay(ReaderCommentList(comments: review))))
+          let emptyDocument = reader(study, page: pad ? article : phoneArticle, headings: outline)
+          let emptyReader = chrome(emptyDocument.environment(\.padReader, pad), path: study.title)
+          variants.append((prefix + "CommentsEmpty", overlay(ReaderCommentList(comments: ReaderComments()), over: emptyReader)))
+          if let existing = review.entries.first {
+            variants.append((prefix + "CommentEditing", overlay(ReaderCommentEditor(
+              quote: existing.quote.exact, bodyText: existing.body, comments: review, save: { _ in false }), editor: true)))
+          }
+          variants.append((prefix + "CommentEditor", overlay(ReaderCommentEditor(
+            quote: quote, bodyText: "", comments: review, save: { _ in false }), editor: true)))
+        }
         var phoneOutline = reader(study, page: phoneArticle, headings: outline)
         phoneOutline.galleryOutline = true
         variants.append(("Outline", chrome(phoneOutline, path: study.title)))
@@ -330,14 +405,14 @@
           open: { _ in }, rows: try demo.list(DemoHost.folder + "/samples"))
         variants.append(("HiddenItems", chrome(hidden, path: "samples")))
         for name in [
-          "PadStart", "PadFind", "PadFolder", "PadFolderList", "PadReader", "PadOutline",
+          "PadStart", "PadFind", "PadRecent", "PadLetters", "PadFolder", "PadFolderList", "PadReader", "PadOutline",
           "PadSplit", "PadImages", "PadImage",
         ] {
           let split = name == "PadSplit"
           let folderPage = ["PadFolder", "PadFolderList", "PadImages"].contains(name)
           let folderPath = name == "PadImages" ? DemoHost.folder + "/samples" : notes
           let route: Route? =
-            ["PadStart", "PadFind"].contains(name)
+            ["PadStart", "PadFind", "PadRecent", "PadLetters"].contains(name)
             ? nil
             : folderPage
               ? .folder(folderPath) : .document(name == "PadImage" ? picture.path : study.path)
@@ -351,14 +426,14 @@
           var document = reader(study, page: split ? splitShot : article, headings: outline)
           document.galleryOutline = name == "PadOutline"
           let primary: AnyView
-          let findHits = await search.results("mon", visits: data.history, since: nil)?.1 ?? []
           if folderPage {
             primary = AnyView(folderPageView)
           } else if route == nil {
             primary = AnyView(
               PadStart(
                 workspace: workspace, galleryPictures: [ServiceAddress(port: 6006): serviceImage],
-                query: name == "PadFind" ? "mon" : "", hits: name == "PadFind" ? findHits : []))
+                query: name == "PadFind" ? "compar" : name == "PadLetters" ? "rpmd" : "",
+                hits: name == "PadRecent" ? recents : name == "PadLetters" ? ordered : name == "PadFind" ? hits : []))
           } else if name == "PadImage" {
             primary = AnyView(reader(picture))
           } else {
@@ -409,6 +484,12 @@
             variants.append((name + "-" + suffix, AnyView(view.dynamicTypeSize(size))))
           }
         }
+        for (name, view) in variants where [
+          "Comments", "PadComments", "CommentEditor", "PadCommentEditor", "ReaderFind", "PadReaderFind",
+          "FileSearch", "PadFind", "FileSearchRecent", "PadRecent", "FileSearchLetters", "PadLetters", "FileSearchLimit"
+        ].contains(name) {
+          variants.append((name + "-xxxLarge", AnyView(view.dynamicTypeSize(.xxxLarge))))
+        }
         for (name, view) in variants {
           let pad = name.hasPrefix("Pad")
           let width = pad ? 1376 : 390
@@ -427,7 +508,7 @@
           let file = output.appending(path: name + (scheme == .dark ? "-dark.png" : "-light.png"))
           let pixels: CGImage?
           let folderScreen = name.contains("Folder") || name.hasPrefix("Delete")
-          if folderScreen || pad || name == "HiddenItems"
+          if folderScreen || pad || name.contains("Comment") || name == "HiddenItems"
             || ["Plugins", "PadPlugins", "PluginDetail", "Settings", "LogFollow"].contains(name)
           {
             pixels = try await hosted(
@@ -455,6 +536,16 @@
       host.frame = NSRect(origin: .zero, size: size)
       host.layoutSubtreeIfNeeded()
       try await Task.sleep(for: .milliseconds(300))
+      host.layoutSubtreeIfNeeded()
+      // AppKit can reserve a permanent gutter for a text view. UIKit overlays its indicator.
+      func useOverlayScroller(in view: NSView) {
+        if let scroll = view as? NSScrollView, scroll.documentView is NSTextView {
+          scroll.scrollerStyle = .overlay
+          scroll.autohidesScrollers = true
+        }
+        view.subviews.forEach { useOverlayScroller(in: $0) }
+      }
+      useOverlayScroller(in: host)
       host.layoutSubtreeIfNeeded()
       guard
         let bitmap = NSBitmapImageRep(
@@ -530,12 +621,14 @@
     }
     @MainActor private static func snapshot(
       _ doc: ReadDocument, files: DemoHost, scheme: ColorScheme, selector: String, height: CGFloat,
-      width: CGFloat = 390
+      width: CGFloat = 390, comments: ReaderComments? = nil, prepare: ((WKWebView) async throws -> Void)? = nil
     ) async throws -> CGImage {
       guard let html = doc.html else { throw CompositionError("Missing Markdown page.") }
       let handler = DocumentSchemeHandler(
         path: doc.path, html: "<!doctype html><meta charset=utf-8>" + html, files: files)
       let config = WKWebViewConfiguration()
+      ReaderFind.install(in: config)
+      comments?.install(in: config)
       config.websiteDataStore = .nonPersistent()
       config.defaultWebpagePreferences.allowsContentJavaScript = false
       config.setURLSchemeHandler(handler, forURLScheme: "relay-document")
@@ -567,6 +660,11 @@
         """, arguments: ["selector": selector], in: nil, contentWorld: .defaultClient)
       guard located as? Bool == true else {
         throw CompositionError("Missing Markdown element " + selector)
+      }
+      if let prepare {
+        try await prepare(web)
+        // The isolated-world reply precedes WebKit's paint transaction for CSS highlights.
+        try await Task.sleep(for: .milliseconds(200))
       }
       let image = try await web.takeSnapshot(configuration: nil)
       guard let pixels = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else {

@@ -1,3 +1,4 @@
+import DocumentReview
 import PreviewSupport
 import BridgeProtocol
 import AssetGrouping
@@ -50,6 +51,9 @@ public actor RelayRemoteClient: RemoteAssetServing {
   /// The text given in place of a companion larger than a preview reads.
   public static let oversizedCompanionText = "Preview exceeds 2 MiB."
   private let progress: @Sendable (String, String?) -> Void
+  /// How long a folder listing waits for any one reply before it fails into the error state with Retry.
+  public static let defaultListingTimeout: Duration = .seconds(75)
+  let listingTimeout: Duration
   public typealias Transport = @Sendable (BridgeRequest) async throws -> BridgeResponse
   private let transport: Transport
   private let sessionFailure: @Sendable (BridgeError) async -> Void
@@ -78,8 +82,10 @@ public actor RelayRemoteClient: RemoteAssetServing {
               sharedRoot: @escaping @Sendable () throws -> URL = { try FrameBridgeEnvironment.root() },
               previewCache: RemotePreviewCache = RemotePreviewCache(),
               progress: @escaping @Sendable (String, String?) -> Void = { _, _ in },
-              sessionFailure: @escaping @Sendable (BridgeError) async -> Void = { _ in }) {
+              sessionFailure: @escaping @Sendable (BridgeError) async -> Void = { _ in },
+              listingTimeout: Duration = RelayRemoteClient.defaultListingTimeout) {
     self.progress = progress
+    self.listingTimeout = listingTimeout
     self.transport = transport
     self.sessionFailure = sessionFailure
     self.sharedRoot = sharedRoot
@@ -107,11 +113,16 @@ public actor RelayRemoteClient: RemoteAssetServing {
     return handoff
   }
   public func list(source: BridgeSource, path: String) async throws -> ScanResult {
+    try await list(source: source, path: path, openLibrary: false)
+  }
+
+  func list(source: BridgeSource, path: String, openLibrary: Bool) async throws -> ScanResult {
     guard FrameBridgeEnvironment.validSource(source), FrameBridgeEnvironment.validPath(path) else { throw BridgeError("Choose a saved host and enter an absolute remote folder path.") }
+    guard !FrameReservedNames.isReserved(path: path) else { throw BridgeError("Frame uses this folder to store comments. Choose a document folder.") }
     await listingSlots.acquire(priority: 0)
     do {
       try Task.checkCancellation()
-      let result = try await listDirectory(source: source, path: path)
+      let result = try await listDirectory(source: source, path: path, openLibrary: openLibrary)
       latestListings[source.id + "|" + path] = (result, .now)
       var retainedAssets = latestListings.values.reduce(0) { $0 + $1.0.files.count }
       for key in latestListings.keys.sorted(by: { latestListings[$0]!.1 < latestListings[$1]!.1 })
@@ -133,9 +144,10 @@ public actor RelayRemoteClient: RemoteAssetServing {
     let response = try await send(request)
     if let error = response.error { throw BridgeError(error) }
   }
-  private func listDirectory(source: BridgeSource, path: String) async throws -> ScanResult {
+  private func listDirectory(source: BridgeSource, path: String, openLibrary: Bool = false) async throws -> ScanResult {
     var request = BridgeRequest("list"); request.sourceID = source.id; request.path = path
-    let response = try await operation(request)
+    request.openLibrary = openLibrary ? true : nil
+    let response = try await operation(request, replyTimeout: listingTimeout)
     defer { release(response.jobID) }
     guard let listingID = response.listingID, let entries = response.entries, entries.count <= PreviewLimits.entries else {
       throw BridgeError("Invalid remote folder response.")
@@ -148,7 +160,9 @@ public actor RelayRemoteClient: RemoteAssetServing {
       throw BridgeError("The remote listing contains invalid or ambiguous paths.")
     }
     let rootID = Self.rootID(source.id)
-    let files = entries.filter { !$0.directory }
+    // Frame's reserved folder is never listed, whatever the helper returns.
+    let listed = entries.filter { !FrameReservedNames.isReserved($0.name) }
+    let files = listed.filter { !$0.directory }
     let filesByPath = Dictionary(uniqueKeysWithValues: files.map { ($0.path, $0) })
     var photos = files.compactMap { entry -> PhotoItem? in
       guard let format = PhotoFormat(pathExtension: (entry.name as NSString).pathExtension) else { return nil }
@@ -168,7 +182,7 @@ public actor RelayRemoteClient: RemoteAssetServing {
         companions: photo.companions.compactMap { filesByPath[$0.relativePath] })
       return photo
     }.sorted(by: FileScanner.newestFirst)
-    let folders = entries.filter(\.directory).sorted {
+    let folders = listed.filter(\.directory).sorted {
       FolderListing.precedes(($0.name, true, ChangeTracking.parse($0.modified)?.timeIntervalSince1970),
                              ($1.name, true, ChangeTracking.parse($1.modified)?.timeIntervalSince1970))
     }
@@ -181,8 +195,12 @@ public actor RelayRemoteClient: RemoteAssetServing {
       }
       return item
     }
-    return ScanResult(photos: photos, rootFolder: FolderNode(id: path, name: path == "/" ? "/" : (path as NSString).lastPathComponent,
+    var result = ScanResult(photos: photos, rootFolder: FolderNode(id: path, name: path == "/" ? "/" : (path as NSString).lastPathComponent,
       relativePath: path, photoCount: photos.count, children: folders), files: allFiles)
+    if openLibrary, let id = response.libraryID {
+      result.reviewLibrary = RemoteReviewLibrary(id: id, source: source, path: path, capabilities: Set(response.capabilities ?? []))
+    }
+    return result
   }
   public static func rootID(_ sourceID: String) -> UUID {
     let bytes = Array(SHA256.hash(data: Data(sourceID.utf8)).prefix(16))
@@ -203,7 +221,7 @@ public actor RelayRemoteClient: RemoteAssetServing {
           entries.allSatisfy({ paths.contains($0.path) && !$0.directory }) else { throw BridgeError("Invalid resource response.") }
     return entries
   }
-  private static func remoteURL(source: String, path: String) -> URL {
+  static func remoteURL(source: String, path: String) -> URL {
     var value = URLComponents(); value.scheme = "frame-remote"; value.host = source; value.path = path
     return value.url!
   }
@@ -577,7 +595,32 @@ public actor RelayRemoteClient: RemoteAssetServing {
       throw error
     }
   }
-  private func release(_ id: UUID?) {
+  /// Sends a request that fails when no reply arrives within `timeout`. Cancelling the caller still waits for the
+  /// exchange, as every other request does, so a withdrawal drains it; only the timeout ends the wait early, and
+  /// the exchange it gives up on is cancelled and drained with the client's other retired work.
+  private func send(_ request: BridgeRequest, within timeout: Duration?) async throws -> BridgeResponse {
+    guard let timeout else { return try await send(request) }
+    let race = ReplyRace()
+    let exchange = Task { () throws -> BridgeResponse in
+      do {
+        let response = try await self.send(request)
+        race.finish(.success(response))
+        return response
+      } catch { race.finish(.failure(error)); throw error }
+    }
+    let seconds = timeout.components.seconds
+    let timer = Task {
+      try? await Task.sleep(for: timeout)
+      guard !Task.isCancelled else { return }
+      race.finish(.failure(BridgeError("The remote folder did not answer within \(seconds) seconds. Retry when the host is available.")),
+                  timedOut: true)
+    }
+    let outcome = await withTaskCancellationHandler { await race.result() } onCancel: { exchange.cancel() }
+    timer.cancel()
+    if race.timedOut { retire(exchange) }
+    return try outcome.get()
+  }
+  func release(_ id: UUID?) {
     guard let id, releases[id] == nil else { return }
     let transport = self.transport
     releases[id] = Task {
@@ -586,10 +629,10 @@ public actor RelayRemoteClient: RemoteAssetServing {
       self.releases.removeValue(forKey: id)
     }
   }
-  private func operation(_ request: BridgeRequest, photoID: String? = nil) async throws -> BridgeResponse {
+  func operation(_ request: BridgeRequest, photoID: String? = nil, replyTimeout: Duration? = nil) async throws -> BridgeResponse {
     var jobID: UUID?
     do {
-      var response = try await send(request)
+      var response = try await send(request, within: replyTimeout)
       jobID = response.jobID
       let deadline = ContinuousClock.now.advanced(by: .seconds(180))
       while response.status == "pending" {
@@ -603,7 +646,7 @@ public actor RelayRemoteClient: RemoteAssetServing {
         // RelayBar answers a status request when the job changes or, during a transfer, with its progress.
         await Task.yield()
         var status = BridgeRequest("status"); status.jobID = id
-        response = try await send(status)
+        response = try await send(status, within: replyTimeout)
       }
       if let photoID { progress(photoID, nil) }
       if let error = response.error { throw BridgeError(error) }
@@ -615,6 +658,34 @@ public actor RelayRemoteClient: RemoteAssetServing {
         throw BridgeError("Remote change was interrupted. Refresh to check which files remain before trying again.")
       }
       throw error
+    }
+  }
+}
+
+/// The first of a reply and a timeout to arrive; the other is ignored.
+private final class ReplyRace: @unchecked Sendable {
+  private let lock = NSLock()
+  private var outcome: Result<BridgeResponse, Error>?
+  private var lost = false
+  private var waiter: CheckedContinuation<Result<BridgeResponse, Error>, Never>?
+  var timedOut: Bool { lock.withLock { lost } }
+  func finish(_ value: Result<BridgeResponse, Error>, timedOut: Bool = false) {
+    let waiter: CheckedContinuation<Result<BridgeResponse, Error>, Never>? = lock.withLock {
+      guard outcome == nil else { return nil }
+      outcome = value; lost = timedOut
+      defer { self.waiter = nil }
+      return self.waiter
+    }
+    waiter?.resume(returning: value)
+  }
+  func result() async -> Result<BridgeResponse, Error> {
+    await withCheckedContinuation { continuation in
+      let ready: Result<BridgeResponse, Error>? = lock.withLock {
+        if let outcome { return outcome }
+        waiter = continuation
+        return nil
+      }
+      if let ready { continuation.resume(returning: ready) }
     }
   }
 }

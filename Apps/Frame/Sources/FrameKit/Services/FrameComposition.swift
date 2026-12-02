@@ -32,6 +32,7 @@ public struct FramePreviewRequest {
     let photo: PhotoItem
     var pixels = 2048
     var priority = 0
+    var cacheImage = true
     var location: DocumentLocation?
     var path: String?
     var downloadOriginal = true
@@ -73,7 +74,7 @@ struct MediaPreviewFormat: Feature {
         try previews.register(descriptor, in: context) { request in
             try context.checkActive()
             guard (request.photo.remote != nil) == remote else { throw CompositionError("Preview location changed.") }
-            let image = try await thumbnails.image(request.photo, pixels: request.pixels, priority: request.priority)
+            let image = try await thumbnails.image(request.photo, pixels: request.pixels, priority: request.priority, cacheImage: request.cacheImage)
             try Task.checkCancellation()
             guard let image else { throw CompositionError("Preview unavailable for this file.") }
             return PreviewResource(FramePreviewContent(image: image))
@@ -173,6 +174,19 @@ public final class FrameComposition: ObservableObject {
     var remotePlaybackRegistry: Registry { registries.remotePlayback }
     private let documentOwner: DocumentRendererOwner
     public var documentRenderer: DocumentRenderer { documentOwner.renderer }
+    /// The comments on the document on show, while the Comments plugin is on.
+    public var comments: DocumentComments {
+        if let commentsController { return commentsController }
+        let controller = DocumentComments(renderer: documentRenderer) { [weak self] target in
+            if target?.remote != nil { return self?.runtime.service(FrameServices.RemoteComments.self) }
+            return self?.runtime.service(FrameServices.Comments.self)
+        }
+        commentsController = controller
+        return controller
+    }
+    private var commentsController: DocumentComments?
+    /// Where comments are kept; replaceable so tests can watch every write.
+    var commentStorage: @Sendable (URL) -> any CommentStorage = { LocalCommentStorage(root: $0) }
     private let remoteAccess: ServicePort<FrameRemoteAccess>
     private let fixedSession: FixedRemoteSession?
     private var additionalFeatures: [FeatureNode]
@@ -187,6 +201,7 @@ public final class FrameComposition: ObservableObject {
     public var remoteAvailable: Bool { remoteAccess.value != nil }
     private var documentSession: PreviewSession<FramePreviewContent>?
     private var playbackSession: PreviewSession<FramePreviewContent>?
+    let searchReadPriority = SearchReadPriority()
     private var documentTask: Task<Void, Never>?
     private var playbackTask: Task<Void, Never>?
     private var documentRetirement: Task<Void, Never>?
@@ -255,11 +270,13 @@ public final class FrameComposition: ObservableObject {
         preferences.store.$value.dropFirst().map { PaperAppearance.form($0.plugins) }.removeDuplicates()
             .sink { HousePalette.apply($0) }.store(in: &observations)
         runtime.$statuses.sink { [weak self] in self?.report($0) }.store(in: &observations)
+        // The comments controller follows its feature as the plugin is switched or reloaded.
+        runtime.$statuses.receive(on: DispatchQueue.main).sink { [weak self] _ in self?.commentsController?.featureChanged() }.store(in: &observations)
     }
 
     // MARK: Tree
 
-    /// Thumbnails, metadata, the enabled preview formats and, while its plugin is on, Prompt Search:
+    /// Thumbnails, metadata, the enabled preview formats and, while its plugin is on, Prompt Search's text source:
     /// the same nodes at the root (this Mac) and inside the remote realm (RelayBar).
     private func mediaNodes(_ document: FramePreferenceDocument) -> [FeatureNode] {
         let operations = media.operations, registries = registries
@@ -299,6 +316,11 @@ public final class FrameComposition: ObservableObject {
         FeatureNode("files.export") { ExportFeature(operations: files.operations) }
         FeatureNode("playback") { PlaybackFeature(controller: player) }
         FeatureNode("documents") { DocumentsFeature(owner: owner) }
+        FeatureNode("search.documents") { DocumentTextFeature() }
+        if document.plugins.isEnabled(FramePlugins.comments) {
+            let storage = commentStorage
+            FeatureNode("comments") { CommentsFeature(makeStorage: storage) }
+        }
         mediaNodes(document)
 
         if let fixedSession {
@@ -313,6 +335,9 @@ public final class FrameComposition: ObservableObject {
             FeatureNode("metadata-helper") { HelperMetadataFeature(operations: operations) }
             FeatureNode("originals") { OriginalsFeature() }
             FeatureNode("library") { RemoteLibraryFeature() }
+            if document.plugins.isEnabled(FramePlugins.comments) {
+                FeatureNode("comments") { RemoteCommentsFeature() }
+            }
             FeatureNode("delete") { RemoteDeleteFeature() }
             FeatureNode("archive") { RemoteArchiveFeature() }
             FeatureNode("export") { RemoteExportFeature() }
@@ -478,20 +503,22 @@ public final class FrameComposition: ObservableObject {
 
     // MARK: Opening previews
 
-    public func image(_ photo: PhotoItem, pixels: Int, priority: Int = 0) async throws -> PreviewSession<FramePreviewContent> {
+    public func image(_ photo: PhotoItem, pixels: Int, priority: Int = 0, cacheImage: Bool = true) async throws -> PreviewSession<FramePreviewContent> {
         guard !closing else { throw CancellationError() }
         try await start()
         if photo.remote != nil, !remoteAvailable { throw CompositionError(link.message) }
         let previews = photo.remote == nil ? registry : remoteRegistry
         return try await previews.open(filename: photo.name, bytes: photo.fileSize,
-            request: FramePreviewRequest(photo: photo, pixels: pixels, priority: priority))
+            request: FramePreviewRequest(photo: photo, pixels: pixels, priority: priority, cacheImage: cacheImage))
     }
 
     public func showDocument(_ photo: PhotoItem, path: String, location: DocumentLocation) {
         guard !closing else { return }
         stopDocument()
         let token = documentGeneration, previous = documentRetirement
+        searchReadPriority.setOpening(true)
         documentTask = Task { [self] in
+            defer { if documentGeneration == token { searchReadPriority.setOpening(false) } }
             await previous?.value
             do {
                 guard documentGeneration == token else { return }
@@ -547,6 +574,7 @@ public final class FrameComposition: ObservableObject {
     }
 
     public func stopDocument() {
+        searchReadPriority.setOpening(false)
         let task = documentTask, previous = documentRetirement
         documentGeneration = UUID(); task?.cancel(); documentTask = nil
         let old = documentSession; documentSession = nil; old?.invalidate(); documentOwner.stop()

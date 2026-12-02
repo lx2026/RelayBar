@@ -76,9 +76,21 @@ The app is distributed outside the Mac App Store, uses the hardened runtime, and
 
 ## Stable GitHub release
 
-RelayBar’s current public prerelease is **2.0.0 Beta 5, build 31**. It runs on macOS 13 or later on Apple silicon and Intel. Beta users download the ZIP manually. [GitHub release](https://github.com/lx2026/RelayBar/releases/tag/v2.0.0-beta.5) · [Verification](../../verification/067-switchboard-popover-settings-window-icon.md#github-prerelease-build-31)
+RelayBar’s current public prerelease is **2.0.0 Beta 6, build 35**. It runs on macOS 13 or later on Apple silicon and Intel. Beta users download the ZIP manually. [GitHub release](https://github.com/lx2026/RelayBar/releases/tag/v2.0.0-beta.6) · [Verification](../../verification/097-paired-macos-beta-6.md)
+
+On 2026-12-01, Frame 2.0.0 (34) and RelayBar 2.0.0 (35) shipped as Beta 6 from `e5979d8`. Both are notarized manual downloads. [Paired release verification](../../verification/097-paired-macos-beta-6.md)
 
 Public pre-releases on 2026-11-17: **RelayBar 2.0.0 Beta 1, build 26**, published as `v2.0.0-beta.1` with `RelayBar.zip`, and **Frame 2.0.0 Beta 1, build 20**, published as `frame-v2.0.0-beta.1` with `Frame.zip`. Both tags are annotated and point at `5ca8d77`, the commit the archives were built from. Frame was published and checked first, and an anonymous download of each asset equals the verified archive byte for byte. Neither is the repository's latest release: `v1.6.0` remains stable, and the Sparkle feed, `docs/appcast.xml` and the Homebrew cask were not changed, so a 1.6.0 installation is not offered the beta. The owner asked for the beta ahead of native and live-host acceptance, which stays open. See [Task 071 verification](../../verification/071-2.0.0-beta-1-pre-releases.md).
+
+On 2026-11-30, **Frame 2.0.0 (33)** replaced build 32 for local testing of large libraries. Build 32 quit normally in 0.255 s and its signed backup is in `.build/app-backups/2026-11-30-Frame-build-32/Frame.app`. The arm64 build 33 passed strict Developer ID verification and relaunched hidden from Applications. It was installed without notarization. RelayBar remained at build 34. The mobile app built for the iOS SDK. The paired phones and tablets were disconnected. [Large-library verification](../../verification/096-large-libraries.md)
+
+On 2026-11-24, **Frame 2.0.0 (31)** replaced build 30 from the uncommitted Task 095 working tree. The arm64 Release bundle, installed copy and build 30 backup passed strict, deep Developer ID verification. Build 30 quit normally in 0.354 seconds. Its backup is in `.build/app-backups/2026-11-24-Frame-build-30/Frame.app`. Build 31 relaunched in the background from Applications. RelayBar continued running build 34. **RelayBar Mobile 1.0.0 (3)** built for the generic iOS device SDK. The paired iPad was unavailable for installation. [Mobile search, comments and quit verification](../../verification/095-mobile-find-search-comments.md)
+
+On 2026-11-24, **RelayBar 2.0.0 (34)** and **Frame 2.0.0 (30)** replaced builds 33 and 29 from the uncommitted Task 094 working tree. The installer backed up both prior bundles under `.build/app-backups/`. Frame 29 stayed running after two normal quit requests. After the owner saved their work and approved a force-quit, the installer replaced it with build 30. Both installed bundles passed strict, deep Developer ID verification and completed background launches from Applications, RelayBar first. RelayBar is universal and Frame is arm64 only. [Quick Open verification](../../verification/094-frame-quick-open.md)
+
+On 2026-11-24, **RelayBar 2.0.0 (33)** and **Frame 2.0.0 (29)** replaced local builds 32 and 28 from the uncommitted review fixes on `codex/frame-folder-search-comments`. The plain Release scripts produced a universal RelayBar and arm64-only Frame. Both installed bundles passed strict, deep Developer ID verification. Their previous bundles are in `.build/app-backups/`. RelayBar and then Frame completed background launch from Applications. This was a local signed installation without notarization or publication. [Review verification](../../verification/093-remote-search-and-comments.md#review-build-checks)
+
+On 2026-11-24, **RelayBar 2.0.0 (32)** and **Frame 2.0.0 (28)** were installed locally from the uncommitted working tree on `codex/frame-folder-search-comments`. The RelayBar build included `FrameRemoteReview.swift` through a local Xcode build setting. Both apps were Developer ID signed without notarization and passed strict signature verification in Applications.
 
 On 2026-11-20, notarized universal RelayBar 2.0.0 (31) replaced build 30 on the maintainer's Mac. To launch the installed copy in the background, use `open -g /Applications/RelayBar.app`. The additional `-j` flag requests a hidden launch. [Build 31 verification](../../verification/067-switchboard-popover-settings-window-icon.md#local-installation-build-31)
 
@@ -180,7 +192,7 @@ chain.
 
 ## Frame and paired releases
 
-Frame’s public prerelease is **2.0.0 Beta 5, build 26**, for macOS 14 or later on Apple silicon. It updates by manual download and uses bridge v7 for remote libraries. Each Frame release has its own annotated tag and immutable `Frame.zip` in the shared repository. GitHub lists it as a prerelease. [Frame Beta 5](https://github.com/lx2026/RelayBar/releases/tag/frame-v2.0.0-beta.5)
+Frame’s public prerelease is **2.0.0 Beta 6, build 34**, for macOS 14 or later on Apple silicon. It updates by manual download and uses bridge v7 for remote libraries. Each Frame release has its own annotated tag and immutable `Frame.zip` in the shared repository. GitHub lists it as a prerelease. [Frame Beta 6](https://github.com/lx2026/RelayBar/releases/tag/frame-v2.0.0-beta.6)
 
 Beta 3, build 23, is the last Intel-compatible Frame release. [Verification](../../verification/075-frame-2.0.0-beta-3.md)
 
@@ -225,7 +237,7 @@ Homebrew or guesses the installation source.
 The GitHub Pages site is a build-free static site under `docs/`. Its
 `index.html`, `styles.css`, and local image assets are sufficient to render the
 page; it does not require a generated page runtime or third-party font request.
-The primary download and the Homebrew command point to stable RelayBar 1.6.0. The beta download rows link to RelayBar 2.0.0 Beta 5 and Frame 2.0.0 Beta 5 on GitHub. RelayBar supports Apple silicon and Intel. The Frame row specifies Apple silicon and the download section links to Frame Beta 3 for Intel Macs.
+The primary download and the Homebrew command point to stable RelayBar 1.6.0. The beta download rows link to RelayBar 2.0.0 Beta 6 and Frame 2.0.0 Beta 6 on GitHub. RelayBar supports Apple silicon and Intel. The Frame row specifies Apple silicon and the download section links to Frame Beta 3 for Intel Macs.
 
 The hero shows the menu bar popover, followed by product features, Remote Files, Frame and the downloads. The page lists system requirements, manual beta updates and which betas to use together. Screenshots use sample data and follow the system colour scheme.
 

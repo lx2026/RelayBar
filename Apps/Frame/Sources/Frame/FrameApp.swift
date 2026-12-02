@@ -1,3 +1,4 @@
+import OSLog
 import Composition
 import CompositionUI
 import FrameKit
@@ -117,30 +118,64 @@ final class FrameAppDelegate: NSObject, NSApplicationDelegate {
     guard let reopenMainWindow else { return true }
     if sender.windows.contains(where: {
       $0.identifier?.rawValue == FrameApp.mainWindowID && $0.isVisible && !$0.isMiniaturized
-    }) { return true }
+    }) {
+      store?.presentOpenChooser()
+      return true
+    }
     reopenMainWindow()
+    store?.presentOpenChooser()
     return false
   }
 
   func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-    guard termination == nil else { return .terminateLater }
-    termination = Task {
-      await store?.shutdown()
-      sender.reply(toApplicationShouldTerminate: true)
+    if readyToTerminate { return .terminateNow }
+    // AppKit's terminateLater modal loop can hold the main-queue callback that initiated
+    // quit. Return to the normal event loop so main-actor cleanup and its deadline can run.
+    requestTermination { [self] in
+      readyToTerminate = true
+      sender.terminate(nil)
     }
-    return .terminateLater
+    return .terminateCancel
   }
+  private var readyToTerminate = false
+  private var waitingOn = "cancel work"
+  private let quitLog = Logger(subsystem: "com.lx2026.Frame", category: "quit")
+  func requestTermination(reply: @escaping @MainActor () -> Void) {
+    guard termination == nil else { return }
+    quitLog.info("Quit requested")
+    var deadline: Task<Void, Never>?
+    var replied = false
+    func finish() {
+      guard !replied else { return }
+      replied = true
+      deadline?.cancel()
+      reply()
+    }
+    termination = Task {
+      await store?.shutdown(afterCancellation: {
+        deadline = Task {
+          do { try await Task.sleep(for: .seconds(10)) } catch { return }
+          quitLog.error("Quit deadline reached waiting for \(self.waitingOn, privacy: .public)")
+          finish()
+        }
+      }, step: { self.waitingOn = $0 })
+      finish()
+    }
+  }
+
   func applicationWillTerminate(_ notification: Notification) { RemoteSessionStorage.clear() }
 }
 
 private struct FrameCommands: Commands {
   @ObservedObject var store: LibraryStore
   @ObservedObject var playback: PlaybackController
+  @ObservedObject var comments: DocumentComments
   @Environment(\.openWindow) private var openWindow
 
   init(store: LibraryStore) {
     self.store = store
     self.playback = store.playback
+    self.comments = store.previews.comments
   }
 
   var body: some Commands {
@@ -148,17 +183,38 @@ private struct FrameCommands: Commands {
       Button("Plugins…") { openWindow(id: "plugins") }
     }
     CommandGroup(after: .newItem) {
-      Button("Open…") {
+      Button("Open Quickly…") {
         openWindow(id: FrameApp.mainWindowID)
         store.presentOpenChooser()
       }
         .keyboardShortcut("o", modifiers: .command)
         .disabled(store.isFileOperation)
+      Button("Open Folder…") { store.showsOpenChooser = false; store.presentOpenPanel() }
+        .keyboardShortcut("o", modifiers: [.command, .shift])
+        .disabled(!store.canOpenLocalFolder || store.isFileOperation)
     }
+    // Edit's one Find group, in place of the system's text-editing group and its Find items.
+    CommandGroup(replacing: .textEditing) { FindCommands(store: store) }
     CommandGroup(replacing: .undoRedo) {
-      Button(store.undoTitle, action: store.undoTrash)
-        .keyboardShortcut("z", modifiers: .command)
-        .disabled(!store.canUndoTrash)
+      // While a comment is being typed, Command-Z undoes the typing and never the last Trash.
+      if comments.editorHasFocus {
+        Button("Undo Typing") { NSApp.sendAction(Selector(("undo:")), to: nil, from: nil) }
+          .keyboardShortcut("z", modifiers: .command)
+        Button("Redo Typing") { NSApp.sendAction(Selector(("redo:")), to: nil, from: nil) }
+          .keyboardShortcut("z", modifiers: [.command, .shift])
+      } else {
+        Button(store.undoTitle, action: store.undoTrash)
+          .keyboardShortcut("z", modifiers: .command)
+          .disabled(!store.canUndoTrash)
+      }
+    }
+    CommandGroup(after: .pasteboard) {
+      if store.previews.isPluginEnabled(FramePlugins.comments) {
+        Divider()
+        Button("Add Comment", action: comments.beginAdding)
+          .keyboardShortcut("m", modifiers: [.option, .command])
+          .disabled(!comments.canAdd)
+      }
     }
     CommandMenu("Media") {
       // Unmodified shortcuts belong to the focused viewer, never the app menu.
@@ -197,11 +253,32 @@ private struct FrameCommands: Commands {
       Button("Refresh Folder") { store.refresh() }
         .keyboardShortcut("r", modifiers: .command)
         .disabled(!store.canRefresh)
-      if store.previews.isPluginEnabled(FramePlugins.promptSearch) {
-        Button("Search Prompts", action: store.revealSearch)
-          .keyboardShortcut("f", modifiers: .command)
-          .disabled(!store.isSearchAvailable)
-      }
     }
+  }
+}
+
+/// The four reader and library commands share one group in Edit.
+struct FindCommands: View {
+  @ObservedObject var store: LibraryStore
+  @ObservedObject var find: DocumentFind
+
+  init(store: LibraryStore) {
+    self.store = store
+    self.find = store.documentRenderer.find
+  }
+
+  var body: some View {
+    Button("Find…", action: store.revealFind)
+      .keyboardShortcut("f", modifiers: .command)
+      .disabled(!store.isSearchAvailable)
+    Button("Find Next") { find.step(1) }
+      .keyboardShortcut("g", modifiers: .command)
+      .disabled(!store.showsSearchableDocument || !find.canStep)
+    Button("Find Previous") { find.step(-1) }
+      .keyboardShortcut("g", modifiers: [.command, .shift])
+      .disabled(!store.showsSearchableDocument || !find.canStep)
+    Button("Search Library…", action: store.revealSearch)
+      .keyboardShortcut("f", modifiers: [.command, .shift])
+      .disabled(!store.isSearchAvailable)
   }
 }

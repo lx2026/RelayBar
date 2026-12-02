@@ -56,6 +56,80 @@ final class LiveLoopbackTests: XCTestCase {
         return (app, window)
     }
 
+    func testReleasingSupersededSearchStopsTheHostProcess() async throws {
+        let root = try workFolder()
+        let service = SFTPRemoteFileService(executableURL: try executable("sftp-fixture"),
+            sshExecutableURL: try executable("ssh-search-fixture"), sessionTemporaryDirectory: URL(fileURLWithPath: try fixtureDirectory))
+        let suite = "FrameSearchCancel-\(UUID())", defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let catalog = RemoteServerCatalog(defaults: defaults, sshConfigURL: URL(fileURLWithPath: "/nonexistent"))
+        _ = try catalog.add(name: "Loopback", sshHost: "127.0.0.1")
+        defaults.set(true, forKey: "frameViewer.readAccess.v1")
+        let broker = FrameBridgeBroker(catalog: catalog, defaults: defaults, tunnels: { [] }, makeService: { service })
+        defer { broker.stop() }
+        let connection = UUID()
+        var list = BridgeRequest("list")
+        list.openLibrary = true; list.path = root.path
+        list.sourceID = try XCTUnwrap(broker.handle(BridgeRequest("catalog")).sources?.first?.id)
+        var status = BridgeRequest("status")
+        status.jobID = try XCTUnwrap(broker.handle(list, connection: connection).jobID)
+        let listing = await broker.respond(status, connection: connection)
+        var search = BridgeRequest("search")
+        search.libraryID = try XCTUnwrap(listing.libraryID, listing.error ?? "Missing library"); search.query = "needle"
+        var release = BridgeRequest("release")
+        release.jobID = try XCTUnwrap(broker.handle(search, connection: connection).jobID)
+        let marker = root.appendingPathComponent("walking.pid")
+        var pid: Int32?
+        for _ in 0..<250 {
+            pid = (try? String(contentsOf: marker, encoding: .utf8)).flatMap(Int32.init)
+            if pid != nil { break }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        let running = try XCTUnwrap(pid)
+        XCTAssertEqual(kill(running, 0), 0)
+        _ = broker.handle(release, connection: connection)
+        for _ in 0..<250 where kill(running, 0) == 0 { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertEqual(kill(running, 0), -1)
+        XCTAssertEqual(errno, ESRCH)
+    }
+
+    func testLiveFrameSearchAndCommentConflictInDisposableLibrary() async throws {
+        let root = try workFolder(), server = try server()
+        let nested = root.appendingPathComponent("one/two/three")
+        try FileManager.default.createDirectory(at: nested, withIntermediateDirectories: true)
+        let doc = nested.appendingPathComponent("report.md")
+        try Data("# Report\nA distant lighthouse.".utf8).write(to: doc)
+        let service = SFTPRemoteFileService(executableURL: try executable("sftp-fixture"),
+            sshExecutableURL: try executable("ssh-fixture"), sessionTemporaryDirectory: URL(fileURLWithPath: try fixtureDirectory))
+        defer { service.shutdown() }
+        var input = BridgeAssetInput(action: "search", root: root.path)
+        input.query = "LIGHTHOUSE"
+        let search = try await service.frameAsset(server: server, input: input)
+        XCTAssertEqual(search.search?.hits.first?.entry.path, doc.path)
+        XCTAssertEqual(search.search?.hits.first?.snippet, "A distant lighthouse.")
+        let names = try await service.frameAsset(server: server, input: .init(action: "names", root: root.path))
+        XCTAssertEqual(names.names?.files, ["one/two/three/report.md"])
+        XCTAssertEqual(names.names?.folders, ["one", "one/two", "one/two/three"])
+        input = BridgeAssetInput(action: "saveComments", root: root.path)
+        input.document = doc.path; input.fingerprint = "none"
+        input.commentText = #"{"format":"frame-comments","version":1,"comments":[{"id":"one","body":"Check this.","quote":{"exact":"lighthouse"}}]}"#
+        let saved = try await service.frameAsset(server: server, input: input)
+        let url = nested.appendingPathComponent(".frame/comments/report.md.json")
+        XCTAssertEqual(try String(contentsOf: url, encoding: .utf8), input.commentText)
+        input.fingerprint = try XCTUnwrap(saved.comments?.fingerprint)
+        let external = try XCTUnwrap(input.commentText).replacingOccurrences(of: "Check this.", with: "Updated elsewhere.")
+        try Data(external.utf8).write(to: url, options: .atomic)
+        let stale = try await service.frameAsset(server: server, input: input)
+        XCTAssertEqual(stale.comments?.conflict, true)
+        var read = BridgeAssetInput(action: "readComments", root: root.path); read.document = doc.path
+        let current = try await service.frameAsset(server: server, input: read)
+        XCTAssertEqual(current.comments?.text, external)
+        input.fingerprint = current.comments?.fingerprint
+        input.commentText = external.replacingOccurrences(of: #""id":"one""#, with: #""id":"one","status":"resolved""#)
+        _ = try await service.frameAsset(server: server, input: input)
+        XCTAssertEqual(try String(contentsOf: url, encoding: .utf8), input.commentText)
+    }
+
     func testLiveHelperArchiveRestoreAndBatchDeletePreserveUnselectedFiles() async throws {
         let root = try workFolder(), server = try server()
         let originals = ["a.jpg": Data("image bytes".utf8), "a.prompt.json": Data("{\"prompt\":\"fixture\"}".utf8),

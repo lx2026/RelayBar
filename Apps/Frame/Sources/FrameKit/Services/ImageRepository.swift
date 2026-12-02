@@ -2,16 +2,25 @@ import AppKit
 import AVFoundation
 import Foundation
 import ImageIO
+import os
 
 private final class CachedCGImage: NSObject {
+  static let residentBytes = OSAllocatedUnfairLock(initialState: 0)
   let image: CGImage
+  let cost: Int
 
   init(_ image: CGImage) {
     self.image = image
+    cost = image.bytesPerRow * image.height
+    super.init()
+    Self.residentBytes.withLock { $0 += cost }
   }
+  deinit { Self.residentBytes.withLock { $0 -= cost } }
 }
 
 public actor ImageRepository {
+  /// Decoded pixel bytes retained by the local and remote image caches.
+  nonisolated static var residentBytes: Int { CachedCGImage.residentBytes.withLock { $0 } }
   private let remoteClient: (any RemoteFileReading & RemotePreviewServing)?
 
   private let cache: NSCache<NSString, CachedCGImage>
@@ -24,21 +33,21 @@ public actor ImageRepository {
     cache.totalCostLimit = totalCostLimit
   }
 
-  public func image(for photo: PhotoItem, maxPixelSize: Int, priority: Int = 0) async -> CGImage? {
+  public func image(for photo: PhotoItem, maxPixelSize: Int, priority: Int = 0, cacheImage: Bool = true) async -> CGImage? {
     guard !Task.isCancelled else { return nil }
     if photo.remote != nil {
       guard let remoteClient else { return nil }
       if photo.format.isVideo, let local = await remoteClient.cachedMedia(photo) {
-        return await image(for: local.url, maxPixelSize: maxPixelSize)
+        return await image(for: local.url, maxPixelSize: maxPixelSize, cacheImage: cacheImage)
       }
       guard let result = try? await remoteClient.preview(photo, pixels: priority > 0 ? 512 : maxPixelSize, priority: priority),
             let data = result.image, !Task.isCancelled else { return nil }
-      return await image(data: data, key: photo.contentID, maxPixelSize: maxPixelSize)
+      return await image(data: data, key: photo.contentID, maxPixelSize: maxPixelSize, cacheImage: cacheImage)
     }
-    return await image(for: photo.url, maxPixelSize: maxPixelSize)
+    return await image(for: photo.url, maxPixelSize: maxPixelSize, cacheImage: cacheImage)
   }
 
-  public func image(data: Data, key: String, maxPixelSize: Int) async -> CGImage? {
+  public func image(data: Data, key: String, maxPixelSize: Int, cacheImage: Bool = true) async -> CGImage? {
     guard !Task.isCancelled else { return nil }
     let token = generation
     let key = (key + "|preview|" + String(maxPixelSize / 64)) as NSString
@@ -57,11 +66,11 @@ public actor ImageRepository {
     let value = await withTaskCancellationHandler { await task.value } onCancel: { task.cancel() }
     await decoders.release()
     guard !Task.isCancelled, generation == token else { return nil }
-    if let value { cache.setObject(CachedCGImage(value), forKey: key, cost: value.bytesPerRow * value.height) }
+    if cacheImage, let value { cache.setObject(CachedCGImage(value), forKey: key, cost: value.bytesPerRow * value.height) }
     return value
   }
 
-  public func image(for url: URL, maxPixelSize: Int) async -> CGImage? {
+  public func image(for url: URL, maxPixelSize: Int, cacheImage: Bool = true) async -> CGImage? {
     guard !Task.isCancelled else { return nil }
     let normalizedSize = max(64, ((maxPixelSize + 63) / 64) * 64)
     let values = try? url.resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey])
@@ -89,7 +98,7 @@ public actor ImageRepository {
     let image = await withTaskCancellationHandler { await task.value } onCancel: { task.cancel() }
     guard !Task.isCancelled, generation == token else { return nil }
 
-    if let image {
+    if cacheImage, let image {
       let cost = max(1, image.bytesPerRow * image.height)
       cache.setObject(CachedCGImage(image), forKey: key, cost: cost)
     }

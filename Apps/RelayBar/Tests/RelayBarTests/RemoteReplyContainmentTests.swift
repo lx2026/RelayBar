@@ -8,6 +8,8 @@ import XCTest
 /// levels further down, so even a write or removal that escapes it stays inside the test's folder.
 /// The SFTP and SSH executables are disposable stand-ins: no host, window or app is involved.
 @MainActor final class RemoteReplyContainmentTests: XCTestCase {
+    private let connection = UUID()
+
     private struct Sandbox {
         let root: URL
         let temporary: URL
@@ -117,7 +119,7 @@ import XCTest
         let cached = box.root.appendingPathComponent(try XCTUnwrap(response.cacheRelativePath))
         XCTAssertEqual(try String(contentsOf: cached, encoding: .utf8), "downloaded")
         var release = BridgeRequest("release"); release.jobID = response.jobID
-        _ = broker.handle(release)
+        _ = broker.handle(release, connection: connection)
         XCTAssertFalse(FileManager.default.fileExists(atPath: cached.path))
         // RelayBar's own preview of the same file keeps its limit.
         let entry = RemoteFileEntry(name: notes.name, path: notes.path, kind: .file, size: 10, modificationText: "0")
@@ -156,10 +158,10 @@ import XCTest
 
     /// Answers a request, waiting for its job when it starts one.
     private func settle(_ broker: FrameBridgeBroker, _ request: BridgeRequest) async throws -> BridgeResponse {
-        var response = broker.handle(request)
+        var response = broker.handle(request, connection: connection)
         guard let job = response.jobID else { return response }
         var status = BridgeRequest("status"); status.jobID = job
-        for _ in 0..<40 where response.status == "pending" { response = await broker.respond(status, connection: UUID()) }
+        for _ in 0..<40 where response.status == "pending" { response = await broker.respond(status, connection: connection) }
         XCTAssertEqual(response.status, "ready")
         return response
     }

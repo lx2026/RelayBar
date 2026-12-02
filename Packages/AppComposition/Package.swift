@@ -5,6 +5,7 @@ let package = Package(
     name: "AppComposition",
     platforms: [.macOS(.v13), .iOS("27.0")],
     products: [
+        .library(name: "DocumentReview", targets: ["DocumentReview"]),
         .library(name: "Composition", targets: ["Composition", "CompositionUI"]),
         .library(name: "PreviewSupport", targets: ["PreviewSupport"]),
         .library(name: "CompositionFixtures", targets: ["CompositionFixtures"]),
@@ -19,6 +20,8 @@ let package = Package(
         .package(url: "https://github.com/mgriebling/SwiftMath.git", exact: "1.7.3")
     ],
     targets: [
+        .target(name: "DocumentReview", dependencies: ["MarkdownRendering"]),
+        .testTarget(name: "DocumentReviewTests", dependencies: ["DocumentReview", "MarkdownRendering"]),
         .target(name: "Composition"),
         .target(name: "CompositionUI", dependencies: ["Composition", "HouseStyle"]),
         .target(name: "HouseStyle", dependencies: ["Composition"]),

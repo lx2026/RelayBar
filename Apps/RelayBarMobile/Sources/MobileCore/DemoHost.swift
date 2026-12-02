@@ -1,3 +1,4 @@
+import DocumentReview
 import Composition
 import CryptoKit
 import Foundation
@@ -30,6 +31,7 @@ package struct DemoHost: RangeFiles, HostConnection {
   package static let image = folder + "/samples/grid-0031.png"
   package static let identity = Identity(
     algorithm: "ssh-ed25519", fingerprint: "SHA256:8hV2nQ0rT1mXc4LkZp7YbWdE9sFaGuJo3iN6tR5yKwA")
+  private let reviews = DemoReviews()
   private let removed = DemoRemovals()
   private let started = Date()
   private let contents: [String: Data]
@@ -141,7 +143,7 @@ package struct DemoHost: RangeFiles, HostConnection {
   package func list(_ path: String) throws -> [FileRow] {
     let parent = try resolve(path)
     return try (Array(contents.keys) + Array(folders)).sorted().filter {
-      !removed.contains($0) && $0 != parent && ($0 as NSString).deletingLastPathComponent == parent
+      !FrameReservedNames.isReserved(path: $0) && !removed.contains($0) && $0 != parent && ($0 as NSString).deletingLastPathComponent == parent
     }.map { child in
       var row = FileRow(name: (child as NSString).lastPathComponent, stamp: try stat(child))
       if !row.stamp.directory {
@@ -209,5 +211,26 @@ package struct DemoHost: RangeFiles, HostConnection {
       }
     }
     return profile
+  }
+}
+
+
+private actor DemoReviews {
+  var files: [String: CommentsFile] = [:]
+  func apply(_ change: CommentChange, path: String, facts: CommentDocumentFacts, lines: [String: CommentLineRange]) throws -> CommentsFile {
+    var file = files[path] ?? CommentsFile(document: facts)
+    try file.apply(change)
+    file.update(document: facts, lines: lines)
+    files[path] = file
+    return file
+  }
+}
+
+extension DemoHost: ReviewFiles {
+  package var reviewFiles: (any ReviewFiles)? { self }
+  package func comments(for path: String) async throws -> CommentsFile? { await reviews.files[path] }
+  package func apply(_ change: CommentChange, for path: String, facts: CommentDocumentFacts,
+                     lines: [String: CommentLineRange]) async throws -> CommentsFile {
+    try await reviews.apply(change, path: path, facts: facts, lines: lines)
   }
 }

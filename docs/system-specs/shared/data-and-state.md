@@ -58,3 +58,7 @@ The desired-active state lets a retrying profile remain stoppable while no proce
   the task generation and cancels its five-second wait; it never persists a
   queue or restores a file after server submission.
 - The combined picker order is recent, standalone saved host, forwarding profile, then OpenSSH config. The first connection at each SSH-host-and-arguments identity wins.
+
+## Frame comments
+
+Comments on a local or linked document are kept beside it on the machine that holds the document in `.frame/comments/<document name>.json`, written only when the person changes a comment and read by any program; the format is in [Frame viewer](../modules/frame-viewer.md#comments). Frame keeps no copy: the comments shown, where each was found and the document's hash are held in memory for the document on show and dropped when it changes or the plugin is switched off. Nothing about comments is stored in `preferences.json` other than the plugin choice.

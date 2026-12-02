@@ -100,6 +100,13 @@ final class FrameLocalAccessFeature {
         current = nil; currentID = nil
         if let old { retiredPaths.insert(old.path); old.retire() }
     }
+    /// Bind the path and borrow to the same active root before the caller suspends.
+    func borrowSearchRoot(_ rootID: UUID) throws -> (path: String, lease: FrameLocalAccessLease) {
+        _ = try check()
+        guard currentID == rootID, let current else { throw CancellationError() }
+        try current.borrow()
+        return (current.path, FrameLocalAccessLease { current.release() })
+    }
     func authorizedURL(for root: URL) throws -> URL {
         _ = try check()
         return remembered[root.resolvingSymlinksInPath().standardizedFileURL.path] ?? root

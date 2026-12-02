@@ -50,7 +50,7 @@ a late probe cannot reconnect a newer session.
 
 Concurrent calls to `sftp()` share a lazily negotiated SFTP v3 subsystem.
 Paths must be absolute, free of control characters and at most 32 KiB. The client
-supports realpath, stat, lstat, directory listing, and opening files for reads.
+supports realpath, stat, lstat, directory listing, file reads, private directory creation and exclusive creation of private writable files.
 Open, stat, lstat and list accept either a string or raw path bytes (Data).
 Listing awaits the visitor before reading the next directory packet. It
 returns the delivered count and a truncation flag. The flag is true only if
@@ -77,6 +77,10 @@ handle before reporting cancellation. A directory listing closes its handle
 when it ends or the visitor throws. SFTP errors distinguish missing files,
 denied access, EOF, malformed replies, local handle limits and other server
 status codes.
+
+### Comment file writes
+
+Exclusive creation sends WRITE, CREAT and EXCL with mode 0600. Directory creation requests 0700. Writes respect the negotiated packet and write limits and use the open handle for `fsync@openssh.com` when advertised. The first installation uses ordinary v3 rename, which refuses an existing target. Replacement prefers `posix-rename@openssh.com`. Servers that refuse overwrite through ordinary rename return a save error. The caller keeps the original file and uses fingerprint-checked removal for the temporary sibling.
 
 ### Guarded removal and log following
 

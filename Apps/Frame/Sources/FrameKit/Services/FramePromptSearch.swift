@@ -2,76 +2,20 @@ import PreviewSupport
 import BridgeProtocol
 import Composition
 import Foundation
+import Darwin
 
-/// Prompt Search for one realm, written once for both worlds. On this Mac it reads the companion files Frame
-/// pairs with each asset and a PNG's text chunks; remotely it asks the realm's session for companion text.
-/// Text is cached, within a bound, for the life of this instance and is never written anywhere.
+/// Prompt Search for one realm, written once for both worlds: the text library search reads for an image or a video
+/// besides its name. On this Mac that is its companion files and a PNG's text chunks; remotely it asks the realm's
+/// session for companion text. The search caches what it reads; this feature reads and never writes anything.
 @MainActor
-final class FramePromptSearchFeature {
-    /// What changes when a file is edited or replaced: its size, its modification time and, on this Mac,
-    /// its file identity.
-    private struct Stamp: Hashable, Sendable {
-        let size: Int64
-        let modified: String
-        var identity: String?
-    }
-
-    /// One asset's text is read again when the asset, or any of its companions, changes size or modification
-    /// time, or a companion is added, removed or renamed.
-    private struct TextKey: Hashable, Sendable {
-        let id: PhotoItem.ID
-        let asset: Stamp
-        let companions: [String: Stamp]
-
-        init(_ photo: PhotoItem) {
-            id = photo.id
-            if let remote = photo.remote {
-                asset = Stamp(size: photo.fileSize, modified: remote.entry.modified)
-                let entries = remote.companions.map { ($0.name, Stamp(size: $0.size, modified: $0.modified)) }
-                companions = Dictionary(entries, uniquingKeysWith: { first, _ in first })
-            } else {
-                asset = Stamp(size: photo.fileSize, modified: Self.modified(photo.modifiedAt), identity: photo.fileIdentifier)
-                let files = photo.companions.map { file in
-                    (file.url.lastPathComponent, Stamp(size: file.size, modified: Self.modified(file.modifiedAt), identity: file.identifier))
-                }
-                companions = Dictionary(files, uniquingKeysWith: { first, _ in first })
-            }
-        }
-
-        private static func modified(_ date: Date?) -> String {
-            date.map { String($0.timeIntervalSince1970) } ?? ""
-        }
-    }
-
-    /// One asset's searchable text, its length for the cache bound, and whether every companion could be read.
-    private struct AssetText: Sendable {
-        let key: TextKey
-        let text: String
-        let length: Int
-        let isComplete: Bool
-
-        init(_ photo: PhotoItem, parts: [String], isComplete: Bool) {
-            key = TextKey(photo)
-            text = parts.joined(separator: "\n")
-            length = text.count
-            self.isComplete = isComplete
-        }
-    }
-
-    /// The most assets whose text is read at once.
-    private static let concurrentReads = 6
+final class FramePromptSearchFeature: BatchedSearchTextSource {
     /// Companion characters searched per asset.
     private nonisolated static let textBudget = PreviewLimits.companionCharacters
 
-    /// The most characters the cache holds. Adding text that would pass it empties the cache first.
-    var cacheLimit = 16_000_000
-    /// The characters the cache holds now.
-    private(set) var cachedCharacters = 0
     private weak var context: FeatureContext?
     private let work: FrameFeatureWork
     private let client: (any RemoteFileReading)?
     private let remote: Bool
-    private var texts: [TextKey: AssetText] = [:]
     var isActive: Bool { context?.isActive == true }
 
     init(_ context: FeatureContext, source: FrameMediaSource) {
@@ -85,58 +29,50 @@ final class FramePromptSearchFeature {
         work.cancel()
     }
 
-    /// The ids of the assets whose text contains every word of `query`. Text that is not cached yet is read,
-    /// at most six assets at a time. The whole call is owned by the feature, so it is joined before the feature
-    /// finishes unloading; a withdrawn feature or a cancelled caller gets an error, never a result.
-    func matches(in photos: [PhotoItem], query: String) async throws -> Set<PhotoItem.ID> {
+    /// Images and videos with something to read: companions, or a PNG's own text.
+    nonisolated static func reads(_ photo: PhotoItem) -> Bool {
+        photo.format.isMedia && photo.archiveID == nil && (!photo.companions.isEmpty || photo.format == .png)
+    }
+
+    /// The text is read again when the asset, or any of its companions, changes size, modification time or file
+    /// identity, or a companion is added, removed or renamed.
+    nonisolated let rule = SearchTextRule(source: "prompt-search", reads: { FramePromptSearchFeature.reads($0) },
+                                          stamp: { $0.metadataContentID })
+
+    /// The asset's companion text and a PNG's text chunks, within the companion budgets. The whole call is owned by
+    /// the feature, so it is joined before the feature finishes unloading; a withdrawn feature or a cancelled caller
+    /// gets an error, never text. Text from a companion that could not be read, or from a read cancelled part way, is
+    /// marked incomplete so it is not cached.
+    func read(_ photo: PhotoItem) async throws -> SearchTextRead? {
         guard let context else { throw CancellationError() }
-        return try await context.perform("prompt search") { [self] in
-            try await search(photos, query: query)
+        guard (photo.remote != nil) == remote else { throw CompositionError("Search location changed.") }
+        let client = client
+        let roots = remote ? [] : photo.fileMembers.map(\.url)
+        let read = try await context.perform("prompt search") { [work] in
+            try await work.run(roots: roots, rootID: photo.rootID) { await Self.text(of: photo, client: client) }
         }
+        try authorize()
+        return read
     }
 
-    /// The body of `matches`. Cached text is matched in one job; each new read is matched in its own work,
-    /// so only ids and cache entries are kept while the search runs.
-    private func search(_ photos: [PhotoItem], query: String) async throws -> Set<PhotoItem.ID> {
-        guard photos.allSatisfy({ ($0.remote != nil) == remote }) else { throw CompositionError("Search location changed.") }
-        let unread = photos.filter { texts[TextKey($0)] == nil }
-        var found = try await matchCached(photos, query: query)
-        var pending = unread.makeIterator()
-        try await withThrowingTaskGroup(of: (entry: AssetText, matches: Bool).self) { group in
-            for _ in 0..<Self.concurrentReads {
-                guard let photo = pending.next() else { break }
-                group.addTask { try await self.read(photo, query: query) }
-            }
-            while let read = try await group.next() {
-                // A read that finished after its search was cancelled or its feature withdrawn is never kept.
-                try Task.checkCancellation()
-                try authorize()
-                if read.matches {
-                    found.insert(read.entry.key.id)
-                }
-                remember(read.entry)
-                guard let photo = pending.next() else { continue }
-                group.addTask { try await self.read(photo, query: query) }
+    var supportsBatches: Bool { !remote }
+
+    func makeBatchReader() -> SearchBatchReader {
+        // The pool belongs to this search. Once its workers join, all scratch pages
+        // are returned together, including when the query or feature is cancelled.
+        let pool = PromptBuffers()
+        return { photos in
+            guard !self.remote else { throw CancellationError() }
+            let buffer = pool.available.popLast() ?? PNGSearchBuffer()
+            defer { pool.available.append(buffer) }
+            return try await self.work.readSearchBatch(photos) {
+                { photo in Self.localText(of: photo, buffer: buffer) }
             }
         }
-        return found
     }
 
-    /// Matches the assets whose text is cached, in one job off the main actor. The texts it was given are
-    /// released when it returns.
-    private func matchCached(_ photos: [PhotoItem], query: String) async throws -> Set<PhotoItem.ID> {
-        let cached = photos.compactMap { photo in texts[TextKey(photo)].map { (id: photo.id, text: $0.text) } }
-        return try await work.run(roots: []) {
-            Set(cached.filter { Self.matches($0.text, query: query) }.map(\.id))
-        }
-    }
-
-    /// True when `text` contains every whitespace-separated word of `query`, ignoring case and diacritics.
-    /// Quotes and other punctuation are ordinary characters, and an empty query matches everything.
-    nonisolated static func matches(_ text: String, query: String) -> Bool {
-        query.split(whereSeparator: \.isWhitespace).allSatisfy { word in
-            text.range(of: word, options: [.caseInsensitive, .diacriticInsensitive]) != nil
-        }
+    func readBatch(_ photos: [PhotoItem]) async throws -> [SearchTextRead?] {
+        try await makeBatchReader()(photos)
     }
 
     private func authorize() throws {
@@ -144,45 +80,21 @@ final class FramePromptSearchFeature {
         try context.checkActive()
     }
 
-    /// Caches an asset's text unless one of its companions could not be read, so that asset is read again
-    /// next time. Text longer than the whole bound is never cached.
-    private func remember(_ read: AssetText) {
-        guard read.isComplete, read.length <= cacheLimit else { return }
-        cachedCharacters -= texts.removeValue(forKey: read.key)?.length ?? 0
-        if cachedCharacters + read.length > cacheLimit {
-            texts.removeAll()
-            cachedCharacters = 0
-        }
-        texts[read.key] = read
-        cachedCharacters += read.length
-    }
-
-    /// Reads one asset's text and matches it, as owned work: local folder access is held for the read, a remote
-    /// read goes through the session, and the read is joined before the feature finishes unloading.
-    private func read(_ photo: PhotoItem, query: String) async throws -> (entry: AssetText, matches: Bool) {
-        let client = client
-        let roots = remote ? [] : photo.fileMembers.map(\.url)
-        return try await work.run(roots: roots, rootID: photo.rootID) {
-            let entry = await Self.text(of: photo, client: client)
-            return (entry, Self.matches(entry.text, query: query))
-        }
-    }
-
-    /// The asset's file name followed by the text of each companion that could be read. A remote read that
-    /// finished after its work was cancelled may be missing text, so it is incomplete.
-    private nonisolated static func text(of photo: PhotoItem, client: (any RemoteFileReading)?) async -> AssetText {
+    /// The text of each companion that could be read. A remote read that finished after its work was cancelled may
+    /// be missing text, so it is incomplete.
+    private nonisolated static func text(of photo: PhotoItem, client: (any RemoteFileReading)?) async -> SearchTextRead {
         guard let client else { return localText(of: photo) }
         let companions = await client.companionText(photo).map(\.text)
         let interrupted = Task.isCancelled
         let isComplete = !interrupted && !companions.contains(where: isUnreadable)
-        return AssetText(photo, parts: [photo.name] + companions.filter(isText), isComplete: isComplete)
+        return SearchTextRead(text: companions.filter(isText).joined(separator: "\n"), isComplete: isComplete)
     }
 
-    /// The text of each companion file followed by a PNG's
-    /// text chunks, within the budget. A companion that could not be read makes the result incomplete.
-    private nonisolated static func localText(of photo: PhotoItem) -> AssetText {
+    /// The text of each companion file followed by a PNG's text chunks, within the budget. A companion that could not
+    /// be read makes the result incomplete.
+    private nonisolated static func localText(of photo: PhotoItem, buffer: PNGSearchBuffer? = nil) -> SearchTextRead {
         var remaining = textBudget
-        var parts = [photo.name]
+        var parts: [String] = []
         var isComplete = true
         for file in photo.companions.prefix(PreviewLimits.companions) {
             guard remaining > 0 else { break }
@@ -196,13 +108,20 @@ final class FramePromptSearchFeature {
         }
         if photo.format == .png, remaining > 0 {
             do {
-                let chunks = try PNGTextReader.read(from: photo.url)
+                let chunks: [String: String]
+                if let buffer, photo.fileSize > 0, photo.fileSize <= PNGSearchBuffer.capacity {
+                    chunks = try buffer.chunks(in: photo.mediaFile)
+                } else {
+                    try SearchReadTiming.measure("validation") { try photo.mediaFile.validate() }
+                    let data = try SearchReadTiming.measure("read") { try Data(contentsOf: photo.url, options: .mappedIfSafe) }
+                    chunks = SearchReadTiming.measure("prompt") { PNGTextReader.read(data: data) }
+                }
                 parts.append(String(chunks.values.joined(separator: "\n").prefix(remaining)))
             } catch {
                 isComplete = false
             }
         }
-        return AssetText(photo, parts: parts, isComplete: isComplete)
+        return SearchTextRead(text: parts.joined(separator: "\n"), isComplete: isComplete)
     }
 
     /// False for the sentences a session gives in place of a companion's text: one that could not be read,
@@ -215,6 +134,54 @@ final class FramePromptSearchFeature {
     /// True for the text given in place of a companion that could not be read; reading it again may succeed.
     private nonisolated static func isUnreadable(_ companion: String) -> Bool {
         companion.hasPrefix(RelayRemoteClient.unreadableCompanionPrefix)
+    }
+}
+
+@MainActor private final class PromptBuffers {
+    var available: [PNGSearchBuffer] = []
+}
+
+/// Checked out to exactly one serial batch worker at a time. Only pages actually read are
+/// touched. Returning the region releases its pages independently of the heap allocator.
+private final class PNGSearchBuffer: @unchecked Sendable {
+    static let capacity = 32 << 20
+    private var region: UnsafeMutableRawPointer?
+    deinit {
+        if let region { munmap(region, Self.capacity) }
+    }
+
+    func chunks(in file: AssetFile) throws -> [String: String] {
+        let length = Int(file.size)
+        let fd = open(file.url.path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK)
+        guard fd >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+        defer { close(fd) }
+        try SearchReadTiming.measure("validation") {
+            try file.validate()
+            // The descriptor must still identify the validated directory entry.
+            var opened = stat(), listed = stat()
+            guard fstat(fd, &opened) == 0, lstat(file.url.path, &listed) == 0,
+                  opened.st_mode & S_IFMT == S_IFREG, opened.st_size == length,
+                  opened.st_dev == listed.st_dev, opened.st_ino == listed.st_ino else {
+                throw AssetError("Image changed since it was scanned.")
+            }
+        }
+        let bytes = try SearchReadTiming.measure("read") {
+            if region == nil {
+                let address = mmap(nil, Self.capacity, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0)
+                guard address != MAP_FAILED else { throw POSIXError(.ENOMEM) }
+                region = address
+            }
+            guard let region else { throw POSIXError(.ENOMEM) }
+            var offset = 0
+            while offset < length {
+                let count = Darwin.read(fd, region + offset, length - offset)
+                if count < 0, errno == EINTR { continue }
+                guard count > 0 else { throw AssetError("Image could not be read completely.") }
+                offset += count
+            }
+            return Data(bytesNoCopy: region, count: length, deallocator: .none)
+        }
+        return SearchReadTiming.measure("prompt") { PNGTextReader.read(data: bytes) }
     }
 }
 

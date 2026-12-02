@@ -19,7 +19,7 @@ enum FrameServices {
     enum Metadata: ServiceKey { typealias Value = FrameMetadataFeature }
     enum Previews: ServiceKey { typealias Value = FrameComposition.Registry }
     enum PlaybackPreviews: ServiceKey { typealias Value = FrameComposition.Registry }
-    /// Prompt Search over this realm's media, present while its plugin is on.
+    /// The text library search reads for an image or a video in this realm, present while Prompt Search is on.
     enum PromptSearch: ServiceKey { typealias Value = FramePromptSearchFeature }
     static let isolatedInRemoteRealm: [any ServiceKey.Type] = [
         MediaSource.self, Thumbnails.self, Metadata.self, Previews.self, PlaybackPreviews.self, PromptSearch.self
@@ -28,6 +28,8 @@ enum FrameServices {
     // Shared by both worlds: one player and one document renderer follow the selection.
     enum Playback: ServiceKey { typealias Value = FramePlaybackFeature }
     enum Documents: ServiceKey { typealias Value = DocumentRendererOwner }
+    /// The text library search reads for Markdown and plain-text files on this Mac. Core, local only.
+    enum DocumentText: ServiceKey { typealias Value = FrameDocumentTextFeature }
 
     // Local only.
     enum Catalog: ServiceKey { typealias Value = FrameCatalogFeature }
@@ -36,8 +38,11 @@ enum FrameServices {
     enum Trash: ServiceKey { typealias Value = FrameTrashFeature }
     enum Archive: ServiceKey { typealias Value = FrameArchiveFeature }
     enum Export: ServiceKey { typealias Value = FrameExportFeature }
+    /// Comments beside local documents, present while its plugin is on.
+    enum Comments: ServiceKey { typealias Value = FrameCommentsFeature }
 
     // Remote only.
+    enum RemoteComments: ServiceKey { typealias Value = FrameRemoteComments }
     enum RemoteLibrary: ServiceKey { typealias Value = FrameRemoteLibraryFeature }
     enum HelperMetadata: ServiceKey { typealias Value = FrameMetadataFeature }
     enum Originals: ServiceKey { typealias Value = FrameOriginalsFeature }

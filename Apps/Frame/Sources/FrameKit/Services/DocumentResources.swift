@@ -1,3 +1,4 @@
+import DocumentReview
 import PreviewSupport
 import BridgeProtocol
 import Foundation
@@ -43,7 +44,11 @@ public actor DocumentResources {
     directoryTasks.removeAll(); directories.removeAll(); cache.removeAll(); loaded.removeAll()
     for task in pending { _ = try? await task.value }
   }
-  public static func normalized(_ path: String) throws -> String { try components(path).joined(separator: "/") }
+  public static func normalized(_ path: String) throws -> String {
+    let parts = try components(path)
+    guard !parts.contains(where: { FrameReservedNames.isReserved($0) }) else { throw BridgeError("Resource outside this folder.") }
+    return parts.joined(separator: "/")
+  }
   /// The path's components, split at every "/" byte. Swift's characters will not do: a slash followed by a
   /// combining mark is one character, yet still a separator to the file system.
   static func components(_ path: String) throws -> [String] {
@@ -111,8 +116,13 @@ public actor DocumentResources {
   }
   /// One batch stat for remote resources, not one download per refresh.
   public func refresh() async throws -> Bool {
+    try await refresh(commentPath: nil).changed
+  }
+
+  /// The native comments observer may stat a sibling sidecar. Only page resources enter the byte cache.
+  func refresh(commentPath: String?) async throws -> (changed: Bool, commentStamp: String?) {
     let paths = loaded.sorted(), token = generation
-    guard !paths.isEmpty else { return false }
+    guard !paths.isEmpty else { return (false, nil) }
     var stamps: [String: String] = [:]
     switch location {
     case .local(let root):
@@ -120,16 +130,22 @@ public actor DocumentResources {
     case .remote(let source, let root):
       guard let client else { throw BridgeError("Remote document access is unavailable.") }
       let prefix = (root == "/" ? "" : root) + "/"
-      let entries = try await client.documentStats(source: source, root: root, paths: paths.map { prefix + $0 })
+      var requested = paths.map { prefix + $0 }
+      if let commentPath { requested.append(prefix + commentPath) }
+      var entries: [BridgeEntry] = []
+      for start in stride(from: 0, to: requested.count, by: PreviewLimits.requests) {
+        let batch = Array(requested[start..<min(start + PreviewLimits.requests, requested.count)])
+        entries += try await client.documentStats(source: source, root: root, paths: batch)
+      }
       stamps = Dictionary(uniqueKeysWithValues: entries.map { (String($0.path.dropFirst(prefix.count)), $0.fingerprint ?? "") })
     }
-    guard generation == token else { return false }
+    guard generation == token else { return (false, nil) }
     var changed = false
     for path in paths where cache[path]?.stamp != stamps[path] {
       cache.removeValue(forKey: path); changed = true
     }
     if changed { directories.removeAll() }
-    return changed
+    return (changed, commentPath.flatMap { stamps[$0] })
   }
   private static func descriptor(root: URL, path: String) throws -> Int32 {
     // The same components the path was checked by, opened one at a time so O_NOFOLLOW guards each of them.

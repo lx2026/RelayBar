@@ -1,3 +1,4 @@
+import DocumentReview
 import PreviewSupport
 import Composition
 import HouseStyle
@@ -9,6 +10,7 @@ struct Route: Hashable, Codable {
   private enum CodingKeys: String, CodingKey { case kind, path, plainTable }
   let kind: String
   let path: String
+  var marks: ReaderMarks?
   var plainTable: Bool?
   var saved: Self {
     guard kind == "service" else { return self }
@@ -43,6 +45,11 @@ struct Route: Hashable, Codable {
   }
   static func recent(_ visit: Visit) -> Self {
     .init(kind: visit.pageKind ?? "document", path: visit.path, plainTable: visit.plainTable)
+  }
+  static func result(_ hit: NameHit) -> Self {
+    var route = hit.place.directory == true ? folder(hit.id) : document(hit.id)
+    if !hit.words.isEmpty { route.marks = ReaderMarks(words: hit.words, line: hit.line) }
+    return route
   }
   static func folder(_ path: String) -> Self { .init(kind: "folder", path: path) }
   static func document(_ path: String) -> Self { .init(kind: "document", path: path) }
@@ -129,7 +136,7 @@ struct HostWorkspace: View, WorkspaceViews {
     #endif
   }
   var state: HostState { states.values[profile.id] ?? .connecting }
-  var visits: [Visit] { profiles.value.history.filter { $0.profile == profile.id } }
+  var visits: [Visit] { profiles.value.history.filter { $0.profile == profile.id && !FrameReservedNames.isReserved(path: $0.path) } }
   var pinned: [Place] { profiles.value.places(for: profile.id) }
   var canPin: Bool { profiles.value.enabled("favorites", host: profile.id) }
   func update(_ change: (inout Preferences) -> Void) {
@@ -185,7 +192,7 @@ struct HostWorkspace: View, WorkspaceViews {
           description: Text((route.path as NSString).lastPathComponent))
       } else if let registry = pages.value {
         Entries(registry: registry) { entries in
-          entries.first { $0.id == route.kind }?.render(self, route.path)
+          entries.first { $0.id == route.kind }?.render(self, route.path).environment(\.readerMarks, route.marks)
         }
       }
     }
@@ -279,6 +286,9 @@ struct HostWorkspace: View, WorkspaceViews {
       .environment(\.hostHouseForm, appearance.value ?? .standard)
     #endif
     .onDisappear { servicePages.suspend() }
+    .background {
+      Button("File Search", action: showLocation).keyboardShortcut("o").opacity(0).accessibilityHidden(true)
+    }
     .onChange(of: phase) { if phase != .active { servicePages.suspend() } }
     .task(id: files.generation) {
       guard let files = files.value else { return }
@@ -657,6 +667,7 @@ struct GoPage: View {
   private struct Request: Equatable {
     let query: String
     let generation: Int
+    let focused: Bool
     let searchGeneration: Int
   }
   @Environment(\.pageWidth) private var width
@@ -713,7 +724,7 @@ struct GoPage: View {
               }.foregroundStyle(MobileAccent.link)
             }
           }
-          if query.isEmpty { canvas } else { canvasResults }
+          if query.isEmpty && !focus && !(snapshot && !hits.isEmpty) { canvas } else { canvasResults }
         }
         .onChange(of: workspace.searchFocus) { if workspace.searchFocus > 0 { focus = true } }
         .onAppear { if workspace.searchFocus > 0 { focus = true } }
@@ -724,13 +735,13 @@ struct GoPage: View {
             HStack {
               HStack {
                 StatusMark(state: states[profile.id] ?? .idle)
-                Text(profile.host).mobileFont(15, .semibold)
+                Text(profile.host).mobileFont(15, .semibold).lineLimit(1).truncationMode(.middle)
                 Rectangle().fill(HouseColor.line).frame(width: 1, height: 20)
                 Group {
                   if snapshot {
                     Text(query.isEmpty ? "Path, port or host" : query).foregroundStyle(
-                      HouseColor.faint
-                    )
+                      query.isEmpty ? HouseColor.faint : HouseColor.ink
+                    ).lineLimit(1)
                     .frame(
                       maxWidth: .infinity, alignment: .leading)
                   } else {
@@ -746,8 +757,8 @@ struct GoPage: View {
                 .overlay {
                   RoundedRectangle(cornerRadius: 14).strokeBorder(MobileAccent.link, lineWidth: 1.5)
                 }
-              Button("Cancel") { workspace.go = false }.frame(minHeight: 44).foregroundStyle(
-                MobileAccent.link)
+              Button { workspace.go = false } label: { Text("Cancel").mobileFont(15).mobileControlTarget() }
+                .foregroundStyle(MobileAccent.link)
             }
             if query.isEmpty {
               HStack(spacing: 8) {
@@ -805,25 +816,24 @@ struct GoPage: View {
                 }.frame(minHeight: 44)
               }
             }
-            if !fromHome && query.isEmpty {
-              workspace.places()
-            }
-            if !hits.isEmpty { Text("Files").secondaryText().padding(.top, 12) }
+            if !hits.isEmpty { Text(query.isEmpty ? "Recent files" : "Files").secondaryText().padding(.top, 12) }
             ForEach(hits) { hit in
               HStack {
                 FileLine(
                   icon: hit.place.directory == true ? "folder" : "doc",
-                  title: (hit.place.path as NSString).lastPathComponent, subtitle: hit.subtitle
+                  title: (hit.place.path as NSString).lastPathComponent, subtitle: hit.subtitle, searchQuery: query
                 ) {
                   workspace.go = false
                   workspace.push(
-                    workspace.fresh(
-                      hit.place.directory == true ? .folder(hit.id) : .document(hit.id)))
+                    workspace.fresh(.result(hit)))
                 }
                 if hit.place.directory == true, workspace.canPin { workspace.pinButton(hit.place) }
               }
             }
             if let searchStatus { Text(searchStatus).secondaryText() }
+            if !fromHome && query.isEmpty {
+              workspace.places()
+            }
             let matchingServices = workspace.serviceList.filter {
               query.isEmpty || String($0.port).contains(query)
                 || titles[$0.port]?.localizedCaseInsensitiveContains(query) == true
@@ -839,7 +849,7 @@ struct GoPage: View {
             let matchingVisits = visits.filter {
               query.isEmpty || $0.path.localizedCaseInsensitiveContains(query)
             }
-            if !fromHome && !matchingVisits.isEmpty {
+            if !fromHome && !matchingVisits.isEmpty && (hits.isEmpty || !query.isEmpty) {
               Text("Recent").secondaryText().padding(.top, 12)
               ForEach(matchingVisits, id: \.path) { visit in
                 workspace.historyLine(visit)
@@ -870,7 +880,7 @@ struct GoPage: View {
     }
     .task(
       id: Request(
-        query: query, generation: workspace.files.generation,
+        query: query, generation: workspace.files.generation, focused: focus,
         searchGeneration: workspace.fileSearch.generation)
     ) {
       guard !snapshot else { return }
@@ -878,7 +888,12 @@ struct GoPage: View {
       hits = []
       searchStatus = nil
       completions = []
-      guard !input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+      if input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+        if let index = workspace.fileSearch.value, focus {
+          hits = await index.results("", visits: workspace.visits, since: nil)?.1 ?? []
+        }
+        return
+      }
       do { try await Task.sleep(for: .milliseconds(180)) } catch { return }
       await withTaskGroup(of: Void.self) { group in
         for source in LocationResultSource.sources(search: workspace.fileSearch.value) {
@@ -893,33 +908,34 @@ struct GoPage: View {
     let target: Location
     var route: Route? = nil
     var key: String? = nil
+    var prepared: SearchMatching.Candidate? = nil
     var id: String { group + (key ?? detail + title) }
   }
   private var choices: [Choice] {
     var items: [Choice] = []
     var paths: Set<String> = []
-    func add(_ path: String, title: String, folder: Bool) {
+    func add(_ path: String, title: String, folder: Bool, hit: NameHit? = nil) {
       guard paths.insert(path).inserted else { return }
       items.append(
         Choice(
           group: folder ? "Folders" : "Articles", title: title,
           // The row's title already names the item, so the detail says only where it lives.
-          detail: displayPath(
+          detail: hit.flatMap { $0.words.isEmpty ? nil : $0.subtitle } ?? displayPath(
             (path as NSString).deletingLastPathComponent, home: workspace.homePath),
           icon: folder ? "folder" : "doc.text",
           target: .path(path),
-          route: folder
+          route: hit.flatMap { $0.words.isEmpty ? nil : Route.result($0) } ?? (folder
             ? .folder(path)
             : workspace.visits.first { $0.path == path }.map(Route.recent)
-              ?? workspace.fresh(.document(path)), key: path))
+              ?? workspace.fresh(.document(path))), key: path, prepared: hit?.prepared))
     }
     for hit in hits {
       add(
         hit.id,
-        title: workspace.visits.first { $0.path == hit.id }?.title
-          ?? (hit.id as NSString).lastPathComponent,
-        folder: hit.place.directory == true)
+        title: (hit.id as NSString).lastPathComponent,
+        folder: hit.place.directory == true, hit: hit)
     }
+    if query.isEmpty { return items }
     for visit in workspace.visits
     where visit.title.localizedStandardContains(query)
       || visit.path.localizedStandardContains(query)
@@ -983,11 +999,13 @@ struct GoPage: View {
   private var canvasResults: some View {
     let items = choices
     return VStack(alignment: .leading, spacing: 8) {
-      ForEach(["Top hit", "Articles", "Websites", "Folders", "Hosts", "Paths"], id: \.self) {
+      ForEach(query.isEmpty ? ["Recent files"] : ["Top hit", "Articles", "Websites", "Folders", "Hosts", "Paths"], id: \.self) {
         group in
-        let rows =
-          group == "Top hit"
-          ? Array(items.prefix(1)) : items.dropFirst().filter { $0.group == group }
+        let rows: [Choice] = switch group {
+        case "Recent files": items
+        case "Top hit": Array(items.prefix(1))
+        default: items.dropFirst().filter { $0.group == group }
+        }
         if !rows.isEmpty {
           Text(group).secondaryText().padding(.top, 10)
           ForEach(rows) { row in
@@ -996,10 +1014,11 @@ struct GoPage: View {
             } label: {
               HStack {
                 Glyph(row.icon)
-                Text(row.title).mobileFont(16)
+                VStack(alignment: .leading, spacing: 3) {
+                  searchTitle(row.title, query: query, prepared: row.prepared).mobileFont(16)
+                  searchTitle(row.detail, query: query).secondaryText().lineLimit(2)
+                }.multilineTextAlignment(.leading)
                 Spacer()
-                Text(group == "Top hit" ? "Return to open" : row.detail).secondaryText().lineLimit(
-                  1)
               }.padding(.horizontal, 12).frame(minHeight: 46)
                 .background(
                   group == "Top hit" ? HouseColor.fill : Color.clear,

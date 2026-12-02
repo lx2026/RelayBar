@@ -10,7 +10,9 @@ public enum PhotoQuery {
     fileType: FileTypeFilter = .all,
     includeCompanions: Bool = true
   ) -> [PhotoItem] {
-    photos.filter { photo in
+    let prefix = folderRelativePath + "/"
+    let checksFavorites = filter == .favorites || filter == .notFavorited
+    return photos.filter { photo in
       let inFolder: Bool
       if !includeSubfolders && filter != .archive {
         inFolder = photo.folderRelativePath == folderRelativePath
@@ -19,9 +21,9 @@ public enum PhotoQuery {
       } else {
         inFolder =
           photo.folderRelativePath == folderRelativePath
-          || photo.folderRelativePath.hasPrefix(folderRelativePath + "/")
+          || photo.folderRelativePath.hasPrefix(prefix)
       }
-      let favorite = favorites.contains(photo.favoriteID)
+      let favorite = checksFavorites && favorites.contains(photo.favoriteID)
       let passesFavorite = (filter != .favorites || favorite) && (filter != .notFavorited || !favorite)
       let passesArchive = (filter == .archive) == (photo.archiveID != nil)
       let passesCompanion = includeCompanions || photo.companionOwnerID == nil

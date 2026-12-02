@@ -1,3 +1,4 @@
+import DocumentReview
 import PreviewSupport
 import BridgeProtocol
 import AssetGrouping
@@ -22,6 +23,28 @@ import WebKit
   @Published public private(set) var outline: [DocumentHeading] = []
   @Published public private(set) var activeHeading: Int?
   @Published public private(set) var hasPageOutline = false
+  /// The document WebKit committed and its bytes, for comments; nil while nothing is on show.
+  @Published public private(set) var displayedDocument: DisplayedDocument?
+  /// Counts the pages that finished loading, so comments are located once a page is complete.
+  @Published public private(set) var finishedLoads = 0
+  /// Receives a report from Frame's comments script for the page on show. Never called for the page's own world.
+  public var commentsReport: (([String: Any]) -> Void)?
+  /// Items Frame adds to the top of the page's context menu.
+  public var contextMenuItems: (() -> [NSMenuItem])? {
+    get { (webView as? FrameDocumentWebView)?.extraMenuItems }
+    set { (webView as? FrameDocumentWebView)?.extraMenuItems = newValue }
+  }
+  private var temporarySource = false
+  public private(set) lazy var find: DocumentFind = {
+    let find = DocumentFind(web: webView)
+    find.revealSource = { [weak self] page in
+      guard let self, active, path == page.path, location == page.location, !showsSource else { return }
+      setShowsSource(true)
+      temporarySource = true
+    }
+    return find
+  }()
+  private var pendingDocument: DisplayedDocument?
   public private(set) var webView: WKWebView!
   public var onNavigate: ((String) -> Void)?
   /// Receives a code block's text from its Copy link; replaceable so tests leave the real pasteboard alone.
@@ -36,6 +59,9 @@ import WebKit
   private var host: String? { source?.host }
   private var tasks: [ObjectIdentifier: Task<Void, Never>] = [:]
   private var loadTask: Task<Void, Never>?
+  var remoteCommentPath: (() -> String?)?
+  var observeCommentStamp: ((String, String?) async -> Void)?
+  var appIsActive = { NSApp?.isActive == true }
   private var pollTask: Task<Void, Never>?
   private var generation = UUID()
   /// The page WebKit actually committed can lag behind the file selected in the tree.
@@ -79,7 +105,15 @@ import WebKit
     config.userContentController.add(WeakDocumentMessage(self), contentWorld: .defaultClient, name: Self.outlineMessage)
     config.userContentController.addUserScript(WKUserScript(source: Self.outlineScript, injectionTime: .atDocumentEnd,
                                                             forMainFrameOnly: true, in: .defaultClient))
-    webView = WKWebView(frame: .zero, configuration: config)
+    for script in [DocumentPageText.script, DocumentFindScript.source] {
+      config.userContentController.addUserScript(WKUserScript(source: script, injectionTime: .atDocumentEnd,
+                                                              forMainFrameOnly: true, in: .defaultClient))
+    }
+    // Comments use the same isolated world: the page never sees a comment, the script or its handler.
+    config.userContentController.add(WeakDocumentMessage(self), contentWorld: .defaultClient, name: CommentsScript.message)
+    config.userContentController.addUserScript(WKUserScript(source: CommentsScript.source, injectionTime: .atDocumentEnd,
+                                                            forMainFrameOnly: true, in: .defaultClient))
+    webView = FrameDocumentWebView(frame: .zero, configuration: config)
     webView.navigationDelegate = self; webView.uiDelegate = self
     webView.setValue(false, forKey: "drawsBackground")
     webView.allowsBackForwardNavigationGestures = false
@@ -99,8 +133,10 @@ import WebKit
     """, in: nil, in: .defaultClient) { _ in }
   }
   public func stop() {
+    if temporarySource { showsSource = false; temporarySource = false }
     active = false; generation = UUID(); loading = false
-    pendingPage = nil
+    pendingPage = nil; pendingDocument = nil; displayedDocument = nil
+    find.show(nil)
     clearOutline()
     loadTask?.cancel(); loadTask = nil; pollTask?.cancel(); pollTask = nil
     for task in tasks.values { task.cancel() }; tasks.removeAll()
@@ -165,6 +201,7 @@ import WebKit
         if history.count > 256 { history.removeFirst(history.count - 256); historyIndex = history.count - 1 }
         pendingScroll = nil
       }
+      if temporarySource { showsSource = false; temporarySource = false }
       self.path = path
       updateHistory()
       await load(reset: true)
@@ -173,6 +210,7 @@ import WebKit
   }
   /// Switches between the rendered page and the file's own text, and shows the current document again.
   public func setShowsSource(_ value: Bool) {
+    temporarySource = false
     guard value != showsSource else { return }
     showsSource = value
     clearOutline()
@@ -236,18 +274,26 @@ import WebKit
     let token = generation
     refreshing = true; defer { refreshing = false }
     do {
-      if try await source.refresh() {
+      let commentPath = remoteCommentPath?()
+      let update = try await source.refresh(commentPath: commentPath)
+      guard active, generation == token, !Task.isCancelled else { return }
+      if update.changed {
         guard active, generation == token, !Task.isCancelled else { return }
         let position = await scrollPosition()
         guard active, generation == token, !Task.isCancelled else { return }
         if let position { pendingScroll = position }
         await load(reset: false)
+      } else if let commentPath, appIsActive() {
+        await observeCommentStamp?(commentPath, update.commentStamp)
       }
     } catch { if active, generation == token, !Task.isCancelled { self.error = "Connection unavailable. Retry." } }
   }
   public func retry() {
     guard active else { return }
     loadTask?.cancel(); loadTask = try? work.task { [weak self] in await self?.refresh(); await self?.load(reset: false) }
+  }
+  func pollWhileActive() async {
+    if appIsActive() { await refresh() }
   }
   private func startPolling() {
     pollTask?.cancel()
@@ -256,7 +302,7 @@ import WebKit
       while !Task.isCancelled {
         do { try await Task.sleep(for: .seconds(3)) } catch { return }
         guard let self else { return }
-        if NSApp?.isActive == true { await refresh() }
+        await pollWhileActive()
       }
     }
   }
@@ -271,7 +317,7 @@ import WebKit
       let data = try await source.data(at: path, limit: documentLimit)
       guard !data.isEmpty else { throw BridgeError("File is empty. Retry after saving.") }
       let page = try await self.parser.page(data, extension: (path as NSString).pathExtension, referenceToken: source.host, source: showsSource,
-                                            paper: .current)
+                                            paper: .current, positions: true)
       guard generation == token, !Task.isCancelled else { return }
       hasPageOutline = page.hasOutline
       prepared = (source.host, path, Data(page.html.utf8))
@@ -280,11 +326,12 @@ import WebKit
       var url = URLComponents(); url.scheme = "frame-document"; url.host = source.host; url.path = "/" + path
       guard let navigation = webView.load(URLRequest(url: url.url!)) else { throw BridgeError("Preview could not open. Retry.") }
       pendingPage = (navigation, location, path)
+      pendingDocument = DisplayedDocument(location: location, path: path, data: data, showsSource: showsSource, positioned: page.positioned)
     } catch {
       guard generation == token, !Task.isCancelled else { return }
       self.error = (error as NSError).domain == NSCocoaErrorDomain && (error as NSError).code == CocoaError.fileReadNoSuchFile.rawValue
         ? "File missing." : error.localizedDescription
-      if reset { pendingPage = nil; displayedPage = nil; hasPageOutline = false; webView.loadHTMLString("<style>\(DocumentHTML.theme)</style><article>No preview</article>", baseURL: nil) }
+      if reset { pendingPage = nil; displayedPage = nil; displayedDocument = nil; hasPageOutline = false; webView.loadHTMLString("<style>\(DocumentHTML.theme)</style><article>No preview</article>", baseURL: nil) }
     }
   }
   public func webView(_ webView: WKWebView, start urlSchemeTask: WKURLSchemeTask) {
@@ -370,9 +417,14 @@ import WebKit
     }
   }
   public func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+    find.show(nil)
     if let page = pendingPage, page.navigation === navigation {
       displayedPage = (page.location, page.path)
       pendingPage = nil
+      displayedDocument = pendingDocument; pendingDocument = nil
+    } else if webView.url?.path != displayedDocument.map({ "/" + $0.path }) {
+      // A link followed inside the page or a page of the document's own making is not the document's text.
+      displayedDocument = nil
     }
     // Recorded once per load. The scheme handler renders by this same extension, and a page's
     // script can change the address afterwards only without a new load.
@@ -382,7 +434,9 @@ import WebKit
   }
   public func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
     followPaper()
+    if displayedDocument != nil { finishedLoads += 1 }
     if let pendingScroll { webView.evaluateJavaScript("window.scrollTo(0,\(pendingScroll))"); self.pendingScroll = nil }
+    find.show(displayedDocument)
   }
   public func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
     guard let page = pendingPage, page.navigation === navigation else { return }
@@ -390,10 +444,12 @@ import WebKit
     self.error = error.localizedDescription
   }
   public func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
-    pendingPage = nil; displayedPage = nil; error = "Preview stopped. Retry."
+    find.show(nil)
+    pendingPage = nil; displayedPage = nil; pendingDocument = nil; displayedDocument = nil; error = "Preview stopped. Retry."
   }
   public func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
     if message.name == Self.outlineMessage { receiveOutline(message); return }
+    if message.name == CommentsScript.message { receiveComments(message); return }
     guard message.name == "resourceBlocked", message.frameInfo.isMainFrame else { return }
     error = "Some page content is unavailable."
   }
@@ -411,6 +467,27 @@ import WebKit
     let index = (body["active"] as? NSNumber)?.intValue
     let next = index.flatMap { headings.indices.contains($0) ? $0 : nil }
     if next != activeHeading { activeHeading = next }
+  }
+  /// Accepts a comments report only from Frame's isolated world, for the document on show.
+  private func receiveComments(_ message: WKScriptMessage) {
+    guard message.world == .defaultClient, message.frameInfo.isMainFrame, let document = displayedDocument, let host,
+          message.frameInfo.request.url?.host == host, message.frameInfo.request.url?.path == "/" + document.path,
+          let body = message.body as? [String: Any] else { return }
+    commentsReport?(body)
+  }
+  /// Runs a call into Frame's comments script for the document on show. A reply for an earlier page, or one that
+  /// does not come within two seconds, is nil.
+  public func callComments(_ body: String, arguments: [String: Any] = [:]) async -> Any? {
+    guard let document = displayedDocument else { return nil }
+    let sendable = SendableArguments(arguments)
+    return await withCheckedContinuation { (continuation: CheckedContinuation<Any?, Never>) in
+      let reply = OnceReply(continuation)
+      webView.callAsyncJavaScript(body, arguments: sendable.value, in: nil, in: .defaultClient) { [weak self] result in
+        guard let self, self.displayedDocument?.id == document.id, case .success(let value) = result else { reply.resume(nil); return }
+        reply.resume(value)
+      }
+      Task { try? await Task.sleep(for: .seconds(2)); reply.resume(nil) }
+    }
   }
   static let outlineMessage = "frameOutline"
   static let outlineLimit = 300
@@ -455,6 +532,18 @@ import WebKit
     schedule();
   })();
   """
+}
+
+/// Resumes its continuation once: with WebKit's reply or, if that never comes, the timeout.
+@MainActor private final class OnceReply {
+  private var continuation: CheckedContinuation<Any?, Never>?
+  init(_ continuation: CheckedContinuation<Any?, Never>) { self.continuation = continuation }
+  func resume(_ value: Any?) { continuation?.resume(returning: value); continuation = nil }
+}
+
+private struct SendableArguments: @unchecked Sendable {
+  let value: [String: Any]
+  init(_ value: [String: Any]) { self.value = value }
 }
 
 @MainActor private final class WeakDocumentScheme: NSObject, WKURLSchemeHandler {

@@ -139,7 +139,7 @@ final class RedesignTests: XCTestCase {
     await store.openRoot(root)
     let id = try XCTUnwrap(store.activeRootID)
     store.setViewMode(.contactSheet)
-    let loaded = await eventually { store.photos.count == 2 && !store.isScanning }
+    let loaded = await eventually { store.photos.count == 2 && !store.isScanningSubfolders }
     XCTAssertTrue(loaded)
     XCTAssertEqual(store.folderChoices.map(\.relativePath), ["Child"], "Root files plus one child need a scope menu")
     store.selectFolder("Child")
@@ -149,6 +149,9 @@ final class RedesignTests: XCTestCase {
     XCTAssertEqual(store.visiblePhotos.count, 1)
     await store.openRoot(relocated, replacingRootID: id)
     XCTAssertEqual(store.activeRootID, id)
+    // Icons is remembered: the top level is on show at once and the subfolder's file arrives with the scan.
+    let relocatedScan = await eventually { !store.isScanningSubfolders && store.libraryScan.phase == .finished }
+    XCTAssertTrue(relocatedScan)
     XCTAssertEqual(store.selectionID, selectedID)
     XCTAssertTrue(store.favorites.contains(selectedID))
     XCTAssertEqual(store.filter, .all)
@@ -180,8 +183,9 @@ final class RedesignTests: XCTestCase {
     await store.start(modelContext: container.mainContext)
     await store.openRoot(slow)
     store.setViewMode(.contactSheet)
-    let scanning = await eventually { store.isScanning }
+    let scanning = await eventually { store.isScanningSubfolders }
     XCTAssertTrue(scanning)
+    XCTAssertFalse(store.isReadingFolder, "The Subfolders scan never makes the folder on show \"reading\"")
     await store.openRoot(fast)
     try await Task.sleep(for: .milliseconds(250))
     XCTAssertEqual(store.rootURL?.path, fast.path)

@@ -18,6 +18,15 @@ final class PreviewPolicyTests: XCTestCase {
         XCTAssertEqual(images(), ["jpg", "jpeg", "png"])
     }
 
+    func testRecursiveScansShareOneListOfSkippedFolderNames() {
+        XCTAssertEqual(SkippedFolders.names, ["node_modules", "__pycache__", "venv", "env", "site-packages", "build",
+                                              "dist", "target", "DerivedData", "Pods"])
+        XCTAssertTrue(SkippedFolders.contains("node_modules"))
+        XCTAssertTrue(SkippedFolders.contains("Pods"[...]))
+        XCTAssertFalse(SkippedFolders.contains("Node_Modules"), "Names match exactly, as on a case-sensitive host")
+        XCTAssertFalse(SkippedFolders.contains("builds"))
+    }
+
     func testVersionOneArchiveCompanionsKeepTheirMembership() {
         XCTAssertTrue(AssetCompanionNames.validArchiveMembers(["a.jpg", "a.webp", "a.mkd"]))
         XCTAssertFalse(AssetCompanionNames.validArchiveMembers(["a.jpg", "a.png"]))

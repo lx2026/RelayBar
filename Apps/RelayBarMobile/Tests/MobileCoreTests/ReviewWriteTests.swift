@@ -1,0 +1,118 @@
+#if os(macOS)
+import CompositionFixtures
+import DocumentReview
+import Foundation
+import RelayTransport
+import Testing
+@testable import MobileCore
+
+@MainActor func verifyReviewFiles(_ files: any RemoteFiles, url: URL) async throws {
+  let path = try await files.resolve(url.path)
+  let service = try #require(files.reviewFiles)
+  let facts = CommentDocumentFacts(name: url.lastPathComponent)
+  let parent = url.deletingLastPathComponent()
+  let root = parent.appending(path: ".frame")
+  let directory = root.appending(path: "comments")
+  let target = directory.appending(path: facts.name + ".json")
+  let fm = FileManager.default
+  let comment = FrameComment(id: "one", body: "First", quote: .init(exact: "Paragraph."))
+  let first = try await service.apply(.add(comment), for: path, facts: facts, lines: [:])
+  #expect(first.comments.map(\.id) == ["one"])
+  #expect(try CommentsFile(data: Data(contentsOf: target)) == first)
+  for folder in [root, directory] { #expect(try fm.attributesOfItem(atPath: folder.path)[.posixPermissions] as? Int == 0o700) }
+  #expect(try fm.attributesOfItem(atPath: target.path)[.posixPermissions] as? Int == 0o600)
+  try DocumentReviewFixture.json.write(to: target)
+  let joined = try await service.apply(.add(comment), for: path, facts: facts, lines: [:])
+  #expect(joined.comments.map(\.id) == ["quarter", "one"])
+  let invalid = Data("{\"version\":2}".utf8)
+  try invalid.write(to: target)
+  await #expect(throws: CommentsError.unreadable) {
+    try await service.apply(.delete(id: "one"), for: path, facts: facts, lines: [:])
+  }
+  #expect(try Data(contentsOf: target) == invalid)
+  for bad in [path + "/../report.md", path + "/missing", directory.path + "/report.md.json"] {
+    await #expect(throws: (any Error).self) { try await service.apply(.add(comment), for: bad, facts: facts, lines: [:]) }
+  }
+  #expect(try fm.contentsOfDirectory(atPath: directory.path) == [target.lastPathComponent])
+  try fm.removeItem(at: root)
+  let outside = parent.appending(path: "other")
+  try fm.createDirectory(at: outside, withIntermediateDirectories: false)
+  for link in [root, directory] {
+    try fm.createSymbolicLink(at: link, withDestinationURL: outside)
+    await #expect(throws: SFTPError.symbolicLink) {
+      try await service.apply(.add(comment), for: path, facts: facts, lines: [:])
+    }
+    #expect(try fm.contentsOfDirectory(atPath: outside.path).isEmpty)
+    try fm.removeItem(at: link)
+    if link == root { try fm.createDirectory(at: root, withIntermediateDirectories: false) }
+  }
+}
+#endif
+
+#if os(macOS)
+import WebKit
+import os
+
+private struct FixtureSigner: SSHSigner {
+  let key: SigningKey
+  func signingKey() async throws -> SigningKey { key }
+}
+
+@Test @MainActor func selectedPassageWritesSharedFormatAndConcurrentEditIsReapplied() async throws {
+  let peer = try OpenSSHFixture()
+  defer { peer.cleanup() }
+  try await peer.start()
+  var configuration = SessionConfiguration(host: "127.0.0.1", port: peer.port, username: NSUserName()) { _ in true }
+  configuration.signer = FixtureSigner(key: SigningKey(peer.signingKey))
+  let session = SSHSession(configuration)
+  _ = try await session.resume()
+  let client = try await session.sftp()
+  let url = peer.folder.appending(path: "report.html")
+  let bytes = Data("<p>Revenue grew this quarter.</p>".utf8)
+  try bytes.write(to: url)
+  let path = try await client.realpath(url.path)
+  let adapter = RemoteAdapter(session: session)
+  let document = try await Format.html.render(path: path, file: .init(stamp: adapter.stat(path), data: bytes, date: Date()))
+  let model = ReaderComments()
+  let preview = try await HTMLPreview(path: path, html: document.source, files: adapter, scripts: false, internet: false, comments: model)
+  preview.onReady = { web in await model.attach(web, document: document, literal: false, files: adapter) }
+  try await preview.load()
+  let deadline = ContinuousClock.now + .seconds(6)
+  while model.selection == nil {
+    _ = try? await preview.web.callAsyncJavaScript("""
+      const text = document.querySelector('p').firstChild;
+      const r = document.createRange(); r.setStart(text, 0); r.setEnd(text, 12);
+      getSelection().removeAllRanges(); getSelection().addRange(r);
+      document.dispatchEvent(new Event('contextmenu'));
+      """, in: nil, contentWorld: .defaultClient)
+    guard .now < deadline else { throw URLError(.timedOut) }
+    try await Task.sleep(for: .milliseconds(80))
+  }
+  model.begin()
+  #expect(await model.add("Check the table."))
+  let review = try SFTPReview(client: client, document: path)
+  let target = URL(fileURLWithPath: review.target)
+  let saved = try CommentsFile(data: Data(contentsOf: target))
+  let item = try #require(saved.comments.first)
+  #expect(item.quote.exact == "Revenue grew")
+  #expect(item.lines == CommentLineRange(start: 1, end: 1))
+  let marks = try await preview.web.evaluateJavaScript("CSS.highlights.size", in: nil, contentWorld: .defaultClient)
+  #expect((marks as? Int ?? 0) > 0)
+  let second = FrameComment(id: "two", body: "Another review", quote: .init(exact: "this quarter"))
+  let attempts = OSAllocatedUnfairLock(initialState: 0)
+  let result = try await review.apply(.edit(id: item.id, body: "Checked"), facts: .init(name: "report.html"), lines: [:]) { data, before in
+    let attempt = attempts.withLock { $0 += 1; return $0 }
+    if attempt == 1 {
+      var other = saved
+      try other.apply(.add(second))
+      try other.encoded().write(to: target)
+    }
+    try await review.install(data, matching: before)
+  }
+  #expect(attempts.withLock { $0 } == 2)
+  #expect(result.comments.map(\.body) == ["Checked", "Another review"])
+  #expect(try CommentsFile(data: Data(contentsOf: target)) == result)
+  #expect(try FileManager.default.contentsOfDirectory(atPath: review.folder) == ["report.html.json"])
+  await session.suspend()
+}
+#endif

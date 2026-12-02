@@ -26,6 +26,44 @@ import XCTest
         XCTAssertFalse(broker.isAllowed)
         XCTAssertNotNil(broker.handle(BridgeRequest("catalog")).error)
     }
+    func testReviewRootBelongsToTheOpeningSession() async throws {
+        let (broker, _, defaults, service) = try fixture()
+        defer { broker.stop() }
+        defaults.set(true, forKey: "frameViewer.readAccess.v1")
+        let catalog = broker.handle(BridgeRequest("catalog"))
+        XCTAssertEqual(catalog.capabilities, ["search", "comments", "names"])
+        let owner = UUID()
+        var listing = BridgeRequest("list"); listing.sourceID = try XCTUnwrap(catalog.sources?.first?.id)
+        listing.path = "/docs"; listing.openLibrary = true
+        var status = BridgeRequest("status"); status.jobID = try XCTUnwrap(broker.handle(listing, connection: owner).jobID)
+        XCTAssertNotNil(broker.handle(status, connection: UUID()).error)
+        let reply = await broker.respond(status, connection: owner)
+        var request = BridgeRequest("search"); request.libraryID = try XCTUnwrap(reply.libraryID); request.query = "needle"
+        XCTAssertNotNil(broker.handle(request, connection: UUID()).error)
+        status.jobID = try XCTUnwrap(broker.handle(request, connection: owner).jobID)
+        let search = await broker.respond(status, connection: owner)
+        XCTAssertNil(search.error)
+        request.operation = "names"
+        request.root = "/other"
+        XCTAssertNotNil(broker.handle(request, connection: UUID()).error)
+        status.jobID = try XCTUnwrap(broker.handle(request, connection: owner).jobID)
+        let names = await broker.respond(status, connection: owner)
+        XCTAssertNil(names.error)
+        request.operation = "saveComments"
+        request.commentText = "{}"; request.fingerprint = "none"
+        for invalid in ["/other/doc.md", "/docs/../doc.md", "/docs/.frame/comments/file.json", "/docs/movie.mp4"] {
+            request.path = invalid
+            XCTAssertNotNil(broker.handle(request, connection: owner).error)
+        }
+        request.path = "/docs/sub/doc.md"
+        status.jobID = try XCTUnwrap(broker.handle(request, connection: owner).jobID)
+        let save = await broker.respond(status, connection: owner)
+        XCTAssertNil(save.error)
+        XCTAssertEqual(service.actions, ["search", "names", "saveComments"])
+        broker.disconnected(owner)
+        XCTAssertNotNil(broker.handle(request, connection: owner).error)
+    }
+
     private func list(_ broker: FrameBridgeBroker, source: BridgeSource, path: String) async throws -> BridgeResponse {
         var request = BridgeRequest("list"); request.sourceID = source.id; request.path = path
         var result = broker.handle(request)
@@ -223,6 +261,11 @@ private final class BridgeServiceFixture: RemoteFileServing, @unchecked Sendable
     var assetCount = 1
     var batches: [[BridgeAssetInput]] = []
     func frameAsset(server: RemoteServer, input: BridgeAssetInput) async throws -> BridgeAssetResult {
+        if ["search", "names", "saveComments"].contains(input.action) {
+            actions.append(input.action)
+            XCTAssertEqual(input.root, "/docs")
+            return BridgeAssetResult()
+        }
         if input.action == "deleteBatch" {
             actions.append(input.action); batches.append(input.batch ?? [])
             var result = BridgeAssetResult()

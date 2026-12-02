@@ -197,9 +197,11 @@ final class ReviewAidsTests: XCTestCase {
     try await wait { store.includesSubfolders }
     // Entering Icons mode with Subfolders on scans the whole library.
     store.setViewMode(.contactSheet)
-    try await wait { store.photos.contains { $0.relativePath == "top.md" } && !store.isScanning
-      && !store.photos.contains { $0.relativePath == "Notes.rtfd/inside.md" } }
-    XCTAssertFalse(store.photos.contains { $0.relativePath == "Notes.rtfd/inside.md" }, "The scan skips the package")
+    try await wait { store.libraryScan.phase == .finished && !store.isScanningSubfolders }
+    XCTAssertTrue(store.visiblePhotos.contains { $0.relativePath == "top.md" })
+    XCTAssertNil(store.scanIndex.files(in: "Notes.rtfd"), "The scan skips the package")
+    XCTAssertFalse(store.visiblePhotos.contains { $0.relativePath == "Notes.rtfd/inside.md" },
+                   "Subfolders leaves out what the scan skips, even when the tree has listed it")
     XCTAssertNotNil(store.openedTimes[key], "Absence from the whole scan drops nothing")
     await store.shutdown()
   }
@@ -382,17 +384,34 @@ final class ReviewAidsTests: XCTestCase {
     await store.shutdown()
   }
 
-  func testSearchCommandBringsTheFieldBack() async throws {
+  /// Search Library (and Find, until it finds in the document) from the reader, with the column hidden and from the
+  /// full-screen viewer. Search is core, so this needs no plugin.
+  func testSearchLibraryBringsTheFieldBackFromTheReaderTheHiddenColumnAndTheFullScreenViewer() async throws {
     let root = try folder(["a.md"])
-    let store = try await store(try catalog(), root: root)
-    try await wait { store.isSearchAvailable }
+    let container = try catalog()
+    let store = try await store(container, root: root)
+    try await store.previews.setPlugin(FramePlugins.promptSearch, enabled: false)
+    XCTAssertTrue(store.isSearchAvailable)
+    var requests = store.searchFocusRequests
+    store.revealSearch()
+    XCTAssertEqual(store.searchFocusRequests, requests + 1, "From the reader the field is asked at once")
     store.showsFolderOutline = false
-    let requests = store.searchFocusRequests
+    requests = store.searchFocusRequests
     store.revealSearch()
     XCTAssertEqual(store.showsFolderOutline, true)
     XCTAssertFalse(store.isFocusMode)
     try await wait { store.searchFocusRequests > requests }
     XCTAssertEqual(store.searchFocusRequests, requests + 1, "The field is asked for the focus once it can exist")
+    let window = QuietWindow(size: NSSize(width: 960, height: 640))
+    store.beginFocusMode(watching: window)
+    XCTAssertTrue(store.isFocusMode)
+    requests = store.searchFocusRequests
+    store.revealSearch()
+    XCTAssertFalse(store.isFocusMode, "The full-screen viewer ends")
+    XCTAssertEqual(store.showsFolderOutline, true)
+    try await wait { store.searchFocusRequests > requests }
+    XCTAssertEqual(store.searchFocusRequests, requests + 1)
+    window.close()
     await store.shutdown()
   }
 

@@ -13,6 +13,9 @@ public struct MarkdownPage: Sendable, Equatable {
     public let codeBlocks: [String]
     /// With indexed links, each link's destination as the document wrote it. Empty otherwise.
     public let links: [String]
+    /// With source positions, the text whose lines the page's `data-sourcepos` attributes count: the document after
+    /// the compatibility pass, with its line endings made "\n". Nil otherwise.
+    public var positionedSource: String? = nil
 
     public static let empty = MarkdownPage(html: "<article class=\"markdown\"></article>", outlineHeadingCount: 0, plainText: "", codeBlocks: [], links: [])
 }
@@ -35,18 +38,23 @@ public struct MarkdownRenderOptions: Sendable {
     public var links: MarkdownLinkHandling
     /// Obsidian compatibility, highlighting and math. Off for documents too large for them.
     public var enriched: Bool
+    /// Marks each block with `data-sourcepos="line:column-line:column"`, counted in `MarkdownPage.positionedSource`.
+    /// Off by default, so a page without it is exactly as before.
+    public var sourcePositions: Bool
 
     /// Without a token of the caller's own, each set of options gets a fresh random one.
     public init(
         referenceToken: String = UUID().uuidString.lowercased(),
         images: ObsidianMarkdownCompatibility.ImageHandling = .placeholder,
         links: MarkdownLinkHandling = .direct,
-        enriched: Bool = true
+        enriched: Bool = true,
+        sourcePositions: Bool = false
     ) {
         self.referenceToken = referenceToken
         self.images = images
         self.links = links
         self.enriched = enriched
+        self.sourcePositions = sourcePositions
     }
 }
 
@@ -64,6 +72,9 @@ public enum MarkdownRenderer {
     /// the calling task is cancelled.
     public static func page(_ source: String, options: MarkdownRenderOptions = .init()) -> MarkdownPage {
         _ = extensionsReady
+        // Swift reads "\r\n" as one character, so the line-based compatibility pass would see a CRLF document as a
+        // single line. Every line ending becomes "\n" first, as CommonMark itself counts them.
+        let source = normalizedLineEndings(source)
         let prepared = options.enriched
             ? ObsidianMarkdownCompatibility.renderSource(
                 source,
@@ -88,8 +99,17 @@ public enum MarkdownRenderer {
         let (codeBlocks, links, outlineHeadingCount) = rewrite(root, options: options)
         guard !Task.isCancelled else { return .empty }
         // Safe mode: any raw HTML or unsafe URL the document still carries is left out.
-        let body = string(cmark_render_html(root, CMARK_OPT_DEFAULT, cmark_parser_get_syntax_extensions(parser)))
-        return MarkdownPage(html: "<article class=\"markdown\">\(body)</article>", outlineHeadingCount: outlineHeadingCount, plainText: plainText, codeBlocks: codeBlocks, links: links)
+        let htmlOptions = options.sourcePositions ? CMARK_OPT_DEFAULT | CMARK_OPT_SOURCEPOS : CMARK_OPT_DEFAULT
+        let body = string(cmark_render_html(root, htmlOptions, cmark_parser_get_syntax_extensions(parser)))
+        var page = MarkdownPage(html: "<article class=\"markdown\">\(body)</article>", outlineHeadingCount: outlineHeadingCount, plainText: plainText, codeBlocks: codeBlocks, links: links)
+        if options.sourcePositions { page.positionedSource = prepared }
+        return page
+    }
+
+    /// The text with "\r\n" and a lone "\r" each made "\n". A text without "\r" is returned as it is.
+    public static func normalizedLineEndings(_ text: String) -> String {
+        guard text.utf8.contains(UInt8(ascii: "\r")) else { return text }
+        return text.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
     }
 
     /// The page with its stylesheet, ready to follow a host's own document head.
@@ -153,7 +173,12 @@ public enum MarkdownRenderer {
             guard !Task.isCancelled else { break }
             let code = cmark_node_get_literal(node).map { String(cString: $0) } ?? ""
             let info = cmark_node_get_fence_info(node).map { String(cString: $0) } ?? ""
-            let markup = codeFigure(code, info: info, index: codeBlocks.count, options: options)
+            var markup = codeFigure(code, info: info, index: codeBlocks.count, options: options)
+            // The renderer writes code figures itself, so it gives them the position the parser would have.
+            if options.sourcePositions {
+                let position = "\(cmark_node_get_start_line(node)):\(cmark_node_get_start_column(node))-\(cmark_node_get_end_line(node)):\(cmark_node_get_end_column(node))"
+                markup = "<figure data-sourcepos=\"\(position)\"" + markup.dropFirst("<figure".count)
+            }
             // A block that could not be replaced stays as the parser's own escaped code block.
             if replaceBlock(node, markup: markup) {
                 codeBlocks.append(code.hasSuffix("\n") ? String(code.dropLast()) : code)

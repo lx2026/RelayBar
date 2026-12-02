@@ -50,7 +50,7 @@ Metadata is lazy and read-only: source-labeled JSON/embedded generation sections
 
 ## Runtime and invariants
 
-- `Frame`: SwiftUI shell and inspector, native commands, reusable AppKit collection, AVPlayerView, and folder chooser.
+- `Frame`: SwiftUI shell and inspector, native commands, reusable AppKit collection, AVPlayerView, and Quick Open palette.
 - `FrameKit`: scanner/query, selection rules, metadata readers, ImageIO/AVFoundation downsampling, SwiftData catalog, file operations, and playback lifecycle.
 - Thumbnail cache has a 128 MB cost limit and four decoder slots. Offscreen work is cancelled and checked before decoding; pane previews are downsampled and debounced. Size-aware Retina requests use 128 px buckets, at most 1,152 px for cells and 4,096 px for the attached preview. Existing cell images stay visible during an upgrade. Video metadata has bounded concurrency/cache. No hover playback.
 - Root UUIDs and root-relative favorite keys retain the existing schema. Removing a recent shortcut does not remove catalog records or originals.

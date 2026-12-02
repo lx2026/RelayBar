@@ -184,7 +184,7 @@ private struct FakeConnection: HostConnection {
         path: name + ".md",
         file: .init(
           stamp: .init(size: UInt64(data.count), modified: 1, directory: false),
-          data: data, date: Date()), token: "snapshot", form: .paper)
+          data: data, date: Date()), token: "snapshot", form: .paper, sourcePositions: false)
       let references = apps.deletingLastPathComponent().appending(
         path: "Packages/AppComposition/Tests/MarkdownRenderingTests/ReferencePages")
       let reference = try String(
@@ -244,6 +244,7 @@ private struct FakeConnection: HostConnection {
       try core.retry(profile.id)
       let reader = try await waitFor { core.runtime.service(Readers.self, realm: profile.realm) }
       let files = try #require(core.runtime.service(Files.self, realm: profile.realm))
+      try await verifyReviewFiles(files, url: url)
       #expect(
         try await files.home()
           == files.resolve(FileManager.default.homeDirectoryForCurrentUser.path))

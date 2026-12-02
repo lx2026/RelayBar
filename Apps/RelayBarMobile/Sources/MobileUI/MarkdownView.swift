@@ -16,6 +16,10 @@ enum HeadingTracking {
   import WebKit
 
   struct MarkdownView: UIViewRepresentable {
+    var find: ReaderFind? = nil
+    var comments: ReaderComments?
+    var literal = false
+    var onReady: (WKWebView) async -> Void = { _ in }
     let html: String
     let id: UUID
     let path: String
@@ -33,10 +37,13 @@ enum HeadingTracking {
     func makeCoordinator() -> Coordinator { Coordinator(self) }
     func makeUIView(context: Context) -> WKWebView {
       let config = WKWebViewConfiguration()
+      ReaderFind.install(in: config)
       config.websiteDataStore = .nonPersistent()
       config.defaultWebpagePreferences.allowsContentJavaScript = false
       config.setURLSchemeHandler(context.coordinator.handler, forURLScheme: "relay-document")
-      let view = WKWebView(frame: .zero, configuration: config)
+      comments?.install(in: config)
+      let view = ReviewWebView(frame: .zero, configuration: config)
+      view.comments = comments
       view.navigationDelegate = context.coordinator
       view.scrollView.delegate = context.coordinator
       view.isOpaque = false
@@ -120,6 +127,9 @@ enum HeadingTracking {
             }
             return OutlineHeading(text: text, level: level)
           }
+          guard !Task.isCancelled, webView === web else { return }
+          parent.find?.attach(webView, literal: parent.literal)
+          await parent.onReady(webView)
           restored = true
           capture()
         }

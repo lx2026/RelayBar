@@ -1,10 +1,12 @@
+import DocumentReview
 import Composition
 import CryptoKit
 import Foundation
+import PreviewSupport
 import RelayTransport
 
 package let fileSearchPlugin = PluginDescriptor(
-  id: "file-search", title: "File Search", summary: "Find files and folders by name in Places.",
+  id: "file-search", title: "File Search", summary: "Find files and folders by name and search document text in Places.",
   symbol: "doc.text.magnifyingglass", isOnByDefault: true, realmRelativeFeatures: ["search.files"])
 
 package enum FileSearch: ServiceKey { package typealias Value = NameIndex }
@@ -12,63 +14,64 @@ package enum FileSearch: ServiceKey { package typealias Value = NameIndex }
 package struct NameHit: Identifiable, Sendable {
   package let place: Place
   package let subtitle: String
+  package var words: [String] = []
+  package var line = 0
+  package var prepared: SearchMatching.Candidate?
   package var id: String { place.path }
 }
 
 struct IndexedName: Codable, Sendable {
   let name: String
   let directory: Bool
+  var modified: UInt32? = nil
+  var stamp: FileStamp? = nil
 }
 
-private func folded(_ value: String) -> String {
-  value.folding(
-    options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "en_US_POSIX"))
-}
-
+/// File Search's ranking on the shared rule (`SearchMatching`): its tier, then a visited page's title, then the
+/// shorter path.
 enum NameMatcher {
   struct Candidate {
     let path: String
     let relative: String
     let rootLabel: String?
     let entry: IndexedName
+    let prepared: SearchMatching.Candidate
+    init(path: String, relative: String, rootLabel: String?, entry: IndexedName) {
+      self.path = path; self.relative = relative; self.rootLabel = rootLabel; self.entry = entry
+      prepared = .init(name: entry.name, path: relative)
+    }
   }
 
-  static func matches(_ query: String, candidates: [Candidate], titles: [String: String])
+  static func matches(_ query: String, candidates: some Sequence<Candidate>, foldedTitles: [String: String], recency: [String: Int] = [:], bodies: [String: IndexedBody] = [:])
     -> [NameHit]
   {
-    let text = folded(query).trimmingCharacters(in: .whitespacesAndNewlines)
-    let words = text.split(whereSeparator: \.isWhitespace)
-    guard !words.isEmpty else { return [] }
-    typealias Rank = (Int, Int, Int, String)
+    guard let query = SearchMatching.Query(query) else { return [] }
+    typealias Rank = (Int, Int, Int, Double, String)
     var best: [String: (rank: Rank, hit: NameHit)] = [:]
+    var cutoff: Rank?
     for item in candidates {
       if Task.isCancelled { return [] }
-      let title = titles[item.path]
-      let names = [item.entry.name, title].compactMap { $0 }.map(folded)
-      let path = folded(item.relative)
-      guard
-        words.allSatisfy({ word in
-          path.contains(word) || names.contains(where: { $0.contains(word) })
-        })
-      else { continue }
-      let tier: Int
-      if names.contains(where: { $0.hasPrefix(text) }) {
-        tier = 0
-      } else if names.contains(where: { name in
-        var startOfWord = true
-        for index in name.indices {
-          if startOfWord && name[index...].hasPrefix(text) { return true }
-          startOfWord = !name[index].isLetter && !name[index].isNumber
-        }
-        return false
-      }) {
-        tier = 1
-      } else if names.contains(where: { $0.contains(text) }) {
-        tier = 2
-      } else {
-        tier = 3
+      let title = foldedTitles[item.path]
+      let prepared = item.prepared
+      var nameTier = prepared.literalTier(query)?.rawValue
+      var missing: [String] = []
+      if let title {
+        let names = [prepared.name, title]
+        missing = SearchMatching.missingWords(query, in: names + [prepared.path])
+        if missing.isEmpty { nameTier = SearchMatching.tier(query, names: names).rawValue }
       }
-      let rank: Rank = (tier, title == nil ? 1 : 0, item.relative.count, item.path)
+      var found: SearchTextMatch.Found?
+      if nameTier == nil {
+        if let body = bodies[item.path], body.stamp == item.entry.stamp {
+          if title == nil { missing = SearchMatching.missingWords(query, in: [prepared.name, prepared.path]) }
+          found = SearchTextMatch.snippet(words: missing, text: body.text, folded: body.folded, ascii: body.ascii, normalized: true)
+        }
+        nameTier = prepared.quickRank(query)
+      }
+      guard let tier = nameTier ?? (found == nil ? nil : 6) else { continue }
+      let rank = SearchMatching.order(tier: tier, recent: recency[item.path] ?? (title == nil ? .max : 0),
+                                      title: item.entry.name, modified: Double(item.entry.modified ?? 0), path: item.path)
+      if let cutoff, cutoff < rank { continue }
       if let previous = best[item.path], previous.rank <= rank { continue }
       let parent = (item.relative as NSString).deletingLastPathComponent
       let subtitle = [
@@ -77,15 +80,40 @@ enum NameMatcher {
       .compactMap { $0 }.joined(separator: " · ")
       best[item.path] = (
         rank,
-        NameHit(place: .init(path: item.path, directory: item.entry.directory), subtitle: subtitle)
+        NameHit(place: .init(path: item.path, directory: item.entry.directory), subtitle: found?.snippet ?? subtitle,
+                words: found == nil ? [] : query.words, line: found?.line ?? 0, prepared: prepared)
       )
+      if best.count == 64 {
+        let top = best.sorted { $0.value.rank < $1.value.rank }.prefix(30)
+        cutoff = top.last?.value.rank
+        best = Dictionary(uniqueKeysWithValues: top.map { ($0.key, $0.value) })
+      }
     }
     return best.values.sorted { $0.rank < $1.rank }.prefix(30).map(\.hit)
   }
 }
 
+struct IndexedBody: Codable, Sendable {
+  let stamp: FileStamp
+  let text: String
+  let folded: String
+  let ascii: Bool
+  enum CodingKeys: CodingKey { case stamp, text }
+  init(stamp: FileStamp, text: String) {
+    self.stamp = stamp
+    self.text = text
+    folded = SearchTextMatch.prepare(text).folded
+    ascii = folded.utf8.allSatisfy { $0 < 128 }
+  }
+  init(from decoder: Decoder) throws {
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    try self.init(stamp: values.decode(FileStamp.self, forKey: .stamp), text: values.decode(String.self, forKey: .text))
+  }
+}
+
 package actor NameIndex {
   private struct Tree: Codable {
+    var textVersion: Int? = 1
     var folders: [String: [IndexedName]] = [:]
     var pending: [String]
     var files = 0
@@ -96,19 +124,33 @@ package actor NameIndex {
   }
 
   package static let limitNotice = "Limit reached. Pin a deeper folder to search it."
+  package static func textLimitNotice(_ count: Int) -> String { "Text index limit reached · \(count) documents" }
   package static func progress(_ count: Int) -> String { "Indexing · \(count) items" }
-  private static let skips: Set<String> = [
-    "node_modules", "__pycache__", "venv", "env", "site-packages", "build", "dist", "target",
-    "DerivedData", "Pods",
-  ]
   private let files: any RemoteFiles
   private let home: String
   private let roots: [String]
   private let directory: URL
+  private let profileID: UUID
   private let identity: String
   private let fileLimit: Int
   private let folderLimit: Int
+  private var bodies: [String: IndexedBody] = [:]
+  private var textPending = true
+  private var textLimited = false
+  private let documentLimit: Int
+  private let byteLimit: Int
   private var trees: [String: Tree] = [:]
+  private var candidates: [String: [String: [NameMatcher.Candidate]]] = [:]
+
+  private func prepareNames(_ entries: [IndexedName], root: String, folder: String) {
+    let label = roots.count == 1 ? nil : (root == home ? "Home" : (root as NSString).lastPathComponent)
+    candidates[root, default: [:]][folder] = entries.map { entry in
+      let path = (folder as NSString).appendingPathComponent(entry.name)
+      return .init(path: path, relative: String(path.dropFirst(root == "/" ? 1 : root.count + 1)),
+                   rootLabel: label, entry: entry)
+    }
+  }
+
   private var checkedRoots = Set<String>()
   private var walking: Task<Void, Never>?
   private var requested = false
@@ -120,15 +162,18 @@ package actor NameIndex {
 
   init(
     files: any RemoteFiles, directory: URL, profile: Profile, fingerprint: String, home: String,
-    pins: [String], fileLimit: Int = 20_000, folderLimit: Int = 3_000
+    pins: [String], fileLimit: Int = 20_000, folderLimit: Int = 3_000, documentLimit: Int = 2_000, byteLimit: Int = 32 << 20
   ) {
     self.files = files
+    profileID = profile.id
     self.directory = directory.appending(path: profile.id.uuidString)
     identity = Self.hash(profile.account + "\u{0}" + fingerprint)
     self.home = home
-    roots = [home] + pins.filter { $0 != home }
+    roots = ([home] + pins.filter { $0 != home }).filter { !FrameReservedNames.isReserved(path: $0) }
     self.fileLimit = fileLimit
     self.folderLimit = folderLimit
+    self.documentLimit = documentLimit
+    self.byteLimit = byteLimit
   }
 
   private static func hash(_ text: String) -> String {
@@ -170,20 +215,26 @@ package actor NameIndex {
         at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
       var tree =
         (try? JSONDecoder().decode(Tree.self, from: Data(contentsOf: url))) ?? Tree(pending: [root])
-      if let date = tree.finished, now.timeIntervalSince(date) >= 900 {
+      if let data = try? Data(contentsOf: url.appendingPathExtension("text")),
+         let saved = try? PropertyListDecoder().decode([String: IndexedBody].self, from: data) {
+        bodies.merge(saved) { first, _ in first }
+      }
+      if tree.textVersion == nil || tree.finished.map({ now.timeIntervalSince($0) >= 900 }) == true {
+        tree.textVersion = 1
         tree.pending = [root]
         tree.refreshing = true
         tree.finished = nil
         tree.limited = false
       }
       trees[root] = tree
+      for (folder, entries) in tree.folders { prepareNames(entries, root: root, folder: folder) }
     }
     if !deferred { start() }
   }
 
   private func start() {
     requested = true
-    guard !stopped, walking == nil, roots.contains(where: { trees[$0]?.pending.isEmpty == false })
+    guard !stopped, walking == nil, textPending || roots.contains(where: { trees[$0]?.pending.isEmpty == false })
     else { return }
     revision += 1
     walking = Task(priority: .background) { await walk() }
@@ -275,7 +326,10 @@ package actor NameIndex {
           batch.append((root, folder))
         }
       }
-      if batch.isEmpty { return }
+      if batch.isEmpty {
+        if textPending { await indexBodies(); continue }
+        return
+      }
       let listings = await withTaskGroup(of: (Int, Result<FolderListing, any Error>).self) {
         group in
         for (index, item) in batch.enumerated() {
@@ -316,6 +370,74 @@ package actor NameIndex {
     }
   }
 
+  /// Choose once across overlapping places so the file and byte limits apply to the host.
+  private func indexBodies() async {
+    textPending = false
+    var candidates: [String: FileStamp] = [:]
+    for tree in trees.values {
+      for (folder, names) in tree.folders {
+        for entry in names {
+          guard let stamp = entry.stamp, let size = stamp.size, stamp.modified != nil,
+                size <= PreviewLimits.companionBytes else { continue }
+          candidates[(folder as NSString).appendingPathComponent(entry.name)] = stamp
+        }
+      }
+    }
+    let order = candidates.keys.sorted {
+      let a = candidates[$0]?.modified ?? 0, b = candidates[$1]?.modified ?? 0
+      return a == b ? $0 < $1 : a > b
+    }
+    var remaining = byteLimit
+    var selected: [String: FileStamp] = [:]
+    var pending: [String] = []
+    for path in order {
+      guard let stamp = candidates[path], let size = stamp.size, size <= remaining,
+            selected.count < documentLimit else { continue }
+      selected[path] = stamp
+      remaining -= Int(size)
+      if bodies[path]?.stamp != stamp { pending.append(path) }
+    }
+    textLimited = selected.count < candidates.count
+    let oldCount = bodies.count
+    bodies = bodies.filter { selected[$0.key] == $0.value.stamp }
+    guard !pending.isEmpty || bodies.count != oldCount else { return }
+    defer {
+      // Store each path under the deepest owning place. Unpinning deletes that place's cache.
+      var groups: [String: [String: IndexedBody]] = [:]
+      let deepest = roots.sorted { $0.count > $1.count }
+      for (path, body) in bodies {
+        if let root = deepest.first(where: { path.hasPrefix($0 == "/" ? "/" : $0 + "/") }) {
+          groups[root, default: [:]][path] = body
+        }
+      }
+      for root in roots {
+        try? PropertyListEncoder().encode(groups[root] ?? [:]).write(to: url(root).appendingPathExtension("text"), options: .atomic)
+      }
+    }
+    for start in stride(from: 0, to: pending.count, by: 4) {
+      guard !Task.isCancelled, !textPending else { return }
+      await withTaskGroup(of: (String, IndexedBody?).self) { group in
+        for path in pending[start..<min(start + 4, pending.count)] {
+          guard let stamp = selected[path] else { continue }
+          group.addTask { [files] in
+            do {
+              try await self.yieldToPages()
+              guard try await files.resolve(path) == path else { return (path, nil) }
+              let data = try await Self.$walker.withValue(self) {
+                try await files.read(path, limit: PreviewLimits.companionBytes)
+              }
+              guard stamp.size == UInt64(data.count), try await files.stat(path) == stamp else { return (path, nil) }
+              let text = data.contains(0) ? "" : String(data: data, encoding: .utf8) ?? ""
+              return (path, IndexedBody(stamp: stamp, text: text))
+            } catch { return (path, nil) }
+          }
+        }
+        for await (path, body) in group { bodies[path] = body }
+      }
+      revision += 1
+    }
+  }
+
   func observed(_ listing: FolderListing, folder: String) async {
     guard !stopped else { return }
     for root in roots {
@@ -323,7 +445,7 @@ package actor NameIndex {
       guard folder == root || folder.hasPrefix(prefix) else { continue }
       let components = folder == root ? [] : folder.dropFirst(prefix.count).split(separator: "/")
       guard components.count < (root == home ? 2 : 12),
-        components.allSatisfy({ !$0.hasPrefix(".") && !Self.skips.contains(String($0)) })
+        components.allSatisfy({ !$0.hasPrefix(".") && !SkippedFolders.contains($0) })
       else { continue }
       guard (try? await canList(root)) == true, !stopped else { continue }
       // A directly opened folder may precede the walk. Resolve it before adopting its
@@ -344,6 +466,7 @@ package actor NameIndex {
             }
             tree.folders[parent, default: []].append(.init(name: name, directory: true))
             tree.directories += 1
+            prepareNames(tree.folders[parent] ?? [], root: root, folder: parent)
           }
           parent = (parent as NSString).appendingPathComponent(name)
           if tree.folders[parent] == nil && !tree.pending.contains(parent) {
@@ -369,7 +492,7 @@ package actor NameIndex {
     tree.pending.removeAll { $0 == folder }
     let depth = folder.split(separator: "/").count - root.split(separator: "/").count + 1
     let rows = listing.rows.filter {
-      !$0.name.hasPrefix(".") && !($0.stamp.directory && ($0.symbolicLink || Self.skips.contains($0.name)))
+      !$0.name.hasPrefix(".") && !($0.stamp.directory && ($0.symbolicLink || SkippedFolders.contains($0.name)))
     }
     let known = Set(old.filter(\.directory).map(\.name))
     let retained = known.intersection(rows.lazy.filter { $0.stamp.directory }.map(\.name))
@@ -384,6 +507,7 @@ package actor NameIndex {
       }
       tree.pending.removeAll(where: inRemovedFolder)
       for key in tree.folders.keys.filter(inRemovedFolder) {
+        candidates[root]?[key] = nil
         for entry in tree.folders.removeValue(forKey: key) ?? [] {
           if entry.directory { tree.directories -= 1 } else { tree.files -= 1 }
         }
@@ -407,7 +531,9 @@ package actor NameIndex {
         }
         tree.files += 1
       }
-      entries.append(.init(name: row.name, directory: row.stamp.directory))
+      let ext = (row.name as NSString).pathExtension.lowercased()
+      let indexable = !row.stamp.directory && !row.symbolicLink && SearchTextMatch.extensions.contains(ext)
+      entries.append(.init(name: row.name, directory: row.stamp.directory, modified: row.stamp.modified, stamp: indexable ? row.stamp : nil))
     }
     for entry in entries where entry.directory {
       let child = (folder as NSString).appendingPathComponent(entry.name)
@@ -423,6 +549,7 @@ package actor NameIndex {
       var seen = Set<String>()
       tree.pending = tree.pending.filter { seen.insert($0).inserted }
     }
+    prepareNames(entries, root: root, folder: folder)
     tree.folders[folder] = entries
     trees[root] = tree
     finishFolder(root)
@@ -435,6 +562,7 @@ package actor NameIndex {
     } else {
       trees[root]?.finished = nil
     }
+    textPending = true
     dirty.insert(root)
     revision += 1
     if checkpoint.duration(to: .now) >= .seconds(2) { save() }
@@ -449,37 +577,29 @@ package actor NameIndex {
     let count = trees.values.reduce(0) { $0 + $1.files + $1.directories }
     let status =
       walking != nil
-      ? Self.progress(count)
-      : trees.values.contains(where: \.limited)
-        ? Self.limitNotice : nil
+      ? Self.progress(count) + " · " + String(bodies.count) + " documents"
+      : textLimited ? Self.textLimitNotice(bodies.count)
+        : trees.values.contains(where: \.limited) ? Self.limitNotice : nil
     let current = revision
-    let hits = await Self.match(query, visits: visits, trees: trees, roots: roots, home: home)
+    let hits = await Self.match(query, visits: visits.filter { $0.profile == profileID }, groups: roots.flatMap { candidates[$0]?.values.map { $0 } ?? [] }, bodies: bodies)
     return (current, hits, status)
   }
 
   @concurrent private static func match(
-    _ query: String, visits: [Visit], trees: [String: Tree],
-    roots: [String], home: String
+    _ query: String, visits: [Visit], groups: [[NameMatcher.Candidate]], bodies: [String: IndexedBody]
   ) async -> [NameHit] {
-    var candidates: [NameMatcher.Candidate] = []
-    for root in roots {
-      let label =
-        roots.count == 1 ? nil : (root == home ? "Home" : (root as NSString).lastPathComponent)
-      for (folder, entries) in trees[root]?.folders ?? [:] {
-        if Task.isCancelled { return [] }
-        for entry in entries {
-          let path = (folder as NSString).appendingPathComponent(entry.name)
-          candidates.append(
-            .init(
-              path: path, relative: String(path.dropFirst(root == "/" ? 1 : root.count + 1)),
-              rootLabel: label, entry: entry))
-        }
+    let ordered = visits.filter { !FrameReservedNames.isReserved(path: $0.path) }.sorted { $0.date > $1.date }
+    if SearchMatching.Query(query) == nil {
+      var seen = Set<String>()
+      return ordered.filter { seen.insert($0.path).inserted }.prefix(10).map {
+        NameHit(place: Place(path: $0.path, directory: false), subtitle: ($0.path as NSString).deletingLastPathComponent)
       }
     }
     return NameMatcher.matches(
-      query, candidates: candidates,
-      titles: Dictionary(
-        visits.map { ($0.path, $0.title) }, uniquingKeysWith: { first, _ in first }))
+      query, candidates: groups.joined(),
+      foldedTitles: Dictionary(
+        visits.map { ($0.path, $0.$title) }, uniquingKeysWith: { first, _ in first }),
+      recency: Dictionary(ordered.enumerated().map { ($1.path, $0) }, uniquingKeysWith: min), bodies: bodies)
   }
 }
 
@@ -534,6 +654,7 @@ struct SearchFilesFeature: Feature {
 
 struct IndexedFiles<Base: RemoteFiles>: RemoteFiles {
   let base: Base
+  var reviewFiles: (any ReviewFiles)? { base.reviewFiles }
   let index: NameIndex
   func home() async throws -> String { try await base.home() }
   func resolve(_ path: String) async throws -> String { try await base.resolve(path) }

@@ -39,8 +39,8 @@ final class MediaRemoteAccess: RemoteFileReading, RemotePreviewServing {
 }
 
 struct FrameMediaOperations: Sendable {
-    var image: @Sendable (PhotoItem, Int, Int, ImageRepository) async -> CGImage? = {
-        await $3.image(for: $0, maxPixelSize: $1, priority: $2)
+    var image: @Sendable (PhotoItem, Int, Int, Bool, ImageRepository) async -> CGImage? = {
+        await $4.image(for: $0, maxPixelSize: $1, priority: $2, cacheImage: $3)
     }
     var metadata: @Sendable (PhotoItem, (any RemoteFileReading)?, (any RemotePreviewServing)?, VideoMetadataReader) async -> ImageMetadata = {
         await ImageMetadataReader.read(photo: $0, remoteClient: $1, remotePreview: $2, videoMetadata: $3)
@@ -64,11 +64,11 @@ final class FrameThumbnailsFeature {
         guard let context else { throw CancellationError() }
         try context.checkActive()
     }
-    func image(_ photo: PhotoItem, pixels: Int, priority: Int = 0) async throws -> CGImage? {
+    func image(_ photo: PhotoItem, pixels: Int, priority: Int = 0, cacheImage: Bool = true) async throws -> CGImage? {
         try authorize()
         guard (photo.remote != nil) == remote else { throw CompositionError("Thumbnail location changed.") }
         let operation = operations.image, repository = repository
-        let value = try await work.run(roots: remote ? [] : [photo.url], rootID: photo.rootID) { await operation(photo, pixels, priority, repository) }
+        let value = try await work.run(roots: remote ? [] : [photo.url], rootID: photo.rootID) { await operation(photo, pixels, priority, cacheImage, repository) }
         try Task.checkCancellation(); try authorize()
         return value
     }

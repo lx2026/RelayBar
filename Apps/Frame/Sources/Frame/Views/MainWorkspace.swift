@@ -44,7 +44,7 @@ struct ReaderColumn: View {
       WelcomeView(store: store)
     } else if store.isReadingFolder {
       MessageRow(store: store, leading: leading)
-      ProgressView("Reading folder…").frame(maxWidth: .infinity, maxHeight: .infinity)
+      ReadingFolderView(store: store)
     } else if let error = store.remoteError {
       MessageRow(store: store, leading: leading)
       WorkspaceMessage(symbol: "network", title: "Remote folder unavailable", detail: error) {
@@ -64,6 +64,35 @@ struct ReaderColumn: View {
     } else {
       MessageRow(store: store, leading: leading)
       EmptyFilesView(store: store)
+    }
+  }
+}
+
+/// "Reading folder…" while the folder on show is listed. Once that has lasted `cancelDelay` it offers Cancel,
+/// which goes back to the library shown before, or to the Quick Open palette.
+struct ReadingFolderView: View {
+  @ObservedObject var store: LibraryStore
+  /// Tests shorten it.
+  static var cancelDelay: Duration = .seconds(5)
+  @State private var offersCancel = false
+  var body: some View {
+    VStack(spacing: 14) {
+      ProgressView("Reading folder…")
+      // Room is kept for the button, so the spinner does not move when it appears.
+      ZStack {
+        if offersCancel {
+          Button("Cancel", action: store.cancelReading).buttonStyle(FilledButtonStyle(prominent: false))
+            .help("Go back to the folder shown before")
+        }
+      }
+      .frame(height: 30)
+    }
+    .frame(maxWidth: .infinity, maxHeight: .infinity)
+    // Each folder read starts the wait again.
+    .task(id: "\(store.activeRootID?.uuidString ?? "")|\(store.remoteSource?.id ?? "")|\(store.selectedFolderPath)") {
+      offersCancel = false
+      try? await Task.sleep(for: Self.cancelDelay)
+      offersCancel = !Task.isCancelled
     }
   }
 }
@@ -121,6 +150,9 @@ private struct FileRow: View {
         DocumentProgress(renderer: store.documentRenderer, path: store.documentPath(photo), location: store.documentLocation)
       }
       Spacer(minLength: 12)
+      if photo.format.isDocument {
+        CommentsButton(comments: store.previews.comments, documentPath: store.documentPath(photo))
+      }
       if store.isSelecting {
         Button("Done", action: store.toggleSelectMode).buttonStyle(TextButtonStyle(isOn: true))
           .disabled(store.isFileOperation)
@@ -154,7 +186,7 @@ private struct FileRow: View {
   }
   private var position: String {
     let items = store.visiblePhotos
-    return "\(items.firstIndex { $0.id == photo.id }.map { $0 + 1 } ?? 0) of \(items.count)"
+    return "\(items.firstIndex { $0.id == photo.id }.map { String($0 + 1) } ?? "–") of \(items.count)"
   }
 }
 
@@ -426,11 +458,12 @@ private struct MediaStage: View {
     let parts = value.components(separatedBy: " × ").compactMap { Double($0.trimmingCharacters(in: .whitespaces)) }
     return parts.count == 2 && parts[0] > 0 && parts[1] > 0 ? CGSize(width: parts[0], height: parts[1]) : nil
   }
-  /// The viewer claims the keyboard when it appears or its asset changes, unless the folder tree or a
-  /// text control being edited has it: a result arriving while someone types must not move the focus.
+  /// The viewer claims the keyboard when it appears or its asset changes, unless the folder tree, the search results
+  /// or a text control being edited has it: a file opened from there, or a result arriving while someone types,
+  /// must not move the focus.
   private var mayTakeFocus: Bool {
     let responder = NSApp.keyWindow?.firstResponder
-    return !(responder is NSOutlineView) && !TypingGuard.isEditingText(responder)
+    return !(responder is NSTableView) && !TypingGuard.isEditingText(responder)
   }
 
   var body: some View {
