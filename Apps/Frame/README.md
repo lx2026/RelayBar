@@ -3,10 +3,10 @@
 Frame is a native macOS folder viewer for images, video, Markdown, HTML and text. Open an existing folder, browse its tree or thumbnails, and inspect files beside their metadata. Nothing is imported. General files stay visible even when they have no preview.
 
 - **Stable 1.6.0:** there is no stable Frame release, and stable RelayBar 1.6.0 does not include the Frame integration.
-- Frame 2.0.0 Beta 5 (build 26) runs on macOS 14 or later on Apple silicon. [Download Beta 5](https://github.com/lx2026/RelayBar/releases/tag/frame-v2.0.0-beta.5)
+- Frame 2.0.0 Beta 6 (build 34) runs on macOS 14 or later on Apple silicon. [Download Beta 6](https://github.com/lx2026/RelayBar/releases/tag/frame-v2.0.0-beta.6)
 - Frame 2.0.0 Beta 3 (build 23) runs on macOS 14 or later and is the final release for Intel Macs. Subsequent releases require Apple silicon. [Download Beta 3](https://github.com/lx2026/RelayBar/releases/tag/frame-v2.0.0-beta.3)
 
-Local folders work independently. For remote folders in Frame Beta 5, use [RelayBar Beta 5](https://github.com/lx2026/RelayBar/releases/tag/v2.0.0-beta.5). For remote folders in Beta 3, use RelayBar 2.0.0 Beta 3. Development builds can pair with RelayBar from the same source revision. [RelayBar Beta 3](https://github.com/lx2026/RelayBar/releases/tag/v2.0.0-beta.3)
+Local folders work independently. For remote folders in Frame Beta 6, use [RelayBar Beta 6](https://github.com/lx2026/RelayBar/releases/tag/v2.0.0-beta.6). For remote folders in Beta 3, use RelayBar 2.0.0 Beta 3. Development builds can pair with RelayBar from the same source revision. [RelayBar Beta 3](https://github.com/lx2026/RelayBar/releases/tag/v2.0.0-beta.3)
 
 Both apps use bridge v7, and older bridge versions are rejected. Frame updates manually. Hand acceptance in the running app and against live SSH hosts is not finished. See the [paired-app README](../../README.md) and the [reader layout verification](../../docs/verification/068-frame-reader-layout.md).
 
@@ -23,7 +23,7 @@ Both apps use bridge v7, and older bridge versions are rejected. Frame updates m
 - Drag the divider to size the library column between 200 and 420 points. The column width and thumbnail size are remembered.
 - The field above the tree searches the whole library (Command-Shift-F): every file by name and path, and Markdown and plain-text files by their content. Prompt Search, on by default, adds the text of images (their prompts and notes). Paper Appearance, also on by default, draws Frame's warm paper colours; off, Frame uses standard macOS colours. Manage plugins in **Frame → Plugins…**, which also shows a map of the running features.
 
-Development builds search linked libraries on the SSH host, including folders you haven’t opened. An older RelayBar limits the search to names in folders Frame has listed.
+Beta 6 searches linked libraries on the SSH host, including folders you haven’t opened. An older RelayBar limits the search to names in folders Frame has listed.
 
 ## Read documents
 
@@ -33,7 +33,7 @@ Markdown and HTML have a Rendered/Source switch; Source shows the file's own tex
 
 Use **⌘F** to find text in the open document. **⇧F** also opens find in Markdown, Source, text and JSON when the tree or document has focus. **⌘G** and **⇧⌘G** move between matches. **⇧⌘F** searches across documents.
 
-Select a passage and choose **Comment** or press **⌥⌘M**. The comments button opens existing notes and replies. Frame saves comments beside the document in `.frame/comments/<filename>.json` and hides that folder in the browser. On a compatible linked host, comments are saved in the same place over SSH. These search and comment features are available in development builds.
+Select a passage and choose **Comment** or press **⌥⌘M**. The comments button opens existing notes and replies. Frame saves comments beside the document in `.frame/comments/<filename>.json` and hides that folder in the browser. On a compatible linked host, comments are saved in the same place over SSH. These features are available in Beta 6.
 
 HTML previews run page scripts and may load online resources. An HTML page fills the reader column as a white card. The viewer exposes no file-action, shell or clipboard bridge to HTML. Documents are limited to 10 MiB. [Document and bridge boundaries](../../docs/system-specs/shared/security-boundaries.md).
 

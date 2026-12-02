@@ -67,6 +67,8 @@ No deferred tasks.
 
 ## Recent completed work
 
+- [Task 097 — Paired macOS Beta 6](archive/097-paired-macos-beta-6.md)
+
 - [Task 093 — Search and comments on linked SSH hosts](archive/093-remote-search-and-comments.md)
 - [Task 092 — Inline comments](archive/092-frame-inline-comments.md)
 - [Task 091 — Find in the document and search the library](archive/091-frame-search.md)

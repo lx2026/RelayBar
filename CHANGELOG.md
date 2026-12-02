@@ -4,17 +4,22 @@ Notable RelayBar changes are recorded here, with Frame from 2.0.0.
 
 ## Unreleased
 
-- Frame reuses file names across searches and keeps recently searched document and prompt text in memory. On this Mac it reads Markdown and plain text before image prompts, pausing between files when a document opens. The Icons grid lays out the rows in view. File Search on iPhone and iPad prepares names as each folder arrives.
-
+- File Search prepares names as each folder arrives.
 - On iPhone and iPad, find within an open document, search Markdown and text by content, or open a recent file with Command-O. File Search highlights matching letters and opens body results at the matching passage.
-- Mobile readers can annotate passages on a host and exchange comments with Frame through the same version 1 files. The mobile comments list shows source lines and replies together and groups resolved comments under one disclosure. Frame now records its shutdown steps and bounds the cleanup wait at ten seconds.
+- Mobile readers can annotate passages on a host and exchange comments with Frame through the same version 1 files. The mobile comments list shows source lines and replies together and groups resolved comments under one disclosure.
+- File Search drops stale results from unreadable folders and uses space freed by removed folders when indexing replacements.
+- Mobile sorts equal timestamps by name and shows recovery instructions for recognized connection failures.
 
+## [Paired macOS 2.0.0 Beta 6](https://github.com/lx2026/RelayBar/releases/tag/v2.0.0-beta.6) - 2026-12-01
+
+RelayBar build 35 pairs with [Frame build 34](https://github.com/lx2026/RelayBar/releases/tag/frame-v2.0.0-beta.6). Both update by manual download.
+
+- Frame reuses file names across searches and keeps recently searched document and prompt text in memory. On this Mac it reads Markdown and plain text before image prompts, pausing between files when a document opens. The Icons grid lays out the rows in view.
+- Frame now records its shutdown steps and bounds the cleanup wait at ten seconds.
 - Frame’s Open Quickly… (⌘O) finds files and folders by letters in their names or paths, including in linked libraries, and remembers recently read files per library. Open Folder… (⇧⌘O) goes straight to the folder panel. Library search and document find now lay out the magnifier, editor and clear button separately.
-
 - Frame lists folders and files newest first, groups dot names under a counted Show row and displays recovery instructions for recognized SSH failures.
-- File Search drops stale results from unreadable folders and uses space freed by removed folders when indexing replacements. Frame supports keyboard activation of the hidden-items row. Frame and mobile include the count in its accessibility label.
-- Frame reads compressed PNG prompts locally. Frame and mobile show generation settings and camera details under the same labels. Mobile sorts equal timestamps by name and uses the shared recovery text for recognized connection failures.
-
+- Frame supports keyboard activation of the hidden-items row and includes the count in its accessibility label.
+- Frame reads compressed PNG prompts locally. Frame shows generation settings and camera details under the same labels.
 - Frame opens `.mdown` and `.mkd` as Markdown and `.text` as plain text. Pin and Unpin use a pin icon and keep existing saved items.
 - Frame enables More Image Formats by default. Switching it off leaves JPEG and PNG previews enabled.
 - Frame opens any folder at its top level at once, even one with tens of thousands of entries, and fills Subfolders in progressively without holding the window. The Subfolders scan skips `node_modules`, `build` and similar folders (choosing one scans it), stops at 10,000 folders or 100,000 files, and can be stopped. "Reading folder…" offers Cancel after five seconds, and a remote listing with no reply for 75 seconds ends in the error state with Retry.

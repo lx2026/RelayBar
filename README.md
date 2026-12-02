@@ -2,14 +2,14 @@
 
 RelayBar keeps SSH forwarding profiles in your Mac's menu bar and opens remote files by path. Frame is its companion for reviewing images, video and documents in a folder workspace. Both are native macOS apps; RelayBar runs the system's `/usr/bin/ssh` and `/usr/bin/sftp` directly.
 
-[Download stable RelayBar v1.6.0](https://github.com/lx2026/RelayBar/releases/download/v1.6.0/RelayBar.zip) · [RelayBar 2.0.0 Beta 5](https://github.com/lx2026/RelayBar/releases/tag/v2.0.0-beta.5) · [Frame 2.0.0 Beta 5](https://github.com/lx2026/RelayBar/releases/tag/frame-v2.0.0-beta.5) · [Changelog](CHANGELOG.md) · [Frame source](Apps/Frame)
+[Download stable RelayBar v1.6.0](https://github.com/lx2026/RelayBar/releases/download/v1.6.0/RelayBar.zip) · [RelayBar 2.0.0 Beta 6](https://github.com/lx2026/RelayBar/releases/tag/v2.0.0-beta.6) · [Frame 2.0.0 Beta 6](https://github.com/lx2026/RelayBar/releases/tag/frame-v2.0.0-beta.6) · [Changelog](CHANGELOG.md) · [Frame source](Apps/Frame)
 
 ## Availability
 
 | | Stable 1.6.0 | 2.0.0 beta |
 | --- | --- | --- |
-| RelayBar | **1.6.0, build 11**, notarized; macOS 13+. In-app updates and Homebrew. | [**2.0.0 Beta 5, build 31**](https://github.com/lx2026/RelayBar/releases/tag/v2.0.0-beta.5), notarized, macOS 13+ on Apple silicon and Intel. Manual download. |
-| Frame | Not part of the stable release. | [**2.0.0 Beta 5, build 26**](https://github.com/lx2026/RelayBar/releases/tag/frame-v2.0.0-beta.5), notarized, macOS 14+ on Apple silicon. Manual download and updates. |
+| RelayBar | **1.6.0, build 11**, notarized; macOS 13+. In-app updates and Homebrew. | [**2.0.0 Beta 6, build 35**](https://github.com/lx2026/RelayBar/releases/tag/v2.0.0-beta.6), notarized, macOS 13+ on Apple silicon and Intel. Manual download. |
+| Frame | Not part of the stable release. | [**2.0.0 Beta 6, build 34**](https://github.com/lx2026/RelayBar/releases/tag/frame-v2.0.0-beta.6), notarized, macOS 14+ on Apple silicon. Manual download and updates. |
 
 The two betas are a pair. They use **bridge v7** and reject older versions with an update message, so remote folders in Frame need both betas, or both apps built from the same revision. Local folders in Frame work without RelayBar. Stable 1.6.0 does not include the Frame integration, plugins, the redesigned interface or the shared Markdown renderer.
 
@@ -25,7 +25,7 @@ If RelayBar was installed manually, quit it and remove the existing `/Applicatio
 
 ## Try the 2.0.0 beta
 
-Download `RelayBar.zip` from [RelayBar 2.0.0 Beta 5](https://github.com/lx2026/RelayBar/releases/tag/v2.0.0-beta.5) and `Frame.zip` from [Frame 2.0.0 Beta 5](https://github.com/lx2026/RelayBar/releases/tag/frame-v2.0.0-beta.5). RelayBar supports Apple silicon and Intel. Frame Beta 5 requires Apple silicon. Both apps are Developer ID signed, notarized and stapled. Quit RelayBar first (quitting stops its tunnels), then move each app to Applications. RelayBar 2.0.0 keeps 1.6.0's saved profiles, hosts and recent locations, and imports its retry limit and update-check choice once.
+Download `RelayBar.zip` from [RelayBar 2.0.0 Beta 6](https://github.com/lx2026/RelayBar/releases/tag/v2.0.0-beta.6) and `Frame.zip` from [Frame 2.0.0 Beta 6](https://github.com/lx2026/RelayBar/releases/tag/frame-v2.0.0-beta.6). RelayBar supports Apple silicon and Intel. Frame Beta 6 requires Apple silicon. Both apps are Developer ID signed, notarized and stapled. Quit RelayBar first (quitting stops its tunnels), then move each app to Applications. RelayBar 2.0.0 keeps 1.6.0's saved profiles, hosts and recent locations, and imports its retry limit and update-check choice once.
 
 Neither beta is offered by RelayBar's update feed or Homebrew, and Frame has no updater, so a newer beta build is downloaded by hand from its release.
 
@@ -85,7 +85,7 @@ Measured on the same dense test documents, RelayBar's warm preview time fell fro
 
 RelayBar is intentionally not sandboxed. It uses your normal SSH config, known hosts, identity files and agent; non-interactive connections cannot ask for passwords. Imported command options that execute local commands, select arbitrary config files or write logs are rejected. RelayBar invokes no shell. macOS may ask for Local Network access for LAN hosts.
 
-Frame is sandboxed and uses selected-folder access for local files. Remote operations go through the authenticated local bridge to RelayBar, which retains SSH credentials and authority. The first Open in Frame asks before Frame may view, archive and permanently delete remote files; Revoke in RelayBar's Settings ends that access. Both apps verify the other's signed identity.
+Frame is sandboxed and uses selected-folder access for local files. Remote operations go through the authenticated local bridge to RelayBar, which retains SSH credentials and authority. The first Open in Frame asks before Frame may view, comment on, archive and permanently delete remote files; Revoke in RelayBar's Settings ends that access. Both apps verify the other's signed identity.
 
 RelayBar's Markdown preview runs no document script and fetches no document images or embeds; clicked web/email links go to macOS. Frame's Markdown can load images and follow neighbouring document links. **HTML previews in both apps can run page scripts and load online resources.** HTML has no bridge to file actions, shell commands or clipboard writes. See [document security boundaries](docs/system-specs/shared/security-boundaries.md).
 

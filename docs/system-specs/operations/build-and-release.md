@@ -76,7 +76,9 @@ The app is distributed outside the Mac App Store, uses the hardened runtime, and
 
 ## Stable GitHub release
 
-RelayBar’s current public prerelease is **2.0.0 Beta 5, build 31**. It runs on macOS 13 or later on Apple silicon and Intel. Beta users download the ZIP manually. [GitHub release](https://github.com/lx2026/RelayBar/releases/tag/v2.0.0-beta.5) · [Verification](../../verification/067-switchboard-popover-settings-window-icon.md#github-prerelease-build-31)
+RelayBar’s current public prerelease is **2.0.0 Beta 6, build 35**. It runs on macOS 13 or later on Apple silicon and Intel. Beta users download the ZIP manually. [GitHub release](https://github.com/lx2026/RelayBar/releases/tag/v2.0.0-beta.6) · [Verification](../../verification/097-paired-macos-beta-6.md)
+
+On 2026-12-01, Frame 2.0.0 (34) and RelayBar 2.0.0 (35) shipped as Beta 6 from `e5979d8`. Both are notarized manual downloads. [Paired release verification](../../verification/097-paired-macos-beta-6.md)
 
 Public pre-releases on 2026-11-17: **RelayBar 2.0.0 Beta 1, build 26**, published as `v2.0.0-beta.1` with `RelayBar.zip`, and **Frame 2.0.0 Beta 1, build 20**, published as `frame-v2.0.0-beta.1` with `Frame.zip`. Both tags are annotated and point at `5ca8d77`, the commit the archives were built from. Frame was published and checked first, and an anonymous download of each asset equals the verified archive byte for byte. Neither is the repository's latest release: `v1.6.0` remains stable, and the Sparkle feed, `docs/appcast.xml` and the Homebrew cask were not changed, so a 1.6.0 installation is not offered the beta. The owner asked for the beta ahead of native and live-host acceptance, which stays open. See [Task 071 verification](../../verification/071-2.0.0-beta-1-pre-releases.md).
 
@@ -190,7 +192,7 @@ chain.
 
 ## Frame and paired releases
 
-Frame’s public prerelease is **2.0.0 Beta 5, build 26**, for macOS 14 or later on Apple silicon. It updates by manual download and uses bridge v7 for remote libraries. Each Frame release has its own annotated tag and immutable `Frame.zip` in the shared repository. GitHub lists it as a prerelease. [Frame Beta 5](https://github.com/lx2026/RelayBar/releases/tag/frame-v2.0.0-beta.5)
+Frame’s public prerelease is **2.0.0 Beta 6, build 34**, for macOS 14 or later on Apple silicon. It updates by manual download and uses bridge v7 for remote libraries. Each Frame release has its own annotated tag and immutable `Frame.zip` in the shared repository. GitHub lists it as a prerelease. [Frame Beta 6](https://github.com/lx2026/RelayBar/releases/tag/frame-v2.0.0-beta.6)
 
 Beta 3, build 23, is the last Intel-compatible Frame release. [Verification](../../verification/075-frame-2.0.0-beta-3.md)
 
@@ -235,7 +237,7 @@ Homebrew or guesses the installation source.
 The GitHub Pages site is a build-free static site under `docs/`. Its
 `index.html`, `styles.css`, and local image assets are sufficient to render the
 page; it does not require a generated page runtime or third-party font request.
-The primary download and the Homebrew command point to stable RelayBar 1.6.0. The beta download rows link to RelayBar 2.0.0 Beta 5 and Frame 2.0.0 Beta 5 on GitHub. RelayBar supports Apple silicon and Intel. The Frame row specifies Apple silicon and the download section links to Frame Beta 3 for Intel Macs.
+The primary download and the Homebrew command point to stable RelayBar 1.6.0. The beta download rows link to RelayBar 2.0.0 Beta 6 and Frame 2.0.0 Beta 6 on GitHub. RelayBar supports Apple silicon and Intel. The Frame row specifies Apple silicon and the download section links to Frame Beta 3 for Intel Macs.
 
 The hero shows the menu bar popover, followed by product features, Remote Files, Frame and the downloads. The page lists system requirements, manual beta updates and which betas to use together. Screenshots use sample data and follow the system colour scheme.
 
