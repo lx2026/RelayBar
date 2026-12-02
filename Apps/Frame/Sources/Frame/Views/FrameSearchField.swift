@@ -89,7 +89,8 @@ struct FrameSearchField: NSViewRepresentable {
       view.glyph.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 7),
       view.glyph.widthAnchor.constraint(equalToConstant: 15),
       field.leadingAnchor.constraint(equalTo: view.glyph.trailingAnchor, constant: 9),
-      view.clear.leadingAnchor.constraint(equalTo: field.trailingAnchor, constant: 4),
+      // On macOS 15 the focused field editor extends into the gap after the text field.
+      view.clear.leadingAnchor.constraint(equalTo: field.trailingAnchor, constant: 8),
       view.clear.widthAnchor.constraint(equalToConstant: 17),
       view.clear.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -5)
     ])
