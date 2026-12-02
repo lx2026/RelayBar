@@ -68,17 +68,19 @@ final class LibrarySearchEngineTests: XCTestCase {
 
   func testTheSearchStartsTwoHundredMillisecondsAfterTheLastChangeAndANewerQuerySupersedesAnOlderOne() async throws {
     let harness = SearchHarness(files: [searchItem("alpha.md", rootID: rootID), searchItem("bravo.md", rootID: rootID)], rootID: rootID)
-    harness.search.wait = .milliseconds(200)
     XCTAssertEqual(LibrarySearch().wait, .milliseconds(200))
     XCTAssertEqual(LibrarySearch().interval, .milliseconds(150))
-    let started = ContinuousClock.now
+    // Replace the harness's short initial wait before yielding the main actor.
     harness.type("al")
     XCTAssertEqual(harness.search.state.phase, .waiting)
-    try await Task.sleep(for: .milliseconds(120))
-    XCTAssertEqual(harness.search.state.phase, .waiting, "Nothing is searched before the wait ends")
+    harness.search.wait = .milliseconds(200)
+    let edited = ContinuousClock.now
     harness.type("bra")
+    XCTAssertEqual(harness.search.state.phase, .waiting)
     await harness.search.settled()
-    XCTAssertGreaterThanOrEqual(started.duration(to: .now), .milliseconds(320), "Each change starts the wait again")
+    let started = try XCTUnwrap(harness.published.first { $0.state.phase == .searching })
+    XCTAssertEqual(started.state.query, "bra")
+    XCTAssertGreaterThanOrEqual(edited.duration(to: started.at), .milliseconds(200))
     XCTAssertEqual(harness.names, ["bravo.md"])
     XCTAssertFalse(harness.published.contains { $0.state.query == "al" && $0.state.progress.count > 0 },
                    "The superseded query never produced a result")
