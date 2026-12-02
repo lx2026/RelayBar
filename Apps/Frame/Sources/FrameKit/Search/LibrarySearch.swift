@@ -248,6 +248,8 @@ import PreviewSupport
   /// What is kept between rounds of one query, so changed files widen the result rather than start it again.
   private struct Kept {
     let query: SearchMatching.Query
+    /// Only a finished round has accounted for all dequeued reads and matching chunks.
+    var finishedRound = false
     /// Every file looked at, by its content identifier.
     var seen: [PhotoItem.ID: String] = [:]
     var nameHits: [SearchHit] = []
@@ -325,10 +327,11 @@ import PreviewSupport
   func reset() { preparation?.cancel(); entries = nil; kept = nil; dirty = true; token = UUID() }
 
   func search(_ query: SearchMatching.Query, publish: @escaping @MainActor (SearchProgress) -> Void) async {
-    if kept?.query != query {
+    if kept?.query != query || kept?.finishedRound != true {
       FrameStage.measure("replaceQuery") { kept = Kept(query) }
       dirty = true; token = UUID()
     }
+    kept!.finishedRound = false
     let token = token
     let sources = sources().filter(\.isActive)
     let rules = sources.map(\.rule)
@@ -347,7 +350,10 @@ import PreviewSupport
         defer { finishSource() }
         while true {
           try check(token)
-          if dirty { try await take(rules: rules, token: token, publish: publish) }
+          if dirty {
+            try await take(rules: rules, token: token, publish: publish)
+            try check(token)
+          }
           // At most two extra batches may overlap their text preparation with reads.
           while workers < Self.concurrentReads, workers + preparing < Self.concurrentReads + 2, kept!.queued > 0 {
             let index = kept!.queue[kept!.head].source
@@ -399,6 +405,7 @@ import PreviewSupport
       }.value
       guard (try? check(token)) != nil else { return }
     }
+    kept!.finishedRound = true
     publish(progress())
   }
 
@@ -495,6 +502,7 @@ import PreviewSupport
     }
     // Finish the document source before admitting the first image prompt.
     if rules.count > 1 {
+      try check(token)
       let waiting = kept!.queue[kept!.head...]
       kept!.queue = rules.indices.flatMap { index in waiting.filter { $0.source == index } }
       kept!.head = 0

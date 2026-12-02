@@ -109,6 +109,24 @@ final class LibrarySearchEngineTests: XCTestCase {
     XCTAssertEqual(harness.search.state.query, "other")
   }
 
+  func testEquivalentQueryEditDuringReadsReturnsEveryMatch() async throws {
+    let files = (1...8).map { searchItem("note-\($0).md", rootID: rootID) }
+    let source = FakeTextSource()
+    source.holding = true
+    for file in files { source.texts[file.name] = "marker" }
+    let harness = SearchHarness(files: files, rootID: rootID, sources: [source])
+    harness.type("marker")
+    try await waitUntil { source.running == FileListSearch.concurrentReads }
+
+    harness.type("MARKER ")
+    source.holding = false
+    await harness.search.settled()
+
+    XCTAssertEqual(harness.names.sorted(), files.map(\.name).sorted())
+    XCTAssertEqual(harness.search.state.progress.covered, files.count)
+    XCTAssertTrue(harness.search.state.progress.isComplete)
+  }
+
   func testDocumentReadsFinishBeforePromptReadsStart() async throws {
     let documents = FakeTextSource(reads: { $0.format == .markdown })
     let prompts = FakeTextSource(reads: { $0.format == .png })

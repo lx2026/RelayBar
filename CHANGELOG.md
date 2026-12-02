@@ -4,6 +4,7 @@ Notable RelayBar changes are recorded here, with Frame from 2.0.0.
 
 ## Unreleased
 
+- Frame finds every matching document when capitalization or trailing spaces change during a library search.
 - File Search prepares names as each folder arrives.
 - On iPhone and iPad, find within an open document, search Markdown and text by content, or open a recent file with Command-O. File Search highlights matching letters and opens body results at the matching passage.
 - Mobile readers can annotate passages on a host and exchange comments with Frame through the same version 1 files. The mobile comments list shows source lines and replies together and groups resolved comments under one disclosure.
