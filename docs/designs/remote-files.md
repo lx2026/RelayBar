@@ -1,5 +1,7 @@
 # Remote Files
 
+> Superseded. Task 100 removed the Remote Files window this design describes; the reader's module spec under `docs/system-specs/modules/` describes what RelayBar does now. Kept as a record of the design.
+
 The persistent workspace approved in Task 036 is the current Remote Files
 direction.
 

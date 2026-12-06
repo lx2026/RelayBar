@@ -65,17 +65,16 @@ Completion does not authorize a commit, push, release, or deployment. Follow [`A
 
 - [Task 052 — Frame remote assets](052-frame-remote-assets.md) — implemented and installed; remaining native acceptance overlaps Task 058; superseded permission/cache requirements are historical
 
-- [Task 050 — Frame viewer handoff](050-frame-viewer-handoff.md) — implemented; native handoff/focus/offline acceptance overlaps Task 058
-
 - [Task 032 — Release and Manual Acceptance](032-release-and-manual-acceptance.md)
-- [Task 037 — Implement Remote Files Workspace](037-implement-remote-files-workspace.md) —
-  in progress
 
 ## Backlog
 
 No deferred tasks.
 
 ## Recent completed work
+
+- [Task 050 — Frame viewer handoff](archive/050-frame-viewer-handoff.md) — superseded by Task 099; the handoff between two apps no longer exists
+- [Task 037 — Implement Remote Files Workspace](archive/037-implement-remote-files-workspace.md) — superseded by Task 100; the Remote Files window no longer exists
 
 - [Task 097 — Paired macOS Beta 6](archive/097-paired-macos-beta-6.md)
 

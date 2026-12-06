@@ -1,6 +1,6 @@
 # Task 050 — Frame viewer handoff
 
-Status: Implemented and locally installed — native first-host acceptance pending
+Status: Superseded by Task 099, which put the reader inside RelayBar and removed the handoff between two apps
 Created: 2026-10-22
 
 2026-11-08 reconciliation: the work below records the original handoff design. [Task 051](archive/051-explicit-frame-history.md) superseded Frame's history writes, and [Task 053](archive/053-frame-direct-delete.md) superseded the read-only operation boundary. Current linked-app access and protocol v6 are defined in the [system spec](../system-specs/modules/frame-viewer.md). The remaining native handoff, focus and offline-recovery acceptance is also required by [Task 058](058-composable-app-architecture.md); that task must record current signed-app evidence before this task can be accepted.

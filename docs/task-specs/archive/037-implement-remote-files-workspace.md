@@ -1,6 +1,6 @@
 # Task 037 — Implement Remote Files Workspace
 
-Status: In Progress
+Status: Superseded by Task 100, which removed the Remote Files window; the reader does this work now
 
 Created: 2026-08-24
 
