@@ -4,7 +4,9 @@ Notable RelayBar changes are recorded here, with Frame from 2.0.0.
 
 ## Unreleased
 
-- RelayBar’s Remote Files… opens Frame’s start page when Frame is linked and supports it. Resume a recently read file across local and remote folders, open an exact path on a saved host, or choose Browse in RelayBar… for the Remote Files window.
+- RelayBar now includes the reader, and there is no separate Frame app. Remote Files… opens the reader on its start page in a RelayBar window: resume a recently read file across local and remote folders, open an exact path on a saved host, or choose Upload and Download… for the Remote Files window. Opening RelayBar again from Finder, Spotlight or Launchpad opens the reader too. While the reader is open RelayBar has a Dock icon and a menu bar; when it closes RelayBar is back in the menu bar only. One Settings window holds RelayBar's settings and the Viewer's, and one Plugins window lists all six plugins. RelayBar now needs macOS 14.
+- At its first launch RelayBar copies what you had in Frame: recent folders and files, favourites, opened marks, folder baselines, display and preview settings and plugin choices. A plugin choice already made in RelayBar wins. Frame's own files are left as they were. Each folder is found again the first time the reader lists or opens it; one that cannot be found stays listed with Locate Folder…. If something cannot be copied, RelayBar says so once and tries again at its next launch.
+- RelayBar is not sandboxed, so macOS asks the first time the reader reads a folder in Documents, Desktop, Downloads, a removable volume or a network volume. The reader reaches saved hosts without a separate permission step, and Settings no longer has a Frame Viewer access section.
 
 - Frame finds every matching document when capitalization or trailing spaces change during a library search.
 - File Search prepares names as each folder arrives.

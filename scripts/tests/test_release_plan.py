@@ -11,18 +11,16 @@ spec.loader.exec_module(release)
 
 
 class ReleasePlanTests(unittest.TestCase):
-    def test_existing_channels_and_independent_release_identity(self):
+    def test_existing_channels_and_the_only_app(self):
         relay = release.plan("relaybar")
-        frame = release.plan("frame")
+        self.assertEqual(list(release.APPS), ["relaybar"])
         self.assertEqual(relay["install"], "brew install --cask lx2026/tap/relaybar")
         self.assertEqual(relay["upgrade"], "brew upgrade --cask lx2026/tap/relaybar")
         self.assertEqual(relay["feed"], "https://lx2026.github.io/RelayBar/appcast.xml")
         self.assertEqual(relay["tap"], "lx2026/homebrew-tap")
         self.assertTrue(relay["make_latest"])
-        self.assertFalse(frame["make_latest"])
-        self.assertTrue(frame["tag"].startswith("frame-v"))
+        self.assertTrue(relay["tag"].startswith("v"))
         self.assertFalse(relay["publication_authorized"])
-        self.assertFalse(frame["publication_authorized"])
 
     def test_wrong_app_and_stale_build_are_rejected_but_nested_helpers_are_allowed(self):
         metadata = plistlib.loads((release.ROOT / release.APPS["relaybar"][1]).read_bytes())
@@ -32,7 +30,7 @@ class ReleasePlanTests(unittest.TestCase):
                 bundle.writestr("RelayBar.app/Contents/Info.plist", plistlib.dumps(metadata))
                 bundle.writestr("RelayBar.app/Contents/Frameworks/Updater.app/Contents/Info.plist", b"helper")
             self.assertIn("sha256", release.plan("relaybar", archive))
-            with self.assertRaises(ValueError):
+            with self.assertRaises(KeyError):
                 release.plan("frame", archive)
             metadata["CFBundleVersion"] = "-1"
             with zipfile.ZipFile(archive, "w") as bundle:

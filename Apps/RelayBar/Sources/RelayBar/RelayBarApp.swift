@@ -59,6 +59,7 @@ final class RelayBarAppDelegate: NSObject, NSApplicationDelegate {
     let composition: RelayBarComposition
     private var startup: Task<Void, Never>?
     private var termination: Task<Void, Never>?
+    private let carryOverMessage: String?
     /// AppKit's answer to `.terminateLater`; replaceable so a test can see the one reply without ending its process.
     private let replyToTermination: @MainActor (NSApplication, Bool) -> Void
 
@@ -68,21 +69,28 @@ final class RelayBarAppDelegate: NSObject, NSApplicationDelegate {
         let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
             .appendingPathComponent(Bundle.main.bundleIdentifier ?? "com.lx2026.RelayBar", isDirectory: true)
         let url = folder.appendingPathComponent("preferences.json")
+        let storage = ReaderStorage.inApplicationSupport(folder, caches: caches)
         #if DEBUG
         let previewArguments: Set<String> = [
             "--preview-window", "--remote-files-preview", "--remote-files-live-preview"
         ]
         let preview = !previewArguments.isDisjoint(with: ProcessInfo.processInfo.arguments.dropFirst())
-        self.init(composition: RelayBarComposition(preferencesURL: preview ? nil : url,
-                                                   readerStorage: preview ? .inMemory : .inApplicationSupport(folder, caches: caches)))
-        #else
-        self.init(composition: RelayBarComposition(preferencesURL: url, readerStorage: .inApplicationSupport(folder, caches: caches)))
+        if preview {
+            self.init(composition: RelayBarComposition(preferencesURL: nil, readerStorage: .inMemory))
+            return
+        }
         #endif
+        // Before anything reads the reader's settings, its catalog or the plugin choices.
+        let message = ReaderCarryOver(locations: .live, storage: storage, preferencesURL: url, defaults: .standard,
+                                      log: ReaderCarryOver.systemLog).run()
+        self.init(composition: RelayBarComposition(preferencesURL: url, readerStorage: storage), carryOverMessage: message)
     }
 
-    init(composition: RelayBarComposition,
+    /// `carryOverMessage` is shown once the app has started: the reader's earlier data was not all carried over.
+    init(composition: RelayBarComposition, carryOverMessage: String? = nil,
          replyToTermination: @escaping @MainActor (NSApplication, Bool) -> Void = { $0.reply(toApplicationShouldTerminate: $1) }) {
         self.composition = composition
+        self.carryOverMessage = carryOverMessage
         self.replyToTermination = replyToTermination
         super.init()
     }
@@ -91,6 +99,9 @@ final class RelayBarAppDelegate: NSObject, NSApplicationDelegate {
         Self.applyReaderAppState()
         startup = Task {
             await composition.start()
+            if let carryOverMessage {
+                composition.errorMessage = [composition.errorMessage, carryOverMessage].compactMap { $0 }.joined(separator: "\n\n")
+            }
             configureDebugPreviewIfNeeded()
         }
     }
@@ -105,9 +116,11 @@ final class RelayBarAppDelegate: NSObject, NSApplicationDelegate {
         RemoteSessionStorage.start()
     }
 
-    /// With the reader open, a click on the Dock icon brings its window forward.
+    /// Opening RelayBar again shows the file window: the open reader comes forward, a closed one opens on its start
+    /// page. AppKit's own handling has nothing to add.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        !composition.reopenReader()
+        composition.reopen()
+        return false
     }
 
     /// The one quit path. The reader shuts down first, by its own protocol, then RelayBar inside its own deadline,

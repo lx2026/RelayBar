@@ -2,12 +2,11 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-if [[ $# -gt 1 ]]; then echo "Usage: $0 [relaybar|frame]" >&2; exit 2; fi
+if [[ $# -gt 1 ]]; then echo "Usage: $0 [relaybar]" >&2; exit 2; fi
 SELECTED_APP="${1:-relaybar}"
 case "$SELECTED_APP" in
   relaybar) NAME="RelayBar"; APP="$ROOT/.build/RelayBar.app" ;;
-  frame) NAME="Frame"; APP="$ROOT/Apps/Frame/.build/app/Frame.app" ;;
-  *) echo "Usage: $0 [relaybar|frame]" >&2; exit 2 ;;
+  *) echo "Usage: $0 [relaybar]" >&2; exit 2 ;;
 esac
 ZIP="$ROOT/.build/$NAME.zip"
 RESULT="$ROOT/.build/notarization-$SELECTED_APP.json"

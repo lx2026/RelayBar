@@ -202,6 +202,6 @@ The Trash command itself was not invoked during automated UI control because tha
 
 ### Delivered app icon
 
-![Frame app icon](../../AppBundle/Resources/AppIcon-1024.png)
+Frame app icon (the icon file was removed in Task 099).
 
 The icon was produced with the built-in `imagegen` workflow, then refined to remove tiny camera-style glyphs and to provide clean transparent corners for the macOS icon resource.

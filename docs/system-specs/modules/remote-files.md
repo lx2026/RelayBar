@@ -60,7 +60,7 @@ The reader's navigation is history-neutral, including explicit subfolder opens. 
   file and no operation is active.
 - The list shows supported folders, regular files, and symbolic links with modified text and size.
 - Folders precede files. Each group lists the most recently modified entries first, with natural name order for ties. A final row counts dot names and reveals them with Show for this folder visit. The button’s accessibility label includes the count.
-- Recognized SSH failures include a recovery line. A changed host key and a key the user has yet to trust have separate messages. Frame receives the same wording when browsing through RelayBar.
+- Recognized SSH failures include a recovery line. A changed host key and a key the user has yet to trust have separate messages. The reader receives the same wording when browsing through RelayBar.
 - Activating a folder presents its target path immediately. An uncached folder shows a content-local **Opening folder…** state; rows and Refresh are disabled, while Back remains available to cancel the open and restore the exact prior folder and selection.
 - Successful listings enter a session-only LRU cache keyed by exact SSH connection identity and normalized absolute path. The cache retains at most 20,000 aggregate entry units, charges an empty snapshot one unit, and evicts whole least-recently-used snapshots.
 - Cached Back and revisit navigation publish rows synchronously, then revalidate them in place. Revalidation keeps the rows visible, preserves selection when possible, and reports failure through the existing nonblocking error and retry affordance.

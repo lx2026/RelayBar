@@ -65,6 +65,11 @@ public struct PluginChoices: Codable, Equatable, Sendable {
         overrides[plugin.id] = enabled
     }
 
+    /// Drops whatever is stored under `id`, such as the choice of a plugin that no longer exists.
+    public mutating func remove(_ id: String) {
+        overrides[id] = nil
+    }
+
     /// Reads a plain object of plugin ids.
     public init(from decoder: Decoder) throws {
         overrides = try decoder.singleValueContainer().decode([String: Bool].self)

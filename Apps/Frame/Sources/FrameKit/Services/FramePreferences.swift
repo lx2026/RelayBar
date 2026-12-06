@@ -102,6 +102,11 @@ final class FramePreferences {
         try store.load(importing: { [self] in FramePreferenceDocument(display: legacyValues()) })
     }
 
+    /// The oldest preference keys, read only to make the document the first time.
+    static let legacyKeys = ["showsMediaInfo", "showsRemoteFolders", "localIncludesSubfolders", "contactSheetThumbnailWidth",
+                             "documentLayoutMigrated"]
+    static let legacyLayoutPrefix = "layout."
+
     private func legacyValues() -> FramePreferenceValues {
         var value = FramePreferenceValues()
         value.showsMediaInfo = legacyDefaults.object(forKey: "showsMediaInfo") as? Bool ?? true
@@ -109,8 +114,8 @@ final class FramePreferences {
         value.localIncludesSubfolders = legacyDefaults.object(forKey: "localIncludesSubfolders") as? Bool ?? true
         value.thumbnailWidth = ContactSheetMetrics.normalizedWidth(
             legacyDefaults.object(forKey: "contactSheetThumbnailWidth") as? Double ?? ContactSheetMetrics.defaultThumbnailWidth)
-        for (key, raw) in legacyDefaults.dictionaryRepresentation() where key.hasPrefix("layout.") {
-            guard let id = UUID(uuidString: String(key.dropFirst("layout.".count))),
+        for (key, raw) in legacyDefaults.dictionaryRepresentation() where key.hasPrefix(Self.legacyLayoutPrefix) {
+            guard let id = UUID(uuidString: String(key.dropFirst(Self.legacyLayoutPrefix.count))),
                   let raw = raw as? String, let layout = FrameViewMode(rawValue: raw) else { continue }
             value.layouts[id.uuidString] = layout
         }
@@ -157,6 +162,36 @@ public final class ReaderSettings: ObservableObject {
 
     /// Reads the saved document the first time; later calls do nothing.
     public func load() throws { try preferences.load() }
+
+    /// Whether the reader reads `key` from its `UserDefaults`: the recent folders a person hid, and the oldest
+    /// preferences the document is first made from.
+    public static func readsDefaultsKey(_ key: String) -> Bool {
+        key == FrameLibraryData.hiddenRootsKey || FramePreferences.legacyKeys.contains(key)
+            || key.hasPrefix(FramePreferences.legacyLayoutPrefix)
+    }
+
+    /// Writes a preference document saved by an earlier version of the reader to `url`, in the reader's own form and
+    /// with the checks every load makes. An existing file at `url` is never replaced.
+    public static func writeDocument(_ saved: Data, to url: URL) throws {
+        struct Earlier: Decodable {
+            var version: Int
+            var preferences: FramePreferenceDocument
+        }
+        let earlier = try JSONDecoder().decode(Earlier.self, from: saved)
+        guard earlier.version == 1 else { throw CompositionError("Preferences were saved by a different version (\(earlier.version)).") }
+        guard !FileManager.default.fileExists(atPath: url.path) else { throw CocoaError(.fileWriteFileExists) }
+        let document = PreferenceStore(url: url, initial: FramePreferenceDocument()) { try $0.validate() }
+        try document.load(importing: { earlier.preferences })
+    }
+
+    /// The plugin choices a preference document from an earlier version held, which the app now keeps.
+    public static func pluginChoices(in saved: Data) throws -> [String: Bool] {
+        struct Earlier: Decodable {
+            struct Preferences: Decodable { var plugins: PluginChoices? }
+            var preferences: Preferences
+        }
+        return try JSONDecoder().decode(Earlier.self, from: saved).preferences.plugins?.overrides ?? [:]
+    }
 
     public var showsRemoteFolders: Bool { preferences.value.showsRemoteFolders }
 

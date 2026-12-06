@@ -91,33 +91,24 @@ RelayBar's Markdown preview runs no document script and fetches no document imag
 
 ## Build and test
 
-Use full Xcode with Swift 6.2 or newer and the macOS SDK. RelayBar targets macOS 13+; Frame targets macOS 14+. Signed app bundles require a Developer ID Application certificate.
+Use full Xcode with Swift 6.2 or newer and the macOS SDK. The current source builds one app: RelayBar, with the reader inside it, for macOS 14+ on Apple silicon and Intel. The published betas above are still two apps. Signed app bundles require a Developer ID Application certificate.
 
 From the repository root:
 
 ```sh
-./scripts/test.sh                         # shared package and both apps
-./scripts/build-app.sh release            # .build/RelayBar.app
-./Apps/Frame/Scripts/build-app.sh release  # Apps/Frame/.build/app/Frame.app
+./scripts/test.sh                 # shared packages, the reader's libraries, RelayBar and mobile
+./scripts/build-app.sh release    # .build/RelayBar.app
+./scripts/package-release.sh      # .build/RelayBar.zip
 ```
 
-Frame builds target Apple silicon (`arm64`) on macOS 14 or later. Intel users can download [Frame 2.0.0 Beta 3, build 23](https://github.com/lx2026/RelayBar/releases/tag/frame-v2.0.0-beta.3). RelayBar Release builds support Apple silicon and Intel.
+For development without a signing identity, run `swift build --package-path Apps/RelayBar` or build RelayBar's Xcode target with `CODE_SIGNING_ALLOWED=NO`. These do not replace the signed app-bundle workflow.
 
-For development without a signing identity, run `swift build --package-path Apps/Frame --product Frame` or build RelayBar's Xcode target with `CODE_SIGNING_ALLOWED=NO`. These do not replace the signed app-bundle workflow.
-
-Local packaging accepts an app name:
-
-```sh
-./scripts/package-release.sh relaybar
-./scripts/package-release.sh frame
-```
-
-After explicit distribution approval, `scripts/notarize-release.sh relaybar` or `scripts/notarize-release.sh frame` uses the selected app's archive. Set `NOTARY_PROFILE` to your Keychain profile and `RELAYBAR_PUBLICATION_APPROVED=yes` for that invocation. The script requires an Accepted result, staples, rebuilds the ZIP and verifies a clean extraction. The maintainer's existing profile is `AC_NOTARY`; no credentials belong in the repository. See the [release guide](docs/system-specs/operations/build-and-release.md).
+After explicit distribution approval, `scripts/notarize-release.sh` notarizes RelayBar's archive. Set `NOTARY_PROFILE` to your Keychain profile and `RELAYBAR_PUBLICATION_APPROVED=yes` for that invocation. The script requires an Accepted result, staples, rebuilds the ZIP and verifies a clean extraction. The maintainer's existing profile is `AC_NOTARY`; no credentials belong in the repository. See the [release guide](docs/system-specs/operations/build-and-release.md).
 
 ## Source layout
 
-- `Apps/RelayBar`: menu-bar app, SSH/SFTP operations, bridge host and Xcode project.
-- `Apps/Frame`: sandboxed folder, media and document viewer.
+- `Apps/RelayBar`: menu-bar app, SSH/SFTP operations, the reader's window and Xcode project.
+- `Apps/Frame`: the reader's libraries (folder, media and document viewer), linked into RelayBar.
 - `Packages/AppComposition`: composition kernel, plugin UI, bridge protocol, preview contracts, grouping, Markdown rendering and the shared palette.
 - `scripts/`: tests, builds and distribution tools. `docs/`: static website, specifications and verification.
 

@@ -1,5 +1,7 @@
 # Frame
 
+Since Task 099 this package holds the reader's libraries, `FrameKit` and `Frame`, which RelayBar links and hosts in its own process; no separate Frame app is built. The text below describes the reader as published in the Frame betas; the [system specs](../../docs/system-specs/modules/frame-viewer.md) describe it as it now is.
+
 Frame is a native macOS folder viewer for images, video, Markdown, HTML and text. Open an existing folder, browse its tree or thumbnails, and inspect files beside their metadata. Nothing is imported. General files stay visible even when they have no preview.
 
 - **Stable 1.6.0:** there is no stable Frame release, and stable RelayBar 1.6.0 does not include the Frame integration.
@@ -56,14 +58,10 @@ Preserve every other field and reread the file before saving concurrent edits.
 Build and test on an Apple silicon Mac with macOS 14+, a Swift 6.2+ toolchain and the macOS SDK. From this directory:
 
 ```sh
-swift build --product Frame
+swift build
 swift test -Xswiftc -warnings-as-errors
-make app
-open .build/app/Frame.app
 ```
 
-`make app` creates an arm64 Release bundle, includes the highlighter and math-font resources, and signs with the sandbox entitlements in `AppBundle/Frame.entitlements`. A Developer ID Application certificate is required; override `SIGNING_IDENTITY` when needed. `./Scripts/build-app.sh debug` packages an arm64 Debug build.
-
-From the repository root, `./scripts/package-release.sh frame` creates `.build/Frame.zip`. After explicit distribution approval, `./scripts/notarize-release.sh frame` handles submission, stapling and final archive verification. See the [release guide](../../docs/system-specs/operations/build-and-release.md) for the required environment and paired rollout order. Frame has no automatic updater or Homebrew cask.
+The reader ships inside RelayBar: `./scripts/build-app.sh` at the repository root builds the one app bundle. See the [release guide](../../docs/system-specs/operations/build-and-release.md).
 
 The [system specs](../../docs/system-specs/modules/frame-viewer.md) describe current behavior. Earlier Frame design and verification records remain under [docs](docs/README.md).

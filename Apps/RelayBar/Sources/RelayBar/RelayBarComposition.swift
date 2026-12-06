@@ -530,6 +530,12 @@ final class RelayBarComposition: ObservableObject {
         return true
     }
 
+    /// RelayBar was opened again, from the Dock, Finder, Spotlight or Launchpad. The open reader comes forward with
+    /// its chooser; a closed one opens on its start page, as Remote Files… opens it.
+    func reopen() {
+        if !reopenReader() { remoteFiles() }
+    }
+
     /// Quit RelayBar from the menu bar or Command-Q: while a tunnel runs, it asks once first. The popover's Quit does
     /// not come here.
     func quitFromMenu() {

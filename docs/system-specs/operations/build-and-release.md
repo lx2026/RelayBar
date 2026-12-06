@@ -4,7 +4,6 @@
 
 - macOS 14 or newer (the current source; published builds up to 2.0.0 Beta 6 run on macOS 13)
 - Full Xcode with Swift 6.2 or newer and the macOS SDK
-- macOS 14 or newer for Frame
 - Developer ID Application certificate for packaged builds
 - Sparkle's EdDSA private key in the login Keychain under account
   `com.lx2026.RelayBar`
@@ -18,11 +17,10 @@ configuration, while its credentials remain in Keychain. Sparkle's
 
 ## Commands
 
-- `./scripts/test.sh` runs shared-package and both app suites; pass `relaybar`, `frame`, or `shared` to select one.
+- `./scripts/test.sh` runs the shared packages, RelayBar, the reader's libraries and the mobile app; pass `relaybar`, `frame` (the reader's libraries), `shared`, `transport` or `mobile` to select one. With `RELAYBAR_BUILT_APP` set to a built `RelayBar.app`, `ProductNameTests` also scans that bundle's Info.plist values, file names and string tables for "Frame".
 - `./scripts/build-app.sh` builds and signs `.build/RelayBar.app`.
-- `./Apps/Frame/Scripts/build-app.sh release` builds and signs `Apps/Frame/.build/app/Frame.app` for Apple silicon. Both `release` and `debug` check that `lipo -archs` reports exactly `arm64` before packaging.
-- `./scripts/package-release.sh [relaybar|frame]` creates `.build/RelayBar.zip` or `.build/Frame.zip`; omission selects RelayBar.
-- `./scripts/notarize-release.sh [relaybar|frame]` builds the selected app, submits its archive, requires an Accepted result, staples, rebuilds the ZIP and validates a clean extraction. Omission selects RelayBar. Submission JSON is retained as `.build/notarization-<app>.json`.
+- `./scripts/package-release.sh [relaybar]` creates `.build/RelayBar.zip`.
+- `./scripts/notarize-release.sh [relaybar]` builds RelayBar, submits its archive, requires an Accepted result, staples, rebuilds the ZIP and validates a clean extraction. Submission JSON is retained as `.build/notarization-relaybar.json`. Any other app name fails before building.
 - `./scripts/update-appcast.sh <final ZIP> <immutable HTTPS URL>` first checks
   a clean extraction of the archive: a strict deep signature that satisfies
   the bridge's requirement for RelayBar (Apple anchor, the bundle identifier
@@ -44,13 +42,13 @@ configuration, while its credentials remain in Keychain. Sparkle's
   loopback enclosure, the embedded/keychain EdDSA key match, the declared byte
   length, a positive build number, and valid feed and archive signatures.
 
-RelayBar source and its Xcode project live in `Apps/RelayBar`; Frame lives in `Apps/Frame`. Shared contracts are local Swift package dependencies under `Packages/AppComposition`. Root distribution commands and public Pages/feed paths are unchanged.
+RelayBar source and its Xcode project live in `Apps/RelayBar`; the reader's libraries (`FrameKit` and `Frame`) live in `Apps/Frame`, and RelayBar's Xcode target and SwiftPM package link both. Shared contracts are local Swift package dependencies under `Packages/AppComposition`. Root distribution commands and public Pages/feed paths are unchanged.
 
-Frame's app bundle is assembled by `Apps/Frame/Scripts/build-app.sh`. Since Task 063 it calls `bundle-renderer-resources.sh`, which copies the Markdown renderer's two SwiftPM resource bundles (the highlighter and SwiftMath's fonts) into `Contents/Resources`, prunes them to the `github` themes and the Latin Modern font as RelayBar's Xcode build phase does, removes the build's own seal from each so that the app's signature covers their files, adds their licence texts, and fails if a bundle or a required file is missing. The generated resource lookup finds a bundle only inside the app, so one left out would stop Frame the first time it highlights code or typesets math.
+There is one app bundle. Since Task 099 no Frame app is built: its executable, `Apps/Frame/AppBundle`, its bundle script, `bundle-renderer-resources.sh`, the Frame branches of the packaging and notarization scripts, the Makefile and CI are gone. The reader's only bundle resources are the Markdown renderer's two SwiftPM resource bundles (`Highlighter_Highlighter.bundle` and `SwiftMath_SwiftMath.bundle`), which RelayBar's Xcode build already packages once and prunes; their licences are in `THIRD_PARTY_NOTICES.txt`. The reader's other lookup in the main bundle, the bundled verification library, belongs to the Debug-only Verification menu and does nothing when it is absent.
 
-Distribution commands require explicit approval for the selected release. After that approval, set `RELAYBAR_PUBLICATION_APPROVED=yes` and `NOTARY_PROFILE=AC_NOTARY` for the notarization invocation. The existing approval-variable name applies to both apps. Unknown app names and extra arguments fail before building. The script stops on a failed submission or any status other than Accepted; it never staples a rejected submission. Final verification covers strict signatures, stapled tickets and Gatekeeper on both the original bundle and a clean extraction, then archive identity/version/build and SHA-256 through `release-plan.py`. Local workflow tests substitute Apple tools and do not submit anything.
+Distribution commands require explicit approval for the selected release. After that approval, set `RELAYBAR_PUBLICATION_APPROVED=yes` and `NOTARY_PROFILE=AC_NOTARY` for the notarization invocation. Unknown app names and extra arguments fail before building. The script stops on a failed submission or any status other than Accepted; it never staples a rejected submission. Final verification covers strict signatures, stapled tickets and Gatekeeper on both the original bundle and a clean extraction, then archive identity/version/build and SHA-256 through `release-plan.py`. Local workflow tests substitute Apple tools and do not submit anything.
 
-CI selects an installed full Xcode with Swift 6.2 or newer using `scripts/select-ci-xcode.sh`, tests the three apps and both shared packages, explicitly builds the Frame executable, and builds RelayBar's unsigned Release Xcode target. Selection is job-local through `DEVELOPER_DIR`; it does not change the machine's global Xcode selection.
+CI selects an installed full Xcode with Swift 6.2 or newer using `scripts/select-ci-xcode.sh`, runs `./scripts/test.sh` (RelayBar, the reader's libraries, the mobile app and both shared packages) and builds RelayBar's unsigned Release Xcode target. Selection is job-local through `DEVELOPER_DIR`; it does not change the machine's global Xcode selection.
 
 The Xcode target pins Sparkle 2.9.4 exactly. SwiftPM deliberately omits it so
 unit tests cannot initialize an updater or contact the network. The application
@@ -72,7 +70,7 @@ The Xcode target prunes unused renderer resources from the generated app bundle.
 
 Release builds generate a dSYM and then apply non-global symbol stripping to the installed executable. Debug builds remain unstripped. The dSYM and executable UUIDs must match before a release artifact is accepted.
 
-The app is distributed outside the Mac App Store, uses the hardened runtime, and is intentionally not sandboxed.
+The app is distributed outside the Mac App Store, uses the hardened runtime, and is intentionally not sandboxed. Its one entitlement, the `39HYFR5Z65.FrameRelay` app group, stays only so the carry-over can read the separate reader's catalog from that group's container ([Reader stores](../modules/frame-viewer.md#stores-and-carry-over)); it can go when the carry-over does.
 
 ## Stable GitHub release
 

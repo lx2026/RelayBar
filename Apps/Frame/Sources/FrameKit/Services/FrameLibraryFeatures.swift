@@ -20,6 +20,8 @@ final class FrameLibraryData {
     let defaults: UserDefaults
     /// A scanner given in place of Frame's own walk, as tests do; nil uses the walk.
     let scanner: FrameLibraryFeatures.Scanner?
+    /// The recent folders a person removed from the list, by root identifier.
+    static let hiddenRootsKey = "hiddenRecentRoots"
     init(context: ModelContext, defaults: UserDefaults, scanner: FrameLibraryFeatures.Scanner?) {
         self.context = context; self.defaults = defaults; self.scanner = scanner
     }
@@ -43,13 +45,10 @@ final class FrameCatalogFeature {
         try data.context.fetch(FetchDescriptor<LibraryRootRecord>(sortBy: [SortDescriptor(\.lastOpenedAt, order: .reverse)]))
     }
     private func info(_ record: LibraryRootRecord) -> LibraryRootInfo { .init(id: record.id, displayName: record.displayName) }
-    private func bookmark(_ url: URL) throws -> Data {
-        try url.bookmarkData(options: [.withSecurityScope], includingResourceValuesForKeys: nil, relativeTo: nil)
-    }
+    private func bookmark(_ url: URL) throws -> Data { try FrameCatalogStore.bookmark(for: url) }
     private func resolve(_ record: LibraryRootRecord, data: FrameLibraryData) throws -> URL {
         var stale = false
-        let url = try URL(resolvingBookmarkData: record.bookmarkData, options: [.withSecurityScope, .withoutUI],
-                          relativeTo: nil, bookmarkDataIsStale: &stale)
+        let url = try FrameCatalogStore.resolve(record.bookmarkData, root: record.id, isStale: &stale)
         if stale {
             let scoped = url.startAccessingSecurityScopedResource()
             defer { if scoped { url.stopAccessingSecurityScopedResource() } }
@@ -76,8 +75,8 @@ final class FrameCatalogFeature {
         if existing == nil { data.context.insert(record) }
         record.bookmarkData = bytes; record.displayName = url.lastPathComponent; record.lastOpenedAt = .now
         try data.context.save()
-        let hidden = (data.defaults.stringArray(forKey: "hiddenRecentRoots") ?? []).filter { $0 != record.id.uuidString }
-        data.defaults.set(hidden, forKey: "hiddenRecentRoots")
+        let hidden = (data.defaults.stringArray(forKey: FrameLibraryData.hiddenRootsKey) ?? []).filter { $0 != record.id.uuidString }
+        data.defaults.set(hidden, forKey: FrameLibraryData.hiddenRootsKey)
         return LibraryLocation(root: info(record), url: url)
     }
     func recent(_ id: UUID) throws -> LibraryLocation {
@@ -104,8 +103,8 @@ final class FrameCatalogFeature {
     }
     func hide(_ id: UUID) throws {
         let data = try data()
-        var hidden = Set(data.defaults.stringArray(forKey: "hiddenRecentRoots") ?? [])
-        hidden.insert(id.uuidString); data.defaults.set(Array(hidden), forKey: "hiddenRecentRoots")
+        var hidden = Set(data.defaults.stringArray(forKey: FrameLibraryData.hiddenRootsKey) ?? [])
+        hidden.insert(id.uuidString); data.defaults.set(Array(hidden), forKey: FrameLibraryData.hiddenRootsKey)
     }
     /// The paths, relative to a recent folder, that still exist there, in the order given.
     func existingFiles(_ id: UUID, paths: [String]) -> [String] {
@@ -121,7 +120,7 @@ final class FrameCatalogFeature {
         }
     }
     func recents() throws -> [RecentFolder] {
-        let data = try data(), hidden = Set(data.defaults.stringArray(forKey: "hiddenRecentRoots") ?? [])
+        let data = try data(), hidden = Set(data.defaults.stringArray(forKey: FrameLibraryData.hiddenRootsKey) ?? [])
         var seen = Set<String>()
         return try records(data).compactMap { record -> RecentFolder? in
             guard !hidden.contains(record.id.uuidString) else { return nil }

@@ -37,6 +37,7 @@
 		400000000000000000000099 /* FrameRemoteReview.swift in Sources */ = {isa = PBXBuildFile; fileRef = 300000000000000000000099 /* FrameRemoteReview.swift */; };
 		4000000000000000000000A1 /* ReaderWindow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3000000000000000000000A1 /* ReaderWindow.swift */; };
 		4000000000000000000000A2 /* MainMenu.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3000000000000000000000A2 /* MainMenu.swift */; };
+		4000000000000000000000A5 /* ReaderCarryOver.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3000000000000000000000A5 /* ReaderCarryOver.swift */; };
 		4000000000000000000000A3 /* FrameKit in Frameworks */ = {isa = PBXBuildFile; productRef = 70000000000000000000000B /* FrameKit */; };
 		4000000000000000000000A4 /* Frame in Frameworks */ = {isa = PBXBuildFile; productRef = 70000000000000000000000C /* Frame */; };
 		400000000000000000000033 /* HTMLPreview.swift in Sources */ = {isa = PBXBuildFile; fileRef = 300000000000000000000033 /* HTMLPreview.swift */; };
@@ -88,6 +89,7 @@
 		300000000000000000000099 /* FrameRemoteReview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FrameRemoteReview.swift; sourceTree = "<group>"; };
 		3000000000000000000000A1 /* ReaderWindow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReaderWindow.swift; sourceTree = "<group>"; };
 		3000000000000000000000A2 /* MainMenu.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MainMenu.swift; sourceTree = "<group>"; };
+		3000000000000000000000A5 /* ReaderCarryOver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReaderCarryOver.swift; sourceTree = "<group>"; };
 		300000000000000000000033 /* HTMLPreview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HTMLPreview.swift; sourceTree = "<group>"; };
 		300000000000000000000034 /* RemotePreviewPlugins.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemotePreviewPlugins.swift; sourceTree = "<group>"; };
 		300000000000000000000035 /* RelayBarComposition.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RelayBarComposition.swift; sourceTree = "<group>"; };
@@ -160,6 +162,7 @@
 				300000000000000000000099 /* FrameRemoteReview.swift */,
 				3000000000000000000000A1 /* ReaderWindow.swift */,
 				3000000000000000000000A2 /* MainMenu.swift */,
+				3000000000000000000000A5 /* ReaderCarryOver.swift */,
 		300000000000000000000033 /* HTMLPreview.swift */,
 		300000000000000000000034 /* RemotePreviewPlugins.swift */,
 		300000000000000000000035 /* RelayBarComposition.swift */,
@@ -332,6 +335,7 @@
 				400000000000000000000099 /* FrameRemoteReview.swift in Sources */,
 				4000000000000000000000A1 /* ReaderWindow.swift in Sources */,
 				4000000000000000000000A2 /* MainMenu.swift in Sources */,
+				4000000000000000000000A5 /* ReaderCarryOver.swift in Sources */,
 		400000000000000000000033 /* HTMLPreview.swift in Sources */,
 		400000000000000000000034 /* RemotePreviewPlugins.swift in Sources */,
 		400000000000000000000035 /* RelayBarComposition.swift in Sources */,
@@ -432,7 +436,7 @@
 				CODE_SIGN_STYLE = Automatic;
 				CODE_SIGN_ENTITLEMENTS = Packaging/RelayBar.entitlements;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 36;
+				CURRENT_PROJECT_VERSION = 37;
 				DEAD_CODE_STRIPPING = YES;
 				ENABLE_DEBUG_DYLIB = NO;
 				ENABLE_HARDENED_RUNTIME = YES;
@@ -458,7 +462,7 @@
 				CODE_SIGN_STYLE = Automatic;
 				CODE_SIGN_ENTITLEMENTS = Packaging/RelayBar.entitlements;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 36;
+				CURRENT_PROJECT_VERSION = 37;
 				DEAD_CODE_STRIPPING = YES;
 				DEPLOYMENT_POSTPROCESSING = YES;
 				ENABLE_HARDENED_RUNTIME = YES;

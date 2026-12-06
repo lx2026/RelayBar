@@ -67,6 +67,37 @@ final class ProductNameTests: XCTestCase {
         XCTAssertEqual(found, [], found.joined(separator: "\n"))
     }
 
+    /// The app `./scripts/build-app.sh` makes, when `RELAYBAR_BUILT_APP` names it: every Info.plist value, every file
+    /// and folder name, and every string table in it. Module and symbol names inside the binary are not scanned.
+    func testTheBuiltAppNamesNoFrame() throws {
+        guard let path = ProcessInfo.processInfo.environment["RELAYBAR_BUILT_APP"] else {
+            throw XCTSkip("Set RELAYBAR_BUILT_APP to a built RelayBar.app to scan it.")
+        }
+        let app = URL(fileURLWithPath: path).standardizedFileURL
+        XCTAssertEqual(app.pathExtension, "app")
+        let files = try XCTUnwrap(FileManager.default.enumerator(at: app, includingPropertiesForKeys: nil))
+        var found: [String] = []
+        var names = 0, plists = 0, tables = 0
+        for case let file as URL in files {
+            let relative = String(file.standardizedFileURL.path.dropFirst(app.path.count + 1))
+            names += 1
+            if Self.namesFrame(file.lastPathComponent) { found.append("name: \(relative)") }
+            switch file.pathExtension {
+            case "plist" where file.lastPathComponent == "Info.plist", "strings", "stringsdict", "loctable":
+                if file.pathExtension == "plist" { plists += 1 } else { tables += 1 }
+                let value = try PropertyListSerialization.propertyList(from: Data(contentsOf: file), format: nil)
+                for text in Self.strings(in: value) where Self.namesFrame(text) && !Self.allowed.contains(text) {
+                    found.append("\(relative): \(text)")
+                }
+            default: continue
+            }
+        }
+        XCTAssertGreaterThan(names, 100, "the whole bundle was walked")
+        XCTAssertGreaterThan(plists, 1, "the app's and its helpers' Info.plist files were read")
+        XCTAssertGreaterThan(tables, 0, "string tables were read")
+        XCTAssertEqual(found, [], found.joined(separator: "\n"))
+    }
+
     private static func strings(in value: Any) -> [String] {
         switch value {
         case let text as String: [text]

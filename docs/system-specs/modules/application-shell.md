@@ -159,9 +159,11 @@ The reader's store acts on this window, not on whichever of RelayBar's windows
 is key.
 
 - While the reader is open RelayBar is a regular app with a Dock icon; when the
-  window closes it returns at once to the menu bar only. Clicking the Dock icon
-  brings the window forward with its chooser (the start field, or Quick Open
-  over a folder).
+  window closes it returns at once to the menu bar only. Opening RelayBar
+  again (the Dock icon, Finder, Spotlight or Launchpad) shows the file window:
+  an open reader comes forward with its chooser (the start field, or Quick
+  Open over a folder); a closed one opens on its start page by the same path
+  as the popover's Remote Files… (`RelayBarComposition.reopen()`).
 - While it is open RelayBar has a menu bar, built with AppKit
   (`RelayBarMainMenu`) and installed as the app's main menu when the reader
   opens and whenever its window becomes key; the app's previous menu returns
@@ -178,6 +180,13 @@ is key.
   validates it. The Window menu is the standard one. Debug builds add the
   reader's Verification menu. Settings… and Plugins… open RelayBar's own
   windows.
+- Before the app's composition is made, the reader's earlier data is carried
+  over once ([Reader stores](frame-viewer.md#stores-and-carry-over)); it
+  looks at no folder the person chose, and a part that fails is said once in
+  the app's alert after it starts.
+- RelayBar is not sandboxed. Its Info.plist gives the reason macOS shows before
+  it first reads Documents, Desktop, Downloads, removable volumes or network
+  volumes: "RelayBar shows the folders you open from …".
 - App-wide state the reader needs is set once at launch: the overlay scroller
   for WebKit's document scroll bars (the popover keeps its own overlay
   scroller either way) and a clean folder for the reader's session files,

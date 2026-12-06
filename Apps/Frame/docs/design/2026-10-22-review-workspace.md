@@ -75,7 +75,7 @@ The review's pixel estimates were approximate; source measurements and actual sc
 
 ## Prototype and verification boundaries
 
-- Native screenshot prototype: [WorkspaceDesign.swift](../../Scripts/WorkspaceDesign.swift), separately built under `.build/FrameDesign.app`. It uses generated samples only. The design-only stage changed no installed app or real library; the later authorized implementation is recorded separately below.
+- Native screenshot prototype: `WorkspaceDesign.swift` (removed in Task 099), separately built under `.build/FrameDesign.app`. It uses generated samples only. The design-only stage changed no installed app or real library; the later authorized implementation is recorded separately below.
 - Interactive comparison: [editable source](assets/2026-10-22-review-workspace/frame-workspace.template.html), [self-contained fragment](assets/2026-10-22-review-workspace/frame-workspace.html), and [build script](../../Scripts/build-workspace-mock.mjs). The fragment is under 1 MB and has no network calls. JavaScript syntax was checked.
 - Native screenshots were captured at 1280 × 800 and 960 × 640 content sizes, with light/dark, single/batch, and remote-setup states. The browser tool denied local-file navigation; no browser-render or full browser-interaction verification is claimed. The native and inline mocks express the same direction but are not pixel-identical.
 - All file actions, remote consent, playback and export in the prototypes are simulated. Native keyboard hints describe the intended production contract; the disposable mock does not implement the entire keyboard/undo/accessibility matrix. It is not a performance benchmark.

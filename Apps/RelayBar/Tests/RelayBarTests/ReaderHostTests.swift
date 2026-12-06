@@ -278,6 +278,55 @@ final class ReaderHostTests: XCTestCase {
 
     // MARK: Remote Files…, Upload and Download…, Open in Viewer
 
+    /// Opening RelayBar again, from the Dock, Finder, Spotlight or Launchpad, opens a closed reader on its start page,
+    /// as Remote Files… does. Launch itself opens nothing.
+    func testOpeningRelayBarAgainOpensTheClosedReaderOnItsStartPage() async throws {
+        let fixture = try HostFixture()
+        addTeardownBlock { await fixture.close() }
+        let delegate = RelayBarAppDelegate(composition: fixture.app)
+        await fixture.app.start()
+        XCTAssertNil(fixture.app.reader, "launch opens no window")
+        XCTAssertEqual(fixture.shell.windowsMade, 0)
+
+        XCTAssertFalse(delegate.applicationShouldHandleReopen(NSApplication.shared, hasVisibleWindows: false),
+                       "RelayBar handles it; AppKit adds nothing")
+        let opened = await waitUntil { fixture.app.reader != nil }
+        XCTAssertTrue(opened, "the closed reader opens")
+        let session = try XCTUnwrap(fixture.app.reader)
+        await session.store.start(modelContext: session.container.mainContext)
+        XCTAssertNil(session.store.activeRootID, "on its start page")
+        XCTAssertEqual(fixture.shell.windowsMade, 1)
+        XCTAssertEqual(fixture.shell.policies, [.regular])
+
+        // Closed again, it opens again: a new reader on its start page.
+        await fixture.app.closeReader()?.value
+        XCTAssertNil(fixture.app.reader)
+        XCTAssertFalse(delegate.applicationShouldHandleReopen(NSApplication.shared, hasVisibleWindows: false))
+        let reopened = await waitUntil { fixture.app.reader != nil }
+        XCTAssertTrue(reopened)
+        XCTAssertFalse(fixture.app.reader === session)
+        XCTAssertEqual(fixture.shell.policies, [.regular, .accessory, .regular])
+    }
+
+    /// Opening RelayBar again while the reader is open brings that window forward with its chooser; no second reader
+    /// or window is made.
+    func testOpeningRelayBarAgainBringsTheOpenReaderForward() async throws {
+        let fixture = try HostFixture()
+        addTeardownBlock { await fixture.close() }
+        let delegate = RelayBarAppDelegate(composition: fixture.app)
+        await fixture.app.start()
+        await fixture.app.openReaderNow()
+        let session = try XCTUnwrap(fixture.app.reader)
+        await session.store.start(modelContext: session.container.mainContext)
+        let requests = session.store.startFocusRequests
+
+        XCTAssertFalse(delegate.applicationShouldHandleReopen(NSApplication.shared, hasVisibleWindows: true))
+        XCTAssertTrue(fixture.app.reader === session, "the same reader")
+        XCTAssertEqual(session.store.startFocusRequests, requests + 1, "with its chooser")
+        XCTAssertEqual(fixture.shell.windowsMade, 1)
+        XCTAssertEqual(fixture.shell.policies, [.regular])
+    }
+
     /// The popover's Remote Files… opens the reader on its start page and, when it is open, goes back to it, except
     /// while a comment is being written.
     func testRemoteFilesShowsTheStartPageAndLeavesWorkInProgressAlone() async throws {

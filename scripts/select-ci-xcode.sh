@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Frame requires Swift 6.2. Runner defaults may lag an installed compatible Xcode.
+# The reader's package requires Swift 6.2. Runner defaults may lag an installed compatible Xcode.
 supports_packages() {
   local version
   [[ -d "$1/Platforms/MacOSX.platform" ]] || return 1

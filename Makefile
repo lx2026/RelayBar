@@ -1,4 +1,4 @@
-.PHONY: test test-relaybar test-frame test-shared relaybar frame
+.PHONY: test test-relaybar test-frame test-shared relaybar
 test:
 	./scripts/test.sh
 test-relaybar:
@@ -9,5 +9,3 @@ test-shared:
 	./scripts/test.sh shared
 relaybar:
 	./scripts/build-app.sh
-frame:
-	./Apps/Frame/Scripts/build-app.sh
