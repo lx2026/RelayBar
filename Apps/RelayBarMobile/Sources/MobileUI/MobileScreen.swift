@@ -65,6 +65,9 @@ struct HostsPage: View {
   let connect: () -> Void
   let settings: () -> Void
   let choose: (Profile) -> Void
+  /// Removes a saved host once the person confirms; nil where hosts cannot be removed.
+  var remove: ((Profile) -> Void)? = nil
+  @State private var removal: Profile?
   @FocusState var focus: Bool
   var body: some View {
     PageScroll {
@@ -95,9 +98,41 @@ struct HostsPage: View {
             profile: profile, state: states[profile.id] ?? .idle,
             lastVisit: history.first { $0.profile == profile.id }
           ) { choose(profile) }
+          .contextMenu {
+            if remove != nil {
+              Button("Remove Saved Host…", systemImage: "trash", role: .destructive) { removal = profile }
+            }
+          }
+          .accessibilityAction(named: "Remove Saved Host…") { if remove != nil { removal = profile } }
         }
       }.padding(.horizontal, 20)
     }.background(HouseColor.paper)
+      .sheet(item: $removal) { profile in
+        RemoveHostConfirmation(profile: profile, cancel: { removal = nil }) {
+          removal = nil
+          remove?(profile)
+        }.presentationDetents([.medium])
+      }
+  }
+}
+
+/// The Mac's confirmation, in its words, before a saved host and what the app keeps for it are removed.
+struct RemoveHostConfirmation: View {
+  let profile: Profile
+  let cancel: () -> Void
+  let confirm: () -> Void
+  var body: some View {
+    VStack(alignment: .leading, spacing: 16) {
+      Text("Remove this saved host?").font(.title2.bold())
+      Text(profile.account + "@" + profile.host + (profile.port == 22 ? "" : ":" + String(profile.port)))
+        .font(.body.monospaced())
+      Text(
+        "Its pinned places, recent files, website tabs, saved password and cached copies are removed from this device. Files on the host do not change."
+      ).secondaryText()
+      Button("Remove Saved Host", role: .destructive, action: confirm).frame(minHeight: 44)
+      Button("Cancel", action: cancel).frame(minHeight: 44)
+    }.padding(20).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).background(
+      HouseColor.panel)
   }
 }
 
@@ -145,7 +180,12 @@ private struct SceneScreen: View {
       } else {
         HostsPage(
           hosts: profiles.value.hosts, history: profiles.value.history, states: states.values,
-          query: $query, connect: prepare, settings: { show(.settings) }, choose: select)
+          query: $query, connect: prepare, settings: { show(.settings) }, choose: select,
+          remove: { profile in
+            Task {
+              do { try await core.removeHost(profile.id) } catch { message = error.localizedDescription }
+            }
+          })
       }
     }.frame(maxWidth: .infinity, maxHeight: .infinity).background(HouseColor.paper)
       .onAppear {
@@ -154,6 +194,10 @@ private struct SceneScreen: View {
         demand()
       }
       .onChange(of: selected) { demand() }.onChange(of: phase) { demand() }
+      // A host removed in another window leaves this one too.
+      .onChange(of: profiles.value.hosts) {
+        if let selected, !profiles.value.hosts.contains(where: { $0.id == selected.id }) { self.selected = nil }
+      }
       .onDisappear { core.runtime.service(Demand.self)?.show(nil, in: scene) }
       .background {
         if let selected {

@@ -4,6 +4,7 @@ import CompositionUI
 import Foundation
 import HouseStyle
 import PreviewSupport
+import WebKit
 
 package enum Profiles: ServiceKey { package typealias Value = PreferenceStore<Preferences> }
 enum Trust: ServiceKey { typealias Value = PreferenceStore<[String: Identity]> }
@@ -232,6 +233,8 @@ struct ReaderFeature: Feature {
   private let searchDirectory: URL
   private let factory: ConnectionFactory
   private var attempts: [UUID: Int] = [:]
+  /// Removes a host's saved password; tests replace the device Keychain.
+  var forgetPassword: (String) throws -> Void = Keychain.remove
   package private(set) var treeError: String?
   private var subscriptions = Set<AnyCancellable>()
   nonisolated package static let plugins: [PluginDescriptor] = [
@@ -487,6 +490,31 @@ struct ReaderFeature: Feature {
 }
 
 extension MobileComposition {
+  /// Removes a saved host with everything the app keeps for it: its places, recents, website tabs and plugin
+  /// choices, its saved password, pinned host key and website data, its cached files and its search index.
+  /// Files on the host do not change.
+  package func removeHost(_ id: UUID) async throws {
+    guard preferences.value.hosts.contains(where: { $0.id == id }) else { return }
+    try forgetPassword(id.uuidString)
+    try preferences.update { $0.forget(host: id) }
+    attempts[id] = nil
+    await runtime.settled()
+    try pins.update { $0[id.uuidString] = nil }
+    try await cache.clear(id)
+    NameIndex.prune(directory: searchDirectory, choices: preferences.value)
+    guard await WKWebsiteDataStore.allDataStoreIdentifiers.contains(id) else { return }
+    // A page that has just closed, here or in another window, can hold the store for a moment.
+    for attempt in 0..<30 {
+      do {
+        try await WKWebsiteDataStore.remove(forIdentifier: id)
+        return
+      } catch {
+        if attempt == 29 { throw CompositionError("The host was removed, but its website data was still in use.") }
+        try await Task.sleep(for: .milliseconds(100))
+      }
+    }
+  }
+
   package func savedDocument(_ path: String, profile: Profile) async throws -> ReadDocument? {
     guard let identity = pins.value[profile.id.uuidString],
       let visit = preferences.value.history.first(where: {

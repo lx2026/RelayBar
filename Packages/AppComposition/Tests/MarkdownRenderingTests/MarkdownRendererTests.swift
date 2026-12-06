@@ -289,4 +289,15 @@ final class MarkdownRendererTests: XCTestCase {
         XCTAssertTrue(page.hasPrefix(#"<article class="markdown"><figure class="code"><pre class="light"><code>"#))
         XCTAssertFalse(page.contains("<i>"), "text is escaped")
     }
+
+    /// Pretty-printing sorts keys and keeps slashes; a file over 2 MiB or one that does not parse gets nil.
+    func testPrettyJSONSortsWithinTheLimit() throws {
+        XCTAssertEqual(MarkdownRenderer.prettyJSON(Data(#"{"z":"a/b","a":[1,true,null]}"#.utf8)),
+                       "{\n  \"a\" : [\n    1,\n    true,\n    null\n  ],\n  \"z\" : \"a/b\"\n}")
+        XCTAssertEqual(MarkdownRenderer.prettyJSON(Data("\u{feff}42".utf8)), "42")
+        XCTAssertNil(MarkdownRenderer.prettyJSON(Data(#"{"a":"#.utf8)))
+        let padding = MarkdownRenderer.jsonByteLimit - 2
+        XCTAssertNotNil(MarkdownRenderer.prettyJSON(Data(("\"" + String(repeating: "x", count: padding) + "\"").utf8)))
+        XCTAssertNil(MarkdownRenderer.prettyJSON(Data(("\"" + String(repeating: "x", count: padding + 1) + "\"").utf8)))
+    }
 }

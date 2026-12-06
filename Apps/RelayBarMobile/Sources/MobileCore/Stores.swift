@@ -128,6 +128,26 @@ package struct Preferences: Codable, Equatable {
     serviceTabs = tabs
   }
 
+  /// Everything saved for one host: the profile, its places, recents, website tabs, choices and plugin overrides.
+  package mutating func forget(host: UUID) {
+    hosts.removeAll { $0.id == host }
+    if lastHost == host { lastHost = nil }
+    history.removeAll { $0.profile == host }
+    homeFolders?[host] = nil
+    pinnedPlaces?[host] = nil
+    currentPlaces?[host] = nil
+    folderOrder?[host] = nil
+    favourites?[host] = nil
+    serviceTabs?[host] = nil
+    pinnedServices?[host] = nil
+    serviceTitles?[host] = nil
+    localhostChoices?[host] = nil
+    prompts?[host] = nil
+    destinations?[host] = nil
+    certificates?[host] = nil
+    hostPlugins?[host] = nil
+  }
+
   package mutating func record(_ visit: Visit) {
     history.removeAll { $0.profile == visit.profile && $0.path == visit.path }
     history.insert(visit, at: 0)

@@ -69,6 +69,7 @@
       let notebook = try await live.open(DemoHost.folder + "/study.ipynb")
       let table = try await live.open(DemoHost.folder + "/metrics.csv")
       let html = try await live.open(DemoHost.folder + "/eval.html")
+      let json = try await live.open(DemoHost.folder + "/metrics.json")
       try prefs.update { $0 = data }
       var facts: [String: RowFacts] = [:]
       for directory in [
@@ -233,6 +234,26 @@
               connect: {}, settings: {}, choose: { _ in }))
         ),
         (
+          "RemoveHost",
+          AnyView(
+            HostsPage(
+              hosts: galleryHosts, history: data.history, states: states, query: .constant(""),
+              connect: {}, settings: {}, choose: { _ in }
+            ).bottomPanel(shown: true, fraction: 0.5) {
+              RemoveHostConfirmation(profile: idle, cancel: {}, confirm: {})
+            })
+        ),
+        (
+          "PadRemoveHost",
+          AnyView(
+            HostsPage(
+              hosts: galleryHosts, history: data.history, states: states, query: .constant(""),
+              connect: {}, settings: {}, choose: { _ in }
+            ).bottomPanel(shown: true, fraction: 0.4) {
+              RemoveHostConfirmation(profile: idle, cancel: {}, confirm: {})
+            })
+        ),
+        (
           "FirstConnection",
           AnyView(
             ConnectionSheet(
@@ -303,7 +324,7 @@
                 ) { Text("Page menu") }.serviceFade()
               })
           ))
-        for (name, doc, selector) in [("Notebook", notebook, "h1"), ("Table", table, "th")] {
+        for (name, doc, selector) in [("Notebook", notebook, "h1"), ("Table", table, "th"), ("JSON", json, "article")] {
           let page = try await snapshot(
             doc, files: demo, scheme: scheme, selector: selector, height: 654)
           variants.append((name, chrome(reader(doc, page: page), path: doc.title)))
@@ -325,6 +346,7 @@
         )
         let wideService = try await dashboardSnapshot(
           core, profile, demo, scheme, width: 750, height: 960)
+        let padJSON = try await snapshot(json, files: demo, scheme: scheme, selector: "article", height: 960, width: 823)
         let phoneArticle = try await snapshot(
           study, files: demo, scheme: scheme, selector: "h3:nth-of-type(4)", height: 654)
         for pad in [false, true] {
@@ -406,7 +428,7 @@
         variants.append(("HiddenItems", chrome(hidden, path: "samples")))
         for name in [
           "PadStart", "PadFind", "PadRecent", "PadLetters", "PadFolder", "PadFolderList", "PadReader", "PadOutline",
-          "PadSplit", "PadImages", "PadImage",
+          "PadSplit", "PadImages", "PadImage", "PadJSON",
         ] {
           let split = name == "PadSplit"
           let folderPage = ["PadFolder", "PadFolderList", "PadImages"].contains(name)
@@ -415,7 +437,8 @@
             ["PadStart", "PadFind", "PadRecent", "PadLetters"].contains(name)
             ? nil
             : folderPage
-              ? .folder(folderPath) : .document(name == "PadImage" ? picture.path : study.path)
+              ? .folder(folderPath)
+              : .document(name == "PadImage" ? picture.path : name == "PadJSON" ? json.path : study.path)
           let selection = PadSelection(
             primary: route, beside: split ? Route(kind: "service", path: ":6006") : nil)
           let folderPageView = FolderScreen(
@@ -436,6 +459,8 @@
                 hits: name == "PadRecent" ? recents : name == "PadLetters" ? ordered : name == "PadFind" ? hits : []))
           } else if name == "PadImage" {
             primary = AnyView(reader(picture))
+          } else if name == "PadJSON" {
+            primary = AnyView(reader(json, page: padJSON))
           } else {
             primary = AnyView(document)
           }

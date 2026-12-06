@@ -89,6 +89,11 @@ package struct ReadDocument: Identifiable, Sendable {
     + MarkdownRenderer.escaped(source) + "</pre></article>"
 }
 
+/// The shared JSON page under the reader's palette, as the Mac reader shows it.
+@MainActor func jsonPage(_ body: String, form: HouseForm) -> String {
+  "<style>" + MarkdownRenderer.stylesheet + DocumentPaper(form: form).palette + "</style>" + body
+}
+
 package enum Format: String, CaseIterable {
   case markdown, text, json, image, html, video, notebook, table
   package static func isDocument(_ name: String) -> Bool {
@@ -111,7 +116,8 @@ package enum Format: String, CaseIterable {
     let limit: Int
     switch self {
     case .image: limit = PreviewLimits.original
-    case .markdown, .html, .text: limit = PreviewLimits.document
+    // JSON over the formatting limit still opens, as text.
+    case .markdown, .html, .text, .json: limit = PreviewLimits.document
     default: limit = StructuredPreview.limit
     }
     return .init(
@@ -149,15 +155,13 @@ package enum Format: String, CaseIterable {
       throw CompositionError("No text preview.")
     }
     if source.first == "\u{feff}" { source.removeFirst() }
-    if self == .json {
-      let value = try JSONSerialization.jsonObject(with: file.data, options: .fragmentsAllowed)
-      source = String(
-        decoding: try JSONSerialization.data(
-          withJSONObject: value,
-          options: [.prettyPrinted, .sortedKeys, .fragmentsAllowed, .withoutEscapingSlashes]),
-        as: UTF8.self)
-    }
     doc.source = source
+    // Up to 2 MiB of JSON that parses shows formatted and coloured; anything else, as the file's own text.
+    if self == .json, let pretty = MarkdownRenderer.prettyJSON(file.data) {
+      let page = MarkdownRenderer.jsonDocument(pretty)
+      try Task.checkCancellation()
+      doc.html = await jsonPage(page, form: form ?? HousePalette.form)
+    }
     switch self {
     case .html:
       doc.isHTML = true

@@ -1,1 +1,1 @@
-{"preferred":31,"samples":48}
+{"run":"poster-eval-2","samples":48,"preferred":31,"templates":[{"name":"B · layout first","wins":31,"share":0.65},{"name":"A · plain","wins":9,"share":0.19},{"name":"C · style first","wins":8,"share":0.17}],"heldOut":true,"reviewers":3,"notes":null,"source":"notes/comparison.md"}

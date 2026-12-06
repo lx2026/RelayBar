@@ -106,6 +106,20 @@ public enum MarkdownRenderer {
         return page
     }
 
+    /// A JSON file up to this size shows pretty-printed, keys sorted, with syntax colour; above it, as its own text.
+    public static let jsonByteLimit = 2 * 1_024 * 1_024
+
+    /// The JSON in `data` indented with keys sorted, when it is no larger than `jsonByteLimit` and parses; nil
+    /// otherwise, and the reader shows the file's own text.
+    public static func prettyJSON(_ data: Data) -> String? {
+        guard data.count <= jsonByteLimit,
+              let value = try? JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed]),
+              let pretty = try? JSONSerialization.data(
+                  withJSONObject: value, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes, .fragmentsAllowed])
+        else { return nil }
+        return String(data: pretty, encoding: .utf8)
+    }
+
     /// A whole JSON file as one code block, coloured as a fenced JSON block is, without the block's bar, at any size.
     public static func jsonDocument(_ code: String) -> String {
         var markup = "<article class=\"markdown\"><figure class=\"code\">"
