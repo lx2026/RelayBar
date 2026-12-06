@@ -37,3 +37,4 @@ Task verification reports record automated, visual, manual, security, and live-s
 - [Task 093 — Search and comments on linked SSH hosts](093-remote-search-and-comments.md)
 - [Task 095 — Mobile document find, search and comments](095-mobile-find-search-comments.md)
 - [Task 097 — Paired macOS Beta 6](097-paired-macos-beta-6.md)
+- [Task 098 — Remote Files start page](098-start-page.md)

@@ -4,6 +4,8 @@ Notable RelayBar changes are recorded here, with Frame from 2.0.0.
 
 ## Unreleased
 
+- RelayBar’s Remote Files… opens Frame’s start page when Frame is linked and supports it. Resume a recently read file across local and remote folders, open an exact path on a saved host, or choose Browse in RelayBar… for the Remote Files window.
+
 - Frame finds every matching document when capitalization or trailing spaces change during a library search.
 - File Search prepares names as each folder arrives.
 - On iPhone and iPad, find within an open document, search Markdown and text by content, or open a recent file with Command-O. File Search highlights matching letters and opens body results at the matching passage.

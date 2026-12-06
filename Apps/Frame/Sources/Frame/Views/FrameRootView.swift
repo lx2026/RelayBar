@@ -18,7 +18,13 @@ struct FrameRootView: View {
   private var workspace: some View {
     let showLibrary = (store.showsFolderOutline ?? true) && !store.isFocusMode
     let leading: LeadingControls = showLibrary || store.isFocusMode ? .none : (isFullScreen ? .controls : .windowControls)
-    return WorkspaceColumns(store: store, showsLibrary: showLibrary, leading: leading).equatable()
+    return Group {
+      if store.activeRootID == nil {
+        StartPageView(store: store)
+      } else {
+        WorkspaceColumns(store: store, showsLibrary: showLibrary, leading: leading).equatable()
+      }
+    }
     .ignoresSafeArea()
     .background(WindowChrome(isFullScreen: $isFullScreen))
     // Leaving full screen by any means, the green button included, ends the full-screen viewer.
@@ -49,7 +55,7 @@ struct FrameRootView: View {
     )) {
       Button("OK") { store.errorMessage = nil }
     } message: { Text(store.errorMessage ?? "") }
-    .overlay(alignment: .top) { if store.showsOpenChooser { QuickOpenPalette(store: store) } }
+    .overlay(alignment: .top) { if store.showsOpenChooser && store.activeRootID != nil { QuickOpenPalette(store: store) } }
     .sheet(isPresented: Binding(get: { !store.fileActionFailures.isEmpty }, set: {
       if !$0 { store.fileActionFailures = [] }
     })) {

@@ -131,8 +131,7 @@ final class CommentsPageTests: XCTestCase {
       let panel = QuietWindow(size: NSSize(width: 640, height: 450))
       switch surface {
       case "palette":
-        store.presentOpenChooser()
-        XCTAssertTrue(store.showsOpenChooser)
+        store.showsOpenChooser = true
         panel.contentView = NSHostingView(rootView: QuickOpenPalette(store: store))
       case "find":
         page.renderer.find.open()

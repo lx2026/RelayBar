@@ -48,7 +48,10 @@ struct FrameApp: App {
           appDelegate.reopenMainWindow = { [openWindow] in openWindow(id: Self.mainWindowID) }
         }
         .frame(minWidth: 960, minHeight: 640)
-        .onOpenURL { url in Task { await store.handleHandoff(url) } }
+        .onOpenURL { url in
+          // RelayBar's request for the start page; anything else is a handoff, which checks its own form.
+          Task { if !(await store.showStartPage(url)) { await store.handleHandoff(url) } }
+        }
     }
     .defaultSize(width: 1_280, height: 800)
     .windowStyle(.hiddenTitleBar)

@@ -36,13 +36,16 @@ final class RelayBarEnvironment {
     let serviceProbe: any ServiceProbing
     /// Where the Frame bridge puts its socket: the shared app-group container, or a test's own folder.
     let bridgeRoot: () throws -> URL
+    /// The installed Frame, for the start-page request.
+    let frame: FrameApplication
 
     init(defaults: UserDefaults, catalog: RemoteServerCatalog, makeTunnels: @escaping @MainActor () -> TunnelStore,
          makeFileService: @escaping () -> any RemoteFileServing,
          makeUpdates: @escaping @MainActor (TunnelStore) -> any UpdateServicing,
          loginService: any LoginItemServicing, showsWindows: Bool,
          recoveryEvents: any RecoveryEvents, recoveryDebounce: Duration, serviceProbe: any ServiceProbing,
-         bridgeRoot: @escaping () throws -> URL) {
+         bridgeRoot: @escaping () throws -> URL, frame: FrameApplication = FrameApplication()) {
+        self.frame = frame
         self.defaults = defaults; self.catalog = catalog; self.makeTunnels = makeTunnels
         self.makeFileService = makeFileService; self.makeUpdates = makeUpdates
         self.loginService = loginService; self.showsWindows = showsWindows
@@ -119,7 +122,7 @@ struct FrameHostFeature: Feature {
         let store = tunnels
         let broker = FrameBridgeBroker(catalog: environment.catalog, defaults: environment.defaults, tunnels: { [weak context] in
             context?.isActive == true ? store.tunnels : []
-        }, available: { [weak context] in context?.isActive == true }, socketRoot: environment.bridgeRoot)
+        }, available: { [weak context] in context?.isActive == true }, socketRoot: environment.bridgeRoot, frame: environment.frame)
         broker.start()
         try context.effect("frame bridge", cancel: { broker.stop() }) { await broker.shutdown() }
         host.set(broker)
@@ -229,12 +232,13 @@ final class RelayBarComposition: ObservableObject {
          serviceProbe: any ServiceProbing = HTTPServiceProbe(),
          frameInstalled: Bool = NSWorkspace.shared.urlForApplication(withBundleIdentifier: FrameBridgeEnvironment.frameBundle) != nil,
          bridgeRoot: @escaping () throws -> URL = FrameBridgeEnvironment.root,
+         frame: FrameApplication = FrameApplication(),
          additionalFeatures: [FeatureNode] = []) {
         environment = RelayBarEnvironment(defaults: defaults, catalog: makeCatalog(), makeTunnels: makeTunnels ?? {
             TunnelStore(defaults: defaults, browserOpener: browser, persistsRetryLimit: false)
         }, makeFileService: makeFileService, makeUpdates: makeUpdates, loginService: loginService, showsWindows: showsWindows,
            recoveryEvents: recoveryEvents, recoveryDebounce: recoveryDebounce, serviceProbe: serviceProbe,
-           bridgeRoot: bridgeRoot)
+           bridgeRoot: bridgeRoot, frame: frame)
         preferences = PreferenceStore(url: preferencesURL, initial: RelayBarPreferences()) { try $0.validate() }
         self.startsBridge = startsBridge
         self.additionalFeatures = additionalFeatures
@@ -366,6 +370,18 @@ final class RelayBarComposition: ObservableObject {
         Task {
             do { try await setRemoteFilesOpen(true) } catch { errorMessage = error.localizedDescription }
         }
+    }
+
+    /// Refreshed when the popover opens or its Frame bridge changes. Drawing reads only the stored hint.
+    @Published private(set) var remoteFilesOpensFrame = false
+    func refreshRemoteFilesHint() { remoteFilesOpensFrame = frameHost?.startPageApplication != nil }
+
+    /// The popover's Remote Files…: Frame's start page when Open in Frame runs, a verified Frame that has the page is
+    /// installed and it is already allowed in; the Remote Files window in every other case.
+    func remoteFiles() {
+        guard !stopping else { return }
+        if frameHost?.showStartPage(onFailure: { [weak self] in self?.openRemoteFiles() }) == true { return }
+        openRemoteFiles()
     }
 
     func closeRemoteFiles() {

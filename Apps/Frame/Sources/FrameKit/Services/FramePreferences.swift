@@ -29,6 +29,8 @@ struct FramePreferenceDocument: Codable, Equatable {
     }
 
     var recentFiles: [String: [String]] = [:]
+    /// The `recentFiles` key of the library last on show; the start page lists it first.
+    var lastLibrary: String?
     var display = FramePreferenceValues()
     /// Only formats the user changed are stored; every other format uses its default.
     var previews: [String: Preview] = [:]
@@ -66,6 +68,7 @@ extension FramePreferenceDocument {
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         recentFiles = try container.decodeIfPresent([String: [String]].self, forKey: .recentFiles) ?? [:]
+        lastLibrary = try container.decodeIfPresent(String.self, forKey: .lastLibrary)
         display = try container.decode(FramePreferenceValues.self, forKey: .display)
         previews = try container.decode([String: Preview].self, forKey: .previews)
         importedDocumentLayouts = try container.decode(Bool.self, forKey: .importedDocumentLayouts)

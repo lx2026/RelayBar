@@ -110,6 +110,24 @@ final class DeleteAndNavigationTests: XCTestCase {
     try await body(store, fixture)
   }
 
+  @MainActor func testStartPageRequestLeavesAnActiveDeletionInPlace() async throws {
+    try await withRemoteStore { store, fixture in
+      let gate = KeyedGate(failure: "Deletion did not start", timeout: CancellationError())
+      await fixture.holdDeletion(at: gate)
+      let photo = try XCTUnwrap(store.visiblePhotos.first)
+      store.updateGridSelection([photo.id], currentID: photo.id)
+      store.deleteSelected()
+      try await gate.waitFor()
+      XCTAssertTrue(store.isFileOperation)
+      store.redeemStartPage = { _ in true }
+      await store.showStartPage(FrameBridgeEnvironment.startPageRequest(UUID()))
+      XCTAssertEqual(store.remotePath, "/photos")
+      XCTAssertTrue(store.isFileOperation)
+      await gate.releaseAll()
+      try await waitUntil { !store.isFileOperation }
+    }
+  }
+
   @MainActor func testDeleteButtonImmediatelyDeletesBatchAndPairWithoutUndo() async throws {
     try await withRemoteStore { store, fixture in
       let photos = store.visiblePhotos
@@ -224,7 +242,10 @@ private actor MutationFixture {
     }
     return response
   }
-  func delete(_ photos: [PhotoItem], root: String) -> [FileActionFailure] {
+  private var deletionGate: KeyedGate?
+  func holdDeletion(at gate: KeyedGate) { deletionGate = gate }
+  func delete(_ photos: [PhotoItem], root: String) async -> [FileActionFailure] {
+    await deletionGate?.wait()
     deleteCalls += 1
     return photos.compactMap { photo in
       do { try mutate(photo, action: "delete", root: root); return nil }

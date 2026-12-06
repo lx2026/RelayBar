@@ -61,7 +61,7 @@ public struct BridgeComments: Codable, Sendable {
   public init() {}
 }
 
-public struct BridgeRequest: Codable, Sendable {
+public struct BridgeRequest: Codable, Equatable, Sendable {
   public var version = FrameBridgeEnvironment.protocolVersion
   public var operation: String
   public var sourceID: String?
@@ -82,7 +82,7 @@ public struct BridgeRequest: Codable, Sendable {
   public var commentText: String?
   public init(_ operation: String) { self.operation = operation }
 }
-public struct BridgeDeleteTarget: Codable, Sendable {
+public struct BridgeDeleteTarget: Codable, Equatable, Sendable {
   public init(listingID: UUID, path: String, recordID: UUID? = nil) { self.listingID = listingID; self.path = path; self.recordID = recordID }
   public var listingID: UUID
   public var path: String
@@ -192,6 +192,21 @@ public enum FrameBridgeEnvironment {
   public static let group = "39HYFR5Z65.FrameRelay"
   public static let frameBundle = "com.lx2026.Frame"
   public static let relayBundle = "com.lx2026.RelayBar"
+  /// RelayBar's Remote Files… asks Frame for its start page with this URL. It names no host, path or file and grants
+  /// nothing; RelayBar sends it only to a verified Frame whose Info.plist has `startPageKey` and that is allowed in.
+  public static func startPageRequest(_ nonce: UUID) -> URL {
+    URL(string: "frame-viewer://start/\(nonce.uuidString)")!
+  }
+  public static func startPageNonce(_ url: URL) -> UUID? {
+    guard let nonce = UUID(uuidString: url.lastPathComponent), url.absoluteString == startPageRequest(nonce).absoluteString else { return nil }
+    return nonce
+  }
+  public static let startPageKey = "FrameStartPage"
+  /// Frame's Browse in RelayBar… asks RelayBar for its Remote Files window with this URL, which carries nothing.
+  public static let remoteFilesRequest = URL(string: "relaybar://remote-files")!
+  public static func isRemoteFilesRequest(_ url: URL) -> Bool {
+    url.absoluteString == remoteFilesRequest.absoluteString
+  }
   public static func root() throws -> URL {
     guard let root = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group) else {
       throw BridgeError("Install compatible signed versions of Frame and RelayBar to use remote folders.")

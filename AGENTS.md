@@ -22,10 +22,22 @@ Before marking a task `Complete`:
 1. verify every acceptance criterion against current evidence;
 2. update the relevant files under `docs/system-specs/` to describe the implemented behavior;
 3. run the checks relevant to the change and `git diff --check`;
-4. record any required manual, visual, security, or live-SSH evidence;
-5. move the accepted spec to `docs/task-specs/archive/`.
+4. for a change to RelayBar or Frame, install it and test the installed apps as described under Local install;
+5. record any required manual, visual, security, or live-SSH evidence;
+6. move the accepted spec to `docs/task-specs/archive/`.
 
 Do not commit or push merely because a task is complete; follow the Git workflow below.
+
+## Local install
+
+The owner uses and tests every change in the installed apps. A change to RelayBar or Frame is not done while it exists only in a build folder.
+
+- Raise the build number above every installed and every published build. Build the release bundles, then notarize and staple them with the maintainer's profile (`docs/system-specs/operations/build-and-release.md`).
+- Back up the installed bundles under `.build/app-backups/`, quit the apps normally, install into `/Applications`, and relaunch in the background, RelayBar first. Do not force-quit an app without the owner's word.
+- Test the installed apps themselves: signature, stapled ticket and Gatekeeper, the bridge between the pair, and the behaviour the change touched. Record the result in the task's verification record and the installation in `build-and-release.md`.
+- Do all of this without asking for approval, then say what is installed and what is left for the owner to look at.
+
+A local install publishes nothing and is not a deployment.
 
 ## Git workflow
 
@@ -49,6 +61,7 @@ Do not commit or push merely because a task is complete; follow the Git workflow
 - Do not deploy or publish changes until the user explicitly approves the specific deployment.
 - Approval to design, implement, test, commit, or push is not deployment approval.
 - Deployment includes publishing a GitHub release, uploading distributable artifacts, notarizing for distribution, changing production hosting, or running any release/deployment command against an external service.
+- Notarizing a build for the owner's own Mac under Local install is not a deployment and needs no further approval. For that invocation only, set the approval variable `notarize-release.sh` requires.
 
 ## UX parity
 

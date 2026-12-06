@@ -107,6 +107,19 @@ final class FrameCatalogFeature {
         var hidden = Set(data.defaults.stringArray(forKey: "hiddenRecentRoots") ?? [])
         hidden.insert(id.uuidString); data.defaults.set(Array(hidden), forKey: "hiddenRecentRoots")
     }
+    /// The paths, relative to a recent folder, that still exist there, in the order given.
+    func existingFiles(_ id: UUID, paths: [String]) -> [String] {
+        guard !paths.isEmpty, let data = try? data(), let record = try? records(data).first(where: { $0.id == id }),
+              let url = try? resolve(record, data: data) else { return [] }
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        return paths.filter { path in
+            guard !path.isEmpty, !path.hasPrefix("/"), !path.split(separator: "/").contains("..") else { return false }
+            var directory: ObjCBool = false
+            return FileManager.default.fileExists(atPath: url.appendingPathComponent(path).path, isDirectory: &directory)
+                && !directory.boolValue
+        }
+    }
     func recents() throws -> [RecentFolder] {
         let data = try data(), hidden = Set(data.defaults.stringArray(forKey: "hiddenRecentRoots") ?? [])
         var seen = Set<String>()
@@ -119,7 +132,8 @@ final class FrameCatalogFeature {
             defer { if scoped { url?.stopAccessingSecurityScopedResource() } }
             let available = url.map { FileManager.default.isReadableFile(atPath: $0.path) } ?? false
             return RecentFolder(id: record.id, name: record.displayName,
-                                parentPath: url?.deletingLastPathComponent().path ?? "Location unavailable", available: available)
+                                parentPath: url?.deletingLastPathComponent().path ?? "Location unavailable", available: available,
+                                path: url?.path)
         }.prefix(8).map { $0 }
     }
 }

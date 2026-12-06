@@ -10,6 +10,7 @@ struct FrameSearchField: NSViewRepresentable {
   var focusRequest: Int
   var focusOnMount = false
   var restoreFocus = false
+  var preserveActiveSelection = false
   var change: (String) -> Void
   var command: (Selector) -> Bool
 
@@ -106,7 +107,9 @@ struct FrameSearchField: NSViewRepresentable {
     view.clear.isEnabled = context.environment.isEnabled
     if context.coordinator.request != focusRequest {
       context.coordinator.request = focusRequest
-      view.pendingFocus = true
+      // Asking AppKit to refocus the current field selects its text again.
+      let editing = view.editor.currentEditor().map { $0 === view.window?.firstResponder } ?? false
+      view.pendingFocus = !preserveActiveSelection || !editing
     }
     view.focusIfReady()
   }

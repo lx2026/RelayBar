@@ -25,13 +25,16 @@ public struct RecentFolder: Identifiable, Sendable {
   public let name: String
   public let parentPath: String
   public let available: Bool
+  /// The folder's own path, when its location resolves.
+  public let path: String?
   let searchName: SearchMatching.Candidate
 
-  init(id: UUID, name: String, parentPath: String, available: Bool) {
+  init(id: UUID, name: String, parentPath: String, available: Bool, path: String? = nil) {
     self.id = id
     self.name = name
     self.parentPath = parentPath
     self.available = available
+    self.path = path
     searchName = .init(name: name, path: name)
   }
 }
@@ -121,6 +124,12 @@ public final class LibraryStore: ObservableObject {
     }
   }
   private(set) var quickLocations: [(BridgeLocation, String, SearchMatching.Candidate)] = []
+  /// The hosts RelayBar's catalog lists, in its order.
+  @Published public private(set) var remoteHosts: [BridgeSource] = []
+  /// Each request puts the focus in the start page's field.
+  @Published public private(set) var startFocusRequests = 0
+  /// Set by a request from RelayBar for the start page, so a launch it caused does not restore the last folder.
+  private var startPageRequested = false
   @Published public private(set) var remoteCatalogError: String?
   @Published public private(set) var isLoadingRemoteLocations = false
   public var isRemote: Bool { remoteSource != nil }
@@ -233,11 +242,12 @@ public final class LibraryStore: ObservableObject {
   /// Where the local scan stops; tests lower it.
   var scanLimits = LibraryScanLimits.standard
   /// The last library and folder whose listing was on show in full, for Cancel while reading.
-  private var shownLocation: ShownLocation?
+  private var shownLocation: ShownLocation? { didSet { if shownLocation != nil { rememberShownLibrary() } } }
   private enum ShownLocation: Equatable { case local(UUID, String), remote(BridgeSource, String) }
   /// Lookups over `photos`, rebuilt the first time they are needed after `photos` changes.
   private var photoIndexCache: (byID: [PhotoItem.ID: Int], byFolder: [String: [Int]])?
   private var folderNodeCache: [String: FolderNode]?
+  private var catalogRead: Task<Void, Never>?
   private var remoteTask: Task<ScanResult, Error>?
   private var remoteScanTask: Task<Void, Never>?
   private var remoteScanGeneration = UUID()
@@ -355,7 +365,7 @@ public final class LibraryStore: ObservableObject {
     guard showsRemoteFolders != value.showsRemoteFolders else { return }
     showsRemoteFolders = value.showsRemoteFolders
     if !showsRemoteFolders {
-      remoteLocations = []; remoteCatalogError = nil
+      remoteLocations = []; remoteHosts = []; remoteCatalogError = nil
       if isRemote {
         endScan(); resetRemoteSession()
         clearSelection(); photos = []; rootFolder = nil; rootURL = nil; activeRootID = nil
@@ -756,12 +766,18 @@ public final class LibraryStore: ObservableObject {
     do { try await previews.bindLibrary(modelContext); started = true }
     catch { errorMessage = error.localizedDescription; return }
     reloadRecents()
-    if activeRootID == nil, let first = recentFolders.first { await openRecent(first.id) }
+    if activeRootID == nil, !startPageRequested, let first = recentFolders.first {
+      await openRecent(first.id)
+    }
   }
 
   var runFolderPanel: (NSOpenPanel) -> NSApplication.ModalResponse = { $0.runModal() }
   public func presentOpenPanel() { presentFolderPanel(relocating: nil) }
-  public func presentOpenChooser() { guard !isFileOperation else { return }; showsOpenChooser = true }
+  /// The Quick Open palette over a folder on show; with none, the start page's field takes the focus instead.
+  public func presentOpenChooser() {
+    guard !isFileOperation else { return }
+    if activeRootID == nil { showsOpenChooser = false; startFocusRequests += 1 } else { showsOpenChooser = true }
+  }
   public func setShowsRemoteFolders(_ value: Bool) async {
     guard !isClosing, !isFileOperation else { return }
     do { try await previews.updatePreferences { $0.showsRemoteFolders = value } }
@@ -784,30 +800,92 @@ public final class LibraryStore: ObservableObject {
   }
   /// Only reads RelayBar's authorized catalog; never connects to saved hosts or persists a second history.
   public func refreshRemoteLocations() async {
-    guard !isClosing, showsRemoteFolders, !isLoadingRemoteLocations else { return }
-    isLoadingRemoteLocations = true
-    defer { isLoadingRemoteLocations = false }
-    do {
-      let feature = try await previews.connectLibrary()
-      let catalog = try await feature.catalog()
-      guard !isClosing, !Task.isCancelled, showsRemoteFolders else { return }
-      remoteLocations = catalog.locations ?? []
-      remoteCatalogError = nil
-    } catch {
-      guard !isClosing, !Task.isCancelled, showsRemoteFolders else { return }
-      remoteLocations = []
-      remoteCatalogError = error.localizedDescription
+    guard !isClosing, showsRemoteFolders else { return }
+    // The palette can disappear while the start page is mounting. Both should receive the same catalog.
+    if let catalogRead { await catalogRead.value; return }
+    catalogRead = try? presentation.task { [self] in
+      isLoadingRemoteLocations = true
+      defer { isLoadingRemoteLocations = false; catalogRead = nil }
+      do {
+        let feature = try await previews.connectLibrary()
+        let catalog = try await feature.catalog()
+        guard !isClosing, !Task.isCancelled, showsRemoteFolders, feature.isActive else { return }
+        remoteLocations = catalog.locations ?? []
+        remoteHosts = catalog.sources ?? []
+        remoteCatalogError = nil
+      } catch {
+        guard !isClosing, !Task.isCancelled, showsRemoteFolders else { return }
+        remoteLocations = []; remoteHosts = []
+        remoteCatalogError = error.localizedDescription
+      }
     }
+    await catalogRead?.value
   }
   public func openRelayBar() {
     guard showsRemoteFolders else { return }
-    guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: FrameBridgeEnvironment.relayBundle) else {
-      errorMessage = "Install RelayBar to browse remote folders."; return
-    }
-    do { try FrameBridgeEnvironment.verifyApplication(url, bundleID: FrameBridgeEnvironment.relayBundle) }
-    catch { errorMessage = error.localizedDescription; return }
+    do { try launchRelayBar(nil) } catch { errorMessage = error.localizedDescription; return }
     showsOpenChooser = false
-    NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration()) { _, _ in }
+  }
+  /// Browse in RelayBar…: RelayBar opens its Remote Files window, whether or not it was running. A RelayBar from
+  /// before the start page ignores the request and only opens, as Open RelayBar does.
+  public func browseInRelayBar() {
+    guard showsRemoteFolders else { return }
+    do { try launchRelayBar(FrameBridgeEnvironment.remoteFilesRequest) } catch { errorMessage = error.localizedDescription; return }
+    showsOpenChooser = false
+  }
+  /// Opens a verified RelayBar, with a request URL when given. Tests replace it.
+  var launchRelayBar: (URL?) throws -> Void = { request in
+    guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: FrameBridgeEnvironment.relayBundle) else {
+      throw BridgeError("Install RelayBar to browse remote folders.")
+    }
+    try FrameBridgeEnvironment.verifyApplication(url, bundleID: FrameBridgeEnvironment.relayBundle)
+    if let request, LibraryStore.supportsRemoteFilesRequest(at: url) {
+      NSWorkspace.shared.open([request], withApplicationAt: url, configuration: NSWorkspace.OpenConfiguration()) { _, _ in }
+    } else {
+      NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration()) { _, _ in }
+    }
+  }
+  /// An older RelayBar supports only the original application launch.
+  static func supportsRemoteFilesRequest(at url: URL) -> Bool {
+    let info = NSDictionary(contentsOf: url.appendingPathComponent("Contents/Info.plist"))
+    let types = info?["CFBundleURLTypes"] as? [[String: Any]] ?? []
+    return types.contains { ($0["CFBundleURLSchemes"] as? [String])?.contains("relaybar") == true }
+  }
+
+  /// Whether RelayBar is installed, for the start page and the palette. Tests replace it.
+  public var relayBarInstalled: () -> Bool = {
+    NSWorkspace.shared.urlForApplication(withBundleIdentifier: FrameBridgeEnvironment.relayBundle) != nil
+  }
+
+  /// Redeem the one-use request over the same mutually authenticated socket as a folder handoff.
+  /// This also works when the user has hidden the remote library feature.
+  var redeemStartPage: (UUID) async throws -> Bool = { nonce in
+    let channel = BridgeChannel()
+    defer { channel.close() }
+    var request = BridgeRequest("startPage")
+    request.nonce = nonce
+    let reply = try await channel.exchange(request)
+    return reply.version == FrameBridgeEnvironment.protocolVersion && reply.error == nil
+  }
+
+  private var canLeaveForStartPage: Bool {
+    let comments = previews.comments
+    return !isClosing && !isFileOperation && !isExporting && comments.draft == nil && !comments.editorHasFocus && !comments.saving
+  }
+
+  @discardableResult public func showStartPage(_ url: URL) async -> Bool {
+    guard let nonce = FrameBridgeEnvironment.startPageNonce(url) else { return false }
+    let idle = canLeaveForStartPage
+    guard (try? await redeemStartPage(nonce)) == true, idle, canLeaveForStartPage else { return true }
+    startPageRequested = true
+    leaveForStartPage()
+    return true
+  }
+  /// Closes the folder on show, if any, so the start page shows, and puts the focus in its field.
+  func leaveForStartPage() {
+    endScan()
+    closeLibrary()
+    presentOpenChooser()
   }
 
   public func handleHandoff(_ url: URL) async {
@@ -825,6 +903,12 @@ public final class LibraryStore: ObservableObject {
                          browseFolder: Bool = false) async {
     await openRemote(source, path: path, focus: focus, preserveSelection: preserveSelection, browseFolder: browseFolder,
                      resolveSelectedFolder: !browseFolder && !preserveSelection)
+  }
+
+  /// Add Path…: the folder at an exact absolute path on a host from RelayBar's catalog, as a library.
+  public func openRemotePath(_ source: BridgeSource, path: String) async {
+    guard FrameBridgeEnvironment.validPath(path) else { return }
+    await openQuickLibrary(BridgeLocation(id: "", source: source, path: path))
   }
 
   func openQuickLibrary(_ location: BridgeLocation) async {
@@ -971,7 +1055,7 @@ public final class LibraryStore: ObservableObject {
     }
   }
   private func remoteWasWithdrawn(_ message: String) {
-    remoteLocations = []; remoteCatalogError = message
+    remoteLocations = []; remoteHosts = []; remoteCatalogError = message
     guard isRemote else { return }
     endSearchForNewLibrary()
     endScan(); remoteFolders?.cancelAll()
@@ -1269,7 +1353,8 @@ public final class LibraryStore: ObservableObject {
     openSearchFile(id: hit.id, folder: hit.photo.folderRelativePath, fallback: hit.photo)
   }
 
-  func openSearchFile(id: PhotoItem.ID, folder: String, fallback: PhotoItem? = nil) {
+  /// `missing` stands for a file that may have gone: when the folder's listing lacks it, the reader says so.
+  func openSearchFile(id: PhotoItem.ID, folder: String, fallback: PhotoItem? = nil, missing: PhotoItem? = nil) {
     guard !isClosing, !isFileOperation else { return }
     let token = UUID()
     resultToken = token
@@ -1277,6 +1362,7 @@ public final class LibraryStore: ObservableObject {
     if let tree = localFolders, tree.results[folder] != nil {
       tree.reveal(folder)
       if let file = tree.results[folder]?.files.first(where: { $0.id == id }).map(displayed) ?? fallback { showFile(file, keepingSelection: isSelecting) }
+      else if let missing { showMissingFile(missing) }
       return
     }
     let generation = scanGeneration
@@ -1284,6 +1370,16 @@ public final class LibraryStore: ObservableObject {
       var item = fallback
       if let tree = remoteFolders {
         tree.reveal(folder); tree.setExpanded(folder, true)
+        // A recently read file may be several levels below a freshly opened remote root.
+        // List the intervening folders so their child rows exist in the outline.
+        if missing != nil {
+          var ancestor = tree.rootPath
+          for part in folder.dropFirst(ancestor.count).split(separator: "/").dropLast() {
+            ancestor = (ancestor as NSString).appendingPathComponent(String(part))
+            guard resultToken == token, scanGeneration == generation else { return }
+            _ = try? await tree.load(ancestor)
+          }
+        }
         if let listed = try? await tree.load(folder).files.first(where: { $0.id == id }) { item = displayed(listed) }
       } else if let tree = localFolders {
         tree.reveal(folder)
@@ -1294,9 +1390,26 @@ public final class LibraryStore: ObservableObject {
         if let listed = tree.results[folder]?.files.first(where: { $0.id == id }) { item = displayed(listed) }
       }
       guard !isClosing, resultToken == token, scanGeneration == generation else { return }
-      guard let item else { return }
+      guard let item else { if let missing { showMissingFile(missing) }; return }
       showFile(item, keepingSelection: isSelecting)
     }
+  }
+  /// The reader's existing "File missing" state for a file its folder no longer lists.
+  private func showMissingFile(_ item: PhotoItem) {
+    guard !isClosing, !isFileOperation else { return }
+    if viewMode != .inspect {
+      viewMode = .inspect
+      rememberLayout()
+      isFocusMode = false
+    }
+    folderIsSelected = false
+    previews.clearPlayback()
+    metadataTask?.cancel()
+    metadata = ImageMetadata()
+    missingPreview = item
+    batchSelection.replace(with: item.id)
+    selectionID = item.id
+    selectionMissing = true
   }
   /// The line above the results: their count, "Searching…" with the files covered while the scan or the reading is
   /// still running, or "No results"; then any notice about what was not searched; and, when more results exist than
@@ -2370,10 +2483,10 @@ public final class LibraryStore: ObservableObject {
       _ = try? presentation.task { [self] in await openRemote(source, path: path, browseFolder: true) }
     case nil:
       closeLibrary()
-      showsOpenChooser = true
+      presentOpenChooser()
     }
   }
-  /// Back to the welcome state: no library on show.
+  /// Returns to the start page with no library on show.
   func closeLibrary() {
     resetRemoteSession()
     localFolders?.stop(); localFolders = nil; localTreeSubscription = nil
@@ -2382,6 +2495,7 @@ public final class LibraryStore: ObservableObject {
     clearSelection(); photos = []; rootFolder = nil; rootURL = nil; activeRootID = nil; shownLocation = nil
     rootName = ""; selectedFolderPath = ""; filter = .all; rootUnavailable = false; isFocusMode = false
     folderBaselines = [:]; openedTimes = [:]; tracksChanges = false
+    showsOpenChooser = false
   }
 
   private func prepareSelection(_ photo: PhotoItem) {

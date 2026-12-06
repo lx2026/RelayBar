@@ -6,7 +6,10 @@ without adding search, indexing, mounting, or editing.
 ## Entry and window
 
 - A labeled **Remote Files…** row appears below the tunnel list.
-- The row opens or focuses one 920 × 600 point resizable split workspace with a
+- The row’s help and accessibility hint use the destination checked when the popover opens or its Frame bridge changes. Redrawing reads the stored result.
+- A click brings Frame to its start page when Open in Frame is running, the installed Frame passes fresh signature and capability checks, and read access has already been granted. Frame redeems the one-use nonce on the authenticated bridge. Redemption checks its age and refuses it at 60 seconds. The request carries no file or host information. Frame keeps the current document during a file operation or comment edit.
+- Otherwise the row opens the Remote Files window. Browse in RelayBar… in Frame’s start page or palette opens this window, including on a cold launch. With an older RelayBar, Frame retains its original application-launch behavior.
+- Remote Files opens or focuses one 920 × 600 point resizable split workspace with a
   760 × 440 minimum. Its native leading sidebar is 210–360 points wide and can
   be hidden or restored with Control-Command-S.
 - Opening the window performs no SSH operation. A pointer or accessibility

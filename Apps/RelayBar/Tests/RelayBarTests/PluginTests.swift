@@ -1,4 +1,5 @@
 import AppKit
+import BridgeProtocol
 import Combine
 import Composition
 import CompositionUI
@@ -764,6 +765,121 @@ final class PluginTests: XCTestCase {
         XCTAssertEqual(["tunnels", "remote.files"].map { app.runtime.status($0)?.generation }, generations)
     }
 
+    // MARK: Remote Files… and Frame's start page
+
+    /// The popover's Remote Files… asks Frame for its start page only while Open in Frame runs, a verified Frame
+    /// that has the page is installed and it is allowed in; every other case opens the Remote Files window.
+    func testRemoteFilesAsksFrameForTheStartPageOnlyWhenEveryConditionHolds() async throws {
+        let installed = try StartPageFrameFixture(self)
+        var requests: [URL] = []
+        var lookups = 0
+        var verifications = 0
+        var verifies = true
+        var launchFails = false
+        let frame = FrameApplication(locate: { lookups += 1; return installed.url }, verify: { _ in
+            verifications += 1
+            if !verifies { throw CompositionError("Untrusted Frame") }
+        }, open: { request, _, failed in
+            if launchFails { failed() } else { requests.append(request) }
+        })
+        let (app, _) = try await startBridgeApp(frameInstalled: true, frame: frame)
+        let defaults = app.environment.defaults
+
+        func pressRemoteFiles() async throws -> Bool {
+            let before = requests.count
+            app.remoteFiles()
+            if requests.count > before { return true }
+            try await waitForWindow(app)
+            try await app.setRemoteFilesOpen(false)
+            return false
+        }
+
+        // No grant: the window, and nothing is granted.
+        app.refreshRemoteFilesHint()
+        XCTAssertFalse(app.remoteFilesOpensFrame)
+        let withoutGrant = try await pressRemoteFiles()
+        XCTAssertFalse(withoutGrant)
+        XCTAssertFalse(defaults.bool(forKey: "frameViewer.readAccess.v1"), "The request never grants access")
+
+        defaults.set(true, forKey: "frameViewer.readAccess.v1")
+        app.refreshRemoteFilesHint()
+        for _ in 0..<10 { XCTAssertTrue(app.remoteFilesOpensFrame) }
+        XCTAssertEqual(lookups, 1)
+        XCTAssertEqual(verifications, 1, "Drawing reads the cached hint")
+        let allowed = try await pressRemoteFiles()
+        XCTAssertTrue(allowed)
+        XCTAssertEqual(verifications, 2, "The click verifies the current application")
+        XCTAssertNotNil(requests.last.flatMap(FrameBridgeEnvironment.startPageNonce), "Only a nonce is sent")
+        XCTAssertNil(app.windows, "The window did not open")
+
+        // A Frame that fails the code-identity check: the window.
+        verifies = false
+        XCTAssertTrue(app.remoteFilesOpensFrame, "The popover was already open")
+        let untrusted = try await pressRemoteFiles()
+        XCTAssertFalse(untrusted)
+        XCTAssertEqual(verifications, 3, "A positive hint cannot authorize the click")
+        app.refreshRemoteFilesHint()
+        XCTAssertFalse(app.remoteFilesOpensFrame)
+        verifies = true
+
+        launchFails = true
+        let failedLaunch = try await pressRemoteFiles()
+        XCTAssertFalse(failedLaunch)
+        launchFails = false
+
+        // A Frame from before this task.
+        try installed.write(startPage: false)
+        app.refreshRemoteFilesHint()
+        XCTAssertFalse(app.remoteFilesOpensFrame)
+        let older = try await pressRemoteFiles()
+        XCTAssertFalse(older)
+        try installed.write(startPage: true, bridge: FrameBridgeEnvironment.protocolVersion - 1)
+        let otherWire = try await pressRemoteFiles()
+        XCTAssertFalse(otherWire)
+        try installed.write(startPage: true)
+
+        // Open in Frame off.
+        try await app.setPlugin(app.framePlugin, enabled: false)
+        app.refreshRemoteFilesHint()
+        XCTAssertFalse(app.remoteFilesOpensFrame)
+        let pluginOff = try await pressRemoteFiles()
+        XCTAssertFalse(pluginOff)
+        try await app.setPlugin(app.framePlugin, enabled: true)
+        let again = try await pressRemoteFiles()
+        XCTAssertTrue(again)
+        XCTAssertEqual(requests.count, 2)
+    }
+
+    func testRemoteFilesOpensTheWindowWhenFrameIsMissing() async throws {
+        let frame = FrameApplication(locate: { nil }, verify: { _ in }, open: { _, _, _ in XCTFail("Nothing is sent") })
+        let (app, _) = try await startBridgeApp(frameInstalled: true, frame: frame)
+        app.environment.defaults.set(true, forKey: "frameViewer.readAccess.v1")
+        app.refreshRemoteFilesHint()
+        XCTAssertFalse(app.remoteFilesOpensFrame)
+        app.remoteFiles()
+        try await waitForWindow(app)
+    }
+
+    func testBrowseInRelayBarBeforeAndAfterStartupOpensTheWindow() async throws {
+        let (defaults, suite) = makeIsolatedDefaults()
+        let app = makeApp(defaults: defaults)
+        addTeardownBlock { await app.stop(); UserDefaults.standard.removePersistentDomain(forName: suite) }
+        let delegate = RelayBarAppDelegate(composition: app)
+        let request = FrameBridgeEnvironment.remoteFilesRequest
+        delegate.application(NSApplication.shared, open: [request])
+        XCTAssertNil(app.windows)
+        delegate.applicationDidFinishLaunching(Notification(name: NSApplication.didFinishLaunchingNotification))
+        try await waitForWindow(app)
+        try await app.setRemoteFilesOpen(false)
+        delegate.application(NSApplication.shared, open: [request])
+        try await waitForWindow(app)
+    }
+
+    private func waitForWindow(_ app: RelayBarComposition) async throws {
+        for _ in 0..<500 where app.windows == nil { try await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertNotNil(app.windows, "The Remote Files window opened")
+    }
+
     // MARK: Fixtures
 
     private func makeApp(defaults: UserDefaults, preferencesURL: URL? = nil,
@@ -771,7 +887,8 @@ final class PluginTests: XCTestCase {
                          events: any RecoveryEvents = ManualRecoveryEvents(), debounce: Duration = .milliseconds(50),
                          probe: any ServiceProbing = RecordingProbe(label: ServiceLabel(name: nil, isResponding: true)),
                          frameInstalled: Bool = false, startsBridge: Bool = false,
-                         bridgeRoot: @escaping () throws -> URL = { throw CompositionError("No bridge in this test.") })
+                         bridgeRoot: @escaping () throws -> URL = { throw CompositionError("No bridge in this test.") },
+                         frame: FrameApplication = FrameApplication())
         -> RelayBarComposition {
         RelayBarComposition(defaults: defaults, preferencesURL: preferencesURL, startsBridge: startsBridge, showsWindows: false,
             makeCatalog: { RemoteServerCatalog(defaults: defaults, sshConfigURL: URL(fileURLWithPath: "/nonexistent")) },
@@ -779,16 +896,16 @@ final class PluginTests: XCTestCase {
             makeFileService: { IdleFileService() },
             makeUpdates: { _ in UnavailableUpdateService() }, loginService: LoginItemServiceSpy(status: .notRegistered),
             recoveryEvents: events, recoveryDebounce: debounce, serviceProbe: probe,
-            frameInstalled: frameInstalled, bridgeRoot: bridgeRoot)
+            frameInstalled: frameInstalled, bridgeRoot: bridgeRoot, frame: frame)
     }
 
     /// A started app whose Frame bridge, whenever it runs, listens in a folder of this test's own.
-    private func startBridgeApp(frameInstalled: Bool) async throws -> (RelayBarComposition, URL) {
+    private func startBridgeApp(frameInstalled: Bool, frame: FrameApplication = FrameApplication()) async throws -> (RelayBarComposition, URL) {
         let (defaults, suite) = makeIsolatedDefaults()
         // Short, because a socket's path is limited to 104 bytes.
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("rbf-\(UUID().uuidString.prefix(8))")
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        let app = makeApp(defaults: defaults, frameInstalled: frameInstalled, startsBridge: true, bridgeRoot: { root })
+        let app = makeApp(defaults: defaults, frameInstalled: frameInstalled, startsBridge: true, bridgeRoot: { root }, frame: frame)
         addTeardownBlock {
             await app.stop()
             UserDefaults.standard.removePersistentDomain(forName: suite)
@@ -1067,5 +1184,23 @@ private extension NSColor {
         var result = self
         appearance.performAsCurrentDrawingAppearance { result = usingColorSpace(space) ?? self }
         return result
+    }
+}
+
+/// An installed Frame as RelayBar reads it: only its Info.plist matters, since the signature check is replaced.
+@MainActor final class StartPageFrameFixture {
+    let url: URL
+    init(_ test: XCTestCase) throws {
+        url = FileManager.default.temporaryDirectory.appendingPathComponent("StartPageFrame-\(UUID())/Frame.app")
+        try FileManager.default.createDirectory(at: url.appendingPathComponent("Contents"), withIntermediateDirectories: true)
+        let folder = url.deletingLastPathComponent()
+        test.addTeardownBlock { try? FileManager.default.removeItem(at: folder) }
+        try write(startPage: true)
+    }
+    func write(startPage: Bool, bridge: Int = FrameBridgeEnvironment.protocolVersion) throws {
+        var info: [String: Any] = ["CFBundleIdentifier": FrameBridgeEnvironment.frameBundle, "FrameBridgeVersion": bridge]
+        if startPage { info[FrameBridgeEnvironment.startPageKey] = true }
+        try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0)
+            .write(to: url.appendingPathComponent("Contents/Info.plist"))
     }
 }

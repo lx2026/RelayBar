@@ -155,7 +155,10 @@ final class RemoteCompositionTests: XCTestCase {
         let photo = try XCTUnwrap(store.selectedPhoto)
         let session = try XCTUnwrap(composition.active("remote/source")?.generation)
         let local = try XCTUnwrap(composition.active("preview.image")?.generation)
-        try FileManager.default.createDirectory(at: storage.appendingPathExtension("previous"), withIntermediateDirectories: true)
+        // Opening the library saves its recent identifier and rotates the previous preferences.
+        let previous = storage.appendingPathExtension("previous")
+        try FileManager.default.removeItem(at: previous)
+        try FileManager.default.createDirectory(at: previous, withIntermediateDirectories: true)
         await store.setShowsRemoteFolders(false)
         XCTAssertNotNil(store.errorMessage)
         XCTAssertTrue(store.showsRemoteFolders)

@@ -31,6 +31,14 @@ Completion does not authorize a commit, push, release, or deployment. Follow [`A
 
 ## Active tasks
 
+- [Task 099 — The reader inside RelayBar](099-reader-inside-relaybar.md) — active; Frame's code runs inside RelayBar in one process under one plugin kernel, its data is carried over, and no Frame app is built or installed
+
+- [Task 100 — One file window](100-one-file-window.md) — proposed; the reader takes over upload, unlimited download and hosts without Python 3, and the Remote Files window is removed
+
+- [Task 101 — After the merge](101-merge-cleanup.md) — proposed; Settings arrangement, bridge leftovers, internal names and the records describe one app
+
+- [Task 098 — A start page behind Remote Files…](098-start-page.md) — implemented and installed as RelayBar 2.0.0 (36) and Frame 2.0.0 (35); its start page stays, and its request between two apps is replaced by Task 099 before the owner's click check was made; see the [verification record](../verification/098-start-page.md)
+
 - [Task 096 — Large libraries](096-large-libraries.md) — active; Frame build 33 installed. Every automated line is met except the first text search on the large library, which completes in about 2.6 s against 2.5 s; the owner's checks remain open in the [verification record](../verification/096-large-libraries.md)
 
 - [Task 095 — Find, text search, Quick Open matching and comments on iPhone and iPad](095-mobile-find-search-comments.md) — proposed; brings Tasks 090 to 094 to the mobile app from one shared definition, with comments saved to the same files on the host

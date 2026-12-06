@@ -44,10 +44,13 @@ final class LibraryFeatureTests: XCTestCase {
         XCTAssertTrue(composition.library.canScan)
         XCTAssertTrue(composition.library.canFavorite)
         XCTAssertTrue(composition.preferences.store.value.importedDocumentLayouts)
-        let bytes = try Data(contentsOf: storage)
+        var expected = composition.preferences.store.value
         await store.openRoot(root)
         store.toggleFavorite()
-        XCTAssertEqual(try Data(contentsOf: storage), bytes)
+        expected.lastLibrary = try XCTUnwrap(store.activeRootID).uuidString
+        let reloaded = FramePreferences(url: storage)
+        try reloaded.load()
+        XCTAssertEqual(reloaded.store.value, expected, "Only the last library identifier belongs in preferences")
         XCTAssertEqual(try model.mainContext.fetch(FetchDescriptor<LibraryRootRecord>()).count, 1)
         XCTAssertEqual(try model.mainContext.fetch(FetchDescriptor<FavoriteRecord>()).count, 1)
         await store.shutdown()

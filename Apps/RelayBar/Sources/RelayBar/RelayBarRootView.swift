@@ -7,6 +7,7 @@ struct RelayBarRootView: View {
     @EnvironmentObject private var store: TunnelStore
     @State private var screen: Screen = .list
     private let onRemoteFiles: () -> Void
+    private let remoteFilesOpensFrame: Bool
     private let onSettings: () -> Void
     private let serviceLabels: [UUID: ServiceLabel]
 
@@ -17,10 +18,12 @@ struct RelayBarRootView: View {
 
     init(
         onRemoteFiles: @escaping () -> Void = {},
+        remoteFilesOpensFrame: Bool = false,
         onSettings: @escaping () -> Void = {},
         serviceLabels: [UUID: ServiceLabel] = [:]
     ) {
         self.onRemoteFiles = onRemoteFiles
+        self.remoteFilesOpensFrame = remoteFilesOpensFrame
         self.onSettings = onSettings
         self.serviceLabels = serviceLabels
     }
@@ -34,6 +37,7 @@ struct RelayBarRootView: View {
                     onAdd: { screen = .editor(nil) },
                     onEdit: { screen = .editor($0) },
                     onRemoteFiles: onRemoteFiles,
+                    remoteFilesOpensFrame: remoteFilesOpensFrame,
                     onSettings: onSettings
                 )
             case .editor(let tunnel):
@@ -201,6 +205,8 @@ private struct TunnelListView: View {
     let onAdd: () -> Void
     let onEdit: (Tunnel) -> Void
     let onRemoteFiles: () -> Void
+    /// Remote Files… asks Frame for its start page instead of opening the window; its help and hint say so.
+    let remoteFilesOpensFrame: Bool
     let onSettings: () -> Void
 
     var body: some View {
@@ -410,8 +416,8 @@ private struct TunnelListView: View {
                 }
             }
             .buttonStyle(PopoverTextButtonStyle())
-            .help("Open a folder on a saved SSH server")
-            .accessibilityHint("Opens the Remote Files window")
+            .help(remoteFilesOpensFrame ? "Open the Remote Files page in Frame" : "Open the Remote Files window")
+            .accessibilityHint(remoteFilesOpensFrame ? "Opens the Remote Files page in Frame" : "Opens the Remote Files window")
 
             Spacer(minLength: 0)
 

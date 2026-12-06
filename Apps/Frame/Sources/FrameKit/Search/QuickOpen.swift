@@ -3,8 +3,14 @@ import Foundation
 import PreviewSupport
 
 public struct QuickOpenRow: Identifiable, Sendable {
+  /// A library that is not on show: a recent folder on this Mac or a remote folder RelayBar offers.
+  public enum Library: Hashable, Sendable { case local(UUID), remote(BridgeLocation) }
   public enum Destination: Sendable {
     case file(String), folder(String), recent(UUID), remote(BridgeLocation), choose, browse
+    /// A remembered file of a library that is not on show, by the path Task 094's recent files keep.
+    case recentFile(Library, String)
+    /// A host from RelayBar's catalog; the start page offers Add Path… for it.
+    case host(BridgeSource), toggleRecentFolders
   }
   public let id: String
   public let title: String
@@ -14,6 +20,8 @@ public struct QuickOpenRow: Identifiable, Sendable {
   public let destination: Destination
   public internal(set) var prepared: SearchMatching.Candidate?
   public internal(set) var tier = 0
+  /// A file under its folder on the start page.
+  public internal(set) var indented = false
   var recent = Int.max
   var time = -Double.infinity
 
@@ -35,7 +43,7 @@ struct QuickName: Hashable, Sendable {
 }
 
 extension LibraryStore {
-  private var recentLibraryKey: String? {
+  var recentLibraryKey: String? {
     guard let id = activeRootID?.uuidString else { return nil }
     return remoteFolders.map { id + ":" + $0.rootPath } ?? id
   }
@@ -246,7 +254,10 @@ extension LibraryStore {
     case .recent(let id): return try? presentation.task { [self] in await openRecent(id) }
     case .remote(let location): return try? presentation.task { [self] in await openQuickLibrary(location) }
     case .choose: presentOpenPanel()
-    case .browse: openRelayBar()
+    case .browse: browseInRelayBar()
+    case .recentFile(let library, let path):
+      return try? presentation.task { [self] in await openRecentFile(library, path: path) }
+    case .host, .toggleRecentFolders: break
     }
     return nil
   }

@@ -613,7 +613,7 @@ final class FolderOpeningTests: XCTestCase {
     await held.value
     XCTAssertEqual(store.remotePath, "/shown", "The cancelled read never commits")
 
-    // With nothing shown before, Cancel goes to the Quick Open palette.
+    // With nothing shown before, Cancel focuses the start page.
     let first = remoteStore { _, path in
       await listings.wait(path)
       return Self.remoteListing(path, files: [])
@@ -621,7 +621,8 @@ final class FolderOpeningTests: XCTestCase {
     let opening = Task { await first.openRemote(source, path: "/first") }
     try await listings.waitFor("/first")
     first.cancelReading()
-    XCTAssertTrue(first.showsOpenChooser)
+    XCTAssertFalse(first.showsOpenChooser)
+    XCTAssertGreaterThan(first.startFocusRequests, 0)
     XCTAssertNil(first.activeRootID)
     assertNothingScanning(first, "Cancelled")
     await listings.release("/first")

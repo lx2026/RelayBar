@@ -39,9 +39,6 @@ struct ReaderColumn: View {
         detail: "Reconnect the drive, or locate this folder to keep its pins.") {
         Button("Locate Folder…", action: store.locateRoot).buttonStyle(FilledButtonStyle()).disabled(!store.canOpenLocalFolder)
       }
-    } else if store.activeRootID == nil {
-      MessageRow(store: store, leading: leading)
-      WelcomeView(store: store)
     } else if store.isReadingFolder {
       MessageRow(store: store, leading: leading)
       ReadingFolderView(store: store)
@@ -69,7 +66,7 @@ struct ReaderColumn: View {
 }
 
 /// "Reading folder…" while the folder on show is listed. Once that has lasted `cancelDelay` it offers Cancel,
-/// which goes back to the library shown before, or to the Quick Open palette.
+/// which goes back to the library shown before, or to the start page.
 struct ReadingFolderView: View {
   @ObservedObject var store: LibraryStore
   /// Tests shorten it.
@@ -368,39 +365,6 @@ private struct OutlineRail: View {
       .frame(maxWidth: .infinity, alignment: .leading)
       .overlayScroller()
     }
-  }
-}
-
-private struct WelcomeView: View {
-  @ObservedObject var store: LibraryStore
-  var body: some View {
-    VStack(spacing: 12) {
-      Image(systemName: "photo.on.rectangle.angled").font(.system(size: 38, weight: .ultraLight))
-        .foregroundStyle(FramePalette.muted).padding(.bottom, 4)
-      Button("Open…", action: store.presentOpenChooser).buttonStyle(FilledButtonStyle())
-      Text("or drop a folder").font(.callout).foregroundStyle(FramePalette.muted)
-      if !store.recentFolders.isEmpty {
-        VStack(alignment: .leading, spacing: 12) {
-          SectionLabel("Recent")
-          ForEach(store.recentFolders) { recent in
-            Button {
-              Task { await store.openRecent(recent.id) }
-            } label: {
-              HStack {
-                Image(systemName: "folder")
-                VStack(alignment: .leading, spacing: 4) {
-                  Text(recent.name + (recent.available ? "" : " — Unavailable")).fontWeight(.medium)
-                  Text(recent.parentPath).font(.subheadline).foregroundStyle(FramePalette.muted)
-                }
-                Spacer()
-                Image(systemName: "arrow.up.right").foregroundStyle(FramePalette.muted)
-              }.contentShape(Rectangle())
-            }.buttonStyle(.plain)
-          }
-        }.frame(width: 420).padding(.top, 24)
-      }
-    }.frame(maxWidth: .infinity, maxHeight: .infinity)
-      .padding(.bottom, FrameMetrics.topRowHeight)
   }
 }
 

@@ -7,6 +7,22 @@ import Foundation
 import Composition
 import Security
 
+/// How RelayBar finds, verifies and opens the installed Frame. Tests replace it.
+struct FrameApplication {
+    var locate: @MainActor () -> URL? = {
+        NSWorkspace.shared.urlForApplication(withBundleIdentifier: FrameBridgeEnvironment.frameBundle)
+    }
+    var verify: @MainActor (URL) throws -> Void = {
+        try FrameBridgeEnvironment.verifyApplication($0, bundleID: FrameBridgeEnvironment.frameBundle)
+    }
+    /// Opens a request URL with the application at the second URL, which the system brings forward.
+    var open: @MainActor (URL, URL, @escaping @MainActor @Sendable () -> Void) -> Void = { request, application, failed in
+        NSWorkspace.shared.open([request], withApplicationAt: application, configuration: NSWorkspace.OpenConfiguration()) { _, error in
+            if error != nil { Task { @MainActor in failed() } }
+        }
+    }
+}
+
 /// Remote-file authority for the separately sandboxed Frame viewer.
 @MainActor
 final class FrameBridgeBroker {
@@ -29,6 +45,8 @@ final class FrameBridgeBroker {
     private var libraries: [UUID: OpenLibrary] = [:]
     private var listings: [UUID: Listing] = [:]
     private var jobs: [UUID: Job] = [:]
+    private var startPages: [UUID: Date] = [:]
+    private let now: () -> Date
     private var handoffs: [UUID: (Date, BridgeHandoff)] = [:]
     private let catalog: RemoteServerCatalog
     private let defaults: UserDefaults
@@ -36,6 +54,7 @@ final class FrameBridgeBroker {
     private let available: () -> Bool
     private let socketRoot: () throws -> URL
     private let makeService: () -> any RemoteFileServing
+    private let frame: FrameApplication
     private let session = UUID()
     private var cacheRoot: URL?
     private var expiryTimer: Timer?
@@ -60,9 +79,12 @@ final class FrameBridgeBroker {
              SFTPRemoteFileService(previewSizeLimit: Int64(PreviewLimits.original),
                                    videoPreviewSizeLimit: Int64(PreviewLimits.original),
                                    standardOutputLimit: 8 * 1_024 * 1_024)
-         }) {
+         },
+         frame: FrameApplication = FrameApplication(), now: @escaping () -> Date = Date.init) {
         self.catalog = catalog; self.defaults = defaults; self.tunnels = tunnels; self.makeService = makeService
         self.available = available; self.socketRoot = socketRoot
+        self.frame = frame
+        self.now = now
     }
     var isAllowed: Bool { defaults.bool(forKey: "frameViewer.readAccess.v1") }
     func start() {
@@ -85,7 +107,7 @@ final class FrameBridgeBroker {
     }
     func revoke() {
         defaults.set(false, forKey: "frameViewer.readAccess.v1")
-        handoffs.removeAll(); listings.removeAll(); libraries.removeAll()
+        startPages.removeAll(); handoffs.removeAll(); listings.removeAll(); libraries.removeAll()
         let pending = jobs.values.compactMap(\.task)
         for id in Array(jobs.keys) { release(id) }
         retireServices(waitingFor: pending)
@@ -126,7 +148,7 @@ final class FrameBridgeBroker {
         let pending = jobs.values.compactMap(\.task)
         for id in Array(jobs.keys) { release(id) }
         retireServices(waitingFor: pending)
-        listings.removeAll(); handoffs.removeAll(); servers.removeAll(); libraries.removeAll()
+        listings.removeAll(); startPages.removeAll(); handoffs.removeAll(); servers.removeAll(); libraries.removeAll()
         let root = cacheRoot; cacheRoot = nil
         retirement = Task {
             await endpoint?.close()
@@ -181,6 +203,26 @@ final class FrameBridgeBroker {
             if let error { Task { @MainActor in self.showError(error.localizedDescription) } }
         }
     }
+    /// Verify the installed application afresh when the popover opens and again on a click.
+    var startPageApplication: URL? {
+        guard available(), listener != nil, isAllowed, let application = frame.locate(),
+              let info = NSDictionary(contentsOf: application.appendingPathComponent("Contents/Info.plist")),
+              info["FrameBridgeVersion"] as? Int == FrameBridgeEnvironment.protocolVersion,
+              info[FrameBridgeEnvironment.startPageKey] as? Bool == true else { return nil }
+        do { try frame.verify(application); return application } catch { return nil }
+    }
+
+    func showStartPage(onFailure: @escaping @MainActor @Sendable () -> Void) -> Bool {
+        guard let application = startPageApplication else { return false }
+        let nonce = UUID()
+        startPages[nonce] = now()
+        frame.open(FrameBridgeEnvironment.startPageRequest(nonce), application) { [weak self] in
+            self?.startPages[nonce] = nil
+            onFailure()
+        }
+        return true
+    }
+
     private func showError(_ message: String) {
         let alert = NSAlert(); alert.messageText = "Open in Frame"; alert.informativeText = message
         alert.addButton(withTitle: "OK"); alert.runModal()
@@ -222,6 +264,14 @@ final class FrameBridgeBroker {
         case "catalog": return catalogResponse()
         case "rememberOpen":
             // Compatibility no-op. Only RelayBar's own navigation writes its history.
+            return BridgeResponse()
+        case "startPage":
+            var expected = BridgeRequest("startPage")
+            expected.nonce = request.nonce
+            guard let nonce = request.nonce, request == expected, let issued = startPages.removeValue(forKey: nonce),
+                  now().timeIntervalSince(issued) < 60 else {
+                return BridgeResponse(error: "This request expired.")
+            }
             return BridgeResponse()
         case "handoff":
             guard let nonce = request.nonce, let value = handoffs.removeValue(forKey: nonce), value.0.timeIntervalSinceNow > -60 else {
@@ -507,6 +557,8 @@ final class FrameBridgeBroker {
         if let directory = job.directory { try? FileManager.default.removeItem(at: directory) }
     }
     private func expire() {
+        let cutoff = now().addingTimeInterval(-60)
+        startPages = startPages.filter { $0.value > cutoff }
         handoffs = handoffs.filter { $0.value.0.timeIntervalSinceNow > -60 }
         listings = listings.filter { $0.value.date.timeIntervalSinceNow > -3_600 }
         // A session's jobs end with its connection. Only work with no connection behind it can be orphaned.

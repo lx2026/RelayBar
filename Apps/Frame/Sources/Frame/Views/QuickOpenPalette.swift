@@ -88,21 +88,10 @@ struct QuickOpenPalette: View {
                 if index == 0 || rows[index - 1].section != row.section {
                   SectionLabel(row.section).padding(.leading, 7).padding(.top, 5)
                 }
-                Button { if query == appliedQuery { store.openQuickRow(row) } } label: {
-                  HStack(spacing: 8) {
-                    Image(systemName: row.symbol).frame(width: 18)
-                    Text(marked(row, title: true)).lineLimit(1).layoutPriority(1)
-                    Spacer(minLength: 2)
-                    if !row.detail.isEmpty {
-                      Text(marked(row, title: false)).font(.caption).lineLimit(1).truncationMode(.middle)
-                        .foregroundStyle(row.id == selection ? Color.white : FramePalette.muted)
-                    }
-                  }.padding(.horizontal, 8).frame(height: 29).contentShape(Rectangle())
+                QuickOpenRowView(row: row, query: query, selected: row.id == selection) {
+                  if query == appliedQuery { store.openQuickRow(row) }
                 }
-                .buttonStyle(.plain).disabled(!enabled(row))
-                .foregroundStyle(row.id == selection ? Color.white : FramePalette.ink)
-                .background(row.id == selection ? Color(nsColor: .selectedContentBackgroundColor) : .clear, in: RoundedRectangle(cornerRadius: 5))
-                .accessibilityAddTraits(row.id == selection ? .isSelected : [])
+                .disabled(!enabled(row))
                 .contextMenu {
                   if case .recent(let id) = row.destination { Button("Remove from Recents") { store.removeRecent(id) } }
                 }.id(row.id)
@@ -152,8 +141,37 @@ struct QuickOpenPalette: View {
       try? await Task.sleep(for: .milliseconds(150))
     } while !Task.isCancelled && store.showsOpenChooser
   }
+}
 
-  private func marked(_ row: QuickOpenRow, title: Bool) -> AttributedString {
+/// One row of the palette and of the start page: the glyph, the name with its matched letters emphasised and the
+/// detail at the trailing edge; the selected row is filled with the accent and drawn in white.
+struct QuickOpenRowView: View {
+  let row: QuickOpenRow
+  let query: String
+  let selected: Bool
+  /// A folder heading on the start page: its name in semibold.
+  var heading = false
+  let action: () -> Void
+
+  var body: some View {
+    Button(action: action) {
+      HStack(spacing: 8) {
+        Image(systemName: row.symbol).frame(width: 18)
+        Text(marked(title: true)).fontWeight(heading ? .semibold : nil).lineLimit(1).layoutPriority(1)
+        Spacer(minLength: 2)
+        if !row.detail.isEmpty {
+          Text(marked(title: false)).font(.caption).lineLimit(1).truncationMode(.middle)
+            .foregroundStyle(selected ? Color.white : FramePalette.muted)
+        }
+      }.padding(.leading, row.indented ? 34 : 8).padding(.trailing, 8).frame(height: 29).contentShape(Rectangle())
+    }
+    .buttonStyle(.plain)
+    .foregroundStyle(selected ? Color.white : FramePalette.ink)
+    .background(selected ? Color(nsColor: .selectedContentBackgroundColor) : .clear, in: RoundedRectangle(cornerRadius: 5))
+    .accessibilityAddTraits(selected ? .isSelected : [])
+  }
+
+  private func marked(title: Bool) -> AttributedString {
     let text = title ? row.title : row.detail
     guard let query = SearchMatching.Query(query) else { return AttributedString(text) }
     var marks = title ? row.prepared?.emphasis(query, inName: true) ?? SearchMatching.emphasis(query, in: text)

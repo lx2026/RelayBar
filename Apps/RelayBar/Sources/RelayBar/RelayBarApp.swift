@@ -1,4 +1,5 @@
 import AppKit
+import BridgeProtocol
 import Composition
 import HouseStyle
 import SwiftUI
@@ -24,8 +25,10 @@ private struct RelayBarMenuContent: View {
     var body: some View {
         Group {
             if let store = composition.store, composition.login != nil {
-                RelayBarRootView(onRemoteFiles: composition.openRemoteFiles, onSettings: composition.showSettings,
+                RelayBarRootView(onRemoteFiles: composition.remoteFiles, remoteFilesOpensFrame: composition.remoteFilesOpensFrame,
+                    onSettings: composition.showSettings,
                     serviceLabels: composition.serviceLabels?.labels ?? [:]).environmentObject(store)
+                    .task(id: composition.frameHost.map(ObjectIdentifier.init)) { composition.refreshRemoteFilesHint() }
             } else {
                 VStack(spacing: 12) {
                     Text(composition.errorMessage ?? "Starting RelayBar…")
@@ -57,9 +60,11 @@ private struct RelayBarStatusLabel: View {
 final class RelayBarAppDelegate: NSObject, NSApplicationDelegate {
     let composition: RelayBarComposition
     private var startup: Task<Void, Never>?
+    private var finishedStartup = false
+    private var pendingRemoteFiles = false
     private var termination: Task<Void, Never>?
 
-    override init() {
+    override convenience init() {
         let url = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent(Bundle.main.bundleIdentifier ?? "com.lx2026.RelayBar", isDirectory: true)
             .appendingPathComponent("preferences.json")
@@ -68,18 +73,31 @@ final class RelayBarAppDelegate: NSObject, NSApplicationDelegate {
             "--preview-window", "--remote-files-preview", "--remote-files-live-preview"
         ]
         let preview = !previewArguments.isDisjoint(with: ProcessInfo.processInfo.arguments.dropFirst())
-        composition = RelayBarComposition(preferencesURL: preview ? nil : url, startsBridge: !preview)
+        self.init(composition: RelayBarComposition(preferencesURL: preview ? nil : url, startsBridge: !preview))
         #else
-        composition = RelayBarComposition(preferencesURL: url)
+        self.init(composition: RelayBarComposition(preferencesURL: url))
         #endif
+    }
+
+    init(composition: RelayBarComposition) {
+        self.composition = composition
         super.init()
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         startup = Task {
             await composition.start()
+            finishedStartup = true
+            if pendingRemoteFiles { pendingRemoteFiles = false; composition.openRemoteFiles() }
             configureDebugPreviewIfNeeded()
         }
+    }
+
+    /// Frame's Browse in RelayBar… sends `relaybar://remote-files`, which carries nothing: the Remote Files window
+    /// opens once RelayBar has started, whether it was running or this request launched it. Other URLs are ignored.
+    func application(_ application: NSApplication, open urls: [URL]) {
+        guard urls.contains(where: FrameBridgeEnvironment.isRemoteFilesRequest) else { return }
+        if finishedStartup { composition.openRemoteFiles() } else { pendingRemoteFiles = true }
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
