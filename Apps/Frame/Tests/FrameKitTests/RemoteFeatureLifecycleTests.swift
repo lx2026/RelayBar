@@ -97,28 +97,29 @@ final class RemoteFeatureLifecycleTests: XCTestCase {
         await composition.stop()
     }
 
-    func testRemoteExportWithdrawalJoinsDownloadAndRejectsLateFile() async throws {
+    func testRemoteTransfersWithdrawalJoinsDownloadAndRejectsLateFile() async throws {
         let gate = remoteFeatureGate(), photo = photos(count: 1)[0]
         addTeardownBlock { await gate.release() }
-        let provider = FixtureRemoteFiles(resolveFile: { _, companions, video, _ in
-            XCTAssertTrue(companions); XCTAssertTrue(video)
+        let destination = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let provider = FixtureRemoteTransfers(downloading: { _, path, directory, to, _ in
+            XCTAssertEqual(path, photo.id); XCTAssertFalse(directory); XCTAssertEqual(to, destination)
             await gate.wait()
-            return photo
         })
-        let composition = FrameComposition.fixture(files: provider)
+        let composition = FrameComposition.fixture(transfers: provider)
         try await composition.start()
-        let feature = try XCTUnwrap(composition.files.remoteExporter)
-        let download = Task { try await feature.resolve(photo) }
+        let feature = try XCTUnwrap(composition.files.remoteTransfers)
+        let source = BridgeSource(id: String(repeating: "e", count: 64), name: "Export")
+        let download = Task { try await feature.download(source: source, path: photo.id, directory: false, to: destination) { _ in } }
         try await gate.waitFor()
         var drained = false
         let disable = Task {
-            try await composition.exclude("remote/export", true)
+            try await composition.exclude("remote/transfers", true)
             drained = true
         }
         try await waitFor { !feature.isActive }
         XCTAssertFalse(drained)
         await gate.release()
-        do { _ = try await download.value; XCTFail("Retired export opened a downloaded file") } catch {}
+        do { try await download.value; XCTFail("Retired transfers finished a download") } catch {}
         try await disable.value
         XCTAssertTrue(composition.files.canTrash)
         XCTAssertTrue(composition.files.canArchive)
@@ -227,17 +228,19 @@ final class RemoteFeatureLifecycleTests: XCTestCase {
     func testSessionWithdrawalRejectsLateExportAtOnce() async throws {
         let gate = remoteFeatureGate(), photo = photos(count: 1)[0]
         addTeardownBlock { await gate.release() }
-        let service = FixtureRemoteFiles(resolveFile: { _, _, _, _ in await gate.wait(); return photo })
-        let session = FixedRemoteSession(PartialRemoteSession(files: service))
+        let service = FixtureRemoteTransfers(downloading: { _, _, _, _, _ in await gate.wait() })
+        let session = FixedRemoteSession(PartialRemoteSession(transfers: service))
         let composition = FrameComposition(remoteSession: session)
         try await composition.start()
-        let feature = try XCTUnwrap(composition.files.remoteExporter)
-        let download = Task { try await feature.resolve(photo) }
+        let feature = try XCTUnwrap(composition.files.remoteTransfers)
+        let source = BridgeSource(id: String(repeating: "e", count: 64), name: "Export")
+        let destination = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let download = Task { try await feature.download(source: source, path: photo.id, directory: false, to: destination) { _ in } }
         try await gate.waitFor()
         session.withdraw()
         XCTAssertFalse(feature.isActive)
         await gate.release()
-        do { _ = try await download.value; XCTFail("Late download bypassed revoked authority") } catch {}
+        do { try await download.value; XCTFail("Late download bypassed revoked authority") } catch {}
         await composition.stop()
     }
 }
@@ -247,15 +250,4 @@ private func remoteFeatureGate() -> KeyedGate { KeyedGate(failure: "Fixture oper
 private actor RemoteFeatureCalls {
     var values: [String] = []
     func record(_ value: String) { values.append(value) }
-}
-
-private struct FixtureRemoteFiles: RemoteFileReading {
-    let resolveFile: @Sendable (PhotoItem, Bool, Bool, Int) async throws -> PhotoItem
-    func resolve(_ photo: PhotoItem, includeCompanions: Bool, allowVideo: Bool, priority: Int) async throws -> PhotoItem {
-        try await resolveFile(photo, includeCompanions, allowVideo, priority)
-    }
-    func documentStats(source: BridgeSource, root: String, paths: [String]) async throws -> [BridgeEntry] { [] }
-    func cachedMedia(_ photo: PhotoItem) async -> PhotoItem? { nil }
-    func companionText(_ photo: PhotoItem) async -> [BridgeCompanionText] { [] }
-    func pin(_ photo: PhotoItem?) async {}
 }

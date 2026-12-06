@@ -13,15 +13,16 @@ public struct DisplayedDocument: Equatable, Sendable {
   public let data: Data
   public let kind: CommentPageKind
 
-  init(location: DocumentLocation, path: String, data: Data, showsSource: Bool, positioned: String?) {
+  /// `formattedJSON`: the page shows the JSON re-indented, so a passage is placed by its words, as on an HTML page.
+  init(location: DocumentLocation, path: String, data: Data, showsSource: Bool, positioned: String?, formattedJSON: Bool = false) {
     id = UUID(); self.location = location; self.path = path; self.data = data
     let ext = (path as NSString).pathExtension.lowercased()
     if let positioned, !showsSource { kind = .markdown(positioned: positioned) }
-    else if !showsSource, PreviewFileTypes.html.contains(ext) { kind = .html }
+    else if !showsSource, PreviewFileTypes.html.contains(ext) || formattedJSON { kind = .html }
     else { kind = .text }
   }
 
-  /// The view a comment made on this page records: text, JSON and Source all show the file's own text.
+  /// The view a comment made on this page records: text and Source show the file's own text.
   public var view: CommentView { kind == .text ? .source : .rendered }
 }
 

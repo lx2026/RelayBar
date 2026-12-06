@@ -145,7 +145,9 @@ final class FrameBridgeBroker {
     private func catalogResponse() -> BridgeResponse {
         var result = BridgeResponse()
         let tunnels = tunnels()
-        result.sources = catalog.servers(from: tunnels).map(source)
+        let servers = catalog.servers(from: tunnels)
+        result.sources = servers.map(source)
+        result.removableSources = servers.filter { catalog.savedServerID(for: $0) != nil }.map(Self.sourceID)
         result.locations = catalog.recentLocations(from: tunnels).map { location in
             BridgeLocation(id: location.id.uuidString, source: source(location.server), path: location.path)
         }
@@ -194,6 +196,9 @@ final class FrameBridgeBroker {
         case "preview", "archive", "delete", "restore", "collection":
             return assetOperation(request)
         case "deleteBatch": return deleteBatch(request)
+        case "upload": return upload(request)
+        case "download": return download(request)
+        case "addHost", "removeHost", "recordOpen": return hosts(request)
         case "names", "search", "readComments", "saveComments":
             return review(request, session: session)
         case "documentStat":
@@ -252,7 +257,7 @@ final class FrameBridgeBroker {
                   let entry = listing.entries.first(where: { $0.name == name && !$0.directory && (request.path == nil || $0.path == request.path) }),
                   let server = servers[listing.sourceID] else { return BridgeResponse(error: "Refresh this remote folder before downloading.") }
             guard entry.size >= 0, entry.size <= Self.originalLimit else {
-                return BridgeResponse(error: "This file exceeds 100 MiB. Download it in the Remote Files window.")
+                return BridgeResponse(error: "This file exceeds 100 MiB. Use Export Exact Copy… instead.")
             }
             let size = entry.size
             guard work.count < 4, jobs.count < 32,
@@ -298,6 +303,109 @@ final class FrameBridgeBroker {
         default: return BridgeResponse(error: "This bridge operation is not supported.")
         }
     }
+    /// Whether RelayBar has listed `path` on that host, as a folder or as an entry of one, within the hour.
+    private func listed(_ sourceID: String, _ path: String, directory: Bool) -> BridgeEntry? {
+        for listing in listings.values where listing.sourceID == sourceID {
+            if directory, listing.path == path {
+                return BridgeEntry(name: (path as NSString).lastPathComponent, path: path, directory: true, size: 0, modified: "")
+            }
+            if let entry = listing.entries.first(where: { $0.path == path && $0.directory == directory }) { return entry }
+        }
+        return nil
+    }
+
+    /// Upload: one regular file on this Mac into a folder RelayBar has listed, through the window's own staged
+    /// upload. Its bytes are the job's progress; releasing the job cancels it, and the service removes its staging.
+    private func upload(_ request: BridgeRequest) -> BridgeResponse {
+        guard let sourceID = request.sourceID, let server = servers[sourceID], let folder = request.path,
+              FrameBridgeEnvironment.validPath(folder), let local = request.localPath, local.hasPrefix("/") else {
+            return BridgeResponse(error: RemoteFileError.invalidUploadSource.localizedDescription)
+        }
+        guard listed(sourceID, folder, directory: true) != nil else {
+            return BridgeResponse(error: "Refresh this remote folder before uploading.")
+        }
+        guard work.count < 4, jobs.count < 32 else { return BridgeResponse(error: "Remote viewer is busy. Retry shortly.") }
+        let file = URL(fileURLWithPath: local)
+        let size = (try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize).map(Int64.init)
+        do {
+            let service = try service(sourceID)
+            return begin(totalBytes: size) { [weak self] id in
+                do {
+                    try await service.uploadWithProgress(server: server, localFile: file, remoteDirectory: folder,
+                                                         replaceExisting: request.replace == true) { update in
+                        Task { @MainActor in self?.progress(id, update.completedBytes, total: update.totalBytes) }
+                    }
+                    var response = BridgeResponse(); response.completedBytes = size; response.totalBytes = size
+                    self?.finish(id, response)
+                } catch { self?.finish(id, BridgeResponse(error: error.localizedDescription)) }
+            }
+        } catch { return BridgeResponse(error: error.localizedDescription) }
+    }
+
+    /// Download: a file or a folder RelayBar has listed, to a place on this Mac, with no size limit. The service
+    /// stages beside the destination and moves the copy into place only when it is whole, so a cancelled or failed
+    /// copy leaves nothing behind.
+    private func download(_ request: BridgeRequest) -> BridgeResponse {
+        let directory = request.directory == true
+        guard let sourceID = request.sourceID, let server = servers[sourceID], let path = request.path,
+              FrameBridgeEnvironment.validPath(path), let local = request.localPath, local.hasPrefix("/"), local != "/" else {
+            return BridgeResponse(error: "Choose a remote file or folder to download.")
+        }
+        guard let entry = listed(sourceID, path, directory: directory) else {
+            return BridgeResponse(error: "Refresh this remote folder before downloading.")
+        }
+        guard work.count < 4, jobs.count < 32 else { return BridgeResponse(error: "Remote viewer is busy. Retry shortly.") }
+        let destination = URL(fileURLWithPath: local)
+        let total: Int64? = directory ? nil : entry.size
+        let remote = RemoteFileEntry(name: path == "/" ? "/" : (path as NSString).lastPathComponent, path: path,
+                                     kind: directory ? .directory : .file, size: total, modificationText: entry.modified)
+        do {
+            let service = try service(sourceID)
+            return begin(totalBytes: total) { [weak self] id in
+                do {
+                    try await service.download(server: server, entry: remote, to: destination) { bytes in
+                        Task { @MainActor in self?.progress(id, bytes, total: total) }
+                    }
+                    var response = BridgeResponse(); response.totalBytes = total
+                    response.completedBytes = total ?? (try? destination.resourceValues(forKeys: [.fileSizeKey]).fileSize).map(Int64.init)
+                    self?.finish(id, response)
+                } catch { self?.finish(id, BridgeResponse(error: error.localizedDescription)) }
+            }
+        } catch { return BridgeResponse(error: error.localizedDescription) }
+    }
+
+    private func progress(_ id: UUID, _ bytes: Int64, total: Int64?) {
+        guard var job = jobs[id], job.task != nil else { return }
+        job.response.completedBytes = max(bytes, job.response.completedBytes ?? 0)
+        if let total { job.response.totalBytes = total }
+        jobs[id] = job
+    }
+
+    /// The hosts RelayBar keeps: Add SSH Host with the window's checks, removal of a saved host, and the history
+    /// of folders opened, which the start page reads back through the catalog.
+    private func hosts(_ request: BridgeRequest) -> BridgeResponse {
+        switch request.operation {
+        case "addHost":
+            do {
+                let server = try catalog.add(name: request.hostName ?? "", sshHost: request.sshHost ?? "")
+                var response = BridgeResponse(); response.sources = [source(server)]
+                return response
+            } catch { return BridgeResponse(error: error.localizedDescription) }
+        case "removeHost":
+            guard let sourceID = request.sourceID, let server = servers[sourceID],
+                  let saved = catalog.savedServerID(for: server) else { return BridgeResponse(error: "Choose a saved host.") }
+            catalog.removeSavedServer(id: saved)
+            return BridgeResponse()
+        default:
+            guard let sourceID = request.sourceID, let server = servers[sourceID], let path = request.path,
+                  FrameBridgeEnvironment.validPath(path), listed(sourceID, path, directory: true) != nil else {
+                return BridgeResponse(error: "Open the remote folder before recording it.")
+            }
+            catalog.recordSuccessfulOpen(server, path: path)
+            return BridgeResponse()
+        }
+    }
+
     private func openLibrary(_ sourceID: String, _ path: String, _ session: UUID?) -> UUID {
         if let prior = libraries.first(where: { $0.value.session == session && $0.value.sourceID == sourceID && $0.value.root == path }) {
             return prior.key

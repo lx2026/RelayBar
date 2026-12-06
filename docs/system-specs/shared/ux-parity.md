@@ -22,6 +22,16 @@ Read across for current behaviour. The last column records the direction of chan
 | Searching document text | Runs bounded host searches for Frame | Searches Markdown and plain text locally or on a linked host. Local documents are read before image prompts. Editing capitalization or surrounding spaces during a read preserves all matches in the final results | Indexes Markdown and plain text in Places, displays a matching line and reveals the match | [Frame text], [Mobile search], [Helper] | Same | Both readers require every word across the path, name and body, with a 2 MiB file limit. |
 | Find in the open document | Remote Files hands documents to Frame | Find bar with count, marks and wrapping navigation | Document find with count, marks and wrapping navigation. The website browser also offers WebKit find | [Frame find], [Mobile find], [Website browser] | Same | Both document readers use the same isolated script with ⌘F, ⌘G and ⇧⌘G. |
 
+### Changing remote files
+
+| Behaviour | RelayBar | Frame | Mobile | Where decided | Status | Direction |
+|---|---|---|---|---|---|---|
+| Deleting remote files | The Remote Files window waits with its own Undo until Task 100 removes it | Delete waits 5 seconds with Undo in the notice for any selection, then sends one batch; deleting more restarts the wait; leaving the library, closing the reader or quitting sends nothing | One file from its context menu, after a confirmation naming the path; Undo for 5 seconds, cancelled when the scene goes inactive or the view leaves; the plugin is off by default | [Frame delete], [Mobile delete] | Different on purpose | All wait five seconds with Undo and send nothing if the reader goes away. Mobile's file menu acts on one file and it has no multiple selection, so it asks first and lacks deleting several files at once. |
+| Upload and download | Remote Files window: Upload…, Download…, Download Folder… | Upload… and Download Folder… for the remote folder on show, Export Exact Copy… with no size limit, one strip with bytes, Cancel and Retry | — | [Frame transfers], [Broker] | Same | The reader uses the window's staged upload and download. Mobile downloads only a video, for local playback, and has no upload. |
+| Adding and removing hosts | Add SSH Host checks the host; a saved host can be removed with its recent paths | Add Path… offers the same Add SSH Host sheet, checked by RelayBar; host rows offer Remove Saved Host… | Hosts adds a host, an account endpoint or a pasted SSH command; a saved host cannot be removed | [Start page view], [Broker] | To fix | Task 102 adds removal of a saved host on mobile. |
+| Folder history | One history of hosts and folders, which the start page reads | Opening a remote folder records it once; refreshing or moving inside the library does not | Recent lists files read on the selected host | [Frame library store], [Broker] | Different on purpose | Mobile Home belongs to one host and recalls files rather than folders. |
+| JSON view | Remote Files window: native JSON view up to 2 MiB until Task 100 removes it | Up to 2 MiB pretty-printed, keys sorted, coloured as a JSON code block; larger or invalid JSON as its own text | Pretty-printed with sorted keys, no colour; invalid JSON is an error | [Frame page], [Shared JSON], [Reader] | To fix | Task 102 gives mobile the shared coloured page and text for invalid JSON. |
+
 ### Reading and image details
 
 | Behaviour | RelayBar | Frame | Mobile | Where decided | Status | Direction |
@@ -133,3 +143,10 @@ The search cases in [Search fixtures] cover the rank tiers, every word, diacriti
 [Frame find]: ../../../Apps/Frame/Sources/FrameKit/Search/DocumentFind.swift
 [Mobile find]: ../../../Apps/RelayBarMobile/Sources/MobileCore/ReaderFind.swift
 [Mobile comments]: ../../../Apps/RelayBarMobile/Sources/MobileCore/ReaderComments.swift
+[Frame delete]: ../../../Apps/Frame/Sources/FrameKit/Store/LibraryStore.swift
+[Frame library store]: ../../../Apps/Frame/Sources/FrameKit/Store/LibraryStore.swift
+[Frame transfers]: ../../../Apps/Frame/Sources/FrameKit/Store/LibraryStore+Transfers.swift
+[Broker]: ../../../Apps/RelayBar/Sources/RelayBar/FrameBridgeBroker.swift
+[Start page view]: ../../../Apps/Frame/Sources/Frame/Views/StartPageView.swift
+[Shared JSON]: ../../../Packages/AppComposition/Sources/MarkdownRendering/CodeHighlighter.swift
+[Mobile delete]: ../../../Apps/RelayBarMobile/Sources/MobileCore/FilePlugins.swift

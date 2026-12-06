@@ -1,0 +1,262 @@
+import BridgeProtocol
+import Foundation
+import SwiftData
+import XCTest
+@testable import FrameKit
+
+/// Upload…, Download Folder… and Export Exact Copy… as the reader runs them behind the one operation strip, and the
+/// saved hosts and history the start page reaches through the session.
+@MainActor
+final class RemoteTransferTests: XCTestCase {
+  /// A host folder the reader lists through a session, with files that uploads add to.
+  private actor Host {
+    let source = BridgeSource(id: String(repeating: "c", count: 64), name: "Transfers")
+    var files: [String: Int64] = ["a.jpg": 12, "take.mov": 200 * 1_024 * 1_024, "notes.md": 7]
+    var folders = ["sub"]
+    var uploads: [String] = []
+    var downloads: [String] = []
+    var opened: [String] = []
+    var failures = 0
+    var gate: KeyedGate?
+    func list(_ request: BridgeRequest) -> BridgeResponse {
+      var response = BridgeResponse()
+      guard request.operation == "list" else { return response }
+      response.listingID = UUID()
+      let root = request.path ?? "/photos"
+      response.entries = files.sorted { $0.key < $1.key }.map {
+        BridgeEntry(name: $0.key, path: root + "/" + $0.key, directory: false, size: $0.value, modified: "fixture")
+      } + folders.map { BridgeEntry(name: $0, path: root + "/" + $0, directory: true, size: 0, modified: "fixture") }
+      return response
+    }
+    func hold(_ gate: KeyedGate) { self.gate = gate }
+    func fail(_ count: Int) { failures = count }
+    func upload(_ file: URL, replacing: Bool, progress: @Sendable (RemoteTransferProgress) -> Void) async throws {
+      uploads.append(file.lastPathComponent + (replacing ? " replacing" : ""))
+      progress(RemoteTransferProgress(completed: 512, total: 1_024))
+      if let gate { await gate.wait(); try Task.checkCancellation() }
+      if failures > 0 { failures -= 1; throw BridgeError("Permission denied") }
+      files[file.lastPathComponent] = 1_024
+    }
+    func download(_ path: String, directory: Bool, to destination: URL,
+                  progress: @Sendable (RemoteTransferProgress) -> Void) async throws {
+      downloads.append(path + (directory ? "/" : ""))
+      progress(RemoteTransferProgress(completed: 4_096, total: directory ? nil : files[(path as NSString).lastPathComponent]))
+      if let gate { await gate.wait(); try Task.checkCancellation() }
+      if directory { try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: true) }
+      else { try Data("copy".utf8).write(to: destination) }
+    }
+    func record(_ path: String) { opened.append(path) }
+  }
+
+  private var scratch: URL!
+  /// The store's favourites live here; it must outlive the store.
+  private var container: ModelContainer?
+
+  override func setUp() async throws {
+    scratch = FileManager.default.temporaryDirectory.appendingPathComponent("RemoteTransfer.\(UUID())")
+    try FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true)
+    let scratch = scratch!
+    addTeardownBlock { try? FileManager.default.removeItem(at: scratch) }
+  }
+
+  private func store(_ host: Host, panels: ReaderPanels? = nil) async throws -> LibraryStore {
+    let client = RelayRemoteClient(transport: { await host.list($0) })
+    let container = try ModelContainer(for: LibraryRootRecord.self, FavoriteRecord.self,
+                                       configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+    self.container = container
+    let transfers = FixtureRemoteTransfers(
+      uploading: { file, _, _, replacing, progress in try await host.upload(file, replacing: replacing, progress: progress) },
+      downloading: { _, path, directory, destination, progress in
+        try await host.download(path, directory: directory, to: destination, progress: progress)
+      })
+    let hosts = FixtureRemoteHosts(recording: { _, path in await host.record(path) })
+    let store = makeRemoteStore(defaults: UserDefaults(suiteName: "RemoteTransfer.\(UUID())")!,
+                                remoteFolderLoader: { try await client.list(source: $0, path: $1) },
+                                transfers: transfers, hosts: hosts)
+    if let panels { store.panels = panels }
+    addTeardownBlock { await store.shutdown(); await client.shutdown() }
+    await store.start(modelContext: container.mainContext)
+    await store.openRemote(host.source, path: "/photos")
+    return store
+  }
+
+  private func local(_ name: String) throws -> URL {
+    let url = scratch.appendingPathComponent(UUID().uuidString).appendingPathComponent(name)
+    try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+    try Data(repeating: 1, count: 1_024).write(to: url)
+    return url
+  }
+
+  /// Panels that answer as the test says and count what they were asked.
+  @MainActor private final class Answers {
+    var upload: URL?
+    var replace = false
+    var folder: URL?
+    var export: URL?
+    var asked: [String] = []
+    func panels() -> ReaderPanels {
+      ReaderPanels(chooseUploadFile: { [unowned self] in asked.append("upload"); return upload },
+                   confirmUploadReplacement: { [unowned self] in asked.append("replace \($0)"); return replace },
+                   chooseFolderDownload: { [unowned self] in asked.append("folder \($0)"); return folder },
+                   chooseExportFile: { [unowned self] in asked.append("export \($0.name)"); return export },
+                   chooseExportFolder: { [unowned self] _ in asked.append("export folder"); return nil },
+                   confirmExportReplacement: { [unowned self] _ in asked.append("export replace"); return false })
+    }
+  }
+
+  func testUploadPutsTheFileInTheFolderOnShowThenSelectsIt() async throws {
+    let host = Host(), answers = Answers()
+    answers.upload = try local("new.png")
+    let store = try await store(host, panels: answers.panels())
+    XCTAssertTrue(store.canUpload)
+    XCTAssertTrue(store.canDownloadFolder)
+    store.uploadFile()
+    XCTAssertEqual(store.transfer?.title, "Uploading new.png")
+    try await waitUntil { store.transfer == nil && !store.isFileOperation && store.selectedPhoto?.name == "new.png" }
+    XCTAssertEqual(store.notice?.message, "Uploaded new.png")
+    let uploads = await host.uploads
+    XCTAssertEqual(uploads, ["new.png"])
+    XCTAssertEqual(answers.asked, ["upload"])
+  }
+
+  func testUploadOverAFileOfTheSameNameAsksFirstAndNeverReplacesAFolder() async throws {
+    let host = Host(), answers = Answers()
+    let store = try await store(host, panels: answers.panels())
+    answers.upload = try local("a.jpg")
+    store.uploadFile()
+    XCTAssertNil(store.transfer, "Declining the replace alert uploads nothing")
+    answers.replace = true
+    store.uploadFile()
+    try await waitUntil { store.transfer == nil && !store.isFileOperation }
+    answers.upload = try local("sub")
+    store.uploadFile()
+    XCTAssertEqual(store.errorMessage, "RelayBar will not replace a remote folder or symbolic link.")
+    XCTAssertEqual(answers.asked, ["upload", "replace a.jpg", "upload", "replace a.jpg", "upload"])
+    let uploads = await host.uploads
+    XCTAssertEqual(uploads, ["a.jpg replacing"])
+  }
+
+  func testCancelStopsTheTransferAndSaysSo() async throws {
+    let host = Host(), answers = Answers(), gate = KeyedGate(failure: "Upload did not start", timeout: CancellationError())
+    answers.upload = try local("slow.bin")
+    await host.hold(gate)
+    let store = try await store(host, panels: answers.panels())
+    store.uploadFile()
+    try await gate.waitFor()
+    try await waitUntil { store.transfer?.progress.completed == 512 }
+    XCTAssertEqual(store.transfer?.bytes, "512 bytes of 1 KB")
+    XCTAssertFalse(store.canUpload, "One transfer at a time")
+    store.cancelTransfer()
+    XCTAssertEqual(store.transfer?.title, "Canceling slow.bin")
+    await gate.releaseAll()
+    try await waitUntil { store.transfer == nil && !store.isFileOperation }
+    XCTAssertEqual(store.notice?.message, "Canceled slow.bin")
+    let files = await host.files
+    XCTAssertNil(files["slow.bin"])
+  }
+
+  func testAFailedUploadStaysInTheStripWithRetry() async throws {
+    let host = Host(), answers = Answers()
+    answers.upload = try local("retry.txt")
+    await host.fail(1)
+    let store = try await store(host, panels: answers.panels())
+    store.uploadFile()
+    try await waitUntil { store.transfer?.failure != nil }
+    XCTAssertEqual(store.transfer?.title, "Couldn’t upload retry.txt")
+    XCTAssertEqual(store.transfer?.failure, "Permission denied")
+    XCTAssertFalse(store.isFileOperation)
+    store.retryTransfer()
+    try await waitUntil { store.transfer == nil && store.selectedPhoto?.name == "retry.txt" }
+    let uploads = await host.uploads
+    XCTAssertEqual(uploads, ["retry.txt", "retry.txt"])
+    XCTAssertEqual(answers.asked, ["upload"], "Retry sends the same file without asking again")
+  }
+
+  func testDownloadFolderCopiesTheFolderOnShowWithNoTotal() async throws {
+    let host = Host(), answers = Answers()
+    answers.folder = scratch.appendingPathComponent("photos")
+    let gate = KeyedGate(failure: "Download did not start", timeout: CancellationError())
+    await host.hold(gate)
+    let store = try await store(host, panels: answers.panels())
+    store.downloadFolder()
+    try await gate.waitFor()
+    try await waitUntil { store.transfer?.progress.completed == 4_096 }
+    XCTAssertEqual(store.transfer?.title, "Downloading photos")
+    XCTAssertNil(store.transfer?.progress.total)
+    XCTAssertEqual(store.transfer?.bytes, "4 KB")
+    await gate.releaseAll()
+    try await waitUntil { store.transfer == nil && !store.isFileOperation }
+    XCTAssertEqual(store.notice?.message, "Downloaded photos")
+    XCTAssertEqual(answers.asked, ["folder photos"])
+    let downloads = await host.downloads
+    XCTAssertEqual(downloads, ["/photos/"])
+  }
+
+  func testExportExactCopyCopiesAFileOverTheViewingLimit() async throws {
+    let host = Host(), answers = Answers()
+    answers.export = scratch.appendingPathComponent("take.mov")
+    let store = try await store(host, panels: answers.panels())
+    store.clearFileFilters()
+    let take = try XCTUnwrap(store.visiblePhotos.first { $0.name == "take.mov" })
+    XCTAssertTrue(store.exceedsViewingLimit(take))
+    XCTAssertFalse(store.exceedsViewingLimit(try XCTUnwrap(store.visiblePhotos.first { $0.name == "notes.md" })))
+    store.selectFile(take)
+    XCTAssertTrue(store.canExport)
+    store.exportSelected()
+    try await waitUntil { store.transfer == nil && !store.isFileOperation }
+    XCTAssertEqual(store.notice?.message, "Exported exact copy to take.mov")
+    XCTAssertEqual(try String(contentsOf: answers.export!, encoding: .utf8), "copy")
+    let downloads = await host.downloads
+    XCTAssertEqual(downloads, ["/photos/take.mov"])
+  }
+
+  func testOpeningAFolderIsRecordedOncePerOpen() async throws {
+    let host = Host()
+    let store = try await store(host)
+    var opened: [String] = []
+    for _ in 0..<200 {
+      opened = await host.opened
+      if !opened.isEmpty { break }
+      try await Task.sleep(for: .milliseconds(5))
+    }
+    XCTAssertEqual(opened, ["/photos"])
+    store.refresh()
+    store.selectFolder("/photos/sub")
+    try await waitUntil { store.selectedFolderPath == "/photos/sub" && !store.isScanning }
+    try await Task.sleep(for: .milliseconds(50))
+    opened = await host.opened
+    XCTAssertEqual(opened, ["/photos"], "Refreshing or moving inside the library is not a new open")
+    await store.openRemote(host.source, path: "/photos")
+    for _ in 0..<200 where await host.opened.count < 2 { try await Task.sleep(for: .milliseconds(5)) }
+    opened = await host.opened
+    XCTAssertEqual(opened, ["/photos", "/photos"])
+  }
+
+  func testAddSSHHostAndRemoveSavedHostGoThroughRelayBar() async throws {
+    actor Calls { var added: [String] = []; var removed: [String] = []; var reads = 0
+      func add(_ host: String) { added.append(host) }; func remove(_ id: String) { removed.append(id) }; func read() { reads += 1 } }
+    let calls = Calls(), saved = BridgeSource(id: String(repeating: "d", count: 64), name: "Build")
+    let hosts = FixtureRemoteHosts(adding: { _, host in
+      await calls.add(host)
+      if host.hasPrefix("-") { throw BridgeError("Enter a valid SSH host.") }
+      return saved
+    }, removing: { await calls.remove($0.id) })
+    let store = makeRemoteStore(remoteCatalogLoader: {
+      await calls.read()
+      var response = BridgeResponse(); response.sources = [saved]; response.removableSources = [saved.id]
+      return response
+    }, hosts: hosts)
+    addTeardownBlock { await store.shutdown() }
+    do {
+      _ = try await store.addHost(name: "", sshHost: "-oProxyCommand=x")
+      XCTFail("RelayBar's check was skipped")
+    } catch { XCTAssertEqual(error.localizedDescription, "Enter a valid SSH host.") }
+    let added = try await store.addHost(name: "Build", sshHost: "build.invalid")
+    XCTAssertEqual(added, saved)
+    XCTAssertEqual(store.removableHosts, [saved.id], "the catalog is read again after a host is added")
+    await store.removeHost(saved)
+    let removed = await calls.removed, reads = await calls.reads
+    XCTAssertEqual(removed, [saved.id])
+    XCTAssertEqual(reads, 2)
+  }
+}

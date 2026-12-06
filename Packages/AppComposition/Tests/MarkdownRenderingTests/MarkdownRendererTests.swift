@@ -257,4 +257,36 @@ final class MarkdownRendererTests: XCTestCase {
         XCTAssertTrue(MarkdownRenderer.body(.empty, palette: ":root{--md-bg:#000}").hasPrefix("<style>"))
         XCTAssertTrue(MarkdownRenderer.body(.empty).hasSuffix("<article class=\"markdown\"></article>"))
     }
+
+    /// A JSON file is coloured in one pass with the highlighter's own JSON colours: the same markup the highlighter
+    /// gives a short file, and fast enough for 2 MiB.
+    func testWholeJSONFileMatchesTheHighlighterInOnePass() throws {
+        let code = """
+            {
+              "alpha" : {
+                "on" : true,
+                "path" : "a\\/b \\"q\\" <i>"
+              },
+              "mid" : null,
+              "zeta" : [
+                -1.5e3,
+                2
+              ]
+            }
+            """
+        let fast = try XCTUnwrap(CodeHighlighter.shared.json(code))
+        let reference = try XCTUnwrap(CodeHighlighter.shared.html(for: code, language: "json"))
+        XCTAssertEqual(fast.light, reference.light)
+        XCTAssertEqual(fast.dark, reference.dark)
+        XCTAssertNotEqual(fast.light, fast.dark)
+
+        let row = "  {\n    \"id\" : 1,\n    \"name\" : \"item\",\n    \"ok\" : false\n  },\n"
+        let large = "[\n" + String(repeating: row, count: (4 << 20) / row.utf8.count) + "  {}\n]"
+        let started = ContinuousClock.now
+        XCTAssertNotNil(CodeHighlighter.shared.json(large))
+        XCTAssertLessThan(started.duration(to: .now), .seconds(10))
+        let page = MarkdownRenderer.jsonDocument(code)
+        XCTAssertTrue(page.hasPrefix(#"<article class="markdown"><figure class="code"><pre class="light"><code>"#))
+        XCTAssertFalse(page.contains("<i>"), "text is escaped")
+    }
 }

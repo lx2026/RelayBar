@@ -70,6 +70,15 @@ public struct BridgeRequest: Codable, Equatable, Sendable {
   public var libraryID: UUID?
   public var query: String?
   public var commentText: String?
+  /// Upload and download: the file on this Mac, an absolute path.
+  public var localPath: String?
+  /// Upload: whether a remote file of the same name may be replaced.
+  public var replace: Bool?
+  /// Download: whether `path` names a folder.
+  public var directory: Bool?
+  /// Add SSH Host: the optional name and the host as typed.
+  public var hostName: String?
+  public var sshHost: String?
   public init(_ operation: String) { self.operation = operation }
 }
 public struct BridgeDeleteTarget: Codable, Equatable, Sendable {
@@ -95,6 +104,8 @@ public struct BridgeResponse: Codable, Sendable {
   public var status = "ready"
   public var libraryID: UUID?
   public var sources: [BridgeSource]?
+  /// The catalog's hosts that are saved in RelayBar, so the reader can offer Remove Saved Host….
+  public var removableSources: [String]?
   public var locations: [BridgeLocation]?
   public var entries: [BridgeEntry]?
   public var listingID: UUID?
@@ -170,6 +181,8 @@ public struct BridgeCompanionText: Codable, Hashable, Sendable {
 /// The limits and checks both sides of a remote request apply.
 public enum FrameBridgeEnvironment {
   public static let maximumBatchAssets = 500
+  /// The upload refused because a remote item already has the file's name and replacing was not agreed.
+  public static let uploadConflict = "A remote item with this name already exists."
   // Slashes are found byte by byte: a slash followed by a combining mark is one Character, and the file system
   // still splits the path there.
   public static func validPath(_ value: String) -> Bool {

@@ -205,10 +205,19 @@ public final class LibraryStore: ObservableObject {
   @Published public private(set) var notice: FrameNotice?
   @Published public var errorMessage: String?
   public var undoCount: Int { previews.files.undoCount }
-  @Published public private(set) var isFileOperation = false
+  @Published public internal(set) var isFileOperation = false
   @Published public private(set) var operationProgress = 0
   @Published public private(set) var operationTotal = 0
   @Published public private(set) var operationTitle = ""
+  /// An upload or a download: what the strip shows while it runs, and after it failed until Retry or Dismiss.
+  @Published public internal(set) var transfer: FileTransfer?
+  var transferID: UUID?
+  var transferTask: Task<Void, Never>?
+  var transferRetry: (@MainActor (String) -> Void)?
+  /// The panels and alerts the reader's file commands show; tests answer them instead.
+  public var panels = ReaderPanels.live
+  /// The catalog's hosts saved in RelayBar, which the start page offers to remove.
+  @Published public private(set) var removableHosts: Set<String> = []
   @Published public var fileActionFailures: [FileActionFailure] = []
   @Published public var fileActionSummary = ""
   public let previews: FrameComposition
@@ -254,7 +263,7 @@ public final class LibraryStore: ObservableObject {
   let presentation = EffectScope()
   @Published public private(set) var isClosing = false
   private var playbackReady: AnyCancellable?
-  private var hasRemoteAuthority: Bool { showsRemoteFolders && previews.remoteLibrary.isAvailable }
+  var hasRemoteAuthority: Bool { showsRemoteFolders && previews.remoteLibrary.isAvailable }
   private var extendedImages = true
   private var imageChoiceObservation: AnyCancellable?
 
@@ -390,6 +399,7 @@ public final class LibraryStore: ObservableObject {
       step(label)
     }
     step(current)
+    cancelPendingDeletion()
     isClosing = true
     search.clear()
     presentation.invalidate()
@@ -399,7 +409,7 @@ public final class LibraryStore: ObservableObject {
     local?.stop(); remoteFolders?.stop()
     localTreeSubscription = nil; remoteTreeSubscription = nil
     remoteTask?.cancel(); remoteScanTask?.cancel()
-    metadataTask?.cancel(); originalTask?.cancel(); noticeTask?.cancel()
+    metadataTask?.cancel(); originalTask?.cancel(); noticeTask?.cancel(); transferTask?.cancel()
     previews.files.cancel()
     afterCancellation()
     next("save preferences")
@@ -460,6 +470,7 @@ public final class LibraryStore: ObservableObject {
     }
     lists: for list in [progress.nameHits, progress.textHits] {
       for found in list {
+        if !deletionHidden.isEmpty, isHiddenForDeletion(found.photo) { continue }
         let photo = displayed(found.photo)
         if let pinned, favorites.contains(photo.favoriteID) != pinned { continue }
         if totals == nil {
@@ -483,7 +494,7 @@ public final class LibraryStore: ObservableObject {
     return result
   }
   private func listed(_ files: [PhotoItem], alreadySorted: Bool = false) -> [PhotoItem] {
-    let items = displayed(files)
+    let items = displayed(deletionHidden.isEmpty ? files : files.filter { !isHiddenForDeletion($0) })
     if filter == .archive { return items }
     let base = selectedFolderPath, prefix = base.isEmpty || base == "/" ? "" : base + "/"
     let recursive = includesSubfolders
@@ -565,7 +576,7 @@ public final class LibraryStore: ObservableObject {
     !isClosing && selectedPhoto != nil && !selectionMissing && !rootUnavailable && !isScanning && !isFileOperation && !showsOpenChooser
   }
   public var canExport: Bool {
-    previews.files.canExport && hasAvailableSelection && visibleSelectedPhoto != nil && (!isRemote || (hasRemoteAuthority && previews.files.canRemoteExport)) && selectedPhoto?.companionOwnerID == nil && !isExporting &&
+    previews.files.canExport && hasAvailableSelection && visibleSelectedPhoto != nil && (!isRemote || (hasRemoteAuthority && previews.files.canRemoteTransfer)) && selectedPhoto?.companionOwnerID == nil && !isExporting &&
       (viewMode == .inspect || (batchSelection.ids.count == 1 && batchSelection.ids.contains(selectionID ?? "")))
   }
   public var canFavorite: Bool { hasAvailableSelection && !favoritePhotos.isEmpty && previews.library.canFavorite }
@@ -804,10 +815,11 @@ public final class LibraryStore: ObservableObject {
         guard !isClosing, !Task.isCancelled, showsRemoteFolders, feature.isActive else { return }
         remoteLocations = catalog.locations ?? []
         remoteHosts = catalog.sources ?? []
+        removableHosts = Set(catalog.removableSources ?? [])
         remoteCatalogError = nil
       } catch {
         guard !isClosing, !Task.isCancelled, showsRemoteFolders else { return }
-        remoteLocations = []; remoteHosts = []
+        remoteLocations = []; remoteHosts = []; removableHosts = []
         remoteCatalogError = error.localizedDescription
       }
     }
@@ -877,6 +889,7 @@ public final class LibraryStore: ObservableObject {
     clearSelection()
     remoteSource = source; remotePath = path; remoteError = nil
     if (newRoot && remoteFolders?.rootPath != path) || remoteFolders?.source != source || !(remoteFolders.map { feature.owns($0) && (RemoteFolderIndex.contains(path, in: $0.rootPath) || RemoteFolderIndex.contains($0.rootPath, in: path)) } ?? false) {
+      cancelPendingDeletion()
       remoteFolders?.stop()
       let tree: RemoteFolderIndex
       do { tree = try feature.makeIndex(source: source, path: path) }
@@ -924,12 +937,16 @@ public final class LibraryStore: ObservableObject {
         \(result.rootFolder.children.count, privacy: .public) folders, \(result.files.count, privacy: .public) files
         """)
       recordListing(folder: path, files: result.files)
+      // Opening a folder, not refreshing it or moving to another folder of the library, goes into RelayBar's one
+      // history, once.
+      if !preserveSelection, !browseFolder {
+        _ = try? presentation.task { await feature.recordOpen(source: source, path: path) }
+      }
       let focused = photos.filter { focus.contains($0.name) || $0.companions.contains { focus.contains($0.url.lastPathComponent) } }
       selectionID = focused.first?.id ?? previousID
       batchSelection.update(ids: focused.isEmpty ? previousBatch : Set(focused.map(\.id)), currentID: selectionID)
       ensureValidSelection(reload: true)
       if remoteIncludesSubfolders { startRemoteScan() }
-      // Frame consumes RelayBar's history; navigation here never changes it.
     } catch {
       guard scanGeneration == token else { return }
       if resolveSelectedFolder, let failure = error as? BridgeError, failure.sessionFailure == nil,
@@ -994,6 +1011,7 @@ public final class LibraryStore: ObservableObject {
     }
   }
   private func remoteWasWithdrawn(_ message: String) {
+    cancelPendingDeletion()
     remoteLocations = []; remoteHosts = []; remoteCatalogError = message
     guard isRemote else { return }
     endSearchForNewLibrary()
@@ -1004,6 +1022,7 @@ public final class LibraryStore: ObservableObject {
   }
 
   private func resetRemoteSession() {
+    cancelPendingDeletion()
     cancelRemoteScan(); remoteTask?.cancel(); remoteFolders?.stop()
     remoteTreeSubscription = nil; remoteFolders = nil
     remoteSource = nil; remotePath = ""; remoteError = nil; remoteIncludesSubfolders = false
@@ -1083,7 +1102,10 @@ public final class LibraryStore: ObservableObject {
     scanIfNeeded()
   }
   public func files(in path: String) -> [PhotoItem] {
-    if let remoteFolders { return displayed(remoteFolders.files(at: path)) }
+    if let remoteFolders {
+      let files = remoteFolders.files(at: path)
+      return displayed(deletionHidden.isEmpty ? files : files.filter { !isHiddenForDeletion($0) })
+    }
     if let listed = localFolders?.results[path]?.files { return displayed(listed) }
     let photos = photos
     return displayed((photoIndex.byFolder[path] ?? []).map { photos[$0] })
@@ -1149,7 +1171,7 @@ public final class LibraryStore: ObservableObject {
     if mode == .contactSheet { scanIfNeeded(force: true) }
   }
   /// One folder's listing replaces that folder's entries; the rest of `photos` is neither searched again nor sorted.
-  private func installDirectory(_ path: String, _ result: ScanResult) {
+  func installDirectory(_ path: String, _ result: ScanResult) {
     let stage = FrameStage.start()
     defer { FrameStage.end("directory", stage) }
     guard !isFileOperation else { return }
@@ -1651,7 +1673,10 @@ public final class LibraryStore: ObservableObject {
 
   private func remoteAction(_ action: String) async {
     guard isRemote, action == "delete" ? canDelete : canArchive else { return }
-    let targets = actionPhotos, path = remotePath
+    await remoteAction(action, targets: actionPhotos, root: remotePath)
+  }
+
+  private func remoteAction(_ action: String, targets: [PhotoItem], root path: String) async {
     let source = remoteSource, tree = remoteFolders
     let oldOrder = visiblePhotos.map(\.id), oldCurrent = selectionID
     cancelRemoteScan()
@@ -1805,7 +1830,104 @@ public final class LibraryStore: ObservableObject {
       if !isClosing, !isFileOperation, let reason = groupedActionHelp { showNotice(reason) }
       return
     }
+    if isRemote { scheduleRemoteDeletion(); return }
     _ = try? presentation.task { [self] in await deleteSelection() }
+  }
+
+  // MARK: Remote Delete with Undo
+
+  /// Remote items deleted but not yet sent to the host: one set for one library, sent when its wait ends.
+  struct PendingDeletion {
+    var items: [PhotoItem]
+    let source: BridgeSource
+    let tree: RemoteFolderIndex?
+    let root: String
+    var timer: Task<Void, Never>?
+    var noticeID: UUID?
+  }
+  private var pendingDeletion: PendingDeletion?
+  /// The ids and member paths of the items waiting to be deleted; every list leaves them out.
+  @Published public private(set) var deletionHidden: Set<String> = [] { didSet { scopeChanged() } }
+  /// How long a remote Delete waits with Undo before it reaches the host. Tests shorten it or replace the clock.
+  var remoteDeletionDelay: Duration = .seconds(5)
+  var deletionClock: @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
+  /// The items a remote Delete is waiting to send, in the order they were deleted.
+  public var pendingDeletionItems: [PhotoItem] { pendingDeletion?.items ?? [] }
+  private func isHiddenForDeletion(_ photo: PhotoItem) -> Bool {
+    deletionHidden.contains(photo.id) || deletionHidden.contains(photo.relativePath)
+  }
+  private static func deletionKeys(_ items: [PhotoItem]) -> [String] {
+    items.flatMap { [$0.id, $0.relativePath] + $0.fileMembers.map(\.relativePath) }
+  }
+
+  /// Remote Delete: the items leave the listing at once and the selection moves on as after a deletion. The notice
+  /// offers Undo; only when `remoteDeletionDelay` passes without Undo does the batch delete run. Deleting more during
+  /// the wait adds to the same set and starts the wait again.
+  private func scheduleRemoteDeletion() {
+    guard isRemote, canDelete, let source = remoteSource else { return }
+    let targets = actionPhotos, oldOrder = visiblePhotos.map(\.id), oldCurrent = selectionID
+    let archived = targets.first?.archiveID != nil
+    if let pending = pendingDeletion,
+       pending.source != source || pending.tree !== remoteFolders || (pending.items.first?.archiveID != nil) != archived {
+      // One batch has one root: a set from another place is sent now, as its wait would have.
+      pending.timer?.cancel(); pendingDeletion?.timer = nil
+      sendPendingDeletion()
+    }
+    var pending = pendingDeletion ?? PendingDeletion(items: [], source: source, tree: remoteFolders, root: remotePath)
+    pending.timer?.cancel()
+    let known = Set(pending.items.map(\.id))
+    pending.items += targets.filter { !known.contains($0.id) }
+    if targets.contains(where: { $0.id == selectionID }) { previews.clearPlayback() }
+    deletionHidden.formUnion(Self.deletionKeys(targets))
+    reconcileRemoval(oldOrder: oldOrder, oldCurrent: oldCurrent)
+    let items = pending.items
+    showNotice(items.count == 1 ? "Deleting \(items[0].name)…" : "Deleting \(items.count) files…", action: "Undo")
+    pending.noticeID = notice?.id
+    let delay = remoteDeletionDelay, clock = deletionClock
+    pending.timer = try? presentation.task { [weak self] in
+      do { try await clock(delay) } catch { return }
+      guard !Task.isCancelled else { return }
+      self?.sendPendingDeletion()
+    }
+    pendingDeletion = pending
+  }
+
+  /// The wait is over: the batch delete runs once for the whole set, after any file operation in progress.
+  private func sendPendingDeletion() {
+    guard let pending = pendingDeletion else { return }
+    pendingDeletion = nil
+    _ = try? presentation.task { [self] in
+      while isFileOperation || isExporting {
+        try? await Task.sleep(for: .milliseconds(100))
+        guard !Task.isCancelled, !isClosing else { break }
+      }
+      guard !Task.isCancelled, !isClosing, remoteSource == pending.source, remoteFolders === pending.tree else {
+        deletionHidden.subtract(Self.deletionKeys(pending.items))
+        return
+      }
+      if let id = pending.noticeID, notice?.id == id { dismissNotice() }
+      await remoteAction("delete", targets: pending.items, root: pending.root)
+      deletionHidden.subtract(Self.deletionKeys(pending.items))
+    }
+  }
+
+  /// Undo: every item waiting to be deleted comes back, and nothing is sent.
+  public func undoPendingDeletion() {
+    guard let pending = pendingDeletion else { return }
+    cancelPendingDeletion()
+    if let first = pending.items.first(where: { item in visiblePhotos.contains { $0.id == item.id } }),
+       viewMode == .inspect, !isSelecting {
+      preview(first)
+    }
+  }
+
+  /// Leaving the library, closing the reader or quitting during the wait: nothing is deleted.
+  func cancelPendingDeletion() {
+    guard let pending = pendingDeletion else { return }
+    pending.timer?.cancel()
+    pendingDeletion = nil
+    deletionHidden.subtract(Self.deletionKeys(pending.items))
+    if let id = pending.noticeID, notice?.id == id { dismissNotice() }
   }
 
   public func deleteSelection() async {
@@ -1877,6 +1999,7 @@ public final class LibraryStore: ObservableObject {
   }
   private func setOperationProgress(_ count: Int) { operationProgress = count }
   private func beginFileOperation(_ title: String, total: Int, stopsPlayback: Bool) {
+    if case .failed = transfer?.phase { transfer = nil; transferRetry = nil }
     isFileOperation = true
     operationTitle = title
     operationTotal = total
@@ -1913,25 +2036,16 @@ public final class LibraryStore: ObservableObject {
     showNotice("Restored \(result.restored.count)")
     reportFailures(result.errors, "\(result.restored.count) restored; \(result.errors.count) could not be restored. No files were replaced.")
   }
-  public func performNoticeAction() { if notice?.actionTitle == "Undo" { undoTrash() } }
+  public func performNoticeAction() {
+    if let id = pendingDeletion?.noticeID, notice?.id == id { undoPendingDeletion() }
+    else if notice?.actionTitle == "Undo" { undoTrash() }
+  }
   public func dismissNotice() { noticeTask?.cancel(); notice = nil }
 
   public func exportSelected() {
     validateSourceAvailability()
     guard canExport, let photo = selectedPhoto else { return }
-    if photo.remote != nil {
-      guard let feature = previews.files.remoteExporter, feature.isActive else { return }
-      isExporting = true
-      _ = try? presentation.task { [self] in
-        do {
-          let resolved = try await feature.resolve(photo)
-          isExporting = false
-          guard !isClosing, previews.files.canExport, !Task.isCancelled else { return }
-          presentExport(resolved)
-        } catch { isExporting = false; if !isClosing { errorMessage = error.localizedDescription } }
-      }
-      return
-    }
+    if photo.remote != nil { exportRemote(photo); return }
     presentExport(photo)
   }
 
@@ -2492,7 +2606,7 @@ public final class LibraryStore: ObservableObject {
     loadFavorites(rootID: record.id)
     folderBaselines = [:]; openedTimes = [:]; tracksChanges = false
   }
-  private func showNotice(_ message: String, action: String? = nil) {
+  func showNotice(_ message: String, action: String? = nil) {
     guard !isClosing else { return }
     noticeTask?.cancel()
     notice = FrameNotice(message: message, actionTitle: action)

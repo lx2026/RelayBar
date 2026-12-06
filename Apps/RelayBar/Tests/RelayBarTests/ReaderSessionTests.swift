@@ -111,8 +111,17 @@ actor ScriptedReaderService: RemoteFileServing {
     private(set) var holding = false
     private(set) var cancelled = 0
     private var comments: String?
+    /// Copies go through this real service when it is set, so its staging and cleanup are the ones tested.
+    private let transfers: SFTPRemoteFileService?
+    /// What the host holds after uploads, by name; an upload without replacing refuses a name that is here.
+    private(set) var remoteNames: Set<String> = ["notes.md", "a.jpg"]
+    private(set) var uploads: [String] = []
+    private var failures = 0
+    private var holdsUploads = false
 
-    init(folder: URL) { self.folder = folder }
+    init(folder: URL, transfers: SFTPRemoteFileService? = nil) { self.folder = folder; self.transfers = transfers }
+    func failNextUploads(_ count: Int) { failures = count }
+    func holdUploads() { holdsUploads = true }
 
     func frameAsset(server: RemoteServer, input: BridgeAssetInput) async throws -> BridgeAssetResult {
         actions.append(input.action)
@@ -129,6 +138,11 @@ actor ScriptedReaderService: RemoteFileServing {
                 BridgeEntry(name: "a.jpg", path: input.root + "/a.jpg", directory: false, size: 3, modified: "fixture",
                             fingerprint: "2")
             ]
+            if input.root == "/big" {
+                // A file larger than the reader's 100 MiB limit, by its listed size only: nothing that large is written.
+                result.entries?.append(BridgeEntry(name: "take.mov", path: "/big/take.mov", directory: false,
+                                                   size: 200 * 1_024 * 1_024, modified: "fixture", fingerprint: "3"))
+            }
         case "stat":
             break
         case "search":
@@ -154,7 +168,33 @@ actor ScriptedReaderService: RemoteFileServing {
 
     func list(server: RemoteServer, path: String) async throws -> [RemoteFileEntry] { [] }
     func download(server: RemoteServer, entry: RemoteFileEntry, to destination: URL,
-                  progress: @escaping @Sendable (Int64) -> Void) async throws {}
+                  progress: @escaping @Sendable (Int64) -> Void) async throws {
+        actions.append("download")
+        if let transfers { return try await transfers.download(server: server, entry: entry, to: destination, progress: progress) }
+        if entry.isDirectory {
+            try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: true)
+            try Data("inside".utf8).write(to: destination.appendingPathComponent("inside.txt"))
+        } else {
+            try Data("copy of \(entry.name)".utf8).write(to: destination)
+        }
+        progress(entry.size ?? 6)
+    }
+
+    func uploadWithProgress(server: RemoteServer, localFile: URL, remoteDirectory: String, replaceExisting: Bool,
+                            update: @escaping @Sendable (RemoteUploadUpdate) -> Void) async throws {
+        let name = localFile.lastPathComponent
+        actions.append("upload"); uploads.append("\(remoteDirectory)/\(name)\(replaceExisting ? " replacing" : "")")
+        let size = Int64((try? localFile.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
+        update(RemoteUploadUpdate(phase: .staging, completedBytes: size / 2, totalBytes: size))
+        if holdsUploads {
+            holding = true
+            do { try await Task.sleep(for: .seconds(60)) } catch { cancelled += 1; throw error }
+        }
+        if failures > 0 { failures -= 1; throw RemoteFileError.commandFailed("Permission denied") }
+        if remoteNames.contains(name), !replaceExisting { throw RemoteFileError.uploadConflict }
+        remoteNames.insert(name)
+        update(RemoteUploadUpdate(phase: .publishing, completedBytes: size, totalBytes: size, isStagingComplete: true))
+    }
 
     /// The original as the SFTP service leaves it: alone in a folder of its own.
     func preparePreview(server: RemoteServer, entry: RemoteFileEntry) async throws -> URL {

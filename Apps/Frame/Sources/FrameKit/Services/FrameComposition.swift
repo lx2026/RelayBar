@@ -373,7 +373,7 @@ public final class FrameComposition: ObservableObject {
             }
             FeatureNode("delete") { RemoteDeleteFeature() }
             FeatureNode("archive") { RemoteArchiveFeature() }
-            FeatureNode("export") { RemoteExportFeature() }
+            FeatureNode("transfers") { RemoteTransfersFeature() }
         }
         additionalFeatures
     }

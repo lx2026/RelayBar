@@ -113,6 +113,7 @@ final class DeleteAndNavigationTests: XCTestCase {
     try await withRemoteStore { store, fixture in
       let gate = KeyedGate(failure: "Deletion did not start", timeout: CancellationError())
       await fixture.holdDeletion(at: gate)
+      store.deletionClock = { _ in }
       let photo = try XCTUnwrap(store.visiblePhotos.first)
       store.updateGridSelection([photo.id], currentID: photo.id)
       store.deleteSelected()
@@ -126,15 +127,28 @@ final class DeleteAndNavigationTests: XCTestCase {
     }
   }
 
-  @MainActor func testDeleteButtonImmediatelyDeletesBatchAndPairWithoutUndo() async throws {
+  @MainActor func testRemoteDeleteWaitsWithUndoThenSendsTheBatchAndPairOnce() async throws {
     try await withRemoteStore { store, fixture in
+      let clock = ManualDeletionClock()
+      store.deletionClock = { try await clock.sleep($0) }
       let photos = store.visiblePhotos
       store.updateGridSelection(Set(photos.prefix(2).map(\.id)), currentID: photos[0].id)
       XCTAssertEqual(store.selectedMemberCount, 3)
       XCTAssertEqual(store.deleteTitle, "Delete")
       store.deleteSelected()
-      for _ in 0..<200 {
-        if await fixture.actions.count == 2, !store.isFileOperation, !store.isScanning { break }
+      // The items leave at once and the selection moves on; nothing reaches the host during the wait.
+      XCTAssertEqual(store.visiblePhotos.map(\.name), ["c.jpg"])
+      XCTAssertEqual(store.selectedPhoto?.name, "c.jpg")
+      XCTAssertEqual(store.notice?.message, "Deleting 2 files…")
+      XCTAssertEqual(store.notice?.actionTitle, "Undo")
+      try await clock.waitForSleepers(1)
+      let waited = await clock.requested
+      XCTAssertEqual(waited, [.seconds(5)])
+      var calls = await fixture.deleteCalls
+      XCTAssertEqual(calls, 0)
+      await clock.fire()
+      for _ in 0..<400 {
+        if await fixture.deleteCalls == 1, !store.isFileOperation { break }
         try await Task.sleep(for: .milliseconds(5))
       }
       let actions = await fixture.actions, files = await fixture.files
@@ -147,10 +161,98 @@ final class DeleteAndNavigationTests: XCTestCase {
       XCTAssertNil(store.notice?.actionTitle)
       XCTAssertEqual(store.notice?.message, "2 deleted")
       XCTAssertTrue(store.fileActionFailures.isEmpty)
-      XCTAssertEqual(store.availableFilters, [.all, .favorites, .notFavorited, .archive])
-      let calls = await fixture.deleteCalls, lists = await fixture.listCalls
+      XCTAssertTrue(store.deletionHidden.isEmpty)
+      calls = await fixture.deleteCalls
+      let lists = await fixture.listCalls
       XCTAssertEqual(calls, 1)
       XCTAssertEqual(lists, 1, "Deletion must not reopen or rescan the folder")
+    }
+  }
+
+  @MainActor func testUndoDuringTheWaitRestoresEveryPendingItemAndDeletesNothing() async throws {
+    try await withRemoteStore { store, fixture in
+      let clock = ManualDeletionClock()
+      store.deletionClock = { try await clock.sleep($0) }
+      let photos = store.visiblePhotos
+      store.updateGridSelection([photos[0].id], currentID: photos[0].id)
+      store.deleteSelected()
+      XCTAssertEqual(store.notice?.message, "Deleting a.jpg…")
+      store.updateGridSelection([store.visiblePhotos[0].id], currentID: store.visiblePhotos[0].id)
+      store.deleteSelected()
+      XCTAssertEqual(store.visiblePhotos.map(\.name), ["c.jpg"])
+      XCTAssertEqual(store.pendingDeletionItems.map(\.name), ["a.jpg", "b.jpg"])
+      store.performNoticeAction()
+      XCTAssertEqual(store.visiblePhotos.map(\.name), ["a.jpg", "b.jpg", "c.jpg"])
+      XCTAssertTrue(store.pendingDeletionItems.isEmpty)
+      XCTAssertNil(store.notice)
+      await clock.fire()
+      try await Task.sleep(for: .milliseconds(50))
+      let calls = await fixture.deleteCalls, files = await fixture.files
+      XCTAssertEqual(calls, 0)
+      XCTAssertEqual(files, ["a.jpg", "a.jpg.json", "b.jpg", "c.jpg"])
+    }
+  }
+
+  @MainActor func testSecondDeleteJoinsThePendingSetAndRestartsTheWait() async throws {
+    try await withRemoteStore { store, fixture in
+      let clock = ManualDeletionClock()
+      store.deletionClock = { try await clock.sleep($0) }
+      store.updateGridSelection([store.visiblePhotos[0].id], currentID: store.visiblePhotos[0].id)
+      store.deleteSelected()
+      try await clock.waitForSleepers(1)
+      store.updateGridSelection([store.visiblePhotos[0].id], currentID: store.visiblePhotos[0].id)
+      store.deleteSelected()
+      // The first wait was abandoned and a full new one started.
+      try await clock.waitForCancelled(1)
+      try await clock.waitForSleepers(1)
+      let waited = await clock.requested
+      XCTAssertEqual(waited, [.seconds(5), .seconds(5)])
+      XCTAssertEqual(store.notice?.message, "Deleting 2 files…")
+      await clock.fire()
+      for _ in 0..<400 {
+        if await fixture.deleteCalls == 1, !store.isFileOperation { break }
+        try await Task.sleep(for: .milliseconds(5))
+      }
+      let calls = await fixture.deleteCalls, actions = await fixture.actions
+      XCTAssertEqual(calls, 1, "The whole set goes in one batch")
+      XCTAssertEqual(actions, ["delete:a.jpg", "delete:b.jpg"])
+    }
+  }
+
+  @MainActor func testLeavingTheLibraryDuringTheWaitDeletesNothing() async throws {
+    try await withRemoteStore { store, fixture in
+      let clock = ManualDeletionClock()
+      store.deletionClock = { try await clock.sleep($0) }
+      store.updateGridSelection([store.visiblePhotos[0].id], currentID: store.visiblePhotos[0].id)
+      store.deleteSelected()
+      try await clock.waitForSleepers(1)
+      store.showStartPage()
+      XCTAssertTrue(store.pendingDeletionItems.isEmpty)
+      XCTAssertTrue(store.deletionHidden.isEmpty)
+      try await clock.waitForCancelled(1)
+      await clock.fire()
+      await store.openRemote(fixture.source, path: "/photos")
+      store.setFileTypeFilter(.images)
+      try await Task.sleep(for: .milliseconds(50))
+      let calls = await fixture.deleteCalls
+      XCTAssertEqual(calls, 0)
+      XCTAssertEqual(store.visiblePhotos.map(\.name), ["a.jpg", "b.jpg", "c.jpg"])
+    }
+  }
+
+  @MainActor func testClosingTheReaderDuringTheWaitDeletesNothing() async throws {
+    try await withRemoteStore { store, fixture in
+      let clock = ManualDeletionClock()
+      store.deletionClock = { try await clock.sleep($0) }
+      store.updateGridSelection([store.visiblePhotos[0].id], currentID: store.visiblePhotos[0].id)
+      store.deleteSelected()
+      try await clock.waitForSleepers(1)
+      await store.shutdown()
+      try await clock.waitForCancelled(1)
+      await clock.fire()
+      try await Task.sleep(for: .milliseconds(50))
+      let calls = await fixture.deleteCalls
+      XCTAssertEqual(calls, 0)
     }
   }
 
@@ -261,3 +363,40 @@ private actor MutationFixture {
 
 /// A search field that AppKit would make its field editor's delegate; Swift needs the conformance spelled out.
 private final class EditedSearchField: NSSearchField, NSTextViewDelegate {}
+
+/// The remote Delete's wait, run by hand: each wait is recorded and ends only when the test fires it or it is cancelled.
+private actor ManualDeletionClock {
+  private(set) var requested: [Duration] = []
+  private(set) var cancelled = 0
+  private var sleepers: [UUID: CheckedContinuation<Void, any Error>] = [:]
+  private var cancelledEarly: Set<UUID> = []
+  func sleep(_ duration: Duration) async throws {
+    requested.append(duration)
+    let id = UUID()
+    try await withTaskCancellationHandler(operation: { try await self.suspend(id) },
+                                          onCancel: { Task { await self.cancel(id) } })
+  }
+  private func suspend(_ id: UUID) async throws {
+    try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
+      if cancelledEarly.remove(id) != nil { cancelled += 1; continuation.resume(throwing: CancellationError()) }
+      else { sleepers[id] = continuation }
+    }
+  }
+  private func cancel(_ id: UUID) {
+    guard let continuation = sleepers.removeValue(forKey: id) else { cancelledEarly.insert(id); return }
+    cancelled += 1
+    continuation.resume(throwing: CancellationError())
+  }
+  func fire() {
+    let waiting = sleepers; sleepers = [:]
+    for continuation in waiting.values { continuation.resume() }
+  }
+  func waitForSleepers(_ count: Int) async throws {
+    for _ in 0..<500 where sleepers.count < count { try await Task.sleep(for: .milliseconds(5)) }
+    XCTAssertEqual(sleepers.count, count)
+  }
+  func waitForCancelled(_ count: Int) async throws {
+    for _ in 0..<500 where cancelled < count { try await Task.sleep(for: .milliseconds(5)) }
+    XCTAssertEqual(cancelled, count)
+  }
+}

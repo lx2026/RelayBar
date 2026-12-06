@@ -48,7 +48,7 @@ enum FrameServices {
     enum Originals: ServiceKey { typealias Value = FrameOriginalsFeature }
     enum RemoteDelete: ServiceKey { typealias Value = FrameRemoteDeleteFeature }
     enum RemoteArchive: ServiceKey { typealias Value = FrameRemoteArchiveFeature }
-    enum RemoteExport: ServiceKey { typealias Value = FrameRemoteExportFeature }
+    enum RemoteTransfers: ServiceKey { typealias Value = FrameRemoteTransfersFeature }
 }
 
 /// Where a realm's media comes from. A media feature is written once against this.
@@ -63,14 +63,18 @@ enum FrameMediaSource {
 
 /// A session assembled from whichever capabilities a fixture supplies.
 /// A missing capability reports that it is unavailable.
-public struct PartialRemoteSession: RemoteAssetServing {
+public struct PartialRemoteSession: RemoteAssetServing, RemoteTransferServing, RemoteHostServing {
     private let library: (any RemoteLibraryServing)?
     private let files: (any RemoteFileReading)?
     private let previews: (any RemotePreviewServing)?
     private let actions: (any RemoteActionServing)?
+    private let transfers: (any RemoteTransferServing)?
+    private let hosts: (any RemoteHostServing)?
     public init(library: (any RemoteLibraryServing)? = nil, files: (any RemoteFileReading)? = nil,
-                previews: (any RemotePreviewServing)? = nil, actions: (any RemoteActionServing)? = nil) {
+                previews: (any RemotePreviewServing)? = nil, actions: (any RemoteActionServing)? = nil,
+                transfers: (any RemoteTransferServing)? = nil, hosts: (any RemoteHostServing)? = nil) {
         self.library = library; self.files = files; self.previews = previews; self.actions = actions
+        self.transfers = transfers; self.hosts = hosts
     }
     private func missing(_ what: String) -> BridgeError { BridgeError("\(what) is unavailable.") }
 
@@ -107,6 +111,25 @@ public struct PartialRemoteSession: RemoteAssetServing {
         guard let actions else { throw missing("Remote action") }
         return try await actions.archivedAssets(source: source, root: root)
     }
+    public func upload(_ file: URL, source: BridgeSource, folder: String, replacing: Bool,
+                       progress: @escaping @Sendable (RemoteTransferProgress) -> Void) async throws {
+        guard let transfers else { throw missing("Remote transfer") }
+        try await transfers.upload(file, source: source, folder: folder, replacing: replacing, progress: progress)
+    }
+    public func download(source: BridgeSource, path: String, directory: Bool, to destination: URL,
+                         progress: @escaping @Sendable (RemoteTransferProgress) -> Void) async throws {
+        guard let transfers else { throw missing("Remote transfer") }
+        try await transfers.download(source: source, path: path, directory: directory, to: destination, progress: progress)
+    }
+    public func addHost(name: String, sshHost: String) async throws -> BridgeSource {
+        guard let hosts else { throw missing("Adding a host") }
+        return try await hosts.addHost(name: name, sshHost: sshHost)
+    }
+    public func removeHost(_ source: BridgeSource) async throws {
+        guard let hosts else { throw missing("Removing a host") }
+        try await hosts.removeHost(source)
+    }
+    public func recordOpen(source: BridgeSource, path: String) async { await hosts?.recordOpen(source: source, path: path) }
 }
 
 /// What the app that hosts the reader does for it. The app offers it to the runtime while the reader is open, and

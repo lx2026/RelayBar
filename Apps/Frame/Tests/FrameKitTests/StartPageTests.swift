@@ -86,7 +86,7 @@ import XCTest
     let page = StartPageView(store: store)
     let firstRun = content(store)
     XCTAssertTrue(StartPageView.sections(firstRun, folderStatus: false).isEmpty)
-    XCTAssertFalse(page.canAddPath)
+    XCTAssertTrue(page.canAddPath, "With no host yet, Add Path… still offers Add SSH Host")
     XCTAssertEqual(StartPageView.sections(firstRun, folderStatus: true).map(\.id), ["Recent Folders"])
     let (linked, _, _) = try await fixture()
     XCTAssertTrue(StartPageView(store: linked).canAddPath)

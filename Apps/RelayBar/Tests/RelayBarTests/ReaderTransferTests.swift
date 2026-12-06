@@ -1,0 +1,206 @@
+import BridgeProtocol
+import Foundation
+import XCTest
+@testable import FrameKit
+@testable import RelayBar
+
+/// Upload, download, Export Exact Copy… and the saved hosts, as the reader asks for them through its session with
+/// the broker in the same process.
+@MainActor
+final class ReaderTransferTests: XCTestCase {
+    private struct Fixture {
+        let broker: FrameBridgeBroker
+        let catalog: RemoteServerCatalog
+        let service: ScriptedReaderService
+        let client: RelayRemoteClient
+        let connection: FrameRemoteLink.Connection
+        let root: URL
+        @MainActor func source(_ host: String) throws -> BridgeSource {
+            let server = try XCTUnwrap(catalog.servers(from: []).first { $0.sshHost == host })
+            return broker.source(server)
+        }
+    }
+
+    /// `sftp` puts the real SFTP service, run against a scripted `sftp`, behind the copies.
+    private func fixture(sftp: Bool = false) throws -> Fixture {
+        let suite = "ReaderTransfer.\(UUID())", defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(suite)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        addTeardownBlock { defaults.removePersistentDomain(forName: suite); try? FileManager.default.removeItem(at: root) }
+        let catalog = RemoteServerCatalog(defaults: defaults, sshConfigURL: URL(fileURLWithPath: "/nonexistent"))
+        for host in ["fixture.invalid", "success", "folder", "slow"] { _ = try catalog.add(name: "", sshHost: host) }
+        let real = sftp ? SFTPRemoteFileService(executableURL: Self.scriptedSFTP, forceStopDelay: 0.1, connectionSharing: false) : nil
+        let service = ScriptedReaderService(folder: root.appendingPathComponent("host"), transfers: real)
+        let broker = FrameBridgeBroker(catalog: catalog, transferRoot: root.appendingPathComponent("transfers"),
+                                       makeService: { service })
+        try broker.start()
+        let connection = broker.connection { XCTFail("RelayBar ended the session: \($0.localizedDescription)") }
+        let client = RelayRemoteClient(transport: connection.transport)
+        addTeardownBlock { await client.shutdown(); connection.close(); real?.shutdown(); await broker.shutdown() }
+        return Fixture(broker: broker, catalog: catalog, service: service, client: client, connection: connection, root: root)
+    }
+
+    private static var scriptedSFTP: URL {
+        URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Fixtures/fake-sftp.sh")
+    }
+
+    private func localFile(_ name: String, in fixture: Fixture, bytes: Int = 64) throws -> URL {
+        let folder = fixture.root.appendingPathComponent("local-\(UUID())")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let url = folder.appendingPathComponent(name)
+        try Data(repeating: 7, count: bytes).write(to: url)
+        return url
+    }
+
+    private final class Reports: @unchecked Sendable {
+        private let lock = NSLock(); private var items: [RemoteTransferProgress] = []
+        func add(_ item: RemoteTransferProgress) { lock.lock(); items.append(item); lock.unlock() }
+        var all: [RemoteTransferProgress] { lock.lock(); defer { lock.unlock() }; return items }
+    }
+
+    func testUploadAddsAFileReportsItsBytesAndRefusesANameThatIsTakenUntilReplacing() async throws {
+        let fixture = try fixture(), source = try fixture.source("fixture.invalid")
+        _ = try await fixture.client.list(source: source, path: "/docs")
+        let file = try localFile("report.pdf", in: fixture, bytes: 2_048)
+        let reports = Reports()
+        try await fixture.client.upload(file, source: source, folder: "/docs", replacing: false) { reports.add($0) }
+        XCTAssertEqual(reports.all.last, RemoteTransferProgress(completed: 2_048, total: 2_048))
+
+        let taken = try localFile("notes.md", in: fixture)
+        do {
+            try await fixture.client.upload(taken, source: source, folder: "/docs", replacing: false) { _ in }
+            XCTFail("An upload over a remote file of the same name was not refused")
+        } catch { XCTAssertEqual(error.localizedDescription, FrameBridgeEnvironment.uploadConflict) }
+        try await fixture.client.upload(taken, source: source, folder: "/docs", replacing: true) { _ in }
+        let uploads = await fixture.service.uploads
+        XCTAssertEqual(uploads, ["/docs/report.pdf", "/docs/notes.md", "/docs/notes.md replacing"])
+    }
+
+    func testUploadIntoAFolderRelayBarHasNotListedListsItOnceFirst() async throws {
+        let fixture = try fixture(), source = try fixture.source("fixture.invalid")
+        let file = try localFile("new.txt", in: fixture)
+        try await fixture.client.upload(file, source: source, folder: "/fresh", replacing: false) { _ in }
+        let actions = await fixture.service.actions
+        XCTAssertEqual(actions, ["list", "upload"])
+    }
+
+    func testCancellingAnUploadStopsItAndAFailedOneCanBeSentAgain() async throws {
+        let fixture = try fixture(), source = try fixture.source("fixture.invalid")
+        _ = try await fixture.client.list(source: source, path: "/docs")
+        let file = try localFile("large.bin", in: fixture)
+        await fixture.service.holdUploads()
+        let client = fixture.client
+        let upload = Task { try await client.upload(file, source: source, folder: "/docs", replacing: false) { _ in } }
+        for _ in 0..<400 where !(await fixture.service.holding) { try await Task.sleep(for: .milliseconds(5)) }
+        upload.cancel()
+        do { try await upload.value; XCTFail("A cancelled upload finished") } catch {}
+        for _ in 0..<400 where await fixture.service.cancelled == 0 { try await Task.sleep(for: .milliseconds(5)) }
+        let cancelled = await fixture.service.cancelled
+        XCTAssertEqual(cancelled, 1, "Cancel reaches the copy on the host")
+
+        let fresh = try self.fixture(), freshSource = try fresh.source("fixture.invalid")
+        _ = try await fresh.client.list(source: freshSource, path: "/docs")
+        await fresh.service.failNextUploads(1)
+        do {
+            try await fresh.client.upload(file, source: freshSource, folder: "/docs", replacing: false) { _ in }
+            XCTFail("The failing upload finished")
+        } catch { XCTAssertTrue(error.localizedDescription.contains("Permission denied"), error.localizedDescription) }
+        try await fresh.client.upload(file, source: freshSource, folder: "/docs", replacing: false) { _ in }
+        let names = await fresh.service.remoteNames
+        XCTAssertTrue(names.contains("large.bin"))
+    }
+
+    func testDownloadCopiesAFileAndAFolderWithTheRealServiceAndNoTotalForAFolder() async throws {
+        let fixture = try fixture(sftp: true)
+        let destination = fixture.root.appendingPathComponent("Downloads")
+        try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: true)
+
+        let file = try fixture.source("success")
+        _ = try await fixture.client.list(source: file, path: "/docs")
+        let fileReports = Reports()
+        try await fixture.client.download(source: file, path: "/docs/notes.md", directory: false,
+                                          to: destination.appendingPathComponent("notes.md")) { fileReports.add($0) }
+        XCTAssertEqual(try String(contentsOf: destination.appendingPathComponent("notes.md"), encoding: .utf8), "downloaded")
+        XCTAssertEqual(fileReports.all.last?.total, 7)
+
+        let folder = try fixture.source("folder")
+        _ = try await fixture.client.list(source: folder, path: "/docs")
+        let folderReports = Reports()
+        try await fixture.client.download(source: folder, path: "/docs", directory: true,
+                                          to: destination.appendingPathComponent("docs")) { folderReports.add($0) }
+        XCTAssertEqual(try String(contentsOf: destination.appendingPathComponent("docs/visible.txt"), encoding: .utf8), "visible")
+        XCTAssertTrue(folderReports.all.allSatisfy { $0.total == nil }, "a folder has no total")
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: destination.path).sorted(), ["docs", "notes.md"])
+    }
+
+    func testCancellingADownloadLeavesNoPartialFile() async throws {
+        let fixture = try fixture(sftp: true), source = try fixture.source("slow")
+        let destination = fixture.root.appendingPathComponent("Downloads")
+        try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: true)
+        _ = try await fixture.client.list(source: source, path: "/docs")
+        let client = fixture.client, target = destination.appendingPathComponent("notes.md")
+        let download = Task { try await client.download(source: source, path: "/docs/notes.md", directory: false, to: target) { _ in } }
+        // The scripted host writes part of the file into the service's staging folder, then stalls.
+        func staged() -> Bool {
+            let names = (try? FileManager.default.contentsOfDirectory(atPath: destination.path)) ?? []
+            return names.contains { $0.hasSuffix(".partial") }
+        }
+        for _ in 0..<400 where !staged() { try await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertTrue(staged())
+        download.cancel()
+        do { try await download.value; XCTFail("A cancelled download finished") } catch {}
+        for _ in 0..<400 where staged() { try await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: destination.path), [])
+    }
+
+    func testExportExactCopyTakesAFileOverTheViewingLimitBySize() async throws {
+        let fixture = try fixture(), source = try fixture.source("fixture.invalid")
+        let listed = try await fixture.client.list(source: source, path: "/big")
+        let take = try XCTUnwrap(listed.photos.first { $0.name == "take.mov" })
+        XCTAssertEqual(take.fileSize, 200 * 1_024 * 1_024)
+        do {
+            _ = try await fixture.client.resolve(take, allowVideo: true)
+            XCTFail("The viewer opened a file over its limit")
+        } catch { XCTAssertTrue(error.localizedDescription.contains("Export Exact Copy…"), error.localizedDescription) }
+        let target = fixture.root.appendingPathComponent("take.mov"), reports = Reports()
+        try await fixture.client.download(source: source, path: "/big/take.mov", directory: false, to: target) { reports.add($0) }
+        XCTAssertTrue(FileManager.default.fileExists(atPath: target.path))
+        XCTAssertEqual(reports.all.last?.total, 200 * 1_024 * 1_024)
+    }
+
+    func testAddSSHHostChecksAsTheWindowDoesAndASavedHostCanBeRemoved() async throws {
+        let fixture = try fixture()
+        do {
+            _ = try await fixture.client.addHost(name: "", sshHost: "-oProxyCommand=evil")
+            XCTFail("An invalid SSH host was saved")
+        } catch { XCTAssertEqual(error.localizedDescription, RemoteServerCatalogError.invalidHost.localizedDescription) }
+        do {
+            _ = try await fixture.client.addHost(name: "two\nlines", sshHost: "build.invalid")
+            XCTFail("An invalid name was saved")
+        } catch { XCTAssertEqual(error.localizedDescription, RemoteServerCatalogError.invalidName.localizedDescription) }
+        let added = try await fixture.client.addHost(name: "Build", sshHost: "build.invalid")
+        XCTAssertEqual(added.name, "Build")
+        do {
+            _ = try await fixture.client.addHost(name: "Again", sshHost: "build.invalid")
+            XCTFail("A host was saved twice")
+        } catch {}
+
+        let catalog = try await fixture.client.catalog()
+        XCTAssertTrue(catalog.sources?.contains(added) == true)
+        XCTAssertTrue(catalog.removableSources?.contains(added.id) == true)
+        try await fixture.client.removeHost(added)
+        let after = try await fixture.client.catalog()
+        XCTAssertFalse(after.sources?.contains { $0.id == added.id } == true)
+        XCTAssertFalse(fixture.catalog.servers(from: []).contains { $0.sshHost == "build.invalid" })
+    }
+
+    func testOpeningAFolderIsRecordedInRelayBarsHistory() async throws {
+        let fixture = try fixture(), source = try fixture.source("fixture.invalid")
+        await fixture.client.recordOpen(source: source, path: "/docs")
+        XCTAssertTrue(fixture.catalog.recentLocations(from: []).isEmpty, "only a folder RelayBar has listed is recorded")
+        _ = try await fixture.client.list(source: source, path: "/docs")
+        await fixture.client.recordOpen(source: source, path: "/docs")
+        XCTAssertEqual(fixture.catalog.recentLocations(from: []).map(\.path), ["/docs"])
+    }
+}

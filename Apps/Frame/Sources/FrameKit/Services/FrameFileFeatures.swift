@@ -300,13 +300,13 @@ public final class FrameFileFeatures: ObservableObject {
     var exporter: FrameExportFeature? { runtime?.service(FrameServices.Export.self) }
     var remoteDelete: FrameRemoteDeleteFeature? { runtime?.service(FrameServices.RemoteDelete.self) }
     var remoteArchive: FrameRemoteArchiveFeature? { runtime?.service(FrameServices.RemoteArchive.self) }
-    var remoteExporter: FrameRemoteExportFeature? { runtime?.service(FrameServices.RemoteExport.self) }
+    var remoteTransfers: FrameRemoteTransfersFeature? { runtime?.service(FrameServices.RemoteTransfers.self) }
     public var canTrash: Bool { trash?.isActive == true }
     public var canArchive: Bool { archive?.isActive == true }
     public var canExport: Bool { exporter?.isActive == true }
     public var canRemoteDelete: Bool { remoteDelete?.isActive == true }
     public var canRemoteArchive: Bool { remoteArchive?.isActive == true }
-    public var canRemoteExport: Bool { remoteExporter?.isActive == true }
+    public var canRemoteTransfer: Bool { remoteTransfers?.isActive == true }
     public var undoCount: Int { history.groups.count }
     public var undoAssetCount: Int { history.groups.last?.files.count ?? 0 }
     public var undoTitle: String { history.groups.last.map { "Undo Trash \($0.files.count) Assets" } ?? "Undo Trash" }

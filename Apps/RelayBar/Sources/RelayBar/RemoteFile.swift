@@ -1,3 +1,4 @@
+import BridgeProtocol
 import PreviewSupport
 import Foundation
 
@@ -314,7 +315,7 @@ enum RemoteFileError: LocalizedError, Equatable {
         case .invalidUploadSource:
             return "Choose one local regular file to upload."
         case .uploadConflict:
-            return "A remote item with this name already exists."
+            return FrameBridgeEnvironment.uploadConflict
         case .unsupportedUploadTarget:
             return "RelayBar will not replace a remote folder or symbolic link."
         case .uploadCapabilityUnavailable(let capability):

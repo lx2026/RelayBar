@@ -17,6 +17,26 @@ final class FrameRemoteLibraryFeature {
         let session = session
         return try await context.perform { try await session.catalog() }
     }
+    private func hosts() throws -> (FeatureContext, any RemoteHostServing) {
+        guard let context, !closed, let hosts = session as? any RemoteHostServing else {
+            throw CompositionError("Hosts are kept in RelayBar, which is unavailable.")
+        }
+        return (context, hosts)
+    }
+    /// Add SSH Host: RelayBar checks and saves it.
+    func addHost(name: String, sshHost: String) async throws -> BridgeSource {
+        let (context, hosts) = try hosts()
+        return try await context.perform { try await hosts.addHost(name: name, sshHost: sshHost) }
+    }
+    func removeHost(_ source: BridgeSource) async throws {
+        let (context, hosts) = try hosts()
+        try await context.perform { try await hosts.removeHost(source) }
+    }
+    /// The folder the reader opened goes into RelayBar's history.
+    func recordOpen(source: BridgeSource, path: String) async {
+        guard let (context, hosts) = try? hosts() else { return }
+        _ = try? await context.perform { await hosts.recordOpen(source: source, path: path) }
+    }
     func owns(_ index: RemoteFolderIndex) -> Bool { indexes.values.contains { $0 === index } && !index.isStopped }
     func scan(_ index: RemoteFolderIndex, path: String, publish: @escaping @MainActor (RemoteScanSnapshot) -> Void) async throws {
         guard let context, !closed, owns(index) else { throw CompositionError("Remote folder is no longer active.") }

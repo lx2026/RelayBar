@@ -279,6 +279,11 @@ final class RemoteServerCatalog {
         return server
     }
 
+    /// The saved host reached the same way as `server`, whichever list `server` came from.
+    func savedServerID(for server: RemoteServer) -> UUID? {
+        savedRecords.first { $0.connectionIdentity == server.connectionIdentity }?.id
+    }
+
     func isSavedServer(id: UUID) -> Bool {
         savedRecords.contains { $0.id == id }
     }

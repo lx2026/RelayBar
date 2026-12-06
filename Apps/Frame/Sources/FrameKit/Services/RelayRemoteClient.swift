@@ -280,7 +280,7 @@ public actor RelayRemoteClient: RemoteAssetServing {
     let key = key(photo, entry)
     if let value = cache[key], (try? value.0.validate()) != nil { cache[key]?.1 = .now; return value.0 }
     let limit: Int64 = Int64(PreviewLimits.original)
-    guard entry.size <= limit else { throw BridgeError("\(entry.name) exceeds the remote viewer limit. Download it in the Remote Files window instead.") }
+    guard entry.size <= limit else { throw BridgeError("\(entry.name) exceeds the remote viewer limit. Use Export Exact Copy… instead.") }
     await slots.acquire(priority: priority)
     do {
       try Task.checkCancellation()
@@ -613,15 +613,19 @@ public actor RelayRemoteClient: RemoteAssetServing {
       self.releases.removeValue(forKey: id)
     }
   }
-  func operation(_ request: BridgeRequest, photoID: String? = nil, replyTimeout: Duration? = nil) async throws -> BridgeResponse {
+  /// `deadline` bounds the whole request, nil for a transfer that reports its `bytes` until it ends.
+  func operation(_ request: BridgeRequest, photoID: String? = nil, replyTimeout: Duration? = nil,
+                 deadline limit: Duration? = .seconds(180),
+                 bytes: (@Sendable (Int64, Int64?) -> Void)? = nil) async throws -> BridgeResponse {
     var jobID: UUID?
     do {
       var response = try await send(request, within: replyTimeout)
       jobID = response.jobID
-      let deadline = ContinuousClock.now.advanced(by: .seconds(180))
+      let deadline = limit.map { ContinuousClock.now.advanced(by: $0) }
       while response.status == "pending" {
         try Task.checkCancellation()
-        guard let id = response.jobID, ContinuousClock.now < deadline else { throw BridgeError("Remote request timed out. Retry when the host is available.") }
+        guard let id = response.jobID, deadline.map({ ContinuousClock.now < $0 }) ?? true else { throw BridgeError("Remote request timed out. Retry when the host is available.") }
+        bytes?(response.completedBytes ?? 0, response.totalBytes)
         if let photoID {
           let done = ByteCountFormatter.string(fromByteCount: response.completedBytes ?? 0, countStyle: .file)
           let total = ByteCountFormatter.string(fromByteCount: response.totalBytes ?? 0, countStyle: .file)

@@ -20,14 +20,14 @@ struct ReaderColumn: View {
   var body: some View {
     VStack(spacing: 0) {
       content
-      if store.isFileOperation { OperationStrip(store: store) }
+      if store.isFileOperation || store.transfer != nil { OperationStrip(store: store) }
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity)
     .background(FramePalette.paper)
     .overlay(alignment: .bottom) {
       if let notice = store.notice {
         NoticeView(notice: notice, store: store)
-          .padding(.bottom, store.isFileOperation ? 48 : 16).padding(.horizontal, FrameMetrics.inset)
+          .padding(.bottom, store.isFileOperation || store.transfer != nil ? 48 : 16).padding(.horizontal, FrameMetrics.inset)
       }
     }
   }
@@ -383,24 +383,55 @@ struct WorkspaceMessage<Actions: View>: View {
   }
 }
 
-/// While a file operation runs: its progress, how far it has got, and Cancel where it can be cancelled.
-private struct OperationStrip: View {
+/// While a file operation runs: its progress, how far it has got, and Cancel where it can be cancelled. An upload or a
+/// download counts bytes, and after a failure keeps its reason with Retry and Dismiss.
+struct OperationStrip: View {
   @ObservedObject var store: LibraryStore
   var body: some View {
     HStack(spacing: 10) {
-      ProgressView(value: Double(store.operationProgress), total: Double(max(1, store.operationTotal)))
-        .frame(width: 100).controlSize(.small)
-      Text("\(store.operationTitle) \(store.operationProgress) of \(store.operationTotal)")
-        .font(.system(size: 12).monospacedDigit()).foregroundStyle(FramePalette.muted).lineLimit(1)
-      Spacer(minLength: 8)
-      if store.operationTitle != "Restoring from Trash" && !(store.isRemote && store.operationTitle == "Deleting") {
-        Button("Cancel", action: store.cancelFileOperation).controlSize(.small)
-      }
+      if let transfer = store.transfer { transferRow(transfer) } else { operationRow }
     }
     .padding(.leading, FrameMetrics.readerLeading).padding(.trailing, FrameMetrics.readerTrailing)
     .frame(height: 32)
     .background(FramePalette.panel)
     .overlay(alignment: .top) { Hairline() }
+  }
+
+  @ViewBuilder private var operationRow: some View {
+    ProgressView(value: Double(store.operationProgress), total: Double(max(1, store.operationTotal)))
+      .frame(width: 100).controlSize(.small)
+    Text("\(store.operationTitle) \(store.operationProgress) of \(store.operationTotal)")
+      .font(.system(size: 12).monospacedDigit()).foregroundStyle(FramePalette.muted).lineLimit(1)
+    Spacer(minLength: 8)
+    if store.operationTitle != "Restoring from Trash" && !(store.isRemote && store.operationTitle == "Deleting") {
+      Button("Cancel", action: store.cancelFileOperation).controlSize(.small)
+    }
+  }
+
+  @ViewBuilder private func transferRow(_ transfer: FileTransfer) -> some View {
+    if let failure = transfer.failure {
+      Image(systemName: "exclamationmark.triangle").foregroundStyle(FramePalette.muted).accessibilityHidden(true)
+      Text("\(transfer.title) · \(failure)")
+        .font(.system(size: 12)).foregroundStyle(FramePalette.ink).lineLimit(1).truncationMode(.middle).help(failure)
+      Spacer(minLength: 8)
+      Button("Retry", action: store.retryTransfer).controlSize(.small)
+      Button("Dismiss", action: store.dismissTransfer).controlSize(.small)
+    } else {
+      if let total = transfer.progress.total, total > 0 {
+        ProgressView(value: Double(min(transfer.progress.completed, total)), total: Double(total))
+          .frame(width: 100).controlSize(.small)
+      } else {
+        ProgressView().controlSize(.small).frame(width: 100, alignment: .leading)
+      }
+      Text("\(transfer.title) \(transfer.bytes)")
+        .font(.system(size: 12).monospacedDigit()).foregroundStyle(FramePalette.muted).lineLimit(1).truncationMode(.middle)
+      Spacer(minLength: 8)
+      if transfer.phase == .cancelling {
+        Button("Canceling…") {}.controlSize(.small).disabled(true)
+      } else {
+        Button("Cancel", action: store.cancelTransfer).controlSize(.small)
+      }
+    }
   }
 }
 
@@ -435,7 +466,7 @@ private struct MediaStage: View {
             Button("Retry", action: store.refresh).buttonStyle(FilledButtonStyle())
           }
         } else if photo.format.isVideo {
-          VideoStage(photo: photo, playback: store.playback)
+          VideoStage(photo: photo, playback: store.playback, store: store)
         } else {
           GeometryReader { geometry in
             let shown = store.originalPreview ?? photo
@@ -500,6 +531,8 @@ private struct StageLayout: Layout {
 struct VideoStage: View {
   let photo: PhotoItem
   @ObservedObject var playback: PlaybackController
+  /// Offers Export Exact Copy… when the video is over the reader's limit.
+  var store: LibraryStore? = nil
   @EnvironmentObject private var previews: FrameComposition
   var body: some View {
     Group {
@@ -510,7 +543,13 @@ struct VideoStage: View {
           if photo.remote == nil {
             Button("Reveal in Finder") { NSWorkspace.shared.activateFileViewerSelecting([photo.url]) }.buttonStyle(FilledButtonStyle())
           } else {
-            Button("Retry") { previews.preparePlayback(photo, downloadOriginal: true) }.buttonStyle(FilledButtonStyle())
+            HStack(spacing: 10) {
+              Button("Retry") { previews.preparePlayback(photo, downloadOriginal: true) }.buttonStyle(FilledButtonStyle())
+              if let store, store.exceedsViewingLimit(photo) {
+                Button("Export Exact Copy…", action: store.exportSelected).buttonStyle(FilledButtonStyle(prominent: false))
+                  .disabled(!store.canExport)
+              }
+            }
           }
         }
       } else if let player = playback.player {

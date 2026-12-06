@@ -74,18 +74,35 @@ final class FrameRemoteArchiveFeature {
     }
 }
 
+/// Upload and download between this Mac and the folder on show, with no size limit. Each transfer is work of this
+/// feature, so it stops when the feature or the session goes.
 @MainActor
-final class FrameRemoteExportFeature {
+final class FrameRemoteTransfersFeature {
     private weak var context: FeatureContext?
     private let session: any RemoteAssetServing
     var isActive: Bool { context?.isActive == true }
     init(_ context: FeatureContext, session: any RemoteAssetServing) {
         self.context = context; self.session = session
     }
-    func resolve(_ photo: PhotoItem) async throws -> PhotoItem {
-        guard let context else { throw CompositionError("Remote export is unavailable.") }
-        let session = session
-        return try await context.perform { try await session.resolve(photo, includeCompanions: true, allowVideo: true) }
+    private func transfers() throws -> (FeatureContext, any RemoteTransferServing) {
+        guard let context, let transfers = session as? any RemoteTransferServing else {
+            throw CompositionError("Remote transfers are unavailable.")
+        }
+        return (context, transfers)
+    }
+    func upload(_ file: URL, source: BridgeSource, folder: String, replacing: Bool,
+                progress: @escaping @Sendable (RemoteTransferProgress) -> Void) async throws {
+        let (context, transfers) = try transfers()
+        try await context.perform {
+            try await transfers.upload(file, source: source, folder: folder, replacing: replacing, progress: progress)
+        }
+    }
+    func download(source: BridgeSource, path: String, directory: Bool, to destination: URL,
+                  progress: @escaping @Sendable (RemoteTransferProgress) -> Void) async throws {
+        let (context, transfers) = try transfers()
+        try await context.perform {
+            try await transfers.download(source: source, path: path, directory: directory, to: destination, progress: progress)
+        }
     }
 }
 
@@ -113,9 +130,9 @@ struct RemoteArchiveFeature: Feature {
     }
 }
 
-struct RemoteExportFeature: Feature {
+struct RemoteTransfersFeature: Feature {
     @Need(FrameServices.RelaySession.self) var session
-    @Offer(FrameServices.RemoteExport.self) var export
+    @Offer(FrameServices.RemoteTransfers.self) var transfers
 
-    func run(_ context: FeatureContext) async throws { export.set(FrameRemoteExportFeature(context, session: session)) }
+    func run(_ context: FeatureContext) async throws { transfers.set(FrameRemoteTransfersFeature(context, session: session)) }
 }

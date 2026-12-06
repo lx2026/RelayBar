@@ -106,6 +106,18 @@ public enum MarkdownRenderer {
         return page
     }
 
+    /// A whole JSON file as one code block, coloured as a fenced JSON block is, without the block's bar, at any size.
+    public static func jsonDocument(_ code: String) -> String {
+        var markup = "<article class=\"markdown\"><figure class=\"code\">"
+        if let highlighted = CodeHighlighter.shared.json(code) {
+            markup += "<pre class=\"light\"><code>\(highlighted.light)</code></pre>"
+            markup += "<pre class=\"dark\"><code>\(highlighted.dark)</code></pre>"
+        } else {
+            markup += "<pre><code>\(escaped(code))</code></pre>"
+        }
+        return markup + "</figure></article>"
+    }
+
     /// The text with "\r\n" and a lone "\r" each made "\n". A text without "\r" is returned as it is.
     public static func normalizedLineEndings(_ text: String) -> String {
         guard text.utf8.contains(UInt8(ascii: "\r")) else { return text }

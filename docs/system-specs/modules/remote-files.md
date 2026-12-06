@@ -53,7 +53,7 @@ without adding search, indexing, mounting, or editing.
 
 Folder and preview toolbars offer **Open in Viewer** (help "Open this folder and selected media in the full viewer", or "…selected asset…" in a preview). It opens the reader at that folder with the selection on show, by a direct call; with the reader's remote folders hidden it says so. See [Reader](frame-viewer.md). RelayBar retains connection ownership and its own upload/delete behavior.
 
-The reader's navigation is history-neutral, including explicit subfolder opens. Host-side previews/metadata, direct permanent Delete without confirmation, and separate Archive/Restore are supported; originals transfer only on explicit request, bounded only by the bridge's 100 MiB per-file limit rather than RelayBar's own preview limits. RelayBar's own browser still owns recent-history updates.
+Opening a folder in the reader records it in this window's history, once per open; moving inside the reader's library does not. Host-side previews/metadata, Delete with a 5-second Undo, and separate Archive/Restore are supported; originals for viewing transfer only on explicit request, bounded by the bridge's 100 MiB per-file limit rather than RelayBar's own preview limits. The reader's Upload…, Download Folder… and Export Exact Copy… use this window's staged upload and download, with no size limit, and its Add SSH Host checks and saved-host removal. See [Reader](frame-viewer.md#upload-download-folder-and-export).
 
 - The top bar contains **Back**, the exact current path, **Refresh**, **Select**,
   and **Upload…**. **Select** appears only when the folder contains a regular

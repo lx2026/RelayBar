@@ -173,7 +173,7 @@ struct FileTree: NSViewRepresentable {
       self.store = store
       guard let outline else { return }
       let expanded = store.remoteFolders?.expanded ?? store.localFolders?.expanded ?? [""]
-      let key = "\(store.activeRootID?.uuidString ?? "")|\(store.remoteFolders?.rootPath ?? "")|\(store.localFolders?.revision ?? store.remoteFolders?.revision ?? 0)|\(store.showsSidecarFiles)|\(String(describing: store.revealedFolder))|\(expanded.hashValue)|\(expanded.count)"
+      let key = "\(store.activeRootID?.uuidString ?? "")|\(store.remoteFolders?.rootPath ?? "")|\(store.localFolders?.revision ?? store.remoteFolders?.revision ?? 0)|\(store.showsSidecarFiles)|\(String(describing: store.revealedFolder))|\(expanded.hashValue)|\(expanded.count)|\(store.deletionHidden.hashValue)"
       updating = true
       defer { updating = false }
       if key != signature {
@@ -218,7 +218,7 @@ struct FileTree: NSViewRepresentable {
         expansion = expanded
       }
       // Pins, the root row's actions and its progress are drawn by the cells; refresh them in place.
-      let state = "\(store.favorites.hashValue)|\(store.openedTimes.hashValue)|\(store.folderBaselines.hashValue)|\(store.isScanning || store.isScanningSubfolders)|\(store.isFileOperation)|\(store.canRefresh)|\(store.remotePath)"
+      let state = "\(store.favorites.hashValue)|\(store.openedTimes.hashValue)|\(store.folderBaselines.hashValue)|\(store.isScanning || store.isScanningSubfolders)|\(store.isFileOperation)|\(store.canRefresh)|\(store.canUpload)|\(store.remotePath)"
       if state != decoration {
         decoration = state
         let rows = outline.rows(in: outline.visibleRect)
@@ -287,6 +287,11 @@ struct FileTree: NSViewRepresentable {
         }
       }
       add("Refresh", key: "r", enabled: store.canRefresh) { [weak self] in self?.store.refresh() }
+      if store.isRemote {
+        menu.addItem(.separator())
+        add("Upload…", key: "", enabled: store.canUpload) { [weak self] in self?.store.uploadFile() }
+        add("Download Folder…", key: "", enabled: store.canDownloadFolder) { [weak self] in self?.store.downloadFolder() }
+      }
       return menu
     }
     func outlineViewSelectionDidChange(_ notification: Notification) {

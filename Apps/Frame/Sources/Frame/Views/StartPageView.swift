@@ -12,6 +12,7 @@ struct StartPageView: View {
   @State private var expanded = false
   @State private var selection: String?
   @State private var addPath: AddPathChoice?
+  @State private var removal: BridgeSource?
 
   private struct Revision: Equatable {
     var recent: [UUID]
@@ -61,6 +62,14 @@ struct StartPageView: View {
     .sheet(item: $addPath) { choice in
       AddPathSheet(store: store, hosts: store.remoteHosts, host: choice.host?.id ?? store.remoteHosts.first?.id)
     }
+    // The Remote Files window's confirmation, word for word.
+    .confirmationDialog("Remove this saved host?", isPresented: Binding(get: { removal != nil }, set: { if !$0 { removal = nil } }),
+                        presenting: removal) { source in
+      Button("Remove Saved Host", role: .destructive) { Task { await store.removeHost(source) } }
+      Button("Cancel", role: .cancel) {}
+    } message: { _ in
+      Text("Its recent paths are removed. Forwarding profiles and SSH config will not change.")
+    }
   }
 
   private var field: some View {
@@ -87,7 +96,8 @@ struct StartPageView: View {
     }
   }
 
-  var canAddPath: Bool { !store.remoteHosts.isEmpty }
+  /// Add Path… opens while the catalog answers, with no hosts too: its Add Host… adds the first.
+  var canAddPath: Bool { store.remoteCatalogError == nil }
 
   @ViewBuilder private func rows(_ content: StartPageContent) -> some View {
     ForEach(Self.sections(content, folderStatus: statusLines)) { section in
@@ -120,6 +130,13 @@ struct StartPageView: View {
     .disabled(!enabled(row))
     .contextMenu {
       if case .recent(let id) = row.destination { Button("Remove from Recents") { store.removeRecent(id) } }
+      if case .host(let source) = row.destination {
+        Button("Add Path…") { addPath = AddPathChoice(host: source) }.disabled(store.isFileOperation)
+        if store.removableHosts.contains(source.id) {
+          Divider()
+          Button("Remove Saved Host…", role: .destructive) { removal = source }.disabled(store.isFileOperation)
+        }
+      }
     }
     .id(row.id)
   }
@@ -195,12 +212,13 @@ private struct AddPathChoice: Identifiable {
   var id: String { host?.id ?? "" }
 }
 
-/// Add Path… with the copy RelayBar's own sheet has. Hosts are still added in RelayBar.
+/// Add Path… with the copy RelayBar's own sheet has, and its Add Host….
 struct AddPathSheet: View {
   @ObservedObject var store: LibraryStore
   let hosts: [BridgeSource]
   @State var host: String?
   @State private var path = ""
+  @State private var addingHost = false
   @FocusState private var pathFocused: Bool
   @Environment(\.dismiss) private var dismiss
 
@@ -216,12 +234,19 @@ struct AddPathSheet: View {
       }
       VStack(alignment: .leading, spacing: 6) {
         Text("Host").font(.caption.weight(.medium))
-        Picker("Host", selection: $host) {
-          ForEach(hosts) { Text($0.name).tag(Optional($0.id)) }
-        }.labelsHidden().disabled(hosts.isEmpty)
-          .onChange(of: hosts) { _, sources in
-            if !sources.contains(where: { $0.id == host }) { host = sources.first?.id }
+        HStack(spacing: 8) {
+          if hosts.isEmpty {
+            Text("No SSH hosts available").foregroundStyle(FramePalette.muted).frame(maxWidth: .infinity, alignment: .leading)
+          } else {
+            Picker("Host", selection: $host) {
+              ForEach(hosts) { Text($0.name).tag(Optional($0.id)) }
+            }.labelsHidden().frame(maxWidth: .infinity)
+              .onChange(of: hosts) { _, sources in
+                if !sources.contains(where: { $0.id == host }) { host = sources.first?.id }
+              }
           }
+          Button("Add Host…") { addingHost = true }.disabled(store.isFileOperation)
+        }
       }
       VStack(alignment: .leading, spacing: 6) {
         Text("Remote path").font(.caption.weight(.medium))
@@ -237,6 +262,7 @@ struct AddPathSheet: View {
     .padding(20).frame(width: 430)
     .foregroundStyle(FramePalette.ink).background(FramePalette.paper)
     .onAppear { pathFocused = true }
+    .sheet(isPresented: $addingHost) { AddSSHHostSheet(store: store) { host = $0.id } }
   }
 
   private func open() {
@@ -244,5 +270,58 @@ struct AddPathSheet: View {
     let path = path
     dismiss()
     Task { await store.openRemotePath(source, path: path) }
+  }
+}
+
+/// The Remote Files window's Add SSH Host sheet: the same fields and words. RelayBar checks the host and saves it.
+struct AddSSHHostSheet: View {
+  @ObservedObject var store: LibraryStore
+  /// Told the host once RelayBar has saved it.
+  let added: (BridgeSource) -> Void
+  @State private var name = ""
+  @State private var sshHost = ""
+  @State private var errorMessage: String?
+  @State private var adding = false
+  @FocusState private var hostFocused: Bool
+  @Environment(\.dismiss) private var dismiss
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 16) {
+      Text("Add SSH Host").font(.title3.weight(.semibold))
+      VStack(alignment: .leading, spacing: 6) {
+        Text("Name · Optional").font(.caption.weight(.medium))
+        TextField("Development server", text: $name).textFieldStyle(.roundedBorder)
+      }
+      VStack(alignment: .leading, spacing: 6) {
+        Text("SSH host").font(.caption.weight(.medium))
+        TextField("user@server", text: $sshHost).textFieldStyle(.roundedBorder).focused($hostFocused).onSubmit(add)
+        Text("RelayBar uses your existing OpenSSH config, keys, and agent.").font(.caption2).foregroundStyle(FramePalette.muted)
+      }
+      if let errorMessage { Text(errorMessage).font(.caption).foregroundStyle(.red) }
+      HStack {
+        Spacer()
+        Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+        Button("Add Host", action: add).buttonStyle(.borderedProminent)
+          .disabled(adding || sshHost.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+          .keyboardShortcut(.defaultAction)
+      }
+    }
+    .padding(20).frame(width: 360)
+    .foregroundStyle(FramePalette.ink).background(FramePalette.paper)
+    .onAppear { hostFocused = true }
+  }
+
+  private func add() {
+    guard !adding, !sshHost.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+    adding = true
+    let name = name, sshHost = sshHost
+    Task {
+      defer { adding = false }
+      do {
+        let source = try await store.addHost(name: name, sshHost: sshHost)
+        added(source)
+        dismiss()
+      } catch { errorMessage = error.localizedDescription }
+    }
   }
 }

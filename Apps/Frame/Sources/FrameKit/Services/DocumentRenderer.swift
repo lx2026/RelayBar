@@ -80,7 +80,7 @@ import WebKit
   private var historyIndex = -1
   private let parser = DocumentParser()
   private let client: (any RemoteAssetServing)?
-  private var documentLimit = DocumentResources.documentLimit
+  public private(set) var documentLimit = DocumentResources.documentLimit
   private var work = EffectScope()
   private var retirement: Task<Void, Never>?
   private var active = false
@@ -326,7 +326,8 @@ import WebKit
       var url = URLComponents(); url.scheme = "frame-document"; url.host = source.host; url.path = "/" + path
       guard let navigation = webView.load(URLRequest(url: url.url!)) else { throw BridgeError("Preview could not open. Retry.") }
       pendingPage = (navigation, location, path)
-      pendingDocument = DisplayedDocument(location: location, path: path, data: data, showsSource: showsSource, positioned: page.positioned)
+      pendingDocument = DisplayedDocument(location: location, path: path, data: data, showsSource: showsSource, positioned: page.positioned,
+                                          formattedJSON: page.formattedJSON)
     } catch {
       guard generation == token, !Task.isCancelled else { return }
       self.error = (error as NSError).domain == NSCocoaErrorDomain && (error as NSError).code == CocoaError.fileReadNoSuchFile.rawValue
