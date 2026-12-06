@@ -4,6 +4,9 @@ import Foundation
 
 public struct ScanResult: Sendable {
   public var reviewLibrary: RemoteReviewLibrary?
+  /// The host has no Python 3: RelayBar listed this folder over SFTP alone, and nothing that needs its helper (host
+  /// search, comments, archive, thumbnails) is offered for it.
+  public var limitedHost = false
   public let photos: [PhotoItem]
   public let rootFolder: FolderNode
   public let warnings: [String]

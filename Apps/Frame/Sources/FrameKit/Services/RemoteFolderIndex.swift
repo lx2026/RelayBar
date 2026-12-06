@@ -37,6 +37,8 @@ import Foundation
   @Published public private(set) var loading: Set<String> = []
   public private(set) var revision = 0
   public private(set) var reviewLibrary: RemoteReviewLibrary?
+  /// The host has no Python 3, as its latest listing said.
+  public private(set) var limitedHost = false
   private let rootLoader: Loader?
   private let loader: Loader
   private struct Cached { let result: ScanResult; let date: Date; var used: Date }
@@ -123,7 +125,9 @@ import Foundation
       guard let old = cache[path] else { continue }
       let photos = old.result.photos.filter { !paths.contains($0.relativePath) }
       let files = old.result.files.filter { !paths.contains($0.relativePath) }
-      cache[path] = Cached(result: ScanResult(photos: photos, rootFolder: old.result.rootFolder, files: files), date: old.date, used: old.used)
+      var result = ScanResult(photos: photos, rootFolder: old.result.rootFolder, files: files)
+      result.reviewLibrary = old.result.reviewLibrary; result.limitedHost = old.result.limitedHost
+      cache[path] = Cached(result: result, date: old.date, used: old.used)
     }
     objectWillChange.send()
   }
@@ -202,6 +206,7 @@ import Foundation
       throw BridgeError("Folder tree limit reached. Open a smaller folder.")
     }
     if path == rootPath { reviewLibrary = result.reviewLibrary }
+    limitedHost = result.limitedHost
     nodes[path] = Node(path: path, children: children, isLoaded: true, count: result.photos.count, prepared: result.rootFolder.quickName)
     for child in result.rootFolder.children where nodes[child.relativePath] == nil {
       nodes[child.relativePath] = Node(path: child.relativePath, prepared: child.quickName)

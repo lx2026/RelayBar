@@ -572,7 +572,7 @@ final class RecordingShell {
 }
 
 @MainActor
-private final class HostFixture {
+final class HostFixture {
     let app: RelayBarComposition
     let shell = RecordingShell()
     private let suite: String

@@ -79,6 +79,8 @@ public struct BridgeRequest: Codable, Equatable, Sendable {
   /// Add SSH Host: the optional name and the host as typed.
   public var hostName: String?
   public var sshHost: String?
+  /// List: try the host's helper again even though this session found the host has no Python 3 (Refresh, Retry).
+  public var recheck: Bool?
   public init(_ operation: String) { self.operation = operation }
 }
 public struct BridgeDeleteTarget: Codable, Equatable, Sendable {
@@ -114,6 +116,9 @@ public struct BridgeResponse: Codable, Sendable {
   public var completedBytes: Int64?
   public var totalBytes: Int64?
   public var asset: BridgeAssetResult?
+  /// List: the host has no Python 3, so this listing came over SFTP alone. Nothing that needs the helper (host
+  /// search, comments, archive, thumbnails) is offered for it, and no library is opened.
+  public var limited: Bool?
   public init(error: String? = nil, sessionFailure: BridgeSessionFailure? = nil) {
     self.error = error; self.sessionFailure = sessionFailure
   }

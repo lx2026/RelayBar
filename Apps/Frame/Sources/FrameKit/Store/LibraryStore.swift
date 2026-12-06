@@ -131,6 +131,14 @@ public final class LibraryStore: ObservableObject {
   @Published public private(set) var remoteCatalogError: String?
   @Published public private(set) var isLoadingRemoteLocations = false
   public var isRemote: Bool { remoteSource != nil }
+  /// The host on show has no Python 3. RelayBar lists, opens, copies and deletes its files over SFTP alone; search
+  /// on the host, comments, archive and thumbnails need its helper and are off.
+  public var isLimitedHost: Bool { isRemote && remoteFolders?.limitedHost == true }
+  public static let limitedHostNotice = "This host has no Python 3. Search covers names in loaded folders only. Comments, archive and thumbnails are unavailable."
+  /// Hosts whose notice has been shown in this reader session.
+  private var noticedLimitedHosts: Set<String> = []
+  /// Whether the Archive can be shown for the library on show.
+  public var canShowArchive: Bool { isRemote ? previews.files.canRemoteArchive && !isLimitedHost : previews.files.canArchive }
   public var availableFilters: [PhotoFilter] { PhotoFilter.allCases }
   @Published public private(set) var originalPreview: PhotoItem?
   @Published public private(set) var isLoadingOriginal = false
@@ -615,7 +623,7 @@ public final class LibraryStore: ObservableObject {
     Array(Dictionary(items.flatMap(\.exportMembers).map { ($0.relativePath, $0) }, uniquingKeysWith: { first, _ in first }).values)
   }
   public var selectedByteCount: Int64 { uniqueMembers(selectedGridPhotos).reduce(0) { $0 + $1.size } }
-  public var canArchive: Bool { canMutateSelection && (isRemote ? previews.files.canRemoteArchive : previews.files.canArchive) }
+  public var canArchive: Bool { canMutateSelection && (isRemote ? previews.files.canRemoteArchive && !isLimitedHost : previews.files.canArchive) }
   public var deleteTitle: String { isRemote ? "Delete" : "Move to Trash" }
   public var groupedActionHelp: String? {
     if actionPhotos.contains(where: { $0.companionOwnerID != nil }) {
@@ -937,6 +945,7 @@ public final class LibraryStore: ObservableObject {
         \(result.rootFolder.children.count, privacy: .public) folders, \(result.files.count, privacy: .public) files
         """)
       recordListing(folder: path, files: result.files)
+      if isLimitedHost, noticedLimitedHosts.insert(source.id).inserted { showNotice(Self.limitedHostNotice) }
       // Opening a folder, not refreshing it or moving to another folder of the library, goes into RelayBar's one
       // history, once.
       if !preserveSelection, !browseFolder {
@@ -1191,7 +1200,7 @@ public final class LibraryStore: ObservableObject {
   }
   public func setFilter(_ newFilter: PhotoFilter) {
     guard !isClosing, !isFileOperation, availableFilters.contains(newFilter) else { return }
-    if newFilter == .archive, !(isRemote ? previews.files.canRemoteArchive : previews.files.canArchive) { return }
+    if newFilter == .archive, !canShowArchive { return }
     let wasCollection = filter == .archive
     filter = newFilter
     if isRemote {
@@ -1724,6 +1733,9 @@ public final class LibraryStore: ObservableObject {
     if isRemote && search.isActive { search.restart() }
     let requestedGeneration = scanGeneration
     documentRevision += 1
+    // Refresh, and Retry with it, is when a host found to have no Python 3 is asked again.
+    let recheck: BridgeSource? = isLimitedHost ? remoteSource : nil
+    let library = previews.remoteLibrary.feature
     if selectedPhoto?.format.isDocument == true, canRefresh, filter != .archive {
       let path = selectedFolderPath, rootID = activeRootID
       let remote = remoteFolders, local = localFolders
@@ -1731,6 +1743,7 @@ public final class LibraryStore: ObservableObject {
       if remote == nil { scanIfNeeded(force: true) }
       _ = try? presentation.task { [self] in
         guard !isClosing, scanGeneration == requestedGeneration else { return }
+        if let recheck { await library?.recheckHelper(recheck) }
         do {
           let result: ScanResult
           if let tree = remote { tree.invalidate(path); result = try await tree.load(path) }
@@ -1748,6 +1761,7 @@ public final class LibraryStore: ObservableObject {
       let path = remotePath, archived = filter == .archive
       _ = try? presentation.task { [self] in
         guard !isClosing, scanGeneration == requestedGeneration else { return }
+        if let recheck { await library?.recheckHelper(recheck) }
         if archived { await loadRemoteArchive() }
         else { await openRemote(source, path: path, preserveSelection: true) }
       }

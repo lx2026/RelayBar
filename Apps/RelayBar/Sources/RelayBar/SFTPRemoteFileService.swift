@@ -484,6 +484,7 @@ final class SFTPRemoteFileService: RemoteFileServing, @unchecked Sendable {
                                    frameHelper: true, keepSearchInputOpen: ["search", "names"].contains(input.action))
         guard !result.exceededOutputLimit else { throw BridgeError("Remote preview exceeded its output limit.") }
         guard result.status == 0 else {
+            if FrameRemoteHelper.lacksPython(status: result.status, diagnostics: result.error) { throw FrameHelperMissing() }
             let message = Self.friendlyMessage(from: result.error)
             if ConnectionFailure.allCases.contains(where: { $0.message == message }) { throw BridgeError(message) }
             throw BridgeError("Remote helper failed. Python 3 is required on this host. " + message)

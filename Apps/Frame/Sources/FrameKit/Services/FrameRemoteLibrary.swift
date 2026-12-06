@@ -37,6 +37,12 @@ final class FrameRemoteLibraryFeature {
         guard let (context, hosts) = try? hosts() else { return }
         _ = try? await context.perform { await hosts.recordOpen(source: source, path: path) }
     }
+    /// Refresh or Retry on a host with no Python 3: its next listing tries the helper again.
+    func recheckHelper(_ source: BridgeSource) async {
+        guard let context, isActive else { return }
+        let session = session
+        _ = try? await context.perform { await session.recheckHelper(source) }
+    }
     func owns(_ index: RemoteFolderIndex) -> Bool { indexes.values.contains { $0 === index } && !index.isStopped }
     func scan(_ index: RemoteFolderIndex, path: String, publish: @escaping @MainActor (RemoteScanSnapshot) -> Void) async throws {
         guard let context, !closed, owns(index) else { throw CompositionError("Remote folder is no longer active.") }

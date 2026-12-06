@@ -24,6 +24,21 @@ public enum ImageMetadataReader {
         return result
       }
       var result: ImageMetadata
+      if remote.limitedHost {
+        // No helper to read it on the host: the original fetched for showing is read here, with its companions.
+        do {
+          let local = try await remoteClient.resolve(photo, includeCompanions: false, allowVideo: false)
+          result = await readEmbedded(photo: local, videoMetadata: videoMetadata)
+          result.companions = await remoteClient.companionText(photo)
+          result.sidecarText = result.companions.first { $0.name == photo.sidecar?.url.lastPathComponent }?.text
+        } catch {
+          result = ImageMetadata(identity: identityRows(for: photo, properties: [:]))
+          result.identity.append(MetadataRow(label: "Preview", value: error.localizedDescription))
+        }
+        result.identity.append(MetadataRow(label: "Source", value: remote.source.name))
+        if !remote.entry.modified.isEmpty { result.identity.append(MetadataRow(label: "Remote modified", value: remote.entry.modified)) }
+        return result
+      }
       do {
         guard let remotePreview else { throw BridgeError("Preview helper unavailable.") }
         let preview = try await remotePreview.preview(photo, pixels: 2048)

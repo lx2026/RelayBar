@@ -4,6 +4,7 @@ import Foundation
 import BridgeProtocol
 import Composition
 import XCTest
+@testable import FrameKit
 @testable import RelayBar
 
 @MainActor
@@ -92,6 +93,39 @@ final class LiveLoopbackTests: XCTestCase {
         for _ in 0..<250 where kill(running, 0) == 0 { try await Task.sleep(for: .milliseconds(20)) }
         XCTAssertEqual(kill(running, 0), -1)
         XCTAssertEqual(errno, ESRCH)
+    }
+
+    /// A real host whose remote shell cannot find python3: the reader's listing, fetch and delete go over SFTP alone.
+    func testLiveHostWithoutPythonListsFetchesAndDeletesOverSFTP() async throws {
+        let root = try workFolder()
+        try Data("# Notes".utf8).write(to: root.appendingPathComponent("notes.md"))
+        try Data("remove me".utf8).write(to: root.appendingPathComponent("old.txt"))
+        let service = SFTPRemoteFileService(executableURL: try executable("sftp-fixture"),
+            sshExecutableURL: try executable("ssh-no-python-fixture"), sessionTemporaryDirectory: URL(fileURLWithPath: try fixtureDirectory))
+        let suite = "FrameNoPython-\(UUID())", defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let catalog = RemoteServerCatalog(defaults: defaults, sshConfigURL: URL(fileURLWithPath: "/nonexistent"))
+        let server = try catalog.add(name: "Loopback", sshHost: "127.0.0.1")
+        let broker = FrameBridgeBroker(catalog: catalog, tunnels: { [] }, transferRoot: root.appendingPathComponent("transfers"),
+                                       makeService: { service })
+        try broker.start()
+        let source = broker.source(server)
+        let connection = broker.connection { _ in }
+        let transfers = broker.transferRoot
+        let client = RelayRemoteClient(transport: connection.transport, cacheRoot: root.appendingPathComponent("cache"),
+                                       transferRoot: { transfers })
+        defer { connection.close(); broker.stop(); service.shutdown() }
+        let listed = try await client.openReviewLibrary(source: source, path: root.path)
+        XCTAssertTrue(listed.limitedHost)
+        XCTAssertNil(listed.reviewLibrary)
+        let notes = try XCTUnwrap(listed.files.first { $0.name == "notes.md" })
+        let local = try await client.resolve(notes)
+        XCTAssertEqual(try String(contentsOf: local.url, encoding: .utf8), "# Notes")
+        let old = try XCTUnwrap(listed.files.first { $0.name == "old.txt" })
+        let failures = await client.delete([old], root: root.path)
+        XCTAssertTrue(failures.isEmpty, failures.map(\.reason).joined(separator: "\n"))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: root.appendingPathComponent("old.txt").path))
+        await client.shutdown()
     }
 
     func testLiveFrameSearchAndCommentConflictInDisposableLibrary() async throws {

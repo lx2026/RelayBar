@@ -17,6 +17,8 @@ public struct RemoteAssetReference: Hashable, Sendable {
   /// For an archived asset, where each member was before it was archived, in member order. Opened times are
   /// tracked under these paths; remote operations use the members' stored paths.
   public var originals: [String] = []
+  /// Listed on a host with no Python 3: there are no host-made previews, so an image is shown from its original.
+  public var limitedHost = false
   public init(source: BridgeSource, listingID: UUID, entry: BridgeEntry,
               companions: [BridgeEntry] = [], archiveRoot: String? = nil, recordID: UUID? = nil) {
     self.source = source; self.listingID = listingID; self.entry = entry
@@ -78,6 +80,8 @@ public actor RelayRemoteClient: RemoteAssetServing {
   private struct PreviewFlight { let task: Task<BridgeAssetResult, Error>; var consumers: Set<UUID> }
   private var previewFlights: [String: PreviewFlight] = [:]
   private var validatedPreviews: [String: String] = [:]
+  /// Hosts whose next listing asks RelayBar to try the helper again.
+  private var rechecks: Set<String> = []
 
   public init(transport: @escaping Transport, cacheRoot: URL? = nil,
               transferRoot: @escaping @Sendable () throws -> URL = { FileManager.default.temporaryDirectory },
@@ -109,6 +113,7 @@ public actor RelayRemoteClient: RemoteAssetServing {
   public func list(source: BridgeSource, path: String) async throws -> ScanResult {
     try await list(source: source, path: path, openLibrary: false)
   }
+  public func recheckHelper(_ source: BridgeSource) async { rechecks.insert(source.id) }
 
   func list(source: BridgeSource, path: String, openLibrary: Bool) async throws -> ScanResult {
     guard FrameBridgeEnvironment.validSource(source), FrameBridgeEnvironment.validPath(path) else { throw BridgeError("Choose a saved host and enter an absolute remote folder path.") }
@@ -130,6 +135,7 @@ public actor RelayRemoteClient: RemoteAssetServing {
   private func listDirectory(source: BridgeSource, path: String, openLibrary: Bool = false) async throws -> ScanResult {
     var request = BridgeRequest("list"); request.sourceID = source.id; request.path = path
     request.openLibrary = openLibrary ? true : nil
+    if rechecks.remove(source.id) != nil { request.recheck = true }
     let response = try await operation(request, replyTimeout: listingTimeout)
     defer { release(response.jobID) }
     guard let listingID = response.listingID, let entries = response.entries, entries.count <= PreviewLimits.entries else {
@@ -143,6 +149,7 @@ public actor RelayRemoteClient: RemoteAssetServing {
       throw BridgeError("The remote listing contains invalid or ambiguous paths.")
     }
     let rootID = Self.rootID(source.id)
+    let limited = response.limited == true
     // The reserved comments folder is never listed, whatever the helper returns.
     let listed = entries.filter { !FrameReservedNames.isReserved($0.name) }
     let files = listed.filter { !$0.directory }
@@ -163,6 +170,7 @@ public actor RelayRemoteClient: RemoteAssetServing {
       photo.remote = RemoteAssetReference(source: source, listingID: listingID,
         entry: filesByPath[photo.relativePath]!,
         companions: photo.companions.compactMap { filesByPath[$0.relativePath] })
+      photo.remote?.limitedHost = limited
       return photo
     }.sorted(by: FileScanner.newestFirst)
     let folders = listed.filter(\.directory).sorted {
@@ -175,12 +183,14 @@ public actor RelayRemoteClient: RemoteAssetServing {
       var item = item
       if item.remote == nil, let entry = filesByPath[item.relativePath] {
         item.remote = RemoteAssetReference(source: source, listingID: listingID, entry: entry)
+        item.remote?.limitedHost = limited
       }
       return item
     }
     var result = ScanResult(photos: photos, rootFolder: FolderNode(id: path, name: path == "/" ? "/" : (path as NSString).lastPathComponent,
       relativePath: path, photoCount: photos.count, children: folders), files: allFiles)
-    if openLibrary, let id = response.libraryID {
+    result.limitedHost = limited
+    if openLibrary, !limited, let id = response.libraryID {
       result.reviewLibrary = RemoteReviewLibrary(id: id, source: source, path: path)
     }
     return result

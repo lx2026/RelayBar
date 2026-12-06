@@ -758,7 +758,10 @@ struct NativeContactSheet: NSViewRepresentable {
       }
       loadedPixels = session == nil ? 0 : pixelSize
       card.picture = session?.content.image.map { NSImage(cgImage: $0, size: .zero) }
-      if card.picture == nil { card.placeholder = photo.format.isVideo ? "play.slash" : "photo" }
+      // A host with no Python 3 makes no thumbnails: its tiles show the file's kind, not a failed preview.
+      if card.picture == nil {
+        card.placeholder = photo.format.isVideo ? (photo.remote?.limitedHost == true ? "film" : "play.slash") : "photo"
+      }
       if photo.format.isVideo {
         let info = try? await previews.media.videoInfo(photo)
         guard !Task.isCancelled, contentID == photo.contentID else { return }

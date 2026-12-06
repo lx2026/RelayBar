@@ -40,6 +40,14 @@ public actor ImageRepository {
       if photo.format.isVideo, let local = await remoteClient.cachedMedia(photo) {
         return await image(for: local.url, maxPixelSize: maxPixelSize, cacheImage: cacheImage)
       }
+      if photo.remote?.limitedHost == true {
+        // A host with no Python 3 makes no previews. Tiles show their file icon; the image on show is decoded here
+        // from its original, within the reader's limit for originals.
+        guard priority == 0, !photo.format.isVideo,
+              let local = try? await remoteClient.resolve(photo, includeCompanions: false, allowVideo: false, priority: 0),
+              !Task.isCancelled else { return nil }
+        return await image(for: local.url, maxPixelSize: maxPixelSize, cacheImage: cacheImage)
+      }
       guard let result = try? await remoteClient.preview(photo, pixels: priority > 0 ? 512 : maxPixelSize, priority: priority),
             let data = result.image, !Task.isCancelled else { return nil }
       return await image(data: data, key: photo.contentID, maxPixelSize: maxPixelSize, cacheImage: cacheImage)

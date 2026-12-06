@@ -114,6 +114,16 @@ if args[-1].startswith('python3 -c '):
     args[-1] = 'PYTHONPATH=' + shlex.quote(str(root / 'search-probe')) + ' ' + args[-1]
 os.execv('/usr/bin/ssh', ['ssh', '-F', str(root / 'client_config'), *args])
 """, 0o700)
+    # A host with no Python 3: the helper's command runs with an empty PATH, so the remote shell cannot find python3.
+    write(directory / "ssh-no-python-fixture", """#!/usr/bin/env python3
+import os, sys
+from pathlib import Path
+root = Path(__file__).parent
+args = sys.argv[1:]
+if args and args[-1].startswith('python3 -c '):
+    args[-1] = 'PATH=/var/empty ' + args[-1]
+os.execv('/usr/bin/ssh', ['ssh', '-F', str(root / 'client_config'), *args])
+""", 0o700)
     write(directory / "ssh-receipt-fixture", "#!/usr/bin/env python3\n" + RECEIPT_PROXY, 0o700)
     subprocess.run(["/usr/sbin/sshd", "-t", "-f", str(directory / "sshd_config")], check=True)
 

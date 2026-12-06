@@ -2,8 +2,26 @@ import AssetGrouping
 import PreviewSupport
 import Foundation
 
+/// The helper did not start because the host has no Python 3. RelayBar then serves the reader over SFTP alone.
+struct FrameHelperMissing: LocalizedError, Equatable {
+    var errorDescription: String? { FrameRemoteHelper.missingPython }
+}
+
 /// Fixed program, never caller-supplied shell. JSON goes on stdin; paths are not shell arguments.
 enum FrameRemoteHelper {
+    static let missingPython = "Remote helper failed. Python 3 is required on this host."
+
+    /// Whether a failed helper run failed because `python3` is not there: the remote shell's own "not found", in any
+    /// of the common shells' words, or the macOS stub that asks for the developer tools. Any other failure, including
+    /// one inside Python, is not this.
+    static func lacksPython(status: Int32, diagnostics: String) -> Bool {
+        guard status != 0 else { return false }
+        return diagnostics.lowercased().split(whereSeparator: \.isNewline).contains { line in
+            (line.contains("python3") && ["not found", "unknown command", "no such file"].contains { line.contains($0) })
+                || (line.contains("xcode-select") && line.contains("no developer tools"))
+        }
+    }
+
     static func arguments(server: RemoteServer, socket: URL?) throws -> [String] {
         guard SSHArgumentPolicy.isValidHostTarget(server.sshHost),
               SSHArgumentPolicy.areAdditionalArgumentsSafe(server.additionalArguments) else {

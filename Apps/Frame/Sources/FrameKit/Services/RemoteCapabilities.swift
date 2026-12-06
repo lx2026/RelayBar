@@ -4,6 +4,11 @@ import Foundation
 public protocol RemoteLibraryServing: Sendable {
     func catalog() async throws -> BridgeResponse
     func list(source: BridgeSource, path: String) async throws -> ScanResult
+    /// The next listing from `source` tries the host's helper again, after this session found it has no Python 3.
+    func recheckHelper(_ source: BridgeSource) async
+}
+public extension RemoteLibraryServing {
+    func recheckHelper(_ source: BridgeSource) async {}
 }
 
 public protocol RemoteFileReading: Sendable {

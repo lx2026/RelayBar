@@ -37,7 +37,16 @@ final class FrameBridgeBroker {
     let transferRoot: URL
     private let cacheRoot: URL
     private var expiryTimer: Timer?
-    private struct Listing { let sourceID: String; let path: String; let entries: [BridgeEntry]; let date: Date }
+    private struct Listing {
+        let sourceID: String; let path: String; let entries: [BridgeEntry]; let date: Date
+        /// For a listing made over SFTP alone, on a host with no Python 3: each entry as `ls -la` printed it, which
+        /// is what the SFTP checks before a copy or a delete compare against.
+        var sftp: [String: RemoteFileEntry]? = nil
+    }
+    /// Hosts each session found to have no Python 3, as "session|source". The helper is tried again only in a new
+    /// session or when the reader asks to recheck (Refresh, Retry).
+    private var limitedHosts: Set<String> = []
+    private func limitKey(_ sourceID: String, _ session: UUID?) -> String { "\(session?.uuidString ?? "-")|\(sourceID)" }
     private struct Job {
         var task: Task<Void, Never>?
         var response: BridgeResponse
@@ -88,6 +97,7 @@ final class FrameBridgeBroker {
     func endSession(_ session: UUID) {
         sessions[session] = nil
         libraries = libraries.filter { $0.value.session != session }
+        limitedHosts = limitedHosts.filter { !$0.hasPrefix(session.uuidString + "|") }
         for (id, job) in jobs where job.session == session { release(id) }
     }
 
@@ -115,7 +125,7 @@ final class FrameBridgeBroker {
         let pending = jobs.values.compactMap(\.task)
         for id in Array(jobs.keys) { release(id) }
         retireServices(waitingFor: pending)
-        listings.removeAll(); servers.removeAll(); libraries.removeAll()
+        listings.removeAll(); servers.removeAll(); libraries.removeAll(); limitedHosts.removeAll()
         let ended = sessions.values; sessions.removeAll()
         for notify in ended { notify(BridgeError(Self.closing, sessionFailure: .unavailable)) }
         let root = cacheRoot
@@ -211,9 +221,19 @@ final class FrameBridgeBroker {
             do {
                 let service = try service(sourceID)
                 var input = BridgeAssetInput(action: "documentStat", root: root); input.paths = paths
+                let key = limitKey(sourceID, session)
+                let limited = limitedHosts.contains(key)
                 return begin { [weak self] id in
                     do {
-                        let result = try await service.frameAsset(server: server, input: input)
+                        var result = BridgeAssetResult()
+                        if limited { result.entries = try await Self.sftpStats(service, server, paths) }
+                        else {
+                            do { result = try await service.frameAsset(server: server, input: input) }
+                            catch is FrameHelperMissing {
+                                self?.limitedHosts.insert(key)
+                                result.entries = try await Self.sftpStats(service, server, paths)
+                            }
+                        }
                         var response = BridgeResponse(); response.asset = result
                         self?.finish(id, response)
                     } catch { self?.finish(id, BridgeResponse(error: error.localizedDescription)) }
@@ -223,12 +243,24 @@ final class FrameBridgeBroker {
             guard let sourceID = request.sourceID, let server = servers[sourceID], let path = request.path,
                   FrameBridgeEnvironment.validPath(path) else { return BridgeResponse(error: "Choose a saved host and an absolute folder path.") }
             guard work.count < 4, jobs.count < 32 else { return BridgeResponse(error: "Remote viewer is busy. Retry shortly.") }
+            let key = limitKey(sourceID, session)
+            if request.recheck == true { limitedHosts.remove(key) }
+            let limited = limitedHosts.contains(key)
             do {
                 let service = try service(sourceID)
                 return begin { [weak self] id in
                     do {
-                        let result = try await service.frameAsset(server: server, input: BridgeAssetInput(action: "list", root: path))
-                        let entries = result.entries ?? []
+                        var entries: [BridgeEntry], sftp: [String: RemoteFileEntry]?
+                        if limited { (entries, sftp) = try await Self.sftpListing(service, server, path) }
+                        else {
+                            do {
+                                entries = try await service.frameAsset(server: server, input: BridgeAssetInput(action: "list", root: path)).entries ?? []
+                                sftp = nil
+                            } catch is FrameHelperMissing {
+                                self?.limitedHosts.insert(key)
+                                (entries, sftp) = try await Self.sftpListing(service, server, path)
+                            }
+                        }
                         try Task.checkCancellation()
                         guard entries.count <= PreviewLimits.entries else { throw BridgeError("This folder exceeds 10,000 entries. Open a smaller folder.") }
                         guard let self, self.jobs[id] != nil else { return }
@@ -236,9 +268,11 @@ final class FrameBridgeBroker {
                         if self.listings.count >= 32, let oldest = self.listings.min(by: { $0.value.date < $1.value.date })?.key {
                             self.listings.removeValue(forKey: oldest)
                         }
-                        self.listings[listingID] = Listing(sourceID: sourceID, path: path, entries: entries, date: .now)
+                        self.listings[listingID] = Listing(sourceID: sourceID, path: path, entries: entries, date: .now, sftp: sftp)
                         var response = BridgeResponse(); response.listingID = listingID
-                        if request.openLibrary == true, !path.split(separator: "/").contains(where: { $0.lowercased() == ".frame" }) {
+                        // Search and comments need the helper, so a host without one opens no library.
+                        if sftp != nil { response.limited = true }
+                        else if request.openLibrary == true, !path.split(separator: "/").contains(where: { $0.lowercased() == ".frame" }) {
                             response.libraryID = self.openLibrary(sourceID, path, session)
                         }
                         response.entries = entries
@@ -260,6 +294,8 @@ final class FrameBridgeBroker {
                 return BridgeResponse(error: "This file exceeds 100 MiB. Use Export Exact Copy… instead.")
             }
             let size = entry.size
+            let listed = listing.sftp?[entry.path]
+            guard listing.sftp == nil || listed?.kind == .file else { return BridgeResponse(error: "Refresh this remote folder before downloading.") }
             guard work.count < 4, jobs.count < 32,
                   jobs.values.filter({ $0.directory != nil }).count < 8 else { return BridgeResponse(error: "Remote viewer cache is busy. Retry shortly.") }
             do {
@@ -268,10 +304,15 @@ final class FrameBridgeBroker {
                     var temporary: URL?
                     do {
                         // Refresh exact identity before transferring an explicitly requested original.
+                        // On a host with no Python 3 the check is an SFTP stat against what `ls -la` printed.
                         var check = BridgeAssetInput(action: "stat", root: listing.path)
                         check.members = [entry]; check.pixels = 0
-                        _ = try await service.frameAsset(server: server, input: check)
-                        let remoteEntry = RemoteFileEntry(name: entry.name, path: entry.path, kind: .file, size: entry.size, modificationText: entry.modified)
+                        func unchanged() async throws {
+                            if let listed { try await Self.sftpUnchanged(service, server, listed) }
+                            else { _ = try await service.frameAsset(server: server, input: check) }
+                        }
+                        try await unchanged()
+                        let remoteEntry = listed ?? RemoteFileEntry(name: entry.name, path: entry.path, kind: .file, size: entry.size, modificationText: entry.modified)
                         // Bounded by this request's limit alone, not by RelayBar's own preview limits.
                         let file = try await service.prepareOriginal(server: server, entry: remoteEntry,
                                                                      maximumBytes: Self.originalLimit) { bytes in
@@ -280,7 +321,7 @@ final class FrameBridgeBroker {
                         temporary = file.deletingLastPathComponent()
                         defer { if let temporary { try? FileManager.default.removeItem(at: temporary) } }
                         try Task.checkCancellation()
-                        _ = try await service.frameAsset(server: server, input: check)
+                        try await unchanged()
                         guard let self, self.jobs[id] != nil else { return }
                         let actual = try file.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey, .isSymbolicLinkKey])
                         guard actual.isRegularFile == true, actual.isSymbolicLink != true, Int64(actual.fileSize ?? -1) == size else {
@@ -441,6 +482,8 @@ final class FrameBridgeBroker {
                 input.fingerprint = expected
             }
         }
+        let key = limitKey(library.sourceID, session)
+        guard !limitedHosts.contains(key) else { return BridgeResponse(error: FrameRemoteHelper.missingPython) }
         do {
             let service = try service(library.sourceID)
             return begin { [weak self] id in
@@ -448,7 +491,10 @@ final class FrameBridgeBroker {
                     var reply = BridgeResponse()
                     reply.asset = try await service.frameAsset(server: server, input: input)
                     self?.finish(id, reply)
-                } catch { self?.finish(id, BridgeResponse(error: error.localizedDescription)) }
+                } catch {
+                    if error is FrameHelperMissing { self?.limitedHosts.insert(key) }
+                    self?.finish(id, BridgeResponse(error: error.localizedDescription))
+                }
             }
         } catch { return BridgeResponse(error: error.localizedDescription) }
     }
@@ -463,6 +509,9 @@ final class FrameBridgeBroker {
               let root = request.root ?? listing?.path, FrameBridgeEnvironment.validPath(root) else {
             return BridgeResponse(error: "Refresh this remote folder before downloading.")
         }
+        // Preview, archive, restore and the archived collection all need the helper.
+        let key = limitKey(sourceID, requestingSession)
+        guard listing?.sftp == nil, !limitedHosts.contains(key) else { return BridgeResponse(error: FrameRemoteHelper.missingPython) }
         var input = BridgeAssetInput(action: request.operation, root: root)
         input.recordID = request.recordID
         input.pixels = request.pixels; input.fingerprint = request.fingerprint
@@ -496,7 +545,10 @@ final class FrameBridgeBroker {
                         response.listingID = listingID
                     }
                     self.finish(id, response)
-                } catch { self?.finish(id, BridgeResponse(error: error.localizedDescription)) }
+                } catch {
+                    if error is FrameHelperMissing { self?.limitedHosts.insert(key) }
+                    self?.finish(id, BridgeResponse(error: error.localizedDescription))
+                }
             }
         } catch { return BridgeResponse(error: error.localizedDescription) }
     }
@@ -510,6 +562,10 @@ final class FrameBridgeBroker {
         }
         guard work.count < 4, jobs.count < 32 else {
             return BridgeResponse(error: "Remote viewer is busy. Retry shortly.")
+        }
+        if limitedHosts.contains(limitKey(sourceID, requestingSession))
+            || targets.contains(where: { listings[$0.listingID]?.sftp != nil }) {
+            return sftpDeleteBatch(sourceID, server, root, targets)
         }
         var batch: [BridgeAssetInput] = []
         var groups: [UUID: [String: [BridgeEntry]]] = [:]
@@ -537,6 +593,106 @@ final class FrameBridgeBroker {
                 } catch { self?.finish(id, BridgeResponse(error: error.localizedDescription)) }
             }
         } catch { return BridgeResponse(error: error.localizedDescription) }
+    }
+    /// Delete on a host with no Python 3, as the window deletes: each regular file of an item's group is checked
+    /// with an SFTP stat against what `ls -la` printed, then removed with `sftp rm`. A folder, or an item whose check
+    /// fails, is reported on its own and left.
+    private func sftpDeleteBatch(_ sourceID: String, _ server: RemoteServer, _ root: String,
+                                 _ targets: [BridgeDeleteTarget]) -> BridgeResponse {
+        struct Item { let path: String; var members: [RemoteFileEntry] = []; var refusal: String? }
+        var items: [Item] = []
+        var groups: [UUID: [String: [BridgeEntry]]] = [:]
+        for target in targets {
+            guard let listing = listings[target.listingID], listing.sourceID == sourceID, let sftp = listing.sftp,
+                  let entry = listing.entries.first(where: { $0.path == target.path }),
+                  entry.path.hasPrefix(root == "/" ? "/" : root + "/") else {
+                return BridgeResponse(error: "Refresh this remote folder before deleting.")
+            }
+            guard target.recordID == nil else { return BridgeResponse(error: "Invalid deletion selection.") }
+            if entry.directory {
+                items.append(Item(path: entry.path, refusal: "The folder was not deleted. Only listed regular files can be deleted."))
+                continue
+            }
+            if groups[target.listingID] == nil { groups[target.listingID] = Self.companionGroups(listing.entries) }
+            let members = ([entry] + (groups[target.listingID]?[entry.path] ?? [])).map { sftp[$0.path] }
+            if members.contains(where: { $0?.kind != .file }) {
+                items.append(Item(path: entry.path, refusal: "Refresh this remote folder before deleting."))
+            } else { items.append(Item(path: entry.path, members: members.compactMap { $0 })) }
+        }
+        do {
+            let service = try service(sourceID)
+            return begin { [weak self] id in
+                var outcomes: [BridgeDeleteOutcome] = []
+                for item in items {
+                    guard !Task.isCancelled else { return }
+                    if let refusal = item.refusal { outcomes.append(BridgeDeleteOutcome(path: item.path, error: refusal)); continue }
+                    var deleted: [String] = []
+                    do {
+                        // The whole group is checked before any of it is removed.
+                        for member in item.members {
+                            try await Self.sftpUnchanged(service, server, member, changed: RemoteFileError.deleteTargetChanged)
+                        }
+                        for member in item.members {
+                            try await service.delete(server: server, entry: member)
+                            deleted.append(member.path)
+                        }
+                        outcomes.append(BridgeDeleteOutcome(path: item.path))
+                    } catch {
+                        let already = deleted.isEmpty ? "" : "; already deleted: " + deleted.joined(separator: ", ")
+                        outcomes.append(BridgeDeleteOutcome(path: item.path, error: error.localizedDescription + already))
+                    }
+                }
+                var response = BridgeResponse(); response.asset = BridgeAssetResult(); response.asset?.outcomes = outcomes
+                self?.finish(id, response)
+            }
+        } catch { return BridgeResponse(error: error.localizedDescription) }
+    }
+
+    /// A folder listed over SFTP alone, as the helper would list it: regular files and folders, with ISO times and
+    /// within the same 10,000-entry limit. Each entry as `ls -la` printed it is kept for the checks that follow.
+    nonisolated private static func sftpListing(_ service: any RemoteFileServing, _ server: RemoteServer,
+                                                _ path: String) async throws -> ([BridgeEntry], [String: RemoteFileEntry]) {
+        let listed: [RemoteFileEntry]
+        do { listed = try await service.list(server: server, path: path) }
+        catch let error as RemoteFileError where error == .tooManyEntries {
+            throw BridgeError("This folder exceeds 10,000 entries. Open a smaller folder.")
+        }
+        guard listed.count <= PreviewLimits.entries else { throw BridgeError("This folder exceeds 10,000 entries. Open a smaller folder.") }
+        let kept = listed.filter { $0.kind != .symbolicLink }
+        let dates = SFTPListingParser.ListingDates()
+        return (kept.map { bridgeEntry($0, dates) }, Dictionary(kept.map { ($0.path, $0) }, uniquingKeysWith: { first, _ in first }))
+    }
+    nonisolated private static func bridgeEntry(_ entry: RemoteFileEntry, _ dates: SFTPListingParser.ListingDates) -> BridgeEntry {
+        BridgeEntry(name: entry.name, path: entry.path, directory: entry.isDirectory, size: entry.isDirectory ? 0 : entry.size ?? 0,
+                    modified: dates.date(entry.modificationText)?.formatted(.iso8601) ?? "")
+    }
+    /// The SFTP stat that stands in for the helper's: the file is still a regular file of the size and time listed.
+    nonisolated private static func sftpUnchanged(_ service: any RemoteFileServing, _ server: RemoteServer, _ listed: RemoteFileEntry,
+                                                  changed: any Error = BridgeError("File changed. Refresh the folder and retry.")) async throws {
+        guard case .file(let current) = try await service.loadPath(server: server, path: listed.path), current.kind == .file,
+              current.size == listed.size, current.modificationText == listed.modificationText else { throw changed }
+    }
+    /// Document resources on a host with no Python 3: an SFTP stat of each. A missing file is left out, as the helper
+    /// leaves it out; anything else that is not a regular file is an error, except a comments file.
+    nonisolated private static func sftpStats(_ service: any RemoteFileServing, _ server: RemoteServer,
+                                              _ paths: [String]) async throws -> [BridgeEntry] {
+        let dates = SFTPListingParser.ListingDates()
+        var entries: [BridgeEntry] = []
+        for path in paths {
+            try Task.checkCancellation()
+            do {
+                guard case .file(let entry) = try await service.loadPath(server: server, path: path), entry.kind == .file else {
+                    throw BridgeError("Only regular files are supported.")
+                }
+                entries.append(bridgeEntry(entry, dates))
+            } catch let error as RemoteFileError where error == .commandFailed("The remote path wasn’t found.") {
+                continue
+            } catch {
+                if path.contains("/.frame/comments/") { continue }
+                throw error
+            }
+        }
+        return entries
     }
     nonisolated static func companions(for entry: BridgeEntry, entries: [BridgeEntry]) -> [BridgeEntry] {
         companionGroups(entries)[entry.path] ?? []

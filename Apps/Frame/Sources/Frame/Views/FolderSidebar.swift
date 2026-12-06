@@ -71,6 +71,7 @@ private struct LibraryFooter: View {
       .help("Show pinned items only")
       Button { store.setFilter(archive ? .all : .archive) } label: { Image(systemName: "archivebox") }
         .buttonStyle(IconButtonStyle(tint: archive ? FramePalette.ink : FramePalette.muted, isOn: archive))
+        .disabled(!archive && !store.canShowArchive)
         .accessibilityLabel("Archive").accessibilityAddTraits(archive ? .isSelected : [])
         .help(archive ? "Leave Archive" : "Show Archive")
     }

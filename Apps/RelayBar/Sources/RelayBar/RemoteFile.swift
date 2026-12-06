@@ -580,32 +580,45 @@ enum SFTPListingParser {
             }
         }
 
-        // OpenSSH prints a year for older files and a local time for recent ones.
-        func formatter(_ format: String) -> DateFormatter {
-            let formatter = DateFormatter()
-            formatter.locale = Locale(identifier: "en_US_POSIX")
-            formatter.dateFormat = format
-            return formatter
+        let dates = ListingDates(now: now)
+        let dated = entries.map { ($0, dates.date($0.modificationText)?.timeIntervalSince1970) }
+        return dated.sorted { a, b in
+            FolderListing.precedes((a.0.name, a.0.isDirectory, a.1), (b.0.name, b.0.isDirectory, b.1))
+        }.map(\.0)
+    }
+
+    /// Reads the modification time `ls -la` prints. OpenSSH prints a year for older files and a local time for
+    /// recent ones.
+    struct ListingDates {
+        private let now: Date
+        private let year: Int
+        private let calendar = Calendar(identifier: .gregorian)
+        private let recentFormat: DateFormatter
+        private let olderFormat: DateFormatter
+        init(now: Date = Date()) {
+            func formatter(_ format: String) -> DateFormatter {
+                let formatter = DateFormatter()
+                formatter.locale = Locale(identifier: "en_US_POSIX")
+                formatter.dateFormat = format
+                return formatter
+            }
+            self.now = now
+            year = calendar.component(.year, from: now)
+            recentFormat = formatter("MMM d HH:mm yyyy")
+            olderFormat = formatter("MMM d yyyy")
         }
-        let recentFormat = formatter("MMM d HH:mm yyyy")
-        let olderFormat = formatter("MMM d yyyy")
-        let calendar = Calendar(identifier: .gregorian)
-        let year = calendar.component(.year, from: now)
-        let dated = entries.map { entry -> (RemoteFileEntry, TimeInterval?) in
-            let recent = entry.modificationText.contains(":")
+        func date(_ modificationText: String) -> Date? {
+            let recent = modificationText.contains(":")
             let formatter = recent ? recentFormat : olderFormat
-            let text = entry.modificationText + (recent ? " " + String(year) : "")
+            let text = modificationText + (recent ? " " + String(year) : "")
             var date = formatter.date(from: text)
             // The time is the server's local time read in this Mac's zone, so it can appear up to
             // 26 hours ahead. Only a date further ahead than that belongs to last year.
             if recent, let candidate = date, candidate > now.addingTimeInterval(26 * 3600) {
                 date = calendar.date(byAdding: .year, value: -1, to: candidate)
             }
-            return (entry, date?.timeIntervalSince1970)
+            return date
         }
-        return dated.sorted { a, b in
-            FolderListing.precedes((a.0.name, a.0.isDirectory, a.1), (b.0.name, b.0.isDirectory, b.1))
-        }.map(\.0)
     }
 
     private static func isSafeEntryName(_ name: String) -> Bool {
