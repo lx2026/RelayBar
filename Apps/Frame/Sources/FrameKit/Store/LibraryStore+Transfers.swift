@@ -343,4 +343,39 @@ extension LibraryStore {
     } catch { if !isClosing { errorMessage = error.localizedDescription } }
     await refreshRemoteLocations()
   }
+
+  /// Remove from Recents on a remote folder: RelayBar's history loses it, and so do the files the reader
+  /// remembers reading there.
+  public func removeRemoteRecent(_ location: BridgeLocation) async {
+    do {
+      let feature = try await previews.connectLibrary()
+      try await feature.removeRecent(location)
+      forgetRemoteFiles { $0 == Self.remoteRecentKey(location) }
+    } catch { if !isClosing { errorMessage = error.localizedDescription } }
+    await refreshRemoteLocations()
+  }
+
+  /// Clear Recent Locations: RelayBar's history of remote folders is emptied with the files remembered in them.
+  /// Saved hosts and folders on this Mac stay.
+  public func clearRemoteRecents() async {
+    do {
+      let feature = try await previews.connectLibrary()
+      let keys = Set(remoteLocations.map(Self.remoteRecentKey))
+      try await feature.clearRecents()
+      forgetRemoteFiles { keys.contains($0) }
+    } catch { if !isClosing { errorMessage = error.localizedDescription } }
+    await refreshRemoteLocations()
+  }
+
+  /// The key Task 094's recent files use for a remote folder.
+  static func remoteRecentKey(_ location: BridgeLocation) -> String {
+    RelayRemoteClient.rootID(location.source.id).uuidString + ":" + RemoteFolderIndex.normalize(location.path)
+  }
+
+  private func forgetRemoteFiles(_ matches: (String) -> Bool) {
+    let preferences = previews.preferences.store
+    guard preferences.isLoaded, preferences.value.recentFiles.keys.contains(where: matches) else { return }
+    do { try preferences.update { $0.recentFiles = $0.recentFiles.filter { !matches($0.key) } } }
+    catch { errorMessage = error.localizedDescription }
+  }
 }

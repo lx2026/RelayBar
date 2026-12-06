@@ -329,6 +329,16 @@ final class RemoteServerCatalog {
         persistLocations()
     }
 
+    func removeRecentLocation(id: UUID) {
+        recentLocationRecords.removeAll { $0.id == id }
+        persistLocations()
+    }
+
+    func clearRecentLocations() {
+        recentLocationRecords.removeAll()
+        persistLocations()
+    }
+
     private func persist(_ records: [Record], key: String) {
         guard let defaults, let data = try? JSONEncoder().encode(records) else { return }
         defaults.set(data, forKey: key)

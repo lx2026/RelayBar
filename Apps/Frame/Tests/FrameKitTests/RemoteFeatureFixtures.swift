@@ -76,7 +76,11 @@ struct FixtureRemoteHosts: RemoteHostServing {
     var adding: @Sendable (String, String) async throws -> BridgeSource = { _, _ in throw BridgeError("Fixture hosts unavailable") }
     var removing: @Sendable (BridgeSource) async throws -> Void = { _ in }
     var recording: @Sendable (BridgeSource, String) async -> Void = { _, _ in }
+    var removingRecent: @Sendable (BridgeLocation) async throws -> Void = { _ in }
+    var clearing: @Sendable () async throws -> Void = {}
     func addHost(name: String, sshHost: String) async throws -> BridgeSource { try await adding(name, sshHost) }
     func removeHost(_ source: BridgeSource) async throws { try await removing(source) }
     func recordOpen(source: BridgeSource, path: String) async { await recording(source, path) }
+    func removeRecent(_ location: BridgeLocation) async throws { try await removingRecent(location) }
+    func clearRecents() async throws { try await clearing() }
 }

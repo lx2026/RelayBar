@@ -59,6 +59,59 @@ import XCTest
     StartPage.content(text, libraries: store.startLibraries(), hosts: store.startHosts, expanded: expanded)
   }
 
+  /// Remove from Recents on a remote folder goes to RelayBar's history and drops the files the reader remembers
+  /// there; Clear Recent Locations empties that history and leaves saved hosts and this Mac's folders alone.
+  func testRemoteRecentsCanBeRemovedOneAtATimeOrCleared() async throws {
+    actor History {
+      var locations: [BridgeLocation]
+      init(_ locations: [BridgeLocation]) { self.locations = locations }
+      func remove(_ id: String) { locations.removeAll { $0.id == id } }
+      func clear() { locations = [] }
+    }
+    let nightly = Self.nightly, staging = Self.staging, root = Self.root
+    let history = History([(staging, "/srv/reports"), (nightly, root), (staging, "/logs")].map {
+      BridgeLocation(id: UUID().uuidString, source: $0.0, path: $0.1)
+    })
+    let library = FixtureRemoteLibrary(readCatalog: {
+      var catalog = BridgeResponse()
+      catalog.sources = [nightly, staging]; catalog.removableSources = [staging.id]
+      catalog.locations = await history.locations
+      return catalog
+    })
+    let hosts = FixtureRemoteHosts(removingRecent: { await history.remove($0.id) }, clearing: { await history.clear() })
+    let notes = try makeSearchLibrary(self, ["todo.md": "# Notes"]).resolvingSymlinksInPath()
+    let (store, _) = try await openSearchStore(self, notes, composition: .fixture(library: library, hosts: hosts))
+    let local = try XCTUnwrap(store.activeRootID).uuidString
+    let nightlyKey = RelayRemoteClient.rootID(nightly.id).uuidString + ":" + root
+    let reportsKey = RelayRemoteClient.rootID(staging.id).uuidString + ":/srv/reports"
+    try store.previews.preferences.store.update {
+      $0.recentFiles[local] = ["todo.md"]
+      $0.recentFiles[nightlyKey] = [root + "/summary.md"]
+      $0.recentFiles[reportsKey] = ["/srv/reports/weekly.html"]
+    }
+    store.leaveForStartPage()
+    await store.refreshRemoteLocations()
+    func folders() -> [String] { content(store, expanded: true).rows.filter { !$0.indented && $0.section == "Recent Folders" }.map(\.title) }
+    XCTAssertEqual(Set(folders()), ["reports", "nightly", "logs", notes.lastPathComponent])
+
+    let row = try XCTUnwrap(content(store).rows.first { $0.title == "nightly" })
+    guard case .remote(let location) = row.destination else { return XCTFail("a remote folder row") }
+    await store.removeRemoteRecent(location)
+    XCTAssertFalse(folders().contains("nightly"))
+    XCTAssertNil(store.previews.preferences.store.value.recentFiles[nightlyKey], "its remembered files go with it")
+    await store.refreshRemoteLocations()
+    XCTAssertFalse(folders().contains("nightly"), "a reloaded catalog does not bring it back")
+    XCTAssertEqual(store.previews.preferences.store.value.recentFiles[reportsKey], ["/srv/reports/weekly.html"])
+
+    await store.clearRemoteRecents()
+    XCTAssertEqual(folders(), [notes.lastPathComponent])
+    XCTAssertEqual(store.startHosts, [nightly, staging])
+    XCTAssertEqual(store.removableHosts, [staging.id])
+    XCTAssertEqual(store.previews.preferences.store.value.recentFiles[local], ["todo.md"])
+    XCTAssertNil(store.previews.preferences.store.value.recentFiles[reportsKey])
+    XCTAssertNil(store.errorMessage)
+  }
+
   /// The reader opens on the start page every time; the folder that was on show last time is only listed.
   func testStartNeverRestoresTheLastFolder() async throws {
     let root = try makeSearchLibrary(self, ["notes.md": "# Notes"]).resolvingSymlinksInPath()

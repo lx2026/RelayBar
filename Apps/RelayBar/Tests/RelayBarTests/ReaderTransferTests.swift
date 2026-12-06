@@ -15,6 +15,7 @@ final class ReaderTransferTests: XCTestCase {
         let client: RelayRemoteClient
         let connection: FrameRemoteLink.Connection
         let root: URL
+        let defaults: UserDefaults
         @MainActor func source(_ host: String) throws -> BridgeSource {
             let server = try XCTUnwrap(catalog.servers(from: []).first { $0.sshHost == host })
             return broker.source(server)
@@ -37,7 +38,8 @@ final class ReaderTransferTests: XCTestCase {
         let connection = broker.connection { XCTFail("RelayBar ended the session: \($0.localizedDescription)") }
         let client = RelayRemoteClient(transport: connection.transport)
         addTeardownBlock { await client.shutdown(); connection.close(); real?.shutdown(); await broker.shutdown() }
-        return Fixture(broker: broker, catalog: catalog, service: service, client: client, connection: connection, root: root)
+        return Fixture(broker: broker, catalog: catalog, service: service, client: client, connection: connection, root: root,
+                       defaults: defaults)
     }
 
     private static var scriptedSFTP: URL {
@@ -202,5 +204,33 @@ final class ReaderTransferTests: XCTestCase {
         _ = try await fixture.client.list(source: source, path: "/docs")
         await fixture.client.recordOpen(source: source, path: "/docs")
         XCTAssertEqual(fixture.catalog.recentLocations(from: []).map(\.path), ["/docs"])
+    }
+
+    /// Remove from Recents and Clear Recent Locations change RelayBar's stored history, which a catalog read
+    /// afterwards, or made again from the same defaults as when RelayBar starts, no longer has.
+    func testRemoveFromRecentsAndClearRecentLocationsChangeRelayBarsHistoryForGood() async throws {
+        let fixture = try fixture(), source = try fixture.source("fixture.invalid"), other = try fixture.source("folder")
+        for (host, path) in [(source, "/docs"), (source, "/photos"), (other, "/srv")] {
+            _ = try await fixture.client.list(source: host, path: path)
+            await fixture.client.recordOpen(source: host, path: path)
+        }
+        func stored() -> [String] {
+            RemoteServerCatalog(defaults: fixture.defaults, sshConfigURL: URL(fileURLWithPath: "/nonexistent"))
+                .recentLocations(from: []).map(\.path)
+        }
+        let before = try await fixture.client.catalog()
+        XCTAssertEqual(before.locations?.map(\.path), ["/srv", "/photos", "/docs"])
+        let docs = try XCTUnwrap(before.locations?.first { $0.path == "/docs" })
+        try await fixture.client.removeRecent(docs)
+        let reloaded = try await fixture.client.catalog()
+        XCTAssertEqual(reloaded.locations?.map(\.path), ["/srv", "/photos"])
+        XCTAssertEqual(stored(), ["/srv", "/photos"], "a removed folder stays gone when RelayBar starts again")
+
+        try await fixture.client.clearRecents()
+        let cleared = try await fixture.client.catalog()
+        XCTAssertEqual(cleared.locations ?? [], [])
+        XCTAssertEqual(stored(), [])
+        XCTAssertEqual(Set(cleared.removableSources ?? []), Set(before.removableSources ?? []), "saved hosts stay")
+        XCTAssertEqual(cleared.removableSources?.count, 4)
     }
 }

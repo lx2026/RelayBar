@@ -130,4 +130,12 @@ public struct PartialRemoteSession: RemoteAssetServing, RemoteTransferServing, R
         try await hosts.removeHost(source)
     }
     public func recordOpen(source: BridgeSource, path: String) async { await hosts?.recordOpen(source: source, path: path) }
+    public func removeRecent(_ location: BridgeLocation) async throws {
+        guard let hosts else { throw missing("Remote history") }
+        try await hosts.removeRecent(location)
+    }
+    public func clearRecents() async throws {
+        guard let hosts else { throw missing("Remote history") }
+        try await hosts.clearRecents()
+    }
 }

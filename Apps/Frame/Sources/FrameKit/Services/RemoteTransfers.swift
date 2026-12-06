@@ -27,6 +27,10 @@ public protocol RemoteHostServing: Sendable {
   func removeHost(_ source: BridgeSource) async throws
   /// Records a folder the reader opened in RelayBar's one history.
   func recordOpen(source: BridgeSource, path: String) async
+  /// Remove from Recents: takes one folder out of RelayBar's history.
+  func removeRecent(_ location: BridgeLocation) async throws
+  /// Clear Recent Locations: empties RelayBar's history of folders; saved hosts stay.
+  func clearRecents() async throws
 }
 
 extension RelayRemoteClient: RemoteTransferServing, RemoteHostServing {
@@ -91,5 +95,16 @@ extension RelayRemoteClient: RemoteTransferServing, RemoteHostServing {
     var request = BridgeRequest("recordOpen")
     request.sourceID = source.id; request.path = path
     _ = try? await operation(request)
+  }
+
+  public func removeRecent(_ location: BridgeLocation) async throws {
+    guard let id = UUID(uuidString: location.id) else { throw BridgeError("Invalid remote location catalog.") }
+    var request = BridgeRequest("removeRecent")
+    request.recordID = id
+    _ = try await operation(request)
+  }
+
+  public func clearRecents() async throws {
+    _ = try await operation(BridgeRequest("clearRecents"))
   }
 }

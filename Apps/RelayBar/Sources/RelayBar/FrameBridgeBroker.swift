@@ -206,7 +206,7 @@ final class FrameBridgeBroker {
         case "deleteBatch": return deleteBatch(request)
         case "upload": return upload(request)
         case "download": return download(request)
-        case "addHost", "removeHost", "recordOpen": return hosts(request)
+        case "addHost", "removeHost", "recordOpen", "removeRecent", "clearRecents": return hosts(request)
         case "names", "search", "readComments", "saveComments":
             return review(request, session: session)
         case "documentStat":
@@ -420,7 +420,7 @@ final class FrameBridgeBroker {
     }
 
     /// The hosts RelayBar keeps: Add SSH Host with the window's checks, removal of a saved host, and the history
-    /// of folders opened, which the start page reads back through the catalog.
+    /// of folders opened, which the start page reads back through the catalog and can remove one at a time or clear.
     private func hosts(_ request: BridgeRequest) -> BridgeResponse {
         switch request.operation {
         case "addHost":
@@ -433,6 +433,13 @@ final class FrameBridgeBroker {
             guard let sourceID = request.sourceID, let server = servers[sourceID],
                   let saved = catalog.savedServerID(for: server) else { return BridgeResponse(error: "Choose a saved host.") }
             catalog.removeSavedServer(id: saved)
+            return BridgeResponse()
+        case "removeRecent":
+            guard let id = request.recordID else { return BridgeResponse(error: "Invalid remote location catalog.") }
+            catalog.removeRecentLocation(id: id)
+            return BridgeResponse()
+        case "clearRecents":
+            catalog.clearRecentLocations()
             return BridgeResponse()
         default:
             guard let sourceID = request.sourceID, let server = servers[sourceID], let path = request.path,

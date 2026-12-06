@@ -47,7 +47,8 @@ The desired-active state lets a retrying profile remain stoppable while no proce
 - Location history stores no listing, listed file name, remote bytes,
   credential, connection state, or upload state. Removing a saved host removes
   its recent host and folder records only; forwarding profiles and OpenSSH
-  config remain unchanged.
+  config remain unchanged. Remove from Recents removes one folder record and
+  Clear Recent Locations removes them all; host records stay.
 - Forwarding profiles and concrete aliases discovered from `~/.ssh/config` remain external inputs to the catalog. Config aliases are read on refresh and are not persisted as standalone RelayBar hosts.
 - The broker's listings are session-only and bounded ([Reader bounds](../modules/frame-viewer.md#bounds)); no listing or downloaded content enters `UserDefaults`.
 - Fetched originals, transfer byte measurements, deletion fingerprints and

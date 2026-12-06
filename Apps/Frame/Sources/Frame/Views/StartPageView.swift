@@ -13,6 +13,7 @@ struct StartPageView: View {
   @State private var selection: String?
   @State private var addPath: AddPathChoice?
   @State private var removal: BridgeSource?
+  @State private var clearingRecents = false
 
   private struct Revision: Equatable {
     var recent: [UUID]
@@ -70,6 +71,7 @@ struct StartPageView: View {
     } message: { _ in
       Text("Its recent paths are removed. Forwarding profiles and SSH config will not change.")
     }
+    .clearRecentLocationsDialog(isPresented: $clearingRecents, store: store)
   }
 
   private var field: some View {
@@ -129,7 +131,7 @@ struct StartPageView: View {
     }
     .disabled(!enabled(row))
     .contextMenu {
-      if case .recent(let id) = row.destination { Button("Remove from Recents") { store.removeRecent(id) } }
+      RecentsMenu(row: row, store: store, clearing: $clearingRecents)
       if case .host(let source) = row.destination {
         Button("Add Path…") { addPath = AddPathChoice(host: source) }.disabled(store.isFileOperation)
         if store.removableHosts.contains(source.id) {
@@ -206,6 +208,36 @@ struct StartPageView: View {
 private struct AddPathChoice: Identifiable {
   let host: BridgeSource?
   var id: String { host?.id ?? "" }
+}
+
+/// Remove from Recents on a recent folder, from the reader's recents or RelayBar's history of remote folders; a
+/// remote folder's menu also offers the window's Clear Recent Locations….
+struct RecentsMenu: View {
+  let row: QuickOpenRow
+  @ObservedObject var store: LibraryStore
+  @Binding var clearing: Bool
+
+  var body: some View {
+    switch row.destination {
+    case .recent(let id): Button("Remove from Recents") { store.removeRecent(id) }
+    case .remote(let location):
+      Button("Remove from Recents") { Task { await store.removeRemoteRecent(location) } }
+      Button("Clear Recent Locations…", role: .destructive) { clearing = true }
+    default: EmptyView()
+    }
+  }
+}
+
+extension View {
+  /// The window's confirmation for Clear Recent Locations, with its words.
+  func clearRecentLocationsDialog(isPresented: Binding<Bool>, store: LibraryStore) -> some View {
+    confirmationDialog("Clear all recent remote paths?", isPresented: isPresented) {
+      Button("Clear Recent Locations", role: .destructive) { Task { await store.clearRemoteRecents() } }
+      Button("Cancel", role: .cancel) {}
+    } message: {
+      Text("Saved hosts, forwarding profiles, and SSH config will not change.")
+    }
+  }
 }
 
 /// Add Path… with the copy RelayBar's own sheet has, and its Add Host….

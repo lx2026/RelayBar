@@ -112,7 +112,7 @@ extension LibraryStore {
     if startPageShowsRemote {
       for (location, name, prepared) in quickLocations {
         let root = RemoteFolderIndex.normalize(location.path)
-        let key = RelayRemoteClient.rootID(location.source.id).uuidString + ":" + root
+        let key = Self.remoteRecentKey(location)
         let row = QuickOpenRow(id: "remote:" + location.id, title: name, detail: location.source.name + " · " + location.path,
           section: "Recent Folders", symbol: "folder", destination: .remote(location), prepared: prepared)
         libraries.append(StartLibrary(row: row, library: .remote(location), key: key, files: recent[key] ?? [],

@@ -13,6 +13,7 @@ struct QuickOpenPalette: View {
   @State private var refreshRows = 0
   @State private var rows: [QuickOpenRow] = []
   @State private var selection: String?
+  @State private var clearingRecents = false
 
   private struct Revision: Equatable {
     var query: String
@@ -87,9 +88,7 @@ struct QuickOpenPalette: View {
                   if query == appliedQuery { store.openQuickRow(row) }
                 }
                 .disabled(!enabled(row))
-                .contextMenu {
-                  if case .recent(let id) = row.destination { Button("Remove from Recents") { store.removeRecent(id) } }
-                }.id(row.id)
+                .contextMenu { RecentsMenu(row: row, store: store, clearing: $clearingRecents) }.id(row.id)
               }
             }.padding(8)
               .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
@@ -108,6 +107,7 @@ struct QuickOpenPalette: View {
       await store.maintainQuickIndex()
     }
     .task { if store.showsRemoteFolders { await store.refreshRemoteLocations() } }
+    .clearRecentLocationsDialog(isPresented: $clearingRecents, store: store)
     .task(id: MatchRequest(query: query, refresh: refreshRows)) { await matchLatest() }
     .onChange(of: revision) { previous, next in
       if previous.query == next.query && matchID == nil { refreshRows += 1 }

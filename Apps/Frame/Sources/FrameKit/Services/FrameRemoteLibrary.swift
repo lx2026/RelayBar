@@ -37,6 +37,14 @@ final class FrameRemoteLibraryFeature {
         guard let (context, hosts) = try? hosts() else { return }
         _ = try? await context.perform { await hosts.recordOpen(source: source, path: path) }
     }
+    func removeRecent(_ location: BridgeLocation) async throws {
+        let (context, hosts) = try hosts()
+        try await context.perform { try await hosts.removeRecent(location) }
+    }
+    func clearRecents() async throws {
+        let (context, hosts) = try hosts()
+        try await context.perform { try await hosts.clearRecents() }
+    }
     /// Refresh or Retry on a host with no Python 3: its next listing tries the helper again.
     func recheckHelper(_ source: BridgeSource) async {
         guard let context, isActive else { return }
