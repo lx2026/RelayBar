@@ -85,4 +85,17 @@ Run on 2026-12-06 on this tree, off screen.
 
 Commit `eb56e0c` (the rename and the catalog's deadline) passed `./scripts/test.sh all` on its own, before this change: the same Swift suites with no failures and 17 Python tests.
 
+Two small changes followed, and the whole tree was run again after them on 2026-12-06, off screen, with every switch and the live host:
+
+- A new comments file now describes itself with "Review comments made in RelayBar…", for the Mac and the mobile app alike (one definition in `DocumentReview`). A file that already has an `about` paragraph keeps it as written. The text left the allowlist of the names check.
+- The website's Remote Files picture shows the page that Remote Files… opens, in place of the removed window.
+
+| Command | Result |
+|---|---|
+| `./scripts/build-app.sh` | Build 39, universal, no warnings. |
+| `./scripts/test.sh all` with `READER_HELPER_PYTHON`, `RELAYBAR_SNAPSHOT_DIR`, `READER_SNAPSHOT_DIR`, `RELAYBAR_BUILT_APP` and the live-host switches | No failures. RelayBar 371 (15 skipped: benchmarks, two opt-in probes and the loopback suite its own script runs), reader 352 (1 skipped, a local-library probe), Swift Testing 47 and 76. The three live-host tests passed against a real host. All three names checks passed, the built bundle among them. 69 and 80 snapshots. |
+| `python3 scripts/verify-live-loopback.py` | Passed on the commit before the comments wording change; not run again after it. |
+| `./scripts/test.sh parity` | 0 rows to fix. |
+| `git diff --check` | Clean. |
+
 ## Installed app
