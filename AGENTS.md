@@ -22,7 +22,7 @@ Before marking a task `Complete`:
 1. verify every acceptance criterion against current evidence;
 2. update the relevant files under `docs/system-specs/` to describe the implemented behavior;
 3. run the checks relevant to the change and `git diff --check`;
-4. for a change to RelayBar or Frame, install it and test the installed apps as described under Local install;
+4. for a change to RelayBar, install it and test the installed app as described under Local install;
 5. record any required manual, visual, security, or live-SSH evidence;
 6. move the accepted spec to `docs/task-specs/archive/`.
 
@@ -30,11 +30,11 @@ Do not commit or push merely because a task is complete; follow the Git workflow
 
 ## Local install
 
-The owner uses and tests every change in the installed apps. A change to RelayBar or Frame is not done while it exists only in a build folder.
+The repository holds one Mac app, RelayBar, with the reader inside it, and the mobile app for iPhone and iPad. The owner uses and tests every change in the installed app. A change to RelayBar is not done while it exists only in a build folder.
 
-- Raise the build number above every installed and every published build. Build the release bundles, then notarize and staple them with the maintainer's profile (`docs/system-specs/operations/build-and-release.md`).
-- Back up the installed bundles under `.build/app-backups/`, quit the apps normally, install into `/Applications`, and relaunch in the background, RelayBar first. Do not force-quit an app without the owner's word.
-- Test the installed apps themselves: signature, stapled ticket and Gatekeeper, the bridge between the pair, and the behaviour the change touched. Record the result in the task's verification record and the installation in `build-and-release.md`.
+- Raise the build number above every installed and every published build. Build the release bundle, then notarize and staple it with the maintainer's profile (`docs/system-specs/operations/build-and-release.md`).
+- Back up the installed bundle under `.build/app-backups/`, quit RelayBar normally, install it into `/Applications`, and relaunch it in the background. Do not force-quit it without the owner's word.
+- Test the installed app itself: signature, stapled ticket and Gatekeeper, the reader's remote files through the broker, and the behaviour the change touched. Record the result in the task's verification record and the installation in `build-and-release.md`.
 - Do all of this without asking for approval, then say what is installed and what is left for the owner to look at.
 
 A local install publishes nothing and is not a deployment.
@@ -65,11 +65,11 @@ A local install publishes nothing and is not a deployment.
 
 ## UX parity
 
-`docs/system-specs/shared/ux-parity.md` lists each behaviour a person can notice in more than one of RelayBar, Frame and the mobile app.
+`docs/system-specs/shared/ux-parity.md` lists each behaviour a person can notice in both RelayBar and the mobile app.
 
-- An improvement to something a person can do in more than one app is delivered in every app that has that surface: RelayBar, Frame, and the mobile app on iPhone and iPad. Deliver it in the same task, or write the follow-up task spec in the same change and name it in the row.
-- Every task spec for a feature or a fix a person can notice says what each of the other apps gets, or why it has no such surface.
-- A row may rest at `Frame only`, `Mobile only`, `RelayBar only` or `To fix` only while a task that closes it is active. `Different on purpose` needs its reason in the row.
-- When a change alters a listed behaviour in any app, update its row in the same change, including what the other apps still owe.
-- Add a row for each new behaviour a person could notice in more than one app.
+- An improvement to something a person can do in more than one app is delivered in every app that has that surface: RelayBar and the mobile app on iPhone and iPad. Deliver it in the same task, or write the follow-up task spec in the same change and name it in the row.
+- Every task spec for a feature or a fix a person can notice says what the other app gets, or why it has no such surface.
+- A row may rest at `Mobile only`, `RelayBar only` or `To fix` only while a task that closes it is active. `Different on purpose` needs its reason in the row.
+- When a change alters a listed behaviour in any app, update its row in the same change, including what the other app still owes.
+- Add a row for each new behaviour a person could notice in both apps.
 - Prefer one definition in `Packages/AppComposition` over a copy per app. `./scripts/test.sh parity` reports the counts.

@@ -1,64 +1,64 @@
 # UX parity
 
-Read across for current behaviour. The last column records the direction of change. A dash means the app has no corresponding surface.
+Read across for current behaviour in RelayBar and the mobile app. The last column records the direction of change. A dash means the app has no corresponding surface.
 
 ### Browsing and opening files
 
-| Behaviour | RelayBar | Frame | Mobile | Where decided | Status | Direction |
-|---|---|---|---|---|---|---|
-| Folder order | Newest first within folders and files | Same | Same by default, with a saved Name option also used for image positions in Recent | [Folder listing] | Same | Break ties by natural name order. |
-| Hidden entries | Count and Show | Count and Show in local and remote folders | Count and Show | [Folder listing] | Same | Show reveals dot names for the current visit. Its accessibility label includes the count in all three apps. |
-| Frame’s reserved folder | The reader's rule | Excluded from listings, counts and search | Excluded from listings, counts, pinned places and search | [Reserved names], [Scanner], [Mobile search] | Same | Both document readers reserve the folder. |
-| Comments on documents | Provides the linked-host operations for Frame | Passage editor and list, local or linked | Passage editor and list over SFTP, with attributed replies, source lines and one resolved group | [Frame comments], [Mobile comments], [Helper] | Same | Both readers share anchoring, the file format and Markdown export. RelayBar hands documents to Frame. |
-| Keeping an item | — | Pin / Unpin | Pin / Unpin | [Sidebar], [Screen], [Website browser] | Same | Use the pin glyph. |
-| Markdown extensions | md, markdown, mdown, mkd | md, markdown, mdown, mkd | md, markdown, mdown, mkd | [Preview policy], [Grouping] | Same | Group and render all four extensions. |
-| Image formats | JPEG and PNG plus More Image Formats | JPEG and PNG plus More Image Formats | JPEG and PNG plus More Image Formats | [Preview policy] | Same | More Image Formats starts enabled. |
-| Video formats | MP4, MOV, M4V | MP4, MOV, M4V | MP4, MOV, M4V | [Preview policy] | Same | Use the same list for opening and labelling video. |
-| Companion files | Bridge groups by owner name | Scanner attaches ranked sidecars | Folder row holds the same ordered companions | [Helper], [Grouping], [Frame pairs], [Reader] | Same | Keep folder boundaries, ambiguous stems and independent documents in the shared cases. |
-| Size of remote listings | 10,000 entries | 10,000 entries | 10,000 entries | [Preview policy], [Listing], [Helper], [Transport] | Same | Enforce the shared entry limit. |
-| Finding files by name | — | Library search: every file's name and path in the library; ties newest first | File Search: names and paths in Places; also matches visited titles, with recent files first within a tier | [Search rule], [Frame search], [Mobile search] | Same | Fold case and diacritics, require every word, rank name prefix, word prefix, contains, then path. |
-| Start screen | Remote Files… opens the reader on its start page, never the folder last on show, as does opening RelayBar again while the reader is closed; the page offers Add Path… and Open Folder… | Recent folders and files span hosts and this Mac | Home shows Continue reading, Recent, Go to, Places and Websites for one host | [Start page], [Quick Open] | Different on purpose | The Mac page spans libraries. Mobile Home belongs to the selected host and includes Places and Websites. |
-| Quick Open | Supplies a bounded names index to Frame | ⌘O finds ordered letters and recalls recently read files | ⌘O opens File Search with ordered-letter matching, accented matches in names and snippets, and recents per host | [Search rule], [Quick Open], [Mobile search] | Same | Both pickers share the name tiers, tie breaks and emphasis offsets. |
-| Searching document text | Runs bounded host searches for Frame | Searches Markdown and plain text locally or on a linked host. Local documents are read before image prompts. Editing capitalization or surrounding spaces during a read preserves all matches in the final results | Indexes Markdown and plain text in Places, displays a matching line and reveals the match | [Frame text], [Mobile search], [Helper] | Same | Both readers require every word across the path, name and body, with a 2 MiB file limit. |
-| Find in the open document | The reader's find bar | Find bar with count, marks and wrapping navigation | Document find with count, marks and wrapping navigation. The website browser also offers WebKit find | [Frame find], [Mobile find], [Website browser] | Same | Both document readers use the same isolated script with ⌘F, ⌘G and ⇧⌘G. |
+| Behaviour | RelayBar | Mobile | Where decided | Status | Direction |
+|---|---|---|---|---|---|
+| Folder order | Newest first within folders and files | Same by default, with a saved Name option also used for image positions in Recent | [Folder listing] | Same | Break ties by natural name order. |
+| Hidden entries | Count and Show in local and remote folders | Count and Show | [Folder listing] | Same | Show reveals dot names for the current visit. Its accessibility label includes the count in both apps. |
+| The reader's reserved folder | Excluded from listings, counts and search | Excluded from listings, counts, pinned places and search | [Reserved names], [Scanner], [Mobile search] | Same | Both document readers reserve the folder. |
+| Comments on documents | Passage editor and list, local or on a host, with linked-host operations run by RelayBar's helper | Passage editor and list over SFTP, with attributed replies, source lines and one resolved group | [Reader comments], [Mobile comments], [Helper] | Same | Both readers share anchoring, the file format and Markdown export. |
+| Keeping an item | Pin / Unpin | Pin / Unpin | [Sidebar], [Screen], [Website browser] | Same | Use the pin glyph. |
+| Markdown extensions | md, markdown, mdown, mkd | md, markdown, mdown, mkd | [Preview policy], [Grouping] | Same | Group and render all four extensions. |
+| Image formats | JPEG and PNG plus More Image Formats | JPEG and PNG plus More Image Formats | [Preview policy] | Same | More Image Formats starts enabled. |
+| Video formats | MP4, MOV, M4V | MP4, MOV, M4V | [Preview policy] | Same | Use the same list for opening and labelling video. |
+| Companion files | The scanner and the host helper attach ranked sidecars by owner name | Folder row holds the same ordered companions | [Helper], [Grouping], [Reader pairs], [Mobile reader] | Same | Keep folder boundaries, ambiguous stems and independent documents in the shared cases. |
+| Size of remote listings | 10,000 entries | 10,000 entries | [Preview policy], [Listing], [Helper], [Transport] | Same | Enforce the shared entry limit. |
+| Finding files by name | Library search: every file's name and path in the library; ties newest first | File Search: names and paths in Places; also matches visited titles, with recent files first within a tier | [Search rule], [Reader search], [Mobile search] | Same | Fold case and diacritics, require every word, rank name prefix, word prefix, contains, then path. |
+| Start screen | Remote Files… opens the reader on its start page, never the folder last on show, as does opening RelayBar again while the reader is closed; recent folders and files span hosts and this Mac, and the page offers Add Path… and Open Folder… | Home shows Continue reading, Recent, Go to, Places and Websites for one host | [Start page], [Quick Open] | Different on purpose | The Mac page spans libraries. Mobile Home belongs to the selected host and includes Places and Websites. |
+| Quick Open | ⌘O finds ordered letters in a bounded names index and recalls recently read files | ⌘O opens File Search with ordered-letter matching, accented matches in names and snippets, and recents per host | [Search rule], [Quick Open], [Mobile search] | Same | Both pickers share the name tiers, tie breaks and emphasis offsets. |
+| Searching document text | Searches Markdown and plain text locally or, with bounded host searches, on a linked host. Local documents are read before image prompts. Editing capitalization or surrounding spaces during a read preserves all matches in the final results | Indexes Markdown and plain text in Places, displays a matching line and reveals the match | [Reader text], [Mobile search], [Helper] | Same | Both readers require every word across the path, name and body, with a 2 MiB file limit. |
+| Find in the open document | Find bar with count, marks and wrapping navigation | Document find with count, marks and wrapping navigation. The website browser also offers WebKit find | [Reader find], [Mobile find], [Website browser] | Same | Both document readers use the same isolated script with ⌘F, ⌘G and ⇧⌘G. |
 
 ### Changing remote files
 
-| Behaviour | RelayBar | Frame | Mobile | Where decided | Status | Direction |
-|---|---|---|---|---|---|---|
-| Deleting remote files | The reader's Delete, sent through RelayBar's broker | Delete waits 5 seconds with Undo in the notice for any selection, then sends one batch; deleting more restarts the wait; leaving the library, closing the reader or quitting sends nothing | One file from its context menu, after a confirmation naming the path; Undo for 5 seconds, cancelled when the scene goes inactive or the view leaves; the plugin is off by default | [Frame delete], [Mobile delete] | Different on purpose | All wait five seconds with Undo and send nothing if the reader goes away. Mobile's file menu acts on one file and it has no multiple selection, so it asks first and lacks deleting several files at once. |
-| Upload and download | The reader's commands, carried out by RelayBar's broker | Upload… and Download Folder… for the remote folder on show, Export Exact Copy… with no size limit, one strip with bytes, Cancel and Retry | — | [Frame transfers], [Broker] | Same | Uploads are staged on the host and committed whole. Mobile downloads only a video, for local playback, and has no upload. |
-| Adding and removing hosts | Add SSH Host checks the host; a saved host can be removed with its recent paths | Add Path… offers the same Add SSH Host sheet, checked by RelayBar; host rows offer Remove Saved Host… | Hosts adds a host, an account endpoint or a pasted SSH command; a host row's menu offers Remove Saved Host…, which removes the host with its places, recents, website tabs, saved password, host key, website data, cached copies and search index | [Start page view], [Broker], [Mobile hosts], [Mobile host removal] | Same | All three ask “Remove this saved host?” and confirm with Remove Saved Host. Nothing on the host changes. |
-| Folder history | One history of hosts and folders, which the start page reads; a folder can be removed from it or the folders cleared | Opening a remote folder records it once; refreshing or moving inside the library does not. Remove from Recents on a recent folder, and Clear Recent Locations… on a remote one, in the start page and the palette | Recent lists files read on the selected host | [Frame library store], [Broker] | Different on purpose | Mobile Home belongs to one host and recalls files rather than folders. Mobile's Recent has no Remove from Recents; whether it needs one is the owner's call. |
-| A host without Python 3 | The broker lists, fetches, uploads, downloads and deletes over SFTP alone, and refuses what needs the helper | One notice per host; tiles show file icons, the image on show comes from its original; search covers loaded folder names; comments and archive disabled | Browses, searches and comments over its own SFTP client, which needs no Python | [Broker], [Frame library store] | Different on purpose | Mobile never uses the helper, so a host without Python 3 is like any other there. |
-| JSON view | The reader's JSON page | Up to 2 MiB pretty-printed, keys sorted, coloured as a JSON code block; larger or invalid JSON as its own text | Same, through the same shared page; JSON over 2 MiB, up to 10 MiB, or invalid JSON as its own text | [Frame page], [Shared JSON], [Shared JSON page], [Reader] | Same | Both readers show `MarkdownRenderer.jsonDocument`. Both take the 2 MiB rule from `MarkdownRenderer.prettyJSON`. |
+| Behaviour | RelayBar | Mobile | Where decided | Status | Direction |
+|---|---|---|---|---|---|
+| Deleting remote files | Delete waits 5 seconds with Undo in the notice for any selection, then the broker sends one batch; deleting more restarts the wait; leaving the library, closing the reader or quitting sends nothing | One file from its context menu, after a confirmation naming the path; Undo for 5 seconds, cancelled when the scene goes inactive or the view leaves; the plugin is off by default | [Reader delete], [Mobile delete] | Different on purpose | Both wait five seconds with Undo and send nothing if the reader goes away. Mobile's file menu acts on one file and it has no multiple selection, so it asks first and lacks deleting several files at once. |
+| Upload and download | Upload… and Download Folder… for the remote folder on show, Export Exact Copy… with no size limit, one strip with bytes, Cancel and Retry, carried out by the broker | — | [Reader transfers], [Broker] | Same | Uploads are staged on the host and committed whole. Mobile downloads only a video, for local playback, and has no upload. |
+| Adding and removing hosts | Add Path… offers the Add SSH Host sheet, which checks the host; host rows offer Remove Saved Host…, which removes the host with its recent paths | Hosts adds a host, an account endpoint or a pasted SSH command; a host row's menu offers Remove Saved Host…, which removes the host with its places, recents, website tabs, saved password, host key, website data, cached copies and search index | [Start page view], [Broker], [Mobile hosts], [Mobile host removal] | Same | Both ask “Remove this saved host?” and confirm with Remove Saved Host. Nothing on the host changes. |
+| Folder history | One history of hosts and folders, which the start page reads. Opening a remote folder records it once; refreshing or moving inside the library does not. Remove from Recents on a recent folder, and Clear Recent Locations… on a remote one, in the start page and the palette | Recent lists files read on the selected host | [Reader library store], [Broker] | Different on purpose | Mobile Home belongs to one host and recalls files rather than folders. Mobile's Recent has no Remove from Recents; whether it needs one is the owner's call. |
+| A host without Python 3 | The broker lists, fetches, uploads, downloads and deletes over SFTP alone and refuses what needs the helper. One notice per host; tiles show file icons, the image on show comes from its original; search covers loaded folder names; comments and archive disabled | Browses, searches and comments over its own SFTP client, which needs no Python | [Broker], [Reader library store] | Different on purpose | Mobile never uses the helper, so a host without Python 3 is like any other there. |
+| JSON view | Up to 2 MiB pretty-printed, keys sorted, coloured as a JSON code block; larger or invalid JSON as its own text | Same, through the same shared page; JSON over 2 MiB, up to 10 MiB, or invalid JSON as its own text | [Reader page], [Shared JSON], [Shared JSON page], [Mobile reader] | Same | Both readers show `MarkdownRenderer.jsonDocument`. Both take the 2 MiB rule from `MarkdownRenderer.prettyJSON`. |
 
 ### Reading and image details
 
-| Behaviour | RelayBar | Frame | Mobile | Where decided | Status | Direction |
-|---|---|---|---|---|---|---|
-| Markdown layout | Shared renderer | Shared renderer | Shared renderer | [Frame page], [Reader] | Same | Keep the common document cases. CRLF and CR line endings are read as LF in all three. Frame alone asks for block source positions, which change nothing visible. |
-| Images in Markdown | The reader resolves relative assets | Resolves relative assets | Resolves relative assets through the host file service | [Frame renderer], [Document scheme], [Reader] | Same | Both document readers serve relative images from the document's folder. |
-| Rendered Markdown colours | Reader paper and green accents | Reader paper and green accents | Reader paper and green accents | [Document paper] | Same | Use the shared light and dark rules. |
-| Plain-text page | — | Escaped text on reader paper | Escaped text on reader paper | [Document paper], [Frame page], [Reader] | Same | Follow the selected appearance for text and source. |
-| Markdown size | 10 MiB | 10 MiB | 10 MiB | [Preview policy] | Same | Apply the document limit. |
-| HTML size | 10 MiB | 10 MiB | 10 MiB | [Preview policy] | Same | Apply the document limit. |
-| HTML page assets | 32 MiB per asset, 64 MiB total, 128 distinct requests | Same budgets | Same budgets | [Preview policy], [Frame resources], [Document scheme] | Same | Bound resources per page. |
-| PNG text | Bridge reads text with Pillow | Shared Swift reader | Shared Swift reader | [Helper], [PNG reader] | Same | Read Latin-1 and international text, including compressed chunks. |
-| Embedded PNG text limits | 1 MiB per chunk, 2 MiB per image | Same | Same | [Preview policy], [PNG reader], [Helper] | Same | Bound decompressed text. |
-| Image details | Helper supplies text and EXIF to Frame | Prompt, negative prompt, settings, camera | Same | [Image details], [Frame metadata], [Reader] | Same | Use the shared labels and field order. |
-| Graph in the Prompt field | Helper forwards raw metadata | Suppresses object-shaped prompt text | Suppresses node graphs for display and prompt search | [Helper], [Frame metadata], [Reader], [Observers], [Screen] | Same | Keep workflow graphs out of the prompt. |
-| Companion text budget | 32 files, 2 MiB each, 256,000 characters total | Same limits | Same limits | [Preview policy], [Helper], [Frame metadata], [Reader] | Same | Clip decoded text to the remaining budget. |
+| Behaviour | RelayBar | Mobile | Where decided | Status | Direction |
+|---|---|---|---|---|---|
+| Markdown layout | Shared renderer | Shared renderer | [Reader page], [Mobile reader] | Same | Keep the common document cases. CRLF and CR line endings are read as LF in both. The Mac reader alone asks for block source positions, which change nothing visible. |
+| Images in Markdown | Resolves relative assets | Resolves relative assets through the host file service | [Reader renderer], [Document scheme], [Mobile reader] | Same | Both document readers serve relative images from the document's folder. |
+| Rendered Markdown colours | Reader paper and green accents | Reader paper and green accents | [Document paper] | Same | Use the shared light and dark rules. |
+| Plain-text page | Escaped text on reader paper | Escaped text on reader paper | [Document paper], [Reader page], [Mobile reader] | Same | Follow the selected appearance for text and source. |
+| Markdown size | 10 MiB | 10 MiB | [Preview policy] | Same | Apply the document limit. |
+| HTML size | 10 MiB | 10 MiB | [Preview policy] | Same | Apply the document limit. |
+| HTML page assets | 32 MiB per asset, 64 MiB total, 128 distinct requests | Same budgets | [Preview policy], [Reader resources], [Document scheme] | Same | Bound resources per page. |
+| PNG text | Shared Swift reader; on a host, the helper reads text with Pillow | Shared Swift reader | [Helper], [PNG reader] | Same | Read Latin-1 and international text, including compressed chunks. |
+| Embedded PNG text limits | 1 MiB per chunk, 2 MiB per image | Same | [Preview policy], [PNG reader], [Helper] | Same | Bound decompressed text. |
+| Image details | Prompt, negative prompt, settings, camera; on a host the helper supplies text and EXIF | Same | [Image details], [Reader metadata], [Mobile reader] | Same | Use the shared labels and field order. |
+| Graph in the Prompt field | Suppresses object-shaped prompt text; the helper forwards raw metadata | Suppresses node graphs for display and prompt search | [Helper], [Reader metadata], [Mobile reader], [Observers], [Screen] | Same | Keep workflow graphs out of the prompt. |
+| Companion text budget | 32 files, 2 MiB each, 256,000 characters total | Same limits | [Preview policy], [Helper], [Reader metadata], [Mobile reader] | Same | Clip decoded text to the remaining budget. |
 
 ### Websites and connections
 
-| Behaviour | RelayBar | Frame | Mobile | Where decided | Status | Direction |
-|---|---|---|---|---|---|---|
-| Web service noun | Website Labels | — | Website Labels | [Preview policy], [Tunnel list], [Website browser] | Same | Use Website for the page and tunnel for the forwarding rule. |
-| Website name | Known product, then page title | — | Known product, then page title | [Website name policy] | Same | Use the same recognition order and title limit. |
-| Host-key failure | Distinct changed and untrusted key messages | Receives the RelayBar message | Same | [Connection failures], [SFTP], [Transport] | Same | Verify the fingerprint before trusting the key. |
-| Connection failure | Title and recovery for each recognized cause | Receives the RelayBar message | Same for recognized causes | [Connection failures], [SFTP], [Transport], [Website browser] | Same | Keep generic reachability wording when SSH reports no specific cause. |
-| Shared plugin text | One catalog with the reader's plugins: Website Labels, Prompt Search, Comments and appearance | Listed in RelayBar's catalog | Website Labels, Prompt Search and appearance | [Preview policy], [Paper appearance] | Same | Use one title and summary per shared plugin, including More Image Formats. The appearance summary names no app. |
+| Behaviour | RelayBar | Mobile | Where decided | Status | Direction |
+|---|---|---|---|---|---|
+| Web service noun | Website Labels | Website Labels | [Preview policy], [Tunnel list], [Website browser] | Same | Use Website for the page and tunnel for the forwarding rule. |
+| Website name | Known product, then page title | Known product, then page title | [Website name policy] | Same | Use the same recognition order and title limit. |
+| Host-key failure | Distinct changed and untrusted key messages, in the popover and the reader | Same | [Connection failures], [SFTP], [Transport] | Same | Verify the fingerprint before trusting the key. |
+| Connection failure | Title and recovery for each recognized cause, in the popover and the reader | Same for recognized causes | [Connection failures], [SFTP], [Transport], [Website browser] | Same | Keep generic reachability wording when SSH reports no specific cause. |
+| Shared plugin text | One catalog: Website Labels, Prompt Search, Comments and appearance among them | Website Labels, Prompt Search and appearance | [Preview policy], [Paper appearance] | Same | Use one title and summary per shared plugin, including More Image Formats. The appearance summary names no app. |
 
 ### Counting rules
 
@@ -71,13 +71,12 @@ Read across for current behaviour. The last column records the direction of chan
 
 **Fixture coverage.** The grouping and Markdown counts include one case per named entry in [Grouping fixtures] and one per HTML reference page alongside [ordinary] and [extended]. Count a grouping case in the numerator when both the [Mac grouping test] and [mobile grouping test] enumerate the whole fixture array. Count a Markdown case when both the [Mac Markdown test] and [mobile Markdown test] select its name in their fixture loops. This measures test wiring. The mobile Markdown test checks the complete stylesheet and paper palette before comparing the fixture markup.
 
-The browsing cases in [Browsing fixtures] cover both sort orders, hidden names, image metadata and connection failures. The [Mac browsing test] and [mobile grouping test] run those cases and read every PNG in the fixture directory. The Mac suite also sends those PNGs through the bridge helper when Pillow is configured.
+The browsing cases in [Browsing fixtures] cover both sort orders, hidden names, image metadata and connection failures. The [Mac browsing test] and [mobile grouping test] run those cases and read every PNG in the fixture directory. The Mac suite also sends those PNGs through the host helper when Pillow is configured.
 
 The search cases in [Search fixtures] cover the rank tiers, every word, diacritics, quotes and a blank query. A case counts when both the [Mac search test] and [mobile search test] loop over the whole fixture enum.
 
-**Outstanding rows.** Count each behaviour whose Status cell reads “To fix”. The total line repeats the three measures together. Only a missing linked file makes the check fail.
+**Outstanding rows.** Count each behaviour whose Status cell reads “To fix”. The total line repeats the three measures together. The check fails for a missing linked file, or for a behaviour table whose columns are not Behaviour, RelayBar, Mobile, Where decided, Status and Direction.
 
-[Bridge]: ../../../Apps/RelayBar/Sources/RelayBar/RemoteFileBroker.swift
 [Listing]: ../../../Apps/RelayBar/Sources/RelayBar/RemoteFile.swift
 [Helper]: ../../../Apps/RelayBar/Sources/RelayBar/ReaderRemoteHelper.swift
 [SFTP]: ../../../Apps/RelayBar/Sources/RelayBar/SFTPRemoteFileService.swift
@@ -87,19 +86,19 @@ The search cases in [Search fixtures] cover the rank tiers, every word, diacriti
 [Scanner]: ../../../Apps/Reader/Sources/ReaderKit/Services/FileScanner.swift
 [Sidebar]: ../../../Apps/Reader/Sources/ReaderViews/Views/FolderSidebar.swift
 [Photo format]: ../../../Apps/Reader/Sources/ReaderKit/Models/PhotoItem.swift
-[Frame formats]: ../../../Apps/Reader/Sources/ReaderKit/Services/ReaderComposition.swift
-[Frame page]: ../../../Apps/Reader/Sources/ReaderKit/Services/DocumentHTML.swift
-[Frame renderer]: ../../../Apps/Reader/Sources/ReaderKit/Services/DocumentRenderer.swift
-[Frame resources]: ../../../Apps/Reader/Sources/ReaderKit/Services/DocumentResources.swift
-[Frame pairs]: ../../../Apps/Reader/Sources/ReaderKit/Services/AssetPairing.swift
-[Frame metadata]: ../../../Apps/Reader/Sources/ReaderKit/Services/ImageMetadataReader.swift
-[Frame sidecars]: ../../../Apps/Reader/Sources/ReaderKit/Services/SidecarReader.swift
+[Reader formats]: ../../../Apps/Reader/Sources/ReaderKit/Services/ReaderComposition.swift
+[Reader page]: ../../../Apps/Reader/Sources/ReaderKit/Services/DocumentHTML.swift
+[Reader renderer]: ../../../Apps/Reader/Sources/ReaderKit/Services/DocumentRenderer.swift
+[Reader resources]: ../../../Apps/Reader/Sources/ReaderKit/Services/DocumentResources.swift
+[Reader pairs]: ../../../Apps/Reader/Sources/ReaderKit/Services/AssetPairing.swift
+[Reader metadata]: ../../../Apps/Reader/Sources/ReaderKit/Services/ImageMetadataReader.swift
+[Reader sidecars]: ../../../Apps/Reader/Sources/ReaderKit/Services/SidecarReader.swift
 [Remote client]: ../../../Apps/Reader/Sources/ReaderKit/Services/RelayRemoteClient.swift
 [Reserved names]: ../../../Packages/AppComposition/Sources/DocumentReview/ReaderReservedNames.swift
-[Frame comments]: ../../../Apps/Reader/Sources/ReaderKit/Comments/DocumentComments.swift
+[Reader comments]: ../../../Apps/Reader/Sources/ReaderKit/Comments/DocumentComments.swift
 [Folder]: ../../../Apps/RelayBarMobile/Sources/MobileUI/FolderScreen.swift
 [Screen]: ../../../Apps/RelayBarMobile/Sources/MobileUI/ReaderScreen.swift
-[Reader]: ../../../Apps/RelayBarMobile/Sources/MobileCore/Reader.swift
+[Mobile reader]: ../../../Apps/RelayBarMobile/Sources/MobileCore/Reader.swift
 [Document scheme]: ../../../Apps/RelayBarMobile/Sources/MobileCore/DocumentScheme.swift
 [Observers]: ../../../Apps/RelayBarMobile/Sources/MobileCore/Registries.swift
 [Transport]: ../../../Apps/RelayBarMobile/Sources/MobileCore/TransportAdapter.swift
@@ -127,19 +126,19 @@ The search cases in [Search fixtures] cover the rank tiers, every word, diacriti
 [Start page]: ../../../Apps/Reader/Sources/ReaderKit/Search/StartPage.swift
 [Quick Open]: ../../../Apps/Reader/Sources/ReaderKit/Search/QuickOpen.swift
 [Search fixtures]: ../../../Packages/AppComposition/Sources/CompositionFixtures/SearchRuleFixtures.swift
-[Frame search]: ../../../Apps/Reader/Sources/ReaderKit/Search/LibrarySearch.swift
-[Frame text]: ../../../Apps/Reader/Sources/ReaderKit/Search/DocumentTextSource.swift
+[Reader search]: ../../../Apps/Reader/Sources/ReaderKit/Search/LibrarySearch.swift
+[Reader text]: ../../../Apps/Reader/Sources/ReaderKit/Search/DocumentTextSource.swift
 [Mobile search]: ../../../Apps/RelayBarMobile/Sources/MobileCore/FileSearch.swift
 [Mac search test]: ../../../Apps/Reader/Tests/ReaderKitTests/LibrarySearchEngineTests.swift
 [Mobile search test]: ../../../Apps/RelayBarMobile/Tests/MobileCoreTests/FileSearchTests.swift
 [Mac browsing test]: ../../../Apps/RelayBar/Tests/RelayBarTests/ReaderRemoteHelperTests.swift
 
-[Frame find]: ../../../Apps/Reader/Sources/ReaderKit/Search/DocumentFind.swift
+[Reader find]: ../../../Apps/Reader/Sources/ReaderKit/Search/DocumentFind.swift
 [Mobile find]: ../../../Apps/RelayBarMobile/Sources/MobileCore/ReaderFind.swift
 [Mobile comments]: ../../../Apps/RelayBarMobile/Sources/MobileCore/ReaderComments.swift
-[Frame delete]: ../../../Apps/Reader/Sources/ReaderKit/Store/LibraryStore.swift
-[Frame library store]: ../../../Apps/Reader/Sources/ReaderKit/Store/LibraryStore.swift
-[Frame transfers]: ../../../Apps/Reader/Sources/ReaderKit/Store/LibraryStore+Transfers.swift
+[Reader delete]: ../../../Apps/Reader/Sources/ReaderKit/Store/LibraryStore.swift
+[Reader library store]: ../../../Apps/Reader/Sources/ReaderKit/Store/LibraryStore.swift
+[Reader transfers]: ../../../Apps/Reader/Sources/ReaderKit/Store/LibraryStore+Transfers.swift
 [Broker]: ../../../Apps/RelayBar/Sources/RelayBar/RemoteFileBroker.swift
 [Start page view]: ../../../Apps/Reader/Sources/ReaderViews/Views/StartPageView.swift
 [Shared JSON]: ../../../Packages/AppComposition/Sources/MarkdownRendering/CodeHighlighter.swift

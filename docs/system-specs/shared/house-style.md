@@ -1,10 +1,10 @@
 # House style
 
-RelayBar and Frame draw from one palette, `HousePalette` in the `HouseStyle` module of `Packages/AppComposition` ([Task 069](../../task-specs/069-shared-paper-palette.md)). Its token values are written nowhere else. The system accent colour is not a token; both apps keep using it for selections, plugin marks, RelayBar's group actions and its Quick Add card.
+RelayBar and the reader draw from one palette, `HousePalette` in the `HouseStyle` module of `Packages/AppComposition` ([Task 069](../../task-specs/069-shared-paper-palette.md)). Its token values are written nowhere else. The system accent colour is not a token; both apps keep using it for selections, plugin marks, RelayBar's group actions and its Quick Add card.
 
 ## Tokens and forms
 
-Each token has two forms. **Paper** is Frame's warm palette, light and dark. **Standard** uses the matching macOS semantic colour. UIKit uses the measured light and dark sRGB values of the macOS 27 standard appearance as inputs to the same mixing and contrast calculations.
+Each token has two forms. **Paper** is the reader's warm palette, light and dark. **Standard** uses the matching macOS semantic colour. UIKit uses the measured light and dark sRGB values of the macOS 27 standard appearance as inputs to the same mixing and contrast calculations.
 
 | Token | Role | Paper (light / dark) | Standard |
 | --- | --- | --- | --- |
@@ -28,7 +28,7 @@ Each token has two forms. **Paper** is Frame's warm palette, light and dark. **S
 
 macOS's own orange and red are too light for small text, so the standard form moves them as shown; that also keeps them readable on a highlighted row over the grey window of macOS 13 to 15. The paper dark failure red is a shade lighter than the popover's earlier `#ff6b62`, which fell just short of 4.5:1 on a dark card.
 
-Text tokens hold at least 4.5:1 on every surface they are drawn on, in both forms and appearances: ink and muted on paper, panel, card, stage and selected, and on the fill over paper, panel and card, laid twice over paper (a pressed popover button) and at 1.6 times over paper (Frame's hovered details); warning and failure on paper, panel and card, and on the fill over paper (a highlighted popover row); amber, in the paper form, on paper, panel, stage and selected; button text on a button and paper on ink.
+Text tokens hold at least 4.5:1 on every surface they are drawn on, in both forms and appearances: ink and muted on paper, panel, card, stage and selected, and on the fill over paper, panel and card, laid twice over paper (a pressed popover button) and at 1.6 times over paper (the reader's hovered details); warning and failure on paper, panel and card, and on the fill over paper (a highlighted popover row); amber, in the paper form, on paper, panel, stage and selected; button text on a button and paper on ink.
 
 ## Drawing and switching
 
@@ -36,9 +36,9 @@ On iOS, `uiColor` resolves against the drawing trait collection. Form changes in
 
 A token's `nsColor` is a dynamic colour that picks its value from the active form and the drawing appearance whenever it is drawn. `HouseColor` (or `token.color`) gives the SwiftUI colour for the active form, and reading it in a view's body records the read with Observation. Every RelayBar and Plugins-window view that reads a token also declares `@HouseTracking private var house`, which reports the form and, on macOS 13, where SwiftUI cannot see the read, draws the body again in place when the form changes. `HouseDivider` is a hairline in the line colour with a `Divider`'s size and direction.
 
-`HousePalette.apply(_:)` switches the form, then redraws every open window at once, with every view keeping its state: SwiftUI views that read a token are drawn again in place (through Observation from macOS 14, through `HouseTracking` on macOS 13); every AppKit view in every window is marked for display, so a view that draws with a token in `draw(_:)` picks up the new value; and `HousePalette.didChangeNotification` reaches anything that keeps its own copy: Frame's grid background, which AppKit holds as a layer colour, and its open page. Frame draws its missing-thumbnail symbol from its name each time, because a stored tinted symbol keeps the colour it was made with. Observation is weak-linked, so the shared package still supports macOS 13.
+`HousePalette.apply(_:)` switches the form, then redraws every open window at once, with every view keeping its state: SwiftUI views that read a token are drawn again in place (through Observation from macOS 14, through `HouseTracking` on macOS 13); every AppKit view in every window is marked for display, so a view that draws with a token in `draw(_:)` picks up the new value; and `HousePalette.didChangeNotification` reaches anything that keeps its own copy: the reader's grid background, which AppKit holds as a layer colour, and its open page. The reader draws its missing-thumbnail symbol from its name each time, because a stored tinted symbol keeps the colour it was made with. Observation is weak-linked, so the shared package still supports macOS 13.
 
-Frame's Markdown and text pages take the reader column's paper as their page colour when they are made (read on the main actor and handed to the parser), a page already on show takes the new paper through a small style sheet added when the form changes, without loading again, and every page that finishes loading is given the paper of the form in use then, so a page made before a switch and shown after it still matches. HTML pages keep their own colours on their white card. RelayBar's Markdown, JSON, text and HTML previews keep their own page colours.
+The reader's Markdown and text pages take the reader column's paper as their page colour when they are made (read on the main actor and handed to the parser), a page already on show takes the new paper through a small style sheet added when the form changes, without loading again, and every page that finishes loading is given the paper of the form in use then, so a page made before a switch and shown after it still matches. HTML pages keep their own colours on their white card. RelayBar's Markdown, JSON, text and HTML previews keep their own page colours.
 
 ## Paper Appearance
 
@@ -49,6 +49,6 @@ Frame's Markdown and text pages take the reader column's paper as their page col
 - RelayBar's popover and profile editor: paper behind, ink and muted text, line hairlines, fill for hover and pressed, the status tokens for the glyphs and the orange and red text, card for the rule cards, line for their edges. The Quick Add card and selections stay accent.
 - RelayBar's Settings window: panel behind, card boxes with line edges and dividers, ink and muted text, failure for an error note.
 - The Plugins window in both apps: panel for the plugin and inspector columns, paper for the map, card for map nodes, line for dividers and node edges, ink and muted text, and the status tokens for the phase marks.
-- Frame: every surface, text and mark, through `ReaderColors` (AppKit) and `ReaderPalette` (SwiftUI), which pass through to the palette.
+- The reader: every surface, text and mark, through `ReaderColors` (AppKit) and `ReaderPalette` (SwiftUI), which pass through to the palette.
 
 Alerts, menus and system controls keep their system colours.

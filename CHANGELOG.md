@@ -1,18 +1,18 @@
 # Changelog
 
-Notable RelayBar changes are recorded here, with Frame from 2.0.0.
+Notable RelayBar changes are recorded here. Released sections from 2.0.0 Beta 1 to Beta 6 also record the separate reader app that shipped beside RelayBar.
 
 ## Unreleased
 
-- RelayBar now includes the reader, and there is no separate Frame app. Remote Files… opens the reader on its start page in a RelayBar window: resume a recently read file across local and remote folders, open an exact path on a saved host, or open a folder. Opening RelayBar again from Finder, Spotlight or Launchpad opens the reader too. While the reader is open RelayBar has a Dock icon and a menu bar; when it closes RelayBar is back in the menu bar only. One Settings window holds RelayBar's settings and the Viewer's, and one Plugins window lists all six plugins. RelayBar now needs macOS 14.
-- At its first launch RelayBar copies what you had in Frame: recent folders and files, favourites, opened marks, folder baselines, display and preview settings and plugin choices. A plugin choice already made in RelayBar wins. Frame's own files are left as they were. Each folder is found again the first time the reader lists or opens it; one that cannot be found stays listed with Locate Folder…. If something cannot be copied, RelayBar says so once and tries again at its next launch.
-- RelayBar is not sandboxed, so macOS asks the first time the reader reads a folder in Documents, Desktop, Downloads, a removable volume or a network volume. The reader reaches saved hosts without a separate permission step, and Settings no longer has a Frame Viewer access section.
+- RelayBar now includes the reader, and there is no separate reader app. Remote Files… opens the reader on its start page in a RelayBar window: resume a recently read file across local and remote folders, open an exact path on a saved host, or open a folder. Opening RelayBar again from Finder, Spotlight or Launchpad opens the reader too. While the reader is open RelayBar has a Dock icon and a menu bar; when it closes RelayBar is back in the menu bar only. One Settings window holds RelayBar's settings and the Viewer's, and one Plugins window lists all six plugins. RelayBar now needs macOS 14.
+- At its first launch RelayBar copies what you had in the separate reader app: recent folders and files, favourites, opened marks, folder baselines, display and preview settings and plugin choices. A plugin choice already made in RelayBar wins. That app's own files are left as they were. Each folder is found again the first time the reader lists or opens it; one that cannot be found stays listed with Locate Folder…. If something cannot be copied, RelayBar says so once and tries again at its next launch.
+- RelayBar is not sandboxed, so macOS asks the first time the reader reads a folder in Documents, Desktop, Downloads, a removable volume or a network volume. The reader reaches saved hosts without a separate permission step, and Settings no longer has a viewer access section.
 - The reader is RelayBar's one file window; the Remote Files window is gone. For a remote folder the reader offers Upload… and Download Folder…, and Export Exact Copy… of a remote file has no size limit; transfers show bytes with Cancel and Retry. Deleting remote files waits five seconds with Undo. Add Path… adds an SSH host and removes a saved one. JSON shows pretty-printed with colour. On a host without Python 3 the reader lists, opens, uploads, downloads and deletes over SFTP, with file icons in place of thumbnails and one notice that search covers loaded folder names and that comments and archive are unavailable. Settings' General pane no longer has a Previews section.
 
-- Frame finds every matching document when capitalization or trailing spaces change during a library search.
+- The reader finds every matching document when capitalization or trailing spaces change during a library search.
 - File Search prepares names as each folder arrives.
 - On iPhone and iPad, find within an open document, search Markdown and text by content, or open a recent file with Command-O. File Search highlights matching letters and opens body results at the matching passage.
-- Mobile readers can annotate passages on a host and exchange comments with Frame through the same version 1 files. The mobile comments list shows source lines and replies together and groups resolved comments under one disclosure.
+- Mobile readers can annotate passages on a host and exchange comments with the Mac reader through the same version 1 files. The mobile comments list shows source lines and replies together and groups resolved comments under one disclosure.
 - File Search drops stale results from unreadable folders and uses space freed by removed folders when indexing replacements.
 - Mobile sorts equal timestamps by name and shows recovery instructions for recognized connection failures.
 

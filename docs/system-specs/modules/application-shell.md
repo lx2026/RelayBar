@@ -1,7 +1,7 @@
 # Application Shell
 
-RelayBar is a native SwiftUI `MenuBarExtra` application for macOS 14 or newer. It also hosts the reader (formerly the
-separate Frame app) in its own process; see Reader window below.
+RelayBar is a native SwiftUI `MenuBarExtra` application for macOS 14 or newer. It also hosts the reader, which was once a
+separate app, in its own process; see Reader window below.
 
 ## Contract
 
@@ -143,7 +143,7 @@ separate Frame app) in its own process; see Reader window below.
   will stop.", Cancel and Quit. The popover's Quit and quitting at logout do
   not ask.
 - Only Debug builds recognize the explicit preview-window launch mode. Release builds always enable normal configuration
-  persistence and bridge startup, regardless of preview-looking arguments or
+  persistence, regardless of preview-looking arguments or
   the containing folder's name.
 
 ## Reader window

@@ -50,7 +50,7 @@ Make a feature only where something can come or go by itself: a user switch, ava
 - Own background work with `context.task` and calls whose late result must be dropped with `context.perform`. Both are joined before the feature finishes unloading.
 - Availability that changes while the feature runs goes through the slot: `set` when it appears, `clear` when it ends. Do not ask the composition root to add or remove the node.
 - A setting that tunes a live service without restarting it is a tiny feature whose configuration is the setting and whose `run` applies it.
-- A mutation worker records any committed outcome it needs for recovery before it suppresses stale UI callbacks. Frame's Trash feature records its recovery receipt inside the owned operation.
+- A mutation worker records any committed outcome it needs for recovery before it suppresses stale UI callbacks. The reader's Trash feature records its recovery receipt inside the owned operation.
 - Never await `runtime.settled()` from work a feature owns; that work is joined before the feature can unload.
 
 ## Proof that the path works

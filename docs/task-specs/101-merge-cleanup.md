@@ -1,6 +1,6 @@
 # Task 101: After the merge
 
-Status: Proposed
+Status: Implemented; install open
 Depends on: Task 100
 
 ## Outcome

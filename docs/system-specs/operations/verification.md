@@ -63,22 +63,22 @@
   adds the same rules to RelayBar's own Settings window): frames are moved far
   off every screen, the window is never key or main, ordering it in puts it
   behind everything, full screen is refused, and making one sets the process's
-  activation policy to prohibited. Frame's tests use their own `QuietWindow`
+  activation policy to prohibited. The reader's tests use their own `QuietWindow`
   with the same rules.
 - `HousePaletteTests` check every text token against the surfaces and fills it
   is drawn on, in both forms and both appearances, at 4.5:1 or more; that the
-  paper form keeps Frame's values and the standard form follows macOS; that
+  paper form keeps the reader's values and the standard form follows macOS; that
   applying a form changes what the tokens draw and posts the change; and, in an
   off-screen window, that an AppKit view draws again and a SwiftUI view redraws
   in the new form without being made again, both through Observation and, with
-  Observation switched off as on macOS 13, through `HouseTracking`. RelayBar's `PluginTests` and Frame's
+  Observation switched off as on macOS 13, through `HouseTracking`. RelayBar's `PluginTests` and the reader's
   `PaperAppearanceTests` switch Paper Appearance through each composition,
   check that no feature comes or goes, that the choice is stored and applied
-  before the next launch's first window, that Frame draws exactly as before
+  before the next launch's first window, that the reader draws exactly as before
   with the plugin on, that a Markdown page on show takes the new paper without
   loading again, and that a page made before a switch takes it when it loads. `VisualSnapshotHarness/testCaptureTask069PaperAppearanceSnapshots`
   writes the popover, profile editor, Settings and Plugins window
-  with the plugin on and off in both appearances, and Frame's
+  with the plugin on and off in both appearances, and the reader's
   `PaperAppearanceTests/testWritesPaperAppearanceDocumentSnapshots` the
   Markdown page, when their snapshot folders are set.
 - Deletion tests verify that the reader sends nothing during the five-second
@@ -88,6 +88,35 @@
 - Presentation coverage preserves full SSH/copy values while testing compact
   endpoint summaries, IPv6, allocated ports, and actionable rule-validation
   reasons.
+- `./scripts/test.sh parity` reads the UX parity ledger: each behaviour table
+  has exactly the columns Behaviour, RelayBar, Mobile, Where decided, Status
+  and Direction, and it prints the definitions, the shared fixture cases and
+  the rows to fix. `scripts/tests/test_parity.py` checks that shape and that
+  the ledger has nothing to fix.
+
+## Product name
+
+RelayBar is one app with the reader inside it. `ProductNameTests` is the one
+check that nothing names the reader's earlier separate app:
+
+- it lists every tracked path with `git ls-files` and reads every tracked file
+  that is UTF-8 without a zero byte: the Mac and mobile sources, the shared
+  packages, scripts, project files, property lists, the website and the
+  documents. The name as a word or the start of an identifier, as an
+  environment variable, or in a lowercase identifier fails it;
+- one allowlist, `ProductNameTests.ProductName`, holds the names that must stay
+  (`kept`: the earlier bundle identifier and app group, two defaults keys, and
+  what is written on hosts and disks: the reserved `.frame` folder, the comments
+  file's format and about text, the archive's names and marker and the remote
+  marker) and the records left as written (`records`: task specs, verification
+  records, the earlier app's own records under `Apps/Reader/docs` and the
+  scripts that drew its mock, the changelog's released sections, the release
+  guide's dated history, the website's marked links to the published 2.0.0
+  Beta 6 pair and their icon, and the check's own file). The ordinary word and
+  system names that hold it (frame rate, `frameRect`, `frame-src`) are not the
+  name;
+- with `RELAYBAR_BUILT_APP` set to a built `RelayBar.app` it also scans the
+  bundle's file names, Info.plist values and string tables.
 
 ## Optional live check
 

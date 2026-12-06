@@ -1,75 +1,165 @@
 import Foundation
 import XCTest
 
-/// The reader is part of RelayBar: no text a person can see names Frame or treats RelayBar as another app. Internal
-/// identifiers keep their names, and so do the markers already written on hosts and disks.
+/// RelayBar is one app with the reader inside it. Nothing in the repository, and nothing a person can see in the built
+/// app, names the reader's earlier separate app, except what `ProductName.kept` and `ProductName.records` list.
 final class ProductNameTests: XCTestCase {
-    /// Text that may say Frame: a video property and the markers already written beside people's files.
-    private static let allowed: Set<String> = [
-        "Frame rate",
-        #"Frame Archive 1\n"#,
-        #"Frame Remote Assets 1\n"#
-    ]
+    /// The one allowlist. Everything else that names the earlier app fails `testNoTrackedFileNamesTheEarlierApp`.
+    enum ProductName {
+        /// Names that must stay as they are, matched in any letter case.
+        static let kept: [String] = [
+            // The earlier app's bundle identifier: its preference files, Application Support folder and log subsystem.
+            "com.lx2026.Frame",
+            // The earlier app's app group, in the entitlement and the carry-over, and its stand-in in a release test.
+            "FrameRelay",
+            // Keys in RelayBar's defaults: the earlier access grant the carry-over removes, and the split view's sizes.
+            "frameViewer.readAccess.v1",
+            "Frame.Workspace.Sidebar.v2",
+            // On hosts and disks: the reserved folder, the comments file's format and its about text, the archive's
+            // folder, records and marker, and the remote-library marker. The mobile app reads and writes these too.
+            ".frame/",
+            "frame-comments",
+            "Review comments made in Frame",
+            ".frame-archive",
+            "Frame Archive 1",
+            ".frame-asset.json",
+            ".frame-remote",
+            "Frame Remote Assets 1",
+        ]
+
+        /// Records of how the repository got here. They are history and are not rewritten.
+        static let records: [Record] = [
+            // Task specs (the archive, Tasks 099 to 102 and the older open ones), verification records, the earlier
+            // app's own records and the scripts that drew its design mock, the changelog's released sections, and
+            // the release guide's dated history.
+            .folder("docs/task-specs/"),
+            .folder("docs/verification/"),
+            .folder("Apps/Reader/docs/"),
+            .folder("Apps/Reader/Scripts/"),
+            .from("CHANGELOG.md", "\n## ["),
+            .from("docs/system-specs/operations/build-and-release.md", "\n## Release and installation history"),
+            // The website's links to the published 2.0.0 Beta 6 pair, and the icon they show; they change with a release.
+            .between("docs/index.html", "<!-- Published downloads", "<!-- /Published downloads -->"),
+            .path("docs/frame-icon.png"),
+            // This check, which has to spell the name it looks for.
+            .path("Apps/RelayBar/Tests/RelayBarTests/ProductNameTests.swift"),
+        ]
+
+        enum Record {
+            /// Every file under the folder, and every link into it.
+            case folder(String)
+            /// The file from the first occurrence of the marker to its end.
+            case from(String, String)
+            /// Each stretch of the file from one marker to the next occurrence of the other.
+            case between(String, String, String)
+            /// The file at that path, which a record uses.
+            case path(String)
+        }
+
+        /// The ordinary word, and system names that hold it.
+        static let ordinary: [String] = [
+            "Frame rate", "NSWindow Frame ", "frame-src", "frameRect", "frameInfo", "frameRate",
+            "frameDidChangeNotification", "frameAutosaveName", "frameOfCell", "frameOfOutlineCell",
+        ]
+
+        /// The name as a word or the start of an identifier (`Frame`, `Frame's`, `FrameKit`), as an environment variable
+        /// (`FRAME_…`), or in a lowercase identifier (`frameFind`, `frame-find`).
+        static let word = try! NSRegularExpression(pattern: #"(?<![A-Za-z0-9_])(?:Frame(?![a-z])|FRAME(?![A-Z])|frame(?=[A-Z]|-))"#)
+        static let recordLink = try! NSRegularExpression(pattern: #"[\w./-]*(?:verification|task-specs)/[\w./#-]*"#)
+
+        /// Each mention of the earlier app in `text`, after the kept names, the ordinary word and links to records.
+        static func mentions(in text: String) -> [String] {
+            var rest = text
+            for name in kept + ordinary {
+                rest = rest.replacingOccurrences(of: name, with: " ", options: .caseInsensitive)
+            }
+            let range = NSRange(rest.startIndex..., in: rest)
+            rest = recordLink.stringByReplacingMatches(in: rest, range: range, withTemplate: " ")
+            return word.matches(in: rest, range: NSRange(rest.startIndex..., in: rest)).map { match in
+                let line = (rest as NSString).lineRange(for: match.range)
+                return (rest as NSString).substring(with: line).trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+        }
+
+        /// The part of the tracked file at `path` that is not a record, or nil when all of it is.
+        static func scanned(_ path: String, _ text: String) -> String? {
+            var text = text
+            for record in records {
+                switch record {
+                case .folder(let folder) where path.hasPrefix(folder): return nil
+                case .path(let kept) where path == kept: return nil
+                case .from(let file, let marker) where file == path:
+                    if let start = text.range(of: marker) { text = String(text[..<start.lowerBound]) }
+                case .between(let file, let open, let close) where file == path:
+                    while let start = text.range(of: open),
+                          let end = text.range(of: close, range: start.upperBound..<text.endIndex) {
+                        text.replaceSubrange(start.lowerBound..<end.upperBound, with: " ")
+                    }
+                default: continue
+                }
+            }
+            return text
+        }
+    }
 
     private static let repository = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         .deletingLastPathComponent().deletingLastPathComponent()
 
-    /// "Frame" as a word, not as part of a dotted identifier such as `com.example.Frame` or `Frame.Workspace`.
-    private static let word = try! NSRegularExpression(pattern: #"(?<![.\w])Frame(?![\w]|\.\w)"#)
-
-    private static func namesFrame(_ text: String) -> Bool {
-        word.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) != nil
-    }
-
-    func testNoVisibleStringInEitherSourceTreeNamesReader() throws {
-        let literal = try NSRegularExpression(pattern: #""((?:[^"\\\n]|\\.)*)"|'((?:[^'\\\n]|\\.)*)'"#)
+    /// Every tracked path, and the text of every tracked file that is UTF-8 without a zero byte: sources of the Mac and
+    /// mobile apps, the shared packages, scripts, project files, the website and the documents.
+    func testNoTrackedFileNamesTheEarlierApp() throws {
+        let git = Process()
+        git.executableURL = URL(fileURLWithPath: "/usr/bin/git")
+        git.arguments = ["-C", Self.repository.path, "ls-files", "-z"]
+        let pipe = Pipe()
+        git.standardOutput = pipe
+        try git.run()
+        let listing = pipe.fileHandleForReading.readDataToEndOfFile()
+        git.waitUntilExit()
+        XCTAssertEqual(git.terminationStatus, 0)
+        let paths = listing.split(separator: 0).map { String(decoding: $0, as: UTF8.self) }
         var found: [String] = []
-        var scanned = 0
-        for tree in ["Apps/RelayBar/Sources", "Apps/Reader/Sources"] {
-            let root = Self.repository.appendingPathComponent(tree)
-            let files = try XCTUnwrap(FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil))
-            for case let file as URL in files where file.pathExtension == "swift" {
-                scanned += 1
-                let lines = try String(contentsOf: file, encoding: .utf8).components(separatedBy: "\n")
-                for (index, line) in lines.enumerated() {
-                    let code = line.trimmingCharacters(in: .whitespaces)
-                    if code.hasPrefix("//") { continue }
-                    for match in literal.matches(in: line, range: NSRange(line.startIndex..., in: line)) {
-                        let range = match.range(at: 1).location != NSNotFound ? match.range(at: 1) : match.range(at: 2)
-                        guard let text = Range(range, in: line).map({ String(line[$0]) }) else { continue }
-                        if Self.namesFrame(text), !Self.allowed.contains(text) {
-                            found.append("\(tree)/\(file.path.dropFirst(root.path.count + 1)):\(index + 1): \(text)")
-                        }
-                    }
-                }
-            }
+        var texts = 0, records = 0
+        for path in paths {
+            let url = Self.repository.appendingPathComponent(path)
+            guard let data = try? Data(contentsOf: url) else { continue }
+            let text = data.contains(0) ? nil : String(data: data, encoding: .utf8)
+            guard let scanned = ProductName.scanned(path, text ?? "") else { records += 1; continue }
+            found += ProductName.mentions(in: path).map { _ in "path: \(path)" }
+            guard text != nil else { continue }
+            texts += 1
+            found += ProductName.mentions(in: scanned).map { "\(path): \($0)" }
         }
-        XCTAssertGreaterThan(scanned, 100, "both source trees were read")
+        XCTAssertGreaterThan(texts, 400, "the tracked text files were read")
+        XCTAssertGreaterThan(records, 100, "the records were set aside")
         XCTAssertEqual(found, [], found.joined(separator: "\n"))
     }
 
-    func testNoInfoPlistValueNamesReader() throws {
-        var found: [String] = []
-        var plists = 0
-        for tree in ["Apps/RelayBar", "Apps/Reader/Sources"] {
-            let root = Self.repository.appendingPathComponent(tree)
-            let files = try XCTUnwrap(FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil))
-            for case let file as URL in files where file.lastPathComponent == "Info.plist" && !file.path.contains("/.build/") {
-                plists += 1
-                let value = try PropertyListSerialization.propertyList(from: Data(contentsOf: file), format: nil)
-                for text in Self.strings(in: value) where Self.namesFrame(text) {
-                    found.append("\(file.lastPathComponent): \(text)")
-                }
-            }
+    /// The check finds the name where it would come back, and leaves the kept names, the ordinary word and records.
+    func testTheCheckFindsTheNameAndOnlyTheName() {
+        for text in ["Open in Frame", "Frame's window", "FrameKit", "import Frame", "FRAME_SNAPSHOT_DIR", "frameFind",
+                     "--frame-page", "frame-document:", "Frame.", "the Frame app", "FRAME"] {
+            XCTAssertEqual(ProductName.mentions(in: text).count, 1, text)
         }
-        XCTAssertGreaterThan(plists, 0)
-        XCTAssertEqual(found, [], found.joined(separator: "\n"))
+        for text in ["frame rate", "Frame rate", "window.frame.width", ".frame(width: 4)", "iframe", "setFrameSize",
+                     "Frameworks", "Frames of the drawn features", "frame-src 'none'", "frameRect", "NSWindow Frame main",
+                     "notes/.frame/comments/a.md.json", "notes/.FRAME/comments", #""format": "frame-comments""#,
+                     "com.lx2026.Frame.plist", "39HYFR5Z65.FrameRelay", "Frame Archive 1\n", ".frame-remote",
+                     "[Task 050](../../verification/050-frame-viewer-local-install.md)", "frameViewer.readAccess.v1"] {
+            XCTAssertEqual(ProductName.mentions(in: text), [], text)
+        }
+        XCTAssertNil(ProductName.scanned("docs/verification/053-frame-direct-delete.md", "Frame"))
+        XCTAssertEqual(ProductName.scanned("CHANGELOG.md", "## Unreleased\nFrame\n## [1.0]\nFrame")
+            .map(ProductName.mentions(in:))?.count, 1, "the unreleased section is scanned and the released ones are not")
+        XCTAssertEqual(ProductName.scanned("docs/index.html",
+                                           "a <!-- Published downloads -->Frame<!-- /Published downloads --> Frame")
+            .map(ProductName.mentions(in:))?.count, 1)
     }
 
     /// The app `./scripts/build-app.sh` makes, when `RELAYBAR_BUILT_APP` names it: every Info.plist value, every file
     /// and folder name, and every string table in it. Module and symbol names inside the binary are not scanned.
-    func testTheBuiltAppNamesNoReader() throws {
+    func testTheBuiltAppNamesNoEarlierApp() throws {
         guard let path = ProcessInfo.processInfo.environment["RELAYBAR_BUILT_APP"] else {
             throw XCTSkip("Set RELAYBAR_BUILT_APP to a built RelayBar.app to scan it.")
         }
@@ -81,12 +171,12 @@ final class ProductNameTests: XCTestCase {
         for case let file as URL in files {
             let relative = String(file.standardizedFileURL.path.dropFirst(app.path.count + 1))
             names += 1
-            if Self.namesFrame(file.lastPathComponent) { found.append("name: \(relative)") }
+            if !ProductName.mentions(in: file.lastPathComponent).isEmpty { found.append("name: \(relative)") }
             switch file.pathExtension {
             case "plist" where file.lastPathComponent == "Info.plist", "strings", "stringsdict", "loctable":
                 if file.pathExtension == "plist" { plists += 1 } else { tables += 1 }
                 let value = try PropertyListSerialization.propertyList(from: Data(contentsOf: file), format: nil)
-                for text in Self.strings(in: value) where Self.namesFrame(text) && !Self.allowed.contains(text) {
+                for text in Self.strings(in: value) where !ProductName.mentions(in: text).isEmpty {
                     found.append("\(relative): \(text)")
                 }
             default: continue

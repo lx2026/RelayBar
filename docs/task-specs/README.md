@@ -35,7 +35,7 @@ Completion does not authorize a commit, push, release, or deployment. Follow [`A
 
 - [Task 100 — One file window](100-one-file-window.md) — implemented; install open; the reader takes over upload, unlimited download and hosts without Python 3, and the Remote Files window is removed; see the [verification record](../verification/100-one-file-window.md)
 
-- [Task 101 — After the merge](101-merge-cleanup.md) — proposed; Settings arrangement, bridge leftovers, internal names and the records describe one app
+- [Task 101 — After the merge](101-merge-cleanup.md) — implemented; install open; one Settings page, a typed in-process interface in place of the bridge, the reader's names and the records describe one app; see the [verification record](../verification/101-merge-cleanup.md)
 
 - [Task 102 — JSON colour and saved-host removal on mobile](102-mobile-json-colour-and-host-removal.md) — implemented; device install open; the mobile JSON page and Remove Saved Host follow the reader's
 
