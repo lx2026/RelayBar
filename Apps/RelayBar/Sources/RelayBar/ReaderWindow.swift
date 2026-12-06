@@ -63,17 +63,13 @@ struct ReaderStorage {
     /// The reader's catalog (recent folders, favourites, opened marks); nil keeps it in memory.
     var catalogURL: URL?
     var defaults: UserDefaults
-    /// Where fetched remote originals wait, briefly, for the reader to take them into its cache.
-    var transferRoot: URL = FileManager.default.temporaryDirectory.appendingPathComponent("RelayBarTransfers", isDirectory: true)
     /// The reader's own shutdown protocol: cleanup is awaited this long after everything was cancelled.
     var shutdownDeadline: Duration = .seconds(10)
 
-    /// Both files sit in RelayBar's Application Support folder, beside RelayBar's preferences; transfers wait in
-    /// RelayBar's own caches.
-    static func inApplicationSupport(_ folder: URL, caches: URL, defaults: UserDefaults = .standard) -> ReaderStorage {
+    /// Both files sit in RelayBar's Application Support folder, beside RelayBar's preferences.
+    static func inApplicationSupport(_ folder: URL, defaults: UserDefaults = .standard) -> ReaderStorage {
         ReaderStorage(preferencesURL: folder.appendingPathComponent("reader-preferences.json"),
-                      catalogURL: folder.appendingPathComponent("reader-catalog.store"), defaults: defaults,
-                      transferRoot: caches.appendingPathComponent("Transfers", isDirectory: true))
+                      catalogURL: folder.appendingPathComponent("reader-catalog.store"), defaults: defaults)
     }
 
     static var inMemory: ReaderStorage { ReaderStorage(preferencesURL: nil, catalogURL: nil, defaults: .standard) }
@@ -103,8 +99,7 @@ final class ReaderSession {
     init(mount: FrameFeatureMount, storage: ReaderStorage, settings: ReaderSettings,
          connector: @escaping FrameRemoteLink.Connector) throws {
         container = try storage.openCatalog()
-        let transfers = storage.transferRoot
-        composition = FrameComposition(mount: mount, connector: connector, transferRoot: { transfers }, settings: settings)
+        composition = FrameComposition(mount: mount, connector: connector, settings: settings)
         store = LibraryStore(defaults: storage.defaults, previews: composition)
         menus = ReaderMenus(store: store)
         shutdown = ReaderShutdown(store: store, deadline: storage.shutdownDeadline)

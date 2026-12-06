@@ -627,13 +627,3 @@ private struct HostLoginService: LoginItemServicing {
     func unregister() throws {}
     func openLoginItemsSettings() {}
 }
-
-private final class IdleFileService: RemoteFileServing, @unchecked Sendable {
-    func list(server: RemoteServer, path: String) async throws -> [RemoteFileEntry] { [] }
-    func download(server: RemoteServer, entry: RemoteFileEntry, to destination: URL,
-                  progress: @escaping @Sendable (Int64) -> Void) async throws {}
-    func prepareOriginal(server: RemoteServer, entry: RemoteFileEntry, maximumBytes: Int64,
-                         progress: @escaping @Sendable (Int64) -> Void) async throws -> URL {
-        throw CancellationError()
-    }
-}

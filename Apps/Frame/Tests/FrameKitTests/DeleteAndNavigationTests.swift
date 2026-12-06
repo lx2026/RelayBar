@@ -94,10 +94,10 @@ final class DeleteAndNavigationTests: XCTestCase {
 
   @MainActor private func withRemoteStore(_ body: (LibraryStore, MutationFixture) async throws -> Void) async throws {
     let fixture = MutationFixture()
-    let client = RelayRemoteClient(transport: { await fixture.list($0) })
+    let client = RelayRemoteClient(host: HostFixture(list: { _, _, _, _ in await fixture.list() }))
     let container = try ModelContainer(for: LibraryRootRecord.self, FavoriteRecord.self,
       configurations: ModelConfiguration(isStoredInMemoryOnly: true))
-    let actions = FixtureRemoteActions(mutation: { try await fixture.mutate($0, action: $1, root: $2); return nil },
+    let actions = FixtureRemoteActions(mutation: { photo, _, _ in XCTFail("Unexpected change of \(photo.name)"); return nil },
                                       deletion: { await fixture.delete($0, root: $1) })
     let store = makeRemoteStore(defaults: UserDefaults(suiteName: "FrameDelete.\(UUID())")!,
       remoteFolderLoader: { try await client.list(source: $0, path: $1) }, actions: actions)
@@ -333,14 +333,9 @@ private actor MutationFixture {
   var deleteCalls = 0
   var listCalls = 0
   func failNextDelete() { fails = true }
-  func list(_ request: BridgeRequest) -> BridgeResponse {
-    var response = BridgeResponse()
-    if request.operation == "list" {
-      listCalls += 1
-      response.listingID = UUID()
-      response.entries = files.map { BridgeEntry(name: $0, path: "/photos/" + $0, directory: false, size: 12, modified: "fixture") }
-    }
-    return response
+  func list() -> BridgeListing {
+    listCalls += 1
+    return BridgeListing(id: UUID(), entries: files.map { BridgeEntry(name: $0, path: "/photos/" + $0, directory: false, size: 12, modified: "fixture") })
   }
   private var deletionGate: KeyedGate?
   func holdDeletion(at gate: KeyedGate) { deletionGate = gate }
@@ -348,15 +343,14 @@ private actor MutationFixture {
     await deletionGate?.wait()
     deleteCalls += 1
     return photos.compactMap { photo in
-      do { try mutate(photo, action: "delete", root: root); return nil }
+      do { try delete(photo, root: root); return nil }
       catch { return FileActionFailure(photo: photo, reason: error.localizedDescription) }
     }
   }
-  func mutate(_ photo: PhotoItem, action: String, root: String) throws {
-    XCTAssertEqual(action, "delete")
+  private func delete(_ photo: PhotoItem, root: String) throws {
     XCTAssertEqual(root, "/photos")
     if fails { throw BridgeError("Permission denied") }
-    actions.append(action + ":" + photo.name)
+    actions.append("delete:" + photo.name)
     files.removeAll { $0 == photo.name || $0 == photo.remote?.sidecar?.name }
   }
 }

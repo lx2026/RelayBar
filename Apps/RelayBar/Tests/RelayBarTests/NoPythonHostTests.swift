@@ -17,7 +17,7 @@ final class NoPythonHostTests: XCTestCase {
         let host: NoPythonHost
         let source: BridgeSource
         let root: URL
-        let connection: FrameRemoteLink.Connection
+        let session: FrameBridgeBroker.Session
         let client: RelayRemoteClient
         var folder: URL { root.appendingPathComponent("host") }
     }
@@ -29,15 +29,11 @@ final class NoPythonHostTests: XCTestCase {
         let catalog = RemoteServerCatalog(defaults: defaults, sshConfigURL: URL(fileURLWithPath: "/nonexistent"))
         let server = try catalog.add(name: "Fixture", sshHost: "fixture.invalid")
         let host = try NoPythonHost(folder: root.appendingPathComponent("host"))
-        let broker = FrameBridgeBroker(catalog: catalog, transferRoot: root.appendingPathComponent("transfers"),
-                                       makeService: { host })
-        try broker.start()
-        let connection = broker.connection { XCTFail("RelayBar ended the session: \($0.localizedDescription)") }
-        let transfers = broker.transferRoot
-        let client = RelayRemoteClient(transport: connection.transport, cacheRoot: root.appendingPathComponent("cache"),
-                                       transferRoot: { transfers })
-        addTeardownBlock { await client.shutdown(); connection.close(); await broker.shutdown() }
-        return Fixture(broker: broker, host: host, source: broker.source(server), root: root, connection: connection, client: client)
+        let broker = FrameBridgeBroker(catalog: catalog, makeService: { host })
+        let session = broker.openSession { XCTFail("RelayBar ended the session: \($0.localizedDescription)") }
+        let client = RelayRemoteClient(host: session, cacheRoot: root.appendingPathComponent("cache"))
+        addTeardownBlock { await client.shutdown(); await session.close(); await broker.shutdown() }
+        return Fixture(broker: broker, host: host, source: broker.source(server), root: root, session: session, client: client)
     }
 
     func testTheHostIsListedOverSFTPAndRememberedUntilANewSessionOrARecheck() async throws {
@@ -59,8 +55,8 @@ final class NoPythonHostTests: XCTestCase {
         actions = await fixture.host.takeActions()
         XCTAssertEqual(actions, ["ls /docs/sub"], "the session remembers the host has no Python 3")
 
-        let other = fixture.broker.connection { _ in }
-        let second = RelayRemoteClient(transport: other.transport, cacheRoot: fixture.root.appendingPathComponent("cache2"))
+        let other = fixture.broker.openSession { _ in }
+        let second = RelayRemoteClient(host: other, cacheRoot: fixture.root.appendingPathComponent("cache2"))
         _ = try await second.list(source: fixture.source, path: "/docs")
         actions = await fixture.host.takeActions()
         XCTAssertEqual(actions, ["helper list", "ls /docs"], "a new session asks the helper again")
@@ -170,12 +166,8 @@ final class NoPythonHostTests: XCTestCase {
 
         // A folder is refused on its own; the file beside it in the same batch is deleted.
         let listingID = try XCTUnwrap(listed.photos.first { $0.name == "notes.md" }?.remote?.listingID)
-        var request = BridgeRequest("deleteBatch")
-        request.sourceID = fixture.source.id; request.root = "/docs"
-        request.targets = [BridgeDeleteTarget(listingID: listingID, path: "/docs/sub"),
-                           BridgeDeleteTarget(listingID: listingID, path: "/docs/notes.md")]
-        let reply = try await finished(request, fixture)
-        let outcomes = try XCTUnwrap(reply.asset?.outcomes)
+        let outcomes = try await fixture.session.delete(sourceID: fixture.source.id, root: "/docs", targets: [
+            BridgeDeleteTarget(listingID: listingID, path: "/docs/sub"), BridgeDeleteTarget(listingID: listingID, path: "/docs/notes.md")])
         XCTAssertEqual(outcomes.map(\.path), ["/docs/sub", "/docs/notes.md"])
         XCTAssertEqual(outcomes[0].error, "The folder was not deleted. Only listed regular files can be deleted.")
         XCTAssertNil(outcomes[1].error)
@@ -243,15 +235,6 @@ final class NoPythonHostTests: XCTestCase {
             _ = try await service.frameAsset(server: server, input: BridgeAssetInput(action: "list", root: "/docs"))
             XCTFail("The helper ran on a host with no Python 3")
         } catch { XCTAssertTrue(error is FrameHelperMissing, "\(error)") }
-    }
-
-    private func finished(_ request: BridgeRequest, _ fixture: Fixture) async throws -> BridgeResponse {
-        var reply = try await fixture.connection.transport(request).checked()
-        while reply.status == "pending" {
-            var status = BridgeRequest("status"); status.jobID = reply.jobID
-            reply = try await fixture.connection.transport(status).checked()
-        }
-        return reply
     }
 }
 

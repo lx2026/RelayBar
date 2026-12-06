@@ -344,7 +344,7 @@ final class DocumentPreviewTests: XCTestCase {
   @MainActor func testRemoteWebKitFetchesOnlyRequestedResourcesAndRefreshesChangedBytes() async throws {
     QuietWindow.prepareTestProcess()
     let root = try root(), fixture = DocumentBridgeFixture(root: root)
-    let client = RelayRemoteClient(transport: { try await fixture.send($0) }, cacheRoot: root.appendingPathComponent("cache"), transferRoot: { root })
+    let client = RelayRemoteClient(host: fixture.host, cacheRoot: root.appendingPathComponent("cache"))
     let source = BridgeSource(id: String(repeating: "d", count: 64), name: "Documents")
     let listing = try await client.list(source: source, path: "/project")
     XCTAssertEqual(listing.files.count, 6)
@@ -384,7 +384,7 @@ final class DocumentPreviewTests: XCTestCase {
     try Data("<h1>First</h1>".utf8).write(to: first.appendingPathComponent("page.html"))
     try Data("first's own".utf8).write(to: first.appendingPathComponent("own.txt"))
     let fixture = HandoverFixture(root: shared)
-    let client = RelayRemoteClient(transport: { try await fixture.send($0) }, cacheRoot: shared.appendingPathComponent("cache"), transferRoot: { shared })
+    let client = RelayRemoteClient(host: fixture.host, cacheRoot: shared.appendingPathComponent("cache"))
     let source = BridgeSource(id: String(repeating: "d", count: 64), name: "Second")
     let renderer = DocumentRenderer(client: client)
     let window = QuietWindow(size: NSSize(width: 900, height: 700), styleMask: [.titled])
@@ -419,7 +419,7 @@ final class DocumentPreviewTests: XCTestCase {
   @MainActor func testComposedRemoteDocumentFreezesWithoutAuthorityAndReloadsAfterReconnect() async throws {
     QuietWindow.prepareTestProcess()
     let root = try root(), fixture = DocumentBridgeFixture(root: root)
-    let link = FrameRemoteLink(transport: { try await fixture.send($0) }, transferRoot: { root })
+    let link = FrameRemoteLink(host: fixture.host)
     let features = FrameComposition(link: link)
     _ = try await features.client.catalog()
     let source = BridgeSource(id: String(repeating: "d", count: 64), name: "Documents")
@@ -513,33 +513,27 @@ private actor HandoverFixture {
   var fetches: [String] = []
   let files = ["page.html": Data("<h1>Second</h1>".utf8), "secret.txt": Data("second secret".utf8)]
   init(root: URL) { self.root = root }
-  func send(_ request: BridgeRequest) async throws -> BridgeResponse {
-    var response = BridgeResponse()
-    switch request.operation {
-    case "list":
-      response.listingID = UUID()
-      response.entries = files.keys.sorted().map {
-        BridgeEntry(name: $0, path: "/second/" + $0, directory: false, size: Int64(files[$0]!.count), modified: "0", fingerprint: $0)
-      }
-    case "fetch":
-      let name = request.name!, job = UUID(), folder = "Transfers-fixture/\(job)"
-      fetches.append(name)
-      if name == "page.html" { await gate.wait(name) }
-      let directory = root.appendingPathComponent(folder)
-      try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-      try files[name]!.write(to: directory.appendingPathComponent(name))
-      response.jobID = job; response.cacheRelativePath = folder + "/" + name
-    case "documentStat":
-      var result = BridgeAssetResult()
-      result.entries = (request.paths ?? []).compactMap { path in
-        let name = (path as NSString).lastPathComponent
-        return files[name].map { BridgeEntry(name: name, path: path, directory: false, size: Int64($0.count), modified: "0", fingerprint: name) }
-      }
-      response.asset = result
-    case "release": break
-    default: throw BridgeError("Unexpected bridge request: \(request.operation)")
+  nonisolated var host: HostFixture {
+    HostFixture(list: { _, _, _, _ in await self.listing() }, stats: { _, paths in await self.stats(paths) },
+                fetch: { _, name, _, directory, _ in try await self.fetch(name, into: directory) })
+  }
+  private func listing() -> BridgeListing {
+    BridgeListing(id: UUID(), entries: files.keys.sorted().map {
+      BridgeEntry(name: $0, path: "/second/" + $0, directory: false, size: Int64(files[$0]!.count), modified: "0", fingerprint: $0)
+    })
+  }
+  private func fetch(_ name: String, into directory: URL) async throws -> URL {
+    fetches.append(name)
+    if name == "page.html" { await gate.wait(name) }
+    let file = directory.appendingPathComponent(name)
+    try files[name]!.write(to: file)
+    return file
+  }
+  private func stats(_ paths: [String]) -> [BridgeEntry] {
+    paths.compactMap { path in
+      let name = (path as NSString).lastPathComponent
+      return files[name].map { BridgeEntry(name: name, path: path, directory: false, size: Int64($0.count), modified: "0", fingerprint: name) }
     }
-    return response
   }
 }
 
@@ -564,28 +558,30 @@ private actor DocumentBridgeFixture {
   func entry(_ name: String) -> BridgeEntry {
     BridgeEntry(name: name, path: "/project/" + name, directory: false, size: Int64(files[name]!.count), modified: "0", fingerprint: name + "-\(name == "data.json" ? version : 0)")
   }
-  func send(_ request: BridgeRequest) throws -> BridgeResponse {
-    if offline { throw BridgeError("Disconnected", sessionFailure: .unavailable) }
-    var response = BridgeResponse()
-    switch request.operation {
-    case "catalog": response.sources = [BridgeSource(id: String(repeating: "d", count: 64), name: "Documents")]
-    case "list": response.listingID = UUID(); response.entries = files.keys.sorted().map(entry)
-    case "fetch":
-      let name = request.name!, job = UUID(), folder = "Transfers-fixture/\(job)"
-      fetches.append(name)
-      let directory = root.appendingPathComponent(folder)
-      try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-      try files[name]!.write(to: directory.appendingPathComponent(name))
-      response.jobID = job; response.cacheRelativePath = folder + "/" + name
-    case "documentStat":
-      statBatches.append(request.paths ?? [])
-      var result = BridgeAssetResult(); result.entries = (request.paths ?? []).compactMap { path in
-        let name = (path as NSString).lastPathComponent
-        return files[name] == nil ? nil : entry(name)
-      }; response.asset = result
-    case "release": break
-    default: throw BridgeError("Unexpected bridge request: \(request.operation)")
+  nonisolated var host: HostFixture {
+    HostFixture(catalog: {
+      try await self.online()
+      return .fixture([BridgeSource(id: String(repeating: "d", count: 64), name: "Documents")])
+    }, list: { _, _, _, _ in
+      try await self.online()
+      return BridgeListing(id: UUID(), entries: await self.entries())
+    }, stats: { _, paths in try await self.stats(paths) }, fetch: { _, name, _, directory, _ in try await self.fetch(name, into: directory) })
+  }
+  private func online() throws { if offline { throw BridgeError("Disconnected", sessionFailure: .unavailable) } }
+  private func entries() -> [BridgeEntry] { files.keys.sorted().map(entry) }
+  private func fetch(_ name: String, into directory: URL) throws -> URL {
+    try online()
+    fetches.append(name)
+    let file = directory.appendingPathComponent(name)
+    try files[name]!.write(to: file)
+    return file
+  }
+  private func stats(_ paths: [String]) throws -> [BridgeEntry] {
+    try online()
+    statBatches.append(paths)
+    return paths.compactMap { path in
+      let name = (path as NSString).lastPathComponent
+      return files[name] == nil ? nil : entry(name)
     }
-    return response
   }
 }

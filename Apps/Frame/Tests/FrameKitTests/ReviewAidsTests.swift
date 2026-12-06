@@ -208,9 +208,9 @@ final class ReviewAidsTests: XCTestCase {
 
   private let early = "2026-11-16T20:00:00+00:00", late = "2026-11-16T21:00:00+00:00"
   private func remoteStore(_ container: ModelContainer, _ fixture: MarkerFixture) async -> LibraryStore {
-    let client = RelayRemoteClient(transport: { await fixture.send($0) })
+    let client = RelayRemoteClient(host: fixture.host)
     let actions = FixtureRemoteActions(mutation: { photo, action, _ in
-      XCTAssertEqual(action, "archive"); await fixture.archive(photo); return UUID()
+      XCTAssertEqual(action, .archive); await fixture.archive(photo); return UUID()
     }, deletion: { photos, _ in await fixture.delete(photos); return [] },
     archive: { try await client.archivedAssets(source: $0, root: $1) })
     let suite = "FrameReviewAids.\(UUID())"
@@ -529,17 +529,13 @@ private actor MarkerFixture {
       BridgeEntry(name: $0.name, path: "/photos/Archive/\(id)/" + $0.name, directory: false, size: $0.size, modified: $0.modified)
     }, originals: members.map(\.path)))
   }
-  func send(_ request: BridgeRequest) -> BridgeResponse {
-    var response = BridgeResponse()
-    if request.operation == "collection" {
-      response.listingID = UUID(); var result = BridgeAssetResult(); result.records = records; response.asset = result
-      return response
-    }
-    guard request.operation == "list", let path = request.path else { return response }
-    response.listingID = UUID()
-    response.entries = (files[path] ?? [:]).sorted { $0.key < $1.key }.map {
+  nonisolated var host: HostFixture {
+    HostFixture(list: { _, path, _, _ in await self.listing(path) },
+                archived: { _ in BridgeArchive(listingID: UUID(), records: await self.records) })
+  }
+  private func listing(_ path: String) -> BridgeListing {
+    BridgeListing(id: UUID(), entries: (files[path] ?? [:]).sorted { $0.key < $1.key }.map {
       BridgeEntry(name: $0.key, path: path + "/" + $0.key, directory: false, size: 4, modified: $0.value, fingerprint: $0.value)
-    } + (folders[path] ?? []).map { BridgeEntry(name: $0, path: path + "/" + $0, directory: true, size: 0, modified: "") }
-    return response
+    } + (folders[path] ?? []).map { BridgeEntry(name: $0, path: path + "/" + $0, directory: true, size: 0, modified: "") })
   }
 }

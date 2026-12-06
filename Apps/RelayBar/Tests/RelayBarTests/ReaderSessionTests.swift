@@ -22,9 +22,7 @@ final class ReaderSessionTests: XCTestCase {
         let catalog = RemoteServerCatalog(defaults: defaults, sshConfigURL: URL(fileURLWithPath: "/nonexistent"))
         let server = try catalog.add(name: "Fixture", sshHost: "fixture.invalid")
         let service = ScriptedReaderService(folder: root.appendingPathComponent("host"))
-        let broker = FrameBridgeBroker(catalog: catalog, transferRoot: root.appendingPathComponent("transfers"),
-                                       makeService: { service })
-        try broker.start()
+        let broker = FrameBridgeBroker(catalog: catalog, makeService: { service })
         addTeardownBlock { await broker.shutdown() }
         return Fixture(broker: broker, service: service, source: broker.source(server), root: root)
     }
@@ -32,24 +30,21 @@ final class ReaderSessionTests: XCTestCase {
     func testTheReaderListsFetchesSearchesCommentsAndDeletesThroughTheBrokerInProcess() async throws {
         let fixture = try fixture()
         var ended: [String] = []
-        let connection = fixture.broker.connection { ended.append($0.localizedDescription) }
-        let transfers = fixture.broker.transferRoot
-        let client = RelayRemoteClient(transport: connection.transport, cacheRoot: fixture.root.appendingPathComponent("cache"),
-                                       transferRoot: { transfers })
+        let session = fixture.broker.openSession { ended.append($0.localizedDescription) }
+        let client = RelayRemoteClient(host: session, cacheRoot: fixture.root.appendingPathComponent("cache"))
 
         // Listing opens the library the reader searches and comments in.
         let listed = try await client.openReviewLibrary(source: fixture.source, path: "/docs")
         XCTAssertEqual(listed.photos.map(\.name).sorted(), ["a.jpg", "notes.md"])
         let library = try XCTUnwrap(listed.reviewLibrary)
 
-        // Fetching moves the original out of RelayBar's transfer folder into the reader's cache.
+        // Fetching moves the original from where the service left it into the reader's cache.
         let notes = try XCTUnwrap(listed.photos.first { $0.name == "notes.md" })
         let local = try await client.resolve(notes)
         XCTAssertEqual(try String(contentsOf: local.url, encoding: .utf8), "# Notes")
         XCTAssertTrue(local.url.path.hasPrefix(fixture.root.appendingPathComponent("cache").path))
-        let leftInTransfers = try FileManager.default.subpathsOfDirectory(atPath: transfers.path)
-            .filter { $0.hasSuffix("notes.md") }
-        XCTAssertEqual(leftInTransfers, [], "the original was moved, not copied")
+        let left = try FileManager.default.subpathsOfDirectory(atPath: fixture.service.folder.path)
+        XCTAssertEqual(left, [], "the original was moved, not copied, and the service's folder for it removed")
 
         let found = try await client.searchLibrary(library, query: "notes")
         XCTAssertEqual(found.nameHits.map(\.photo.name), ["notes.md"])
@@ -69,13 +64,13 @@ final class ReaderSessionTests: XCTestCase {
         XCTAssertEqual(actions.filter { $0 != "stat" }, ["list", "search", "readComments", "saveComments", "readComments", "deleteBatch"])
         XCTAssertTrue(ended.isEmpty)
         await client.shutdown()
-        connection.close()
+        session.close()
     }
 
     func testClosingTheSessionStopsItsWorkAndForgetsItsLibraries() async throws {
         let fixture = try fixture()
-        let connection = fixture.broker.connection { _ in XCTFail("The reader ended it; it is not told") }
-        let client = RelayRemoteClient(transport: connection.transport)
+        let session = fixture.broker.openSession { _ in XCTFail("The reader ended it; it is not told") }
+        let client = RelayRemoteClient(host: session)
         let opened = try await client.openReviewLibrary(source: fixture.source, path: "/docs")
         let library = try XCTUnwrap(opened.reviewLibrary)
         let source = fixture.source
@@ -87,7 +82,7 @@ final class ReaderSessionTests: XCTestCase {
         let holding = await fixture.service.holding
         XCTAssertTrue(holding)
 
-        connection.close()
+        session.close()
         for _ in 0..<200 {
             if await fixture.service.cancelled == 1 { break }
             try await Task.sleep(for: .milliseconds(5))

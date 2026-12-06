@@ -26,7 +26,7 @@ final class PluginsWindowSnapshotTests: XCTestCase {
         let app = RelayBarComposition(defaults: defaults, showsWindows: false,
             makeCatalog: { RemoteServerCatalog(defaults: defaults, sshConfigURL: URL(fileURLWithPath: "/nonexistent")) },
             makeTunnels: { TunnelStore(defaults: defaults, persistsRetryLimit: false) },
-            makeFileService: { SnapshotFileService() },
+            makeFileService: { IdleFileService() },
             makeUpdates: { _ in UnavailableUpdateService() }, loginService: LoginItemServiceSpy(status: .notRegistered),
             recoveryEvents: SnapshotRecoveryEvents(), serviceProbe: SnapshotProbe())
         addTeardownBlock {
@@ -97,20 +97,5 @@ private struct SnapshotRecoveryEvents: RecoveryEvents {
 private struct SnapshotProbe: ServiceProbing {
     func probe(_ url: URL) async -> ServiceLabel {
         ServiceLabel(name: "ComfyUI", isResponding: true)
-    }
-}
-
-/// A file service that lists nothing and is never asked for a file.
-private actor SnapshotFileService: RemoteFileServing {
-    func list(server: RemoteServer, path: String) async throws -> [RemoteFileEntry] {
-        []
-    }
-
-    func download(server: RemoteServer, entry: RemoteFileEntry, to destination: URL,
-                  progress: @escaping @Sendable (Int64) -> Void) async throws {}
-
-    func prepareOriginal(server: RemoteServer, entry: RemoteFileEntry, maximumBytes: Int64,
-                         progress: @escaping @Sendable (Int64) -> Void) async throws -> URL {
-        throw RemoteFileError.previewTooLarge
     }
 }

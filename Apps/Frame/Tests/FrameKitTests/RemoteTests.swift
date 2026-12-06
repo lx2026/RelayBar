@@ -9,11 +9,7 @@ final class RemoteTests: XCTestCase {
     BridgeEntry(name: name, path: "/photos/" + name, directory: directory, size: size, modified: "fixture time")
   }
   private func client(_ entries: [BridgeEntry]) -> RelayRemoteClient {
-    RelayRemoteClient(transport: { request in
-      guard request.operation == "list" || request.operation == "release" else { throw BridgeError("No fetch expected") }
-      var response = BridgeResponse(); response.listingID = UUID(); response.entries = entries
-      return response
-    })
+    RelayRemoteClient(host: HostFixture.listing(entries))
   }
   func testPathAndSourceValidation() {
     for path in ["relative", "/a/../secret", "/a/./b", "/a\nb", "/a\0b"] { XCTAssertFalse(FrameBridgeEnvironment.validPath(path)) }
@@ -42,11 +38,7 @@ final class RemoteTests: XCTestCase {
   }
   func testRepeatedOrUnrequestedEntriesInRepliesAreRejected() async throws {
     func stats(_ entries: [BridgeEntry]) -> RelayRemoteClient {
-      RelayRemoteClient(transport: { request in
-        var response = BridgeResponse()
-        if request.operation == "documentStat" { var result = BridgeAssetResult(); result.entries = entries; response.asset = result }
-        return response
-      })
+      RelayRemoteClient(host: HostFixture(stats: { _, _ in entries }))
     }
     let page = entry("page.html"), style = entry("style.css")
     for reply in [[page, page], [page, entry("other.css")], [page, entry("style.css", directory: true)]] {
@@ -64,11 +56,7 @@ final class RemoteTests: XCTestCase {
     catch { XCTAssertEqual(error.localizedDescription, "Invalid resource response.") }
 
     func archive(_ records: [BridgeStoredAsset]) -> RelayRemoteClient {
-      RelayRemoteClient(transport: { request in
-        var response = BridgeResponse(); response.listingID = UUID()
-        if request.operation == "collection" { var result = BridgeAssetResult(); result.records = records; response.asset = result }
-        return response
-      })
+      RelayRemoteClient(host: HostFixture(archived: { _ in BridgeArchive(listingID: UUID(), records: records) }))
     }
     let id = UUID()
     func record(_ id: UUID, folder: String) -> BridgeStoredAsset {
@@ -100,20 +88,16 @@ final class RemoteTests: XCTestCase {
     let photos = try await client.list(source: source, path: "/photos").photos
     for photo in photos {
       do { _ = try await client.resolve(photo); XCTFail("Expected bounded refusal") }
-      catch { XCTAssertFalse(error.localizedDescription.contains("No fetch expected")) }
+      catch { XCTAssertFalse(error.localizedDescription.contains("No fetch expected.")) }
     }
   }
   func testDownloadIsExactDeduplicatedAndCacheIsPrivate() async throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent("FrameRemoteTest-\(UUID())")
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: root) }
-    let job = UUID(), folder = "Transfers-\(UUID())/\(job)"
-    let directory = root.appendingPathComponent(folder)
-    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     let data = Data("image-bytes!".utf8)
-    try data.write(to: directory.appendingPathComponent("a.jpg"))
-    let transfer = FixtureTransport(entries: [entry("a.jpg")], job: job, path: folder + "/a.jpg")
-    let client = RelayRemoteClient(transport: { try await transfer.send($0) }, cacheRoot: root.appendingPathComponent("private"), transferRoot: { root })
+    let transfer = FixtureHost(entries: [entry("a.jpg")], data: data)
+    let client = RelayRemoteClient(host: transfer.host, cacheRoot: root.appendingPathComponent("private"))
     let photo = try await client.list(source: source, path: "/photos").photos[0]
     async let first = client.resolve(photo)
     async let second = client.resolve(photo)
@@ -131,11 +115,9 @@ final class RemoteTests: XCTestCase {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent("FrameRemoteTest-\(UUID())")
     defer { try? FileManager.default.removeItem(at: root) }
     // The mark fuses with the slash before it into one Swift character, but the name is ordinary to the file system.
-    let name = "\u{301}accent.png", job = UUID(), folder = "Transfers-\(UUID())/\(job)"
-    try FileManager.default.createDirectory(at: root.appendingPathComponent(folder), withIntermediateDirectories: true)
-    try Data("accent-bytes".utf8).write(to: root.appendingPathComponent(folder + "/" + name))
-    let transfer = FixtureTransport(entries: [entry(name)], job: job, path: folder + "/" + name)
-    let client = RelayRemoteClient(transport: { try await transfer.send($0) }, cacheRoot: root.appendingPathComponent("private"), transferRoot: { root })
+    let name = "\u{301}accent.png"
+    let transfer = FixtureHost(entries: [entry(name)], data: Data("accent-bytes".utf8))
+    let client = RelayRemoteClient(host: transfer.host, cacheRoot: root.appendingPathComponent("private"))
     let listed = try await client.list(source: source, path: "/photos").photos
     let photo = try XCTUnwrap(listed.first)
     let local: PhotoItem
@@ -143,31 +125,48 @@ final class RemoteTests: XCTestCase {
     XCTAssertEqual(try Data(contentsOf: local.url), Data("accent-bytes".utf8))
     await client.clear()
   }
-  func testCancelledPendingListReleasesBrokerJob() async throws {
-    let transport = PendingTransport()
-    let client = RelayRemoteClient(transport: { await transport.send($0) })
+  func testCancellingAPendingListCancelsTheCallAndWaitsForIt() async throws {
+    let pending = PendingHost()
+    let client = RelayRemoteClient(host: pending.host)
     let source = source
     let task = Task { try await client.list(source: source, path: "/photos") }
     try await Task.sleep(for: .milliseconds(40)); task.cancel()
     do { _ = try await task.value; XCTFail("Expected cancellation") } catch {}
-    for _ in 0..<40 {
-      if await transport.released { break }
-      try await Task.sleep(for: .milliseconds(5))
+    let cancelled = await pending.cancelled
+    XCTAssertTrue(cancelled, "The call had ended, cancelled, before the caller returned")
+  }
+  func testOnlyAFailureMarkedUnavailableEndsTheSession() async throws {
+    let told = Told()
+    for (failure, ends) in [(BridgeError("File missing."), false), (BridgeError("Closing.", sessionFailure: .unavailable), true)] {
+      let client = RelayRemoteClient(host: HostFixture(list: { _, _, _, _ in throw failure }), sessionFailure: { await told.add($0) })
+      do { _ = try await client.list(source: source, path: "/photos"); XCTFail("Expected \(failure.message)") }
+      catch { XCTAssertEqual(error.localizedDescription, failure.message) }
+      let count = await told.errors.count
+      XCTAssertEqual(count, ends ? 1 : 0, failure.message)
     }
-    let released = await transport.released
-    XCTAssertTrue(released)
+  }
+  func testACallThatNeverEndsFailsAtTheDeadlineAndATransferHasNone() async throws {
+    let pending = PendingHost()
+    let client = RelayRemoteClient(host: pending.host, deadline: .milliseconds(100))
+    do { _ = try await client.list(source: source, path: "/photos"); XCTFail("Expected the deadline") }
+    catch { XCTAssertEqual(error.localizedDescription, "Remote request timed out. Retry when the host is available.") }
+    XCTAssertEqual(RelayRemoteClient.defaultDeadline, .seconds(180))
+    let local = FileManager.default.temporaryDirectory.appendingPathComponent("FrameUpload-\(UUID()).txt")
+    let upload = Task { try await client.upload(local, source: source, folder: "/photos", replacing: false) { _ in } }
+    try await Task.sleep(for: .milliseconds(300))
+    let uploads = await pending.uploads
+    XCTAssertEqual(uploads, 1, "The upload is still running after the deadline")
+    upload.cancel()
+    do { try await upload.value; XCTFail("Expected cancellation") } catch {}
+    await client.shutdown()
   }
   @MainActor func testSelectedRemoteVideoDownloadsOnceAndPlaysNativelyWithoutHostPreviewTools() async throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent("FrameVideoTest-\(UUID())")
     defer { try? FileManager.default.removeItem(at: root) }
-    let job = UUID(), folder = "Transfers-fixture/\(job)"
-    let directory = root.appendingPathComponent(folder)
-    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     let sourceFile = Bundle.module.resourceURL!.appendingPathComponent("Fixtures/landscape.mp4")
-    try FileManager.default.copyItem(at: sourceFile, to: directory.appendingPathComponent("a.mp4"))
-    let size = Int64(try sourceFile.resourceValues(forKeys: [.fileSizeKey]).fileSize!)
-    let transport = FixtureTransport(entries: [entry("a.mp4", size: size)], job: job, path: folder + "/a.mp4")
-    let client = RelayRemoteClient(transport: { try await transport.send($0) }, cacheRoot: root.appendingPathComponent("private"), transferRoot: { root })
+    let data = try Data(contentsOf: sourceFile)
+    let transport = FixtureHost(entries: [entry("a.mp4", size: Int64(data.count))], data: data)
+    let client = RelayRemoteClient(host: transport.host, cacheRoot: root.appendingPathComponent("private"))
     let photo = try await client.list(source: source, path: "/photos").photos[0]
     let player = PlaybackController()
     let metadata = VideoMetadataReader()
@@ -193,12 +192,12 @@ final class RemoteTests: XCTestCase {
   }
   func testBatchMutationRenewsExpiredListingButRefusesChangedAsset() async throws {
     for changed in [false, true] {
-      let transport = ExpiringListingTransport(changed: changed)
-      let client = RelayRemoteClient(transport: { await transport.send($0) })
+      let transport = ExpiringListingHost(changed: changed)
+      let client = RelayRemoteClient(host: transport.host)
       let photo = try await client.list(source: source, path: "/photos").photos[0]
       for n in 0..<40 { _ = try await client.list(source: source, path: "/other\(n)") }
       do {
-        let id = try await client.mutate(photo, action: "archive", root: "/photos")
+        let id = try await client.mutate(photo, .archive, root: "/photos")
         XCTAssertFalse(changed); XCTAssertNotNil(id)
       } catch {
         XCTAssertTrue(changed)
@@ -211,13 +210,9 @@ final class RemoteTests: XCTestCase {
   }
   private func checkRenewal(changed: Bool) async throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent("FrameRenewal-\(UUID())")
-    let transport = ExpiringListingTransport(changed: changed)
-    let job = transport.job
-    let directory = root.appendingPathComponent("Transfers-fixture/\(job)")
-    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-    try Data("image-bytes!".utf8).write(to: directory.appendingPathComponent("a.jpg"))
+    let transport = ExpiringListingHost(changed: changed)
     defer { try? FileManager.default.removeItem(at: root) }
-    let client = RelayRemoteClient(transport: { await transport.send($0) }, cacheRoot: root.appendingPathComponent("private"), transferRoot: { root })
+    let client = RelayRemoteClient(host: transport.host, cacheRoot: root.appendingPathComponent("private"))
     let photo = try await client.list(source: source, path: "/photos").photos[0]
     for n in 0..<40 { _ = try await client.list(source: source, path: "/other\(n)") }
     do {
@@ -235,57 +230,70 @@ final class RemoteTests: XCTestCase {
   }
 }
 
-private actor ExpiringListingTransport {
-  let job = UUID()
+/// RelayBar's listing cache, shortened: it forgets all but the 32 newest listings.
+private actor ExpiringListingHost {
   let changed: Bool
   var listings: [UUID] = []
   var targetLists = 0, downloads = 0
   var counts: (Int, Int) { (targetLists, downloads) }
   init(changed: Bool) { self.changed = changed }
-  func send(_ request: BridgeRequest) -> BridgeResponse {
-    var response = BridgeResponse()
-    if request.operation == "list" {
-      let id = UUID(); listings.append(id)
-      if listings.count > 32 { listings.removeFirst() }
-      response.listingID = id; response.entries = []
-      if request.path == "/photos" {
-        targetLists += 1
-        response.entries = [BridgeEntry(name: "a.jpg", path: "/photos/a.jpg", directory: false, size: 12,
-          modified: changed && targetLists > 1 ? "changed" : "unchanged")]
-      }
-    }
-    if request.operation == "fetch" || request.operation == "archive" {
-      guard let id = request.listingID, listings.contains(id) else {
-        return BridgeResponse(error: "Refresh this remote folder before downloading.")
-      }
-      downloads += 1; response.jobID = job
-      response.cacheRelativePath = "Transfers-fixture/\(job)/a.jpg"
-      if request.operation == "archive" { var result = BridgeAssetResult(); result.recordID = UUID(); response.asset = result }
-    }
-    return response
+  nonisolated var host: HostFixture {
+    HostFixture(list: { _, path, _, _ in await self.list(path) }, fetch: { id, name, _, directory, _ in
+      try await self.use(id)
+      let file = directory.appendingPathComponent(name)
+      try Data("image-bytes!".utf8).write(to: file)
+      return file
+    }, change: { _, id, _, _ in try await self.use(id); return UUID() })
+  }
+  private func list(_ path: String) -> BridgeListing {
+    let id = UUID(); listings.append(id)
+    if listings.count > 32 { listings.removeFirst() }
+    guard path == "/photos" else { return BridgeListing(id: id, entries: []) }
+    targetLists += 1
+    return BridgeListing(id: id, entries: [BridgeEntry(name: "a.jpg", path: "/photos/a.jpg", directory: false, size: 12,
+      modified: changed && targetLists > 1 ? "changed" : "unchanged")])
+  }
+  private func use(_ id: UUID) throws {
+    guard listings.contains(id) else { throw BridgeError("Refresh this remote folder before downloading.") }
+    downloads += 1
   }
 }
 
-private actor FixtureTransport {
-  let entries: [BridgeEntry]; let job: UUID; let path: String
+/// Lists `entries` and fetches `data` under the name asked for; refuses previews, as a host without preview tools does.
+private actor FixtureHost {
+  let entries: [BridgeEntry]; let data: Data
   var fetches = 0
   var previewRequests = 0
-  init(entries: [BridgeEntry], job: UUID, path: String) { self.entries = entries; self.job = job; self.path = path }
-  func send(_ request: BridgeRequest) async throws -> BridgeResponse {
-    var value = BridgeResponse()
-    if request.operation == "preview" { previewRequests += 1; throw BridgeError("ffmpeg not installed") }
-    if request.operation == "list" { value.entries = entries; value.listingID = UUID() }
-    if request.operation == "fetch" {
-      fetches += 1; try await Task.sleep(for: .milliseconds(30))
-      value.jobID = job; value.cacheRelativePath = path
-    }
-    return value
+  init(entries: [BridgeEntry], data: Data) { self.entries = entries; self.data = data }
+  nonisolated var host: HostFixture {
+    HostFixture(list: { _, _, _, _ in BridgeListing(id: UUID(), entries: self.entries) }, fetch: { _, name, _, directory, _ in
+      try await self.fetch(name, into: directory)
+    }, preview: { _, _, _, _ in try await self.refusePreview() })
+  }
+  private func fetch(_ name: String, into directory: URL) async throws -> URL {
+    fetches += 1; try await Task.sleep(for: .milliseconds(30))
+    let file = directory.appendingPathComponent(name)
+    try data.write(to: file)
+    return file
+  }
+  private func refusePreview() throws -> BridgeAssetResult { previewRequests += 1; throw BridgeError("ffmpeg not installed") }
+}
+
+/// Holds every listing and upload until cancelled.
+private actor PendingHost {
+  var cancelled = false
+  var uploads = 0
+  nonisolated var host: HostFixture {
+    HostFixture(list: { _, _, _, _ in try await self.hold() }, upload: { _, _, _ in await self.upload(); _ = try await self.hold() })
+  }
+  private func upload() { uploads += 1 }
+  private func hold() async throws -> BridgeListing {
+    do { try await Task.sleep(for: .seconds(60)) } catch { cancelled = true; throw error }
+    throw BridgeError("Not reached.")
   }
 }
-private actor PendingTransport {
-  let job = UUID(); var released = false
-  func send(_ request: BridgeRequest) -> BridgeResponse {
-    if request.operation == "release" { released = true; return BridgeResponse() }
-    var response = BridgeResponse(); response.jobID = job; response.status = "pending"; return response
-  }
+
+private actor Told {
+  var errors: [BridgeError] = []
+  func add(_ error: BridgeError) { errors.append(error) }
 }

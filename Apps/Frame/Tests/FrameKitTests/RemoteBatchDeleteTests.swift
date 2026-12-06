@@ -6,7 +6,7 @@ import XCTest
 final class RemoteBatchDeleteTests: XCTestCase {
   func testRecursiveBatchRenewsWithinRetainedListingLimit() async throws {
     let fixture = RetainedDeleteFixture()
-    let client = RelayRemoteClient(transport: { await fixture.send($0) })
+    let client = RelayRemoteClient(host: fixture.host)
     let source = BridgeSource(id: String(repeating: "c", count: 64), name: "Fixture")
     var photos: [PhotoItem] = []
     for index in 0..<70 { photos += try await client.list(source: source, path: "/photos/\(index)").photos }
@@ -17,65 +17,50 @@ final class RemoteBatchDeleteTests: XCTestCase {
   }
   func testHundredAssetsUseOneRequestAndReturnIndividualFailures() async throws {
     let fixture = BatchDeleteFixture()
-    let client = RelayRemoteClient(transport: { await fixture.send($0) })
+    let client = RelayRemoteClient(host: fixture.host)
     let source = BridgeSource(id: String(repeating: "c", count: 64), name: "Fixture")
     let photos = try await client.list(source: source, path: "/photos").photos
     XCTAssertEqual(photos.count, 100)
     let failures = await client.delete(photos, root: "/photos")
-    let requests = await fixture.requests
-    XCTAssertEqual(requests.filter { $0.operation == "deleteBatch" }.count, 1)
-    XCTAssertEqual(requests.first { $0.operation == "deleteBatch" }?.targets?.count, 100)
-    XCTAssertEqual(requests.filter { $0.operation == "list" }.count, 1)
-    XCTAssertFalse(requests.contains { ["delete", "fetch"].contains($0.operation) })
+    let deletes = await fixture.deletes, lists = await fixture.lists
+    XCTAssertEqual(deletes, [100], "One call deletes all 100")
+    XCTAssertEqual(lists, 1)
     XCTAssertEqual(failures.map { $0.photo.name }, ["40.jpg"])
   }
 }
 
 private actor RetainedDeleteFixture {
   var retained: [UUID] = [], invocations = 0
-  func send(_ request: BridgeRequest) -> BridgeResponse {
-    var response = BridgeResponse()
-    switch request.operation {
-    case "list":
-      let id = UUID(); retained.append(id)
-      if retained.count > 32 { retained.removeFirst() }
-      response.listingID = id
-      response.entries = [BridgeEntry(name: "a.png", path: request.path! + "/a.png", directory: false, size: 12, modified: "same", fingerprint: "same")]
-    case "deleteBatch":
-      guard request.targets!.allSatisfy({ retained.contains($0.listingID) }) else {
-        return BridgeResponse(error: "Refresh this remote folder before deleting.")
-      }
-      invocations += 1
-      var result = BridgeAssetResult()
-      result.outcomes = request.targets!.map { BridgeDeleteOutcome(path: $0.path) }
-      response.asset = result
-    case "release": break
-    default: XCTFail("Unexpected operation: \(request.operation)")
-    }
-    return response
+  nonisolated var host: HostFixture {
+    HostFixture(list: { _, path, _, _ in await self.list(path) }, delete: { _, targets in try await self.delete(targets) })
+  }
+  private func list(_ path: String) -> BridgeListing {
+    let id = UUID(); retained.append(id)
+    if retained.count > 32 { retained.removeFirst() }
+    return BridgeListing(id: id, entries: [BridgeEntry(name: "a.png", path: path + "/a.png", directory: false, size: 12, modified: "same", fingerprint: "same")])
+  }
+  private func delete(_ targets: [BridgeDeleteTarget]) throws -> [BridgeDeleteOutcome] {
+    guard targets.allSatisfy({ retained.contains($0.listingID) }) else { throw BridgeError("Refresh this remote folder before deleting.") }
+    invocations += 1
+    return targets.map { BridgeDeleteOutcome(path: $0.path) }
   }
 }
 
 private actor BatchDeleteFixture {
-  var requests: [BridgeRequest] = []
-  func send(_ request: BridgeRequest) -> BridgeResponse {
-    requests.append(request)
-    var result = BridgeResponse()
-    switch request.operation {
-    case "list":
-      result.listingID = UUID()
-      result.entries = (0..<100).flatMap { index in
-        ["\(index).jpg", "\(index).jpg.json"].map {
-          BridgeEntry(name: $0, path: "/photos/" + $0, directory: false, size: 12, modified: "fixture", fingerprint: "fixture")
-        }
+  var deletes: [Int] = [], lists = 0
+  nonisolated var host: HostFixture {
+    HostFixture(list: { _, _, _, _ in await self.list() }, delete: { _, targets in await self.delete(targets) })
+  }
+  private func list() -> BridgeListing {
+    lists += 1
+    return BridgeListing(id: UUID(), entries: (0..<100).flatMap { index in
+      ["\(index).jpg", "\(index).jpg.json"].map {
+        BridgeEntry(name: $0, path: "/photos/" + $0, directory: false, size: 12, modified: "fixture", fingerprint: "fixture")
       }
-    case "deleteBatch":
-      var asset = BridgeAssetResult()
-      asset.outcomes = request.targets?.map { BridgeDeleteOutcome(path: $0.path, error: $0.path == "/photos/40.jpg" ? "Permission denied" : nil) }
-      result.asset = asset
-    case "release": break
-    default: XCTFail("Unexpected operation: \(request.operation)")
-    }
-    return result
+    })
+  }
+  private func delete(_ targets: [BridgeDeleteTarget]) -> [BridgeDeleteOutcome] {
+    deletes.append(targets.count)
+    return targets.map { BridgeDeleteOutcome(path: $0.path, error: $0.path == "/photos/40.jpg" ? "Permission denied" : nil) }
   }
 }

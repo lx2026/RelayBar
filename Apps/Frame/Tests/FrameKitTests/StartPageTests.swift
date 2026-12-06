@@ -24,10 +24,7 @@ import XCTest
     let nightly = Self.nightly, staging = Self.staging, root = Self.root
     let locations = [(staging, "/srv/reports"), (nightly, root), (nightly, "/prompts"), (staging, "/logs")]
     let library = FixtureRemoteLibrary(readCatalog: {
-      var catalog = BridgeResponse()
-      catalog.sources = [nightly, staging]
-      catalog.locations = locations.map { BridgeLocation(id: $0.1, source: $0.0, path: $0.1) }
-      return catalog
+      .fixture([nightly, staging], locations: locations.map { BridgeLocation(id: $0.1, source: $0.0, path: $0.1) })
     }, loader: { source, path in
       let next = path == root ? "Dec" : path == root + "/Dec" ? "03" : nil
       let children = next.map { [FolderNode(id: path + "/" + $0, name: $0, relativePath: path + "/" + $0, photoCount: 0, children: [])] } ?? []
@@ -73,10 +70,7 @@ import XCTest
       BridgeLocation(id: UUID().uuidString, source: $0.0, path: $0.1)
     })
     let library = FixtureRemoteLibrary(readCatalog: {
-      var catalog = BridgeResponse()
-      catalog.sources = [nightly, staging]; catalog.removableSources = [staging.id]
-      catalog.locations = await history.locations
-      return catalog
+      .fixture([nightly, staging], locations: await history.locations, removable: [staging.id])
     })
     let hosts = FixtureRemoteHosts(removingRecent: { await history.remove($0.id) }, clearing: { await history.clear() })
     let notes = try makeSearchLibrary(self, ["todo.md": "# Notes"]).resolvingSymlinksInPath()

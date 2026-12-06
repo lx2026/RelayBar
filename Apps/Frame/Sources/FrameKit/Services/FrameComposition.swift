@@ -252,11 +252,10 @@ public final class FrameComposition: ObservableObject {
         .init(id: "file", title: "Other files", extensions: ["*"], maximumBytes: Int64(PreviewLimits.document))
     ]
 
-    /// `connector` reaches the app's remote-file service, which leaves fetched originals under `transferRoot`; with
-    /// neither a connector nor a `link`, remote folders are unavailable. `remoteSession` mounts a fixed session in
+    /// `connector` reaches the app's remote-file service; with neither a connector nor a `link`, remote folders are
+    /// unavailable. `remoteSession` mounts a fixed session in
     /// place of the link (fixtures). `settings` defaults to a document of this opening's own at `preferencesURL`.
     public init(mount: FrameFeatureMount, link: FrameRemoteLink? = nil, connector: FrameRemoteLink.Connector? = nil,
-                transferRoot: @escaping @Sendable () throws -> URL = { FileManager.default.temporaryDirectory },
                 settings: ReaderSettings? = nil, preferencesURL: URL? = nil,
                 fileFeatures: FrameFileFeatures? = nil, mediaFeatures: FrameMediaFeatures? = nil,
                 libraryFeatures: FrameLibraryFeatures? = nil, remoteSession: FixedRemoteSession? = nil,
@@ -271,7 +270,7 @@ public final class FrameComposition: ObservableObject {
         let progress: @Sendable (String, String?) -> Void = { id, value in
             Task { @MainActor in transfers.messages[id] = value }
         }
-        let link = link ?? connector.map { FrameRemoteLink(connector: $0, transferRoot: transferRoot, progress: progress) }
+        let link = link ?? connector.map { FrameRemoteLink(connector: $0, progress: progress) }
             ?? FrameRemoteLink.unavailable()
         self.link = link; self.transfers = transfers
         fixedSession = remoteSession

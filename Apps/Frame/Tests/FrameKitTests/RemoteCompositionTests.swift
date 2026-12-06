@@ -20,33 +20,36 @@ private actor LinkFixture {
     func isWaiting() -> Bool { pending != nil }
     func release() { holdList = false; holdDelete = false; holdCatalog = false; pending?.resume(); pending = nil }
     func count(_ operation: String) -> Int { requests.filter { $0 == operation }.count }
-    func send(_ request: BridgeRequest) async throws -> BridgeResponse {
-        requests.append(request.operation)
-        if mode == .ended { return BridgeResponse(error: "RelayBar is closing.", sessionFailure: .unavailable) }
-        var response = BridgeResponse()
-        switch request.operation {
-        case "catalog":
-            if holdCatalog { await withCheckedContinuation { pending = $0 } }
-            response.sources = [source]; response.locations = []
-        case "list":
-            if holdList { await withCheckedContinuation { pending = $0 } }
-            response.listingID = UUID()
-            response.entries = [BridgeEntry(name: "image.png", path: "/images/image.png", directory: false, size: 10, modified: "1")]
-        case "preview":
-            if mode == .helperMissing { return BridgeResponse(error: "Preview helper unavailable.") }
+    nonisolated var host: HostFixture {
+        let source = source
+        return HostFixture(catalog: {
+            try await self.answer("catalog")
+            return .fixture([source])
+        }, list: { _, _, _, _ in
+            try await self.answer("list")
+            return BridgeListing(id: UUID(), entries: [BridgeEntry(name: "image.png", path: "/images/image.png", directory: false, size: 10, modified: "1")])
+        }, preview: { _, _, _, _ in
+            try await self.answer("preview")
             var asset = BridgeAssetResult()
             asset.image = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl2+XQAAAAASUVORK5CYII=")
             asset.fingerprint = "fixture"
-            response.asset = asset
-        case "archive": response.error = "File is no longer available."
-        case "deleteBatch":
-            if holdDelete { await withCheckedContinuation { pending = $0 } }
-            var asset = BridgeAssetResult()
-            asset.outcomes = request.targets?.map { BridgeDeleteOutcome(path: $0.path) }
-            response.asset = asset
-        default: break
-        }
-        return response
+            return asset
+        }, change: { _, _, _, _ in
+            try await self.answer("archive")
+            throw BridgeError("File is no longer available.")
+        }, delete: { _, targets in
+            try await self.answer("deleteBatch")
+            return targets.map { BridgeDeleteOutcome(path: $0.path) }
+        })
+    }
+    @MainActor func link() -> FrameRemoteLink { FrameRemoteLink(host: host) }
+    /// Records the call, ends it as RelayBar would in the fixture's mode, and holds it when asked.
+    func answer(_ operation: String) async throws {
+        requests.append(operation)
+        if mode == .ended { throw BridgeError("RelayBar is closing.", sessionFailure: .unavailable) }
+        if operation == "preview", mode == .helperMissing { throw BridgeError("Preview helper unavailable.") }
+        let held = operation == "list" ? holdList : operation == "deleteBatch" ? holdDelete : operation == "catalog" ? holdCatalog : false
+        if held { await withCheckedContinuation { pending = $0 } }
     }
 }
 
@@ -63,12 +66,10 @@ private final class ConnectorCalls {
             let session = UUID()
             opened.append(session); ends[session] = ended
             let source = source
-            return FrameRemoteLink.Connection(transport: { [weak self] request in
-                await self?.record(request.operation)
-                var response = BridgeResponse()
-                if request.operation == "catalog" { response.sources = [source]; response.locations = [] }
-                return response
-            }, close: { [weak self] in Task { @MainActor in self?.closed.insert(session) } })
+            return HostFixture(catalog: { [weak self] in
+                await self?.record("catalog")
+                return .fixture([source])
+            }, onClose: { [weak self] in self?.closed.insert(session) })
         }
     }
     private func record(_ operation: String) { operations.append(operation) }
@@ -84,31 +85,17 @@ final class RemoteCompositionTests: XCTestCase {
     func testRepeatedWithdrawalAndProviderRemovalDrainCachedReadersBeforeCleanup() async throws {
         // The session ends either because RelayBar withdrew it or because the link itself was removed.
         for removedEntry in [nil, "relay.link"] as [String?] {
-            let root = FileManager.default.temporaryDirectory.appendingPathComponent("FrameCachedRead-\(UUID())")
-            let job = UUID()
-            // The transfer receipt's directory must match its job identity.
-            let receipt = root.appendingPathComponent("Transfers-fixture/\(job)")
-            try FileManager.default.createDirectory(at: receipt, withIntermediateDirectories: true)
             let sourceVideo = Bundle.module.resourceURL!.appendingPathComponent("Fixtures/landscape.mp4")
             let bytes = try Data(contentsOf: sourceVideo)
-            try bytes.write(to: receipt.appendingPathComponent("video.mp4"))
-            addTeardownBlock { try? FileManager.default.removeItem(at: root) }
             let source = BridgeSource(id: String(repeating: "a", count: 64), name: "Cached read fixture")
-            let link = FrameRemoteLink(transport: { request in
-                var response = BridgeResponse()
-                if request.operation == "catalog" { response.sources = [source]; response.locations = [] }
-                if request.operation == "list" {
-                    response.listingID = UUID()
-                    response.entries = [BridgeEntry(name: "video.mp4", path: "/media/video.mp4", directory: false,
-                        size: Int64(bytes.count), modified: "1")]
-                }
-                if request.operation == "fetch" {
-                    // The client takes the fetched file, so each fetch leaves a new one.
-                    try bytes.write(to: receipt.appendingPathComponent("video.mp4"))
-                    response.jobID = job; response.cacheRelativePath = "Transfers-fixture/\(job)/video.mp4"
-                }
-                return response
-            }, transferRoot: { root })
+            let link = FrameRemoteLink(host: HostFixture(catalog: { .fixture([source]) }, list: { _, _, _, _ in
+                BridgeListing(id: UUID(), entries: [BridgeEntry(name: "video.mp4", path: "/media/video.mp4", directory: false,
+                                                                size: Int64(bytes.count), modified: "1")])
+            }, fetch: { _, name, _, directory, _ in
+                let file = directory.appendingPathComponent(name)
+                try bytes.write(to: file)
+                return file
+            }))
             let gate = CachedReadGate()
             addTeardownBlock { await gate.release() }
             var operations = FrameMediaOperations()
@@ -168,7 +155,7 @@ final class RemoteCompositionTests: XCTestCase {
         let suite = "FrameVisibility.\(UUID())", defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite); try? FileManager.default.removeItem(at: root) }
         let storage = root.appendingPathComponent("preferences.json")
-        let fixture = LinkFixture(), link = FrameRemoteLink(transport: { try await fixture.send($0) })
+        let fixture = LinkFixture(), link = fixture.link()
         let composition = FrameComposition(link: link, preferencesURL: storage)
         let store = LibraryStore(defaults: defaults, previews: composition)
         await store.openRemote(fixture.source, path: "/images")
@@ -205,7 +192,7 @@ final class RemoteCompositionTests: XCTestCase {
     }
 
     func testShutdownDrainsDiscoveryAndLateRequestsCannotReopenComposition() async throws {
-        let fixture = LinkFixture(), link = FrameRemoteLink(transport: { try await fixture.send($0) })
+        let fixture = LinkFixture(), link = fixture.link()
         addTeardownBlock { await fixture.release() }
         let features = FrameComposition(link: link)
         try await features.start()
@@ -237,7 +224,7 @@ final class RemoteCompositionTests: XCTestCase {
     }
 
     func testSubmittedDeleteWithdrawsWithoutClaimingUndoOrReplayingOnReconnect() async throws {
-        let fixture = LinkFixture(), link = FrameRemoteLink(transport: { try await fixture.send($0) })
+        let fixture = LinkFixture(), link = fixture.link()
         addTeardownBlock { await fixture.release() }
         let composition = FrameComposition(link: link), store = LibraryStore(previews: composition)
         await store.openRemote(fixture.source, path: "/images")
@@ -270,7 +257,7 @@ final class RemoteCompositionTests: XCTestCase {
     }
 
     func testAuthenticatedCapabilitiesWithdrawAndReactivateWithoutAffectingLocalPreviews() async throws {
-        let fixture = LinkFixture(), link = FrameRemoteLink(transport: { try await fixture.send($0) })
+        let fixture = LinkFixture(), link = fixture.link()
         let features = FrameComposition(link: link)
         try await features.start()
         XCTAssertNil(features.active("remote/library"))
@@ -300,7 +287,7 @@ final class RemoteCompositionTests: XCTestCase {
     }
 
     func testWithdrawalDrainsDelayedReadRejectsLateResultAndDoesNotReplayMutation() async throws {
-        let fixture = LinkFixture(), link = FrameRemoteLink(transport: { try await fixture.send($0) })
+        let fixture = LinkFixture(), link = fixture.link()
         let features = FrameComposition(link: link)
         _ = try await features.client.catalog()
         let scan = try await features.client.list(source: fixture.source, path: "/images")
@@ -317,7 +304,7 @@ final class RemoteCompositionTests: XCTestCase {
         let retirement = Task { await link.settle(); drained = true }
         try await Task.sleep(for: .milliseconds(30))
         XCTAssertFalse(drained)
-        do { _ = try await features.client.mutate(photo, action: "archive", root: "/images"); XCTFail("Mutation accepted while withdrawn") } catch {}
+        do { _ = try await features.client.mutate(photo, .archive, root: "/images"); XCTFail("Mutation accepted while withdrawn") } catch {}
         await fixture.release()
         do { _ = try await read.value; XCTFail("Late read escaped withdrawal") } catch {}
         await retirement.value
@@ -364,7 +351,7 @@ final class RemoteCompositionTests: XCTestCase {
     }
 
     func testEndedSessionHiddenFoldersAndHelperAbsence() async throws {
-        let fixture = LinkFixture(), link = FrameRemoteLink(transport: { try await fixture.send($0) })
+        let fixture = LinkFixture(), link = fixture.link()
         let features = FrameComposition(link: link)
         _ = try await features.client.catalog()
         let scan = try await features.client.list(source: fixture.source, path: "/images")
@@ -403,24 +390,24 @@ private actor CachedReadGate {
     func release() { continuation?.resume(); continuation = nil }
 }
 
-private actor LateReceiptFixture {
-    private var continuation: CheckedContinuation<BridgeResponse, Never>?
-    private(set) var released: [UUID] = []
+/// Holds a listing, ignoring cancellation, until the test completes it.
+private actor LateReplyFixture {
+    private var continuation: CheckedContinuation<Void, Never>?
     var isWaiting: Bool { continuation != nil }
-    func send(_ request: BridgeRequest) async -> BridgeResponse {
-        if request.operation == "release", let id = request.jobID { released.append(id); return BridgeResponse() }
-        return await withCheckedContinuation { continuation = $0 }
+    nonisolated var host: HostFixture {
+        HostFixture(list: { _, path, _, _ in
+            await self.hold()
+            return BridgeListing(id: UUID(), entries: [BridgeEntry(name: "late.png", path: path + "/late.png", directory: false, size: 1, modified: "1")])
+        })
     }
-    func complete(_ id: UUID) {
-        var response = BridgeResponse(); response.jobID = id; response.status = "pending"
-        continuation?.resume(returning: response); continuation = nil
-    }
+    private func hold() async { await withCheckedContinuation { continuation = $0 } }
+    func complete() { continuation?.resume(); continuation = nil }
 }
 
 extension RemoteCompositionTests {
-    func testCancelledRequestReleasesAJobReceiptThatArrivesLate() async throws {
-        let fixture = LateReceiptFixture()
-        let client = RelayRemoteClient(transport: { await fixture.send($0) })
+    func testACancelledCallNeverReturnsAReplyThatArrivesLate() async throws {
+        let fixture = LateReplyFixture()
+        let client = RelayRemoteClient(host: fixture.host)
         let task = Task { try await client.list(source: BridgeSource(id: String(repeating: "a", count: 64), name: "Fixture"), path: "/images") }
         for _ in 0..<100 {
             if await fixture.isWaiting { break }
@@ -428,11 +415,8 @@ extension RemoteCompositionTests {
         }
         let waiting = await fixture.isWaiting; XCTAssertTrue(waiting)
         task.cancel()
-        let job = UUID()
-        await fixture.complete(job)
+        await fixture.complete()
         do { _ = try await task.value; XCTFail("Cancelled request returned content") } catch {}
         await client.shutdown()
-        let released = await fixture.released
-        XCTAssertEqual(released, [job])
     }
 }

@@ -772,14 +772,6 @@ final class PluginTests: XCTestCase {
     }
 }
 
-/// A file service for a window that is opened but never browsed.
-private actor IdleFileService: RemoteFileServing {
-    func list(server: RemoteServer, path: String) async throws -> [RemoteFileEntry] { [] }
-    func download(server: RemoteServer, entry: RemoteFileEntry, to destination: URL,
-                  progress: @escaping @Sendable (Int64) -> Void) async throws {}
-    func prepareOriginal(server: RemoteServer, entry: RemoteFileEntry, maximumBytes: Int64,
-                         progress: @escaping @Sendable (Int64) -> Void) async throws -> URL { throw CancellationError() }
-}
 
 /// Hands Reconnect on Wake streams the test pushes into, and counts the streams that started and ended.
 private final class ManualRecoveryEvents: RecoveryEvents {

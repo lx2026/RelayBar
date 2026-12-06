@@ -126,7 +126,7 @@ final class RemoteFolderTreeTests: XCTestCase {
     let state = FileManager.default.temporaryDirectory.appendingPathComponent("FrameTreeSettings-\(UUID())")
     defer { try? FileManager.default.removeItem(at: state) }
     let storage = state.appendingPathComponent("preferences.json")
-    let store = makeRemoteStore(defaults: defaults, preferencesURL: storage, remoteCatalogLoader: { BridgeResponse() },
+    let store = makeRemoteStore(defaults: defaults, preferencesURL: storage, remoteCatalogLoader: { .fixture() },
       remoteFolderLoader: { try await fixture.load($1) }, actions: FixtureRemoteActions())
     await store.openRemote(source, path: "/photos")
     let tree = try XCTUnwrap(store.remoteFolders)
@@ -159,14 +159,14 @@ final class RemoteFolderTreeTests: XCTestCase {
   @MainActor func testHiddenRemoteNeverReadsCatalog() async {
     let suite = "FrameHidden.\(UUID())", defaults = UserDefaults(suiteName: suite)!
     defer { defaults.removePersistentDomain(forName: suite) }
-    let store = makeRemoteStore(defaults: defaults, remoteCatalogLoader: { XCTFail("Catalog read while hidden"); return BridgeResponse() })
+    let store = makeRemoteStore(defaults: defaults, remoteCatalogLoader: { XCTFail("Catalog read while hidden"); return .fixture() })
     await store.setShowsRemoteFolders(false)
     await store.refreshRemoteLocations()
     XCTAssertTrue(store.remoteLocations.isEmpty)
   }
   @MainActor func testNewNavigationAndStopRejectOldRecursiveResults() async throws {
     let fixture = TreeFixture(delay: .milliseconds(15))
-    let store = makeRemoteStore(remoteCatalogLoader: { BridgeResponse() }, remoteFolderLoader: { try await fixture.load($1) })
+    let store = makeRemoteStore(remoteCatalogLoader: { .fixture() }, remoteFolderLoader: { try await fixture.load($1) })
     await store.openRemote(source, path: "/photos")
     await store.setIncludesSubfolders(true)
     store.stopSubfolderScan()
@@ -195,10 +195,10 @@ final class RemoteFolderTreeTests: XCTestCase {
   }
   @MainActor func testCachedExplicitOpenDoesNotRelist() async throws {
     let fixture = TreeFixture()
-    let store = makeRemoteStore(remoteCatalogLoader: { BridgeResponse() },
+    let store = makeRemoteStore(remoteCatalogLoader: { .fixture() },
       remoteFolderLoader: { try await fixture.load($1) })
     await store.openRemote(source, path: "/photos")
-    store.toggleRemoteFolder("/photos/A")
+    store.setRemoteFolderExpanded("/photos/A", true)
     for _ in 0..<100 where store.remoteFolders?.nodes["/photos/A"]?.isLoaded != true {
       try await Task.sleep(for: .milliseconds(5))
     }
@@ -227,7 +227,7 @@ final class RemoteFolderTreeTests: XCTestCase {
     let fixture = TreeFixture(delay: .milliseconds(40), failing: "/photos/B")
     let suite = "FrameHistory.\(UUID())", defaults = UserDefaults(suiteName: suite)!
     defer { defaults.removePersistentDomain(forName: suite) }
-    let store = makeRemoteStore(defaults: defaults, remoteCatalogLoader: { BridgeResponse() },
+    let store = makeRemoteStore(defaults: defaults, remoteCatalogLoader: { .fixture() },
       remoteFolderLoader: { try await fixture.load($1) })
     let source = source
     let abandoned = Task { await store.openRemote(source, path: "/photos") }
@@ -240,7 +240,7 @@ final class RemoteFolderTreeTests: XCTestCase {
     await store.openRemote(source, path: "/photos")
   }
   @MainActor func testEmptyCachedFolderReopensAndKeepsView() async throws {
-    let store = makeRemoteStore(remoteCatalogLoader: { BridgeResponse() }, remoteFolderLoader: { _, path in
+    let store = makeRemoteStore(remoteCatalogLoader: { .fixture() }, remoteFolderLoader: { _, path in
       TreeFixture.result(path, children: [], count: 0)
     })
     await store.openRemote(source, path: "/photos")
@@ -254,9 +254,7 @@ final class RemoteFolderTreeTests: XCTestCase {
     let alias = "/home/test/workplace/docs", target = "/project/docs"
     let store = makeRemoteStore(remoteFolderLoader: { _, path in
       if path == alias {
-        var reply = BridgeResponse(error: "Not a directory: workplace")
-        reply.resolvedFolder = target
-        _ = try JSONDecoder().decode(BridgeResponse.self, from: JSONEncoder().encode(reply)).checked()
+        throw BridgeError("Not a directory: workplace", resolvedFolder: target)
       }
       return TreeFixture.result(path, children: [], count: 1)
     })

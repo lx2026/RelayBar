@@ -1,6 +1,7 @@
 import AppKit
 import CompositionFixtures
 import XCTest
+@testable import FrameKit
 @testable import RelayBar
 
 @MainActor
@@ -82,6 +83,56 @@ final class SettingsWindowTests: XCTestCase {
         XCTAssertNil(composition.errorMessage)
     }
 
+    /// One page: RelayBar's switches, then the reader's remote switch and one switch for each preview format, each
+    /// once, and no pane switch. The reader's switches work with the reader closed and open, and the remote switch is
+    /// held still while the open reader runs a file operation.
+    func testOnePageHoldsEveryReaderSettingOnceWithTheReaderClosedOrOpen() async throws {
+        let (composition, _) = try await startedComposition()
+        let controller = RelaySettingsWindowController(composition: composition, about: aboutModel(), windowType: QuietSettingsWindow.self)
+        let window = controller.window
+        _ = try settle(window)
+        let content = try XCTUnwrap(window.contentView)
+        XCTAssertTrue(views(in: content).allSatisfy { !($0 is NSSegmentedControl) }, "no General | Viewer switch")
+        // Launch at Login and Automatic Updates, then the reader's. Read again after each change, since the page
+        // may make a switch anew.
+        func switches() -> [NSSwitch] { views(in: content).compactMap { $0 as? NSSwitch } }
+        func remote() -> NSSwitch { switches()[2] }
+        func format(_ id: String) throws -> NSSwitch {
+            switches()[3 + (try XCTUnwrap(FrameComposition.descriptors.firstIndex { $0.id == id }))]
+        }
+        XCTAssertEqual(switches().count, 2 + 1 + FrameComposition.descriptors.count)
+
+        // With the reader closed, a switch changes the reader's stored settings.
+        XCTAssertTrue(composition.readerSettings.isEnabled("image"))
+        XCTAssertEqual(try format("image").state, .on)
+        try format("image").performClick(nil)
+        try await waitUntil { !composition.readerSettings.isEnabled("image") }
+        XCTAssertTrue(composition.readerSettings.showsRemoteFolders)
+        remote().performClick(nil)
+        try await waitUntil { !composition.readerSettings.showsRemoteFolders }
+        _ = try settle(window)
+        XCTAssertEqual(try format("image").state, .off)
+        XCTAssertEqual(remote().state, .off)
+
+        // With the reader open, the same switches go through it; a file operation holds the remote switch still.
+        await composition.openReaderNow()
+        let reader = try XCTUnwrap(composition.reader)
+        _ = try settle(window)
+        XCTAssertEqual(switches().count, 2 + 1 + FrameComposition.descriptors.count)
+        try format("image").performClick(nil)
+        try await waitUntil { composition.readerSettings.isEnabled("image") }
+        reader.store.isFileOperation = true
+        _ = try settle(window)
+        XCTAssertFalse(remote().isEnabled)
+        XCTAssertTrue(try format("image").isEnabled)
+        reader.store.isFileOperation = false
+        _ = try settle(window)
+        XCTAssertTrue(remote().isEnabled)
+        remote().performClick(nil)
+        try await waitUntil { composition.readerSettings.showsRemoteFolders }
+        XCTAssertNil(composition.errorMessage)
+    }
+
     func testSettingsIsNotMadeWhenTheAppRunsWithoutWindows() async throws {
         let (composition, _) = try await startedComposition()
         composition.showSettings()
@@ -145,6 +196,8 @@ final class SettingsWindowTests: XCTestCase {
             charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code
         ))
     }
+
+    private func views(in view: NSView) -> [NSView] { [view] + view.subviews.flatMap(views) }
 
     private func firstTextField(in view: NSView) -> NSTextField? {
         if let field = view as? NSTextField, field.isEditable { return field }

@@ -27,7 +27,7 @@ final class ReaderCarryOverTests: XCTestCase {
         var secrets: [String]
         var lines: [String] = []
 
-        var storage: ReaderStorage { .inApplicationSupport(support, caches: root.appendingPathComponent("Caches"), defaults: defaults) }
+        var storage: ReaderStorage { .inApplicationSupport(support, defaults: defaults) }
         var relayPreferences: URL { support.appendingPathComponent("preferences.json") }
         var framePreferences: URL { appData.appendingPathComponent("Library/Application Support/com.lx2026.Frame/preferences.json") }
         var frameDefaults: URL { appData.appendingPathComponent("Library/Preferences/com.lx2026.Frame.plist") }

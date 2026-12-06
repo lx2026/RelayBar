@@ -52,7 +52,7 @@ final class FrameRemoteArchiveFeature {
             for photo in photos {
                 guard !Task.isCancelled, context.isActive else { break }
                 do {
-                    _ = try await session.mutate(photo, action: restoring ? "restore" : "archive", root: root)
+                    _ = try await session.mutate(photo, restoring ? .restore : .archive, root: root)
                     result.removed.insert(photo.id)
                 } catch { result.failures.append(FileActionFailure(photo: photo, reason: error.localizedDescription)) }
                 result.processed += 1

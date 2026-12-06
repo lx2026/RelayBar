@@ -76,12 +76,9 @@ final class ReservedFolderTests: XCTestCase {
 
   func testRemoteListingsLeaveItOut() async throws {
     let source = BridgeSource(id: String(repeating: "c", count: 64), name: "Fixture")
-    let client = RelayRemoteClient(transport: { request in
-      var response = BridgeResponse(); response.listingID = UUID()
-      response.entries = [".frame", ".cache", "notes"].map { BridgeEntry(name: $0, path: "/docs/" + $0, directory: true, size: 0, modified: "") }
-        + ["report.md", ".frame.md"].map { BridgeEntry(name: $0, path: "/docs/" + $0, directory: false, size: 4, modified: "") }
-      return request.operation == "list" ? response : BridgeResponse()
-    })
+    let folders: [BridgeEntry] = [".frame", ".cache", "notes"].map { BridgeEntry(name: $0, path: "/docs/" + $0, directory: true, size: 0, modified: "") }
+    let files: [BridgeEntry] = ["report.md", ".frame.md"].map { BridgeEntry(name: $0, path: "/docs/" + $0, directory: false, size: 4, modified: "") }
+    let client = RelayRemoteClient(host: HostFixture.listing(folders + files))
     do {
       _ = try await client.list(source: source, path: "/docs/.Frame/comments")
       XCTFail("A manually entered reserved folder opened")

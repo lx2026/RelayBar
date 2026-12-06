@@ -121,29 +121,14 @@ struct FrameHostFeature: Feature {
     @Offer(RelayServices.FrameHost.self) var host
 
     func run(_ context: FeatureContext) async throws {
-        let store = tunnels, catalog = environment.catalog, transferRoot = environment.readerStorage.transferRoot
+        let store = tunnels, catalog = environment.catalog
         let tunnels = { [weak context] in context?.isActive == true ? store.tunnels : [] }
         let available = { [weak context] in context?.isActive == true }
         let broker = environment.makeFileService.map {
-            FrameBridgeBroker(catalog: catalog, tunnels: tunnels, available: available, transferRoot: transferRoot, makeService: $0)
-        } ?? FrameBridgeBroker(catalog: catalog, tunnels: tunnels, available: available, transferRoot: transferRoot)
+            FrameBridgeBroker(catalog: catalog, tunnels: tunnels, available: available, makeService: $0)
+        } ?? FrameBridgeBroker(catalog: catalog, tunnels: tunnels, available: available)
         try context.effect("reader files", cancel: { broker.stop() }) { await broker.shutdown() }
-        try broker.start()
         host.set(broker)
-    }
-}
-
-extension FrameBridgeBroker {
-    /// The reader's connection: each request goes straight to `respond`, and closing it ends the session and releases
-    /// its work.
-    func connection(ended: @escaping @MainActor (BridgeError) -> Void) -> FrameRemoteLink.Connection {
-        let session = openSession(ended: ended)
-        return FrameRemoteLink.Connection(transport: { [weak self] request in
-            guard let self else { throw BridgeError("RelayBar is closing.", sessionFailure: .unavailable) }
-            return await self.respond(request, session: session)
-        }, close: { [weak self] in
-            Task { @MainActor in self?.endSession(session) }
-        })
     }
 }
 
@@ -354,24 +339,10 @@ final class RelayBarComposition: ObservableObject {
     // MARK: Reader
 
     /// How the reader's link reaches the remote files RelayBar offers while the reader is open: a session with the
-    /// broker, or, when there is none, one that is already over.
+    /// broker, or none when it is not running.
     private var readerConnector: FrameRemoteLink.Connector {
         let port = hostPort
-        return { ended in
-            guard let broker = port.value else {
-                return FrameRemoteLink.Connection(transport: { _ in
-                    throw BridgeError("Remote folders are unavailable.", sessionFailure: .unavailable)
-                })
-            }
-            return broker.connection(ended: ended)
-        }
-    }
-
-    /// Opens the reader window, or brings it forward when it is already open. Launch never opens it.
-    func openReader() {
-        guard !stopping else { return }
-        if let reader, readerClosing == nil, environment.showsWindows { readerWindow.show(reader); return }
-        Task { await openReaderNow() }
+        return { ended in port.value?.openSession(ended: ended) }
     }
 
     /// Opens the reader and returns once its window feature is mounted; the reader's own features follow as it starts.

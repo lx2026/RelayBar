@@ -12,7 +12,7 @@ final class FrameRemoteLibraryFeature {
     init(_ context: FeatureContext, session: any RemoteAssetServing) {
         self.context = context; self.session = session
     }
-    func catalog() async throws -> BridgeResponse {
+    func catalog() async throws -> BridgeCatalog {
         guard let context, !closed else { throw CompositionError("Remote library is unavailable.") }
         let session = session
         return try await context.perform { try await session.catalog() }

@@ -12,7 +12,7 @@ final class RemotePreviewTests: XCTestCase {
   }
   func testPreviewAndMetadataReuseWithinTheSameSessionWithoutFetchingOriginal() async throws {
     let fixture = PreviewFixture(), cache = try cache()
-    let first = RelayRemoteClient(transport: { try await fixture.send($0) }, previewCache: cache)
+    let first = RelayRemoteClient(host: fixture.host, previewCache: cache)
     let listed = try await first.list(source: source, path: "/photos")
     let photo = try XCTUnwrap(listed.photos.first)
     let preview = try await first.preview(photo, pixels: 400)
@@ -21,7 +21,7 @@ final class RemotePreviewTests: XCTestCase {
     _ = try await first.preview(photo, pixels: 400)
     let firstCounts = await fixture.counts
     XCTAssertEqual(firstCounts["preview"], 1)
-    let second = RelayRemoteClient(transport: { try await fixture.send($0) }, previewCache: cache)
+    let second = RelayRemoteClient(host: fixture.host, previewCache: cache)
     let secondList = try await second.list(source: source, path: "/photos")
     let secondPhoto = try XCTUnwrap(secondList.photos.first)
     let reused = try await second.preview(secondPhoto, pixels: 400)
@@ -46,7 +46,7 @@ final class RemotePreviewTests: XCTestCase {
   }
   func testChangedRemoteFileInvalidatesDiskPreview() async throws {
     let fixture = PreviewFixture(), cache = try cache()
-    let client = RelayRemoteClient(transport: { try await fixture.send($0) }, previewCache: cache)
+    let client = RelayRemoteClient(host: fixture.host, previewCache: cache)
     let firstList = try await client.list(source: source, path: "/photos")
     let a = try XCTUnwrap(firstList.photos.first)
     _ = try await client.preview(a, pixels: 2048)
@@ -60,7 +60,7 @@ final class RemotePreviewTests: XCTestCase {
   }
   func testMissingPreviewDependencyDoesNotFallBackToOriginal() async throws {
     let fixture = PreviewFixture(failure: "Install Pillow on this host.")
-    let client = RelayRemoteClient(transport: { try await fixture.send($0) }, previewCache: try cache())
+    let client = RelayRemoteClient(host: fixture.host, previewCache: try cache())
     let listed = try await client.list(source: source, path: "/photos")
     let photo = try XCTUnwrap(listed.photos.first)
     do { _ = try await client.preview(photo, pixels: 512); XCTFail("Expected missing dependency") }
@@ -70,7 +70,7 @@ final class RemotePreviewTests: XCTestCase {
   }
   func testSimultaneousConsumersShareOnePreviewAndBoundedCacheEvicts() async throws {
     let fixture = PreviewFixture(), cache = try cache()
-    let client = RelayRemoteClient(transport: { try await fixture.send($0) }, previewCache: cache)
+    let client = RelayRemoteClient(host: fixture.host, previewCache: cache)
     let listed = try await client.list(source: source, path: "/photos")
     let photo = try XCTUnwrap(listed.photos.first)
     async let a = client.preview(photo, pixels: 2048)
@@ -93,27 +93,24 @@ private actor PreviewFixture {
   let failure: String?
   init(failure: String? = nil) { self.failure = failure }
   func change() { version += 1 }
-  func send(_ request: BridgeRequest) async throws -> BridgeResponse {
-    counts[request.operation, default: 0] += 1
-    var response = BridgeResponse()
-    switch request.operation {
-    case "list":
-      response.listingID = UUID()
-      response.entries = [BridgeEntry(name: "a.png", path: "/photos/a.png", directory: false,
-        size: 12, modified: String(version), fingerprint: "version-\(version)")]
-    case "preview":
-      if let failure { throw BridgeError(failure) }
-      try await Task.sleep(for: .milliseconds(10))
-      var result = BridgeAssetResult(); result.fingerprint = "version-\(version)"
-      if request.fingerprint == result.fingerprint { result.unchanged = true }
-      else {
-        imageTransfers += 1; result.image = Data([1,2,3])
-        result.metadata = ["Dimensions": "3000 × 2000"]; result.sidecar = "{\"prompt\":\"fixture\"}"
-      }
-      response.asset = result
-    case "release": break
-    default: XCTFail("Unexpected operation: \(request.operation)")
+  nonisolated var host: HostFixture {
+    HostFixture(list: { _, _, _, _ in await self.list() }, preview: { _, _, _, fingerprint in try await self.preview(fingerprint) })
+  }
+  private func list() -> BridgeListing {
+    counts["list", default: 0] += 1
+    return BridgeListing(id: UUID(), entries: [BridgeEntry(name: "a.png", path: "/photos/a.png", directory: false,
+      size: 12, modified: String(version), fingerprint: "version-\(version)")])
+  }
+  private func preview(_ fingerprint: String?) async throws -> BridgeAssetResult {
+    counts["preview", default: 0] += 1
+    if let failure { throw BridgeError(failure) }
+    try await Task.sleep(for: .milliseconds(10))
+    var result = BridgeAssetResult(); result.fingerprint = "version-\(version)"
+    if fingerprint == result.fingerprint { result.unchanged = true }
+    else {
+      imageTransfers += 1; result.image = Data([1,2,3])
+      result.metadata = ["Dimensions": "3000 × 2000"]; result.sidecar = "{\"prompt\":\"fixture\"}"
     }
-    return response
+    return result
   }
 }

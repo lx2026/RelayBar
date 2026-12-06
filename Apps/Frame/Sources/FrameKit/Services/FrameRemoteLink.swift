@@ -13,16 +13,9 @@ public final class FrameRemoteLink: ObservableObject {
         case unavailable(String)
     }
 
-    /// One session with the app's remote-file service: how to send on it and how to end it.
-    public struct Connection: Sendable {
-        public let transport: RelayRemoteClient.Transport
-        public let close: @Sendable () -> Void
-        public init(transport: @escaping RelayRemoteClient.Transport, close: @escaping @Sendable () -> Void = {}) {
-            self.transport = transport; self.close = close
-        }
-    }
-    /// Makes a connection. `ended` is called once if the service ends it.
-    public typealias Connector = @MainActor (_ ended: @escaping @MainActor (BridgeError) -> Void) -> Connection
+    /// Opens a session with the app's remote-file service, or nil when there is none. `ended` is called once if the
+    /// service ends it.
+    public typealias Connector = @MainActor (_ ended: @escaping @MainActor (BridgeError) -> Void) -> (any RemoteFileHost)?
 
     /// One load of the link feature.
     @MainActor
@@ -30,11 +23,11 @@ public final class FrameRemoteLink: ObservableObject {
         let context: FeatureContext
         let slot: Slot<any RemoteAssetServing>
         var client: RelayRemoteClient?
-        var connection: Connection?
+        var host: (any RemoteFileHost)?
         /// Identifies one authenticated session, so a late result from an earlier one is ignored.
         var session = UUID()
         var probe: Task<Void, Never>?
-        var retiring: [(client: RelayRemoteClient, connection: Connection?)] = []
+        var retiring: [(client: RelayRemoteClient, host: (any RemoteFileHost)?)] = []
         var releases: [UUID: Task<Void, Never>] = [:]
         init(context: FeatureContext, slot: Slot<any RemoteAssetServing>) { self.context = context; self.slot = slot }
     }
@@ -53,31 +46,19 @@ public final class FrameRemoteLink: ObservableObject {
     public var didWithdraw: ((String) -> Void)?
     private let connector: Connector
     private let progress: @Sendable (String, String?) -> Void
-    private let transferRoot: @Sendable () throws -> URL
     private var active: Active?
     private var hidden = false
     weak var runtime: FeatureRuntime?
     /// Starts the composition if a view asks to connect before it has.
     var ensureStarted: (@MainActor () async throws -> Void)?
 
-    /// A fixed transport with nothing behind it, for fixtures.
-    public convenience init(transport: @escaping RelayRemoteClient.Transport,
-                            transferRoot: @escaping @Sendable () throws -> URL = { FileManager.default.temporaryDirectory },
-                            progress: @escaping @Sendable (String, String?) -> Void = { _, _ in }) {
-        self.init(connector: { _ in Connection(transport: transport) }, transferRoot: transferRoot, progress: progress)
-    }
-
-    /// `transferRoot` is where the service leaves fetched originals, which the client moves into its own cache.
-    public init(connector: @escaping Connector,
-                transferRoot: @escaping @Sendable () throws -> URL = { FileManager.default.temporaryDirectory },
-                progress: @escaping @Sendable (String, String?) -> Void = { _, _ in }) {
-        self.connector = connector; self.progress = progress; self.transferRoot = transferRoot
+    /// `progress` is told how far each original being fetched has got, by item id, and nil when it ends.
+    public init(connector: @escaping Connector, progress: @escaping @Sendable (String, String?) -> Void = { _, _ in }) {
+        self.connector = connector; self.progress = progress
     }
 
     /// A link with no remote-file service behind it: every session fails as unavailable.
-    public static func unavailable() -> FrameRemoteLink {
-        FrameRemoteLink(transport: { _ in throw BridgeError("Remote folders are unavailable.", sessionFailure: .unavailable) })
-    }
+    public static func unavailable() -> FrameRemoteLink { FrameRemoteLink(connector: { _ in nil }) }
 
     /// Presentation only: whether the feature exists is decided by the tree.
     func setHidden(_ hidden: Bool) {
@@ -92,7 +73,7 @@ public final class FrameRemoteLink: ObservableObject {
         let active = Active(context: context, slot: slot)
         try context.effect("relay session", cancel: { [weak self] in self?.detach(active) }) {
             // The link unloads after everything that used its session, so the clients can be released here.
-            for retired in active.retiring { await retired.client.shutdown(); retired.connection?.close() }
+            for retired in active.retiring { await retired.client.shutdown(); retired.host?.close() }
             active.retiring.removeAll()
         }
         self.active = active
@@ -103,8 +84,8 @@ public final class FrameRemoteLink: ObservableObject {
     private func detach(_ active: Active) {
         guard self.active === active else { return }
         let wasConnected = isConnected
-        if let client = active.client { active.retiring.append((client, active.connection)) }
-        active.client = nil; active.connection = nil; active.session = UUID()
+        if let client = active.client { active.retiring.append((client, active.host)) }
+        active.client = nil; active.host = nil; active.session = UUID()
         self.active = nil
         state = hidden ? .hidden : .idle
         if wasConnected { didWithdraw?(message) }
@@ -128,18 +109,18 @@ public final class FrameRemoteLink: ObservableObject {
             if !hidden { state = .unavailable(message) }
             return
         }
-        let old = active.client, connection = active.connection, wasConnected = old != nil && state == .connected
-        active.client = nil; active.connection = nil; active.session = UUID()
+        let old = active.client, host = active.host, wasConnected = old != nil && state == .connected
+        active.client = nil; active.host = nil; active.session = UUID()
         state = hidden ? .hidden : .unavailable(message)
         if wasConnected { didWithdraw?(message) }
         active.slot.clear()
         guard let old else { return }
-        active.retiring.append((old, connection))
+        active.retiring.append((old, host))
         let id = UUID()
         active.releases[id] = try? active.context.task("retire relay session") {
             await active.slot.drained()
             await old.shutdown()
-            connection?.close()
+            host?.close()
             active.retiring.removeAll { $0.client === old }
             active.releases[id] = nil
         }
@@ -158,20 +139,23 @@ public final class FrameRemoteLink: ObservableObject {
         guard let active, active.context.isActive else { return }
         if let probe = active.probe { await probe.value; return }
         let token = active.session, existing = active.client
-        // A new session gets its own connection; RelayBar ending it ends the session at once.
-        let connection = existing == nil ? connector { [weak self] error in self?.failed(error, session: token) } : nil
-        let client = existing ?? RelayRemoteClient(transport: connection!.transport, transferRoot: transferRoot, progress: progress,
-            sessionFailure: { [weak self] error in await self?.failed(error, session: token) })
+        // A new session is opened afresh; RelayBar ending it ends the session at once.
+        let host = existing == nil ? connector { [weak self] error in self?.failed(error, session: token) } : nil
+        guard let client = existing ?? host.map({ RelayRemoteClient(host: $0, progress: progress,
+            sessionFailure: { [weak self] error in await self?.failed(error, session: token) }) }) else {
+            withdraw("Remote folders are unavailable.")
+            return
+        }
         if existing == nil { state = .connecting }
         let task = try? active.context.task("relay probe") { [weak self] in
             do {
                 _ = try await client.catalog()
                 guard let self, self.active === active, active.context.isActive, active.session == token, !Task.isCancelled else {
-                    if existing == nil { await client.shutdown(); connection?.close() }
+                    if existing == nil { await client.shutdown(); host?.close() }
                     return
                 }
                 if existing == nil {
-                    active.client = client; active.connection = connection
+                    active.client = client; active.host = host
                     state = .connected
                     active.slot.set(client)
                 }
@@ -179,7 +163,7 @@ public final class FrameRemoteLink: ObservableObject {
                 if let self, self.active === active, active.session == token, !Task.isCancelled {
                     withdraw(error.localizedDescription)
                 }
-                if existing == nil { await client.shutdown(); connection?.close() }
+                if existing == nil { await client.shutdown(); host?.close() }
             }
         }
         active.probe = task
@@ -254,12 +238,15 @@ public final class ComposedRemoteAccess: RemoteAssetServing {
         guard let access = access.value else { throw BridgeError(link.message, sessionFailure: .unavailable) }
         return try await access.perform(body)
     }
-    public func catalog() async throws -> BridgeResponse {
+    public func catalog() async throws -> BridgeCatalog {
         if access.value == nil { try await link.connect() }
         return try await use { try await $0.catalog() }
     }
     public func list(source: BridgeSource, path: String) async throws -> ScanResult {
         try await use { try await $0.list(source: source, path: path) }
+    }
+    public func recheckHelper(_ source: BridgeSource) async {
+        try? await use { await $0.recheckHelper(source) }
     }
     public func resolve(_ photo: PhotoItem, includeCompanions: Bool, allowVideo: Bool, priority: Int) async throws -> PhotoItem {
         if photo.remote == nil { return photo }
@@ -280,8 +267,8 @@ public final class ComposedRemoteAccess: RemoteAssetServing {
     public func preview(_ photo: PhotoItem, pixels: Int, priority: Int) async throws -> BridgeAssetResult {
         try await use { try await $0.preview(photo, pixels: pixels, priority: priority) }
     }
-    public func mutate(_ photo: PhotoItem, action: String, root: String) async throws -> UUID? {
-        try await use { try await $0.mutate(photo, action: action, root: root) }
+    public func mutate(_ photo: PhotoItem, _ change: BridgeChange, root: String) async throws -> UUID? {
+        try await use { try await $0.mutate(photo, change, root: root) }
     }
     public func delete(_ photos: [PhotoItem], root: String) async -> [FileActionFailure] {
         do { return try await use { await $0.delete(photos, root: root) } }

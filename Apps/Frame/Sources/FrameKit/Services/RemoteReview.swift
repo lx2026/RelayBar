@@ -23,11 +23,8 @@ extension RelayRemoteClient: RemoteReviewServing {
   }
 
   func names(_ library: RemoteReviewLibrary) async throws -> BridgeNames {
-    var request = BridgeRequest("names")
-    request.libraryID = library.id
-    let reply = try await operation(request, replyTimeout: listingTimeout)
-    defer { release(reply.jobID) }
-    guard let names = reply.asset?.names, names.files.count <= 20_000, names.folders.count <= 3_000,
+    let names = try await call { try await $0.names(libraryID: library.id) }
+    guard names.files.count <= 20_000, names.folders.count <= 3_000,
           names.files.count == names.modified.count else { throw BridgeError("Invalid host index.") }
     var seen = Set<String>()
     for path in names.files + names.folders {
@@ -39,12 +36,8 @@ extension RelayRemoteClient: RemoteReviewServing {
   }
 
   func searchLibrary(_ library: RemoteReviewLibrary, query: String) async throws -> SearchProgress {
-    var request = BridgeRequest("search")
-    request.libraryID = library.id
-    request.query = query
-    let response = try await operation(request, replyTimeout: listingTimeout)
-    defer { release(response.jobID) }
-    guard let result = response.asset?.search, result.hits.count <= 200, (0...20000).contains(result.files),
+    let result = try await call { try await $0.search(libraryID: library.id, query: query) }
+    guard result.hits.count <= 200, (0...20000).contains(result.files),
           (0...3000).contains(result.folders), result.matched >= result.hits.count, result.matched <= result.files
     else { throw BridgeError("Invalid remote search results.") }
     var progress = SearchProgress()
@@ -82,14 +75,7 @@ extension RelayRemoteClient: RemoteReviewServing {
   }
 
   func comments(_ library: RemoteReviewLibrary, path: String, text: String?, expected: String?) async throws -> BridgeComments {
-    var request = BridgeRequest(text == nil ? "readComments" : "saveComments")
-    request.libraryID = library.id
-    request.path = (library.path == "/" ? "" : library.path) + "/" + (try DocumentResources.normalized(path))
-    request.commentText = text
-    request.fingerprint = expected
-    let reply = try await operation(request, replyTimeout: listingTimeout)
-    defer { release(reply.jobID) }
-    guard let comments = reply.asset?.comments else { throw BridgeError("Invalid remote comments response.") }
-    return comments
+    let document = (library.path == "/" ? "" : library.path) + "/" + (try DocumentResources.normalized(path))
+    return try await call { try await $0.comments(libraryID: library.id, document: document, text: text, expected: expected) }
   }
 }

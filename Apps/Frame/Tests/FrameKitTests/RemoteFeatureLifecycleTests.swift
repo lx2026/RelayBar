@@ -64,7 +64,7 @@ final class RemoteFeatureLifecycleTests: XCTestCase {
         let gate = remoteFeatureGate(), calls = RemoteFeatureCalls(), photos = photos()
         addTeardownBlock { await gate.release() }
         let actions = FixtureRemoteActions(mutation: { photo, action, _ in
-            await calls.record(action + ":" + photo.id)
+            await calls.record(action.rawValue + ":" + photo.id)
             await gate.wait()
             return UUID()
         })
@@ -203,7 +203,7 @@ final class RemoteFeatureLifecycleTests: XCTestCase {
     func testSessionWithdrawalRejectsLateCatalogAndCachedListingAtOnce() async throws {
         let gate = remoteFeatureGate(), photos = photos(count: 1)
         addTeardownBlock { await gate.release() }
-        let service = FixtureRemoteLibrary(readCatalog: { await gate.wait(); return BridgeResponse() }, loader: { _, path in
+        let service = FixtureRemoteLibrary(readCatalog: { await gate.wait(); return .fixture() }, loader: { _, path in
             ScanResult(photos: photos, rootFolder: FolderNode(id: path, name: path, relativePath: path, photoCount: 1, children: []))
         })
         let session = FixedRemoteSession(PartialRemoteSession(library: service))

@@ -160,12 +160,10 @@ final class ReviewWorkspaceTests: XCTestCase {
 
 private actor CatalogSequence {
   var call = 0
-  func next() throws -> BridgeResponse {
+  func next() throws -> BridgeCatalog {
     call += 1
     if call == 2 { throw BridgeError("Access revoked") }
     let source = BridgeSource(id: String(repeating: "a", count: 64), name: "Test host")
-    var response = BridgeResponse()
-    response.locations = [BridgeLocation(id: "test", source: source, path: "/photos")]
-    return response
+    return .fixture(locations: [BridgeLocation(id: "test", source: source, path: "/photos")])
   }
 }

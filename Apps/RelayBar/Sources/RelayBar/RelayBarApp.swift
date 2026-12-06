@@ -66,10 +66,8 @@ final class RelayBarAppDelegate: NSObject, NSApplicationDelegate {
     override convenience init() {
         let folder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent(Bundle.main.bundleIdentifier ?? "com.lx2026.RelayBar", isDirectory: true)
-        let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent(Bundle.main.bundleIdentifier ?? "com.lx2026.RelayBar", isDirectory: true)
         let url = folder.appendingPathComponent("preferences.json")
-        let storage = ReaderStorage.inApplicationSupport(folder, caches: caches)
+        let storage = ReaderStorage.inApplicationSupport(folder)
         #if DEBUG
         if ProcessInfo.processInfo.arguments.dropFirst().contains("--preview-window") {
             self.init(composition: RelayBarComposition(preferencesURL: nil, readerStorage: .inMemory))

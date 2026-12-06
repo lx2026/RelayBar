@@ -54,16 +54,11 @@ final class FolderBrowsingTests: XCTestCase {
     let names = ["notes.txt", "data.json", "script.py", "bundle.zip"]
     let root = FileManager.default.temporaryDirectory.appendingPathComponent("FrameRemoteBrowsing-\(UUID())")
     addTeardownBlock { try? FileManager.default.removeItem(at: root) }
-    let client = RelayRemoteClient(transport: { request in
-      guard request.operation == "list", request.path == "/notes" else {
-        throw BridgeError("Unexpected request: \(request.operation)")
-      }
-      var response = BridgeResponse()
-      response.listingID = UUID()
-      response.entries = names.map { BridgeEntry(name: $0, path: "/notes/" + $0,
-        directory: false, size: 7, modified: "0", fingerprint: $0) }
-      return response
-    }, cacheRoot: root, transferRoot: { root })
+    let client = RelayRemoteClient(host: HostFixture(list: { _, path, _, _ in
+      guard path == "/notes" else { throw BridgeError("Unexpected listing: \(path)") }
+      return BridgeListing(id: UUID(), entries: names.map { BridgeEntry(name: $0, path: "/notes/" + $0,
+        directory: false, size: 7, modified: "0", fingerprint: $0) })
+    }), cacheRoot: root)
     let store = makeRemoteStore(defaults: defaults(), remoteFolderLoader: { source, path in
       try await client.list(source: source, path: path)
     })

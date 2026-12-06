@@ -12,89 +12,101 @@ final class FrameHostLifecycleTests: XCTestCase {
         _ = try catalog.add(name: "Fixture", sshHost: "fixture.invalid")
         let service = WaitingBridgeService()
         var available = true
-        let broker = FrameBridgeBroker(catalog: catalog, available: { available }, transferRoot: Self.transferRoot(), makeService: { service })
-        let source = try XCTUnwrap(broker.handle(BridgeRequest("catalog")).sources?.first)
-        var request = BridgeRequest("list"); request.sourceID = source.id; request.path = "/fixture"
-        let job = try XCTUnwrap(broker.handle(request).jobID)
+        let broker = FrameBridgeBroker(catalog: catalog, available: { available }, makeService: { service })
+        let session = broker.openSession { _ in }
+        let source = try XCTUnwrap(session.catalog().sources.first)
+        let call = Task { try await session.list(sourceID: source.id, path: "/fixture", openLibrary: false, recheck: false) }
         for _ in 0..<100 {
             if await service.started { break }
             try await Task.sleep(for: .milliseconds(2))
         }
         let started = await service.started; XCTAssertTrue(started)
         available = false
-        XCTAssertNotNil(broker.handle(BridgeRequest("catalog")).error, "Withdrawal must precede asynchronous disposal")
+        XCTAssertThrowsError(try session.catalog(), "Withdrawal must precede asynchronous disposal")
         var finished = false
         let shutdown = Task { await broker.shutdown(); finished = true }
         try await Task.sleep(for: .milliseconds(10))
         XCTAssertFalse(finished)
-        XCTAssertNotNil(broker.handle(BridgeRequest("catalog")).error)
+        XCTAssertThrowsError(try session.catalog())
         await service.finish()
         await shutdown.value
         XCTAssertTrue(finished)
-        var status = BridgeRequest("status"); status.jobID = job
-        XCTAssertNotNil(broker.handle(status).error)
+        let outcome = await call.result
+        XCTAssertThrowsError(try outcome.get(), "Work cut off by shutdown returns no listing")
         await broker.shutdown()
     }
 
-    private static func transferRoot() -> URL {
-        FileManager.default.temporaryDirectory.appendingPathComponent("HostLifecycle-\(UUID())")
-    }
-
-    private func broker(_ service: any RemoteFileServing) throws -> (FrameBridgeBroker, BridgeSource, UserDefaults, String) {
+    private func broker(_ service: any RemoteFileServing) throws -> (FrameBridgeBroker, UserDefaults, String) {
         let suite = "FrameHostSession.\(UUID())", defaults = UserDefaults(suiteName: suite)!
         let catalog = RemoteServerCatalog(defaults: defaults)
         _ = try catalog.add(name: "Fixture", sshHost: "fixture.invalid")
-        let broker = FrameBridgeBroker(catalog: catalog, transferRoot: Self.transferRoot(), makeService: { service })
-        let source = try XCTUnwrap(broker.handle(BridgeRequest("catalog")).sources?.first)
-        return (broker, source, defaults, suite)
+        return (FrameBridgeBroker(catalog: catalog, makeService: { service }), defaults, suite)
     }
 
-    func testStatusIsAnsweredWhenTheJobFinishesNotOnATimer() async throws {
-        let service = WaitingBridgeService()
-        let (broker, source, defaults, suite) = try broker(service)
+    func testCancellingTheCallerCancelsTheRemoteWork() async throws {
+        let service = CountingBridgeService()
+        let (broker, defaults, suite) = try broker(service)
         defer { defaults.removePersistentDomain(forName: suite) }
-        let connection = broker.openSession { _ in }
-        var request = BridgeRequest("list"); request.sourceID = source.id; request.path = "/fixture"
-        let job = try XCTUnwrap(broker.handle(request, session: connection).jobID)
-        var status = BridgeRequest("status"); status.jobID = job
-        let start = ContinuousClock.now
-        let waiting = Task { await broker.respond(status, session: connection) }
-        for _ in 0..<100 {
-            if await service.started { break }
+        let session = broker.openSession { _ in }
+        let source = try XCTUnwrap(session.catalog().sources.first)
+        let call = Task { try await session.list(sourceID: source.id, path: "/fixture", openLibrary: false, recheck: false) }
+        for _ in 0..<200 {
+            if await service.started == 1 { break }
             try await Task.sleep(for: .milliseconds(2))
         }
-        try await Task.sleep(for: .milliseconds(40))
-        await service.finish()
-        let response = await waiting.value
-        XCTAssertEqual(response.status, "ready", "The held status request is answered by the job finishing")
-        XCTAssertNotNil(response.listingID)
-        XCTAssertLessThan(start.duration(to: .now), .milliseconds(400), "It did not wait out the progress interval")
+        call.cancel()
+        let outcome = await call.result
+        XCTAssertThrowsError(try outcome.get())
+        let cancelled = await service.cancelled
+        XCTAssertEqual(cancelled, 1, "The call returns only once the remote work has stopped")
         await broker.shutdown()
     }
 
-    func testASessionEndingStopsItsJobsAndLeavesAnotherSessionsWork() async throws {
+    func testASessionEndingStopsItsWorkAndLeavesAnotherSessionsWork() async throws {
         let service = CountingBridgeService()
-        let (broker, source, defaults, suite) = try broker(service)
+        let (broker, defaults, suite) = try broker(service)
         defer { defaults.removePersistentDomain(forName: suite) }
         let gone = broker.openSession { _ in }, staying = broker.openSession { _ in }
-        var request = BridgeRequest("list"); request.sourceID = source.id; request.path = "/fixture"
-        let lost = try XCTUnwrap(broker.handle(request, session: gone).jobID)
-        let kept = try XCTUnwrap(broker.handle(request, session: staying).jobID)
+        let source = try XCTUnwrap(gone.catalog().sources.first)
+        _ = try staying.catalog()
+        let lost = Task { try await gone.list(sourceID: source.id, path: "/fixture", openLibrary: false, recheck: false) }
+        let kept = Task { try await staying.list(sourceID: source.id, path: "/fixture", openLibrary: false, recheck: false) }
         for _ in 0..<200 {
             if await service.started == 2 { break }
             try await Task.sleep(for: .milliseconds(2))
         }
-        broker.endSession(gone)
+        gone.close()
+        let outcome = await lost.result
+        XCTAssertThrowsError(try outcome.get())
+        let cancelled = await service.cancelled
+        XCTAssertEqual(cancelled, 1, "The closed session's work is cancelled at once, not after an expiry interval")
+        XCTAssertThrowsError(try gone.catalog())
+        XCTAssertNoThrow(try staying.catalog())
+        await broker.shutdown()
+        _ = await kept.result
+        let all = await service.cancelled
+        XCTAssertEqual(all, 2, "Stopping RelayBar cancels the work left")
+    }
+
+    func testAtMostFourCallsRunAtOnce() async throws {
+        let service = CountingBridgeService()
+        let (broker, defaults, suite) = try broker(service)
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let session = broker.openSession { _ in }
+        let source = try XCTUnwrap(session.catalog().sources.first)
+        let calls = (0..<4).map { _ in
+            Task { try await session.list(sourceID: source.id, path: "/fixture", openLibrary: false, recheck: false) }
+        }
         for _ in 0..<200 {
-            if await service.cancelled == 1 { break }
+            if await service.started == 4 { break }
             try await Task.sleep(for: .milliseconds(2))
         }
-        let cancelled = await service.cancelled
-        XCTAssertEqual(cancelled, 1, "The lost session's transfer is cancelled at once, not after an expiry interval")
-        var status = BridgeRequest("status"); status.jobID = lost
-        XCTAssertNotNil(broker.handle(status, session: gone).error)
-        status.jobID = kept
-        XCTAssertEqual(broker.handle(status, session: staying).status, "pending")
+        do {
+            _ = try await session.list(sourceID: source.id, path: "/fixture", openLibrary: false, recheck: false)
+            XCTFail("A fifth call ran")
+        } catch { XCTAssertEqual(error.localizedDescription, "Remote viewer is busy. Retry shortly.") }
+        calls.forEach { $0.cancel() }
+        for call in calls { _ = await call.result }
         await broker.shutdown()
     }
 }

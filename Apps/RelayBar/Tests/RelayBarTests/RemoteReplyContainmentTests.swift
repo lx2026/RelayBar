@@ -8,8 +8,6 @@ import XCTest
 /// levels further down, so even a write or removal that escapes it stays inside the test's folder.
 /// The SFTP and SSH executables are disposable stand-ins: no host, window or app is involved.
 @MainActor final class RemoteReplyContainmentTests: XCTestCase {
-    private var connection = UUID()
-
     private struct Sandbox {
         let root: URL
         let temporary: URL
@@ -73,38 +71,44 @@ import XCTest
                                   modified: "0", fingerprint: "1")
         let service = SFTPRemoteFileService(executableURL: fakeSFTP, fileManager: SandboxTemporaryFileManager(box.temporary),
                                             connectionSharing: false, sshExecutableURL: try fakeHelper(in: box, listing: [hostile]))
-        let (broker, source) = try broker(box, service: service)
-        var list = BridgeRequest("list"); list.sourceID = source.id; list.path = "/docs"
-        let listing = try await settle(broker, list)
-        XCTAssertEqual(listing.entries?.map(\.name), [hostile.name])
-        var fetch = BridgeRequest("fetch"); fetch.listingID = listing.listingID; fetch.name = hostile.name; fetch.path = hostile.path
-        let response = try await settle(broker, fetch)
-        XCTAssertNotNil(response.error)
-        XCTAssertNil(response.cacheRelativePath)
+        let (broker, session, source) = try broker(box, service: service)
+        let listing = try await session.list(sourceID: source.id, path: "/docs", openLibrary: false, recheck: false)
+        XCTAssertEqual(listing.entries.map(\.name), [hostile.name])
+        let cache = box.root.appendingPathComponent("cache", isDirectory: true)
+        try FileManager.default.createDirectory(at: cache, withIntermediateDirectories: true)
+        do {
+            let url = try await session.fetch(listingID: listing.id, name: hostile.name, path: hostile.path, into: cache) { _ in }
+            XCTFail("Fetched to \(url.path)")
+        } catch { XCTAssertEqual(error.localizedDescription, "Refresh this remote folder before downloading.") }
         await broker.shutdown()
         assertContained(box)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: cache.path), [])
         XCTAssertFalse(FileManager.default.fileExists(atPath: box.root.appendingPathComponent("escape.md").path))
     }
 
-    func testReaderFetchOfAnOriginalIsCachedUntilReleased() async throws {
+    func testReaderFetchMovesOnlyTheListedOriginalIntoTheReadersFolder() async throws {
         let box = try sandbox()
         let notes = BridgeEntry(name: "notes.md", path: "/docs/notes.md", directory: false, size: 10, modified: "0", fingerprint: "1")
         let service = SFTPRemoteFileService(executableURL: fakeSFTP, fileManager: SandboxTemporaryFileManager(box.temporary),
                                             connectionSharing: false,
                                             sshExecutableURL: try fakeHelper(in: box, listing: [notes]))
-        let (broker, source) = try broker(box, service: service)
-        var list = BridgeRequest("list"); list.sourceID = source.id; list.path = "/docs"
-        let listing = try await settle(broker, list)
-        var fetch = BridgeRequest("fetch"); fetch.listingID = listing.listingID; fetch.name = notes.name; fetch.path = notes.path
-        let response = try await settle(broker, fetch)
-        XCTAssertNil(response.error)
-        let cached = box.root.appendingPathComponent(try XCTUnwrap(response.cacheRelativePath))
-        XCTAssertEqual(try String(contentsOf: cached, encoding: .utf8), "downloaded")
-        var release = BridgeRequest("release"); release.jobID = response.jobID
-        _ = broker.handle(release, session: connection)
-        XCTAssertFalse(FileManager.default.fileExists(atPath: cached.path))
-        await broker.shutdown()
+        let (broker, session, source) = try broker(box, service: service)
+        let listing = try await session.list(sourceID: source.id, path: "/docs", openLibrary: false, recheck: false)
+        let cache = box.root.appendingPathComponent("cache", isDirectory: true)
+        try FileManager.default.createDirectory(at: cache, withIntermediateDirectories: true)
+        for (name, path) in [("notes.md", "/docs/other/notes.md"), ("other.md", "/docs/notes.md")] {
+            do {
+                _ = try await session.fetch(listingID: listing.id, name: name, path: path, into: cache) { _ in }
+                XCTFail("Fetched an unlisted \(path)")
+            } catch { XCTAssertEqual(error.localizedDescription, "Refresh this remote folder before downloading.") }
+        }
+        let progress = ProgressBytes()
+        let fetched = try await session.fetch(listingID: listing.id, name: notes.name, path: notes.path, into: cache) { progress.add($0) }
+        XCTAssertEqual(fetched, cache.appendingPathComponent("notes.md"))
+        XCTAssertEqual(try String(contentsOf: fetched, encoding: .utf8), "downloaded")
+        XCTAssertEqual(progress.last, 10, "byte progress reaches the reader")
         assertContained(box)
+        await broker.shutdown()
     }
 
     /// A disposable SSH stand-in that answers the fixed helper's JSON from a file. It never runs the
@@ -120,27 +124,22 @@ import XCTest
         return script
     }
 
-    private func broker(_ box: Sandbox, service: SFTPRemoteFileService) throws -> (FrameBridgeBroker, BridgeSource) {
+    private func broker(_ box: Sandbox, service: SFTPRemoteFileService) throws -> (FrameBridgeBroker, FrameBridgeBroker.Session, BridgeSource) {
         let suite = "RemoteReplyContainment.\(UUID())"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
         let catalog = RemoteServerCatalog(defaults: defaults, sshConfigURL: URL(fileURLWithPath: "/nonexistent"))
         _ = try catalog.add(name: "Fixture", sshHost: "success")
-        let broker = FrameBridgeBroker(catalog: catalog, transferRoot: box.root, makeService: { service })
-        try broker.start()
-        connection = broker.openSession { _ in }
-        return (broker, try XCTUnwrap(broker.handle(BridgeRequest("catalog")).sources?.first))
+        let broker = FrameBridgeBroker(catalog: catalog, makeService: { service })
+        let session = broker.openSession { _ in }
+        return (broker, session, try XCTUnwrap(session.catalog().sources.first))
     }
+}
 
-    /// Answers a request, waiting for its job when it starts one.
-    private func settle(_ broker: FrameBridgeBroker, _ request: BridgeRequest) async throws -> BridgeResponse {
-        var response = broker.handle(request, session: connection)
-        guard let job = response.jobID else { return response }
-        var status = BridgeRequest("status"); status.jobID = job
-        for _ in 0..<40 where response.status == "pending" { response = await broker.respond(status, session: connection) }
-        XCTAssertEqual(response.status, "ready")
-        return response
-    }
+private final class ProgressBytes: @unchecked Sendable {
+    private let lock = NSLock(); private var value: Int64?
+    func add(_ bytes: Int64) { lock.lock(); value = bytes; lock.unlock() }
+    var last: Int64? { lock.lock(); defer { lock.unlock() }; return value }
 }
 
 /// Gives a service a disposable temporary directory.

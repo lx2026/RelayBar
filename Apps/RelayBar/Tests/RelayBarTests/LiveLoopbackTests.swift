@@ -42,7 +42,7 @@ final class LiveLoopbackTests: XCTestCase {
         return root
     }
 
-    func testReleasingSupersededSearchStopsTheHostProcess() async throws {
+    func testCancellingASupersededSearchStopsTheHostProcess() async throws {
         let root = try workFolder()
         let service = SFTPRemoteFileService(executableURL: try executable("sftp-fixture"),
             sshExecutableURL: try executable("ssh-search-fixture"), sessionTemporaryDirectory: URL(fileURLWithPath: try fixtureDirectory))
@@ -50,21 +50,13 @@ final class LiveLoopbackTests: XCTestCase {
         defer { defaults.removePersistentDomain(forName: suite) }
         let catalog = RemoteServerCatalog(defaults: defaults, sshConfigURL: URL(fileURLWithPath: "/nonexistent"))
         _ = try catalog.add(name: "Loopback", sshHost: "127.0.0.1")
-        let broker = FrameBridgeBroker(catalog: catalog, tunnels: { [] }, transferRoot: root.appendingPathComponent("transfers"),
-                                       makeService: { service })
-        try broker.start()
+        let broker = FrameBridgeBroker(catalog: catalog, tunnels: { [] }, makeService: { service })
         defer { broker.stop() }
-        let connection = broker.openSession { _ in }
-        var list = BridgeRequest("list")
-        list.openLibrary = true; list.path = root.path
-        list.sourceID = try XCTUnwrap(broker.handle(BridgeRequest("catalog")).sources?.first?.id)
-        var status = BridgeRequest("status")
-        status.jobID = try XCTUnwrap(broker.handle(list, session: connection).jobID)
-        let listing = await broker.respond(status, session: connection)
-        var search = BridgeRequest("search")
-        search.libraryID = try XCTUnwrap(listing.libraryID, listing.error ?? "Missing library"); search.query = "needle"
-        var release = BridgeRequest("release")
-        release.jobID = try XCTUnwrap(broker.handle(search, session: connection).jobID)
+        let session = broker.openSession { _ in }
+        let sourceID = try XCTUnwrap(session.catalog().sources.first?.id)
+        let listing = try await session.list(sourceID: sourceID, path: root.path, openLibrary: true, recheck: false)
+        let library = try XCTUnwrap(listing.libraryID, "Missing library")
+        let search = Task { try await session.search(libraryID: library, query: "needle") }
         let marker = root.appendingPathComponent("walking.pid")
         var pid: Int32?
         for _ in 0..<250 {
@@ -74,7 +66,8 @@ final class LiveLoopbackTests: XCTestCase {
         }
         let running = try XCTUnwrap(pid)
         XCTAssertEqual(kill(running, 0), 0)
-        _ = broker.handle(release, session: connection)
+        search.cancel()
+        _ = await search.result
         for _ in 0..<250 where kill(running, 0) == 0 { try await Task.sleep(for: .milliseconds(20)) }
         XCTAssertEqual(kill(running, 0), -1)
         XCTAssertEqual(errno, ESRCH)
@@ -91,15 +84,11 @@ final class LiveLoopbackTests: XCTestCase {
         defer { defaults.removePersistentDomain(forName: suite) }
         let catalog = RemoteServerCatalog(defaults: defaults, sshConfigURL: URL(fileURLWithPath: "/nonexistent"))
         let server = try catalog.add(name: "Loopback", sshHost: "127.0.0.1")
-        let broker = FrameBridgeBroker(catalog: catalog, tunnels: { [] }, transferRoot: root.appendingPathComponent("transfers"),
-                                       makeService: { service })
-        try broker.start()
+        let broker = FrameBridgeBroker(catalog: catalog, tunnels: { [] }, makeService: { service })
         let source = broker.source(server)
-        let connection = broker.connection { _ in }
-        let transfers = broker.transferRoot
-        let client = RelayRemoteClient(transport: connection.transport, cacheRoot: root.appendingPathComponent("cache"),
-                                       transferRoot: { transfers })
-        defer { connection.close(); broker.stop(); service.shutdown() }
+        let session = broker.openSession { _ in }
+        let client = RelayRemoteClient(host: session, cacheRoot: root.appendingPathComponent("cache"))
+        defer { session.close(); broker.stop(); service.shutdown() }
         let listed = try await client.openReviewLibrary(source: source, path: root.path)
         XCTAssertTrue(listed.limitedHost)
         XCTAssertNil(listed.reviewLibrary)

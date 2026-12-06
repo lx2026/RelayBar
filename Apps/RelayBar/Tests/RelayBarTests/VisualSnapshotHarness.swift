@@ -353,10 +353,14 @@ final class VisualSnapshotHarness: XCTestCase {
         waiting.updates.deferredInstallTunnelCount = 2
         waiting.composition.updates.refresh()
         try await waiting.composition.setRetryLimit(100)
+        // The reader's rows switched off, with the reader closed: remote folders hidden, Images off with its limit dimmed.
+        let readerOff = try await settingsFixture()
+        try await readerOff.composition.readerSettings.setShowsRemoteFolders(false)
+        try await readerOff.composition.readerSettings.setEnabled("image", false)
 
         let fixtures = [
             ("default", standard), ("login-approval", approval),
-            ("update-status", checked), ("update-waiting", waiting)
+            ("update-status", checked), ("update-waiting", waiting), ("reader-off", readerOff)
         ]
         var heights: [String: CGFloat] = [:]
         for appearance in [NSAppearance.Name.aqua, .darkAqua] {
@@ -369,14 +373,8 @@ final class VisualSnapshotHarness: XCTestCase {
                 )
             }
         }
-        // The reader's pane, while the reader is closed: a form of its own, which may scroll.
-        standard.controller.pane.pane = .viewer
-        for appearance in [NSAppearance.Name.aqua, .darkAqua] {
-            let label = appearance == .aqua ? "light" : "dark"
-            _ = try captureSettingsWindow(standard.controller, appearance: appearance, scrolls: true,
-                                          to: outputDirectory.appendingPathComponent("settings-viewer-\(label).png"))
-        }
-        standard.controller.pane.pane = .general
+        XCTAssertEqual(try XCTUnwrap(heights["reader-off"]), try XCTUnwrap(heights["default"]), accuracy: 0.5,
+                       "switching the reader's rows off changes no height")
         let base = try XCTUnwrap(heights["default"])
         for name in ["login-approval", "update-status", "update-waiting"] {
             XCTAssertGreaterThan(try XCTUnwrap(heights[name]), base, "\(name) adds a line or a box to Settings")
@@ -477,7 +475,6 @@ final class VisualSnapshotHarness: XCTestCase {
     private func captureSettingsWindow(
         _ controller: RelaySettingsWindowController,
         appearance: NSAppearance.Name,
-        scrolls: Bool = false,
         to url: URL
     ) throws -> CGFloat {
         let window = try XCTUnwrap(controller.window as? QuietSettingsWindow)
@@ -497,7 +494,7 @@ final class VisualSnapshotHarness: XCTestCase {
             content.frame.height, content.fittingSize.height, accuracy: 0.5,
             "The window is exactly as tall as its content"
         )
-        if !scrolls { XCTAssertNil(firstScrollView(in: content), "RelayBar's pane never scrolls") }
+        XCTAssertNil(firstScrollView(in: content), "Settings never scrolls")
 
         let rep = try XCTUnwrap(content.bitmapImageRepForCachingDisplay(in: content.bounds))
         content.cacheDisplay(in: content.bounds, to: rep)

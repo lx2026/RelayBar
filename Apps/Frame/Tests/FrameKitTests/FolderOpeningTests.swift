@@ -566,31 +566,20 @@ final class FolderOpeningTests: XCTestCase {
 
   func testARemoteListingThatNeverAnswersFailsIntoTheErrorStateWithRetry() async throws {
     let calls = NeverAnsweringList()
-    let client = RelayRemoteClient(transport: { try await calls.send($0) }, listingTimeout: .milliseconds(150))
+    let client = RelayRemoteClient(host: calls.host, deadline: .milliseconds(150))
     addTeardownBlock { await client.shutdown() }
     let store = remoteStore { try await client.list(source: $0, path: $1) }
     let source = BridgeSource(id: String(repeating: "f", count: 64), name: "Silent host")
     let started = ContinuousClock.now
     await store.openRemote(source, path: "/silent")
     XCTAssertLessThan(started.duration(to: .now), .seconds(5))
-    XCTAssertTrue(store.remoteError?.hasPrefix("The remote folder did not answer within") == true, store.remoteError ?? "no error")
+    XCTAssertEqual(store.remoteError, "Remote request timed out. Retry when the host is available.")
     assertNothingScanning(store, "The listing ended in the error state")
     // Retry, once the host answers.
     await calls.answer()
     store.refresh()
     try await waitFor("Retry") { store.remoteError == nil && !store.isReadingFolder && !store.visiblePhotos.isEmpty }
     XCTAssertEqual(store.visiblePhotos.map(\.name), ["answer.md"])
-  }
-
-  func testTheListingTimeoutCountsEachReplyAndTheDefaultIsSeventyFiveSeconds() async throws {
-    // A host that keeps answering status requests is not timed out.
-    let calls = NeverAnsweringList(pendingReplies: 4, statusDelay: .milliseconds(60))
-    await calls.answer()
-    let client = RelayRemoteClient(transport: { try await calls.send($0) }, listingTimeout: .milliseconds(150))
-    let result = try await client.list(source: BridgeSource(id: String(repeating: "f", count: 64), name: "Slow host"), path: "/slow")
-    XCTAssertEqual(result.files.map(\.name), ["answer.md"])
-    await client.shutdown()
-    XCTAssertEqual(RelayRemoteClient.defaultListingTimeout, .seconds(75))
   }
 
   func testCancelWhileReadingReturnsToTheFolderShownBeforeOrToTheChooser() async throws {
@@ -667,13 +656,6 @@ final class FolderOpeningTests: XCTestCase {
     try await waitFor("Cancel") { (try? cancelShown()) == true }
     await listings.release("/slow")
     await opening.value
-  }
-
-  private static func accessibleButton(labelled label: String, in element: Any, depth: Int = 0) -> Bool {
-    guard depth < 30, let element = element as? NSAccessibilityProtocol else { return false }
-    if element.accessibilityRole() == .button,
-       element.accessibilityLabel() == label || element.accessibilityTitle() == label { return true }
-    return (element.accessibilityChildren() ?? []).contains { accessibleButton(labelled: label, in: $0, depth: depth + 1) }
   }
 
   func testOpensAndScansAreLoggedWithCountsAndDurationsButNoNames() async throws {
@@ -810,37 +792,16 @@ final class FolderOpeningTests: XCTestCase {
   }
 }
 
-/// A host whose listing request gets no reply until `answer()`, and which then answers `pendingReplies` status
-/// requests with "pending" before the listing itself.
+/// A host whose listing gets no reply until `answer()`.
 private actor NeverAnsweringList {
   private var answered = false
-  private var pendingReplies: Int
-  private let statusDelay: Duration
-  init(pendingReplies: Int = 0, statusDelay: Duration = .zero) {
-    self.pendingReplies = pendingReplies; self.statusDelay = statusDelay
-  }
   func answer() { answered = true }
-  func send(_ request: BridgeRequest) async throws -> BridgeResponse {
-    var response = BridgeResponse()
-    switch request.operation {
-    case "list":
-      // Ignores cancellation, as a stuck connection would; only the timeout ends the wait.
-      while !answered { try? await Task.sleep(for: .milliseconds(20)) }
-      if pendingReplies > 0 { response.status = "pending"; response.jobID = UUID(); return response }
-      return listing(request.path ?? "/")
-    case "status":
-      try await Task.sleep(for: statusDelay)
-      pendingReplies -= 1
-      if pendingReplies > 0 { response.status = "pending"; response.jobID = request.jobID; return response }
-      return listing("/slow")
-    default: return response
-    }
-  }
-  private func listing(_ path: String) -> BridgeResponse {
-    var response = BridgeResponse()
-    response.listingID = UUID()
-    response.entries = [BridgeEntry(name: "answer.md", path: path + "/answer.md", directory: false, size: 7, modified: "2026-11-24T10:00:00Z")]
-    return response
+  nonisolated var host: HostFixture { HostFixture(list: { _, path, _, _ in await self.list(path) }) }
+  private func list(_ path: String) async -> BridgeListing {
+    // Ignores cancellation, as a stuck connection would; only the deadline ends the wait.
+    while !answered { try? await Task.sleep(for: .milliseconds(20)) }
+    return BridgeListing(id: UUID(), entries: [BridgeEntry(name: "answer.md", path: path + "/answer.md", directory: false, size: 7,
+                                                            modified: "2026-11-24T10:00:00Z")])
   }
 }
 

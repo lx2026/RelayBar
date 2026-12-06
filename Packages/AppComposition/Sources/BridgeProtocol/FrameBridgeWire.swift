@@ -53,36 +53,6 @@ public struct BridgeComments: Codable, Sendable {
   public init() {}
 }
 
-public struct BridgeRequest: Codable, Equatable, Sendable {
-  public var operation: String
-  public var sourceID: String?
-  public var path: String?
-  public var listingID: UUID?
-  public var name: String?
-  public var jobID: UUID?
-  public var root: String?
-  public var recordID: UUID?
-  public var pixels: Int?
-  public var fingerprint: String?
-  public var targets: [BridgeDeleteTarget]?
-  public var paths: [String]?
-  public var openLibrary: Bool?
-  public var libraryID: UUID?
-  public var query: String?
-  public var commentText: String?
-  /// Upload and download: the file on this Mac, an absolute path.
-  public var localPath: String?
-  /// Upload: whether a remote file of the same name may be replaced.
-  public var replace: Bool?
-  /// Download: whether `path` names a folder.
-  public var directory: Bool?
-  /// Add SSH Host: the optional name and the host as typed.
-  public var hostName: String?
-  public var sshHost: String?
-  /// List: try the host's helper again even though this session found the host has no Python 3 (Refresh, Retry).
-  public var recheck: Bool?
-  public init(_ operation: String) { self.operation = operation }
-}
 public struct BridgeDeleteTarget: Codable, Equatable, Sendable {
   public init(listingID: UUID, path: String, recordID: UUID? = nil) { self.listingID = listingID; self.path = path; self.recordID = recordID }
   public var listingID: UUID
@@ -98,35 +68,78 @@ public struct BridgeDeleteOutcome: Codable, Sendable {
 public enum BridgeSessionFailure: String, Codable, Sendable {
   case unavailable
 }
-public struct BridgeResponse: Codable, Sendable {
-  public var error: String?
-  public var sessionFailure: BridgeSessionFailure?
-  /// A verified directory to retry when an explicitly opened library path contains a symlink.
-  public var resolvedFolder: String?
-  public var status = "ready"
-  public var libraryID: UUID?
-  public var sources: [BridgeSource]?
+/// The hosts RelayBar knows and the folders it remembers.
+public struct BridgeCatalog: Sendable {
+  public init(sources: [BridgeSource], removableSources: [String], locations: [BridgeLocation]) {
+    self.sources = sources; self.removableSources = removableSources; self.locations = locations
+  }
+  public var sources: [BridgeSource]
   /// The catalog's hosts that are saved in RelayBar, so the reader can offer Remove Saved Host….
-  public var removableSources: [String]?
-  public var locations: [BridgeLocation]?
-  public var entries: [BridgeEntry]?
-  public var listingID: UUID?
-  public var jobID: UUID?
-  public var cacheRelativePath: String?
-  public var completedBytes: Int64?
-  public var totalBytes: Int64?
-  public var asset: BridgeAssetResult?
-  /// List: the host has no Python 3, so this listing came over SFTP alone. Nothing that needs the helper (host
-  /// search, comments, archive, thumbnails) is offered for it, and no library is opened.
-  public var limited: Bool?
-  public init(error: String? = nil, sessionFailure: BridgeSessionFailure? = nil) {
-    self.error = error; self.sessionFailure = sessionFailure
+  public var removableSources: [String]
+  public var locations: [BridgeLocation]
+}
+/// One folder as RelayBar listed it. Later calls name the listing to say which entries they mean.
+public struct BridgeListing: Sendable {
+  public init(id: UUID, entries: [BridgeEntry], libraryID: UUID? = nil, limited: Bool = false) {
+    self.id = id; self.entries = entries; self.libraryID = libraryID; self.limited = limited
   }
-  /// An error ends the session only when it says so; a file or helper error leaves it usable.
-  public func checked() throws -> BridgeResponse {
-    if let error { throw BridgeError(error, sessionFailure: sessionFailure, resolvedFolder: resolvedFolder) }
-    return self
-  }
+  public var id: UUID
+  public var entries: [BridgeEntry]
+  /// Set when the listing opened a library for search and comments.
+  public var libraryID: UUID?
+  /// The host has no Python 3, so this listing came over SFTP alone. Nothing that needs the helper (host search,
+  /// comments, archive, thumbnails) is offered for it, and no library is opened.
+  public var limited: Bool
+}
+/// A library's Archive as RelayBar listed it.
+public struct BridgeArchive: Sendable {
+  public init(listingID: UUID, records: [BridgeStoredAsset]) { self.listingID = listingID; self.records = records }
+  public var listingID: UUID
+  public var records: [BridgeStoredAsset]
+}
+/// A change the helper makes to an asset and its companions.
+public enum BridgeChange: String, Sendable {
+  case archive, restore
+}
+
+/// What RelayBar offers one reader session, as calls in this process. Every call is checked against the hosts
+/// RelayBar keeps and the listings it made; a path the reader names must be one RelayBar listed. A call that reaches a
+/// host runs as work the session owns: cancelling the caller cancels it, and closing the session cancels all of it. An
+/// error whose `sessionFailure` is set means the session is over; any other error is about the request.
+@MainActor public protocol RemoteFileHost: AnyObject, Sendable {
+  func catalog() async throws -> BridgeCatalog
+  /// `recheck` tries the host's helper again even though this session found the host has no Python 3 (Refresh,
+  /// Retry). `openLibrary` grants search and comments below `path`.
+  func list(sourceID: String, path: String, openLibrary: Bool, recheck: Bool) async throws -> BridgeListing
+  func documentStats(sourceID: String, root: String, paths: [String]) async throws -> [BridgeEntry]
+  /// Moves a listed file, of at most 100 MiB, into `directory` and returns where it is.
+  func fetch(listingID: UUID, name: String, path: String, into directory: URL,
+             progress: @escaping @Sendable (Int64) -> Void) async throws -> URL
+  func preview(listingID: UUID, name: String, path: String, pixels: Int, fingerprint: String?) async throws -> BridgeAssetResult
+  /// Returns the record an archived asset is kept under.
+  func change(_ change: BridgeChange, sourceID: String, root: String, listingID: UUID, name: String, path: String,
+              recordID: UUID?) async throws -> UUID?
+  func archived(sourceID: String, root: String) async throws -> BridgeArchive
+  func delete(sourceID: String, root: String, targets: [BridgeDeleteTarget]) async throws -> [BridgeDeleteOutcome]
+  /// Puts one regular file into a listed folder. Without `replacing`, a remote item of the same name refuses it with
+  /// `FrameBridgeEnvironment.uploadConflict`. `progress` gets the bytes sent and the total.
+  func upload(_ file: URL, sourceID: String, folder: String, replacing: Bool,
+              progress: @escaping @Sendable (Int64, Int64?) -> Void) async throws
+  /// Copies a listed file or folder to `destination`, with no size limit; a folder has no total.
+  func download(sourceID: String, path: String, directory: Bool, to destination: URL,
+                progress: @escaping @Sendable (Int64, Int64?) -> Void) async throws
+  func addHost(name: String, sshHost: String) async throws -> BridgeSource
+  func removeHost(sourceID: String) async throws
+  /// Records a folder the reader opened, which must have been listed, in RelayBar's one history.
+  func recordOpen(sourceID: String, path: String) async throws
+  func removeRecent(id: UUID) async throws
+  func clearRecents() async throws
+  func names(libraryID: UUID) async throws -> BridgeNames
+  func search(libraryID: UUID, query: String) async throws -> BridgeSearchResult
+  /// Reads a document's comments, or saves `text` when the file is still at `expected` ("none" for no file).
+  func comments(libraryID: UUID, document: String, text: String?, expected: String?) async throws -> BridgeComments
+  /// Ends the session: its libraries are forgotten and its work stops now.
+  func close()
 }
 public struct BridgeStoredAsset: Codable, Sendable {
   public init(id: UUID, members: [BridgeEntry], originals: [String]) { self.id = id; self.members = members; self.originals = originals }

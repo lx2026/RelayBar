@@ -13,7 +13,7 @@ final class ReaderTransferTests: XCTestCase {
         let catalog: RemoteServerCatalog
         let service: ScriptedReaderService
         let client: RelayRemoteClient
-        let connection: FrameRemoteLink.Connection
+        let session: FrameBridgeBroker.Session
         let root: URL
         let defaults: UserDefaults
         @MainActor func source(_ host: String) throws -> BridgeSource {
@@ -32,13 +32,11 @@ final class ReaderTransferTests: XCTestCase {
         for host in ["fixture.invalid", "success", "folder", "slow"] { _ = try catalog.add(name: "", sshHost: host) }
         let real = sftp ? SFTPRemoteFileService(executableURL: Self.scriptedSFTP, forceStopDelay: 0.1, connectionSharing: false) : nil
         let service = ScriptedReaderService(folder: root.appendingPathComponent("host"), transfers: real)
-        let broker = FrameBridgeBroker(catalog: catalog, transferRoot: root.appendingPathComponent("transfers"),
-                                       makeService: { service })
-        try broker.start()
-        let connection = broker.connection { XCTFail("RelayBar ended the session: \($0.localizedDescription)") }
-        let client = RelayRemoteClient(transport: connection.transport)
-        addTeardownBlock { await client.shutdown(); connection.close(); real?.shutdown(); await broker.shutdown() }
-        return Fixture(broker: broker, catalog: catalog, service: service, client: client, connection: connection, root: root,
+        let broker = FrameBridgeBroker(catalog: catalog, makeService: { service })
+        let session = broker.openSession { XCTFail("RelayBar ended the session: \($0.localizedDescription)") }
+        let client = RelayRemoteClient(host: session)
+        addTeardownBlock { await client.shutdown(); await session.close(); real?.shutdown(); await broker.shutdown() }
+        return Fixture(broker: broker, catalog: catalog, service: service, client: client, session: session, root: root,
                        defaults: defaults)
     }
 
@@ -189,11 +187,11 @@ final class ReaderTransferTests: XCTestCase {
         } catch {}
 
         let catalog = try await fixture.client.catalog()
-        XCTAssertTrue(catalog.sources?.contains(added) == true)
-        XCTAssertTrue(catalog.removableSources?.contains(added.id) == true)
+        XCTAssertTrue(catalog.sources.contains(added))
+        XCTAssertTrue(catalog.removableSources.contains(added.id))
         try await fixture.client.removeHost(added)
         let after = try await fixture.client.catalog()
-        XCTAssertFalse(after.sources?.contains { $0.id == added.id } == true)
+        XCTAssertFalse(after.sources.contains { $0.id == added.id })
         XCTAssertFalse(fixture.catalog.servers(from: []).contains { $0.sshHost == "build.invalid" })
     }
 
@@ -219,18 +217,18 @@ final class ReaderTransferTests: XCTestCase {
                 .recentLocations(from: []).map(\.path)
         }
         let before = try await fixture.client.catalog()
-        XCTAssertEqual(before.locations?.map(\.path), ["/srv", "/photos", "/docs"])
-        let docs = try XCTUnwrap(before.locations?.first { $0.path == "/docs" })
+        XCTAssertEqual(before.locations.map(\.path), ["/srv", "/photos", "/docs"])
+        let docs = try XCTUnwrap(before.locations.first { $0.path == "/docs" })
         try await fixture.client.removeRecent(docs)
         let reloaded = try await fixture.client.catalog()
-        XCTAssertEqual(reloaded.locations?.map(\.path), ["/srv", "/photos"])
+        XCTAssertEqual(reloaded.locations.map(\.path), ["/srv", "/photos"])
         XCTAssertEqual(stored(), ["/srv", "/photos"], "a removed folder stays gone when RelayBar starts again")
 
         try await fixture.client.clearRecents()
         let cleared = try await fixture.client.catalog()
-        XCTAssertEqual(cleared.locations ?? [], [])
+        XCTAssertEqual(cleared.locations, [])
         XCTAssertEqual(stored(), [])
-        XCTAssertEqual(Set(cleared.removableSources ?? []), Set(before.removableSources ?? []), "saved hosts stay")
-        XCTAssertEqual(cleared.removableSources?.count, 4)
+        XCTAssertEqual(Set(cleared.removableSources), Set(before.removableSources), "saved hosts stay")
+        XCTAssertEqual(cleared.removableSources.count, 4)
     }
 }

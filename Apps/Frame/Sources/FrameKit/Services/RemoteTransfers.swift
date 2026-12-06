@@ -35,76 +35,64 @@ public protocol RemoteHostServing: Sendable {
 
 extension RelayRemoteClient: RemoteTransferServing, RemoteHostServing {
   static let staleUpload = "Refresh this remote folder before uploading."
-  static let staleDownload = "Refresh this remote folder before downloading."
 
   public func upload(_ file: URL, source: BridgeSource, folder: String, replacing: Bool,
                      progress: @escaping @Sendable (RemoteTransferProgress) -> Void) async throws {
     guard file.isFileURL, FrameBridgeEnvironment.validName(file.lastPathComponent), FrameBridgeEnvironment.validSource(source),
           FrameBridgeEnvironment.validPath(folder) else { throw BridgeError("Choose one local regular file to upload.") }
-    var request = BridgeRequest("upload")
-    request.sourceID = source.id; request.path = folder; request.localPath = file.path; request.replace = replacing
-    try await transfer(request, source: source, listed: folder, stale: Self.staleUpload, progress: progress)
+    try await transfer(source: source, listed: folder, stale: Self.staleUpload) { host in
+      try await host.upload(file, sourceID: source.id, folder: folder, replacing: replacing) {
+        progress(RemoteTransferProgress(completed: $0, total: $1))
+      }
+    }
   }
 
   public func download(source: BridgeSource, path: String, directory: Bool, to destination: URL,
                        progress: @escaping @Sendable (RemoteTransferProgress) -> Void) async throws {
     guard destination.isFileURL, FrameBridgeEnvironment.validSource(source), FrameBridgeEnvironment.validPath(path), path != "/" || directory
     else { throw BridgeError("Choose a remote file or folder to download.") }
-    var request = BridgeRequest("download")
-    request.sourceID = source.id; request.path = path; request.directory = directory; request.localPath = destination.path
     let parent = (path as NSString).deletingLastPathComponent
-    try await transfer(request, source: source, listed: directory ? path : (parent.isEmpty ? "/" : parent),
-                       stale: Self.staleDownload, progress: progress)
+    try await transfer(source: source, listed: directory ? path : (parent.isEmpty ? "/" : parent), stale: Self.staleDownload) { host in
+      try await host.download(sourceID: source.id, path: path, directory: directory, to: destination) {
+        progress(RemoteTransferProgress(completed: $0, total: $1))
+      }
+    }
   }
 
   /// A transfer has no deadline: it reports its bytes until it ends. A listing RelayBar has forgotten is made again
   /// once, as a fetch does.
-  private func transfer(_ request: BridgeRequest, source: BridgeSource, listed folder: String, stale: String,
-                        progress: @escaping @Sendable (RemoteTransferProgress) -> Void) async throws {
-    let bytes: @Sendable (Int64, Int64?) -> Void = { progress(RemoteTransferProgress(completed: $0, total: $1)) }
-    let response: BridgeResponse
-    do { response = try await operation(request, deadline: nil, bytes: bytes) }
+  private func transfer(source: BridgeSource, listed folder: String, stale: String,
+                        _ body: @escaping @MainActor @Sendable (any RemoteFileHost) async throws -> Void) async throws {
+    do { try await call(bounded: false, body) }
     catch let error as BridgeError where error.message == stale {
       try Task.checkCancellation()
       _ = try await list(source: source, path: folder)
       try Task.checkCancellation()
-      response = try await operation(request, deadline: nil, bytes: bytes)
+      try await call(bounded: false, body)
     }
-    release(response.jobID)
-    if let done = response.completedBytes { progress(RemoteTransferProgress(completed: done, total: response.totalBytes)) }
   }
 
   public func addHost(name: String, sshHost: String) async throws -> BridgeSource {
-    var request = BridgeRequest("addHost")
-    request.hostName = name; request.sshHost = sshHost
-    let response = try await operation(request)
-    guard let source = response.sources?.first, FrameBridgeEnvironment.validSource(source) else {
-      throw BridgeError("Invalid remote location catalog.")
-    }
+    let source = try await call { try await $0.addHost(name: name, sshHost: sshHost) }
+    guard FrameBridgeEnvironment.validSource(source) else { throw BridgeError("Invalid remote location catalog.") }
     return source
   }
 
   public func removeHost(_ source: BridgeSource) async throws {
-    var request = BridgeRequest("removeHost")
-    request.sourceID = source.id
-    _ = try await operation(request)
+    try await call { try await $0.removeHost(sourceID: source.id) }
   }
 
   public func recordOpen(source: BridgeSource, path: String) async {
     guard FrameBridgeEnvironment.validPath(path) else { return }
-    var request = BridgeRequest("recordOpen")
-    request.sourceID = source.id; request.path = path
-    _ = try? await operation(request)
+    try? await call { try await $0.recordOpen(sourceID: source.id, path: path) }
   }
 
   public func removeRecent(_ location: BridgeLocation) async throws {
     guard let id = UUID(uuidString: location.id) else { throw BridgeError("Invalid remote location catalog.") }
-    var request = BridgeRequest("removeRecent")
-    request.recordID = id
-    _ = try await operation(request)
+    try await call { try await $0.removeRecent(id: id) }
   }
 
   public func clearRecents() async throws {
-    _ = try await operation(BridgeRequest("clearRecents"))
+    try await call { try await $0.clearRecents() }
   }
 }

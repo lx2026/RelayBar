@@ -18,15 +18,10 @@ final class RemoteTransferTests: XCTestCase {
     var opened: [String] = []
     var failures = 0
     var gate: KeyedGate?
-    func list(_ request: BridgeRequest) -> BridgeResponse {
-      var response = BridgeResponse()
-      guard request.operation == "list" else { return response }
-      response.listingID = UUID()
-      let root = request.path ?? "/photos"
-      response.entries = files.sorted { $0.key < $1.key }.map {
+    func list(_ root: String) -> BridgeListing {
+      BridgeListing(id: UUID(), entries: files.sorted { $0.key < $1.key }.map {
         BridgeEntry(name: $0.key, path: root + "/" + $0.key, directory: false, size: $0.value, modified: "fixture")
-      } + folders.map { BridgeEntry(name: $0, path: root + "/" + $0, directory: true, size: 0, modified: "fixture") }
-      return response
+      } + folders.map { BridgeEntry(name: $0, path: root + "/" + $0, directory: true, size: 0, modified: "fixture") })
     }
     func hold(_ gate: KeyedGate) { self.gate = gate }
     func fail(_ count: Int) { failures = count }
@@ -60,7 +55,7 @@ final class RemoteTransferTests: XCTestCase {
   }
 
   private func store(_ host: Host, panels: ReaderPanels? = nil) async throws -> LibraryStore {
-    let client = RelayRemoteClient(transport: { await host.list($0) })
+    let client = RelayRemoteClient(host: HostFixture(list: { _, path, _, _ in await host.list(path) }))
     let container = try ModelContainer(for: LibraryRootRecord.self, FavoriteRecord.self,
                                        configurations: ModelConfiguration(isStoredInMemoryOnly: true))
     self.container = container
@@ -243,8 +238,7 @@ final class RemoteTransferTests: XCTestCase {
     }, removing: { await calls.remove($0.id) })
     let store = makeRemoteStore(remoteCatalogLoader: {
       await calls.read()
-      var response = BridgeResponse(); response.sources = [saved]; response.removableSources = [saved.id]
-      return response
+      return .fixture([saved], removable: [saved.id])
     }, hosts: hosts)
     addTeardownBlock { await store.shutdown() }
     do {

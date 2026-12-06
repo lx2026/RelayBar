@@ -55,7 +55,7 @@ Phases are `stopped`, `starting`, `retrying`, `running`, and `failed`.
   `/usr/bin/sftp` children. Cancelling or reaping one child does not signal the
   master.
 - Master exit removes its socket and temporary directory. There is no retry timer or background reconnect; a later explicit operation starts a replacement master.
-- Closing the reader cancels its jobs and shuts every service down: an upload
+- Closing the reader cancels its calls and shuts every service down: an upload
   caught before publication removes its staging file, and the feature stays
   until bounded children and every master are reaped and private control
   directories are removed. Quitting waits for that within the quit bound

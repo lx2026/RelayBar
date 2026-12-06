@@ -61,7 +61,6 @@ public final class LibraryStore: ObservableObject {
     else { enqueuePreference { $0.showsMediaInfo.toggle() } }
   }
   /// Rendered or Source for Markdown and HTML. Starts as Rendered and holds while the app runs.
-  public var showsDocumentSource: Bool { documentRenderer.showsSource }
   public func setShowsDocumentSource(_ value: Bool) {
     guard !isClosing else { return }
     documentRenderer.setShowsSource(value)
@@ -821,9 +820,9 @@ public final class LibraryStore: ObservableObject {
         let feature = try await previews.connectLibrary()
         let catalog = try await feature.catalog()
         guard !isClosing, !Task.isCancelled, showsRemoteFolders, feature.isActive else { return }
-        remoteLocations = catalog.locations ?? []
-        remoteHosts = catalog.sources ?? []
-        removableHosts = Set(catalog.removableSources ?? [])
+        remoteLocations = catalog.locations
+        remoteHosts = catalog.sources
+        removableHosts = Set(catalog.removableSources)
         remoteCatalogError = nil
       } catch {
         guard !isClosing, !Task.isCancelled, showsRemoteFolders else { return }
@@ -967,10 +966,6 @@ public final class LibraryStore: ObservableObject {
     guard let source = remoteSource, remotePath != "/" else { return }
     let parent = (remotePath as NSString).deletingLastPathComponent
     _ = try? presentation.task { [self] in await openRemote(source, path: parent.isEmpty ? "/" : parent, browseFolder: true) }
-  }
-  public func toggleRemoteFolder(_ path: String) {
-    guard !isFileOperation, let tree = remoteFolders else { return }
-    setRemoteFolderExpanded(path, !tree.expanded.contains(path))
   }
   public func setRemoteFolderExpanded(_ path: String, _ expand: Bool) {
     guard !isClosing, !isFileOperation, let tree = remoteFolders else { return }

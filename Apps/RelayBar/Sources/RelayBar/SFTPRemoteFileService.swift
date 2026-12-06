@@ -29,24 +29,6 @@ protocol RemoteFileServing: AnyObject, Sendable {
     func shutdownAndWait() async
 }
 
-extension RemoteFileServing {
-    func frameAsset(server: RemoteServer, input: BridgeAssetInput) async throws -> BridgeAssetResult {
-        throw BridgeError("This connection cannot open files in the viewer.")
-    }
-    func loadPath(server: RemoteServer, path: String) async throws -> RemotePathLoadResult {
-        .directory(try await list(server: server, path: path))
-    }
-    func uploadWithProgress(server: RemoteServer, localFile: URL, remoteDirectory: String, replaceExisting: Bool,
-                            update: @escaping @Sendable (RemoteUploadUpdate) -> Void) async throws {
-        throw RemoteFileError.uploadCapabilityUnavailable("upload")
-    }
-    func delete(server: RemoteServer, entry: RemoteFileEntry) async throws {
-        throw RemoteFileError.deleteNotSubmitted("Deletion is unavailable for this server.")
-    }
-    func shutdown() {}
-    func shutdownAndWait() async { shutdown() }
-}
-
 /// Configuration is immutable after initialization. Each command owns separate
 /// process state, and the small boxes shared with callbacks synchronize access.
 final class SFTPRemoteFileService: RemoteFileServing, @unchecked Sendable {

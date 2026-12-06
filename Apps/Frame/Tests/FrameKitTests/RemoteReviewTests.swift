@@ -11,7 +11,7 @@ import WebKit
   func testHostNamesCacheOpeningRefreshAndIncompleteNotice() async throws {
     let root = try makeSearchLibrary(self, [:])
     let peer = ReviewPeer(root, names: true)
-    let client = RelayRemoteClient(transport: { try await peer.send($0) }, cacheRoot: root, transferRoot: { root })
+    let client = RelayRemoteClient(host: peer.host, cacheRoot: root)
     let composition = FrameComposition(preferencesURL: root.appendingPathComponent("prefs.json"), remoteSession: FixedRemoteSession(client))
     let (store, catalog) = try await openSearchStore(self, root, composition: composition)
     defer { withExtendedLifetime(catalog) {} }
@@ -52,8 +52,7 @@ import WebKit
   func testHostHitOpensMarkedAndCommentSaveMergesAnExternalEdit() async throws {
     let root = try makeSearchLibrary(self, [:])
     let fixture = ReviewPeer(root)
-    let client = RelayRemoteClient(transport: { try await fixture.send($0) }, cacheRoot: root.appendingPathComponent("cache"),
-                                   transferRoot: { root })
+    let client = RelayRemoteClient(host: fixture.host, cacheRoot: root.appendingPathComponent("cache"))
     let session = FixedRemoteSession(client)
     let composition = FrameComposition(preferencesURL: root.appendingPathComponent("prefs.json"), remoteSession: session)
     let (store, catalog) = try await openSearchStore(self, root, composition: composition)
@@ -79,8 +78,8 @@ import WebKit
     let pending = await fixture.pending
     XCTAssertTrue(pending)
     try await searchAndSettle(store, "harbor")
-    let released = await fixture.released
-    XCTAssertTrue(released)
+    let cancelled = await fixture.cancelled
+    XCTAssertTrue(cancelled, "The superseded host search was cancelled")
     let hit = try XCTUnwrap(store.searchResults.first)
     XCTAssertEqual(hit.photo.name, "plan.md")
     XCTAssertEqual(hit.match, .text(snippet: "The harbor keeper.", line: 3))
@@ -154,8 +153,7 @@ private actor ReviewPeer {
   var namesCount = 0
   init(_ root: URL, names: Bool = false) { self.root = root; self.names = names }
 
-  let searchJob = UUID()
-  var pending = false, released = false
+  var pending = false, cancelled = false
   var statCount = 0, readCount = 0
   func externalReply() throws {
     let id = try XCTUnwrap(file?.comments.first?.id)
@@ -163,86 +161,79 @@ private actor ReviewPeer {
     revision += 1
   }
 
-  func send(_ request: BridgeRequest) async throws -> BridgeResponse {
-    var reply = BridgeResponse(), result = BridgeAssetResult(), comments = BridgeComments()
-    let entry = BridgeEntry(name: "plan.md", path: names ? "/docs/one/two/three/plan.md" : "/docs/nested/plan.md", directory: false,
-                            size: Int64(doc.utf8.count), modified: "2026-11-24T12:00:00Z", fingerprint: "fixture")
-    switch request.operation {
-    case "catalog":
-      reply.sources = [RemoteSearchTests.source]
-      reply.locations = [BridgeLocation(id: "docs", source: RemoteSearchTests.source, path: "/docs")]
-    case "list":
-      reply.listingID = UUID()
-      if request.path == "/docs" {
-        reply.entries = [BridgeEntry(name: "nested", path: "/docs/nested", directory: true, size: 0, modified: ""),
-                         BridgeEntry(name: "a7.txt", path: "/docs/a7.txt", directory: false, size: 0, modified: "")]
-        if request.openLibrary == true { reply.libraryID = grant }
-      } else { reply.entries = [entry] }
-    case "names":
-      XCTAssertEqual(request.libraryID, grant)
-      namesCount += 1
-      let files = ["one/two/three/plan.md"] + (1..<20_000).map { "docs/item-" + String($0) + ".txt" }
-      let json: [String: Any] = ["files": files, "modified": Array(repeating: 1, count: files.count),
-                                 "folders": ["one", "one/two", "one/two/three"], "notice": "Folder limit reached."]
-      result.names = try JSONDecoder().decode(BridgeNames.self, from: JSONSerialization.data(withJSONObject: json))
-      reply.asset = result
-    case "search":
-      searches += 1
-      if request.query == "superseded" {
-        pending = true; reply.status = "pending"; reply.jobID = searchJob
-        return reply
-      }
-      XCTAssertEqual(request.libraryID, grant)
-      let encoded = try JSONSerialization.jsonObject(with: JSONEncoder().encode(entry))
-      let hit: [String: Any] = ["entry": encoded, "rank": 4, "snippet": "The harbor keeper.", "line": 3]
-      let response: [String: Any] = ["hits": [hit], "files": 2, "folders": 2, "matched": 1, "notice": "Folder limit reached."]
-      result.search = try JSONDecoder().decode(BridgeSearchResult.self, from: JSONSerialization.data(withJSONObject: response))
-      reply.asset = result
-    case "fetch":
-      let job = UUID(), path = "Transfers-fixture/\(job.uuidString)/plan.md"
-      let url = root.appendingPathComponent(path)
-      try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-      try Data(doc.utf8).write(to: url)
-      reply.cacheRelativePath = path; reply.jobID = job
-    case "readComments":
+  nonisolated var host: HostFixture {
+    HostFixture(catalog: {
+      .fixture([RemoteSearchTests.source], locations: [BridgeLocation(id: "docs", source: RemoteSearchTests.source, path: "/docs")])
+    }, list: { _, path, openLibrary, _ in await self.list(path, openLibrary) }, stats: { _, paths in await self.stats(paths) },
+    fetch: { _, name, _, directory, _ in
+      let file = directory.appendingPathComponent(name)
+      try Data(self.doc.utf8).write(to: file)
+      return file
+    }, names: { try await self.names($0) }, search: { try await self.search($0, $1) },
+    comments: { try await self.comments($0, $1, $2, $3) })
+  }
+  private var entry: BridgeEntry {
+    BridgeEntry(name: "plan.md", path: names ? "/docs/one/two/three/plan.md" : "/docs/nested/plan.md", directory: false,
+                size: Int64(doc.utf8.count), modified: "2026-11-24T12:00:00Z", fingerprint: "fixture")
+  }
+  private func list(_ path: String, _ openLibrary: Bool) -> BridgeListing {
+    guard path == "/docs" else { return BridgeListing(id: UUID(), entries: [entry]) }
+    return BridgeListing(id: UUID(), entries: [BridgeEntry(name: "nested", path: "/docs/nested", directory: true, size: 0, modified: ""),
+                                              BridgeEntry(name: "a7.txt", path: "/docs/a7.txt", directory: false, size: 0, modified: "")],
+                         libraryID: openLibrary ? grant : nil)
+  }
+  private func names(_ library: UUID) throws -> BridgeNames {
+    XCTAssertEqual(library, grant)
+    namesCount += 1
+    let files = ["one/two/three/plan.md"] + (1..<20_000).map { "docs/item-" + String($0) + ".txt" }
+    let json: [String: Any] = ["files": files, "modified": Array(repeating: 1, count: files.count),
+                               "folders": ["one", "one/two", "one/two/three"], "notice": "Folder limit reached."]
+    return try JSONDecoder().decode(BridgeNames.self, from: JSONSerialization.data(withJSONObject: json))
+  }
+  private func search(_ library: UUID, _ query: String) async throws -> BridgeSearchResult {
+    searches += 1
+    if query == "superseded" {
+      pending = true
+      do { try await Task.sleep(for: .seconds(60)) } catch { cancelled = true; throw error }
+    }
+    XCTAssertEqual(library, grant)
+    let encoded = try JSONSerialization.jsonObject(with: JSONEncoder().encode(entry))
+    let hit: [String: Any] = ["entry": encoded, "rank": 4, "snippet": "The harbor keeper.", "line": 3]
+    let response: [String: Any] = ["hits": [hit], "files": 2, "folders": 2, "matched": 1, "notice": "Folder limit reached."]
+    return try JSONDecoder().decode(BridgeSearchResult.self, from: JSONSerialization.data(withJSONObject: response))
+  }
+  private func comments(_ library: UUID, _ document: String, _ text: String?, _ expected: String?) throws -> BridgeComments {
+    XCTAssertEqual(library, grant)
+    XCTAssertEqual(document, entry.path)
+    var comments = BridgeComments()
+    guard let text else {
       readCount += 1
-      XCTAssertEqual(request.libraryID, grant)
-      XCTAssertEqual(request.path, entry.path)
       if let file {
         comments.text = String(decoding: try file.encoded(), as: UTF8.self)
         comments.fingerprint = stamp
       }
-      result.comments = comments; reply.asset = result
-    case "saveComments":
-      XCTAssertEqual(request.libraryID, grant)
-      XCTAssertEqual(request.path, entry.path)
-      saves += 1
-      if saves == 1 {
-        var external = CommentsFile(document: CommentDocumentFacts(name: entry.name))
-        try external.apply(.add(FrameComment(body: "External note", quote: CommentQuote(exact: "keeper"))))
-        file = external; revision += 1
-        comments.conflict = true
-      } else {
-        XCTAssertEqual(request.fingerprint, stamp)
-        file = try CommentsFile(data: Data(try XCTUnwrap(request.commentText).utf8))
-        revision += 1; comments.fingerprint = stamp
-      }
-      result.comments = comments; reply.asset = result
-    case "documentStat":
-      statCount += 1
-      var entries = [entry]
-      let path = "/docs/nested/.frame/comments/plan.md.json"
-      if request.paths?.contains(path) == true, file != nil {
-        entries.append(BridgeEntry(name: "plan.md.json", path: path, directory: false, size: 100,
-                                   modified: entry.modified, fingerprint: stamp))
-      }
-      result.entries = entries; reply.asset = result
-    case "status":
-      try await Task.sleep(for: .seconds(5))
-      reply.status = "pending"; reply.jobID = searchJob
-    case "release": if request.jobID == searchJob { released = true }
-    default: throw BridgeError("Unexpected fixture operation " + request.operation)
+      return comments
     }
-    return reply
+    saves += 1
+    if saves == 1 {
+      var external = CommentsFile(document: CommentDocumentFacts(name: entry.name))
+      try external.apply(.add(FrameComment(body: "External note", quote: CommentQuote(exact: "keeper"))))
+      file = external; revision += 1
+      comments.conflict = true
+    } else {
+      XCTAssertEqual(expected, stamp)
+      file = try CommentsFile(data: Data(text.utf8))
+      revision += 1; comments.fingerprint = stamp
+    }
+    return comments
+  }
+  private func stats(_ paths: [String]) -> [BridgeEntry] {
+    statCount += 1
+    var entries = [entry]
+    let path = "/docs/nested/.frame/comments/plan.md.json"
+    if paths.contains(path), file != nil {
+      entries.append(BridgeEntry(name: "plan.md.json", path: path, directory: false, size: 100, modified: entry.modified, fingerprint: stamp))
+    }
+    return entries
   }
 }
