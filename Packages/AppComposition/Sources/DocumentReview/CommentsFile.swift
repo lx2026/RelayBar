@@ -85,7 +85,7 @@ public struct CommentsFile: Equatable, Sendable {
   public static let format = "frame-comments"
   public static let version = 1
   public static let answerInstructions = "Set a comment’s status to `resolved` or append a reply with `author`, `created` and `body` to its `replies`, leaving every other field as it is."
-  public static let about = "Review comments made in Frame on the document below. Each comment quotes the passage it is attached to. Lines are 1-based lines of the document's source as it was when this file was last written. " + answerInstructions
+  public static let about = "Review comments made in RelayBar on the document below. Each comment quotes the passage it is attached to. Lines are 1-based lines of the document's source as it was when this file was last written. " + answerInstructions
   public static let unreadableMessage = "Comments file can't be read"
   public static let maximumBytes = 1 << 20
   public static let maximumComments = 500

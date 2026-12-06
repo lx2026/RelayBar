@@ -15,11 +15,10 @@ final class ProductNameTests: XCTestCase {
             // Keys in RelayBar's defaults: the earlier access grant the carry-over removes, and the split view's sizes.
             "frameViewer.readAccess.v1",
             "Frame.Workspace.Sidebar.v2",
-            // On hosts and disks: the reserved folder, the comments file's format and its about text, the archive's
-            // folder, records and marker, and the remote-library marker. The mobile app reads and writes these too.
+            // On hosts and disks: the reserved folder, the comments file's format, the archive's folder, records and
+            // marker, and the remote-library marker. The mobile app reads and writes these too.
             ".frame/",
             "frame-comments",
-            "Review comments made in Frame",
             ".frame-archive",
             "Frame Archive 1",
             ".frame-asset.json",

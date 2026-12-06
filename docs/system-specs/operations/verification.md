@@ -107,8 +107,7 @@ check that nothing names the reader's earlier separate app:
 - one allowlist, `ProductNameTests.ProductName`, holds the names that must stay
   (`kept`: the earlier bundle identifier and app group, two defaults keys, and
   what is written on hosts and disks: the reserved `.frame` folder, the comments
-  file's format and about text, the archive's names and marker and the remote
-  marker) and the records left as written (`records`: task specs, verification
+  file's format, the archive's names and marker and the remote marker) and the records left as written (`records`: task specs, verification
   records, the earlier app's own records under `Apps/Reader/docs` and the
   scripts that drew its mock, the changelog's released sections, the release
   guide's dated history, the website's marked links to the published 2.0.0
