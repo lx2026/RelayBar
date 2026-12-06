@@ -474,8 +474,9 @@ final class RemoteFilesModel: ObservableObject {
     }
 
     private var previewPluginStorage: RemotePreviews?
-    /// Set while Open in Frame runs; the window shows its buttons only then.
-    @Published var frameViewer: ((RemoteServer, String, [String]) throws -> Void)?
+    /// Opens the reader at a folder with the named files selected. Set while the window's feature runs; the window shows
+    /// Open in Viewer only then.
+    @Published var viewer: ((RemoteServer, String, [String]) -> Void)?
     var previewDecoders: RelayPreviewDecoders {
         RelayPreviewDecoders(image: { [weak self] url in
             guard let self else { throw CancellationError() }
@@ -704,16 +705,12 @@ final class RemoteFilesModel: ObservableObject {
         }
     }
 
-    func refreshSharedHistory() { updateTunnels(tunnels) }
-
-    func openInFrame() {
-        guard let server = selectedServer, !currentPath.isEmpty, !isLoading else { return }
+    /// Open in Viewer: this folder in the reader, with the checked files, or the file on show, selected.
+    func openInViewer() {
+        guard let server = selectedServer, !currentPath.isEmpty, !isLoading, let viewer else { return }
         let focus = isSelectingFiles ? entries.filter { selectedFileIDs.contains($0.id) }.map(\.name)
             : (previewEntry ?? selectedEntry).map { [$0.name] } ?? []
-        do {
-            guard let frameViewer else { throw CompositionError("Frame integration is unavailable.") }
-            try frameViewer(server, currentPath, focus)
-        } catch { errorMessage = error.localizedDescription }
+        viewer(server, currentPath, focus)
     }
 
     func servers(from source: RemoteServer.Source) -> [RemoteServer] {

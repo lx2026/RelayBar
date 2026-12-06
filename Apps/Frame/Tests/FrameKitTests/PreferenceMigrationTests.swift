@@ -103,37 +103,32 @@ final class PreferenceMigrationTests: XCTestCase {
         await composition.stop()
     }
 
-    func testDocumentWithoutPluginsLoadsDefaultsAndAChangedChoiceSurvivesReload() async throws {
+    /// Plugin choices are the app's. A `plugins` key an earlier version wrote into the reader's document still loads,
+    /// decides nothing, and is gone after the next save.
+    func testAnOlderPluginsKeyIsIgnoredAndTheAppsChoicesDecide() async throws {
         let (_, _, storage) = try fixture()
         let plugin = FramePlugins.promptSearch
         let first = FrameComposition(preferencesURL: storage)
         try await first.start()
         try await first.updatePreferences { $0.showsMediaInfo = false }
         await first.stop()
-        // Rewrite the saved document as it was before plugins existed.
         var envelope = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: storage)) as? [String: Any])
         var document = try XCTUnwrap(envelope["preferences"] as? [String: Any])
-        XCTAssertNotNil(document.removeValue(forKey: "plugins"))
+        document["plugins"] = ["prompt-search": false]
         envelope["preferences"] = document
         try JSONSerialization.data(withJSONObject: envelope).write(to: storage)
         let old = FrameComposition(preferencesURL: storage)
         try await old.start()
-        XCTAssertEqual(old.preferences.store.value.plugins, PluginChoices())
         XCTAssertFalse(old.preferences.value.showsMediaInfo, "Every other key still loads")
-        XCTAssertTrue(old.isPluginEnabled(plugin))
+        XCTAssertTrue(old.isPluginEnabled(plugin), "The app's choice, its default here, decides")
         XCTAssertNotNil(old.active("prompt-search"))
         try await old.setPlugin(plugin, enabled: false)
         XCTAssertNil(old.runtime.status("prompt-search"))
+        XCTAssertNil(old.runtime.status("remote/prompt-search"))
+        try await old.updatePreferences { $0.showsMediaInfo = true }
         await old.stop()
         let encoded = try String(contentsOf: storage, encoding: .utf8)
-        XCTAssertTrue(encoded.contains(#""prompt-search" : false"#))
-        let reopened = FrameComposition(preferencesURL: storage)
-        try await reopened.start()
-        XCTAssertFalse(reopened.isPluginEnabled(plugin))
-        XCTAssertNil(reopened.runtime.status("prompt-search"))
-        XCTAssertNil(reopened.runtime.status("remote/prompt-search"))
-        XCTAssertFalse(reopened.preferences.value.showsMediaInfo)
-        await reopened.stop()
+        XCTAssertFalse(encoded.contains("plugins"), "The reader's document no longer holds plugin choices")
     }
 
     func testLayoutImportWaitsForCatalogAndPendingNavigationSavesTheCorrectRoot() async throws {

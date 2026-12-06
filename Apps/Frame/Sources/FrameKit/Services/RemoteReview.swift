@@ -3,12 +3,11 @@ import BridgeProtocol
 import Foundation
 import PreviewSupport
 
-/// Granted by the authenticated connection when the user opens a root. A subfolder listing never widens it.
+/// Granted by the session when the user opens a root. A subfolder listing never widens it.
 public struct RemoteReviewLibrary: Equatable, Sendable {
   public let id: UUID
   public let source: BridgeSource
   public let path: String
-  public let capabilities: Set<String>
 }
 
 protocol RemoteReviewServing: Sendable {

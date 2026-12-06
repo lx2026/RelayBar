@@ -8,7 +8,7 @@ import XCTest
 /// levels further down, so even a write or removal that escapes it stays inside the test's folder.
 /// The SFTP and SSH executables are disposable stand-ins: no host, window or app is involved.
 @MainActor final class RemoteReplyContainmentTests: XCTestCase {
-    private let connection = UUID()
+    private var connection = UUID()
 
     private struct Sandbox {
         let root: URL
@@ -84,7 +84,7 @@ import XCTest
         assertContained(box)
     }
 
-    func testFrameFetchRefusesANameThatIsNotOneFileName() async throws {
+    func testReaderFetchRefusesANameThatIsNotOneFileName() async throws {
         let box = try sandbox()
         let hostile = BridgeEntry(name: "../../escape.md", path: "/docs/escape.md", directory: false, size: 10,
                                   modified: "0", fingerprint: "1")
@@ -103,7 +103,7 @@ import XCTest
         XCTAssertFalse(FileManager.default.fileExists(atPath: box.root.appendingPathComponent("escape.md").path))
     }
 
-    func testFrameFetchOfAnOriginalIsBoundedOnlyByTheBridgeLimit() async throws {
+    func testReaderFetchOfAnOriginalIsBoundedOnlyByTheBridgeLimit() async throws {
         let box = try sandbox()
         let notes = BridgeEntry(name: "notes.md", path: "/docs/notes.md", directory: false, size: 10, modified: "0", fingerprint: "1")
         // RelayBar's own Markdown preview limit is below this file's size; the bridge's limit is far above it.
@@ -119,7 +119,7 @@ import XCTest
         let cached = box.root.appendingPathComponent(try XCTUnwrap(response.cacheRelativePath))
         XCTAssertEqual(try String(contentsOf: cached, encoding: .utf8), "downloaded")
         var release = BridgeRequest("release"); release.jobID = response.jobID
-        _ = broker.handle(release, connection: connection)
+        _ = broker.handle(release, session: connection)
         XCTAssertFalse(FileManager.default.fileExists(atPath: cached.path))
         // RelayBar's own preview of the same file keeps its limit.
         let entry = RemoteFileEntry(name: notes.name, path: notes.path, kind: .file, size: 10, modificationText: "0")
@@ -148,20 +148,20 @@ import XCTest
         let suite = "RemoteReplyContainment.\(UUID())"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
-        defaults.set(true, forKey: "frameViewer.readAccess.v1")
         let catalog = RemoteServerCatalog(defaults: defaults, sshConfigURL: URL(fileURLWithPath: "/nonexistent"))
         _ = try catalog.add(name: "Fixture", sshHost: "success")
-        let broker = FrameBridgeBroker(catalog: catalog, defaults: defaults, socketRoot: { box.root }, makeService: { service })
-        broker.start()
+        let broker = FrameBridgeBroker(catalog: catalog, transferRoot: box.root, makeService: { service })
+        try broker.start()
+        connection = broker.openSession { _ in }
         return (broker, try XCTUnwrap(broker.handle(BridgeRequest("catalog")).sources?.first))
     }
 
     /// Answers a request, waiting for its job when it starts one.
     private func settle(_ broker: FrameBridgeBroker, _ request: BridgeRequest) async throws -> BridgeResponse {
-        var response = broker.handle(request, connection: connection)
+        var response = broker.handle(request, session: connection)
         guard let job = response.jobID else { return response }
         var status = BridgeRequest("status"); status.jobID = job
-        for _ in 0..<40 where response.status == "pending" { response = await broker.respond(status, connection: connection) }
+        for _ in 0..<40 where response.status == "pending" { response = await broker.respond(status, session: connection) }
         XCTAssertEqual(response.status, "ready")
         return response
     }

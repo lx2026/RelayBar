@@ -7,7 +7,7 @@ import PreviewSupport
 /// media features are mounted again inside the `remote` realm, which isolates the keys marked below,
 /// so one definition serves both worlds.
 enum FrameServices {
-    /// The authenticated RelayBar session. Filled and cleared by the link while it runs.
+    /// The session with the app's remote-file service. Filled and cleared by the link while it runs.
     enum RelaySession: ServiceKey { typealias Value = any RemoteAssetServing }
     /// The shell's owned access to the session: calls made through it are joined before the session is released.
     enum RemoteAccess: ServiceKey { typealias Value = FrameRemoteAccess }
@@ -61,7 +61,7 @@ enum FrameMediaSource {
     var session: (any RemoteAssetServing)? { if case .remote(let session) = self { return session }; return nil }
 }
 
-/// A session assembled from whichever capabilities a fixture or the verification bundle supplies.
+/// A session assembled from whichever capabilities a fixture supplies.
 /// A missing capability reports that it is unavailable.
 public struct PartialRemoteSession: RemoteAssetServing {
     private let library: (any RemoteLibraryServing)?
@@ -77,14 +77,8 @@ public struct PartialRemoteSession: RemoteAssetServing {
     public func catalog() async throws -> BridgeResponse {
         guard let library else { throw missing("Remote library") }; return try await library.catalog()
     }
-    public func handoff(_ nonce: UUID) async throws -> BridgeHandoff {
-        guard let library else { throw missing("Remote library") }; return try await library.handoff(nonce)
-    }
     public func list(source: BridgeSource, path: String) async throws -> ScanResult {
         guard let library else { throw missing("Remote library") }; return try await library.list(source: source, path: path)
-    }
-    public func rememberOpen(source: BridgeSource, path: String) async throws {
-        guard let library else { throw missing("Remote library") }; try await library.rememberOpen(source: source, path: path)
     }
     public func resolve(_ photo: PhotoItem, includeCompanions: Bool, allowVideo: Bool, priority: Int) async throws -> PhotoItem {
         guard let files else { throw missing("Remote file access") }
@@ -114,3 +108,13 @@ public struct PartialRemoteSession: RemoteAssetServing {
         return try await actions.archivedAssets(source: source, root: root)
     }
 }
+
+/// What the app that hosts the reader does for it. The app offers it to the runtime while the reader is open, and
+/// the reader asks the runtime for it, so neither side reaches into the other.
+public struct ReaderHostActions {
+    /// Shows the app's Remote Files window, for uploads, downloads and files the reader does not take.
+    public let openRemoteFiles: @MainActor () -> Void
+    public init(openRemoteFiles: @escaping @MainActor () -> Void) { self.openRemoteFiles = openRemoteFiles }
+}
+
+public enum ReaderHost: ServiceKey { public typealias Value = ReaderHostActions }

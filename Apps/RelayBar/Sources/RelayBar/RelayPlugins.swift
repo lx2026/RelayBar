@@ -2,10 +2,12 @@ import PreviewSupport
 import AppKit
 import Composition
 import CompositionUI
+import FrameKit
 import HouseStyle
 import SwiftUI
 
-/// RelayBar's plugin catalog: the optional features a person can switch in the Plugins window.
+/// The one plugin catalog: the optional features a person can switch in the Plugins window, RelayBar's and the
+/// reader's. The choices are kept with RelayBar's preferences.
 enum RelayPlugins {
     static let recovery = PluginDescriptor(
         id: "recovery",
@@ -25,23 +27,19 @@ enum RelayPlugins {
         features: ["services"]
     )
 
-    /// Until the person chooses, on only if Frame was installed when RelayBar launched.
-    static func frame(installed: Bool) -> PluginDescriptor {
-        PluginDescriptor(
-            id: "frame",
-            title: "Open in Frame",
-            summary: "Opens remote folders in the Frame viewer and lets Frame reach them through RelayBar.",
-            symbol: "photo.on.rectangle",
-            isOnByDefault: installed,
-            features: ["frame.host", "remote.files/open-in-frame"]
-        )
-    }
-
-    /// The palette's form, shared with Frame.
+    /// The palette's form, for the popover, the windows and the reader's documents.
     static let paperAppearance = PaperAppearance.plugin
 
-    static func all(frameInstalled: Bool) -> [PluginDescriptor] {
-        [recovery, services, frame(installed: frameInstalled), paperAppearance, PreviewPlugins.moreImages]
+    /// The reader's plugins, with their features where the reader's subtree is mounted.
+    static let promptSearch = mountedInReader(FramePlugins.promptSearch)
+    static let comments = mountedInReader(FramePlugins.comments)
+
+    static let all = [recovery, services, paperAppearance, PreviewPlugins.moreImages, promptSearch, comments]
+
+    private static func mountedInReader(_ plugin: PluginDescriptor) -> PluginDescriptor {
+        PluginDescriptor(id: plugin.id, title: plugin.title, summary: plugin.summary, symbol: plugin.symbol,
+                         isOnByDefault: plugin.isOnByDefault,
+                         features: plugin.features.map { "\(RelayBarComposition.readerID)/\($0)" })
     }
 }
 

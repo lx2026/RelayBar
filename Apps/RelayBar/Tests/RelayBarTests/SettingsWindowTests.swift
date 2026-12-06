@@ -95,13 +95,12 @@ final class SettingsWindowTests: XCTestCase {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         let login = LoginItemServiceSpy(status: .enabled)
         let composition = RelayBarComposition(
-            defaults: defaults, startsBridge: false, showsWindows: false,
+            defaults: defaults, showsWindows: false,
             makeCatalog: { RemoteServerCatalog(defaults: defaults, sshConfigURL: URL(fileURLWithPath: "/nonexistent")) },
             makeTunnels: { TunnelStore(defaults: defaults, persistsRetryLimit: false) },
             makeUpdates: { _ in UnavailableUpdateService() },
             loginService: login,
-            recoveryEvents: QuietRecoveryEvents(),
-            frameInstalled: false
+            recoveryEvents: QuietRecoveryEvents()
         )
         addTeardownBlock {
             await composition.stop()

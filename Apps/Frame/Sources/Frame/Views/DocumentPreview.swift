@@ -77,7 +77,7 @@ struct DocumentPreview: View {
     // The host grants comment access for the opened library. Archives and companion files have no remote editor.
     if case .local(let root) = location, photo.remote == nil, photo.archiveID == nil {
       comments.setTarget(.init(root: root, rootID: photo.rootID, path: store.documentPath(photo)))
-    } else if let library = store.remoteFolders?.reviewLibrary, library.capabilities.contains("comments"),
+    } else if let library = store.remoteFolders?.reviewLibrary,
               photo.archiveID == nil, photo.companionOwnerID == nil, photo.remote != nil,
               PreviewFileTypes.commentDocuments.contains((photo.name as NSString).pathExtension.lowercased()) {
       comments.setTarget(.init(library: library, path: store.documentPath(photo), modified: photo.modifiedAt))

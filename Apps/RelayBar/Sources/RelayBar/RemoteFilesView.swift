@@ -833,13 +833,13 @@ struct RemoteFilesView: View {
                 .help(model.presentedPath)
                 .accessibilityLabel("Current path \(model.presentedPath)")
 
-            if model.frameViewer != nil {
-                Button(action: model.openInFrame) {
-                    toolbarLabel("Open in Frame", systemImage: "photo.on.rectangle", compact: compact)
+            if model.viewer != nil {
+                Button(action: model.openInViewer) {
+                    toolbarLabel("Open in Viewer", systemImage: "photo.on.rectangle", compact: compact)
                 }
                 .fixedSize()
                 .disabled(model.currentPath.isEmpty || model.isLoading || model.isDeletionInProgress)
-                .help("Open this folder and selected media in Frame’s full viewer")
+                .help("Open this folder and selected media in the full viewer")
             }
 
             if model.isSelectingFiles {
@@ -1000,11 +1000,11 @@ struct RemoteFilesView: View {
 
             Spacer(minLength: 12)
 
-            if model.frameViewer != nil {
-                Button("Open in Frame", systemImage: "photo.on.rectangle") { model.openInFrame() }
+            if model.viewer != nil {
+                Button("Open in Viewer", systemImage: "photo.on.rectangle") { model.openInViewer() }
                     .buttonStyle(.bordered)
                     .disabled(model.currentPath.isEmpty || model.isLoading || model.isDeletionInProgress)
-                    .help("Open this folder and selected asset in Frame’s full viewer")
+                    .help("Open this folder and selected asset in the full viewer")
             }
 
             Button {

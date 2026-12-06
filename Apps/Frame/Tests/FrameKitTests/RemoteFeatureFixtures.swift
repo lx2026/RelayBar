@@ -8,11 +8,8 @@ struct FixtureRemoteLibrary: RemoteLibraryServing {
     var loader: RemoteFolderIndex.Loader = { _, _ in
         XCTFail("Unexpected fixture listing"); throw BridgeError("Fixture listing unavailable")
     }
-    var remember: @Sendable (BridgeSource, String) async throws -> Void = { _, _ in XCTFail("Frame changed RelayBar history") }
     func catalog() async throws -> BridgeResponse { try await readCatalog() }
     func list(source: BridgeSource, path: String) async throws -> ScanResult { try await loader(source, path) }
-    func handoff(_ nonce: UUID) async throws -> BridgeHandoff { XCTFail("Unexpected fixture handoff"); throw BridgeError("Fixture handoff unavailable") }
-    func rememberOpen(source: BridgeSource, path: String) async throws { try await remember(source, path) }
 }
 
 extension FrameComposition {
@@ -31,9 +28,8 @@ func makeRemoteStore(defaults: UserDefaults = .standard,
                      preferencesURL: URL? = nil,
                      remoteCatalogLoader: @escaping @Sendable () async throws -> BridgeResponse = { BridgeResponse() },
                      remoteFolderLoader: @escaping RemoteFolderIndex.Loader = { _, _ in throw BridgeError("Fixture listing unavailable") },
-                     remoteOpenRecorder: @escaping @Sendable (BridgeSource, String) async throws -> Void = { _, _ in XCTFail("Frame changed RelayBar history") },
                      actions: FixtureRemoteActions = .init()) -> LibraryStore {
-    let library = FixtureRemoteLibrary(readCatalog: remoteCatalogLoader, loader: remoteFolderLoader, remember: remoteOpenRecorder)
+    let library = FixtureRemoteLibrary(readCatalog: remoteCatalogLoader, loader: remoteFolderLoader)
     let composition = FrameComposition.fixture(preferencesURL: preferencesURL, library: library, actions: actions)
     return LibraryStore(defaults: defaults, previews: composition)
 }

@@ -136,7 +136,7 @@ def managed(root, create=False):
         f = os.open('.frame-remote', os.O_RDONLY | NOFOLLOW | os.O_NONBLOCK, dir_fd=d)
         with os.fdopen(f, 'rb') as src:
             if not stat.S_ISREG(os.fstat(src.fileno()).st_mode) or src.read(128) != MARKER:
-                raise ValueError('This folder was not created by Frame.')
+                raise ValueError('This folder was not created by RelayBar.')
     finally: os.close(d)
     return base
 

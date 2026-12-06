@@ -127,7 +127,7 @@ final class RemoteFolderTreeTests: XCTestCase {
     defer { try? FileManager.default.removeItem(at: state) }
     let storage = state.appendingPathComponent("preferences.json")
     let store = makeRemoteStore(defaults: defaults, preferencesURL: storage, remoteCatalogLoader: { BridgeResponse() },
-      remoteFolderLoader: { try await fixture.load($1) }, remoteOpenRecorder: { _, _ in }, actions: FixtureRemoteActions())
+      remoteFolderLoader: { try await fixture.load($1) }, actions: FixtureRemoteActions())
     await store.openRemote(source, path: "/photos")
     let tree = try XCTUnwrap(store.remoteFolders)
     await store.openRemote(source, path: "/photos/A")
@@ -156,19 +156,17 @@ final class RemoteFolderTreeTests: XCTestCase {
     XCTAssertNil(store.remoteFolders)
     await store.shutdown()
   }
-  @MainActor func testHiddenRemoteNeverReadsCatalogOrAcceptsHandoff() async {
+  @MainActor func testHiddenRemoteNeverReadsCatalog() async {
     let suite = "FrameHidden.\(UUID())", defaults = UserDefaults(suiteName: suite)!
     defer { defaults.removePersistentDomain(forName: suite) }
     let store = makeRemoteStore(defaults: defaults, remoteCatalogLoader: { XCTFail("Catalog read while hidden"); return BridgeResponse() })
     await store.setShowsRemoteFolders(false)
     await store.refreshRemoteLocations()
-    await store.handleHandoff(URL(string: "frame-viewer://handoff/\(UUID())")!)
-    XCTAssertEqual(store.errorMessage, "Remote folders are hidden. Enable them in Frame Settings.")
+    XCTAssertTrue(store.remoteLocations.isEmpty)
   }
   @MainActor func testNewNavigationAndStopRejectOldRecursiveResults() async throws {
     let fixture = TreeFixture(delay: .milliseconds(15))
-    let store = makeRemoteStore(remoteCatalogLoader: { BridgeResponse() }, remoteFolderLoader: { try await fixture.load($1) },
-      remoteOpenRecorder: { _, _ in })
+    let store = makeRemoteStore(remoteCatalogLoader: { BridgeResponse() }, remoteFolderLoader: { try await fixture.load($1) })
     await store.openRemote(source, path: "/photos")
     await store.setIncludesSubfolders(true)
     store.stopSubfolderScan()
@@ -195,10 +193,10 @@ final class RemoteFolderTreeTests: XCTestCase {
     XCTAssertEqual(PhotoQuery.visiblePhotos(in: result.photos, folderRelativePath: "Empty", filter: .all, favorites: [], includeSubfolders: false).count, 0)
     XCTAssertEqual(PhotoQuery.visiblePhotos(in: result.photos, folderRelativePath: "Empty", filter: .all, favorites: []).count, 1)
   }
-  @MainActor func testOnlyExplicitSuccessfulOpensReachHistoryEvenWithCachedFolders() async throws {
-    let fixture = TreeFixture(), history = OpenHistoryFixture()
+  @MainActor func testCachedExplicitOpenDoesNotRelist() async throws {
+    let fixture = TreeFixture()
     let store = makeRemoteStore(remoteCatalogLoader: { BridgeResponse() },
-      remoteFolderLoader: { try await fixture.load($1) }, remoteOpenRecorder: { await history.record($1) })
+      remoteFolderLoader: { try await fixture.load($1) })
     await store.openRemote(source, path: "/photos")
     store.toggleRemoteFolder("/photos/A")
     for _ in 0..<100 where store.remoteFolders?.nodes["/photos/A"]?.isLoaded != true {
@@ -207,14 +205,10 @@ final class RemoteFolderTreeTests: XCTestCase {
     await store.setIncludesSubfolders(true)
     for _ in 0..<100 where store.isScanningSubfolders { try await Task.sleep(for: .milliseconds(5)) }
     XCTAssertEqual(store.photos.count, 4)
-    var opened = await history.paths
-    XCTAssertEqual(opened, [])
     let loadsBefore = await fixture.paths.count
     await store.openRemote(source, path: "/photos/A")
     let loadsAfter = await fixture.paths.count
     XCTAssertEqual(loadsAfter, loadsBefore, "Cached explicit open must not relist over SSH")
-    opened = await history.paths
-    XCTAssertEqual(opened, [])
     await store.setIncludesSubfolders(false)
     store.refresh()
     for _ in 0..<100 {
@@ -223,22 +217,18 @@ final class RemoteFolderTreeTests: XCTestCase {
     }
     let refreshedLoads = await fixture.paths.count
     XCTAssertGreaterThan(refreshedLoads, loadsAfter)
-    opened = await history.paths
-    XCTAssertEqual(opened, [], "Frame never changes RelayBar recents")
     store.remoteParent()
     for _ in 0..<100 {
       if store.remotePath == "/photos", !store.isScanning { break }
       try await Task.sleep(for: .milliseconds(5))
     }
-    opened = await history.paths
-    XCTAssertEqual(opened, [])
   }
-  @MainActor func testFailedSupersededAndHiddenOpensNeverReachHistory() async throws {
-    let fixture = TreeFixture(delay: .milliseconds(40), failing: "/photos/B"), history = OpenHistoryFixture()
+  @MainActor func testFailedSupersededAndHiddenOpensLeaveNoLibrary() async throws {
+    let fixture = TreeFixture(delay: .milliseconds(40), failing: "/photos/B")
     let suite = "FrameHistory.\(UUID())", defaults = UserDefaults(suiteName: suite)!
     defer { defaults.removePersistentDomain(forName: suite) }
     let store = makeRemoteStore(defaults: defaults, remoteCatalogLoader: { BridgeResponse() },
-      remoteFolderLoader: { try await fixture.load($1) }, remoteOpenRecorder: { await history.record($1) })
+      remoteFolderLoader: { try await fixture.load($1) })
     let source = source
     let abandoned = Task { await store.openRemote(source, path: "/photos") }
     try await Task.sleep(for: .milliseconds(5))
@@ -248,21 +238,13 @@ final class RemoteFolderTreeTests: XCTestCase {
     XCTAssertNotNil(store.remoteError)
     await store.setShowsRemoteFolders(false)
     await store.openRemote(source, path: "/photos")
-    let opened = await history.paths
-    XCTAssertEqual(opened, [])
   }
-  @MainActor func testEmptyCachedFolderIsRememberedAndHistoryFailureKeepsView() async throws {
-    let history = OpenHistoryFixture()
+  @MainActor func testEmptyCachedFolderReopensAndKeepsView() async throws {
     let store = makeRemoteStore(remoteCatalogLoader: { BridgeResponse() }, remoteFolderLoader: { _, path in
       TreeFixture.result(path, children: [], count: 0)
-    }, remoteOpenRecorder: { _, path in
-      await history.record(path)
-      throw BridgeError("RelayBar disconnected")
     })
     await store.openRemote(source, path: "/photos")
     await store.openRemote(source, path: "/photos")
-    let opened = await history.paths
-    XCTAssertEqual(opened, [])
     XCTAssertEqual(store.rootFolder?.relativePath, "/photos")
     XCTAssertNil(store.remoteError)
     XCTAssertFalse(store.isScanning)
@@ -331,11 +313,6 @@ private actor DelayedTreeFixture {
     }
     XCTFail("Directory request did not start")
   }
-}
-
-private actor OpenHistoryFixture {
-  var paths: [String] = []
-  func record(_ path: String) { paths.append(path) }
 }
 
 private actor TreeFixture {

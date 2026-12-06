@@ -28,7 +28,6 @@ final class RemotePreviewTests: XCTestCase {
     XCTAssertEqual(reused.image, preview.image)
     let counts = await fixture.counts, transfers = await fixture.imageTransfers
     XCTAssertNil(counts["fetch"])
-    XCTAssertNil(counts["rememberOpen"])
     XCTAssertEqual(transfers, 1, "New client validates a cached fingerprint without transferring image again")
   }
   func testNewCacheDoesNotReadPreviousSessionAndClearRemovesFiles() async throws {

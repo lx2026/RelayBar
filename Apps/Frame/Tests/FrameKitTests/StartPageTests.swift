@@ -1,5 +1,6 @@
 import AppKit
 import BridgeProtocol
+import Composition
 import DocumentReview
 import PreviewSupport
 import SwiftData
@@ -42,7 +43,6 @@ import XCTest
       return ScanResult(photos: files, rootFolder: FolderNode(id: path, name: path, relativePath: path, photoCount: files.count, children: children))
     })
     let (store, catalog) = try await openSearchStore(self, notes, composition: .fixture(library: library))
-    store.relayBarInstalled = { true }
     let local = try XCTUnwrap(store.activeRootID).uuidString
     let key = RelayRemoteClient.rootID(nightly.id).uuidString + ":" + root
     try store.previews.preferences.store.update {
@@ -60,7 +60,8 @@ import XCTest
     StartPage.content(text, libraries: store.startLibraries(), hosts: store.startHosts, expanded: expanded)
   }
 
-  func testColdStartRestoresUnlessTheRequestRedeemsBeforeOrDuringRestore() async throws {
+  /// The reader opens on the start page every time; the folder that was on show last time is only listed.
+  func testStartNeverRestoresTheLastFolder() async throws {
     let root = try makeSearchLibrary(self, ["notes.md": "# Notes"]).resolvingSymlinksInPath()
     let (seed, catalog) = try await openSearchStore(self, root)
     let id = try XCTUnwrap(seed.activeRootID)
@@ -68,60 +69,18 @@ import XCTest
     let suite = "FrameStartPage.\(UUID())"
     let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
     addTeardownBlock { UserDefaults.standard.removePersistentDomain(forName: suite) }
-    func coldStore() -> LibraryStore {
-      let store = LibraryStore(defaults: defaults)
-      addTeardownBlock { await store.shutdown() }
-      return store
-    }
-    func assertStartPage(_ store: LibraryStore, line: UInt = #line) {
-      XCTAssertNil(store.activeRootID, line: line)
-      XCTAssertNil(store.rootURL, line: line)
-      XCTAssertNil(store.localFolders, line: line)
-      XCTAssertEqual(store.startFocusRequests, 1, line: line)
-      XCTAssertFalse(store.showsOpenChooser, line: line)
-    }
-
-    let ordinary = coldStore()
-    await ordinary.start(modelContext: catalog.mainContext)
-    XCTAssertEqual(ordinary.activeRootID, id)
-    XCTAssertNotNil(ordinary.localFolders?.results[""])
-    XCTAssertEqual(ordinary.startFocusRequests, 0)
-    await ordinary.shutdown()
-
-    let url = FrameBridgeEnvironment.startPageRequest(UUID())
-    let early = coldStore()
-    early.redeemStartPage = { _ in true }
-    await early.showStartPage(url)
-    await early.start(modelContext: catalog.mainContext)
-    XCTAssertEqual(early.recentFolders.first?.id, id)
-    assertStartPage(early)
-    await early.shutdown()
-
-    let late = coldStore()
-    let redemption = KeyedGate(failure: "The launch request did not reach redemption", timeout: CancellationError())
-    late.redeemStartPage = { _ in await redemption.wait(); return true }
-    let request = Task { await late.showStartPage(url) }
-    addTeardownBlock { await redemption.releaseAll() }
-    try await redemption.waitFor()
-
-    // Keep the first directory read on its background thread until the request has closed the library.
-    let listing = DispatchSemaphore(value: 0)
-    FrameStage.topReadMeasured = { _ in XCTAssertEqual(listing.wait(timeout: .now() + 15), .success) }
-    defer { FrameStage.topReadMeasured = nil; listing.signal() }
-    let startup = Task { await late.start(modelContext: catalog.mainContext) }
-    try await waitUntil { late.activeRootID == id && late.localFolders != nil }
-    XCTAssertNil(late.localFolders?.results[""])
-    await redemption.release()
-    _ = await request.value
-    assertStartPage(late)
-    listing.signal()
-    await startup.value
-    assertStartPage(late)
+    let store = LibraryStore(defaults: defaults)
+    addTeardownBlock { await store.shutdown() }
+    await store.start(modelContext: catalog.mainContext)
+    XCTAssertEqual(store.recentFolders.first?.id, id)
+    XCTAssertNil(store.activeRootID)
+    XCTAssertNil(store.rootURL)
+    XCTAssertNil(store.localFolders)
+    XCTAssertFalse(store.showsOpenChooser)
   }
 
   func testFirstRunAndCatalogMessagesUseOnlyNonemptySections() async throws {
     let store = makeRemoteStore()
-    store.relayBarInstalled = { true }
     addTeardownBlock { await store.shutdown() }
     await store.refreshRemoteLocations()
     let page = StartPageView(store: store)
@@ -187,16 +146,13 @@ import XCTest
     XCTAssertEqual(store.selectedPhoto?.name, "archived-forecast.md")
   }
 
-  func testAddPathVisibilityCompatibilityAndRequestGuards() async throws {
+  func testAddPathVisibilityAndRemoteFilesGuards() async throws {
     let (store, _, _) = try await fixture()
     XCTAssertTrue(store.startPageShowsRemote)
-    store.relayBarInstalled = { false }
-    XCTAssertFalse(store.startPageShowsRemote)
-    XCTAssertEqual(content(store).rows.map(\.title), ["Notes", "journal.md", "todo.md"])
-    store.relayBarInstalled = { true }
     await store.setShowsRemoteFolders(false)
     XCTAssertFalse(store.startPageShowsRemote)
     XCTAssertTrue(store.startHosts.isEmpty)
+    XCTAssertEqual(content(store).rows.map(\.title), ["Notes", "journal.md", "todo.md"])
     await store.setShowsRemoteFolders(true)
     await store.refreshRemoteLocations()
     XCTAssertFalse(StartPage.canAddPath(nil, "/srv"))
@@ -206,37 +162,38 @@ import XCTest
     XCTAssertTrue(StartPage.canAddPath(Self.staging, "/srv"))
     await store.openRemotePath(Self.staging, path: "/srv")
     XCTAssertEqual(store.remoteFolders?.rootPath, "/srv")
-    let request = FrameBridgeEnvironment.startPageRequest(UUID())
-    var redemptions = 0
-    store.redeemStartPage = { _ in redemptions += 1; return false }
-    for form in [request.absoluteString + "?path=/srv", request.absoluteString + "/file", request.absoluteString + "#x", "frame-viewer://start"] {
-      let accepted = await store.showStartPage(try XCTUnwrap(URL(string: form)))
-      XCTAssertFalse(accepted)
-    }
-    XCTAssertEqual(redemptions, 0)
-    await store.showStartPage(request)
-    XCTAssertEqual(store.remoteFolders?.rootPath, "/srv")
-    store.redeemStartPage = { _ in true }
-    let remembered = try XCTUnwrap(content(store, "summary").rows.last)
-    await store.openQuickRow(remembered)?.value
+    // Remote Files… while a comment is being written leaves the document and the draft alone.
+    let recent = try XCTUnwrap(content(store, "summary").rows.last)
+    await store.openQuickRow(recent)?.value
     try await waitUntil { store.selectedPhoto?.name == "summary.md" }
     let draft = DocumentComments.Draft(quote: .init(exact: "report"), place: .init(), rect: .zero)
     store.previews.comments.draft = draft
-    await store.showStartPage(request)
+    store.showStartPage()
     XCTAssertEqual(store.previews.comments.draft, draft)
     XCTAssertEqual(store.selectedPhoto?.name, "summary.md")
     XCTAssertEqual(store.remoteFolders?.rootPath, Self.root)
     store.previews.comments.draft = nil
-    await store.showStartPage(request)
+    store.showStartPage()
     XCTAssertNil(store.activeRootID)
-    var requests: [URL?] = []
-    store.launchRelayBar = { requests.append($0) }
-    store.browseInRelayBar()
+  }
+
+  /// Upload and Download…, on the start page and in the palette, asks the app for its Remote Files window.
+  func testUploadAndDownloadOpensTheAppsRemoteFilesWindow() async throws {
+    let (store, _, _) = try await fixture()
+    var requests = 0
+    try await store.previews.setAdditionalFeatures([
+      FeatureNode("test-host") { HostFeature(actions: ReaderHostActions(openRemoteFiles: { requests += 1 })) }
+    ])
+    await store.previews.runtime.settled()
+    store.openRemoteFiles()
     let palette = try await store.quickOpenRows("")
-    store.openQuickRow(try XCTUnwrap(palette.first { $0.id == "browse" }))
-    XCTAssertEqual(requests, Array(repeating: FrameBridgeEnvironment.remoteFilesRequest, count: 2))
-    let oldApp = try makeSearchLibrary(self, ["Contents/Info.plist": "<plist version=\"1.0\"><dict/></plist>"])
-    XCTAssertFalse(LibraryStore.supportsRemoteFilesRequest(at: oldApp))
+    let browse = try XCTUnwrap(palette.first { $0.id == "browse" })
+    XCTAssertEqual(browse.title, "Upload and Download…")
+    store.openQuickRow(browse)
+    XCTAssertEqual(requests, 2)
+    await store.setShowsRemoteFolders(false)
+    store.openRemoteFiles()
+    XCTAssertEqual(requests, 2, "Hidden remote folders offer no way to them")
   }
 
   private func host<V: View>(_ view: V, size: NSSize) -> (QuietWindow, NSHostingView<V>) {
@@ -329,11 +286,10 @@ import XCTest
     addTeardownBlock { await gate.releaseAll() }
     let library = FixtureRemoteLibrary(readCatalog: {
       await gate.wait("catalog")
-      throw BridgeError("Open a folder in RelayBar and choose Open in Frame to allow remote viewing.")
+      throw BridgeError("Remote folders are unavailable. Retry in a moment.")
     })
     let root = try makeSearchLibrary(self, ["Notes/todo.md": "# Tasks"])
     let (store, catalog) = try await openSearchStore(self, root.appendingPathComponent("Notes", isDirectory: true), composition: .fixture(library: library))
-    store.relayBarInstalled = { true }
     store.leaveForStartPage()
     let (window, page) = host(FrameRootView(store: store, modelContainer: catalog), size: NSSize(width: 1280, height: 800))
     try await waitUntil { store.isLoadingRemoteLocations }
@@ -360,4 +316,11 @@ import XCTest
       XCTAssertLessThan(window.frame.maxX, -50_000)
     }
   }
+}
+
+private struct HostFeature: Feature {
+  @Constant var actions: ReaderHostActions
+  @Offer(ReaderHost.self) var host
+
+  func run(_ context: FeatureContext) async throws { host.set(actions) }
 }

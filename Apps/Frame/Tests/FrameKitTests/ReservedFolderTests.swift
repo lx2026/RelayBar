@@ -85,7 +85,7 @@ final class ReservedFolderTests: XCTestCase {
     do {
       _ = try await client.list(source: source, path: "/docs/.Frame/comments")
       XCTFail("A manually entered reserved folder opened")
-    } catch { XCTAssertTrue(error.localizedDescription.contains("store comments")) }
+    } catch { XCTAssertTrue(error.localizedDescription.contains("stores comments")) }
     let result = try await client.list(source: source, path: "/docs")
     XCTAssertEqual(result.rootFolder.children.map(\.name).sorted(), [".cache", "notes"], "other dot folders are still listed for the Show row")
     XCTAssertEqual(result.files.map(\.name).sorted(), [".frame.md", "report.md"])

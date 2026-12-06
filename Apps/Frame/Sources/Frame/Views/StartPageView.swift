@@ -12,12 +12,6 @@ struct StartPageView: View {
   @State private var expanded = false
   @State private var selection: String?
   @State private var addPath: AddPathChoice?
-  @State private var relayInstalled: Bool
-
-  init(store: LibraryStore) {
-    self.store = store
-    _relayInstalled = State(initialValue: store.relayBarInstalled())
-  }
 
   private struct Revision: Equatable {
     var recent: [UUID]
@@ -31,7 +25,7 @@ struct StartPageView: View {
     Revision(recent: store.recentFolders.map(\.id), available: store.recentFolders.map(\.available),
              remote: store.remoteLocations, showsRemote: showsRemote, hosts: store.remoteHosts, focus: store.startFocusRequests)
   }
-  private var showsRemote: Bool { store.showsRemoteFolders && relayInstalled }
+  private var showsRemote: Bool { store.showsRemoteFolders }
   private var content: StartPageContent {
     StartPage.content(query, libraries: libraries, hosts: showsRemote ? store.remoteHosts : [], expanded: expanded)
   }
@@ -56,12 +50,8 @@ struct StartPageView: View {
     }
     .background(FramePalette.paper)
     .task(id: revision) {
-      relayInstalled = store.relayBarInstalled()
       libraries = store.startLibraries()
       selectFirst()
-    }
-    .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-      relayInstalled = store.relayBarInstalled()
     }
     .task(id: showsRemote) {
       if showsRemote { await store.refreshRemoteLocations() }
@@ -134,9 +124,9 @@ struct StartPageView: View {
     .id(row.id)
   }
 
-  /// The palette's lines for the catalog and a missing RelayBar.
+  /// The palette's lines for the catalog.
   private var statusLines: Bool {
-    store.showsRemoteFolders && (store.isLoadingRemoteLocations || store.remoteCatalogError != nil || !relayInstalled)
+    store.showsRemoteFolders && (store.isLoadingRemoteLocations || store.remoteCatalogError != nil)
   }
   @ViewBuilder private var status: some View {
     Group {
@@ -145,7 +135,6 @@ struct StartPageView: View {
       } else if let error = store.remoteCatalogError {
         HStack { Text(error).lineLimit(2); Button("Retry") { Task { await store.refreshRemoteLocations() } } }
       }
-      if !relayInstalled { Text("RelayBar isn’t installed.").foregroundStyle(FramePalette.muted) }
     }
     .font(.caption).padding(.horizontal, 10).padding(.top, 6)
   }
@@ -159,7 +148,7 @@ struct StartPageView: View {
       Button("Open Folder…", action: store.presentOpenPanel).buttonStyle(FilledButtonStyle(prominent: false))
         .disabled(!store.canOpenLocalFolder)
       if showsRemote {
-        Button("Browse in RelayBar…", action: store.browseInRelayBar).buttonStyle(.plain)
+        Button("Upload and Download…", action: store.openRemoteFiles).buttonStyle(.plain)
           .font(.callout).foregroundStyle(FramePalette.ink)
       }
       Spacer(minLength: 8)

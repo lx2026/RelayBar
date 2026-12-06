@@ -273,7 +273,7 @@ private final class Fixture {
             .appendingPathComponent("Fixtures/fake-ssh.sh")
         let opened = self.opened
         app = RelayBarComposition(defaults: defaults, preferencesURL: preferencesURL,
-            startsBridge: false, showsWindows: false,
+            showsWindows: false,
             makeCatalog: { RemoteServerCatalog(defaults: defaults, sshConfigURL: URL(fileURLWithPath: "/nonexistent")) },
             makeTunnels: { TunnelStore(defaults: defaults, sshExecutableURL: executable, maxRetryAttempts: 2,
                 retryDelayProvider: { _ in 1 }, browserOpener: { opened.urls.append($0) }, processEnvironment: environment,

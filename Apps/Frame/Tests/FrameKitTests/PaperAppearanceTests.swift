@@ -48,29 +48,15 @@ final class PaperAppearanceTests: XCTestCase {
     }
   }
 
-  /// The choice is stored like any plugin's, and the reader leaves the palette to the app that hosts it, which applies
-  /// it from one place.
-  func testThePluginIsListedOnByDefaultAndItsChoiceIsStoredWithoutTouchingThePalette() async throws {
-    XCTAssertEqual(FramePlugins.all.map(\.id), ["prompt-search", "comments", "paper", "more-images"])
+  /// The paper choice belongs to the app; the reader leaves the palette to it.
+  func testTheReaderNeverAppliesThePaletteItself() async throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent("FramePaper-\(UUID())")
-    let storage = root.appendingPathComponent("preferences.json")
     defer { try? FileManager.default.removeItem(at: root) }
-    HousePalette.apply(.standard)
-    let first = FrameComposition(preferencesURL: storage)
-    try await first.start()
-    XCTAssertTrue(first.isPluginEnabled(FramePlugins.paperAppearance), "on by default")
-    let ids = first.runtime.statuses.map(\.id)
-    try await first.setPlugin(FramePlugins.paperAppearance, enabled: false)
-    XCTAssertEqual(first.runtime.statuses.map(\.id), ids, "no feature comes or goes")
-    await first.stop()
-    XCTAssertTrue(try String(contentsOf: storage, encoding: .utf8).contains(#""paper" : false"#))
-
     HousePalette.apply(.paper)
-    let reopened = FrameComposition(preferencesURL: storage)
-    try await reopened.start()
-    XCTAssertFalse(reopened.isPluginEnabled(FramePlugins.paperAppearance))
-    XCTAssertEqual(HousePalette.form, .paper, "the reader never applies the palette itself")
-    await reopened.stop()
+    let reader = FrameComposition(preferencesURL: root.appendingPathComponent("preferences.json"))
+    try await reader.start()
+    XCTAssertEqual(HousePalette.form, .paper)
+    await reader.stop()
   }
 
   /// A Markdown page already on show takes the new paper at once, without being loaded again.

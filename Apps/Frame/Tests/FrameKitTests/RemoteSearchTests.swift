@@ -30,7 +30,7 @@ final class RemoteSearchTests: XCTestCase {
 
   private func names(_ store: LibraryStore) -> [String] { store.searchResults.map(\.photo.name).sorted() }
 
-  func testARemoteSearchCoversNamesInTheFoldersOpenedSoFarAndSaysSo() async throws {
+  func testARemoteSearchWithoutAGrantCoversNamesInTheFoldersOpenedSoFar() async throws {
     let store = await store { _, path in
       let files: [PhotoItem], children: [FolderNode]
       if path == "/lib" {
@@ -45,7 +45,7 @@ final class RemoteSearchTests: XCTestCase {
     await store.openRemote(Self.source, path: "/lib")
     try await searchAndSettle(store, "two")
     XCTAssertEqual(names(store), [], "A folder nobody opened is not searched")
-    XCTAssertEqual(store.searchSummary.notices, ["Update RelayBar to search the whole library"])
+    XCTAssertEqual(store.searchSummary.notices, [], "Without a library grant only the folders opened so far are searched")
     XCTAssertEqual(store.searchSummary.line, "No results")
     // Opening the folder in the tree widens the search without typing again.
     store.setRemoteFolderExpanded("/lib/sub", true)

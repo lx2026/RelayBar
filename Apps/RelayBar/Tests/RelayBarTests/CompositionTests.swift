@@ -13,12 +13,11 @@ final class RelayBarCompositionTests: XCTestCase {
         defer { defaults.removePersistentDomain(forName: suite); try? FileManager.default.removeItem(at: root) }
         defaults.set(7, forKey: "sshRetryLimit.v1")
         defaults.set(true, forKey: "SUEnableAutomaticChecks")
-        defaults.set(true, forKey: "frameViewer.readAccess.v1")
         let url = root.appendingPathComponent("preferences.json")
         let backup = url.appendingPathExtension("previous")
         let updater = PreferencesUpdateService()
         func makeApp() -> RelayBarComposition {
-            RelayBarComposition(defaults: defaults, preferencesURL: url, startsBridge: false, showsWindows: false,
+            RelayBarComposition(defaults: defaults, preferencesURL: url, showsWindows: false,
                 makeCatalog: { RemoteServerCatalog(defaults: defaults, sshConfigURL: URL(fileURLWithPath: "/nonexistent")) },
                 makeUpdates: { _ in updater }, loginService: CompositionLoginService())
         }
@@ -54,7 +53,6 @@ final class RelayBarCompositionTests: XCTestCase {
         for forbidden in ["readAccess", "savedTunnels", "tunnels", "frame.host", "remote.files", "updates.schedule"] {
             XCTAssertFalse(text.contains(forbidden), forbidden)
         }
-        XCTAssertTrue(defaults.bool(forKey: "frameViewer.readAccess.v1"))
         await app.stop()
         XCTAssertNil(app.store)
 
@@ -78,7 +76,7 @@ final class RelayBarCompositionTests: XCTestCase {
         let url = root.appendingPathComponent("preferences.json")
         let future = Data(#"{"version":99,"preferences":{"layout":"new"}}"#.utf8)
         try future.write(to: url)
-        let app = RelayBarComposition(defaults: defaults, preferencesURL: url, startsBridge: false, showsWindows: false,
+        let app = RelayBarComposition(defaults: defaults, preferencesURL: url, showsWindows: false,
             makeUpdates: { _ in UnavailableUpdateService() }, loginService: CompositionLoginService())
         await app.start()
         XCTAssertNotNil(app.errorMessage)
@@ -92,7 +90,7 @@ final class RelayBarCompositionTests: XCTestCase {
         let file = FileManager.default.temporaryDirectory.appendingPathComponent(suite)
         defer { defaults.removePersistentDomain(forName: suite); try? FileManager.default.removeItem(at: file) }
         let fixture = [FeatureNode("fixture") { FileProbe(file: file, notification: suite) }]
-        let app = RelayBarComposition(defaults: defaults, startsBridge: false, showsWindows: false,
+        let app = RelayBarComposition(defaults: defaults, showsWindows: false,
             makeUpdates: { _ in UnavailableUpdateService() }, loginService: CompositionLoginService(),
             additionalFeatures: fixture)
         await app.start()
@@ -118,7 +116,7 @@ final class RelayBarCompositionTests: XCTestCase {
         }
         let suite = "RelayBroken.\(UUID())", defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
-        let app = RelayBarComposition(defaults: defaults, startsBridge: false, showsWindows: false,
+        let app = RelayBarComposition(defaults: defaults, showsWindows: false,
             makeUpdates: { _ in UnavailableUpdateService() }, loginService: CompositionLoginService(),
             additionalFeatures: [FeatureNode("fixture.broken") { Broken() }])
         await app.start()
@@ -134,7 +132,7 @@ final class RelayBarCompositionTests: XCTestCase {
         defer { defaults.removePersistentDomain(forName: suite); try? FileManager.default.removeItem(at: root) }
         let url = root.appendingPathComponent("preferences.json")
         let service = CompositionFileService(root: root)
-        let app = RelayBarComposition(defaults: defaults, preferencesURL: url, startsBridge: false, showsWindows: false,
+        let app = RelayBarComposition(defaults: defaults, preferencesURL: url, showsWindows: false,
             makeCatalog: { RemoteServerCatalog(defaults: defaults, sshConfigURL: URL(fileURLWithPath: "/nonexistent")) },
             makeFileService: { service }, makeUpdates: { _ in UnavailableUpdateService() }, loginService: CompositionLoginService())
         await app.start()

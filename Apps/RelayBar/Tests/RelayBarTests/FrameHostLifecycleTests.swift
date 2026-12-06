@@ -8,12 +8,11 @@ final class FrameHostLifecycleTests: XCTestCase {
     func testShutdownWithdrawsAuthorityAndWaitsForLateOperation() async throws {
         let suite = "FrameHostLifecycle.\(UUID())", defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
-        defaults.set(true, forKey: "frameViewer.readAccess.v1")
         let catalog = RemoteServerCatalog(defaults: defaults)
         _ = try catalog.add(name: "Fixture", sshHost: "fixture.invalid")
         let service = WaitingBridgeService()
         var available = true
-        let broker = FrameBridgeBroker(catalog: catalog, defaults: defaults, available: { available }, makeService: { service })
+        let broker = FrameBridgeBroker(catalog: catalog, available: { available }, transferRoot: Self.transferRoot(), makeService: { service })
         let source = try XCTUnwrap(broker.handle(BridgeRequest("catalog")).sources?.first)
         var request = BridgeRequest("list"); request.sourceID = source.id; request.path = "/fixture"
         let job = try XCTUnwrap(broker.handle(request).jobID)
@@ -37,12 +36,15 @@ final class FrameHostLifecycleTests: XCTestCase {
         await broker.shutdown()
     }
 
+    private static func transferRoot() -> URL {
+        FileManager.default.temporaryDirectory.appendingPathComponent("HostLifecycle-\(UUID())")
+    }
+
     private func broker(_ service: any RemoteFileServing) throws -> (FrameBridgeBroker, BridgeSource, UserDefaults, String) {
         let suite = "FrameHostSession.\(UUID())", defaults = UserDefaults(suiteName: suite)!
-        defaults.set(true, forKey: "frameViewer.readAccess.v1")
         let catalog = RemoteServerCatalog(defaults: defaults)
         _ = try catalog.add(name: "Fixture", sshHost: "fixture.invalid")
-        let broker = FrameBridgeBroker(catalog: catalog, defaults: defaults, makeService: { service })
+        let broker = FrameBridgeBroker(catalog: catalog, transferRoot: Self.transferRoot(), makeService: { service })
         let source = try XCTUnwrap(broker.handle(BridgeRequest("catalog")).sources?.first)
         return (broker, source, defaults, suite)
     }
@@ -51,12 +53,12 @@ final class FrameHostLifecycleTests: XCTestCase {
         let service = WaitingBridgeService()
         let (broker, source, defaults, suite) = try broker(service)
         defer { defaults.removePersistentDomain(forName: suite) }
-        let connection = UUID()
+        let connection = broker.openSession { _ in }
         var request = BridgeRequest("list"); request.sourceID = source.id; request.path = "/fixture"
-        let job = try XCTUnwrap(broker.handle(request, connection: connection).jobID)
+        let job = try XCTUnwrap(broker.handle(request, session: connection).jobID)
         var status = BridgeRequest("status"); status.jobID = job
         let start = ContinuousClock.now
-        let waiting = Task { await broker.respond(status, connection: connection) }
+        let waiting = Task { await broker.respond(status, session: connection) }
         for _ in 0..<100 {
             if await service.started { break }
             try await Task.sleep(for: .milliseconds(2))
@@ -70,19 +72,19 @@ final class FrameHostLifecycleTests: XCTestCase {
         await broker.shutdown()
     }
 
-    func testAConnectionEndingStopsItsJobsAndLeavesAnotherSessionsWork() async throws {
+    func testASessionEndingStopsItsJobsAndLeavesAnotherSessionsWork() async throws {
         let service = CountingBridgeService()
         let (broker, source, defaults, suite) = try broker(service)
         defer { defaults.removePersistentDomain(forName: suite) }
-        let gone = UUID(), staying = UUID()
+        let gone = broker.openSession { _ in }, staying = broker.openSession { _ in }
         var request = BridgeRequest("list"); request.sourceID = source.id; request.path = "/fixture"
-        let lost = try XCTUnwrap(broker.handle(request, connection: gone).jobID)
-        let kept = try XCTUnwrap(broker.handle(request, connection: staying).jobID)
+        let lost = try XCTUnwrap(broker.handle(request, session: gone).jobID)
+        let kept = try XCTUnwrap(broker.handle(request, session: staying).jobID)
         for _ in 0..<200 {
             if await service.started == 2 { break }
             try await Task.sleep(for: .milliseconds(2))
         }
-        broker.disconnected(gone)
+        broker.endSession(gone)
         for _ in 0..<200 {
             if await service.cancelled == 1 { break }
             try await Task.sleep(for: .milliseconds(2))
@@ -90,9 +92,9 @@ final class FrameHostLifecycleTests: XCTestCase {
         let cancelled = await service.cancelled
         XCTAssertEqual(cancelled, 1, "The lost session's transfer is cancelled at once, not after an expiry interval")
         var status = BridgeRequest("status"); status.jobID = lost
-        XCTAssertNotNil(broker.handle(status, connection: gone).error)
+        XCTAssertNotNil(broker.handle(status, session: gone).error)
         status.jobID = kept
-        XCTAssertEqual(broker.handle(status, connection: staying).status, "pending")
+        XCTAssertEqual(broker.handle(status, session: staying).status, "pending")
         await broker.shutdown()
     }
 }

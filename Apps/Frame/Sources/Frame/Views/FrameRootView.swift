@@ -55,7 +55,7 @@ public struct FrameRootView: View {
       }
       return true
     }
-    .alert("Frame", isPresented: Binding(
+    .alert("RelayBar", isPresented: Binding(
       get: { store.errorMessage != nil }, set: { if !$0 { store.errorMessage = nil } }
     )) {
       Button("OK") { store.errorMessage = nil }

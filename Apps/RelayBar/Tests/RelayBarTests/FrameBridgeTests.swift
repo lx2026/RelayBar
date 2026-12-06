@@ -11,57 +11,66 @@ import XCTest
         let catalog = RemoteServerCatalog(defaults: defaults)
         _ = try catalog.add(name: "Fixture", sshHost: "fixture.invalid")
         let service = BridgeServiceFixture()
-        let broker = FrameBridgeBroker(catalog: catalog, defaults: defaults, tunnels: { [] }, makeService: { service })
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("BridgeTests-\(UUID())")
+        addTeardownBlock { try? FileManager.default.removeItem(at: root) }
+        let broker = FrameBridgeBroker(catalog: catalog, tunnels: { [] }, transferRoot: root, makeService: { service })
+        try broker.start()
         return (broker, catalog, defaults, service)
     }
-    func testConsentVersionAndUnsupportedMutation() throws {
-        let (broker, _, defaults, _) = try fixture()
-        XCTAssertNotNil(broker.handle(BridgeRequest("catalog")).error)
-        defaults.set(true, forKey: "frameViewer.readAccess.v1")
+    func testOnlyKnownOperationsAreServed() throws {
+        let (broker, _, _, _) = try fixture()
+        defer { broker.stop() }
         XCTAssertEqual(broker.handle(BridgeRequest("catalog")).sources?.count, 1)
-        for operation in ["delete", "upload", "archive", "shell"] { XCTAssertNotNil(broker.handle(BridgeRequest(operation)).error) }
-        var request = BridgeRequest("catalog"); request.version = 1
-        XCTAssertNotNil(broker.handle(request).error)
-        broker.revoke()
-        XCTAssertFalse(broker.isAllowed)
-        XCTAssertNotNil(broker.handle(BridgeRequest("catalog")).error)
+        for operation in ["upload", "shell", "trash", "rememberOpen", "handoff", "startPage"] {
+            XCTAssertNotNil(broker.handle(BridgeRequest(operation)).error, operation)
+        }
+    }
+    func testAnEndedSessionIsRefusedAndStoppingTellsEveryOpenSession() throws {
+        let (broker, _, _, _) = try fixture()
+        var told: [String] = []
+        let ended = broker.openSession { _ in XCTFail("An ended session is not told again") }
+        let open = broker.openSession { told.append($0.localizedDescription) }
+        broker.endSession(ended)
+        XCTAssertEqual(broker.handle(BridgeRequest("catalog"), session: ended).error, "RelayBar is closing.")
+        XCTAssertNil(broker.handle(BridgeRequest("catalog"), session: open).error)
+        broker.stop()
+        XCTAssertEqual(told, ["RelayBar is closing."])
+        XCTAssertNotNil(broker.handle(BridgeRequest("catalog"), session: open).error)
     }
     func testReviewRootBelongsToTheOpeningSession() async throws {
-        let (broker, _, defaults, service) = try fixture()
+        let (broker, _, _, service) = try fixture()
         defer { broker.stop() }
-        defaults.set(true, forKey: "frameViewer.readAccess.v1")
         let catalog = broker.handle(BridgeRequest("catalog"))
-        XCTAssertEqual(catalog.capabilities, ["search", "comments", "names"])
-        let owner = UUID()
+        let owner = broker.openSession { _ in }, other = broker.openSession { _ in }
         var listing = BridgeRequest("list"); listing.sourceID = try XCTUnwrap(catalog.sources?.first?.id)
         listing.path = "/docs"; listing.openLibrary = true
-        var status = BridgeRequest("status"); status.jobID = try XCTUnwrap(broker.handle(listing, connection: owner).jobID)
-        XCTAssertNotNil(broker.handle(status, connection: UUID()).error)
-        let reply = await broker.respond(status, connection: owner)
+        var status = BridgeRequest("status"); status.jobID = try XCTUnwrap(broker.handle(listing, session: owner).jobID)
+        XCTAssertNotNil(broker.handle(status, session: other).error)
+        let reply = await broker.respond(status, session: owner)
         var request = BridgeRequest("search"); request.libraryID = try XCTUnwrap(reply.libraryID); request.query = "needle"
-        XCTAssertNotNil(broker.handle(request, connection: UUID()).error)
-        status.jobID = try XCTUnwrap(broker.handle(request, connection: owner).jobID)
-        let search = await broker.respond(status, connection: owner)
+        XCTAssertNotNil(broker.handle(request, session: other).error)
+        status.jobID = try XCTUnwrap(broker.handle(request, session: owner).jobID)
+        let search = await broker.respond(status, session: owner)
         XCTAssertNil(search.error)
         request.operation = "names"
         request.root = "/other"
-        XCTAssertNotNil(broker.handle(request, connection: UUID()).error)
-        status.jobID = try XCTUnwrap(broker.handle(request, connection: owner).jobID)
-        let names = await broker.respond(status, connection: owner)
+        XCTAssertNotNil(broker.handle(request, session: other).error)
+        status.jobID = try XCTUnwrap(broker.handle(request, session: owner).jobID)
+        let names = await broker.respond(status, session: owner)
         XCTAssertNil(names.error)
         request.operation = "saveComments"
         request.commentText = "{}"; request.fingerprint = "none"
         for invalid in ["/other/doc.md", "/docs/../doc.md", "/docs/.frame/comments/file.json", "/docs/movie.mp4"] {
             request.path = invalid
-            XCTAssertNotNil(broker.handle(request, connection: owner).error)
+            XCTAssertNotNil(broker.handle(request, session: owner).error)
         }
         request.path = "/docs/sub/doc.md"
-        status.jobID = try XCTUnwrap(broker.handle(request, connection: owner).jobID)
-        let save = await broker.respond(status, connection: owner)
+        status.jobID = try XCTUnwrap(broker.handle(request, session: owner).jobID)
+        let save = await broker.respond(status, session: owner)
         XCTAssertNil(save.error)
         XCTAssertEqual(service.actions, ["search", "names", "saveComments"])
-        broker.disconnected(owner)
-        XCTAssertNotNil(broker.handle(request, connection: owner).error)
+        broker.endSession(owner)
+        XCTAssertNotNil(broker.handle(request, session: owner).error)
     }
 
     private func list(_ broker: FrameBridgeBroker, source: BridgeSource, path: String) async throws -> BridgeResponse {
@@ -79,79 +88,32 @@ import XCTest
         XCTAssertNotNil(broker.handle(status).error)
         return result
     }
-    func testFrameListingsAndExplicitOpensNeverChangeRelayBarHistory() async throws {
+    func testReaderListingsNeverChangeRelayBarHistory() async throws {
         let (broker, catalog, defaults, _) = try fixture()
         defer { broker.stop() }
-        defaults.set(true, forKey: "frameViewer.readAccess.v1")
         let source = try XCTUnwrap(broker.handle(BridgeRequest("catalog")).sources?.first)
-        let notifications = HistoryNotificationCount()
-        let observer = NotificationCenter.default.addObserver(forName: .frameRemoteHistoryChanged, object: nil, queue: nil) { _ in
-            notifications.increment()
-        }
-        defer { NotificationCenter.default.removeObserver(observer) }
         let result = try await list(broker, source: source, path: "/photos")
         XCTAssertNil(result.error)
         XCTAssertEqual(result.entries?.map(\.name), ["a.jpg"])
         XCTAssertTrue(catalog.recentLocations(from: []).isEmpty)
-        XCTAssertEqual(notifications.value, 0)
-        var remember = BridgeRequest("rememberOpen"); remember.sourceID = source.id; remember.path = "/photos"
-        XCTAssertNil(broker.handle(remember).error)
-        XCTAssertTrue(catalog.recentLocations(from: []).isEmpty)
         catalog.recordSuccessfulOpen(try XCTUnwrap(catalog.servers(from: []).first), path: "/photos")
         let originalID = try XCTUnwrap(catalog.recentLocations(from: []).first?.id)
-        XCTAssertEqual(catalog.recentLocations(from: []).map(\.path), ["/photos"])
-        // More than the 32-listing capability cache: scanning must not evict useful recents.
+        // More than the 32-listing cache: scanning must not evict useful recents.
         for index in 0..<64 {
             let response = try await list(broker, source: source, path: "/photos/child\(index)")
             XCTAssertNil(response.error)
         }
         _ = try await list(broker, source: source, path: "/photos") // refresh or renewal
         XCTAssertEqual(catalog.recentLocations(from: []).map(\.path), ["/photos"])
-        XCTAssertEqual(notifications.value, 0)
-        // Empty directories and cache hits have no media token and need no second SFTP read.
-        remember.path = "/photos/child0"
-        XCTAssertNil(broker.handle(remember).error)
-        remember.path = "/photos/"
-        XCTAssertNil(broker.handle(remember).error)
-        XCTAssertEqual(catalog.recentLocations(from: []).map(\.path), ["/photos"])
         XCTAssertEqual(catalog.recentLocations(from: []).first?.id, originalID)
-        XCTAssertEqual(notifications.value, 0)
         let reloaded = RemoteServerCatalog(defaults: defaults)
         XCTAssertEqual(reloaded.recentLocations(from: []).map(\.path), ["/photos"])
         XCTAssertEqual(broker.handle(BridgeRequest("catalog")).locations?.first?.path, "/photos")
     }
-    func testHistoryWritesRequireConsentCurrentProtocolKnownHostAndValidPath() throws {
-        let (broker, catalog, defaults, _) = try fixture()
-        defaults.set(true, forKey: "frameViewer.readAccess.v1")
-        let source = try XCTUnwrap(broker.handle(BridgeRequest("catalog")).sources?.first)
-        var request = BridgeRequest("rememberOpen"); request.sourceID = source.id; request.path = "/photos"
-        for version in [1, 2, 3, 4, FrameBridgeEnvironment.protocolVersion + 1] {
-            request.version = version
-            XCTAssertNotNil(broker.handle(request).error)
-            request.operation = "list"
-            XCTAssertNotNil(broker.handle(request).error)
-            request.operation = "rememberOpen"
-        }
-        request.version = FrameBridgeEnvironment.protocolVersion
-        request.sourceID = "unknown"
-        XCTAssertNil(broker.handle(request).error) // obsolete history endpoint is always a no-op
-        request.sourceID = source.id
-        for path in [nil, "relative", "/photos/../secret", "/photos\nsecret"] as [String?] {
-            request.path = path
-            XCTAssertNil(broker.handle(request).error)
-        }
-        request.path = "/photos"
-        broker.revoke()
-        XCTAssertNotNil(broker.handle(request).error)
-        XCTAssertTrue(catalog.recentLocations(from: []).isEmpty)
-    }
     func testFailedAndCancelledListingsLeaveExistingHistoryUntouched() async throws {
-        let (broker, catalog, defaults, _) = try fixture()
+        let (broker, catalog, _, _) = try fixture()
         defer { broker.stop() }
-        defaults.set(true, forKey: "frameViewer.readAccess.v1")
         let source = try XCTUnwrap(broker.handle(BridgeRequest("catalog")).sources?.first)
-        var remember = BridgeRequest("rememberOpen"); remember.sourceID = source.id; remember.path = "/existing"
-        XCTAssertNil(broker.handle(remember).error)
         catalog.recordSuccessfulOpen(try XCTUnwrap(catalog.servers(from: []).first), path: "/existing")
         let failed = try await list(broker, source: source, path: "/failure")
         XCTAssertNotNil(failed.error)
@@ -166,21 +128,18 @@ import XCTest
         try await Task.sleep(for: .milliseconds(10))
         XCTAssertEqual(catalog.recentLocations(from: []).map(\.path), ["/existing"])
     }
-    func testUnrecognizedHostTraversalAndExpiredHandoffRejected() throws {
-        let (broker, _, defaults, _) = try fixture()
-        defaults.set(true, forKey: "frameViewer.readAccess.v1")
+    func testUnrecognizedHostAndTraversalRejected() throws {
+        let (broker, _, _, _) = try fixture()
+        defer { broker.stop() }
         let source = try XCTUnwrap(broker.handle(BridgeRequest("catalog")).sources?.first)
         var request = BridgeRequest("list"); request.sourceID = "unknown"; request.path = "/photos"
         XCTAssertNotNil(broker.handle(request).error)
         request.sourceID = source.id; request.path = "/photos/../secrets"
         XCTAssertNotNil(broker.handle(request).error)
-        var handoff = BridgeRequest("handoff"); handoff.nonce = UUID()
-        XCTAssertNotNil(broker.handle(handoff).error)
     }
-    func testLinkedFrameMutatesWithoutAdditionalPermissionOrHistoryChanges() async throws {
-        let (broker, catalog, defaults, service) = try fixture()
+    func testReaderMutatesWithoutHistoryChanges() async throws {
+        let (broker, catalog, _, service) = try fixture()
         defer { broker.stop() }
-        defaults.set(true, forKey: "frameViewer.readAccess.v1")
         let source = try XCTUnwrap(broker.handle(BridgeRequest("catalog")).sources?.first)
         let response = try await list(broker, source: source, path: "/photos")
         for operation in ["archive", "delete", "restore"] {
@@ -208,9 +167,8 @@ import XCTest
         XCTAssertTrue(FrameBridgeBroker.companions(for: other, entries: [photo, other, json]).isEmpty)
     }
     func testHundredAssetBatchUsesOneHelperInvocationAndPairsJSON() async throws {
-        let (broker, catalog, defaults, service) = try fixture()
+        let (broker, catalog, _, service) = try fixture()
         defer { broker.stop() }
-        defaults.set(true, forKey: "frameViewer.readAccess.v1")
         service.assetCount = 100
         let source = try XCTUnwrap(broker.handle(BridgeRequest("catalog")).sources?.first)
         let listing = try await list(broker, source: source, path: "/photos")
@@ -304,11 +262,4 @@ private final class BridgeServiceFixture: RemoteFileServing, @unchecked Sendable
     func preparePreview(server: RemoteServer, entry: RemoteFileEntry) async throws -> URL {
         XCTFail("No preview expected"); throw BridgeError("No preview expected")
     }
-}
-
-private final class HistoryNotificationCount: @unchecked Sendable {
-    private let lock = NSLock()
-    private var count = 0
-    func increment() { lock.lock(); defer { lock.unlock() }; count += 1 }
-    var value: Int { lock.lock(); defer { lock.unlock() }; return count }
 }

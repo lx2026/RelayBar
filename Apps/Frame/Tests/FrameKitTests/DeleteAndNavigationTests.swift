@@ -100,8 +100,7 @@ final class DeleteAndNavigationTests: XCTestCase {
     let actions = FixtureRemoteActions(mutation: { try await fixture.mutate($0, action: $1, root: $2); return nil },
                                       deletion: { await fixture.delete($0, root: $1) })
     let store = makeRemoteStore(defaults: UserDefaults(suiteName: "FrameDelete.\(UUID())")!,
-      remoteFolderLoader: { try await client.list(source: $0, path: $1) },
-      remoteOpenRecorder: { _, _ in XCTFail("Frame must not write RelayBar history") }, actions: actions)
+      remoteFolderLoader: { try await client.list(source: $0, path: $1) }, actions: actions)
     addTeardownBlock { await store.shutdown(); await client.shutdown() }
     await store.start(modelContext: container.mainContext)
     await store.openRemote(fixture.source, path: "/photos")
@@ -110,7 +109,7 @@ final class DeleteAndNavigationTests: XCTestCase {
     try await body(store, fixture)
   }
 
-  @MainActor func testStartPageRequestLeavesAnActiveDeletionInPlace() async throws {
+  @MainActor func testRemoteFilesLeavesAnActiveDeletionInPlace() async throws {
     try await withRemoteStore { store, fixture in
       let gate = KeyedGate(failure: "Deletion did not start", timeout: CancellationError())
       await fixture.holdDeletion(at: gate)
@@ -119,8 +118,7 @@ final class DeleteAndNavigationTests: XCTestCase {
       store.deleteSelected()
       try await gate.waitFor()
       XCTAssertTrue(store.isFileOperation)
-      store.redeemStartPage = { _ in true }
-      await store.showStartPage(FrameBridgeEnvironment.startPageRequest(UUID()))
+      store.showStartPage()
       XCTAssertEqual(store.remotePath, "/photos")
       XCTAssertTrue(store.isFileOperation)
       await gate.releaseAll()

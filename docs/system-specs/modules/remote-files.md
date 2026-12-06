@@ -6,9 +6,9 @@ without adding search, indexing, mounting, or editing.
 ## Entry and window
 
 - A labeled **Remote Files…** row appears below the tunnel list.
-- The row’s help and accessibility hint use the destination checked when the popover opens or its Frame bridge changes. Redrawing reads the stored result.
-- A click brings Frame to its start page when Open in Frame is running, the installed Frame passes fresh signature and capability checks, and read access has already been granted. Frame redeems the one-use nonce on the authenticated bridge. Redemption checks its age and refuses it at 60 seconds. The request carries no file or host information. Frame keeps the current document during a file operation or comment edit.
-- Otherwise the row opens the Remote Files window. Browse in RelayBar… in Frame’s start page or palette opens this window, including on a cold launch. With an older RelayBar, Frame retains its original application-launch behavior.
+- The row’s help reads "Open a folder on a saved SSH server" and its accessibility hint "Opens the RelayBar window".
+- A click opens the reader on its start page ([Reader](frame-viewer.md#start-page)); it never restores the folder last on show. With the reader open it goes back to the start page, except during a file operation or while a comment is being written, when the reader window only comes forward.
+- Upload and Download…, on the reader's start page and in its palette, opens this window.
 - Remote Files opens or focuses one 920 × 600 point resizable split workspace with a
   760 × 440 minimum. Its native leading sidebar is 210–360 points wide and can
   be hidden or restored with Control-Command-S.
@@ -51,9 +51,9 @@ without adding search, indexing, mounting, or editing.
 
 ## Folder browser
 
-Local builds offer **Open in Frame** in folder and preview toolbars only while the Open in Frame plugin runs; it is on by default only if Frame was installed when RelayBar launched. Switching the plugin adds or removes both buttons in an open window without reopening it. See the [authenticated companion contract](frame-viewer.md). RelayBar retains connection ownership and its own upload/delete behavior.
+Folder and preview toolbars offer **Open in Viewer** (help "Open this folder and selected media in the full viewer", or "…selected asset…" in a preview). It opens the reader at that folder with the selection on show, by a direct call; with the reader's remote folders hidden it says so. See [Reader](frame-viewer.md). RelayBar retains connection ownership and its own upload/delete behavior.
 
-Local 1.6.0 keeps all Frame navigation history-neutral, including explicit subfolder opens. Host-side previews/metadata, direct permanent Delete without confirmation, and separate Archive/Restore are supported; originals transfer only on explicit request, bounded only by the bridge's 100 MiB per-file limit rather than RelayBar's own preview limits. RelayBar's own browser still owns recent-history updates.
+The reader's navigation is history-neutral, including explicit subfolder opens. Host-side previews/metadata, direct permanent Delete without confirmation, and separate Archive/Restore are supported; originals transfer only on explicit request, bounded only by the bridge's 100 MiB per-file limit rather than RelayBar's own preview limits. RelayBar's own browser still owns recent-history updates.
 
 - The top bar contains **Back**, the exact current path, **Refresh**, **Select**,
   and **Upload…**. **Select** appears only when the folder contains a regular

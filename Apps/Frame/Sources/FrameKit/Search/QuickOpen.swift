@@ -71,7 +71,7 @@ extension LibraryStore {
 
   public func prepareQuickOpen(now: Date = Date()) async {
     guard isRemote else { requestLibraryScan(); return }
-    guard let grant = remoteFolders?.reviewLibrary, grant.capabilities.contains("names"),
+    guard let grant = remoteFolders?.reviewLibrary,
           let feature = previews.remoteLibrary.feature else { return }
     if let cache = hostNames, cache.grant == grant.id, now.timeIntervalSince(cache.time) < 300 { return }
     let token = UUID()
@@ -103,9 +103,7 @@ extension LibraryStore {
 
   public var quickOpenStatus: String? {
     if isRemote {
-      guard let grant = remoteFolders?.reviewLibrary, grant.capabilities.contains("names") else {
-        return "Update RelayBar to find files in every folder"
-      }
+      guard let grant = remoteFolders?.reviewLibrary else { return nil }
       if fetchingNames { return "Indexing host…" }
       return namesIssue ?? (hostNames?.grant == grant.id ? hostNames?.index.notice : nil)
     }
@@ -237,7 +235,7 @@ extension LibraryStore {
       rows += libraries.prefix(50)
       if query == nil {
         rows.append(Row(id: "choose", title: "Choose Folder…", detail: "", section: "Actions", symbol: "folder.badge.plus", destination: .choose))
-        rows.append(Row(id: "browse", title: "Browse in RelayBar…", detail: "", section: "Actions", symbol: "network", destination: .browse))
+        rows.append(Row(id: "browse", title: "Upload and Download…", detail: "", section: "Actions", symbol: "network", destination: .browse))
       }
       return rows
     }
@@ -254,7 +252,7 @@ extension LibraryStore {
     case .recent(let id): return try? presentation.task { [self] in await openRecent(id) }
     case .remote(let location): return try? presentation.task { [self] in await openQuickLibrary(location) }
     case .choose: presentOpenPanel()
-    case .browse: browseInRelayBar()
+    case .browse: openRemoteFiles()
     case .recentFile(let library, let path):
       return try? presentation.task { [self] in await openRecentFile(library, path: path) }
     case .host, .toggleRecentFolders: break

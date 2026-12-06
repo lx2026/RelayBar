@@ -233,7 +233,7 @@ final class HousePaletteTests: XCTestCase {
         let plugin = PaperAppearance.plugin
         XCTAssertEqual(plugin.title, "Paper Appearance")
         XCTAssertEqual(plugin.summary,
-                       "Uses the warm paper colours of RelayBar and Frame in this app. Turn it off for standard macOS colours.")
+                       "Uses warm paper colours in this app. Turn it off for standard macOS colours.")
         XCTAssertTrue(plugin.isOnByDefault)
         XCTAssertNotNil(NSImage(systemSymbolName: plugin.symbol, accessibilityDescription: nil))
         var choices = PluginChoices()

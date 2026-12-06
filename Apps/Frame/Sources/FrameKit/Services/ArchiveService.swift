@@ -34,7 +34,7 @@ public enum ArchiveService {
   private static func prepare(root: URL) throws -> URL {
     let archive = try AssetPaths.below(root, relativePath: "Archive")
     if AssetPaths.exists(archive) {
-      guard isManaged(archive) else { throw AssetError("Archive already exists and was not created by Frame. Rename that folder in Finder or choose another root; nothing was moved.") }
+      guard isManaged(archive) else { throw AssetError("Archive already exists and was not created by RelayBar. Rename that folder in Finder or choose another root; nothing was moved.") }
       return archive
     }
     let stage = root.resolvingSymlinksInPath().appendingPathComponent(".frame-archive-\(UUID())")
@@ -51,7 +51,7 @@ public enum ArchiveService {
 
   public static func archive(_ photo: PhotoItem, root: URL,
     move: (URL, URL) throws -> Void = { try FileManager.default.moveItem(at: $0, to: $1) }) throws {
-    guard photo.remote == nil, photo.url.isFileURL else { throw AssetError("Remote assets must be moved through RelayBar.") }
+    guard photo.remote == nil, photo.url.isFileURL else { throw AssetError("This file is on a remote host and cannot be moved here.") }
     guard photo.archiveID == nil else { throw AssetError("This asset is already archived.") }
     for member in photo.exportMembers {
       guard try AssetPaths.below(root, relativePath: member.relativePath) == member.url.standardizedFileURL else {

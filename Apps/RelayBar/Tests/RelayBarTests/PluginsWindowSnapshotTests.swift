@@ -24,12 +24,12 @@ final class PluginsWindowSnapshotTests: XCTestCase {
 
         let suite = "RelayBarPluginsSnapshot.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        let app = RelayBarComposition(defaults: defaults, startsBridge: false, showsWindows: false,
+        let app = RelayBarComposition(defaults: defaults, showsWindows: false,
             makeCatalog: { RemoteServerCatalog(defaults: defaults, sshConfigURL: URL(fileURLWithPath: "/nonexistent")) },
             makeTunnels: { TunnelStore(defaults: defaults, persistsRetryLimit: false) },
             makeFileService: { SnapshotFileService() },
             makeUpdates: { _ in UnavailableUpdateService() }, loginService: LoginItemServiceSpy(status: .notRegistered),
-            recoveryEvents: SnapshotRecoveryEvents(), serviceProbe: SnapshotProbe(), frameInstalled: false)
+            recoveryEvents: SnapshotRecoveryEvents(), serviceProbe: SnapshotProbe())
         addTeardownBlock {
             await app.stop()
             UserDefaults.standard.removePersistentDomain(forName: suite)
@@ -37,8 +37,9 @@ final class PluginsWindowSnapshotTests: XCTestCase {
         await app.start()
         XCTAssertNil(app.errorMessage)
 
-        // As installed without Frame: Reconnect on Wake on, Service Labels and Open in Frame off, Remote Files closed.
+        // As installed: the six plugins with their defaults, the reader and Remote Files closed.
         try write(app, selection: nil, appearance: .aqua, to: directory.appendingPathComponent("relaybar-plugins-defaults-light.png"))
+        try write(app, selection: nil, appearance: .darkAqua, to: directory.appendingPathComponent("relaybar-plugins-defaults-dark.png"))
 
         // Both plugins on, with the Remote Files window's features mounted.
         try await app.setPlugin(RelayPlugins.services, enabled: true)
@@ -50,6 +51,18 @@ final class PluginsWindowSnapshotTests: XCTestCase {
         try write(app, selection: "tunnels", appearance: .darkAqua,
                   to: directory.appendingPathComponent("relaybar-plugins-tunnels-selected-dark.png"))
         try await app.setRemoteFilesOpen(false)
+
+        // The reader open: its features are listed under it, and its plugins' features run there.
+        await app.openReaderNow()
+        let session = try XCTUnwrap(app.reader)
+        await session.store.start(modelContext: session.container.mainContext)
+        await app.runtime.settled()
+        XCTAssertEqual(app.runtime.status("reader/prompt-search")?.phase, .active)
+        try write(app, selection: "reader/prompt-search", appearance: .aqua,
+                  to: directory.appendingPathComponent("relaybar-plugins-reader-open-light.png"))
+        try write(app, selection: "reader/prompt-search", appearance: .darkAqua,
+                  to: directory.appendingPathComponent("relaybar-plugins-reader-open-dark.png"))
+        await app.closeReader()?.value
     }
 
     private func write(_ app: RelayBarComposition, selection: String?, appearance: NSAppearance.Name, to url: URL) throws {

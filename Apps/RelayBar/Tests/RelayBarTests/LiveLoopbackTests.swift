@@ -45,7 +45,7 @@ final class LiveLoopbackTests: XCTestCase {
     private func windowConsumer(_ service: SFTPRemoteFileService) async throws -> (RelayBarComposition, LiveWindow) {
         let suite = "RelayLiveWindow.\(UUID())", defaults = UserDefaults(suiteName: suite)!
         let window = LiveWindow()
-        let app = RelayBarComposition(defaults: defaults, startsBridge: false, showsWindows: false,
+        let app = RelayBarComposition(defaults: defaults, showsWindows: false,
             makeCatalog: { RemoteServerCatalog(defaults: defaults, sshConfigURL: URL(fileURLWithPath: "/nonexistent")) },
             makeFileService: { service }, makeUpdates: { _ in UnavailableUpdateService() }, loginService: LoopbackLoginService(),
             additionalFeatures: [FeatureNode("live.consumer") { LiveConsumer(window: window) }])
@@ -64,20 +64,21 @@ final class LiveLoopbackTests: XCTestCase {
         defer { defaults.removePersistentDomain(forName: suite) }
         let catalog = RemoteServerCatalog(defaults: defaults, sshConfigURL: URL(fileURLWithPath: "/nonexistent"))
         _ = try catalog.add(name: "Loopback", sshHost: "127.0.0.1")
-        defaults.set(true, forKey: "frameViewer.readAccess.v1")
-        let broker = FrameBridgeBroker(catalog: catalog, defaults: defaults, tunnels: { [] }, makeService: { service })
+        let broker = FrameBridgeBroker(catalog: catalog, tunnels: { [] }, transferRoot: root.appendingPathComponent("transfers"),
+                                       makeService: { service })
+        try broker.start()
         defer { broker.stop() }
-        let connection = UUID()
+        let connection = broker.openSession { _ in }
         var list = BridgeRequest("list")
         list.openLibrary = true; list.path = root.path
         list.sourceID = try XCTUnwrap(broker.handle(BridgeRequest("catalog")).sources?.first?.id)
         var status = BridgeRequest("status")
-        status.jobID = try XCTUnwrap(broker.handle(list, connection: connection).jobID)
-        let listing = await broker.respond(status, connection: connection)
+        status.jobID = try XCTUnwrap(broker.handle(list, session: connection).jobID)
+        let listing = await broker.respond(status, session: connection)
         var search = BridgeRequest("search")
         search.libraryID = try XCTUnwrap(listing.libraryID, listing.error ?? "Missing library"); search.query = "needle"
         var release = BridgeRequest("release")
-        release.jobID = try XCTUnwrap(broker.handle(search, connection: connection).jobID)
+        release.jobID = try XCTUnwrap(broker.handle(search, session: connection).jobID)
         let marker = root.appendingPathComponent("walking.pid")
         var pid: Int32?
         for _ in 0..<250 {
@@ -87,7 +88,7 @@ final class LiveLoopbackTests: XCTestCase {
         }
         let running = try XCTUnwrap(pid)
         XCTAssertEqual(kill(running, 0), 0)
-        _ = broker.handle(release, connection: connection)
+        _ = broker.handle(release, session: connection)
         for _ in 0..<250 where kill(running, 0) == 0 { try await Task.sleep(for: .milliseconds(20)) }
         XCTAssertEqual(kill(running, 0), -1)
         XCTAssertEqual(errno, ESRCH)
@@ -273,7 +274,7 @@ final class LiveLoopbackTests: XCTestCase {
             maxRetryAttempts: 2,
             retryDelayProvider: { _ in 0.2 }
         )
-        let app = RelayBarComposition(defaults: defaults, startsBridge: false, showsWindows: false,
+        let app = RelayBarComposition(defaults: defaults, showsWindows: false,
             makeCatalog: { RemoteServerCatalog(defaults: defaults, sshConfigURL: URL(fileURLWithPath: "/nonexistent")) },
             makeTunnels: { store }, makeUpdates: { _ in UnavailableUpdateService() }, loginService: LoopbackLoginService())
         addTeardownBlock { await app.stop(); UserDefaults(suiteName: suiteName)?.removePersistentDomain(forName: suiteName) }

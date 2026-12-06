@@ -66,7 +66,7 @@ extension RemoteFileServing {
         return try await preparePreviewWithProgress(server: server, entry: entry, progress: progress)
     }
     func frameAsset(server: RemoteServer, input: BridgeAssetInput) async throws -> BridgeAssetResult {
-        throw BridgeError("This connection does not support Frame assets.")
+        throw BridgeError("This connection cannot open files in the viewer.")
     }
     func loadPath(server: RemoteServer, path: String) async throws -> RemotePathLoadResult {
         .directory(try await list(server: server, path: path))

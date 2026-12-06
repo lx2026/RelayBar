@@ -37,6 +37,7 @@ final class MainWindowSnapshotTests: XCTestCase {
     let store = LibraryStore(defaults: defaults)
     await store.start(modelContext: model.mainContext)
     addTeardownBlock { await store.shutdown() }
+    await store.openRecent(id)
     store.setViewMode(.contactSheet)
     return (store, model)
   }

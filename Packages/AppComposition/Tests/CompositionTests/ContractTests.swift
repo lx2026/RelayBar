@@ -6,36 +6,25 @@ import XCTest
 
 final class ContractTests: XCTestCase {
     #if os(macOS)
-    func testOlderResponsesAreIncompatibleAndOnlyNamedFailuresEndTheSession() throws {
-        let older = Data(#"{"version":6,"status":"ready","error":"Open a folder in RelayBar and choose Open in Frame to allow remote viewing."}"#.utf8)
-        let response = try JSONDecoder().decode(BridgeResponse.self, from: older)
-        XCTAssertThrowsError(try response.checked()) { error in
-            XCTAssertEqual((error as? BridgeError)?.sessionFailure, .incompatible)
-        }
+    func testOnlyNamedFailuresEndTheSession() throws {
+        XCTAssertNoThrow(try BridgeResponse().checked())
         XCTAssertThrowsError(try BridgeResponse(error: "File missing.").checked()) { error in
             XCTAssertNil((error as? BridgeError)?.sessionFailure, "A file error leaves the session usable")
         }
         let closing = BridgeResponse(error: "Closing.", sessionFailure: .unavailable)
-        let decoded = try JSONDecoder().decode(BridgeResponse.self, from: JSONEncoder().encode(closing))
-        XCTAssertEqual(decoded.version, 7)
-        XCTAssertThrowsError(try decoded.checked()) { error in
+        XCTAssertThrowsError(try closing.checked()) { error in
             XCTAssertEqual((error as? BridgeError)?.sessionFailure, .unavailable)
             XCTAssertEqual(error.localizedDescription, "Closing.")
         }
     }
 
-    func testCallsCarryAnIdAndTheRequestPayloadShapeIsStable() throws {
-        let payload = Data(#"{"id":4,"request":{"version":7,"operation":"deleteBatch","targets":[{"listingID":"00000000-0000-0000-0000-000000000001","path":"/photos/a.jpg"}]}}"#.utf8)
-        let call = try JSONDecoder().decode(BridgeCall.self, from: payload)
-        XCTAssertEqual(call.id, 4)
-        XCTAssertEqual(call.request.version, 7)
-        XCTAssertEqual(call.request.targets?.first?.path, "/photos/a.jpg")
-        let encoded = try JSONEncoder().encode(call.request)
-        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+    func testTheRequestShapeIsStable() throws {
+        let payload = Data(#"{"operation":"deleteBatch","targets":[{"listingID":"00000000-0000-0000-0000-000000000001","path":"/photos/a.jpg"}]}"#.utf8)
+        let request = try JSONDecoder().decode(BridgeRequest.self, from: payload)
+        XCTAssertEqual(request.targets?.first?.path, "/photos/a.jpg")
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(request)) as? [String: Any])
         XCTAssertEqual(json["operation"] as? String, "deleteBatch")
-        XCTAssertEqual(json["version"] as? Int, 7)
-        // A bare v6 request is not a call.
-        XCTAssertNil(try? JSONDecoder().decode(BridgeCall.self, from: Data(#"{"version":6,"operation":"catalog"}"#.utf8)))
+        XCTAssertNil(json["version"], "requests are calls in one process and carry no protocol version")
     }
 
     #endif

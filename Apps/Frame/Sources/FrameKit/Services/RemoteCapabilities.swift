@@ -3,9 +3,7 @@ import Foundation
 
 public protocol RemoteLibraryServing: Sendable {
     func catalog() async throws -> BridgeResponse
-    func handoff(_ nonce: UUID) async throws -> BridgeHandoff
     func list(source: BridgeSource, path: String) async throws -> ScanResult
-    func rememberOpen(source: BridgeSource, path: String) async throws
 }
 
 public protocol RemoteFileReading: Sendable {

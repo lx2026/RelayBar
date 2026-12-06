@@ -187,7 +187,9 @@ public final class FrameComposition: ObservableObject {
     public let files: FrameFileFeatures
     public let remoteLibrary = FrameRemoteLibrary()
     public let library: FrameLibraryFeatures
-    let preferences: FramePreferences
+    /// The reader's settings, owned by the app for its whole run; this opening reads and writes through them.
+    public let settings: ReaderSettings
+    var preferences: FramePreferences { settings.preferences }
     public let client: ComposedRemoteAccess
     public let link: FrameRemoteLink
     public let media: FrameMediaFeatures
@@ -250,8 +252,12 @@ public final class FrameComposition: ObservableObject {
         .init(id: "file", title: "Other files", extensions: ["*"], maximumBytes: Int64(PreviewLimits.document))
     ]
 
-    /// `remoteSession` mounts a fixed session in place of the RelayBar link (fixtures, verification bundle).
-    public init(mount: FrameFeatureMount, link: FrameRemoteLink? = nil, preferencesURL: URL? = nil, connectAutomatically: Bool = false,
+    /// `connector` reaches the app's remote-file service, which leaves fetched originals under `transferRoot`; with
+    /// neither a connector nor a `link`, remote folders are unavailable. `remoteSession` mounts a fixed session in
+    /// place of the link (fixtures). `settings` defaults to a document of this opening's own at `preferencesURL`.
+    public init(mount: FrameFeatureMount, link: FrameRemoteLink? = nil, connector: FrameRemoteLink.Connector? = nil,
+                transferRoot: @escaping @Sendable () throws -> URL = { FileManager.default.temporaryDirectory },
+                settings: ReaderSettings? = nil, preferencesURL: URL? = nil,
                 fileFeatures: FrameFileFeatures? = nil, mediaFeatures: FrameMediaFeatures? = nil,
                 libraryFeatures: FrameLibraryFeatures? = nil, remoteSession: FixedRemoteSession? = nil,
                 additionalFeatures: [FeatureNode] = []) {
@@ -260,11 +266,13 @@ public final class FrameComposition: ObservableObject {
         files = fileFeatures ?? FrameFileFeatures()
         library = libraryFeatures ?? FrameLibraryFeatures()
         media = mediaFeatures ?? FrameMediaFeatures()
-        preferences = FramePreferences(url: preferencesURL)
+        self.settings = settings ?? ReaderSettings(url: preferencesURL)
         let transfers = RemoteTransferState()
-        let link = link ?? FrameRemoteLink(automaticallyConnect: connectAutomatically, progress: { id, value in
+        let progress: @Sendable (String, String?) -> Void = { id, value in
             Task { @MainActor in transfers.messages[id] = value }
-        })
+        }
+        let link = link ?? connector.map { FrameRemoteLink(connector: $0, transferRoot: transferRoot, progress: progress) }
+            ?? FrameRemoteLink.unavailable()
         self.link = link; self.transfers = transfers
         fixedSession = remoteSession
         self.additionalFeatures = additionalFeatures
@@ -288,7 +296,7 @@ public final class FrameComposition: ObservableObject {
             remoteDidWithdraw?(message)
         }
         // Views observe this object; it republishes when features, preferences or the link change.
-        for change in [runtime.objectWillChange, preferences.store.objectWillChange, link.objectWillChange,
+        for change in [runtime.objectWillChange, self.settings.objectWillChange, link.objectWillChange,
                        transfers.objectWillChange, files.objectWillChange] {
             change.sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &observations)
         }
@@ -302,15 +310,16 @@ public final class FrameComposition: ObservableObject {
 
     /// Thumbnails, metadata, the enabled preview formats and, while its plugin is on, Prompt Search's text source:
     /// the same nodes at the root (this Mac) and inside the remote realm (RelayBar).
-    private func mediaNodes(_ document: FramePreferenceDocument) -> [FeatureNode] {
+    private func mediaNodes(_ document: FramePreferenceDocument, _ plugins: PluginChoices) -> [FeatureNode] {
         let operations = media.operations, registries = registries
+        let extendedImages = plugins.isEnabled(PreviewPlugins.moreImages)
         var nodes = [
             FeatureNode("thumbnails") { ThumbnailsFeature(operations: operations) },
             FeatureNode("metadata") { MetadataFeature(operations: operations) },
             FeatureNode("previews") { PreviewHostFeature(registries: registries) }
         ]
         for base in Self.descriptors where document.preview(base.id).enabled {
-            let current = document.descriptor(base)
+            let current = document.descriptor(base, extendedImages: extendedImages)
             if base.id == "image" || base.id == "video" {
                 nodes.append(FeatureNode("preview.\(base.id)") { MediaPreviewFormat(descriptor: current) })
             } else {
@@ -318,7 +327,7 @@ public final class FrameComposition: ObservableObject {
             }
             if base.id == "video" { nodes.append(FeatureNode("playback.video") { VideoPlaybackFormat(descriptor: current) }) }
         }
-        if document.plugins.isEnabled(FramePlugins.promptSearch) {
+        if plugins.isEnabled(FramePlugins.promptSearch) {
             nodes.append(FeatureNode("prompt-search") { PromptSearchFeature() })
         }
         return nodes
@@ -327,7 +336,7 @@ public final class FrameComposition: ObservableObject {
     /// The whole tree, decided in one place from the preference document and whether the catalog is open.
     @FeatureTreeBuilder
     private func tree() -> [FeatureNode] {
-        let document = preferences.store.value, files = files, library = library, link = link
+        let document = preferences.store.value, plugins = settings.plugins, files = files, library = library, link = link
         let operations = media.operations, player = playback, owner = documentOwner
         FeatureNode("access") { LocalAccessFeature(operations: library.accessOperations) }
         if let data = library.data {
@@ -341,11 +350,11 @@ public final class FrameComposition: ObservableObject {
         FeatureNode("playback") { PlaybackFeature(controller: player) }
         FeatureNode("documents") { DocumentsFeature(owner: owner) }
         FeatureNode("search.documents") { DocumentTextFeature() }
-        if document.plugins.isEnabled(FramePlugins.comments) {
+        if plugins.isEnabled(FramePlugins.comments) {
             let storage = commentStorage
             FeatureNode("comments") { CommentsFeature(makeStorage: storage) }
         }
-        mediaNodes(document)
+        mediaNodes(document, plugins)
 
         if let fixedSession {
             FeatureNode("relay.link") { FixedSessionFeature(fixed: fixedSession) }
@@ -355,11 +364,11 @@ public final class FrameComposition: ObservableObject {
         FeatureNode("remote.access") { RemoteAccessFeature() }
         FeatureNode.realm("remote", isolating: FrameServices.isolatedInRemoteRealm) {
             FeatureNode("source") { RemoteSourceFeature() }
-            mediaNodes(document)
+            mediaNodes(document, plugins)
             FeatureNode("metadata-helper") { HelperMetadataFeature(operations: operations) }
             FeatureNode("originals") { OriginalsFeature() }
             FeatureNode("library") { RemoteLibraryFeature() }
-            if document.plugins.isEnabled(FramePlugins.comments) {
+            if plugins.isEnabled(FramePlugins.comments) {
                 FeatureNode("comments") { RemoteCommentsFeature() }
             }
             FeatureNode("delete") { RemoteDeleteFeature() }
@@ -412,6 +421,7 @@ public final class FrameComposition: ObservableObject {
         }
         guard !started else { return }
         try preferences.load()
+        settings.composition = self
         mounted = true
         do { try await apply() } catch { mounted = false; throw error }
         started = true
@@ -498,21 +508,8 @@ public final class FrameComposition: ObservableObject {
         try await updatePreview(kind) { $0.maximumBytes = bytes }
     }
 
-    /// Whether a plugin is on, after the user's override of its default.
-    /// Before the document has loaded, the saved choice is read directly, so a Plugins window shown first agrees with
-    /// the colours Paper Appearance already applied.
-    public func isPluginEnabled(_ plugin: PluginDescriptor) -> Bool {
-        (preferences.store.peek() ?? preferences.store.value).plugins.isEnabled(plugin)
-    }
-
-    /// Stores the choice, then applies the tree: the plugin's features load or unload and nothing else reloads.
-    public func setPlugin(_ plugin: PluginDescriptor, enabled: Bool) async throws {
-        guard FramePlugins.all.contains(plugin) else { throw CompositionError("Unknown plugin.") }
-        guard !closing else { throw CancellationError() }
-        try await start()
-        try preferences.store.update { $0.plugins.set(plugin, enabled: enabled) }
-        try await apply()
-    }
+    /// Whether a plugin is on, as the app's choices say.
+    public func isPluginEnabled(_ plugin: PluginDescriptor) -> Bool { settings.plugins.isEnabled(plugin) }
 
     private func identity(_ photo: PhotoItem, feature: String, kind: String) -> String {
         let id = mount.id((photo.remote == nil ? "" : "remote/") + feature)
@@ -622,6 +619,8 @@ public final class FrameComposition: ObservableObject {
     public func stop() async {
         if let shutdownTask { await shutdownTask.value; return }
         closing = true
+        // From here a change in Settings is only stored; the next opening reads it.
+        if settings.composition === self { settings.composition = nil }
         stopDocument(); clearPlayback()
         let document = documentRetirement, playback = playbackRetirement
         let task = Task {

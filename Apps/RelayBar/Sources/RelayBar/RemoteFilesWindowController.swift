@@ -34,7 +34,6 @@ final class RemoteFilesWindowController: NSObject, NSWindowDelegate {
             return
         }
         let view = RemoteFilesView(model: model)
-            .onReceive(NotificationCenter.default.publisher(for: .frameRemoteHistoryChanged)) { _ in model.refreshSharedHistory() }
         let window = NSWindow(
             contentRect: NSRect(origin: .zero, size: RemoteFilesWindowSizing.workspace),
             styleMask: [.titled, .closable, .miniaturizable, .resizable],

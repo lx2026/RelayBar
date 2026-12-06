@@ -13,7 +13,6 @@ struct QuickOpenPalette: View {
   @State private var refreshRows = 0
   @State private var rows: [QuickOpenRow] = []
   @State private var selection: String?
-  @State private var relayInstalled = NSWorkspace.shared.urlForApplication(withBundleIdentifier: FrameBridgeEnvironment.relayBundle) != nil
 
   private struct Revision: Equatable {
     var query: String
@@ -38,7 +37,7 @@ struct QuickOpenPalette: View {
   }
   private func enabled(_ row: QuickOpenRow) -> Bool {
     switch row.destination {
-    case .browse: relayInstalled && store.showsRemoteFolders
+    case .browse: store.showsRemoteFolders
     case .choose, .recent: store.canOpenLocalFolder
     default: true
     }
@@ -80,9 +79,6 @@ struct QuickOpenPalette: View {
               } else if store.showsRemoteFolders, let error = store.remoteCatalogError {
                 HStack { Text(error).lineLimit(2); Button("Retry") { Task { await store.refreshRemoteLocations() } } }.font(.caption)
               }
-              if store.showsRemoteFolders && !relayInstalled {
-                Text("RelayBar isn’t installed.").font(.caption).foregroundStyle(.secondary).padding(6)
-              }
               if appliedQuery == query && rows.isEmpty { Text("No matches").foregroundStyle(.secondary).padding(8) }
               ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
                 if index == 0 || rows[index - 1].section != row.section {
@@ -112,7 +108,7 @@ struct QuickOpenPalette: View {
     .task(id: IndexRequest(grant: store.remoteFolders?.reviewLibrary?.id, refresh: store.namesRefresh)) {
       await store.maintainQuickIndex()
     }
-    .task { if store.showsRemoteFolders && relayInstalled { await store.refreshRemoteLocations() } }
+    .task { if store.showsRemoteFolders { await store.refreshRemoteLocations() } }
     .task(id: MatchRequest(query: query, refresh: refreshRows)) { await matchLatest() }
     .onChange(of: revision) { previous, next in
       if previous.query == next.query && matchID == nil { refreshRows += 1 }

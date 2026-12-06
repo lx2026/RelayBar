@@ -128,8 +128,6 @@ public final class LibraryStore: ObservableObject {
   @Published public private(set) var remoteHosts: [BridgeSource] = []
   /// Each request puts the focus in the start page's field.
   @Published public private(set) var startFocusRequests = 0
-  /// Set by a request from RelayBar for the start page, so a launch it caused does not restore the last folder.
-  private var startPageRequested = false
   @Published public private(set) var remoteCatalogError: String?
   @Published public private(set) var isLoadingRemoteLocations = false
   public var isRemote: Bool { remoteSource != nil }
@@ -309,7 +307,7 @@ public final class LibraryStore: ObservableObject {
       if session == nil, self?.isRemote == true { self?.endSearchForNewLibrary() }
     }.store(in: &featureObservations)
     search.onChange = { [weak self] in self?.searchChanged() }
-    imageChoiceObservation = previews.preferences.store.$value.map { $0.plugins.isEnabled(PreviewPlugins.moreImages) }
+    imageChoiceObservation = previews.settings.$plugins.map { $0.isEnabled(PreviewPlugins.moreImages) }
       .removeDuplicates().sink { [weak self] enabled in
         self?.extendedImages = enabled
         self?.scopeChanged()
@@ -765,9 +763,6 @@ public final class LibraryStore: ObservableObject {
     do { try await previews.bindLibrary(modelContext); started = true }
     catch { errorMessage = error.localizedDescription; return }
     reloadRecents()
-    if activeRootID == nil, !startPageRequested, let first = recentFolders.first {
-      await openRecent(first.id)
-    }
   }
 
   var runFolderPanel: (NSOpenPanel) -> NSApplication.ModalResponse = { $0.runModal() }
@@ -779,11 +774,6 @@ public final class LibraryStore: ObservableObject {
   public func presentOpenChooser() {
     guard !isFileOperation else { return }
     if activeRootID == nil { showsOpenChooser = false; startFocusRequests += 1 } else { showsOpenChooser = true }
-  }
-  public func setShowsRemoteFolders(_ value: Bool) async {
-    guard !isClosing, !isFileOperation else { return }
-    do { try await previews.updatePreferences { $0.showsRemoteFolders = value } }
-    catch { errorMessage = error.localizedDescription }
   }
   public func setIncludesSubfolders(_ value: Bool) async {
     guard !isClosing, !isFileOperation, filter != .archive else { return }
@@ -823,51 +813,11 @@ public final class LibraryStore: ObservableObject {
     }
     await catalogRead?.value
   }
-  public func openRelayBar() {
-    guard showsRemoteFolders else { return }
-    do { try launchRelayBar(nil) } catch { errorMessage = error.localizedDescription; return }
+  /// Upload and Download…: the app's Remote Files window, which the app that hosts the reader offers.
+  public func openRemoteFiles() {
+    guard showsRemoteFolders, let host = previews.runtime.service(ReaderHost.self) else { return }
     showsOpenChooser = false
-  }
-  /// Browse in RelayBar…: RelayBar opens its Remote Files window, whether or not it was running. A RelayBar from
-  /// before the start page ignores the request and only opens, as Open RelayBar does.
-  public func browseInRelayBar() {
-    guard showsRemoteFolders else { return }
-    do { try launchRelayBar(FrameBridgeEnvironment.remoteFilesRequest) } catch { errorMessage = error.localizedDescription; return }
-    showsOpenChooser = false
-  }
-  /// Opens a verified RelayBar, with a request URL when given. Tests replace it.
-  var launchRelayBar: (URL?) throws -> Void = { request in
-    guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: FrameBridgeEnvironment.relayBundle) else {
-      throw BridgeError("Install RelayBar to browse remote folders.")
-    }
-    try FrameBridgeEnvironment.verifyApplication(url, bundleID: FrameBridgeEnvironment.relayBundle)
-    if let request, LibraryStore.supportsRemoteFilesRequest(at: url) {
-      NSWorkspace.shared.open([request], withApplicationAt: url, configuration: NSWorkspace.OpenConfiguration()) { _, _ in }
-    } else {
-      NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration()) { _, _ in }
-    }
-  }
-  /// An older RelayBar supports only the original application launch.
-  static func supportsRemoteFilesRequest(at url: URL) -> Bool {
-    let info = NSDictionary(contentsOf: url.appendingPathComponent("Contents/Info.plist"))
-    let types = info?["CFBundleURLTypes"] as? [[String: Any]] ?? []
-    return types.contains { ($0["CFBundleURLSchemes"] as? [String])?.contains("relaybar") == true }
-  }
-
-  /// Whether RelayBar is installed, for the start page and the palette. Tests replace it.
-  public var relayBarInstalled: () -> Bool = {
-    NSWorkspace.shared.urlForApplication(withBundleIdentifier: FrameBridgeEnvironment.relayBundle) != nil
-  }
-
-  /// Redeem the one-use request over the same mutually authenticated socket as a folder handoff.
-  /// This also works when the user has hidden the remote library feature.
-  var redeemStartPage: (UUID) async throws -> Bool = { nonce in
-    let channel = BridgeChannel()
-    defer { channel.close() }
-    var request = BridgeRequest("startPage")
-    request.nonce = nonce
-    let reply = try await channel.exchange(request)
-    return reply.version == FrameBridgeEnvironment.protocolVersion && reply.error == nil
+    host.openRemoteFiles()
   }
 
   private var canLeaveForStartPage: Bool {
@@ -875,30 +825,17 @@ public final class LibraryStore: ObservableObject {
     return !isClosing && !isFileOperation && !isExporting && comments.draft == nil && !comments.editorHasFocus && !comments.saving
   }
 
-  @discardableResult public func showStartPage(_ url: URL) async -> Bool {
-    guard let nonce = FrameBridgeEnvironment.startPageNonce(url) else { return false }
-    let idle = canLeaveForStartPage
-    guard (try? await redeemStartPage(nonce)) == true, idle, canLeaveForStartPage else { return true }
-    startPageRequested = true
+  /// Remote Files…: the start page, with the focus in its field. While a file operation runs or a comment is being
+  /// written, the folder on show stays and nothing changes.
+  public func showStartPage() {
+    guard canLeaveForStartPage else { return }
     leaveForStartPage()
-    return true
   }
   /// Closes the folder on show, if any, so the start page shows, and puts the focus in its field.
   func leaveForStartPage() {
     endScan()
     closeLibrary()
     presentOpenChooser()
-  }
-
-  public func handleHandoff(_ url: URL) async {
-    guard !isFileOperation, url.scheme == "frame-viewer", url.host == "handoff",
-          url.query == nil, url.fragment == nil, url.user == nil, url.password == nil, url.port == nil,
-          url.pathComponents.count == 2, let nonce = UUID(uuidString: url.lastPathComponent) else { return }
-    guard showsRemoteFolders else { errorMessage = "Remote folders are hidden. Enable them in Frame Settings."; return }
-    do {
-      let handoff = try await previews.client.handoff(nonce)
-      await openRemote(handoff.source, path: handoff.path, focus: handoff.focus)
-    } catch { errorMessage = error.localizedDescription }
   }
 
   public func openRemote(_ source: BridgeSource, path: String, focus: [String] = [], preserveSelection: Bool = false,
@@ -1433,9 +1370,7 @@ public final class LibraryStore: ObservableObject {
     }
     var notices: [String] = []
     if isRemote {
-      if remoteFolders?.reviewLibrary?.capabilities.contains("search") == true {
-        if let notice = state.progress.notice { notices.append(notice) }
-      } else { notices.append("Update RelayBar to search the whole library") }
+      if remoteFolders?.reviewLibrary != nil, let notice = state.progress.notice { notices.append(notice) }
     } else if libraryScan.rootID == activeRootID {
       switch libraryScan.limit {
       case .folders(let limit)?: notices.append("Searched the first \(limit.formatted()) folders.")
@@ -2671,7 +2606,7 @@ public final class LibraryStore: ObservableObject {
     let listed = FileListSearch(cache: searchText, readPriority: previews.searchReadPriority, files: { [weak self] in self?.searchFiles() ?? .init(lists: []) },
                                   sources: { [weak self] in self?.searchSources() ?? [] })
     let provider: any LibrarySearchProvider
-    if let library, library.capabilities.contains("search"), let feature = previews.remoteLibrary.feature {
+    if let library, let feature = previews.remoteLibrary.feature {
       provider = HostLibrarySearch(library: library, feature: feature, listed: listed)
     } else { provider = listed }
     searchProvider = (key, provider)
@@ -2689,7 +2624,7 @@ public final class LibraryStore: ObservableObject {
   /// and PNG text. A capable host reads its own documents during the walk.
   private func searchSources() -> [any LibrarySearchTextSource] {
     if isRemote {
-      guard remoteFolders?.reviewLibrary?.capabilities.contains("search") == true,
+      guard remoteFolders?.reviewLibrary != nil,
             let images = previews.runtime.service(FrameServices.PromptSearch.self, realm: previews.remoteRealm) else { return [] }
       return [images]
     }

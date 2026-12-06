@@ -68,7 +68,8 @@ public actor RelayRemoteClient: RemoteAssetServing {
   private var renewals: [String: Renewal] = [:]
   private var cache: [String: (AssetFile, Date)] = [:]
   private let cacheRoot: URL
-  private let sharedRoot: @Sendable () throws -> URL
+  /// Where the service leaves a fetched original for this client to take into its cache.
+  private let transferRoot: @Sendable () throws -> URL
   private let cacheLimit: Int64 = 512 * 1_024 * 1_024
   private var pinnedPrefix: String?
   private struct Flight { let task: Task<AssetFile, Error>; var consumers: Set<UUID> }
@@ -79,7 +80,7 @@ public actor RelayRemoteClient: RemoteAssetServing {
   private var validatedPreviews: [String: String] = [:]
 
   public init(transport: @escaping Transport, cacheRoot: URL? = nil,
-              sharedRoot: @escaping @Sendable () throws -> URL = { try FrameBridgeEnvironment.root() },
+              transferRoot: @escaping @Sendable () throws -> URL = { FileManager.default.temporaryDirectory },
               previewCache: RemotePreviewCache = RemotePreviewCache(),
               progress: @escaping @Sendable (String, String?) -> Void = { _, _ in },
               sessionFailure: @escaping @Sendable (BridgeError) async -> Void = { _ in },
@@ -88,7 +89,7 @@ public actor RelayRemoteClient: RemoteAssetServing {
     self.listingTimeout = listingTimeout
     self.transport = transport
     self.sessionFailure = sessionFailure
-    self.sharedRoot = sharedRoot
+    self.transferRoot = transferRoot
     self.previews = previewCache
     self.cacheRoot = cacheRoot ?? RemoteSessionStorage.root.appendingPathComponent("Originals-\(UUID())")
   }
@@ -105,20 +106,13 @@ public actor RelayRemoteClient: RemoteAssetServing {
     }
     return response
   }
-  public func handoff(_ nonce: UUID) async throws -> BridgeHandoff {
-    var request = BridgeRequest("handoff"); request.nonce = nonce
-    guard let handoff = try await send(request).handoff else { throw BridgeError("This handoff is unavailable.") }
-    guard FrameBridgeEnvironment.validSource(handoff.source), FrameBridgeEnvironment.validPath(handoff.path), handoff.focus.count <= 1_000,
-          handoff.focus.allSatisfy(FrameBridgeEnvironment.validName) else { throw BridgeError("Invalid viewer handoff.") }
-    return handoff
-  }
   public func list(source: BridgeSource, path: String) async throws -> ScanResult {
     try await list(source: source, path: path, openLibrary: false)
   }
 
   func list(source: BridgeSource, path: String, openLibrary: Bool) async throws -> ScanResult {
     guard FrameBridgeEnvironment.validSource(source), FrameBridgeEnvironment.validPath(path) else { throw BridgeError("Choose a saved host and enter an absolute remote folder path.") }
-    guard !FrameReservedNames.isReserved(path: path) else { throw BridgeError("Frame uses this folder to store comments. Choose a document folder.") }
+    guard !FrameReservedNames.isReserved(path: path) else { throw BridgeError("This folder stores comments. Choose a document folder.") }
     await listingSlots.acquire(priority: 0)
     do {
       try Task.checkCancellation()
@@ -132,17 +126,6 @@ public actor RelayRemoteClient: RemoteAssetServing {
       await listingSlots.release()
       return result
     } catch { await listingSlots.release(); throw error }
-  }
-  /// Call only after an explicitly chosen folder has opened successfully, including cache hits.
-  /// Directory expansion, scanning, refresh and capability renewal never call this operation.
-  public func rememberOpen(source: BridgeSource, path: String) async throws {
-    guard FrameBridgeEnvironment.validSource(source), FrameBridgeEnvironment.validPath(path) else {
-      throw BridgeError("Choose a saved host and enter an absolute remote folder path.")
-    }
-    try Task.checkCancellation()
-    var request = BridgeRequest("rememberOpen"); request.sourceID = source.id; request.path = path
-    let response = try await send(request)
-    if let error = response.error { throw BridgeError(error) }
   }
   private func listDirectory(source: BridgeSource, path: String, openLibrary: Bool = false) async throws -> ScanResult {
     var request = BridgeRequest("list"); request.sourceID = source.id; request.path = path
@@ -160,7 +143,7 @@ public actor RelayRemoteClient: RemoteAssetServing {
       throw BridgeError("The remote listing contains invalid or ambiguous paths.")
     }
     let rootID = Self.rootID(source.id)
-    // Frame's reserved folder is never listed, whatever the helper returns.
+    // The reserved comments folder is never listed, whatever the helper returns.
     let listed = entries.filter { !FrameReservedNames.isReserved($0.name) }
     let files = listed.filter { !$0.directory }
     let filesByPath = Dictionary(uniqueKeysWithValues: files.map { ($0.path, $0) })
@@ -198,7 +181,7 @@ public actor RelayRemoteClient: RemoteAssetServing {
     var result = ScanResult(photos: photos, rootFolder: FolderNode(id: path, name: path == "/" ? "/" : (path as NSString).lastPathComponent,
       relativePath: path, photoCount: photos.count, children: folders), files: allFiles)
     if openLibrary, let id = response.libraryID {
-      result.reviewLibrary = RemoteReviewLibrary(id: id, source: source, path: path, capabilities: Set(response.capabilities ?? []))
+      result.reviewLibrary = RemoteReviewLibrary(id: id, source: source, path: path)
     }
     return result
   }
@@ -297,7 +280,7 @@ public actor RelayRemoteClient: RemoteAssetServing {
     let key = key(photo, entry)
     if let value = cache[key], (try? value.0.validate()) != nil { cache[key]?.1 = .now; return value.0 }
     let limit: Int64 = Int64(PreviewLimits.original)
-    guard entry.size <= limit else { throw BridgeError("\(entry.name) exceeds the remote viewer limit. Download it in RelayBar instead.") }
+    guard entry.size <= limit else { throw BridgeError("\(entry.name) exceeds the remote viewer limit. Download it in the Remote Files window instead.") }
     await slots.acquire(priority: priority)
     do {
       try Task.checkCancellation()
@@ -307,18 +290,19 @@ public actor RelayRemoteClient: RemoteAssetServing {
       // Components at "/" bytes, as the file system splits them; a name may start with a combining mark.
       guard let path = response.cacheRelativePath, let job = response.jobID,
             let parts = try? DocumentResources.components(path), parts.count == 3, parts[1] == job.uuidString,
-            path.hasPrefix("FrameTransfers-"), parts[2] == entry.name else {
+            path.hasPrefix("Transfers-"), parts[2] == entry.name else {
         throw BridgeError("Invalid remote cache response.")
       }
-      let sharedFile = try AssetPaths.below(sharedRoot(), relativePath: path)
-      let snapshot = try AssetFile.snapshot(sharedFile, relativePath: entry.path)
+      let fetched = try AssetPaths.below(transferRoot(), relativePath: path)
+      let snapshot = try AssetFile.snapshot(fetched, relativePath: entry.path)
       guard snapshot.size == entry.size, snapshot.size <= limit else { throw BridgeError("The remote file changed. Refresh and retry.") }
       try Task.checkCancellation()
       trimCache(incoming: entry.size)
       let directory = cacheRoot.appendingPathComponent(UUID().uuidString)
       try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
       let localURL = directory.appendingPathComponent(entry.name)
-      do { try FileManager.default.copyItem(at: sharedFile, to: localURL) }
+      // Taken, not copied: the service has no further use for its file once the job is released.
+      do { try FileManager.default.moveItem(at: fetched, to: localURL) }
       catch { try? FileManager.default.removeItem(at: directory); throw error }
       let file: AssetFile
       do { file = try AssetFile.snapshot(localURL, relativePath: entry.path) }
@@ -587,7 +571,7 @@ public actor RelayRemoteClient: RemoteAssetServing {
         try Task.checkCancellation()
         return try response.checked()
       } catch {
-        if response.version == FrameBridgeEnvironment.protocolVersion { release(response.jobID) }
+        release(response.jobID)
         throw error
       }
     } catch let error as BridgeError {
@@ -643,7 +627,7 @@ public actor RelayRemoteClient: RemoteAssetServing {
           let total = ByteCountFormatter.string(fromByteCount: response.totalBytes ?? 0, countStyle: .file)
           progress(photoID, "Downloading \(done) / \(total)")
         }
-        // RelayBar answers a status request when the job changes or, during a transfer, with its progress.
+        // The service answers a status request when the job changes or, during a transfer, with its progress.
         await Task.yield()
         var status = BridgeRequest("status"); status.jobID = id
         response = try await send(status, within: replyTimeout)

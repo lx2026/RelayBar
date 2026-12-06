@@ -10,7 +10,7 @@ Concise specifications for the behavior currently implemented by RelayBar. Frame
 - [Process lifecycle](modules/process-lifecycle.md)
 - [Browser launch](modules/browser-launch.md)
 - [Remote files](modules/remote-files.md)
-- [Frame viewer handoff](modules/frame-viewer.md)
+- [Reader and its remote files](modules/frame-viewer.md)
 - [Markdown preview](modules/markdown-preview.md)
 - [JSON preview](modules/json-preview.md)
 - [Video preview](modules/video-preview.md)

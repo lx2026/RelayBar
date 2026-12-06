@@ -91,8 +91,8 @@ public enum StartPage {
 }
 
 extension LibraryStore {
-  /// Whether the start page shows its title, Recent Hosts, Add Path… and Browse in RelayBar….
-  public var startPageShowsRemote: Bool { showsRemoteFolders && relayBarInstalled() }
+  /// Whether the start page shows its title, Recent Hosts, Add Path… and Upload and Download….
+  public var startPageShowsRemote: Bool { showsRemoteFolders }
 
   /// The recent folders on this Mac and the remote folders RelayBar's catalog offers, in the palette's order, with
   /// the folder last on show first. Local files are checked on disk here, once each time the page asks.

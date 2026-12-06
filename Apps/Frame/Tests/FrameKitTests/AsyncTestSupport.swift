@@ -1,3 +1,5 @@
+import Composition
+@testable import FrameKit
 import XCTest
 
 /// A latch that fixture work enters and the test releases, one per key. Entry is remembered, a release
@@ -35,4 +37,22 @@ actor KeyedGate {
         XCTFail(failure)
         throw timeout
     }
+}
+
+extension LibraryStore {
+  /// The Settings switch, as the reader's settings make it; a failure is shown as the reader shows one.
+  func setShowsRemoteFolders(_ value: Bool) async {
+    do { try await previews.settings.setShowsRemoteFolders(value) }
+    catch { errorMessage = error.localizedDescription }
+  }
+}
+
+extension FrameComposition {
+  /// A plugin switched in the app's Plugins window: the choice is the app's, and the open reader applies it.
+  func setPlugin(_ plugin: PluginDescriptor, enabled: Bool) async throws {
+    settings.plugins.set(plugin, enabled: enabled)
+    try await start()
+    try mount.apply()
+    await runtime.settled()
+  }
 }

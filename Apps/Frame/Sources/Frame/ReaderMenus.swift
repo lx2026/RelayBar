@@ -13,7 +13,7 @@ public final class ReaderMenus: NSObject, NSMenuItemValidation, NSMenuDelegate {
     case previous, next, pin, contactSheet, openViewer, fullScreen, play, archive, delete, export
     case parentFolder, refresh
 #if DEBUG
-    case remoteVerification, bundledVerification, lightAppearance, darkAppearance, systemAppearance
+    case bundledVerification, lightAppearance, darkAppearance, systemAppearance
     case minimumWindow, defaultWindow
 #endif
   }
@@ -37,7 +37,6 @@ public final class ReaderMenus: NSObject, NSMenuItemValidation, NSMenuDelegate {
     ]
 #if DEBUG
     menus.append(top("Verification", [
-      item(.remoteVerification, "Open Remote Verification Library"),
       item(.bundledVerification, "Open Bundled Verification Library"),
       item(.lightAppearance, "Light Appearance"), item(.darkAppearance, "Dark Appearance"),
       item(.systemAppearance, "System Appearance"), .separator(),
@@ -154,7 +153,7 @@ public final class ReaderMenus: NSObject, NSMenuItemValidation, NSMenuDelegate {
       return store.isRemote && store.remotePath != "/" && !store.isFileOperation
     case .refresh: return store.canRefresh
 #if DEBUG
-    case .remoteVerification, .bundledVerification, .lightAppearance, .darkAppearance, .systemAppearance,
+    case .bundledVerification, .lightAppearance, .darkAppearance, .systemAppearance,
          .minimumWindow, .defaultWindow: return true
 #endif
     }
@@ -192,16 +191,10 @@ public final class ReaderMenus: NSObject, NSMenuItemValidation, NSMenuDelegate {
     case .parentFolder: store.remoteParent()
     case .refresh: store.refresh()
 #if DEBUG
-    case .remoteVerification:
-      guard Bundle.main.bundleIdentifier == VerificationLibrary.bundleID else { return }
-      Task {
-        await store.setShowsRemoteFolders(true)
-        await store.openRemote(VerificationLibrary.source, path: "/Photos")
-      }
     case .bundledVerification:
       guard let source = Bundle.main.resourceURL?.appendingPathComponent("VerificationLibrary"),
             FileManager.default.fileExists(atPath: source.path) else { return }
-      let target = FileManager.default.temporaryDirectory.appendingPathComponent("FrameVerification-\(UUID())")
+      let target = FileManager.default.temporaryDirectory.appendingPathComponent("ReaderVerification-\(UUID())")
       do {
         try FileManager.default.copyItem(at: source, to: target)
         Task { await store.openRoot(target) }

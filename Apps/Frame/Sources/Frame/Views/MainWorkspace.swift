@@ -45,10 +45,7 @@ struct ReaderColumn: View {
     } else if let error = store.remoteError {
       MessageRow(store: store, leading: leading)
       WorkspaceMessage(symbol: "network", title: "Remote folder unavailable", detail: error) {
-        HStack(spacing: 12) {
-          Button("Open RelayBar", action: store.openRelayBar).buttonStyle(FilledButtonStyle(prominent: false))
-          Button("Retry", action: store.refresh).buttonStyle(FilledButtonStyle())
-        }
+        Button("Retry", action: store.refresh).buttonStyle(FilledButtonStyle())
       }
     } else if store.folderReadError != nil {
       MessageRow(store: store, leading: leading)

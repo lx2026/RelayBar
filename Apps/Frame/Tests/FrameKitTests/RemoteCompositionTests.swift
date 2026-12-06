@@ -5,7 +5,7 @@ import XCTest
 @testable import FrameKit
 
 private actor LinkFixture {
-    enum Mode { case ready, revoked, incompatible, helperMissing }
+    enum Mode { case ready, ended, helperMissing }
     var mode = Mode.ready
     var requests: [String] = []
     var holdList = false
@@ -22,10 +22,7 @@ private actor LinkFixture {
     func count(_ operation: String) -> Int { requests.filter { $0 == operation }.count }
     func send(_ request: BridgeRequest) async throws -> BridgeResponse {
         requests.append(request.operation)
-        if mode == .revoked {
-            return BridgeResponse(error: "Open a folder in RelayBar and choose Open in Frame to allow remote viewing.", sessionFailure: .unauthorized)
-        }
-        if mode == .incompatible { var response = BridgeResponse(); response.version = 5; return response }
+        if mode == .ended { return BridgeResponse(error: "RelayBar is closing.", sessionFailure: .unavailable) }
         var response = BridgeResponse()
         switch request.operation {
         case "catalog":
@@ -53,12 +50,33 @@ private actor LinkFixture {
     }
 }
 
-private actor SocketCalls {
+/// The app's side of each session a link opens: what it was asked, and which sessions have been closed.
+@MainActor
+private final class ConnectorCalls {
     private(set) var operations: [String] = []
-    private(set) var connections: Set<UUID> = []
-    private(set) var gone: Set<UUID> = []
-    func record(_ operation: String, _ connection: UUID) { operations.append(operation); connections.insert(connection) }
-    func disconnected(_ connection: UUID) { gone.insert(connection) }
+    private(set) var opened: [UUID] = []
+    private(set) var closed: Set<UUID> = []
+    private var ends: [UUID: @MainActor (BridgeError) -> Void] = [:]
+    let source = BridgeSource(id: String(repeating: "c", count: 64), name: "Session fixture")
+    var connector: FrameRemoteLink.Connector {
+        { [self] ended in
+            let session = UUID()
+            opened.append(session); ends[session] = ended
+            let source = source
+            return FrameRemoteLink.Connection(transport: { [weak self] request in
+                await self?.record(request.operation)
+                var response = BridgeResponse()
+                if request.operation == "catalog" { response.sources = [source]; response.locations = [] }
+                return response
+            }, close: { [weak self] in Task { @MainActor in self?.closed.insert(session) } })
+        }
+    }
+    private func record(_ operation: String) { operations.append(operation) }
+    /// The app ends every open session, as it does when it stops.
+    func endAll() {
+        let current = ends; ends.removeAll()
+        for end in current.values { end(BridgeError("RelayBar is closing.", sessionFailure: .unavailable)) }
+    }
 }
 
 @MainActor
@@ -69,7 +87,7 @@ final class RemoteCompositionTests: XCTestCase {
             let root = FileManager.default.temporaryDirectory.appendingPathComponent("FrameCachedRead-\(UUID())")
             let job = UUID()
             // The transfer receipt's directory must match its job identity.
-            let receipt = root.appendingPathComponent("FrameTransfers-fixture/\(job)")
+            let receipt = root.appendingPathComponent("Transfers-fixture/\(job)")
             try FileManager.default.createDirectory(at: receipt, withIntermediateDirectories: true)
             let sourceVideo = Bundle.module.resourceURL!.appendingPathComponent("Fixtures/landscape.mp4")
             let bytes = try Data(contentsOf: sourceVideo)
@@ -85,10 +103,12 @@ final class RemoteCompositionTests: XCTestCase {
                         size: Int64(bytes.count), modified: "1")]
                 }
                 if request.operation == "fetch" {
-                    response.jobID = job; response.cacheRelativePath = "FrameTransfers-fixture/\(job)/video.mp4"
+                    // The client takes the fetched file, so each fetch leaves a new one.
+                    try bytes.write(to: receipt.appendingPathComponent("video.mp4"))
+                    response.jobID = job; response.cacheRelativePath = "Transfers-fixture/\(job)/video.mp4"
                 }
                 return response
-            }, sharedRoot: { root })
+            }, transferRoot: { root })
             let gate = CachedReadGate()
             addTeardownBlock { await gate.release() }
             var operations = FrameMediaOperations()
@@ -307,23 +327,11 @@ final class RemoteCompositionTests: XCTestCase {
         await features.stop()
     }
 
-    /// Wire v7 against a real socket: one connection per session, and its end is the withdrawal.
-    func testRelayBarGoingAwayWithdrawsTheSessionWithoutPollingAndReconnects() async throws {
-        let root = URL(fileURLWithPath: "/tmp").appendingPathComponent("frame-link-\(UUID())")
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        addTeardownBlock { try? FileManager.default.removeItem(at: root) }
-        let url = root.appendingPathComponent("viewer.sock"), calls = SocketCalls()
-        let source = BridgeSource(id: String(repeating: "c", count: 64), name: "Socket fixture")
-        func serve() throws -> BridgeSocketServer {
-            try BridgeSocketServer(url: url, verifyPeer: { _ in }, onDisconnect: { id in Task { await calls.disconnected(id) } }) { request, connection in
-                await calls.record(request.operation, connection)
-                var response = BridgeResponse()
-                if request.operation == "catalog" { response.sources = [source]; response.locations = [] }
-                return response
-            }
-        }
-        var server = try serve()
-        let link = FrameRemoteLink(connector: FrameRemoteLink.socket(url, verifyPeer: { _ in }), automaticallyConnect: true)
+    /// One session per connection: the app ending it is the withdrawal, with no polling, and the next request opens a
+    /// new one. Stopping the reader closes its session.
+    func testTheAppEndingTheSessionWithdrawsItWithoutPollingAndReconnects() async throws {
+        let calls = ConnectorCalls()
+        let link = FrameRemoteLink(connector: calls.connector)
         let features = FrameComposition(link: link)
         try await features.start()
         try await link.connect()
@@ -331,41 +339,31 @@ final class RemoteCompositionTests: XCTestCase {
         XCTAssertNotNil(features.active("remote/library"))
         let local = try XCTUnwrap(features.active("thumbnails")?.generation)
         _ = try await features.client.catalog()
-        let before = await calls.operations
+        let before = calls.operations
 
-        // RelayBar goes away. Nothing is requested; the connection ending is the signal.
-        let start = ContinuousClock.now
-        await server.close()
-        for _ in 0..<500 where link.isConnected { try await Task.sleep(for: .milliseconds(2)) }
+        // The app ends the session. Nothing is requested; being told is the signal.
+        calls.endAll()
         XCTAssertFalse(link.isConnected)
-        XCTAssertLessThan(start.duration(to: .now), .seconds(1), "Far inside the old three-second liveness interval")
         XCTAssertFalse(features.remoteAvailable)
         await link.settle()
         XCTAssertNil(features.active("remote/library"))
         XCTAssertEqual(features.active("thumbnails")?.generation, local, "Local features are untouched")
-        let after = await calls.operations
-        XCTAssertEqual(after, before, "No request was needed to notice")
+        XCTAssertEqual(calls.operations, before, "No request was needed to notice")
+        XCTAssertEqual(calls.closed, Set(calls.opened), "The ended session's connection was closed")
 
-        // RelayBar returns at the same endpoint; a new session uses a new connection.
-        server = try serve()
+        // The next request opens a new session.
         try await link.connect()
         XCTAssertTrue(link.isConnected)
         XCTAssertNotNil(features.active("remote/library"))
-        let connections = await calls.connections
-        XCTAssertEqual(connections.count, 2)
+        XCTAssertEqual(calls.opened.count, 2)
 
-        // Frame going away is seen by RelayBar's side at once.
+        // The reader stopping closes its session.
         await features.stop()
-        for _ in 0..<500 {
-            if await calls.gone.count == 2 { break }
-            try await Task.sleep(for: .milliseconds(2))
-        }
-        let gone = await calls.gone
-        XCTAssertEqual(gone, connections)
-        await server.close()
+        for _ in 0..<500 where calls.closed.count < 2 { try await Task.sleep(for: .milliseconds(2)) }
+        XCTAssertEqual(calls.closed, Set(calls.opened))
     }
 
-    func testRevocationMismatchHiddenFoldersAndHelperAbsence() async throws {
+    func testEndedSessionHiddenFoldersAndHelperAbsence() async throws {
         let fixture = LinkFixture(), link = FrameRemoteLink(transport: { try await fixture.send($0) })
         let features = FrameComposition(link: link)
         _ = try await features.client.catalog()
@@ -376,15 +374,11 @@ final class RemoteCompositionTests: XCTestCase {
         XCTAssertTrue(link.isConnected)
         XCTAssertNotNil(features.active("remote.access"))
         _ = try await features.client.list(source: fixture.source, path: "/images")
-        await fixture.set(.revoked)
-        do { _ = try await features.client.catalog(); XCTFail("Revoked session accepted") } catch {}
+        await fixture.set(.ended)
+        do { _ = try await features.client.catalog(); XCTFail("Ended session accepted") } catch {}
         await link.settle()
         XCTAssertFalse(link.isConnected)
         XCTAssertNil(features.active("remote.access"))
-        await fixture.set(.incompatible)
-        do { _ = try await features.client.catalog(); XCTFail("Incompatible protocol accepted") } catch {}
-        await link.settle()
-        XCTAssertFalse(link.isConnected)
         await fixture.set(.ready)
         _ = try await features.client.catalog()
         try await features.updatePreferences { $0.showsRemoteFolders = false }

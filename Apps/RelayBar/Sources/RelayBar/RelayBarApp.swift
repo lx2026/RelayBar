@@ -1,5 +1,4 @@
 import AppKit
-import BridgeProtocol
 import Composition
 import FrameKit
 import HouseStyle
@@ -26,10 +25,8 @@ private struct RelayBarMenuContent: View {
     var body: some View {
         Group {
             if let store = composition.store, composition.login != nil {
-                RelayBarRootView(onRemoteFiles: composition.remoteFiles, remoteFilesOpensFrame: composition.remoteFilesOpensFrame,
-                    onSettings: composition.showSettings,
+                RelayBarRootView(onRemoteFiles: composition.remoteFiles, onSettings: composition.showSettings,
                     serviceLabels: composition.serviceLabels?.labels ?? [:]).environmentObject(store)
-                    .task(id: composition.frameHost.map(ObjectIdentifier.init)) { composition.refreshRemoteFilesHint() }
             } else {
                 VStack(spacing: 12) {
                     Text(composition.errorMessage ?? "Starting RelayBar…")
@@ -61,8 +58,6 @@ private struct RelayBarStatusLabel: View {
 final class RelayBarAppDelegate: NSObject, NSApplicationDelegate {
     let composition: RelayBarComposition
     private var startup: Task<Void, Never>?
-    private var finishedStartup = false
-    private var pendingRemoteFiles = false
     private var termination: Task<Void, Never>?
     /// AppKit's answer to `.terminateLater`; replaceable so a test can see the one reply without ending its process.
     private let replyToTermination: @MainActor (NSApplication, Bool) -> Void
@@ -70,16 +65,18 @@ final class RelayBarAppDelegate: NSObject, NSApplicationDelegate {
     override convenience init() {
         let folder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent(Bundle.main.bundleIdentifier ?? "com.lx2026.RelayBar", isDirectory: true)
+        let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent(Bundle.main.bundleIdentifier ?? "com.lx2026.RelayBar", isDirectory: true)
         let url = folder.appendingPathComponent("preferences.json")
         #if DEBUG
         let previewArguments: Set<String> = [
             "--preview-window", "--remote-files-preview", "--remote-files-live-preview"
         ]
         let preview = !previewArguments.isDisjoint(with: ProcessInfo.processInfo.arguments.dropFirst())
-        self.init(composition: RelayBarComposition(preferencesURL: preview ? nil : url, startsBridge: !preview,
-                                                   readerStorage: preview ? .inMemory : .inApplicationSupport(folder)))
+        self.init(composition: RelayBarComposition(preferencesURL: preview ? nil : url,
+                                                   readerStorage: preview ? .inMemory : .inApplicationSupport(folder, caches: caches)))
         #else
-        self.init(composition: RelayBarComposition(preferencesURL: url, readerStorage: .inApplicationSupport(folder)))
+        self.init(composition: RelayBarComposition(preferencesURL: url, readerStorage: .inApplicationSupport(folder, caches: caches)))
         #endif
     }
 
@@ -94,17 +91,8 @@ final class RelayBarAppDelegate: NSObject, NSApplicationDelegate {
         Self.applyReaderAppState()
         startup = Task {
             await composition.start()
-            finishedStartup = true
-            if pendingRemoteFiles { pendingRemoteFiles = false; composition.openRemoteFiles() }
             configureDebugPreviewIfNeeded()
         }
-    }
-
-    /// Frame's Browse in RelayBar… sends `relaybar://remote-files`, which carries nothing: the Remote Files window
-    /// opens once RelayBar has started, whether it was running or this request launched it. Other URLs are ignored.
-    func application(_ application: NSApplication, open urls: [URL]) {
-        guard urls.contains(where: FrameBridgeEnvironment.isRemoteFilesRequest) else { return }
-        if finishedStartup { composition.openRemoteFiles() } else { pendingRemoteFiles = true }
     }
 
     /// App-wide state the reader needs, set once at launch where it leaves the popover and the tunnels as they are:

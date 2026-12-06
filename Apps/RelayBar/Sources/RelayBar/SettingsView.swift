@@ -1,4 +1,5 @@
 import AppKit
+import Frame
 import HouseStyle
 import PreviewSupport
 import SwiftUI
@@ -10,7 +11,7 @@ enum SettingsLayout {
     static let sizeLimitWidth: CGFloat = 96
 }
 
-/// The Settings window's content: General, Previews, Frame access and About.
+/// RelayBar's own pane of Settings: General, Previews and About.
 /// Its height is always its fitting height, so it never scrolls.
 struct SettingsView: View {
     @HouseTracking private var house
@@ -43,9 +44,6 @@ struct SettingsView: View {
 
             RelayPreviewSettings(composition: composition)
                 .padding(.top, 20)
-
-            FrameAccessBox(composition: composition)
-                .defaultAppStorage(composition.environment.defaults)
 
             aboutBox
                 .padding(.top, 20)
@@ -397,27 +395,6 @@ extension SettingsRow where Note == EmptyView {
     }
 }
 
-/// Frame's access grant, shown only while Open in Frame runs and Frame has been allowed in.
-private struct FrameAccessBox: View {
-    @ObservedObject var composition: RelayBarComposition
-    @AppStorage("frameViewer.readAccess.v1") private var frameAllowed = false
-
-    var body: some View {
-        if frameAllowed, composition.frameHost != nil {
-            SettingsBox {
-                SettingsRow(title: "Frame Viewer", detail: "Remote folder access") {
-                    Button("Revoke", role: .destructive) {
-                        composition.revokeFrame()
-                        frameAllowed = false
-                    }
-                    .foregroundStyle(.red)
-                }
-            }
-            .padding(.top, 20)
-        }
-    }
-}
-
 private struct RelayPreviewSettings: View {
     @HouseTracking private var house
     @ObservedObject var composition: RelayBarComposition
@@ -521,6 +498,8 @@ private extension View {
 final class RelaySettingsWindowController: NSObject, NSWindowDelegate {
     let window: NSWindow
     let about: ApplicationAboutModel
+    /// The pane on show: RelayBar's own or the reader's.
+    let pane = SettingsPaneChoice()
     private let composition: RelayBarComposition
 
     /// `windowType` lets a test put the content in a window that never appears.
@@ -531,7 +510,7 @@ final class RelaySettingsWindowController: NSObject, NSWindowDelegate {
         // The hosting view's minimum and maximum size are both the content's
         // fitting size, so AppKit keeps the window exactly that size as rows
         // appear and disappear.
-        let hosting = NSHostingView(rootView: SettingsWindowContent(composition: composition, about: about))
+        let hosting = NSHostingView(rootView: SettingsWindowContent(composition: composition, about: about, pane: pane))
         hosting.sizingOptions = [.minSize, .intrinsicContentSize, .maxSize]
         window = windowType.init(
             contentRect: NSRect(origin: .zero, size: hosting.fittingSize),
@@ -580,12 +559,50 @@ final class RelaySettingsWindowController: NSObject, NSWindowDelegate {
     }
 }
 
+/// The panes of the one Settings window.
+enum SettingsPane: String, CaseIterable {
+    case general = "General"
+    case viewer = "Viewer"
+}
+
+@MainActor
+final class SettingsPaneChoice: ObservableObject {
+    @Published var pane = SettingsPane.general
+}
+
+/// The one Settings window: RelayBar's pane and the reader's, which works whether or not the reader is open. The
+/// window keeps its fixed width and is as tall as the pane on show.
 private struct SettingsWindowContent: View {
     @HouseTracking private var house
     @ObservedObject var composition: RelayBarComposition
     let about: ApplicationAboutModel
+    @ObservedObject var pane: SettingsPaneChoice
 
     var body: some View {
+        VStack(spacing: 0) {
+            Picker("Settings pane", selection: $pane.pane) {
+                ForEach(SettingsPane.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .fixedSize()
+            .padding(.top, 12)
+            .padding(.bottom, 4)
+            .frame(maxWidth: .infinity)
+            switch pane.pane {
+            case .general:
+                general
+            case .viewer:
+                FrameSettings(settings: composition.readerSettings, reader: composition.reader?.store) { error in
+                    composition.errorMessage = error.localizedDescription
+                }
+                .frame(width: SettingsLayout.width, height: 550)
+            }
+        }
+        .background(HouseColor.panel)
+    }
+
+    @ViewBuilder private var general: some View {
         Group {
             if let store = composition.store, let login = composition.login {
                 SettingsView(

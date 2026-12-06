@@ -44,7 +44,7 @@ public enum BatchTrash {
     for (index, photo) in photos.enumerated() {
       if Task.isCancelled { result.unprocessed = Array(photos[index...]); break }
       guard photo.remote == nil, photo.fileMembers.allSatisfy({ $0.url.isFileURL }) else {
-        result.failures.append(FileActionFailure(photo: photo, reason: "Remote assets must be moved through RelayBar.")); continue
+        result.failures.append(FileActionFailure(photo: photo, reason: "This file is on a remote host and cannot be moved here.")); continue
       }
       let moved = AssetMoves.move(photo.fileMembers, operation: operation)
       if let error = moved.error {

@@ -63,7 +63,7 @@ final class FolderBrowsingTests: XCTestCase {
       response.entries = names.map { BridgeEntry(name: $0, path: "/notes/" + $0,
         directory: false, size: 7, modified: "0", fingerprint: $0) }
       return response
-    }, cacheRoot: root, sharedRoot: { root })
+    }, cacheRoot: root, transferRoot: { root })
     let store = makeRemoteStore(defaults: defaults(), remoteFolderLoader: { source, path in
       try await client.list(source: source, path: path)
     })

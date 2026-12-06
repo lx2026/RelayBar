@@ -20,8 +20,8 @@ struct FramePreferenceValues: Codable, Equatable, Sendable {
     func layout(for root: UUID) -> FrameViewMode { layouts[root.uuidString] ?? .inspect }
 }
 
-/// Everything Frame stores about the user's choices. Catalog records, bookmarks, favourites and
-/// RelayBar's access grants stay in their own stores.
+/// Everything the reader stores about the user's choices. Catalog records, bookmarks and favourites stay in their own
+/// store; plugin choices are the app's, kept with its own preferences.
 struct FramePreferenceDocument: Codable, Equatable {
     struct Preview: Codable, Equatable {
         var enabled = true
@@ -36,18 +36,17 @@ struct FramePreferenceDocument: Codable, Equatable {
     var previews: [String: Preview] = [:]
     /// Folders known before layouts were remembered open in the contact sheet. Applied once, when the catalog first opens.
     var importedDocumentLayouts = false
-    /// Only plugins the user switched away from their default are stored.
-    var plugins = PluginChoices()
 
     @MainActor
     func preview(_ kind: String) -> Preview {
         previews[kind] ?? Preview(maximumBytes: FrameComposition.descriptors.first { $0.id == kind }?.maximumBytes ?? 0)
     }
 
-    /// The descriptor a format runs with: its fixed extensions and the chosen limit.
+    /// The descriptor a format runs with: its fixed extensions, with More Image Formats when it is on, and the chosen
+    /// limit.
     @MainActor
-    func descriptor(_ base: PreviewDescriptor) -> PreviewDescriptor {
-        PreviewDescriptor(id: base.id, title: base.title, extensions: base.id == "image" ? PreviewFileTypes.images(extended: plugins.isEnabled(PreviewPlugins.moreImages)) : base.extensions,
+    func descriptor(_ base: PreviewDescriptor, extendedImages: Bool = true) -> PreviewDescriptor {
+        PreviewDescriptor(id: base.id, title: base.title, extensions: base.id == "image" ? PreviewFileTypes.images(extended: extendedImages) : base.extensions,
                           maximumBytes: min(base.maximumBytes, preview(base.id).maximumBytes))
     }
 
@@ -64,7 +63,7 @@ struct FramePreferenceDocument: Codable, Equatable {
 }
 
 extension FramePreferenceDocument {
-    /// Reads every key as before. A document written before plugins existed has no `plugins` key and gets the defaults.
+    /// Reads every key as before. A `plugins` key written by earlier versions is ignored: the app holds those choices.
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         recentFiles = try container.decodeIfPresent([String: [String]].self, forKey: .recentFiles) ?? [:]
@@ -72,7 +71,6 @@ extension FramePreferenceDocument {
         display = try container.decode(FramePreferenceValues.self, forKey: .display)
         previews = try container.decode([String: Preview].self, forKey: .previews)
         importedDocumentLayouts = try container.decode(Bool.self, forKey: .importedDocumentLayouts)
-        plugins = try container.decodeIfPresent(PluginChoices.self, forKey: .plugins) ?? PluginChoices()
     }
 }
 
@@ -131,6 +129,70 @@ final class FramePreferences {
                 }
             }
             document.importedDocumentLayouts = true
+        }
+    }
+}
+
+/// The reader's settings, readable and changeable whether or not the reader is open. The app keeps one for its whole
+/// run and hands it to each opening of the reader, so the reader's preference document has one owner and one writer.
+/// While the reader is open a change goes through it and applies to its features at once; while it is closed the
+/// change is only stored, and applies when the reader next opens.
+@MainActor
+public final class ReaderSettings: ObservableObject {
+    let preferences: FramePreferences
+    /// The app's plugin choices. The reader's plugins, and More Image Formats, follow these.
+    @Published public var plugins: PluginChoices
+    /// The open reader, from its start until it begins to stop.
+    weak var composition: FrameComposition?
+    private var observation: AnyCancellable?
+
+    /// `url` is the reader's preference document; nil keeps it in memory. `defaults` holds the oldest preferences,
+    /// read once when the document is first made.
+    public init(url: URL?, defaults: UserDefaults = .standard, plugins: PluginChoices = PluginChoices()) {
+        preferences = FramePreferences(url: url)
+        preferences.configure(defaults: defaults)
+        self.plugins = plugins
+        observation = preferences.store.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
+    }
+
+    /// Reads the saved document the first time; later calls do nothing.
+    public func load() throws { try preferences.load() }
+
+    public var showsRemoteFolders: Bool { preferences.value.showsRemoteFolders }
+
+    public func isEnabled(_ kind: String) -> Bool { preferences.store.value.preview(kind).enabled }
+
+    public func maximumBytes(_ kind: String) -> Int64? {
+        FrameComposition.descriptors.first(where: { $0.id == kind }).map { preferences.store.value.descriptor($0).maximumBytes }
+    }
+
+    public func setShowsRemoteFolders(_ value: Bool) async throws {
+        if let composition { return try await composition.updatePreferences { $0.showsRemoteFolders = value } }
+        try load()
+        try preferences.store.update { $0.display.showsRemoteFolders = value }
+    }
+
+    public func setEnabled(_ kind: String, _ enabled: Bool) async throws {
+        if let composition { return try await composition.setEnabled(kind, enabled) }
+        try updatePreview(kind) { $0.enabled = enabled }
+    }
+
+    public func setMaximumBytes(_ kind: String, _ bytes: Int64) async throws {
+        guard let descriptor = FrameComposition.descriptors.first(where: { $0.id == kind }), bytes > 0, bytes <= descriptor.maximumBytes else {
+            throw CompositionError("Invalid preview size limit.")
+        }
+        if let composition { return try await composition.setMaximumBytes(kind, bytes) }
+        try updatePreview(kind) { $0.maximumBytes = bytes }
+    }
+
+    /// Validated by the document itself, as every write is.
+    private func updatePreview(_ kind: String, _ change: (inout FramePreferenceDocument.Preview) -> Void) throws {
+        guard FrameComposition.descriptors.contains(where: { $0.id == kind }) else { throw CompositionError("Unknown preview format.") }
+        try load()
+        try preferences.store.update { document in
+            var preview = document.preview(kind)
+            change(&preview)
+            document.previews[kind] = preview
         }
     }
 }

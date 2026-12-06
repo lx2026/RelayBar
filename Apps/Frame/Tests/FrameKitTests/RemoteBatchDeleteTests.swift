@@ -26,7 +26,7 @@ final class RemoteBatchDeleteTests: XCTestCase {
     XCTAssertEqual(requests.filter { $0.operation == "deleteBatch" }.count, 1)
     XCTAssertEqual(requests.first { $0.operation == "deleteBatch" }?.targets?.count, 100)
     XCTAssertEqual(requests.filter { $0.operation == "list" }.count, 1)
-    XCTAssertFalse(requests.contains { ["delete", "fetch", "rememberOpen"].contains($0.operation) })
+    XCTAssertFalse(requests.contains { ["delete", "fetch"].contains($0.operation) })
     XCTAssertEqual(failures.map { $0.photo.name }, ["40.jpg"])
   }
 }

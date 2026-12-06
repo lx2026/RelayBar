@@ -344,7 +344,7 @@ final class DocumentPreviewTests: XCTestCase {
   @MainActor func testRemoteWebKitFetchesOnlyRequestedResourcesAndRefreshesChangedBytes() async throws {
     QuietWindow.prepareTestProcess()
     let root = try root(), fixture = DocumentBridgeFixture(root: root)
-    let client = RelayRemoteClient(transport: { try await fixture.send($0) }, cacheRoot: root.appendingPathComponent("cache"), sharedRoot: { root })
+    let client = RelayRemoteClient(transport: { try await fixture.send($0) }, cacheRoot: root.appendingPathComponent("cache"), transferRoot: { root })
     let source = BridgeSource(id: String(repeating: "d", count: 64), name: "Documents")
     let listing = try await client.list(source: source, path: "/project")
     XCTAssertEqual(listing.files.count, 6)
@@ -384,7 +384,7 @@ final class DocumentPreviewTests: XCTestCase {
     try Data("<h1>First</h1>".utf8).write(to: first.appendingPathComponent("page.html"))
     try Data("first's own".utf8).write(to: first.appendingPathComponent("own.txt"))
     let fixture = HandoverFixture(root: shared)
-    let client = RelayRemoteClient(transport: { try await fixture.send($0) }, cacheRoot: shared.appendingPathComponent("cache"), sharedRoot: { shared })
+    let client = RelayRemoteClient(transport: { try await fixture.send($0) }, cacheRoot: shared.appendingPathComponent("cache"), transferRoot: { shared })
     let source = BridgeSource(id: String(repeating: "d", count: 64), name: "Second")
     let renderer = DocumentRenderer(client: client)
     let window = QuietWindow(size: NSSize(width: 900, height: 700), styleMask: [.titled])
@@ -419,7 +419,7 @@ final class DocumentPreviewTests: XCTestCase {
   @MainActor func testComposedRemoteDocumentFreezesWithoutAuthorityAndReloadsAfterReconnect() async throws {
     QuietWindow.prepareTestProcess()
     let root = try root(), fixture = DocumentBridgeFixture(root: root)
-    let link = FrameRemoteLink(transport: { try await fixture.send($0) }, sharedRoot: { root })
+    let link = FrameRemoteLink(transport: { try await fixture.send($0) }, transferRoot: { root })
     let features = FrameComposition(link: link)
     _ = try await features.client.catalog()
     let source = BridgeSource(id: String(repeating: "d", count: 64), name: "Documents")
@@ -522,7 +522,7 @@ private actor HandoverFixture {
         BridgeEntry(name: $0, path: "/second/" + $0, directory: false, size: Int64(files[$0]!.count), modified: "0", fingerprint: $0)
       }
     case "fetch":
-      let name = request.name!, job = UUID(), folder = "FrameTransfers-fixture/\(job)"
+      let name = request.name!, job = UUID(), folder = "Transfers-fixture/\(job)"
       fetches.append(name)
       if name == "page.html" { await gate.wait(name) }
       let directory = root.appendingPathComponent(folder)
@@ -571,7 +571,7 @@ private actor DocumentBridgeFixture {
     case "catalog": response.sources = [BridgeSource(id: String(repeating: "d", count: 64), name: "Documents")]
     case "list": response.listingID = UUID(); response.entries = files.keys.sorted().map(entry)
     case "fetch":
-      let name = request.name!, job = UUID(), folder = "FrameTransfers-fixture/\(job)"
+      let name = request.name!, job = UUID(), folder = "Transfers-fixture/\(job)"
       fetches.append(name)
       let directory = root.appendingPathComponent(folder)
       try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)

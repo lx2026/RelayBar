@@ -171,7 +171,7 @@ final class SearchSnapshotTests: XCTestCase {
     let catalog = try ModelContainer(for: FrameCatalogStore.schema, configurations: ModelConfiguration(isStoredInMemoryOnly: true))
     let (window, host) = show(FrameRootView(store: store, modelContainer: catalog))
     try await searchAndSettle(store, "harbor")
-    XCTAssertEqual(store.searchSummary.notices, ["Update RelayBar to search the whole library"])
+    XCTAssertEqual(store.searchSummary.notices, [])
     try await record(host, in: window, "remote", to: directory)
     store.presentOpenChooser()
     try await waitUntil { TypingGuard.field(for: window.firstResponder) == .quickOpen }

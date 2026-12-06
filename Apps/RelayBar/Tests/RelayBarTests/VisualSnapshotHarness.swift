@@ -387,8 +387,6 @@ final class VisualSnapshotHarness: XCTestCase {
 
         let standard = try await settingsFixture()
         let approval = try await settingsFixture(loginStatus: .requiresApproval)
-        let frame = try await settingsFixture(frameAccess: true)
-        XCTAssertNotNil(frame.composition.frameHost)
         let checked = try await settingsFixture(copied: true)
         checked.composition.updates.checkForUpdates()
         checked.updates.complete(with: .upToDate)
@@ -401,7 +399,7 @@ final class VisualSnapshotHarness: XCTestCase {
         try await waiting.composition.setPreviewEnabled("html", false)
 
         let fixtures = [
-            ("default", standard), ("login-approval", approval), ("frame-access", frame),
+            ("default", standard), ("login-approval", approval),
             ("update-status", checked), ("update-waiting", waiting)
         ]
         var heights: [String: CGFloat] = [:]
@@ -415,8 +413,16 @@ final class VisualSnapshotHarness: XCTestCase {
                 )
             }
         }
+        // The reader's pane, while the reader is closed: a form of its own, which may scroll.
+        standard.controller.pane.pane = .viewer
+        for appearance in [NSAppearance.Name.aqua, .darkAqua] {
+            let label = appearance == .aqua ? "light" : "dark"
+            _ = try captureSettingsWindow(standard.controller, appearance: appearance, scrolls: true,
+                                          to: outputDirectory.appendingPathComponent("settings-viewer-\(label).png"))
+        }
+        standard.controller.pane.pane = .general
         let base = try XCTUnwrap(heights["default"])
-        for name in ["login-approval", "frame-access", "update-status", "update-waiting"] {
+        for name in ["login-approval", "update-status", "update-waiting"] {
             XCTAssertGreaterThan(try XCTUnwrap(heights[name]), base, "\(name) adds a line or a box to Settings")
         }
     }
@@ -484,30 +490,22 @@ final class VisualSnapshotHarness: XCTestCase {
 
     private func settingsFixture(
         loginStatus: LoginItemStatus = .enabled,
-        frameAccess: Bool = false,
         copied: Bool = false
     ) async throws -> SettingsFixture {
         let suite = "RelayBarSettingsWindow.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        // Short, because a socket's path is limited to 104 bytes.
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent("rbs-\(UUID().uuidString.prefix(8))")
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        defaults.set(frameAccess, forKey: "frameViewer.readAccess.v1")
         let updates = SnapshotUpdateService()
         let composition = RelayBarComposition(
-            defaults: defaults, startsBridge: frameAccess, showsWindows: false,
+            defaults: defaults, showsWindows: false,
             makeCatalog: { RemoteServerCatalog(defaults: defaults, sshConfigURL: URL(fileURLWithPath: "/nonexistent")) },
             makeTunnels: { TunnelStore(defaults: defaults, persistsRetryLimit: false) },
             makeUpdates: { _ in updates },
             loginService: LoginItemServiceSpy(status: loginStatus),
-            recoveryEvents: SilentRecoveryEvents(),
-            frameInstalled: frameAccess,
-            bridgeRoot: { root }
+            recoveryEvents: SilentRecoveryEvents()
         )
         addTeardownBlock {
             await composition.stop()
             UserDefaults.standard.removePersistentDomain(forName: suite)
-            try? FileManager.default.removeItem(at: root)
         }
         await composition.start()
         XCTAssertNil(composition.errorMessage)
@@ -523,6 +521,7 @@ final class VisualSnapshotHarness: XCTestCase {
     private func captureSettingsWindow(
         _ controller: RelaySettingsWindowController,
         appearance: NSAppearance.Name,
+        scrolls: Bool = false,
         to url: URL
     ) throws -> CGFloat {
         let window = try XCTUnwrap(controller.window as? QuietSettingsWindow)
@@ -542,7 +541,7 @@ final class VisualSnapshotHarness: XCTestCase {
             content.frame.height, content.fittingSize.height, accuracy: 0.5,
             "The window is exactly as tall as its content"
         )
-        XCTAssertNil(firstScrollView(in: content), "Settings never scrolls")
+        if !scrolls { XCTAssertNil(firstScrollView(in: content), "RelayBar's pane never scrolls") }
 
         let rep = try XCTUnwrap(content.bitmapImageRepForCachingDisplay(in: content.bounds))
         content.cacheDisplay(in: content.bounds, to: rep)

@@ -1,11 +1,10 @@
-import AppKit
 import BridgeProtocol
 import Combine
 import Composition
 import Foundation
 
-/// Discovery and the authenticated session, owned by one feature. While that feature runs, the link
-/// probes RelayBar, fills the session slot when a v6 catalog authenticates, and clears it the moment
+/// Discovery and the session, owned by one feature. While that feature runs, the link opens a session when the
+/// reader first asks for a remote folder, fills the session slot once the catalog answers, and clears it the moment
 /// the session ends. Everything remote depends on that slot; nothing outside drives it.
 @MainActor
 public final class FrameRemoteLink: ObservableObject {
@@ -14,18 +13,16 @@ public final class FrameRemoteLink: ObservableObject {
         case unavailable(String)
     }
 
-    /// One connection to RelayBar: how to send on it and how to end it.
+    /// One session with the app's remote-file service: how to send on it and how to end it.
     public struct Connection: Sendable {
         public let transport: RelayRemoteClient.Transport
         public let close: @Sendable () -> Void
-        /// True when the connection reports its own end, so liveness needs no periodic request.
-        public let reportsEnd: Bool
-        public init(transport: @escaping RelayRemoteClient.Transport, close: @escaping @Sendable () -> Void = {}, reportsEnd: Bool = false) {
-            self.transport = transport; self.close = close; self.reportsEnd = reportsEnd
+        public init(transport: @escaping RelayRemoteClient.Transport, close: @escaping @Sendable () -> Void = {}) {
+            self.transport = transport; self.close = close
         }
     }
-    /// Makes a connection. `ended` is called once if RelayBar ends it.
-    public typealias Connector = @Sendable (_ ended: @escaping @Sendable (BridgeError) -> Void) -> Connection
+    /// Makes a connection. `ended` is called once if the service ends it.
+    public typealias Connector = @MainActor (_ ended: @escaping @MainActor (BridgeError) -> Void) -> Connection
 
     /// One load of the link feature.
     @MainActor
@@ -46,49 +43,40 @@ public final class FrameRemoteLink: ObservableObject {
     public var isConnected: Bool { state == .connected && active?.client != nil }
     public var message: String {
         switch state {
-        case .hidden: return "Remote folders are hidden. Enable them in Frame Settings."
-        case .connecting: return "Connecting to RelayBar…"
+        case .hidden: return Self.hiddenMessage
+        case .connecting: return "Connecting…"
         case .unavailable(let message): return message
-        default: return "Open RelayBar, then retry the remote connection."
+        default: return "Remote folders are unavailable. Retry in a moment."
         }
     }
+    public static let hiddenMessage = "Remote folders are hidden. Enable them in Settings."
     public var didWithdraw: ((String) -> Void)?
     private let connector: Connector
-    private let automaticallyConnect: Bool
     private let progress: @Sendable (String, String?) -> Void
-    private let sharedRoot: @Sendable () throws -> URL
+    private let transferRoot: @Sendable () throws -> URL
     private var active: Active?
     private var hidden = false
     weak var runtime: FeatureRuntime?
     /// Starts the composition if a view asks to connect before it has.
     var ensureStarted: (@MainActor () async throws -> Void)?
 
-    /// With no transport, each session is one authenticated connection to RelayBar's socket.
-    /// A supplied transport (fixtures) has no connection behind it and is checked periodically instead.
-    public init(transport: RelayRemoteClient.Transport? = nil,
-                automaticallyConnect: Bool = false,
-                sharedRoot: @escaping @Sendable () throws -> URL = { try FrameBridgeEnvironment.root() },
-                progress: @escaping @Sendable (String, String?) -> Void = { _, _ in }) {
-        if let transport { connector = { _ in Connection(transport: transport) } }
-        else { connector = Self.socket() }
-        self.automaticallyConnect = automaticallyConnect; self.progress = progress
-        self.sharedRoot = sharedRoot
+    /// A fixed transport with nothing behind it, for fixtures.
+    public convenience init(transport: @escaping RelayRemoteClient.Transport,
+                            transferRoot: @escaping @Sendable () throws -> URL = { FileManager.default.temporaryDirectory },
+                            progress: @escaping @Sendable (String, String?) -> Void = { _, _ in }) {
+        self.init(connector: { _ in Connection(transport: transport) }, transferRoot: transferRoot, progress: progress)
     }
 
-    public init(connector: @escaping Connector, automaticallyConnect: Bool = false,
-                sharedRoot: @escaping @Sendable () throws -> URL = { try FrameBridgeEnvironment.root() },
+    /// `transferRoot` is where the service leaves fetched originals, which the client moves into its own cache.
+    public init(connector: @escaping Connector,
+                transferRoot: @escaping @Sendable () throws -> URL = { FileManager.default.temporaryDirectory },
                 progress: @escaping @Sendable (String, String?) -> Void = { _, _ in }) {
-        self.connector = connector; self.automaticallyConnect = automaticallyConnect; self.progress = progress
-        self.sharedRoot = sharedRoot
+        self.connector = connector; self.progress = progress; self.transferRoot = transferRoot
     }
 
-    /// One `BridgeChannel` per session. The peer is verified once, when the connection opens.
-    public static func socket(_ url: URL? = nil, verifyPeer: (@Sendable (Int32) throws -> Void)? = nil) -> Connector {
-        { ended in
-            let channel = verifyPeer.map { BridgeChannel(socketURL: url, verifyPeer: $0, onClose: ended) }
-                ?? BridgeChannel(socketURL: url, onClose: ended)
-            return Connection(transport: { try await channel.exchange($0) }, close: { channel.close() }, reportsEnd: true)
-        }
+    /// A link with no remote-file service behind it: every session fails as unavailable.
+    public static func unavailable() -> FrameRemoteLink {
+        FrameRemoteLink(transport: { _ in throw BridgeError("Remote folders are unavailable.", sessionFailure: .unavailable) })
     }
 
     /// Presentation only: whether the feature exists is decided by the tree.
@@ -109,22 +97,6 @@ public final class FrameRemoteLink: ObservableObject {
         }
         self.active = active
         state = .idle
-        let center = NSWorkspace.shared.notificationCenter
-        let quit = center.addObserver(forName: NSWorkspace.didTerminateApplicationNotification, object: nil, queue: .main) { [weak self] note in
-            guard let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
-                  app.bundleIdentifier == FrameBridgeEnvironment.relayBundle else { return }
-            MainActor.assumeIsolated { self?.withdraw("RelayBar quit. Open it, then retry.") }
-        }
-        try context.effect("relay quit observer") { center.removeObserver(quit) }
-        try context.task("relay liveness") { [weak self] in
-            while !Task.isCancelled {
-                do { try await Task.sleep(for: .seconds(3)) } catch { return }
-                guard let self else { return }
-                // A connection that reports its own end needs no periodic request while it is up.
-                if isConnected, self.active?.connection?.reportsEnd == true { continue }
-                if automaticallyConnect || state != .idle { await check() }
-            }
-        }
     }
 
     /// The link feature itself is being withdrawn: hidden in Settings, or the app is closing.
@@ -187,10 +159,8 @@ public final class FrameRemoteLink: ObservableObject {
         if let probe = active.probe { await probe.value; return }
         let token = active.session, existing = active.client
         // A new session gets its own connection; RelayBar ending it ends the session at once.
-        let connection = existing == nil ? connector { [weak self] error in
-            Task { @MainActor in self?.failed(error, session: token) }
-        } : nil
-        let client = existing ?? RelayRemoteClient(transport: connection!.transport, sharedRoot: sharedRoot, progress: progress,
+        let connection = existing == nil ? connector { [weak self] error in self?.failed(error, session: token) } : nil
+        let client = existing ?? RelayRemoteClient(transport: connection!.transport, transferRoot: transferRoot, progress: progress,
             sessionFailure: { [weak self] error in await self?.failed(error, session: token) })
         if existing == nil { state = .connecting }
         let task = try? active.context.task("relay probe") { [weak self] in
@@ -231,13 +201,13 @@ struct RelayLinkFeature: Feature {
     func run(_ context: FeatureContext) async throws { try link.run(context, slot: session) }
 }
 
-/// A session supplied directly instead of through RelayBar, for fixtures and the verification bundle.
+/// A session supplied directly instead of through the app's service, for fixtures.
 @MainActor
 public final class FixedRemoteSession {
     let value: any RemoteAssetServing
     fileprivate var slot: Slot<any RemoteAssetServing>?
     public init(_ value: any RemoteAssetServing) { self.value = value }
-    /// Ends the session as RelayBar would: every remote feature stops admitting work before this returns.
+    /// Ends the session as the service would: every remote feature stops admitting work before this returns.
     public func withdraw() { slot?.clear() }
     public func restore() { slot?.set(value) }
 }
@@ -288,15 +258,8 @@ public final class ComposedRemoteAccess: RemoteAssetServing {
         if access.value == nil { try await link.connect() }
         return try await use { try await $0.catalog() }
     }
-    public func handoff(_ nonce: UUID) async throws -> BridgeHandoff {
-        if access.value == nil { try await link.connect() }
-        return try await use { try await $0.handoff(nonce) }
-    }
     public func list(source: BridgeSource, path: String) async throws -> ScanResult {
         try await use { try await $0.list(source: source, path: path) }
-    }
-    public func rememberOpen(source: BridgeSource, path: String) async throws {
-        try await use { try await $0.rememberOpen(source: source, path: path) }
     }
     public func resolve(_ photo: PhotoItem, includeCompanions: Bool, allowVideo: Bool, priority: Int) async throws -> PhotoItem {
         if photo.remote == nil { return photo }

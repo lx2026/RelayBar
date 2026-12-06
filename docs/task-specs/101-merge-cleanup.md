@@ -20,7 +20,7 @@ Excluded: publishing the website or a release.
 ## Work
 
 1. **Settings.** One arrangement of the combined Settings window, with no pane that repeats another.
-2. **Bridge leftovers.** Reduce the request and response layer between the reader and the remote file service to what an in-process call needs; drop the app-group entitlement once nothing reads the group container.
+2. **Bridge leftovers.** Reduce the request and response layer between the reader and the remote file service to what an in-process call needs; the app-group entitlement stays for as long as the carry-over of Task 099 reads the old group container, and is removed only together with that carry-over.
 3. **Dead code.** Whatever in either code base served only the second app or the removed window and is still present after Tasks 099 and 100 is removed: unused services, feature nodes, preference fields, defaults keys, resources, fixtures and tests. Two implementations of one thing become one.
 4. **Names inside the code.** Rename modules, targets and directories that still say Frame where that is mechanical and safe; keep the on-disk names Task 099 keeps.
 5. **Records.** README, system specs, `ux-parity.md` (the Frame column folds into RelayBar's), `AGENTS.md`, the website source, CI, the Makefile and the release scripts describe one app.

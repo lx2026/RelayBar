@@ -21,23 +21,6 @@ final class RemoteTests: XCTestCase {
     XCTAssertFalse(FrameBridgeEnvironment.validName("../a"))
     XCTAssertFalse(FrameBridgeEnvironment.validSource(BridgeSource(id: "bad/host", name: "Fixture")))
   }
-  func testRememberOpenIsSeparateValidatedV2Request() async throws {
-    let client = RelayRemoteClient(transport: { request in
-      XCTAssertEqual(request.operation, "rememberOpen")
-    XCTAssertEqual(request.version, FrameBridgeEnvironment.protocolVersion)
-      XCTAssertEqual(request.sourceID, String(repeating: "a", count: 64))
-      XCTAssertEqual(request.path, "/photos")
-      XCTAssertNil(request.listingID)
-      return BridgeResponse()
-    })
-    try await client.rememberOpen(source: source, path: "/photos")
-    for path in ["relative", "/photos/../secret"] {
-      do { try await client.rememberOpen(source: source, path: path); XCTFail("Invalid path remembered") } catch {}
-    }
-    let refused = RelayRemoteClient(transport: { _ in BridgeResponse(error: "Access revoked") })
-    do { try await refused.rememberOpen(source: source, path: "/photos"); XCTFail("Expected refusal") }
-    catch { XCTAssertEqual(error.localizedDescription, "Access revoked") }
-  }
   func testListingPairsJSONWithoutFetchingAndKeepsFavoritesStable() async throws {
     let client = client([entry("one.png"), entry("one.png.json"), entry("two.jpg"), entry("two.png"), entry("two.json"), entry("nested", directory: true)])
     let first = try await client.list(source: source, path: "/photos")
@@ -124,13 +107,13 @@ final class RemoteTests: XCTestCase {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent("FrameRemoteTest-\(UUID())")
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: root) }
-    let job = UUID(), folder = "FrameTransfers-\(UUID())/\(job)"
+    let job = UUID(), folder = "Transfers-\(UUID())/\(job)"
     let directory = root.appendingPathComponent(folder)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     let data = Data("image-bytes!".utf8)
     try data.write(to: directory.appendingPathComponent("a.jpg"))
     let transfer = FixtureTransport(entries: [entry("a.jpg")], job: job, path: folder + "/a.jpg")
-    let client = RelayRemoteClient(transport: { try await transfer.send($0) }, cacheRoot: root.appendingPathComponent("private"), sharedRoot: { root })
+    let client = RelayRemoteClient(transport: { try await transfer.send($0) }, cacheRoot: root.appendingPathComponent("private"), transferRoot: { root })
     let photo = try await client.list(source: source, path: "/photos").photos[0]
     async let first = client.resolve(photo)
     async let second = client.resolve(photo)
@@ -148,11 +131,11 @@ final class RemoteTests: XCTestCase {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent("FrameRemoteTest-\(UUID())")
     defer { try? FileManager.default.removeItem(at: root) }
     // The mark fuses with the slash before it into one Swift character, but the name is ordinary to the file system.
-    let name = "\u{301}accent.png", job = UUID(), folder = "FrameTransfers-\(UUID())/\(job)"
+    let name = "\u{301}accent.png", job = UUID(), folder = "Transfers-\(UUID())/\(job)"
     try FileManager.default.createDirectory(at: root.appendingPathComponent(folder), withIntermediateDirectories: true)
     try Data("accent-bytes".utf8).write(to: root.appendingPathComponent(folder + "/" + name))
     let transfer = FixtureTransport(entries: [entry(name)], job: job, path: folder + "/" + name)
-    let client = RelayRemoteClient(transport: { try await transfer.send($0) }, cacheRoot: root.appendingPathComponent("private"), sharedRoot: { root })
+    let client = RelayRemoteClient(transport: { try await transfer.send($0) }, cacheRoot: root.appendingPathComponent("private"), transferRoot: { root })
     let listed = try await client.list(source: source, path: "/photos").photos
     let photo = try XCTUnwrap(listed.first)
     let local: PhotoItem
@@ -177,14 +160,14 @@ final class RemoteTests: XCTestCase {
   @MainActor func testSelectedRemoteVideoDownloadsOnceAndPlaysNativelyWithoutHostPreviewTools() async throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent("FrameVideoTest-\(UUID())")
     defer { try? FileManager.default.removeItem(at: root) }
-    let job = UUID(), folder = "FrameTransfers-fixture/\(job)"
+    let job = UUID(), folder = "Transfers-fixture/\(job)"
     let directory = root.appendingPathComponent(folder)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     let sourceFile = Bundle.module.resourceURL!.appendingPathComponent("Fixtures/landscape.mp4")
     try FileManager.default.copyItem(at: sourceFile, to: directory.appendingPathComponent("a.mp4"))
     let size = Int64(try sourceFile.resourceValues(forKeys: [.fileSizeKey]).fileSize!)
     let transport = FixtureTransport(entries: [entry("a.mp4", size: size)], job: job, path: folder + "/a.mp4")
-    let client = RelayRemoteClient(transport: { try await transport.send($0) }, cacheRoot: root.appendingPathComponent("private"), sharedRoot: { root })
+    let client = RelayRemoteClient(transport: { try await transport.send($0) }, cacheRoot: root.appendingPathComponent("private"), transferRoot: { root })
     let photo = try await client.list(source: source, path: "/photos").photos[0]
     let player = PlaybackController()
     let metadata = VideoMetadataReader()
@@ -221,21 +204,20 @@ final class RemoteTests: XCTestCase {
         XCTAssertTrue(changed)
         XCTAssertEqual(error.localizedDescription, "The remote asset changed. Refresh before changing it.")
       }
-      let counts = await transport.counts, remembered = await transport.remembered
+      let counts = await transport.counts
       XCTAssertEqual(counts.0, 2)
       XCTAssertEqual(counts.1, changed ? 0 : 1)
-      XCTAssertEqual(remembered, 0)
     }
   }
   private func checkRenewal(changed: Bool) async throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent("FrameRenewal-\(UUID())")
     let transport = ExpiringListingTransport(changed: changed)
     let job = transport.job
-    let directory = root.appendingPathComponent("FrameTransfers-fixture/\(job)")
+    let directory = root.appendingPathComponent("Transfers-fixture/\(job)")
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     try Data("image-bytes!".utf8).write(to: directory.appendingPathComponent("a.jpg"))
     defer { try? FileManager.default.removeItem(at: root) }
-    let client = RelayRemoteClient(transport: { await transport.send($0) }, cacheRoot: root.appendingPathComponent("private"), sharedRoot: { root })
+    let client = RelayRemoteClient(transport: { await transport.send($0) }, cacheRoot: root.appendingPathComponent("private"), transferRoot: { root })
     let photo = try await client.list(source: source, path: "/photos").photos[0]
     for n in 0..<40 { _ = try await client.list(source: source, path: "/other\(n)") }
     do {
@@ -249,8 +231,6 @@ final class RemoteTests: XCTestCase {
     let counts = await transport.counts
     XCTAssertEqual(counts.0, 2)
     XCTAssertEqual(counts.1, changed ? 0 : 1)
-    let remembered = await transport.remembered
-    XCTAssertEqual(remembered, 0, "Thumbnail renewal is passive")
     await client.clear()
   }
 }
@@ -260,12 +240,10 @@ private actor ExpiringListingTransport {
   let changed: Bool
   var listings: [UUID] = []
   var targetLists = 0, downloads = 0
-  var remembered = 0
   var counts: (Int, Int) { (targetLists, downloads) }
   init(changed: Bool) { self.changed = changed }
   func send(_ request: BridgeRequest) -> BridgeResponse {
     var response = BridgeResponse()
-    if request.operation == "rememberOpen" { remembered += 1 }
     if request.operation == "list" {
       let id = UUID(); listings.append(id)
       if listings.count > 32 { listings.removeFirst() }
@@ -281,7 +259,7 @@ private actor ExpiringListingTransport {
         return BridgeResponse(error: "Refresh this remote folder before downloading.")
       }
       downloads += 1; response.jobID = job
-      response.cacheRelativePath = "FrameTransfers-fixture/\(job)/a.jpg"
+      response.cacheRelativePath = "Transfers-fixture/\(job)/a.jpg"
       if request.operation == "archive" { var result = BridgeAssetResult(); result.recordID = UUID(); response.asset = result }
     }
     return response

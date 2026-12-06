@@ -14,13 +14,13 @@ final class ReaderTestHost {
 
 extension FrameComposition {
   /// A reader in a runtime of its own. The host lives as long as the reader does.
-  convenience init(link: FrameRemoteLink? = nil, preferencesURL: URL? = nil, connectAutomatically: Bool = false,
+  convenience init(link: FrameRemoteLink? = nil, settings: ReaderSettings? = nil, preferencesURL: URL? = nil,
                    fileFeatures: FrameFileFeatures? = nil, mediaFeatures: FrameMediaFeatures? = nil,
                    libraryFeatures: FrameLibraryFeatures? = nil, remoteSession: FixedRemoteSession? = nil,
                    additionalFeatures: [FeatureNode] = []) {
     let host = ReaderTestHost()
     self.init(mount: FrameFeatureMount(runtime: host.runtime, path: nil, apply: { try host.apply() }), link: link,
-              preferencesURL: preferencesURL, connectAutomatically: connectAutomatically, fileFeatures: fileFeatures,
+              settings: settings, preferencesURL: preferencesURL, fileFeatures: fileFeatures,
               mediaFeatures: mediaFeatures, libraryFeatures: libraryFeatures, remoteSession: remoteSession,
               additionalFeatures: additionalFeatures)
     host.reader = self

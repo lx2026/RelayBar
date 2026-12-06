@@ -24,9 +24,6 @@
     <string>public.app-category.developer-tools</string>
     <key>LSUIElement</key>
     <true/>
-    <key>CFBundleURLTypes</key>
-    <array><dict><key>CFBundleURLName</key><string>RelayBar Remote Files request</string>
-    <key>CFBundleURLSchemes</key><array><string>relaybar</string></array></dict></array>
     <key>NSHighResolutionCapable</key>
     <true/>
     <key>CFBundleIconName</key>

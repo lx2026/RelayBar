@@ -1,6 +1,7 @@
 import AppKit
 import Composition
 import CompositionFixtures
+import DocumentReview
 import Frame
 @testable import FrameKit
 import XCTest
@@ -275,6 +276,215 @@ final class ReaderHostTests: XCTestCase {
         XCTAssertEqual(replies, [true], "one reply")
     }
 
+    // MARK: Remote Files…, Upload and Download…, Open in Viewer
+
+    /// The popover's Remote Files… opens the reader on its start page and, when it is open, goes back to it, except
+    /// while a comment is being written.
+    func testRemoteFilesShowsTheStartPageAndLeavesWorkInProgressAlone() async throws {
+        let fixture = try HostFixture(showsWindows: false)
+        addTeardownBlock { await fixture.close() }
+        await fixture.app.start()
+        fixture.app.remoteFiles()
+        let opened = await waitUntil { fixture.app.reader != nil }
+        XCTAssertTrue(opened)
+        let session = try XCTUnwrap(fixture.app.reader)
+        let store = session.store
+        await store.start(modelContext: session.container.mainContext)
+        XCTAssertNil(store.activeRootID, "the reader opens on its start page")
+
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("ReaderStartPage-\(UUID())")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: folder) }
+        try Data("# Notes".utf8).write(to: folder.appendingPathComponent("notes.md"))
+        await store.openRoot(folder)
+        XCTAssertNotNil(store.activeRootID)
+        let requests = store.startFocusRequests
+        await fixture.app.showStartPage()
+        XCTAssertNil(store.activeRootID, "Remote Files… goes back to the start page")
+        XCTAssertEqual(store.startFocusRequests, requests + 1, "with the focus in its field")
+        XCTAssertTrue(fixture.app.reader === session, "the same reader")
+
+        await store.openRoot(folder)
+        let draft = DocumentComments.Draft(quote: .init(exact: "Notes"), place: .init(), rect: .zero)
+        store.previews.comments.draft = draft
+        await fixture.app.showStartPage()
+        XCTAssertNotNil(store.activeRootID, "a comment being written keeps its folder")
+        XCTAssertEqual(store.previews.comments.draft, draft)
+        store.previews.comments.draft = nil
+    }
+
+    /// Upload and Download…, on the reader's start page, opens RelayBar's Remote Files window.
+    func testUploadAndDownloadOpensTheRemoteFilesWindow() async throws {
+        let fixture = try HostFixture(showsWindows: false)
+        addTeardownBlock { await fixture.close() }
+        await fixture.app.start()
+        await fixture.app.openReaderNow()
+        let session = try XCTUnwrap(fixture.app.reader)
+        await session.store.start(modelContext: session.container.mainContext)
+        await fixture.app.runtime.settled()
+        XCTAssertNil(fixture.app.windows)
+        session.store.openRemoteFiles()
+        let opened = await waitUntil { fixture.app.runtime.service(RelayServices.RemoteFiles.self) != nil }
+        XCTAssertTrue(opened, "the Remote Files window opened")
+        XCTAssertTrue(fixture.app.reader === session, "the reader stays open")
+    }
+
+    /// Open in Viewer, in the Remote Files window, opens the reader at that folder with the selection on show.
+    func testOpenInViewerOpensTheReaderAtTheFolderWithTheSelection() async throws {
+        let host = FileManager.default.temporaryDirectory.appendingPathComponent("ReaderViewerHost-\(UUID())")
+        addTeardownBlock { try? FileManager.default.removeItem(at: host) }
+        let fixture = try HostFixture(showsWindows: false, fileService: ScriptedReaderService(folder: host))
+        addTeardownBlock { await fixture.close() }
+        await fixture.app.start()
+        let server = try fixture.app.environment.catalog.add(name: "Fixture", sshHost: "fixture.invalid")
+        try await fixture.app.setRemoteFilesOpen(true)
+        let model = try XCTUnwrap(fixture.app.runtime.service(RelayServices.RemoteFiles.self))
+        let viewer = try XCTUnwrap(model.viewer, "the window offers Open in Viewer")
+        viewer(server, "/docs", ["a.jpg"])
+        let shown = await waitUntil { fixture.app.reader?.store.selectedPhoto?.name == "a.jpg" }
+        XCTAssertTrue(shown)
+        let store = try XCTUnwrap(fixture.app.reader?.store)
+        XCTAssertEqual(store.remotePath, "/docs")
+        XCTAssertEqual(store.remoteSource?.name, "Fixture")
+        XCTAssertNotNil(fixture.app.windows, "the Remote Files window stays open")
+    }
+
+    /// Closing the reader ends its session with RelayBar: the broker goes and the reader's transfer stops at once.
+    func testClosingTheReaderEndsItsSessionAndStopsItsWork() async throws {
+        let host = FileManager.default.temporaryDirectory.appendingPathComponent("ReaderCloseHost-\(UUID())")
+        addTeardownBlock { try? FileManager.default.removeItem(at: host) }
+        let service = ScriptedReaderService(folder: host)
+        let fixture = try HostFixture(showsWindows: false, fileService: service)
+        addTeardownBlock { await fixture.close() }
+        await fixture.app.start()
+        let server = try fixture.app.environment.catalog.add(name: "Fixture", sshHost: "fixture.invalid")
+        XCTAssertNil(fixture.app.frameHost, "no broker while the reader is closed")
+        await fixture.app.openReaderNow()
+        let session = try XCTUnwrap(fixture.app.reader)
+        await session.store.start(modelContext: session.container.mainContext)
+        await fixture.app.runtime.settled()
+        let broker = try XCTUnwrap(fixture.app.frameHost)
+        let store = session.store, source = broker.source(server)
+        let opening = Task { await store.openRemote(source, path: "/held") }
+        var holding = false
+        for _ in 0..<400 where !holding {
+            holding = await service.holding
+            if !holding { try await Task.sleep(for: .milliseconds(5)) }
+        }
+        XCTAssertTrue(holding)
+        await fixture.app.closeReader()?.value
+        var cancelled = 0
+        for _ in 0..<400 where cancelled == 0 {
+            cancelled = await service.cancelled
+            if cancelled == 0 { try await Task.sleep(for: .milliseconds(5)) }
+        }
+        XCTAssertEqual(cancelled, 1, "the reader's transfer stopped when it closed")
+        await opening.value
+        XCTAssertNil(fixture.app.reader)
+        XCTAssertNil(fixture.app.frameHost)
+        XCTAssertNil(fixture.app.runtime.status("reader/host"))
+    }
+
+    /// Off-screen PNGs of the reader's start page in RelayBar's reader window, light and dark, when
+    /// `RELAYBAR_SNAPSHOT_DIR` is set.
+    func testWritesTheStartPageSnapshots() async throws {
+        guard let path = ProcessInfo.processInfo.environment["RELAYBAR_SNAPSHOT_DIR"], !path.isEmpty else {
+            throw XCTSkip("Set RELAYBAR_SNAPSHOT_DIR to write start page snapshots.")
+        }
+        let directory = URL(fileURLWithPath: path, isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let fixture = try HostFixture()
+        addTeardownBlock { await fixture.close() }
+        await fixture.app.start()
+        _ = try fixture.app.environment.catalog.add(name: "gpu-box", sshHost: "gpu-box.invalid")
+        _ = try fixture.app.environment.catalog.add(name: "staging", sshHost: "staging.invalid")
+        fixture.app.remoteFiles()
+        let opened = await waitUntil { fixture.app.reader != nil && fixture.app.readerWindow.window != nil }
+        XCTAssertTrue(opened)
+        let session = try XCTUnwrap(fixture.app.reader)
+        let window = try XCTUnwrap(fixture.app.readerWindow.window)
+        await session.store.start(modelContext: session.container.mainContext)
+        await session.store.refreshRemoteLocations()
+        let hosts = await waitUntil { session.store.startHosts.count == 2 }
+        XCTAssertTrue(hosts)
+        let content = try XCTUnwrap(window.contentView)
+        for (label, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
+            window.appearance = NSAppearance(named: appearance)
+            try await Task.sleep(for: .milliseconds(400))
+            content.layoutSubtreeIfNeeded()
+            let bitmap = try XCTUnwrap(content.bitmapImageRepForCachingDisplay(in: content.bounds))
+            content.cacheDisplay(in: content.bounds, to: bitmap)
+            try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
+                .write(to: directory.appendingPathComponent("reader-start-page-\(label).png"))
+            XCTAssertFalse(window.isKeyWindow)
+            XCTAssertLessThan(window.frame.maxX, -50_000)
+        }
+    }
+
+    // MARK: Reader plugins and settings
+
+    /// A reader plugin switched while the reader is closed takes effect when it mounts; switched while it is open,
+    /// at once.
+    func testReaderPluginsSwitchClosedAndOpen() async throws {
+        let fixture = try HostFixture(showsWindows: false)
+        addTeardownBlock { await fixture.close() }
+        await fixture.app.start()
+        try await fixture.app.setPlugin(RelayPlugins.comments, enabled: false)
+        try await fixture.app.setPlugin(RelayPlugins.promptSearch, enabled: false)
+        XCTAssertNil(fixture.app.reader)
+        await fixture.app.openReaderNow()
+        let session = try XCTUnwrap(fixture.app.reader)
+        await session.store.start(modelContext: session.container.mainContext)
+        await fixture.app.runtime.settled()
+        XCTAssertNil(fixture.app.runtime.status("reader/comments"))
+        XCTAssertNil(fixture.app.runtime.status("reader/prompt-search"))
+        XCTAssertFalse(session.composition.isPluginEnabled(FramePlugins.comments))
+        XCTAssertNotNil(fixture.app.runtime.status("reader/documents"), "the rest of the reader runs")
+
+        try await fixture.app.setPlugin(RelayPlugins.comments, enabled: true)
+        await fixture.app.runtime.settled()
+        XCTAssertEqual(fixture.app.runtime.status("reader/comments")?.isActive, true)
+        XCTAssertTrue(session.composition.isPluginEnabled(FramePlugins.comments))
+        XCTAssertNil(fixture.app.runtime.status("reader/prompt-search"))
+        try await fixture.app.setPlugin(RelayPlugins.comments, enabled: false)
+        await fixture.app.runtime.settled()
+        XCTAssertNil(fixture.app.runtime.status("reader/comments"))
+        XCTAssertTrue(fixture.app.reader === session, "switching never reopens the reader")
+    }
+
+    /// The reader's settings are read and changed in RelayBar's Settings whether or not the reader is open, through one
+    /// owner of the reader's preference document.
+    func testReaderSettingsChangeWhileTheReaderIsClosedAndOpen() async throws {
+        let fixture = try HostFixture(showsWindows: false)
+        addTeardownBlock { await fixture.close() }
+        await fixture.app.start()
+        let settings = fixture.app.readerSettings
+        let kind = try XCTUnwrap(FrameComposition.descriptors.first { $0.maximumBytes < Int64.max })
+        try settings.load()
+        try await settings.setEnabled(kind.id, false)
+        try await settings.setShowsRemoteFolders(false)
+        XCTAssertFalse(settings.isEnabled(kind.id))
+
+        await fixture.app.openReaderNow()
+        let session = try XCTUnwrap(fixture.app.reader)
+        await session.store.start(modelContext: session.container.mainContext)
+        XCTAssertTrue(session.composition.settings === settings, "one owner of the reader's preferences")
+        XCTAssertFalse(session.composition.enabledKinds.contains(kind.id), "a choice made while closed applies at mount")
+        XCTAssertFalse(session.store.showsRemoteFolders)
+
+        try await settings.setEnabled(kind.id, true)
+        try await settings.setMaximumBytes(kind.id, 1_024 * 1_024)
+        try await settings.setShowsRemoteFolders(true)
+        XCTAssertTrue(session.composition.enabledKinds.contains(kind.id), "a choice made while open applies at once")
+        XCTAssertEqual(session.composition.maximumBytes(kind.id), 1_024 * 1_024)
+        XCTAssertTrue(session.store.showsRemoteFolders)
+        do { try await settings.setMaximumBytes(kind.id, kind.maximumBytes + 1); XCTFail("An invalid limit was saved") } catch {}
+
+        await fixture.app.closeReader()?.value
+        XCTAssertEqual(settings.maximumBytes(kind.id), 1_024 * 1_024, "the choice outlives the reader")
+        XCTAssertTrue(settings.showsRemoteFolders)
+    }
+
     private func waitUntil(seconds: Double = 5, _ condition: () -> Bool) async -> Bool {
         let deadline = ContinuousClock.now + .seconds(seconds)
         while ContinuousClock.now < deadline {
@@ -321,7 +531,8 @@ private final class HostFixture {
     private let directory: URL
 
     init(profiles: [Tunnel] = [], showsWindows: Bool = true, readerDeadline: Duration = .seconds(10),
-         stopDeadline: Duration = .seconds(20), additionalFeatures: [FeatureNode] = []) throws {
+         stopDeadline: Duration = .seconds(20), additionalFeatures: [FeatureNode] = [],
+         fileService: any RemoteFileServing = IdleFileService()) throws {
         QuietWindow.prepareTestProcess()
         let suite = "ReaderHost.\(UUID())", defaults = UserDefaults(suiteName: suite)!
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(suite)
@@ -333,12 +544,12 @@ private final class HostFixture {
         let environment = ["RELAYBAR_FAKE_SSH_LOG": directory.appendingPathComponent("ssh.log").path]
         let readerDefaults = UserDefaults(suiteName: suite + ".reader")!
         app = RelayBarComposition(defaults: defaults, preferencesURL: directory.appendingPathComponent("preferences.json"),
-            startsBridge: false, showsWindows: showsWindows,
+            showsWindows: showsWindows,
             makeCatalog: { RemoteServerCatalog(defaults: defaults, sshConfigURL: URL(fileURLWithPath: "/nonexistent")) },
             makeTunnels: { TunnelStore(defaults: defaults, sshExecutableURL: executable, maxRetryAttempts: 2,
                 retryDelayProvider: { _ in 1 }, browserOpener: { _ in }, processEnvironment: environment,
                 processTerminationGracePeriod: 0.1, persistsRetryLimit: false) },
-            makeFileService: { IdleFileService() },
+            makeFileService: { fileService }, makeReaderFileService: { fileService },
             makeUpdates: { _ in UnavailableUpdateService() }, loginService: HostLoginService(),
             shell: shell.makeShell(),
             readerStorage: ReaderStorage(preferencesURL: nil, catalogURL: nil, defaults: readerDefaults,

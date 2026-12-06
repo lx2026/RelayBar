@@ -159,6 +159,8 @@ final class RedesignTests: XCTestCase {
     XCTAssertTrue(store.folderChoices.isEmpty, "Equivalent scope results should not duplicate All files")
     let reopened = self.store()
     await reopened.start(modelContext: container.mainContext)
+    XCTAssertNil(reopened.activeRootID, "The reader opens on the start page")
+    await reopened.openRecent(id)
     XCTAssertEqual(reopened.activeRootID, id)
     XCTAssertTrue(reopened.favorites.contains(selectedID))
     store.removeRecent(id)
@@ -195,12 +197,13 @@ final class RedesignTests: XCTestCase {
     XCTAssertTrue(store.metadata.identity.contains { $0.value == "90 × 160" })
   }
 
-  @MainActor func testUnavailableLastBookmarkOffersRecoveryAndMissingSelectionDisablesActions() async throws {
+  @MainActor func testUnavailableRecentBookmarkOffersRecoveryAndMissingSelectionDisablesActions() async throws {
     let container = try catalog()
     let id = UUID()
     container.mainContext.insert(LibraryRootRecord(id: id, displayName: "Offline archive", bookmarkData: Data()))
     let store = store()
     await store.start(modelContext: container.mainContext)
+    await store.openRecent(id)
     XCTAssertEqual(store.rootName, "Offline archive")
     XCTAssertEqual(store.activeRootID, id)
     XCTAssertTrue(store.rootUnavailable)

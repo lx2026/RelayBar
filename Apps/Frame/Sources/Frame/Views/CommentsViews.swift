@@ -200,7 +200,7 @@ struct CommentsList: View {
       .padding(.horizontal, 16).frame(height: 40)
       Hairline()
       if comments.isUnreadable {
-        Text("\(CommentsFile.unreadableMessage). Frame leaves the file as it is and offers no editing until it is fixed.")
+        Text("\(CommentsFile.unreadableMessage). The file is left as it is, and editing is off until it is fixed.")
           .font(.system(size: 12)).foregroundStyle(FramePalette.muted).padding(16)
           .fixedSize(horizontal: false, vertical: true)
       } else {
@@ -327,7 +327,7 @@ struct CommentsUnreadableRow: View {
       }
       .padding(.horizontal, FrameMetrics.readerLeading).frame(height: 32)
       .background(FramePalette.panel)
-      .help("The comments file beside this document is not one Frame can read. Frame leaves it unchanged.")
+      .help("The comments file beside this document cannot be read. It is left unchanged.")
     }
   }
 }

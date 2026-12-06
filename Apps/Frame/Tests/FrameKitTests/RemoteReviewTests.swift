@@ -11,7 +11,7 @@ import WebKit
   func testHostNamesCacheOpeningRefreshAndIncompleteNotice() async throws {
     let root = try makeSearchLibrary(self, [:])
     let peer = ReviewPeer(root, names: true)
-    let client = RelayRemoteClient(transport: { try await peer.send($0) }, cacheRoot: root, sharedRoot: { root })
+    let client = RelayRemoteClient(transport: { try await peer.send($0) }, cacheRoot: root, transferRoot: { root })
     let composition = FrameComposition(preferencesURL: root.appendingPathComponent("prefs.json"), remoteSession: FixedRemoteSession(client))
     let (store, catalog) = try await openSearchStore(self, root, composition: composition)
     defer { withExtendedLifetime(catalog) {} }
@@ -53,7 +53,7 @@ import WebKit
     let root = try makeSearchLibrary(self, [:])
     let fixture = ReviewPeer(root)
     let client = RelayRemoteClient(transport: { try await fixture.send($0) }, cacheRoot: root.appendingPathComponent("cache"),
-                                   sharedRoot: { root })
+                                   transferRoot: { root })
     let session = FixedRemoteSession(client)
     let composition = FrameComposition(preferencesURL: root.appendingPathComponent("prefs.json"), remoteSession: session)
     let (store, catalog) = try await openSearchStore(self, root, composition: composition)
@@ -64,7 +64,7 @@ import WebKit
     defer { window.orderOut(nil); window.contentView = nil }
     XCTAssertNil(store.remoteFolders?.cachedFiles(at: "/docs/nested"))
     await store.prepareQuickOpen()
-    XCTAssertEqual(store.quickOpenStatus, "Update RelayBar to find files in every folder")
+    XCTAssertEqual(store.quickOpenStatus, "Folder limit reached.")
     XCTAssertEqual(store.search.hostWait, .milliseconds(400))
     for typed in ["a", "7"] {
       try await searchAndSettle(store, typed)
@@ -152,7 +152,6 @@ private actor ReviewPeer {
   var saves = 0, searches = 0
   let names: Bool
   var namesCount = 0
-  var capabilities: [String] { names ? ["search", "comments", "names"] : ["search", "comments"] }
   init(_ root: URL, names: Bool = false) { self.root = root; self.names = names }
 
   let searchJob = UUID()
@@ -170,17 +169,16 @@ private actor ReviewPeer {
                             size: Int64(doc.utf8.count), modified: "2026-11-24T12:00:00Z", fingerprint: "fixture")
     switch request.operation {
     case "catalog":
-      reply.sources = [RemoteSearchTests.source]; reply.capabilities = capabilities
+      reply.sources = [RemoteSearchTests.source]
       reply.locations = [BridgeLocation(id: "docs", source: RemoteSearchTests.source, path: "/docs")]
     case "list":
       reply.listingID = UUID()
       if request.path == "/docs" {
         reply.entries = [BridgeEntry(name: "nested", path: "/docs/nested", directory: true, size: 0, modified: ""),
                          BridgeEntry(name: "a7.txt", path: "/docs/a7.txt", directory: false, size: 0, modified: "")]
-        if request.openLibrary == true { reply.libraryID = grant; reply.capabilities = capabilities }
+        if request.openLibrary == true { reply.libraryID = grant }
       } else { reply.entries = [entry] }
     case "names":
-      XCTAssertTrue(names)
       XCTAssertEqual(request.libraryID, grant)
       namesCount += 1
       let files = ["one/two/three/plan.md"] + (1..<20_000).map { "docs/item-" + String($0) + ".txt" }
@@ -201,7 +199,7 @@ private actor ReviewPeer {
       result.search = try JSONDecoder().decode(BridgeSearchResult.self, from: JSONSerialization.data(withJSONObject: response))
       reply.asset = result
     case "fetch":
-      let job = UUID(), path = "FrameTransfers-fixture/\(job.uuidString)/plan.md"
+      let job = UUID(), path = "Transfers-fixture/\(job.uuidString)/plan.md"
       let url = root.appendingPathComponent(path)
       try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
       try Data(doc.utf8).write(to: url)
@@ -243,7 +241,6 @@ private actor ReviewPeer {
       try await Task.sleep(for: .seconds(5))
       reply.status = "pending"; reply.jobID = searchJob
     case "release": if request.jobID == searchJob { released = true }
-    case "rememberOpen": break
     default: throw BridgeError("Unexpected fixture operation " + request.operation)
     }
     return reply

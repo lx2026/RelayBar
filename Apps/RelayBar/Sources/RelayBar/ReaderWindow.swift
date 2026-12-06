@@ -63,13 +63,17 @@ struct ReaderStorage {
     /// The reader's catalog (recent folders, favourites, opened marks); nil keeps it in memory.
     var catalogURL: URL?
     var defaults: UserDefaults
+    /// Where fetched remote originals wait, briefly, for the reader to take them into its cache.
+    var transferRoot: URL = FileManager.default.temporaryDirectory.appendingPathComponent("RelayBarTransfers", isDirectory: true)
     /// The reader's own shutdown protocol: cleanup is awaited this long after everything was cancelled.
     var shutdownDeadline: Duration = .seconds(10)
 
-    /// Both files sit in RelayBar's Application Support folder, beside RelayBar's preferences.
-    static func inApplicationSupport(_ folder: URL, defaults: UserDefaults = .standard) -> ReaderStorage {
+    /// Both files sit in RelayBar's Application Support folder, beside RelayBar's preferences; transfers wait in
+    /// RelayBar's own caches.
+    static func inApplicationSupport(_ folder: URL, caches: URL, defaults: UserDefaults = .standard) -> ReaderStorage {
         ReaderStorage(preferencesURL: folder.appendingPathComponent("reader-preferences.json"),
-                      catalogURL: folder.appendingPathComponent("reader-catalog.store"), defaults: defaults)
+                      catalogURL: folder.appendingPathComponent("reader-catalog.store"), defaults: defaults,
+                      transferRoot: caches.appendingPathComponent("Transfers", isDirectory: true))
     }
 
     static var inMemory: ReaderStorage { ReaderStorage(preferencesURL: nil, catalogURL: nil, defaults: .standard) }
@@ -95,9 +99,12 @@ final class ReaderSession {
     let menus: ReaderMenus
     private let shutdown: ReaderShutdown
 
-    init(mount: FrameFeatureMount, storage: ReaderStorage) throws {
+    /// `settings` are the app's for its whole run; `connector` reaches the remote files RelayBar offers.
+    init(mount: FrameFeatureMount, storage: ReaderStorage, settings: ReaderSettings,
+         connector: @escaping FrameRemoteLink.Connector) throws {
         container = try storage.openCatalog()
-        composition = FrameComposition(mount: mount, preferencesURL: storage.preferencesURL)
+        let transfers = storage.transferRoot
+        composition = FrameComposition(mount: mount, connector: connector, transferRoot: { transfers }, settings: settings)
         store = LibraryStore(defaults: storage.defaults, previews: composition)
         menus = ReaderMenus(store: store)
         shutdown = ReaderShutdown(store: store, deadline: storage.shutdownDeadline)
@@ -169,12 +176,15 @@ final class ReaderWindowController: NSObject, NSWindowDelegate {
     }
 }
 
-/// Present while the reader is open. Its children are the reader's own features, which the reader decides.
+/// Present while the reader is open. Its children are RelayBar's remote files for the reader and the reader's own
+/// features, which the reader decides. It offers the reader what RelayBar does for it.
 struct ReaderWindowFeature: Feature {
     @Constant var session: ReaderSession
     @Constant var window: ReaderWindowController
     let showsWindow: Bool
+    @Constant var host: ReaderHostActions
     @Offer(RelayServices.Reader.self) var reader
+    @Offer(ReaderHost.self) var readerHost
 
     func run(_ context: FeatureContext) async throws {
         let window = window, store = session.store
@@ -183,6 +193,7 @@ struct ReaderWindowFeature: Feature {
             store.window = { nil }
         }
         reader.set(session)
+        readerHost.set(host)
         if showsWindow { window.show(session) }
     }
 }
