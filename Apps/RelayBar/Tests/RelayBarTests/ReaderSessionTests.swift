@@ -197,7 +197,8 @@ actor ScriptedReaderService: RemoteFileServing {
     }
 
     /// The original as the SFTP service leaves it: alone in a folder of its own.
-    func preparePreview(server: RemoteServer, entry: RemoteFileEntry) async throws -> URL {
+    func prepareOriginal(server: RemoteServer, entry: RemoteFileEntry, maximumBytes: Int64,
+                         progress: @escaping @Sendable (Int64) -> Void) async throws -> URL {
         let directory = folder.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let file = directory.appendingPathComponent(entry.name)

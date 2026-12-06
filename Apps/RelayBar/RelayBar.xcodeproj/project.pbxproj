@@ -18,10 +18,6 @@
 		400000000000000000000008 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 300000000000000000000008 /* Assets.xcassets */; };
 		40000000000000000000000B /* RemoteFile.swift in Sources */ = {isa = PBXBuildFile; fileRef = 30000000000000000000000B /* RemoteFile.swift */; };
 		40000000000000000000000C /* SFTPRemoteFileService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 30000000000000000000000C /* SFTPRemoteFileService.swift */; };
-		40000000000000000000000D /* RemoteFilesModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 30000000000000000000000D /* RemoteFilesModel.swift */; };
-		40000000000000000000000E /* RemoteFilesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 30000000000000000000000E /* RemoteFilesView.swift */; };
-		40000000000000000000000F /* RemoteFilesWindowController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 30000000000000000000000F /* RemoteFilesWindowController.swift */; };
-		400000000000000000000010 /* MarkdownPreview.swift in Sources */ = {isa = PBXBuildFile; fileRef = 300000000000000000000010 /* MarkdownPreview.swift */; };
 		400000000000000000000016 /* THIRD_PARTY_NOTICES.txt in Resources */ = {isa = PBXBuildFile; fileRef = 300000000000000000000013 /* THIRD_PARTY_NOTICES.txt */; };
 		400000000000000000000017 /* RemoteServerCatalog.swift in Sources */ = {isa = PBXBuildFile; fileRef = 300000000000000000000015 /* RemoteServerCatalog.swift */; };
 		400000000000000000000018 /* LaunchAtLogin.swift in Sources */ = {isa = PBXBuildFile; fileRef = 300000000000000000000016 /* LaunchAtLogin.swift */; };
@@ -31,7 +27,6 @@
 		40000000000000000000001C /* ApplicationAbout.swift in Sources */ = {isa = PBXBuildFile; fileRef = 30000000000000000000001A /* ApplicationAbout.swift */; };
 		40000000000000000000001D /* Sparkle in Frameworks */ = {isa = PBXBuildFile; productRef = 700000000000000000000004 /* Sparkle */; };
 		40000000000000000000001E /* Updates.swift in Sources */ = {isa = PBXBuildFile; fileRef = 30000000000000000000001B /* Updates.swift */; };
-		40000000000000000000001F /* RemoteVideoPreview.swift in Sources */ = {isa = PBXBuildFile; fileRef = 30000000000000000000001C /* RemoteVideoPreview.swift */; };
 		400000000000000000000031 /* FrameBridgeBroker.swift in Sources */ = {isa = PBXBuildFile; fileRef = 300000000000000000000031 /* FrameBridgeBroker.swift */; };
 		400000000000000000000032 /* FrameRemoteHelper.swift in Sources */ = {isa = PBXBuildFile; fileRef = 300000000000000000000032 /* FrameRemoteHelper.swift */; };
 		400000000000000000000099 /* FrameRemoteReview.swift in Sources */ = {isa = PBXBuildFile; fileRef = 300000000000000000000099 /* FrameRemoteReview.swift */; };
@@ -40,10 +35,8 @@
 		4000000000000000000000A5 /* ReaderCarryOver.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3000000000000000000000A5 /* ReaderCarryOver.swift */; };
 		4000000000000000000000A3 /* FrameKit in Frameworks */ = {isa = PBXBuildFile; productRef = 70000000000000000000000B /* FrameKit */; };
 		4000000000000000000000A4 /* Frame in Frameworks */ = {isa = PBXBuildFile; productRef = 70000000000000000000000C /* Frame */; };
-		400000000000000000000033 /* HTMLPreview.swift in Sources */ = {isa = PBXBuildFile; fileRef = 300000000000000000000033 /* HTMLPreview.swift */; };
 		400000000000000000000045 /* BridgeProtocol in Frameworks */ = {isa = PBXBuildFile; productRef = 700000000000000000000005 /* BridgeProtocol */; };
 		400000000000000000000046 /* AssetGrouping in Frameworks */ = {isa = PBXBuildFile; productRef = 700000000000000000000006 /* AssetGrouping */; };
-		400000000000000000000034 /* RemotePreviewPlugins.swift in Sources */ = {isa = PBXBuildFile; fileRef = 300000000000000000000034 /* RemotePreviewPlugins.swift */; };
 		400000000000000000000035 /* RelayBarComposition.swift in Sources */ = {isa = PBXBuildFile; fileRef = 300000000000000000000035 /* RelayBarComposition.swift */; };
 		400000000000000000000036 /* RelayPreferences.swift in Sources */ = {isa = PBXBuildFile; fileRef = 300000000000000000000036 /* RelayPreferences.swift */; };
 		40000000000000000000003A /* RelayPlugins.swift in Sources */ = {isa = PBXBuildFile; fileRef = 30000000000000000000003A /* RelayPlugins.swift */; };
@@ -52,7 +45,6 @@
 		40000000000000000000003D /* StatusItemGlyph.swift in Sources */ = {isa = PBXBuildFile; fileRef = 30000000000000000000003D /* StatusItemGlyph.swift */; };
 		400000000000000000000047 /* Composition in Frameworks */ = {isa = PBXBuildFile; productRef = 700000000000000000000007 /* Composition */; };
 		400000000000000000000048 /* PreviewSupport in Frameworks */ = {isa = PBXBuildFile; productRef = 700000000000000000000008 /* PreviewSupport */; };
-		400000000000000000000049 /* MarkdownRendering in Frameworks */ = {isa = PBXBuildFile; productRef = 700000000000000000000009 /* MarkdownRendering */; };
 		40000000000000000000004A /* HouseStyle in Frameworks */ = {isa = PBXBuildFile; productRef = 70000000000000000000000A /* HouseStyle */; };
 /* End PBXBuildFile section */
 
@@ -70,10 +62,6 @@
 		30000000000000000000000A /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		30000000000000000000000B /* RemoteFile.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteFile.swift; sourceTree = "<group>"; };
 		30000000000000000000000C /* SFTPRemoteFileService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SFTPRemoteFileService.swift; sourceTree = "<group>"; };
-		30000000000000000000000D /* RemoteFilesModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteFilesModel.swift; sourceTree = "<group>"; };
-		30000000000000000000000E /* RemoteFilesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteFilesView.swift; sourceTree = "<group>"; };
-		30000000000000000000000F /* RemoteFilesWindowController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteFilesWindowController.swift; sourceTree = "<group>"; };
-		300000000000000000000010 /* MarkdownPreview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MarkdownPreview.swift; sourceTree = "<group>"; };
 		300000000000000000000013 /* THIRD_PARTY_NOTICES.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = Resources/THIRD_PARTY_NOTICES.txt; sourceTree = "<group>"; };
 		300000000000000000000014 /* prune-renderer-resources.sh */ = {isa = PBXFileReference; lastKnownFileType = text.script.sh; path = "prune-renderer-resources.sh"; sourceTree = "<group>"; };
 		300000000000000000000015 /* RemoteServerCatalog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteServerCatalog.swift; sourceTree = "<group>"; };
@@ -83,15 +71,12 @@
 		300000000000000000000019 /* PopoverScrollContainer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PopoverScrollContainer.swift; sourceTree = "<group>"; };
 		30000000000000000000001A /* ApplicationAbout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ApplicationAbout.swift; sourceTree = "<group>"; };
 		30000000000000000000001B /* Updates.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Updates.swift; sourceTree = "<group>"; };
-		30000000000000000000001C /* RemoteVideoPreview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteVideoPreview.swift; sourceTree = "<group>"; };
 		300000000000000000000031 /* FrameBridgeBroker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FrameBridgeBroker.swift; sourceTree = "<group>"; };
 		300000000000000000000032 /* FrameRemoteHelper.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FrameRemoteHelper.swift; sourceTree = "<group>"; };
 		300000000000000000000099 /* FrameRemoteReview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FrameRemoteReview.swift; sourceTree = "<group>"; };
 		3000000000000000000000A1 /* ReaderWindow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReaderWindow.swift; sourceTree = "<group>"; };
 		3000000000000000000000A2 /* MainMenu.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MainMenu.swift; sourceTree = "<group>"; };
 		3000000000000000000000A5 /* ReaderCarryOver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReaderCarryOver.swift; sourceTree = "<group>"; };
-		300000000000000000000033 /* HTMLPreview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HTMLPreview.swift; sourceTree = "<group>"; };
-		300000000000000000000034 /* RemotePreviewPlugins.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemotePreviewPlugins.swift; sourceTree = "<group>"; };
 		300000000000000000000035 /* RelayBarComposition.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RelayBarComposition.swift; sourceTree = "<group>"; };
 		300000000000000000000036 /* RelayPreferences.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RelayPreferences.swift; sourceTree = "<group>"; };
 		30000000000000000000003A /* RelayPlugins.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RelayPlugins.swift; sourceTree = "<group>"; };
@@ -109,7 +94,6 @@
 				400000000000000000000046 /* AssetGrouping in Frameworks */,
 				400000000000000000000047 /* Composition in Frameworks */,
 				400000000000000000000048 /* PreviewSupport in Frameworks */,
-				400000000000000000000049 /* MarkdownRendering in Frameworks */,
 				40000000000000000000004A /* HouseStyle in Frameworks */,
 				4000000000000000000000A3 /* FrameKit in Frameworks */,
 				4000000000000000000000A4 /* Frame in Frameworks */,
@@ -156,15 +140,12 @@
 				300000000000000000000007 /* TunnelStore.swift */,
 				300000000000000000000039 /* TunnelProfileRuntime.swift */,
 				30000000000000000000000B /* RemoteFile.swift */,
-				30000000000000000000001C /* RemoteVideoPreview.swift */,
 				300000000000000000000031 /* FrameBridgeBroker.swift */,
 				300000000000000000000032 /* FrameRemoteHelper.swift */,
 				300000000000000000000099 /* FrameRemoteReview.swift */,
 				3000000000000000000000A1 /* ReaderWindow.swift */,
 				3000000000000000000000A2 /* MainMenu.swift */,
 				3000000000000000000000A5 /* ReaderCarryOver.swift */,
-		300000000000000000000033 /* HTMLPreview.swift */,
-		300000000000000000000034 /* RemotePreviewPlugins.swift */,
 		300000000000000000000035 /* RelayBarComposition.swift */,
 		300000000000000000000036 /* RelayPreferences.swift */,
 				30000000000000000000003A /* RelayPlugins.swift */,
@@ -173,11 +154,7 @@
 				30000000000000000000003D /* StatusItemGlyph.swift */,
 				300000000000000000000018 /* RemoteFileSSHSession.swift */,
 				30000000000000000000000C /* SFTPRemoteFileService.swift */,
-				30000000000000000000000D /* RemoteFilesModel.swift */,
-				30000000000000000000000E /* RemoteFilesView.swift */,
-				30000000000000000000000F /* RemoteFilesWindowController.swift */,
 				300000000000000000000015 /* RemoteServerCatalog.swift */,
-				300000000000000000000010 /* MarkdownPreview.swift */,
 				300000000000000000000013 /* THIRD_PARTY_NOTICES.txt */,
 			);
 			name = Sources;
@@ -221,7 +198,6 @@
 			name = RelayBar;
 			packageProductDependencies = (
 				700000000000000000000008 /* PreviewSupport */,
-				700000000000000000000009 /* MarkdownRendering */,
 				70000000000000000000000A /* HouseStyle */,
 				700000000000000000000007 /* Composition */,
 				700000000000000000000006 /* AssetGrouping */,
@@ -329,15 +305,12 @@
 				400000000000000000000007 /* TunnelStore.swift in Sources */,
 				400000000000000000000039 /* TunnelProfileRuntime.swift in Sources */,
 				40000000000000000000000B /* RemoteFile.swift in Sources */,
-				40000000000000000000001F /* RemoteVideoPreview.swift in Sources */,
 				400000000000000000000031 /* FrameBridgeBroker.swift in Sources */,
 				400000000000000000000032 /* FrameRemoteHelper.swift in Sources */,
 				400000000000000000000099 /* FrameRemoteReview.swift in Sources */,
 				4000000000000000000000A1 /* ReaderWindow.swift in Sources */,
 				4000000000000000000000A2 /* MainMenu.swift in Sources */,
 				4000000000000000000000A5 /* ReaderCarryOver.swift in Sources */,
-		400000000000000000000033 /* HTMLPreview.swift in Sources */,
-		400000000000000000000034 /* RemotePreviewPlugins.swift in Sources */,
 		400000000000000000000035 /* RelayBarComposition.swift in Sources */,
 		400000000000000000000036 /* RelayPreferences.swift in Sources */,
 				40000000000000000000003A /* RelayPlugins.swift in Sources */,
@@ -346,11 +319,7 @@
 				40000000000000000000003D /* StatusItemGlyph.swift in Sources */,
 				40000000000000000000001A /* RemoteFileSSHSession.swift in Sources */,
 				40000000000000000000000C /* SFTPRemoteFileService.swift in Sources */,
-				40000000000000000000000D /* RemoteFilesModel.swift in Sources */,
-				40000000000000000000000E /* RemoteFilesView.swift in Sources */,
-				40000000000000000000000F /* RemoteFilesWindowController.swift in Sources */,
 				400000000000000000000017 /* RemoteServerCatalog.swift in Sources */,
-				400000000000000000000010 /* MarkdownPreview.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -382,7 +351,6 @@
 		700000000000000000000006 /* AssetGrouping */ = {isa = XCSwiftPackageProductDependency; package = 800000000000000000000005; productName = AssetGrouping; };
 		700000000000000000000007 /* Composition */ = {isa = XCSwiftPackageProductDependency; package = 800000000000000000000005; productName = Composition; };
 		700000000000000000000008 /* PreviewSupport */ = {isa = XCSwiftPackageProductDependency; package = 800000000000000000000005; productName = PreviewSupport; };
-		700000000000000000000009 /* MarkdownRendering */ = {isa = XCSwiftPackageProductDependency; package = 800000000000000000000005; productName = MarkdownRendering; };
 		70000000000000000000000A /* HouseStyle */ = {isa = XCSwiftPackageProductDependency; package = 800000000000000000000005; productName = HouseStyle; };
 		70000000000000000000000B /* FrameKit */ = {isa = XCSwiftPackageProductDependency; package = 800000000000000000000006; productName = FrameKit; };
 		70000000000000000000000C /* Frame */ = {isa = XCSwiftPackageProductDependency; package = 800000000000000000000006; productName = Frame; };

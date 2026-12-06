@@ -1,4 +1,3 @@
-import Composition
 import Foundation
 import XCTest
 @testable import RelayBar
@@ -205,31 +204,6 @@ final class TunnelCompositionTests: XCTestCase {
         await fixture.close()
     }
 
-    func testStartingATunnelDoesNotWaitForAClosingWindow() async throws {
-        let a = profile("Independent", port: 43_292)
-        let files = SlowShutdownFileService()
-        let fixture = try Fixture(profiles: [a], fileService: files)
-        addTeardownBlock { files.release(); await fixture.close() }
-        await fixture.app.start()
-        let store = try XCTUnwrap(fixture.app.store)
-        try await fixture.app.setRemoteFilesOpen(true)
-        XCTAssertNotNil(fixture.app.windows)
-
-        // The window's SSH session is slow to go away, as when the network has hung.
-        fixture.app.closeRemoteFiles()
-        let closing = await waitUntil { fixture.app.runtime.status("remote.files")?.phase == .unloading }
-        XCTAssertTrue(closing)
-        store.start(a)
-        let running = await waitUntil { store.phase(for: a) == .running }
-        XCTAssertTrue(running)
-        XCTAssertEqual(fixture.app.runtime.status("remote.files")?.phase, .unloading,
-                       "The tunnel started while the window was still unloading")
-        files.release()
-        await fixture.app.runtime.settled()
-        XCTAssertNil(fixture.app.runtime.status("remote.files"))
-        await fixture.close()
-    }
-
     private func profile(_ name: String, port: Int) -> Tunnel {
         Tunnel(name: name, localPort: port, destinationHost: "127.0.0.1", destinationPort: 80,
             sshHost: "fixture.invalid", groupTag: "Work")
@@ -254,7 +228,7 @@ private final class Fixture {
     let suite: String
     let opened = OpenedURLs()
 
-    init(profiles: [Tunnel], overrides: [String: String] = [:], fileService: (any RemoteFileServing)? = nil) throws {
+    init(profiles: [Tunnel], overrides: [String: String] = [:]) throws {
         let suite = "TunnelComposition.\(UUID())"
         let defaults = UserDefaults(suiteName: suite)!
         self.suite = suite; self.defaults = defaults
@@ -278,7 +252,6 @@ private final class Fixture {
             makeTunnels: { TunnelStore(defaults: defaults, sshExecutableURL: executable, maxRetryAttempts: 2,
                 retryDelayProvider: { _ in 1 }, browserOpener: { opened.urls.append($0) }, processEnvironment: environment,
                 processTerminationGracePeriod: 0.1, persistsRetryLimit: false) },
-            makeFileService: { fileService ?? SFTPRemoteFileService() },
             makeUpdates: { _ in UnavailableUpdateService() }, loginService: TunnelLoginService())
     }
 
@@ -302,26 +275,4 @@ private struct TunnelLoginService: LoginItemServicing {
     func register() throws {}
     func unregister() throws {}
     func openLoginItemsSettings() {}
-}
-
-/// A file service whose teardown stays open until released, standing in for a hung SSH session.
-private final class SlowShutdownFileService: RemoteFileServing, @unchecked Sendable {
-    private let lock = NSLock()
-    private var released = false
-    private var waiters: [CheckedContinuation<Void, Never>] = []
-    func list(server: RemoteServer, path: String) async throws -> [RemoteFileEntry] { [] }
-    func download(server: RemoteServer, entry: RemoteFileEntry, to destination: URL, progress: @escaping @Sendable (Int64) -> Void) async throws {}
-    func preparePreview(server: RemoteServer, entry: RemoteFileEntry) async throws -> URL { throw CancellationError() }
-    func shutdownAndWait() async {
-        await withCheckedContinuation { continuation in
-            lock.lock()
-            if released { lock.unlock(); continuation.resume() } else { waiters.append(continuation); lock.unlock() }
-        }
-    }
-    func release() {
-        lock.lock(); released = true
-        let pending = waiters; waiters = []
-        lock.unlock()
-        for waiter in pending { waiter.resume() }
-    }
 }

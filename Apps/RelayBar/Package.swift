@@ -21,7 +21,6 @@ let package = Package(
                 .product(name: "FrameKit", package: "Frame"), .product(name: "Frame", package: "Frame"),
                 .product(name: "Composition", package: "AppComposition"), .product(name: "PreviewSupport", package: "AppComposition"), .product(name: "BridgeProtocol", package: "AppComposition"),
                 .product(name: "AssetGrouping", package: "AppComposition"),
-                .product(name: "MarkdownRendering", package: "AppComposition"),
                 .product(name: "HouseStyle", package: "AppComposition")
             ],
             path: "Sources/RelayBar",

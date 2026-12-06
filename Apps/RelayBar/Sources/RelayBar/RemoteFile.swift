@@ -3,29 +3,6 @@ import PreviewSupport
 import Foundation
 
 struct RemoteServer: Identifiable, Hashable, Sendable {
-    enum Source: Hashable, Sendable, CaseIterable {
-        case recent
-        case saved
-        case forwardingProfile
-        case sshConfig
-
-        static let pickerOrder: [Source] = [
-            .recent,
-            .saved,
-            .forwardingProfile,
-            .sshConfig
-        ]
-
-        var pickerSectionTitle: String {
-            switch self {
-            case .recent: "Recent"
-            case .saved: "Saved Hosts"
-            case .forwardingProfile: "Port Forwarding"
-            case .sshConfig: "SSH Config"
-            }
-        }
-    }
-
     struct ConnectionIdentity: Hashable, Sendable {
         let sshHost: String
         let additionalArguments: [String]
@@ -35,27 +12,23 @@ struct RemoteServer: Identifiable, Hashable, Sendable {
     let name: String
     let sshHost: String
     let additionalArguments: [String]
-    let source: Source
 
     init(
         id: UUID,
         name: String,
         sshHost: String,
-        additionalArguments: [String],
-        source: Source = .saved
+        additionalArguments: [String]
     ) {
         self.id = id
         self.name = name
         self.sshHost = sshHost
         self.additionalArguments = additionalArguments
-        self.source = source
     }
 
     init(tunnel: Tunnel) {
         id = tunnel.id
         sshHost = tunnel.sshHost
         additionalArguments = tunnel.additionalArguments
-        source = .forwardingProfile
 
         let savedName = tunnel.name.trimmingCharacters(in: .whitespacesAndNewlines)
         let generatedSingleRuleName = tunnel.rules.first?.displaySummary
@@ -97,11 +70,6 @@ struct RemoteLocation: Identifiable, Hashable, Sendable {
     var key: Key {
         Key(connection: server.connectionIdentity, path: RemotePath.normalized(path))
     }
-
-    var displayName: String {
-        guard path != "/" else { return "/" }
-        return (path as NSString).lastPathComponent
-    }
 }
 
 struct RemoteFileEntry: Identifiable, Hashable, Sendable {
@@ -117,25 +85,9 @@ struct RemoteFileEntry: Identifiable, Hashable, Sendable {
     let size: Int64?
     let modificationText: String
 
-    var extendedImages = true
-
     var id: String { path }
     var isDirectory: Bool { kind == .directory }
 
-    /// The id of the preview format whose extensions include this file's, or nil when none does.
-    var previewKind: String? {
-        guard kind == .file else { return nil }
-        let pathExtension = URL(fileURLWithPath: name).pathExtension.lowercased()
-        if !extendedImages, PreviewFileTypes.additionalImages.contains(pathExtension) { return nil }
-        return RemotePreviewPlugins.descriptors.first { $0.extensions.contains(pathExtension) }?.id
-    }
-
-    var isPreviewableImage: Bool { previewKind == "image" }
-    var isPreviewableMarkdown: Bool { previewKind == "markdown" }
-    var isPreviewableJSON: Bool { previewKind == "json" }
-    var isPreviewableVideo: Bool { previewKind == "video" }
-    var isPreviewableHTML: Bool { previewKind == "html" }
-    var isPreviewable: Bool { previewKind != nil }
 }
 
 enum RemotePathLoadResult: Equatable, Sendable {
@@ -148,13 +100,6 @@ enum RemoteUploadPhase: Equatable, Sendable {
     case publishing
     case cleaningUp
 
-    var presentationText: String {
-        switch self {
-        case .staging: "Staging safely…"
-        case .publishing: "Publishing…"
-        case .cleaningUp: "Removing temporary file…"
-        }
-    }
 }
 
 struct RemoteUploadUpdate: Equatable, Sendable {
@@ -252,15 +197,6 @@ enum RemoteFileError: LocalizedError, Equatable {
     case tooManyEntries
     case responseTooLarge
     case previewTooLarge
-    case markdownTooLarge
-    case invalidMarkdownEncoding
-    case jsonTooLarge
-    case invalidJSONEncoding
-    case malformedJSON
-    case videoTooLarge
-    case unsupportedVideo
-    case imageDimensionsTooLarge
-    case unsupportedImage
     case malformedListing
     case commandFailed(String)
     case missingDownload
@@ -288,24 +224,6 @@ enum RemoteFileError: LocalizedError, Equatable {
             return "The remote server returned more data than RelayBar can process safely."
         case .previewTooLarge:
             return "This file is too large to preview. Download it instead."
-        case .markdownTooLarge:
-            return "This Markdown file is too large to preview safely. Download it instead."
-        case .invalidMarkdownEncoding:
-            return "This Markdown file is not valid UTF-8. Download it instead."
-        case .jsonTooLarge:
-            return "This JSON file is too large to preview safely. Download it instead."
-        case .invalidJSONEncoding:
-            return "This JSON file is not valid UTF-8. Download it instead."
-        case .malformedJSON:
-            return "This file does not contain valid JSON. Download it or fix the source file."
-        case .videoTooLarge:
-            return "This video is too large to preview safely. Download it instead."
-        case .unsupportedVideo:
-            return "This video cannot be played on this Mac. Download it to inspect it another way."
-        case .imageDimensionsTooLarge:
-            return "This image’s dimensions are too large to preview safely. Download it instead."
-        case .unsupportedImage:
-            return "This image could not be decoded safely."
         case .malformedListing:
             return "RelayBar could not read this folder listing."
         case .commandFailed(let message):

@@ -1,6 +1,6 @@
 # Task 100: One file window
 
-Status: Proposed
+Status: Implemented; install open
 Depends on: Task 099
 
 ## Outcome

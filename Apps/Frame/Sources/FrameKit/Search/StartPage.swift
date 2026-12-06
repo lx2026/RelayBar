@@ -91,7 +91,7 @@ public enum StartPage {
 }
 
 extension LibraryStore {
-  /// Whether the start page shows its title, Recent Hosts, Add Path… and Upload and Download….
+  /// Whether the start page shows its title, Recent Hosts and Add Path….
   public var startPageShowsRemote: Bool { showsRemoteFolders }
 
   /// The recent folders on this Mac and the remote folders RelayBar's catalog offers, in the palette's order, with

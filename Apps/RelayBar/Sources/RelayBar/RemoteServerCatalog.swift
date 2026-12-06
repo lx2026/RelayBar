@@ -114,14 +114,8 @@ final class RemoteServerCatalog {
             additionalArguments = server.additionalArguments
         }
 
-        func server(source: RemoteServer.Source) -> RemoteServer {
-            RemoteServer(
-                id: id,
-                name: name,
-                sshHost: sshHost,
-                additionalArguments: additionalArguments,
-                source: source
-            )
+        var server: RemoteServer {
+            RemoteServer(id: id, name: name, sshHost: sshHost, additionalArguments: additionalArguments)
         }
 
         var connectionIdentity: RemoteServer.ConnectionIdentity {
@@ -146,7 +140,7 @@ final class RemoteServerCatalog {
         func location(server canonicalServer: RemoteServer? = nil) -> RemoteLocation {
             RemoteLocation(
                 id: id,
-                server: canonicalServer ?? server.server(source: .recent),
+                server: canonicalServer ?? server.server,
                 path: RemotePath.normalized(path)
             )
         }
@@ -200,9 +194,9 @@ final class RemoteServerCatalog {
     }
 
     func servers(from tunnels: [Tunnel]) -> [RemoteServer] {
-        let recent = recentRecords.map { $0.server(source: .recent) }
+        let recent = recentRecords.map(\.server)
         let saved = savedRecords
-            .map { $0.server(source: .saved) }
+            .map(\.server)
             .sorted(by: Self.sortByDisplayName)
         let profiles = Self.profileServers(from: tunnels)
         let config = (sshConfigURL.map(SSHConfigHostReader.load) ?? [])
@@ -211,8 +205,7 @@ final class RemoteServerCatalog {
                     id: UUID(),
                     name: $0,
                     sshHost: $0,
-                    additionalArguments: [],
-                    source: .sshConfig
+                    additionalArguments: []
                 )
             }
             .sorted(by: Self.sortByDisplayName)
@@ -260,8 +253,7 @@ final class RemoteServerCatalog {
             id: UUID(),
             name: normalizedName.isEmpty ? normalizedHost : normalizedName,
             sshHost: normalizedHost,
-            additionalArguments: [],
-            source: .saved
+            additionalArguments: []
         )
         guard
             !savedRecords.contains(where: {
@@ -284,10 +276,6 @@ final class RemoteServerCatalog {
         savedRecords.first { $0.connectionIdentity == server.connectionIdentity }?.id
     }
 
-    func isSavedServer(id: UUID) -> Bool {
-        savedRecords.contains { $0.id == id }
-    }
-
     func removeSavedServer(id: UUID) {
         guard let removed = savedRecords.first(where: { $0.id == id }) else { return }
         savedRecords.removeAll { $0.id == id }
@@ -302,7 +290,7 @@ final class RemoteServerCatalog {
         persistLocations()
     }
 
-    func recordSuccessfulOpen(_ server: RemoteServer) {
+    private func recordSuccessfulOpen(_ server: RemoteServer) {
         if recentRecords.first?.connectionIdentity == server.connectionIdentity {
             return
         }
@@ -316,9 +304,8 @@ final class RemoteServerCatalog {
         persist(recentRecords, key: Self.recentStorageKey)
     }
 
-    @discardableResult
-    func recordSuccessfulOpen(_ server: RemoteServer, path: String) -> RemoteLocation? {
-        guard RemotePath.validationMessage(for: path) == nil else { return nil }
+    func recordSuccessfulOpen(_ server: RemoteServer, path: String) {
+        guard RemotePath.validationMessage(for: path) == nil else { return }
         recordSuccessfulOpen(server)
 
         let normalizedPath = RemotePath.normalized(path)
@@ -339,17 +326,6 @@ final class RemoteServerCatalog {
                 recentLocationRecords.count - Self.recentLocationLimit
             )
         }
-        persistLocations()
-        return location
-    }
-
-    func removeRecentLocation(id: UUID) {
-        recentLocationRecords.removeAll { $0.id == id }
-        persistLocations()
-    }
-
-    func clearRecentLocations() {
-        recentLocationRecords.removeAll()
         persistLocations()
     }
 
@@ -458,8 +434,7 @@ final class RemoteServerCatalog {
                 id: server.id,
                 name: server.sshHost,
                 sshHost: server.sshHost,
-                additionalArguments: server.additionalArguments,
-                source: .forwardingProfile
+                additionalArguments: server.additionalArguments
             )
         }
         .sorted(by: sortByDisplayName)

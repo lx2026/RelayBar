@@ -6,7 +6,7 @@ public struct QuickOpenRow: Identifiable, Sendable {
   /// A library that is not on show: a recent folder on this Mac or a remote folder RelayBar offers.
   public enum Library: Hashable, Sendable { case local(UUID), remote(BridgeLocation) }
   public enum Destination: Sendable {
-    case file(String), folder(String), recent(UUID), remote(BridgeLocation), choose, browse
+    case file(String), folder(String), recent(UUID), remote(BridgeLocation), choose
     /// A remembered file of a library that is not on show, by the path Task 094's recent files keep.
     case recentFile(Library, String)
     /// A host from RelayBar's catalog; the start page offers Add Path… for it.
@@ -235,7 +235,6 @@ extension LibraryStore {
       rows += libraries.prefix(50)
       if query == nil {
         rows.append(Row(id: "choose", title: "Choose Folder…", detail: "", section: "Actions", symbol: "folder.badge.plus", destination: .choose))
-        rows.append(Row(id: "browse", title: "Upload and Download…", detail: "", section: "Actions", symbol: "network", destination: .browse))
       }
       return rows
     }
@@ -252,7 +251,6 @@ extension LibraryStore {
     case .recent(let id): return try? presentation.task { [self] in await openRecent(id) }
     case .remote(let location): return try? presentation.task { [self] in await openQuickLibrary(location) }
     case .choose: presentOpenPanel()
-    case .browse: openRemoteFiles()
     case .recentFile(let library, let path):
       return try? presentation.task { [self] in await openRecentFile(library, path: path) }
     case .host, .toggleRecentFolders: break

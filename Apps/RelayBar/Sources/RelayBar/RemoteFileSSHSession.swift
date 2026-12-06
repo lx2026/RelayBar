@@ -1,7 +1,7 @@
 import Darwin
 import Foundation
 
-/// Owns one foreground OpenSSH multiplexing master for a Remote Files window.
+/// Owns one foreground OpenSSH multiplexing master for the reader's requests to one host.
 /// SFTP operations remain independent children; this object only removes their
 /// repeated connection and authentication setup.
 final class RemoteFileSSHSession: @unchecked Sendable {
@@ -452,7 +452,7 @@ final class RemoteFileSSHSession: @unchecked Sendable {
         resumeWaiters(
             throwing: RemoteFileError.commandFailed(
                 status == 0 && message == "The remote operation failed."
-                    ? "The SSH connection closed before Remote Files was ready."
+                    ? "The SSH connection closed before it was ready."
                     : message
             )
         )

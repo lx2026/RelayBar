@@ -37,7 +37,6 @@ struct QuickOpenPalette: View {
   }
   private func enabled(_ row: QuickOpenRow) -> Bool {
     switch row.destination {
-    case .browse: store.showsRemoteFolders
     case .choose, .recent: store.canOpenLocalFolder
     default: true
     }

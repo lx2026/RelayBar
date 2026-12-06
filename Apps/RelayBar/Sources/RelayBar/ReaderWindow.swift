@@ -177,14 +177,12 @@ final class ReaderWindowController: NSObject, NSWindowDelegate {
 }
 
 /// Present while the reader is open. Its children are RelayBar's remote files for the reader and the reader's own
-/// features, which the reader decides. It offers the reader what RelayBar does for it.
+/// features, which the reader decides.
 struct ReaderWindowFeature: Feature {
     @Constant var session: ReaderSession
     @Constant var window: ReaderWindowController
     let showsWindow: Bool
-    @Constant var host: ReaderHostActions
     @Offer(RelayServices.Reader.self) var reader
-    @Offer(ReaderHost.self) var readerHost
 
     func run(_ context: FeatureContext) async throws {
         let window = window, store = session.store
@@ -193,7 +191,6 @@ struct ReaderWindowFeature: Feature {
             store.window = { nil }
         }
         reader.set(session)
-        readerHost.set(host)
         if showsWindow { window.show(session) }
     }
 }

@@ -1,17 +1,15 @@
 import AppKit
 import Frame
 import HouseStyle
-import PreviewSupport
 import SwiftUI
 
 enum SettingsLayout {
     static let width: CGFloat = 480
     static let rowInset: CGFloat = 14
     static let boxCornerRadius: CGFloat = 10
-    static let sizeLimitWidth: CGFloat = 96
 }
 
-/// RelayBar's own pane of Settings: General, Previews and About.
+/// RelayBar's own pane of Settings: General and About.
 /// Its height is always its fitting height, so it never scrolls.
 struct SettingsView: View {
     @HouseTracking private var house
@@ -41,9 +39,6 @@ struct SettingsView: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.horizontal, SettingsLayout.rowInset)
                 .padding(.top, 8)
-
-            RelayPreviewSettings(composition: composition)
-                .padding(.top, 20)
 
             aboutBox
                 .padding(.top, 20)
@@ -392,102 +387,6 @@ private struct SettingsRow<Note: View, Control: View>: View {
 extension SettingsRow where Note == EmptyView {
     init(title: String, detail: String, @ViewBuilder control: () -> Control) {
         self.init(title: title, detail: detail, note: { EmptyView() }, control: control)
-    }
-}
-
-private struct RelayPreviewSettings: View {
-    @HouseTracking private var house
-    @ObservedObject var composition: RelayBarComposition
-    private let mib: Int64 = 1_024 * 1_024
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("Previews")
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(HouseColor.muted)
-                .padding(.horizontal, SettingsLayout.rowInset)
-                .accessibilityAddTraits(.isHeader)
-
-            SettingsBox {
-                ForEach(Array(RemotePreviewPlugins.descriptors.enumerated()), id: \.element.id) { index, descriptor in
-                    if index > 0 { SettingsDivider() }
-                    row(descriptor)
-                }
-            }
-        }
-        // One heading for the pop-up column, placed where the pop-ups are
-        // whatever width the system gives the switches beside them.
-        // Read here rather than in the closures, so a change of form redraws the heading with the body.
-        .overlayPreferenceValue(SizeLimitColumn.self) { [muted = HouseColor.muted] anchor in
-            if let anchor {
-                GeometryReader { proxy in
-                    Text("Size limit")
-                        .font(.system(size: 11))
-                        .foregroundStyle(muted)
-                        .offset(x: proxy[anchor].x)
-                }
-                // Each pop-up names its format and limit instead.
-                .accessibilityHidden(true)
-            }
-        }
-    }
-
-    private func row(_ descriptor: PreviewDescriptor) -> some View {
-        let enabled = composition.previewEnabled(descriptor.id)
-        return HStack(spacing: 12) {
-            // The switch carries the format's name for accessibility.
-            Text(descriptor.title)
-                .font(.system(size: 13))
-                .foregroundStyle(enabled ? HouseColor.ink : HouseColor.muted)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .accessibilityHidden(true)
-
-            Picker("\(descriptor.title) size limit", selection: Binding(get: { composition.previewLimit(descriptor.id) }, set: { bytes in
-                Task {
-                    do { try await composition.setPreviewLimit(descriptor.id, bytes) }
-                    catch { composition.errorMessage = error.localizedDescription }
-                }
-            })) {
-                let sizes = Set([1, 2, 5, 10, 25, 50, 100, 200, 500].map { Int64($0) * mib }
-                    .filter { $0 <= descriptor.maximumBytes } + [descriptor.maximumBytes]).sorted()
-                ForEach(sizes, id: \.self) { bytes in Text("\(bytes / mib) MiB").tag(bytes) }
-            }
-            .labelsHidden()
-            .fillsProposedWidth()
-            .frame(width: SettingsLayout.sizeLimitWidth)
-            .anchorPreference(key: SizeLimitColumn.self, value: .leading) { $0 }
-            .disabled(!enabled)
-
-            settingsSwitch(descriptor.title, isOn: Binding(get: { enabled }, set: { value in
-                Task {
-                    do { try await composition.setPreviewEnabled(descriptor.id, value) }
-                    catch { composition.errorMessage = error.localizedDescription }
-                }
-            }))
-        }
-        .padding(.horizontal, SettingsLayout.rowInset)
-        .frame(height: 36)
-    }
-}
-
-/// The leading edge of the first preview pop-up.
-private struct SizeLimitColumn: PreferenceKey {
-    static var defaultValue: Anchor<CGPoint>? { nil }
-
-    static func reduce(value: inout Anchor<CGPoint>?, nextValue: () -> Anchor<CGPoint>?) {
-        value = value ?? nextValue()
-    }
-}
-
-private extension View {
-    /// From macOS 26 a pop-up hugs its title unless asked to fill its frame;
-    /// earlier versions always fill it.
-    @ViewBuilder func fillsProposedWidth() -> some View {
-        if #available(macOS 26.0, *) {
-            buttonSizing(.flexible)
-        } else {
-            self
-        }
     }
 }
 

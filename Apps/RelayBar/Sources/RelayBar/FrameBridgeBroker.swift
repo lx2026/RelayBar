@@ -64,9 +64,7 @@ final class FrameBridgeBroker {
          available: @escaping () -> Bool = { true },
          transferRoot: URL,
          makeService: @escaping () -> any RemoteFileServing = {
-             SFTPRemoteFileService(previewSizeLimit: Int64(PreviewLimits.original),
-                                   videoPreviewSizeLimit: Int64(PreviewLimits.original),
-                                   standardOutputLimit: 8 * 1_024 * 1_024)
+             SFTPRemoteFileService(standardOutputLimit: 8 * 1_024 * 1_024)
          },
          now: @escaping () -> Date = Date.init) {
         self.catalog = catalog; self.tunnels = tunnels; self.makeService = makeService
@@ -313,7 +311,6 @@ final class FrameBridgeBroker {
                         }
                         try await unchanged()
                         let remoteEntry = listed ?? RemoteFileEntry(name: entry.name, path: entry.path, kind: .file, size: entry.size, modificationText: entry.modified)
-                        // Bounded by this request's limit alone, not by RelayBar's own preview limits.
                         let file = try await service.prepareOriginal(server: server, entry: remoteEntry,
                                                                      maximumBytes: Self.originalLimit) { bytes in
                             Task { @MainActor in self?.jobs[id]?.response.completedBytes = bytes }

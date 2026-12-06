@@ -9,11 +9,8 @@ Concise specifications for the behavior currently implemented by RelayBar. Frame
 - [SSH command import](modules/ssh-command-import.md)
 - [Process lifecycle](modules/process-lifecycle.md)
 - [Browser launch](modules/browser-launch.md)
-- [Remote files](modules/remote-files.md)
 - [Reader and its remote files](modules/frame-viewer.md)
-- [Markdown preview](modules/markdown-preview.md)
-- [JSON preview](modules/json-preview.md)
-- [Video preview](modules/video-preview.md)
+- [Markdown rendering](modules/markdown-preview.md)
 - [SSH transport](modules/ssh-transport.md)
 - [RelayBar for iPhone and iPad](modules/mobile-app.md)
 - [Web services on iPhone and iPad](modules/mobile-web-services.md)
@@ -32,4 +29,4 @@ Concise specifications for the behavior currently implemented by RelayBar. Frame
 
 Update the relevant spec with behavior changes. Keep proposed behavior explicitly labeled; source code remains authoritative when a spec is stale.
 
-RelayBar directly previews HTML/HTM with requested relative dependencies and online resources. See [Remote Files](modules/remote-files.md).
+The reader is RelayBar's one file window; the Remote Files window it replaced was removed in [Task 100](../task-specs/100-one-file-window.md).

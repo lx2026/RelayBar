@@ -2,21 +2,21 @@
 
 - RelayBar invokes `/usr/bin/ssh` directly and never invokes a shell.
 - Forwarding input becomes typed Local, Local SOCKS, Remote, or Remote SOCKS rules. Persisted profiles and structured settings are validated again immediately before launch.
-- Optional group tags are bounded, single-line local display metadata. They are never passed to SSH, SFTP, a shell, or Remote Files connection identity.
+- Optional group tags are bounded, single-line local display metadata. They are never passed to SSH, SFTP, a shell, or a remote host's connection identity.
 - The managed master clears SSH-config forwarding declarations, and its `-F none` control helpers add only the rules visible in RelayBar. Normal connection, identity, host-key, agent, and jump-host configuration remains available to the master.
-- Remote Files invokes one owned foreground `/usr/bin/ssh` master and bounded `/usr/bin/sftp` children directly with structured arguments and batch input; it also never invokes a shell.
+- The reader's remote file service invokes one owned foreground `/usr/bin/ssh` master per host and bounded `/usr/bin/sftp` children directly with structured arguments and batch input; it also never invokes a shell.
 - Host values cannot be empty, option-shaped, whitespace-separated, or contain control characters.
 - Additional arguments must match the explicit allowlist in `SSHArgumentPolicy`; values must be nonempty and contain no control or newline characters.
 - Options that execute commands, choose arbitrary config files, or write logs are blocked.
-- Remote Files reads at most 1 MiB from `~/.ssh/config` and exposes at most 256 concrete `Host` aliases. Wildcard, character-pattern, and negated aliases are ignored; RelayBar does not modify the config.
+- The host catalog reads at most 1 MiB from `~/.ssh/config` and exposes at most 256 concrete `Host` aliases. Wildcard, character-pattern, and negated aliases are ignored; RelayBar does not modify the config.
 - SSH uses batch mode; password prompts are unsupported.
 - Private control sockets live in short, random app-owned directories that are atomically created with `0700` permissions below the user's private macOS temporary directory. Their Unix-socket path check reserves OpenSSH's temporary bind suffix and Darwin's terminating NUL. Control output is bounded and operations time out.
-- The Remote Files master clears forwarding declarations, has no forwards of its own, uses `ControlPersist=no`, and accepts channels only through the exact socket path RelayBar passes to its SFTP children. It does not discover, reuse, or alter user-managed multiplexing or forwarding-profile runtime state.
-- Host-key verification and authentication occur when that master is established. Multiplexed SFTP children reuse the authenticated transport while retaining the existing path, output, staging, preview, and cancellation bounds.
+- The remote file service's master clears forwarding declarations, has no forwards of its own, uses `ControlPersist=no`, and accepts channels only through the exact socket path RelayBar passes to its SFTP children. It does not discover, reuse, or alter user-managed multiplexing or forwarding-profile runtime state.
+- Host-key verification and authentication occur when that master is established. Multiplexed SFTP children reuse the authenticated transport while retaining the existing path, output, staging, size, and cancellation bounds.
 - Normal SSH configuration, known hosts, identity files, and the user's SSH agent remain available.
 - Remote paths must be absolute, single-line, and no more than 32 KiB of UTF-8. SFTP batch values escape quotes and backslashes. Listing basenames containing path separators or control characters are ignored; absolute listing names are accepted only when they resolve to direct children of the requested folder.
-- Remote listings are capped at 10,000 supported entries, 32 KiB per line, and 4 KiB per entry name; negative sizes are rejected. Captured SFTP output is capped at 32 MiB, captured SFTP diagnostics at 1 MiB, image previews at 100 MiB, Markdown previews at 10 MiB, JSON previews at 2 MiB, and video previews at 512 MiB. These are the Remote Files window's own preview limits; an original the reader fetches through the broker is bounded by the broker's 100 MiB per-file limit.
-- Command output and previews use private temporary directories. A preview's local file takes the requested file's own name, the last component of its remote path, inside a new private folder. Any other name, such as a path-shaped name in a helper or host reply, is refused before transfer, so a reply cannot choose where RelayBar writes, and cleanup removes exactly the folder RelayBar created. Downloads use a hidden `0700` staging directory beside the chosen destination and replace existing content only after success.
+- Remote listings are capped at 10,000 supported entries, 32 KiB per line, and 4 KiB per entry name; negative sizes are rejected. Captured output is capped at 8 MiB for the broker's services and captured SFTP diagnostics at 1 MiB. An original the reader fetches to show is bounded by the broker's 100 MiB per-file limit; a download or an export has no size limit.
+- Command output and fetched originals use private temporary directories. An original's local file takes the requested file's own name, the last component of its remote path, inside a new private folder. Any other name, such as a path-shaped name in a helper or host reply, is refused before transfer, so a reply cannot choose where RelayBar writes, and cleanup removes exactly the folder RelayBar created. Downloads use a hidden `0700` staging directory beside the chosen destination and replace existing content only after success.
 - Upload accepts one local regular non-symbolic-link file, validates the complete
   remote path, and uses a unique exact same-directory staging name. A new name
   is published only with the advertised SFTP hard-link extension; an explicitly
@@ -36,29 +36,22 @@
   through the required owned master. Measurements are serialized, bounded,
   limited to twice per second, advisory only, and cannot determine upload
   success or weaken publication and cleanup guarantees.
-- Remote deletion accepts the current previewed regular file or a browser
-  selection containing only currently presented regular files. It processes a
-  browser selection sequentially, revalidating exact path, regular-file kind,
-  size, and presented modification value through the required owned master
-  immediately before submitting one quoted SFTP `rm` per file. Directories,
-  links, indirect entries, parallel deletion, wildcards, recursion, shells,
-  quarantine, recovery after submission, and automatic retry are absent.
-  A five-second client-side Undo window precedes every single or bulk deletion;
-  Undo or window/app shutdown during that wait submits nothing. Only acknowledged SFTP
-  success is called deleted; server rejection, pre-submission failure, and an
-  unknown post-submission outcome remain distinct.
-- Cancellation, failure, preview exit, window close, and app quit clean up owned temporary content.
-- Markdown accepts UTF-8 without NULs. HTML-looking spans, including multi-line tags and tags in link labels, are escaped before parsing so raw tags stay literal and never execute; images and embeds never load; Mermaid never executes. The rendered page is static HTML with no script, shown in a web view that runs no page script, keeps no data, has no scheme handler, allows only the load of that page, and applies a content policy that permits no network or remote resource (`default-src 'none'`, inline styles and `data:` images only). The page names no link destination: every link is an opaque per-preview reference that RelayBar resolves itself, so a click cannot make WebKit contact a server, and it never navigates the view; each click goes to the link policy below.
+- Remote deletion accepts only regular files from a listing the broker keeps.
+  A five-second Undo in the reader precedes every deletion; Undo, leaving the
+  library, closing the reader or quitting during that wait submits nothing.
+  The helper checks each file against its listing fingerprint before
+  unlinking it ([Reader](../modules/frame-viewer.md#host-behavior)); on a host
+  without Python 3 the broker revalidates exact path, regular-file kind, size
+  and printed modification time with an SFTP stat immediately before one
+  quoted SFTP `rm` per file. Directories, links, wildcards, recursion, shells,
+  recovery after submission, and automatic retry are absent. Only an
+  acknowledged result is called deleted; server rejection, pre-submission
+  failure, and an unknown post-submission outcome remain distinct.
+- Cancellation, failure, closing the reader, and app quit clean up owned temporary content.
+- Markdown accepts UTF-8 without NULs. HTML-looking spans, including multi-line tags and tags in link labels, are escaped before parsing so raw tags stay literal and never execute; images and embeds never load; Mermaid never executes. The rendered page is static HTML with no script.
 - The reader's document view gives each library its own custom-scheme host and serves a request only from the library whose host it names, so a page still on show while another library loads cannot read that library's files.
-- JSON accepts UTF-8 with an optional BOM and rejects NULs, invalid encoding,
-  malformed input, and content above 2 MiB. It renders in a native read-only
-  text view and never executes content, resolves references, or fetches a
-  document-controlled resource.
-- MP4 bytes stay in an app-owned private temporary directory. A known oversize
-  is refused before transfer, an in-flight transfer that crosses 512 MiB is
-  cancelled, and only an AVFoundation-playable asset with a video track reaches
-  AVKit. RelayBar does not transcode or contact a document-controlled endpoint.
-- Only clicked absolute HTTP, HTTPS, and email links without credentials or raw/percent-decoded control characters reach macOS. Relative Markdown references apply the same decoded-control rejection. Private wiki, tag, footnote, math and Copy references require a random per-preview capability token; remote-authored forgeries remain blocked.
+- JSON is data: the reader pretty-prints a file up to 2 MiB that parses and otherwise shows its text; it never executes content, resolves references, or fetches a document-controlled resource.
+- In the reader's document view a clicked HTTP, HTTPS or mail link is handed to macOS; the page itself never navigates. Private wiki, tag, footnote, math and Copy references carry a random per-page capability token; remote-authored forgeries remain inert.
 - Syntax highlighting is limited to 64 KiB from an explicit supported language and 128 labelled blocks per document, using a bundled highlighter without DOM or network access.
 - Math is syntax-validated and limited to 4,096 characters per formula, 256 formulas per document, 32 levels of nesting, and bounded output dimensions; formulas using colour commands are not typeset, because the typesetter can stop the process on them. Named and inline footnotes, internal links, and embed placeholders are also count-bounded; invalid and overflow content remains readable source.
 - Rendering dependencies use exact package versions and their notices are bundled with the app.

@@ -1,6 +1,5 @@
 import AppKit
 import CompositionFixtures
-import Composition
 import CompositionUI
 import SwiftUI
 import XCTest
@@ -37,20 +36,18 @@ final class PluginsWindowSnapshotTests: XCTestCase {
         await app.start()
         XCTAssertNil(app.errorMessage)
 
-        // As installed: the six plugins with their defaults, the reader and Remote Files closed.
+        // As installed: the six plugins with their defaults, the reader closed.
         try write(app, selection: nil, appearance: .aqua, to: directory.appendingPathComponent("relaybar-plugins-defaults-light.png"))
         try write(app, selection: nil, appearance: .darkAqua, to: directory.appendingPathComponent("relaybar-plugins-defaults-dark.png"))
 
-        // Both plugins on, with the Remote Files window's features mounted.
+        // Both plugins on.
         try await app.setPlugin(RelayPlugins.services, enabled: true)
-        try await app.setRemoteFilesOpen(true)
         await app.runtime.settled()
         try write(app, selection: nil, appearance: .aqua, to: directory.appendingPathComponent("relaybar-plugins-all-on-light.png"))
         try write(app, selection: "services", appearance: .aqua,
                   to: directory.appendingPathComponent("relaybar-plugins-services-selected-light.png"))
         try write(app, selection: "tunnels", appearance: .darkAqua,
                   to: directory.appendingPathComponent("relaybar-plugins-tunnels-selected-dark.png"))
-        try await app.setRemoteFilesOpen(false)
 
         // The reader open: its features are listed under it, and its plugins' features run there.
         await app.openReaderNow()
@@ -112,7 +109,8 @@ private actor SnapshotFileService: RemoteFileServing {
     func download(server: RemoteServer, entry: RemoteFileEntry, to destination: URL,
                   progress: @escaping @Sendable (Int64) -> Void) async throws {}
 
-    func preparePreview(server: RemoteServer, entry: RemoteFileEntry) async throws -> URL {
+    func prepareOriginal(server: RemoteServer, entry: RemoteFileEntry, maximumBytes: Int64,
+                         progress: @escaping @Sendable (Int64) -> Void) async throws -> URL {
         throw RemoteFileError.previewTooLarge
     }
 }

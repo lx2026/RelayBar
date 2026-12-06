@@ -833,12 +833,6 @@ public final class LibraryStore: ObservableObject {
     }
     await catalogRead?.value
   }
-  /// Upload and Download…: the app's Remote Files window, which the app that hosts the reader offers.
-  public func openRemoteFiles() {
-    guard showsRemoteFolders, let host = previews.runtime.service(ReaderHost.self) else { return }
-    showsOpenChooser = false
-    host.openRemoteFiles()
-  }
 
   private var canLeaveForStartPage: Bool {
     let comments = previews.comments

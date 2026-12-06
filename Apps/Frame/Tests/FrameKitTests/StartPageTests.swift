@@ -1,6 +1,5 @@
 import AppKit
 import BridgeProtocol
-import Composition
 import DocumentReview
 import PreviewSupport
 import SwiftData
@@ -177,25 +176,6 @@ import XCTest
     XCTAssertNil(store.activeRootID)
   }
 
-  /// Upload and Download…, on the start page and in the palette, asks the app for its Remote Files window.
-  func testUploadAndDownloadOpensTheAppsRemoteFilesWindow() async throws {
-    let (store, _, _) = try await fixture()
-    var requests = 0
-    try await store.previews.setAdditionalFeatures([
-      FeatureNode("test-host") { HostFeature(actions: ReaderHostActions(openRemoteFiles: { requests += 1 })) }
-    ])
-    await store.previews.runtime.settled()
-    store.openRemoteFiles()
-    let palette = try await store.quickOpenRows("")
-    let browse = try XCTUnwrap(palette.first { $0.id == "browse" })
-    XCTAssertEqual(browse.title, "Upload and Download…")
-    store.openQuickRow(browse)
-    XCTAssertEqual(requests, 2)
-    await store.setShowsRemoteFolders(false)
-    store.openRemoteFiles()
-    XCTAssertEqual(requests, 2, "Hidden remote folders offer no way to them")
-  }
-
   private func host<V: View>(_ view: V, size: NSSize) -> (QuietWindow, NSHostingView<V>) {
     let window = QuietWindow(size: size)
     let host = NSHostingView(rootView: view)
@@ -316,11 +296,4 @@ import XCTest
       XCTAssertLessThan(window.frame.maxX, -50_000)
     }
   }
-}
-
-private struct HostFeature: Feature {
-  @Constant var actions: ReaderHostActions
-  @Offer(ReaderHost.self) var host
-
-  func run(_ context: FeatureContext) async throws { host.set(actions) }
 }

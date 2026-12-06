@@ -33,9 +33,11 @@ Completion does not authorize a commit, push, release, or deployment. Follow [`A
 
 - [Task 099 — The reader inside RelayBar](099-reader-inside-relaybar.md) — active; Frame's code runs inside RelayBar in one process under one plugin kernel, its data is carried over, and no Frame app is built or installed
 
-- [Task 100 — One file window](100-one-file-window.md) — proposed; the reader takes over upload, unlimited download and hosts without Python 3, and the Remote Files window is removed
+- [Task 100 — One file window](100-one-file-window.md) — implemented; install open; the reader takes over upload, unlimited download and hosts without Python 3, and the Remote Files window is removed; see the [verification record](../verification/100-one-file-window.md)
 
 - [Task 101 — After the merge](101-merge-cleanup.md) — proposed; Settings arrangement, bridge leftovers, internal names and the records describe one app
+
+- [Task 102 — JSON colour and saved-host removal on mobile](102-mobile-json-colour-and-host-removal.md) — implemented; device install open; the mobile JSON page and Remove Saved Host follow the reader's
 
 - [Task 098 — A start page behind Remote Files…](098-start-page.md) — implemented and installed as RelayBar 2.0.0 (36) and Frame 2.0.0 (35); its start page stays, and its request between two apps is replaced by Task 099 before the owner's click check was made; see the [verification record](../verification/098-start-page.md)
 

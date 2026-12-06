@@ -45,7 +45,7 @@ import XCTest
         RemoteServer(id: UUID(), name: "Fixture", sshHost: "success", additionalArguments: [])
     }
 
-    func testPreviewNamesItsLocalFileOnlyAfterTheRequestedFile() async throws {
+    func testAnOriginalNamesItsLocalFileOnlyAfterTheRequestedFile() async throws {
         let box = try sandbox()
         let service = SFTPRemoteFileService(executableURL: fakeSFTP, fileManager: SandboxTemporaryFileManager(box.temporary),
                                             connectionSharing: false)
@@ -53,34 +53,17 @@ import XCTest
         for name in ["../../escape.md", "nested/escape.md", "", "other.md"] {
             let entry = RemoteFileEntry(name: name, path: "/srv/app/escape.md", kind: .file, size: 10, modificationText: "0")
             do {
-                let url = try await service.prepareDocumentResource(server: server, entry: entry)
+                let url = try await service.prepareOriginal(server: server, entry: entry, maximumBytes: .max) { _ in }
                 XCTFail("Prepared \(name.debugDescription) at \(url.path)")
             } catch { XCTAssertEqual(error as? RemoteFileError, .invalidPath, name) }
         }
         assertContained(box)
         let entry = RemoteFileEntry(name: "escape.md", path: "/srv/app/escape.md", kind: .file, size: 10, modificationText: "0")
-        let url = try await service.prepareDocumentResource(server: server, entry: entry)
+        let url = try await service.prepareOriginal(server: server, entry: entry, maximumBytes: .max) { _ in }
         XCTAssertEqual(url.lastPathComponent, "escape.md")
         XCTAssertEqual(url.deletingLastPathComponent().deletingLastPathComponent().path, box.temporary.path)
         XCTAssertEqual(try String(contentsOf: url, encoding: .utf8), "downloaded")
         try FileManager.default.removeItem(at: url.deletingLastPathComponent())
-        assertContained(box)
-    }
-
-    func testHTMLResourceTakesItsNameFromTheRequestAndRemovesOnlyItsOwnFolder() async throws {
-        let box = try sandbox()
-        let sftp = SFTPRemoteFileService(executableURL: fakeSFTP, fileManager: SandboxTemporaryFileManager(box.temporary),
-                                         connectionSharing: false)
-        defer { sftp.shutdown() }
-        let service = HostileNameService(sftp: sftp, name: "../../escape.css")
-        let resources = RemoteHTMLResources(service: service, server: server, root: "/project")
-        let data = try await resources.data(at: "assets/style.css")
-        XCTAssertEqual(String(decoding: data, as: UTF8.self), "downloaded")
-        let requested = await service.requestedNames
-        XCTAssertEqual(requested, ["style.css"])
-        let entry = try await resources.entry(at: "assets/style.css")
-        XCTAssertEqual(entry.name, "style.css", "Link navigation gets the requested name too")
-        await resources.close()
         assertContained(box)
     }
 
@@ -103,12 +86,11 @@ import XCTest
         XCTAssertFalse(FileManager.default.fileExists(atPath: box.root.appendingPathComponent("escape.md").path))
     }
 
-    func testReaderFetchOfAnOriginalIsBoundedOnlyByTheBridgeLimit() async throws {
+    func testReaderFetchOfAnOriginalIsCachedUntilReleased() async throws {
         let box = try sandbox()
         let notes = BridgeEntry(name: "notes.md", path: "/docs/notes.md", directory: false, size: 10, modified: "0", fingerprint: "1")
-        // RelayBar's own Markdown preview limit is below this file's size; the bridge's limit is far above it.
         let service = SFTPRemoteFileService(executableURL: fakeSFTP, fileManager: SandboxTemporaryFileManager(box.temporary),
-                                            markdownPreviewSizeLimit: 4, connectionSharing: false,
+                                            connectionSharing: false,
                                             sshExecutableURL: try fakeHelper(in: box, listing: [notes]))
         let (broker, source) = try broker(box, service: service)
         var list = BridgeRequest("list"); list.sourceID = source.id; list.path = "/docs"
@@ -121,12 +103,6 @@ import XCTest
         var release = BridgeRequest("release"); release.jobID = response.jobID
         _ = broker.handle(release, session: connection)
         XCTAssertFalse(FileManager.default.fileExists(atPath: cached.path))
-        // RelayBar's own preview of the same file keeps its limit.
-        let entry = RemoteFileEntry(name: notes.name, path: notes.path, kind: .file, size: 10, modificationText: "0")
-        do {
-            _ = try await service.preparePreview(server: server, entry: entry)
-            XCTFail("RelayBar's Markdown preview limit no longer applies")
-        } catch { XCTAssertEqual(error as? RemoteFileError, .markdownTooLarge) }
         await broker.shutdown()
         assertContained(box)
     }
@@ -172,27 +148,4 @@ private final class SandboxTemporaryFileManager: FileManager, @unchecked Sendabl
     private let base: URL
     init(_ base: URL) { self.base = base; super.init() }
     override var temporaryDirectory: URL { base }
-}
-
-/// A host whose replies carry `name` for every file, in front of a real SFTP service.
-private actor HostileNameService: RemoteFileServing {
-    let sftp: SFTPRemoteFileService
-    let name: String
-    private(set) var requestedNames: [String] = []
-    init(sftp: SFTPRemoteFileService, name: String) { self.sftp = sftp; self.name = name }
-    func frameAsset(server: RemoteServer, input: BridgeAssetInput) async throws -> BridgeAssetResult {
-        var result = BridgeAssetResult()
-        result.entries = (input.paths ?? []).map {
-            BridgeEntry(name: name, path: $0, directory: false, size: 10, modified: "0", fingerprint: "1")
-        }
-        return result
-    }
-    func prepareDocumentResource(server: RemoteServer, entry: RemoteFileEntry) async throws -> URL {
-        requestedNames.append(entry.name)
-        return try await sftp.prepareDocumentResource(server: server, entry: entry)
-    }
-    func list(server: RemoteServer, path: String) async throws -> [RemoteFileEntry] { [] }
-    func download(server: RemoteServer, entry: RemoteFileEntry, to destination: URL,
-                  progress: @escaping @Sendable (Int64) -> Void) async throws { throw RemoteFileError.missingDownload }
-    func preparePreview(server: RemoteServer, entry: RemoteFileEntry) async throws -> URL { throw RemoteFileError.missingDownload }
 }

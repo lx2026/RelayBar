@@ -16,7 +16,7 @@ public struct FileTransfer: Equatable, Sendable {
   public init(kind: Kind, name: String, progress: RemoteTransferProgress, phase: Phase = .running) {
     self.kind = kind; self.name = name; self.progress = progress; self.phase = phase
   }
-  /// The words the Remote Files window used for the same moments.
+  /// The words a transfer shows while it runs and when it ends.
   public var title: String {
     switch (kind, phase) {
     case (.upload, .running): "Uploading \(name)"
@@ -63,7 +63,7 @@ public struct ReaderPanels {
     self.chooseExportFolder = chooseExportFolder; self.confirmExportReplacement = confirmExportReplacement
   }
 
-  /// The Remote Files window's upload panel, download panel and replace alerts, and the reader's export panels.
+  /// The upload and download panels, the replace alerts and the export panels.
   public static var live: ReaderPanels {
     ReaderPanels(chooseUploadFile: {
       let panel = NSOpenPanel()

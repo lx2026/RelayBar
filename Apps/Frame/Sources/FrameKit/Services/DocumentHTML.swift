@@ -29,8 +29,6 @@ public enum DocumentHTML {
     /// True when a JSON file shows pretty-printed rather than as its own text.
     var formattedJSON = false
   }
-  /// A JSON file up to this size shows pretty-printed, keys sorted, with syntax colour; above it, as plain text.
-  public static let jsonLimit = 2 * 1_024 * 1_024
   /// `referenceToken` is carried by the page's Copy links so the renderer can tell them from links a document wrote.
   public static func markdown(_ source: String, referenceToken: String, paper: DocumentPaper) -> String {
     renderedMarkdown(source, referenceToken: referenceToken, paper: paper).html

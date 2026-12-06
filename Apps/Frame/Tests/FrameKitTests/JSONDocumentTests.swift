@@ -1,5 +1,6 @@
 import AppKit
 import WebKit
+import MarkdownRendering
 import XCTest
 @testable import FrameKit
 
@@ -34,7 +35,7 @@ final class JSONDocumentTests: XCTestCase {
 
   func testTheTwoMiBEdge() throws {
     func string(bytes: Int) -> Data { Data(("\"" + String(repeating: "a", count: bytes - 2) + "\"").utf8) }
-    let atLimit = string(bytes: DocumentHTML.jsonLimit), overLimit = string(bytes: DocumentHTML.jsonLimit + 1)
+    let atLimit = string(bytes: MarkdownRenderer.jsonByteLimit), overLimit = string(bytes: MarkdownRenderer.jsonByteLimit + 1)
     XCTAssertEqual(atLimit.count, 2 * 1_024 * 1_024)
     XCTAssertNotNil(DocumentHTML.prettyJSON(atLimit))
     XCTAssertNil(DocumentHTML.prettyJSON(overLimit))
@@ -43,13 +44,13 @@ final class JSONDocumentTests: XCTestCase {
     // A realistic file just under the limit renders, colour and all, in reasonable time.
     var rows: [String] = []
     var size = 2
-    while size < DocumentHTML.jsonLimit - 200 {
+    while size < MarkdownRenderer.jsonByteLimit - 200 {
       let row = #"{"id":\#(rows.count),"name":"item \#(rows.count)","tags":["a","b"],"ok":true}"#
       size += row.utf8.count + 1
       rows.append(row)
     }
     let large = Data(("[" + rows.dropLast().joined(separator: ",") + "]").utf8)
-    XCTAssertLessThanOrEqual(large.count, DocumentHTML.jsonLimit)
+    XCTAssertLessThanOrEqual(large.count, MarkdownRenderer.jsonByteLimit)
     let started = ContinuousClock.now
     let page = try DocumentHTML.page(large, extension: "json", referenceToken: "t")
     let elapsed = started.duration(to: .now)
@@ -89,7 +90,7 @@ final class JSONDocumentTests: XCTestCase {
     }
     let directory = URL(fileURLWithPath: path, isDirectory: true)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-    let json = #"{"name":"Frame","version":2,"remote":true,"paths":["/srv/photos","/srv/docs"],"limits":{"json":2097152,"viewer":104857600},"owner":null}"#
+    let json = #"{"name":"Harbor","version":2,"remote":true,"paths":["/srv/photos","/srv/docs"],"limits":{"json":2097152,"viewer":104857600},"owner":null}"#
     let root = try makeSearchLibrary(self, ["settings.json": json])
     for (label, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
       let renderer = DocumentRenderer()

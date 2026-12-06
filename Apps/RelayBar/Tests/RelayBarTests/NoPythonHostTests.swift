@@ -312,7 +312,8 @@ actor NoPythonHost: RemoteFileServing {
         return try SFTPListingParser.parsePath(try line(url, listedAs: path), path: path)
     }
 
-    func preparePreview(server: RemoteServer, entry: RemoteFileEntry) async throws -> URL {
+    func prepareOriginal(server: RemoteServer, entry: RemoteFileEntry, maximumBytes: Int64,
+                         progress: @escaping @Sendable (Int64) -> Void) async throws -> URL {
         try checkSFTP()
         actions.append("get " + entry.path)
         let directory = folder.deletingLastPathComponent().appendingPathComponent("gets/\(UUID())")

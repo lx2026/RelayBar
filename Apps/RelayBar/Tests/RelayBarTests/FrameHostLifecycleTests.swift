@@ -110,7 +110,8 @@ private actor CountingBridgeService: RemoteFileServing {
     }
     func list(server: RemoteServer, path: String) async throws -> [RemoteFileEntry] { [] }
     func download(server: RemoteServer, entry: RemoteFileEntry, to destination: URL, progress: @escaping @Sendable (Int64) -> Void) async throws {}
-    func preparePreview(server: RemoteServer, entry: RemoteFileEntry) async throws -> URL { throw CancellationError() }
+    func prepareOriginal(server: RemoteServer, entry: RemoteFileEntry, maximumBytes: Int64,
+                         progress: @escaping @Sendable (Int64) -> Void) async throws -> URL { throw CancellationError() }
 }
 
 private actor WaitingBridgeService: RemoteFileServing {
@@ -124,5 +125,6 @@ private actor WaitingBridgeService: RemoteFileServing {
     func finish() { continuation?.resume(); continuation = nil }
     func list(server: RemoteServer, path: String) async throws -> [RemoteFileEntry] { [] }
     func download(server: RemoteServer, entry: RemoteFileEntry, to destination: URL, progress: @escaping @Sendable (Int64) -> Void) async throws {}
-    func preparePreview(server: RemoteServer, entry: RemoteFileEntry) async throws -> URL { throw CancellationError() }
+    func prepareOriginal(server: RemoteServer, entry: RemoteFileEntry, maximumBytes: Int64,
+                         progress: @escaping @Sendable (Int64) -> Void) async throws -> URL { throw CancellationError() }
 }

@@ -45,24 +45,19 @@
 
 Phases are `stopped`, `starting`, `retrying`, `running`, and `failed`.
 
-## Remote Files session
+## Remote file sessions
 
-- Each Remote Files window owns at most one foreground `/usr/bin/ssh` multiplexing master for its active exact connection identity. This process is separate from every forwarding-profile master and has no forwarding rules.
+- While the reader is open, its broker keeps one remote file service per host it has reached (at most eight). Each service owns at most one foreground `/usr/bin/ssh` multiplexing master for that exact connection identity. This process is separate from every forwarding-profile master and has no forwarding rules.
 - Its one-character control socket lives in a short, atomically created `0700` directory below the user's private macOS temporary directory. The path budget reserves both Darwin's terminating NUL and OpenSSH's 17-byte temporary mux-listener suffix.
 - Concurrent initial SFTP operations wait on one serialized startup. The private control socket is considered ready only after it appears while the owned process is still running, with a 120-second bounded readiness ceiling. Cancelling one waiter resumes it immediately without disrupting the shared startup for other or later work.
-- Listings, previews, downloads, upload staging measurements, publication,
-  cleanup, deletion preflight, and deletion remain independent, bounded
+- Listings, helper runs, fetches, downloads, upload staging measurements,
+  publication, cleanup, stats and deletion remain independent, bounded
   `/usr/bin/sftp` children. Cancelling or reaping one child does not signal the
   master.
 - Master exit removes its socket and temporary directory. There is no retry timer or background reconnect; a later explicit operation starts a replacement master.
-- Server change and Back-to-welcome retire the active session and snapshots.
-  Window close cancels and drains all owned directory, download, preview, upload
-  and deletion work, including superseded tasks still cleaning up. The model
-  remains retained until bounded children and every retiring master are reaped
-  and private control directories are removed. App termination uses
-  AppKit's deferred reply to wait for that retirement instead of orphaning the
-  master, abandoning known staging, or claiming a deletion result it did not
-  receive.
-- Replacing or closing an MP4 preview pauses and clears its `AVPlayer`, cancels
-  the owned retrieval or validation task, rejects late generation callbacks,
-  and removes its app-owned private temporary file before session retirement.
+- Closing the reader cancels its jobs and shuts every service down: an upload
+  caught before publication removes its staging file, and the feature stays
+  until bounded children and every master are reaped and private control
+  directories are removed. Quitting waits for that within the quit bound
+  ([Application shell](application-shell.md)) instead of orphaning a master,
+  abandoning known staging, or claiming a deletion result it did not receive.

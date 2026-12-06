@@ -62,7 +62,7 @@ struct StartPageView: View {
     .sheet(item: $addPath) { choice in
       AddPathSheet(store: store, hosts: store.remoteHosts, host: choice.host?.id ?? store.remoteHosts.first?.id)
     }
-    // The Remote Files window's confirmation, word for word.
+    // Removing a saved host asks first; the host's folders go from Recent with it.
     .confirmationDialog("Remove this saved host?", isPresented: Binding(get: { removal != nil }, set: { if !$0 { removal = nil } }),
                         presenting: removal) { source in
       Button("Remove Saved Host", role: .destructive) { Task { await store.removeHost(source) } }
@@ -164,10 +164,6 @@ struct StartPageView: View {
       }
       Button("Open Folder…", action: store.presentOpenPanel).buttonStyle(FilledButtonStyle(prominent: false))
         .disabled(!store.canOpenLocalFolder)
-      if showsRemote {
-        Button("Upload and Download…", action: store.openRemoteFiles).buttonStyle(.plain)
-          .font(.callout).foregroundStyle(FramePalette.ink)
-      }
       Spacer(minLength: 8)
       Text("↑ ↓ Navigate").font(.caption).foregroundStyle(FramePalette.muted)
       Text("↩ Open").font(.caption).foregroundStyle(FramePalette.muted).padding(.leading, 10)
@@ -273,7 +269,7 @@ struct AddPathSheet: View {
   }
 }
 
-/// The Remote Files window's Add SSH Host sheet: the same fields and words. RelayBar checks the host and saves it.
+/// Add SSH Host: a name and an SSH host. RelayBar checks the host and saves it.
 struct AddSSHHostSheet: View {
   @ObservedObject var store: LibraryStore
   /// Told the host once RelayBar has saved it.

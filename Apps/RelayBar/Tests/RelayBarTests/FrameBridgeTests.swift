@@ -207,7 +207,7 @@ import XCTest
         let entries = try await service.list(server: server, path: fixture + "/media")
         XCTAssertEqual(Set(entries.map(\.name)), ["fixture.jpg", "fixture.jpg.json"])
         for entry in entries {
-            let local = try await service.preparePreviewWithProgress(server: server, entry: entry) { _ in }
+            let local = try await service.prepareOriginal(server: server, entry: entry, maximumBytes: .max) { _ in }
             defer { try? FileManager.default.removeItem(at: local.deletingLastPathComponent()) }
             XCTAssertEqual(try Data(contentsOf: local), try Data(contentsOf: URL(fileURLWithPath: fixture + "/media/" + entry.name)))
         }
@@ -259,7 +259,8 @@ private final class BridgeServiceFixture: RemoteFileServing, @unchecked Sendable
     func download(server: RemoteServer, entry: RemoteFileEntry, to destination: URL, progress: @escaping @Sendable (Int64) -> Void) async throws {
         XCTFail("No download expected"); throw BridgeError("No download expected")
     }
-    func preparePreview(server: RemoteServer, entry: RemoteFileEntry) async throws -> URL {
+    func prepareOriginal(server: RemoteServer, entry: RemoteFileEntry, maximumBytes: Int64,
+                         progress: @escaping @Sendable (Int64) -> Void) async throws -> URL {
         XCTFail("No preview expected"); throw BridgeError("No preview expected")
     }
 }

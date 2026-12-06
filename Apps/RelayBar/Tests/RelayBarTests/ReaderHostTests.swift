@@ -1,7 +1,6 @@
 import AppKit
 import Composition
 import CompositionFixtures
-import DocumentReview
 import Frame
 @testable import FrameKit
 import XCTest
@@ -31,8 +30,6 @@ final class ReaderHostTests: XCTestCase {
         let fixture = try HostFixture(showsWindows: false)
         addTeardownBlock { await fixture.close() }
         await fixture.app.start()
-        // Both windows' preview formats are loaded at once.
-        try await fixture.app.setRemoteFilesOpen(true)
         await fixture.app.openReaderNow()
         let session = try XCTUnwrap(fixture.app.reader)
         await session.store.start(modelContext: session.container.mainContext)
@@ -40,20 +37,19 @@ final class ReaderHostTests: XCTestCase {
 
         let ids = fixture.app.runtime.graph.nodes.map(\.id)
         XCTAssertEqual(Set(ids).count, ids.count, "every feature id is unique")
-        for id in ["tunnels", "updates", "login", "remote.files", "remote.files/preview.image", "remote.files/preview.markdown",
-                   "reader", "reader/access", "reader/library.catalog", "reader/documents", "reader/preview.image",
+        for id in ["tunnels", "updates", "login", "reader", "reader/host", "reader/access", "reader/library.catalog", "reader/documents", "reader/preview.image",
                    "reader/preview.markdown", "reader/comments", "reader/prompt-search", "reader/remote",
                    "reader/remote/preview.image", "reader/remote/thumbnails"] {
             XCTAssertTrue(ids.contains(id), id)
         }
-        for id in ["tunnels", "remote.files/preview.image", "remote.files/preview.markdown", "reader", "reader/access",
+        for id in ["tunnels", "reader", "reader/host", "reader/access",
                    "reader/library.catalog", "reader/documents", "reader/preview.image", "reader/preview.markdown"] {
             XCTAssertEqual(fixture.app.runtime.status(id)?.phase, .active, id)
         }
         // The reader keeps its own identifiers, below its node; RelayBar's stay where they were.
         let readerIDs = Set(ids.filter { $0.hasPrefix("reader/") }.map { String($0.dropFirst("reader/".count)) })
         XCTAssertTrue(readerIDs.isSuperset(of: ["relay.link", "remote.access", "remote/source", "files.trash", "search.documents"]))
-        XCTAssertTrue(ids.filter { !$0.hasPrefix("reader") }.allSatisfy { !readerIDs.contains($0) || $0.hasPrefix("remote") },
+        XCTAssertTrue(ids.filter { !$0.hasPrefix("reader") }.allSatisfy { !readerIDs.contains($0) },
                       "no RelayBar feature sits where a reader feature would")
         XCTAssertEqual(session.composition.remoteRealm, "reader/remote")
         XCTAssertTrue(session.composition.runtime === fixture.app.runtime, "the reader has no runtime of its own")
@@ -362,42 +358,6 @@ final class ReaderHostTests: XCTestCase {
         store.previews.comments.draft = nil
     }
 
-    /// Upload and Download…, on the reader's start page, opens RelayBar's Remote Files window.
-    func testUploadAndDownloadOpensTheRemoteFilesWindow() async throws {
-        let fixture = try HostFixture(showsWindows: false)
-        addTeardownBlock { await fixture.close() }
-        await fixture.app.start()
-        await fixture.app.openReaderNow()
-        let session = try XCTUnwrap(fixture.app.reader)
-        await session.store.start(modelContext: session.container.mainContext)
-        await fixture.app.runtime.settled()
-        XCTAssertNil(fixture.app.windows)
-        session.store.openRemoteFiles()
-        let opened = await waitUntil { fixture.app.runtime.service(RelayServices.RemoteFiles.self) != nil }
-        XCTAssertTrue(opened, "the Remote Files window opened")
-        XCTAssertTrue(fixture.app.reader === session, "the reader stays open")
-    }
-
-    /// Open in Viewer, in the Remote Files window, opens the reader at that folder with the selection on show.
-    func testOpenInViewerOpensTheReaderAtTheFolderWithTheSelection() async throws {
-        let host = FileManager.default.temporaryDirectory.appendingPathComponent("ReaderViewerHost-\(UUID())")
-        addTeardownBlock { try? FileManager.default.removeItem(at: host) }
-        let fixture = try HostFixture(showsWindows: false, fileService: ScriptedReaderService(folder: host))
-        addTeardownBlock { await fixture.close() }
-        await fixture.app.start()
-        let server = try fixture.app.environment.catalog.add(name: "Fixture", sshHost: "fixture.invalid")
-        try await fixture.app.setRemoteFilesOpen(true)
-        let model = try XCTUnwrap(fixture.app.runtime.service(RelayServices.RemoteFiles.self))
-        let viewer = try XCTUnwrap(model.viewer, "the window offers Open in Viewer")
-        viewer(server, "/docs", ["a.jpg"])
-        let shown = await waitUntil { fixture.app.reader?.store.selectedPhoto?.name == "a.jpg" }
-        XCTAssertTrue(shown)
-        let store = try XCTUnwrap(fixture.app.reader?.store)
-        XCTAssertEqual(store.remotePath, "/docs")
-        XCTAssertEqual(store.remoteSource?.name, "Fixture")
-        XCTAssertNotNil(fixture.app.windows, "the Remote Files window stays open")
-    }
-
     /// Closing the reader ends its session with RelayBar: the broker goes and the reader's transfer stops at once.
     func testClosingTheReaderEndsItsSessionAndStopsItsWork() async throws {
         let host = FileManager.default.temporaryDirectory.appendingPathComponent("ReaderCloseHost-\(UUID())")
@@ -598,7 +558,7 @@ final class HostFixture {
             makeTunnels: { TunnelStore(defaults: defaults, sshExecutableURL: executable, maxRetryAttempts: 2,
                 retryDelayProvider: { _ in 1 }, browserOpener: { _ in }, processEnvironment: environment,
                 processTerminationGracePeriod: 0.1, persistsRetryLimit: false) },
-            makeFileService: { fileService }, makeReaderFileService: { fileService },
+            makeFileService: { fileService },
             makeUpdates: { _ in UnavailableUpdateService() }, loginService: HostLoginService(),
             shell: shell.makeShell(),
             readerStorage: ReaderStorage(preferencesURL: nil, catalogURL: nil, defaults: readerDefaults,
@@ -672,7 +632,8 @@ private final class IdleFileService: RemoteFileServing, @unchecked Sendable {
     func list(server: RemoteServer, path: String) async throws -> [RemoteFileEntry] { [] }
     func download(server: RemoteServer, entry: RemoteFileEntry, to destination: URL,
                   progress: @escaping @Sendable (Int64) -> Void) async throws {}
-    func preparePreview(server: RemoteServer, entry: RemoteFileEntry) async throws -> URL {
+    func prepareOriginal(server: RemoteServer, entry: RemoteFileEntry, maximumBytes: Int64,
+                         progress: @escaping @Sendable (Int64) -> Void) async throws -> URL {
         throw CancellationError()
     }
 }

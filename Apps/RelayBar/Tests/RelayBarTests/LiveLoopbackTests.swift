@@ -2,7 +2,6 @@
 // loopback sshd. Skipped unless RELAYBAR_LOOPBACK_SSH_DIR points at that setup.
 import Foundation
 import BridgeProtocol
-import Composition
 import XCTest
 @testable import FrameKit
 @testable import RelayBar
@@ -41,20 +40,6 @@ final class LiveLoopbackTests: XCTestCase {
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
         addTeardownBlock { try? FileManager.default.removeItem(at: root) }
         return root
-    }
-
-    private func windowConsumer(_ service: SFTPRemoteFileService) async throws -> (RelayBarComposition, LiveWindow) {
-        let suite = "RelayLiveWindow.\(UUID())", defaults = UserDefaults(suiteName: suite)!
-        let window = LiveWindow()
-        let app = RelayBarComposition(defaults: defaults, showsWindows: false,
-            makeCatalog: { RemoteServerCatalog(defaults: defaults, sshConfigURL: URL(fileURLWithPath: "/nonexistent")) },
-            makeFileService: { service }, makeUpdates: { _ in UnavailableUpdateService() }, loginService: LoopbackLoginService(),
-            additionalFeatures: [FeatureNode("live.consumer") { LiveConsumer(window: window) }])
-        addTeardownBlock { await app.stop(); UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
-        await app.start()
-        try await app.setRemoteFilesOpen(true)
-        XCTAssertNotNil(window.feature, "The consumer loads once the window offers its reader")
-        return (app, window)
     }
 
     func testReleasingSupersededSearchStopsTheHostProcess() async throws {
@@ -172,9 +157,9 @@ final class LiveLoopbackTests: XCTestCase {
         for (name, bytes) in originals { try bytes.write(to: root.appendingPathComponent(name)) }
         let service = SFTPRemoteFileService(executableURL: try executable("sftp-fixture"),
             sshExecutableURL: try executable("ssh-fixture"), sessionTemporaryDirectory: URL(fileURLWithPath: try fixtureDirectory))
-        let (app, context) = try await windowConsumer(service)
+        addTeardownBlock { await service.shutdownAndWait() }
         func call(_ input: BridgeAssetInput) async throws -> BridgeAssetResult {
-            try await context.effects.run { try await context.reader.frameAsset(server: server, input: input) }
+            try await service.frameAsset(server: server, input: input)
         }
         let listing = try await call(.init(action: "list", root: root.path))
         let entries = try XCTUnwrap(listing.entries), primary = try XCTUnwrap(entries.first { $0.name == "a.jpg" })
@@ -200,56 +185,49 @@ final class LiveLoopbackTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: root.appendingPathComponent("keep.md")), originals["keep.md"])
         let collection = try await call(.init(action: "collection", root: root.path))
         XCTAssertTrue(collection.records?.isEmpty == true)
-        await app.stop()
-        XCTAssertTrue(app.runtime.statuses.isEmpty)
     }
 
-    func testLiveUploadWindowWithdrawalCleansStagingAndReapsMaster() async throws {
+    /// Closing the reader cancels its jobs and shuts their service down; an upload caught midway leaves nothing behind.
+    func testLiveUploadCancelledAtShutdownCleansStagingAndReapsMaster() async throws {
         let local = try workFolder(), remote = try workFolder(), server = try server()
         let file = local.appendingPathComponent("upload.bin")
         try Data(repeating: 0x58, count: 4 * 1_024 * 1_024).write(to: file)
         let service = SFTPRemoteFileService(executableURL: try executable("sftp-slow-fixture"),
             sshExecutableURL: try executable("ssh-fixture"), sessionTemporaryDirectory: URL(fileURLWithPath: try fixtureDirectory))
-        let (app, context) = try await windowConsumer(service)
         let complete = local.appendingPathComponent("completed.txt")
         try Data("first upload".utf8).write(to: complete)
-        try await context.effects.run {
-            try await context.reader.upload(server: server, localFile: complete,
-                remoteDirectory: remote.path, replaceExisting: false) { _ in }
-        }
+        try await service.uploadWithProgress(server: server, localFile: complete,
+            remoteDirectory: remote.path, replaceExisting: false) { _ in }
         XCTAssertEqual(try Data(contentsOf: remote.appendingPathComponent(complete.lastPathComponent)), Data("first upload".utf8))
         let replacement = Data("approved replacement".utf8)
         try replacement.write(to: complete)
-        try await context.effects.run {
-            try await context.reader.upload(server: server, localFile: complete,
-                remoteDirectory: remote.path, replaceExisting: true) { _ in }
-        }
+        try await service.uploadWithProgress(server: server, localFile: complete,
+            remoteDirectory: remote.path, replaceExisting: true) { _ in }
         XCTAssertEqual(try Data(contentsOf: remote.appendingPathComponent(complete.lastPathComponent)), replacement)
         let operation = Task {
-            try await context.effects.run {
-                try await context.reader.upload(server: server, localFile: file,
-                    remoteDirectory: remote.path, replaceExisting: false) { _ in }
-            }
+            try await service.uploadWithProgress(server: server, localFile: file,
+                remoteDirectory: remote.path, replaceExisting: false) { _ in }
         }
         let staged = await waitUntil {
             (try? FileManager.default.contentsOfDirectory(at: remote, includingPropertiesForKeys: [.fileSizeKey]))?.contains {
                 $0.lastPathComponent.hasPrefix(".relaybar-upload-") && ((try? $0.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) > 0
             } == true
         }
-        XCTAssertTrue(staged, "The real server must receive upload bytes before withdrawal")
+        XCTAssertTrue(staged, "The real server must receive upload bytes before shutdown")
         XCTAssertFalse(FileManager.default.fileExists(atPath: remote.appendingPathComponent(file.lastPathComponent).path))
-        try await app.setRemoteFilesOpen(false)
+        // In the broker's order: cancel, begin the shutdown, let the cancelled job finish, then wait for the shutdown.
+        operation.cancel()
+        service.shutdown()
         do { try await operation.value; XCTFail("Interrupted upload reported success") } catch {}
+        await service.shutdownAndWait()
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: remote.path), [complete.lastPathComponent], "Cancelled staging must be removed on the live server")
         XCTAssertEqual(try Data(contentsOf: remote.appendingPathComponent(complete.lastPathComponent)), replacement)
         let remaining = try FileManager.default.contentsOfDirectory(atPath: fixtureDirectory)
             .filter { $0.hasPrefix(RemoteFileSSHSession.privateDirectoryPrefix) }
         XCTAssertTrue(remaining.isEmpty, "The retired SSH master must release its private control directory")
-        XCTAssertFalse(context.isActive)
-        await app.stop()
     }
 
-    func testLiveCommittedArchiveLosesReceiptOnWithdrawalAndIsNotReplayed() async throws {
+    func testLiveCommittedArchiveLosesReceiptAtShutdownAndIsNotReplayed() async throws {
         let root = try workFolder(), server = try server(), fixture = URL(fileURLWithPath: try fixtureDirectory)
         let image = root.appendingPathComponent("a.jpg"), bytes = Data("remote committed bytes".utf8)
         try bytes.write(to: image)
@@ -264,35 +242,28 @@ final class LiveLoopbackTests: XCTestCase {
             SFTPRemoteFileService(executableURL: try executable("sftp-fixture"),
                 sshExecutableURL: try executable("ssh-receipt-fixture"), sessionTemporaryDirectory: fixture)
         }
-        let (app, context) = try await windowConsumer(service())
-        let listing = try await context.effects.run {
-            try await context.reader.frameAsset(server: server, input: .init(action: "list", root: root.path))
-        }
+        let first = try service()
+        let listing = try await first.frameAsset(server: server, input: .init(action: "list", root: root.path))
         var archive = BridgeAssetInput(action: "archive", root: root.path)
         archive.members = [try XCTUnwrap(listing.entries?.first { $0.name == "a.jpg" })]
         let input = archive
-        let operation = Task {
-            try await context.effects.run {
-                try await context.reader.frameAsset(server: server, input: input)
-            }
-        }
+        let operation = Task { try await first.frameAsset(server: server, input: input) }
         let committed = await waitUntil { FileManager.default.fileExists(atPath: marker.path) }
         XCTAssertTrue(committed, "The wrapper holds only a receipt returned by the real SSH server")
         XCTAssertFalse(FileManager.default.fileExists(atPath: image.path))
-        try await app.setRemoteFilesOpen(false)
-        do { _ = try await operation.value; XCTFail("Withdrawn mutation returned its held acknowledgement") } catch {}
+        operation.cancel()
+        first.shutdown()
+        do { _ = try await operation.value; XCTFail("Cancelled mutation returned its held acknowledgement") } catch {}
+        await first.shutdownAndWait()
         try FileManager.default.removeItem(at: control)
-        await app.stop()
-        let (reopened, fresh) = try await windowConsumer(service())
-        let collection = try await fresh.effects.run {
-            try await fresh.reader.frameAsset(server: server, input: .init(action: "collection", root: root.path))
-        }
+        let fresh = try service()
+        addTeardownBlock { await fresh.shutdownAndWait() }
+        let collection = try await fresh.frameAsset(server: server, input: .init(action: "collection", root: root.path))
         let record = try XCTUnwrap(collection.records?.first)
         XCTAssertEqual(collection.records?.count, 1)
         XCTAssertEqual(try Data(contentsOf: URL(fileURLWithPath: XCTUnwrap(record.members.first?.path))), bytes)
         XCTAssertEqual(try String(contentsOf: calls, encoding: .utf8), "archive\n", "Reconnect must not repeat a submitted mutation")
         XCTAssertFalse(FileManager.default.fileExists(atPath: image.path), "Transport retirement does not undo the server's archive")
-        await reopened.stop()
     }
 
     /// Real control socket, real `-O forward`, real data through the forward,
@@ -420,21 +391,6 @@ final class LiveLoopbackTests: XCTestCase {
         }
         return condition()
     }
-}
-
-/// A feature outside the window that needs the window's reader, as Frame's host does.
-@MainActor
-private final class LiveWindow {
-    var feature: FeatureContext!
-    var reader: (any RemoteFileServing)!
-    var effects: EffectScope { feature.effects }
-    var isActive: Bool { feature.isActive }
-}
-
-private struct LiveConsumer: Feature {
-    @Constant var window: LiveWindow
-    @Need(RelayServices.PreviewReader.self) var reader
-    func run(_ context: FeatureContext) async throws { window.feature = context; window.reader = reader }
 }
 
 private struct LoopbackLoginService: LoginItemServicing {

@@ -131,13 +131,3 @@ public struct PartialRemoteSession: RemoteAssetServing, RemoteTransferServing, R
     }
     public func recordOpen(source: BridgeSource, path: String) async { await hosts?.recordOpen(source: source, path: path) }
 }
-
-/// What the app that hosts the reader does for it. The app offers it to the runtime while the reader is open, and
-/// the reader asks the runtime for it, so neither side reaches into the other.
-public struct ReaderHostActions {
-    /// Shows the app's Remote Files window, for uploads, downloads and files the reader does not take.
-    public let openRemoteFiles: @MainActor () -> Void
-    public init(openRemoteFiles: @escaping @MainActor () -> Void) { self.openRemoteFiles = openRemoteFiles }
-}
-
-public enum ReaderHost: ServiceKey { public typealias Value = ReaderHostActions }

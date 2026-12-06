@@ -10,8 +10,7 @@ separate Frame app) in its own process; see Reader window below.
 - The popover is a 380 × 440 point window containing the tunnel list or the
   profile editor. Its size, header height and icon-button shape are defined
   once, in `RelayBarPopoverLayout`.
-- The popover, the Settings window, the Remote Files window and the Plugins
-  window draw with the shared house palette ([House style](../shared/house-style.md)):
+- The popover, the Settings window and the Plugins window draw with the shared house palette ([House style](../shared/house-style.md)):
   paper behind the popover, ink and muted text, line hairlines and fill for
   hover. Paper Appearance, on by default, chooses the warm paper form or the
   standard macOS colours; switching it redraws open windows at once and keeps
@@ -69,26 +68,23 @@ separate Frame app) in its own process; see Reader window below.
   icon only; its accessibility label names the app and the counts, for example
   "RelayBar, 2 tunnels active, 1 failed", and is carried by the image's
   accessibility description, which is what the menu bar reads.
-- **Remote Files…** in the list's footer opens or focuses one separate window.
+- **Remote Files…** in the list's footer opens the reader on its start page
+  ([Reader](frame-viewer.md#start-page)). Its help reads "Open a folder on a
+  saved SSH server" and its accessibility hint "Opens the RelayBar window".
 - Settings has a Plugins row whose button opens or focuses the Plugins window described in [Composition](../shared/composition.md).
-- Remote Files opens one 920 × 600 point resizable split workspace with
-  a 760 × 440 minimum. Its hideable leading sidebar uses a 210 point minimum,
-  250 point ideal, and 360 point maximum while the detail retains at least 430
-  points. Entering preview grows an undersized window to at least 980 × 640 and
-  never shrinks a user-enlarged window.
 - The gear button in the list header, or Command-comma while the popover is
   open, opens the **RelayBar Settings** window, or focuses it when it is already
   open, and activates the app. The window is titled and closable, not
   resizable, 480 points wide and always exactly as tall as its content: it
   grows and shrinks, keeping its title bar in place, when a Launch at Login
-  note, the Frame access box or an update status line appears, and it never
+  note or an update status line appears, and it never
   scrolls. Command-W and Escape close it. It is created the first time it
   opens, not created when the app runs without windows, and closed on quit.
-- Settings lists, top to bottom: a General box (Launch at Login, Automatic
-  Updates, SSH Retry Limit, Plugins), the retry caption, a Previews box with
-  one "Size limit" heading over the pop-up column, the Frame access box while
-  Frame has access, an About box, and a bottom row with "Uses macOS SSH" and
-  the Website and GitHub links. Boxes are rounded 10-point cards with a
+- Its General pane lists, top to bottom: a General box (Launch at Login,
+  Automatic Updates, SSH Retry Limit, Plugins), the retry caption, an About
+  box, and a bottom row with "Uses macOS SSH" and the Website and GitHub
+  links. A document saved while this pane had a Previews box still holds its
+  `previews` key, which is read past and dropped at the next save. Boxes are rounded 10-point cards with a
   hairline edge on the panel-coloured window; rows are inset 14 points with
   dividers inset on both sides; every toggle is a small switch.
 - The Launch at Login switch registers or unregisters the main app as the current user's login item through `SMAppService.mainApp` — no helper executable, launch daemon or elevated privilege. Its approval, not-found and error notes appear under its description.
@@ -106,10 +102,6 @@ separate Frame app) in its own process; see Reader window below.
   intermediate digits never reach running tunnels. Closing the window or
   switching away from it ends editing first, so a typed number is kept. The
   value is exposed to accessibility as a retry count or Off.
-- Each Previews row has the format's name, a 96-point size-limit pop-up and a
-  switch. A format that is off shows its name in secondary text and disables
-  its pop-up. Each pop-up's accessibility label names its format and "size
-  limit".
 - The system login-item status is authoritative; no second enabled flag is persisted. Approval-required and not-found states keep the toggle off, while an operation error remains visible without overriding the system-reported toggle state, so failed changes stay truthful and retryable. Approval-required links to the macOS Login Items settings, and the displayed state refreshes when the app becomes active.
 - A login launch opens the same menu-bar-only app; saved forwarding profiles stay stopped until the user starts them.
 - The About box shows the app icon, the name, and a version line read from the
@@ -143,8 +135,7 @@ separate Frame app) in its own process; see Reader window below.
   starting, retrying or running asks once: "Quit RelayBar?", "Running tunnels
   will stop.", Cancel and Quit. The popover's Quit and quitting at logout do
   not ask.
-- Only Debug builds recognize the explicit preview-window and Remote Files
-  preview launch modes. Release builds always enable normal configuration
+- Only Debug builds recognize the explicit preview-window launch mode. Release builds always enable normal configuration
   persistence and bridge startup, regardless of preview-looking arguments or
   the containing folder's name.
 
@@ -208,5 +199,5 @@ is key.
   supply an inert or injected service and cannot contact the update feed.
 - `ApplicationAboutModel` owns bundle metadata, version copying, and canonical
   project-link routing.
-- The remote-window feature supplies `RemoteFilesWindowController` and its
-  isolated model, services and preview registrations.
+- `FrameHostFeature` (`reader/host`) supplies the reader's remote files
+  through `FrameBridgeBroker` while the reader is open.

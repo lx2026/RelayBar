@@ -7,12 +7,11 @@
   behavior, group lifecycle batching, control sequencing, rollback and
   timeout, runtime port mapping, socket refusal, retry, cancellation, browser
   URL behavior, login-item state mapping, bundle-about behavior, update-state
-  mapping through the injected no-network boundary, Remote Files connection
-  reuse and cleanup, navigation, path/argument handling, listing parsing,
-  JSON validation, wrapping, and scrolling, MP4 classification, retrieval,
-  readiness, paused player ownership, upload byte progress, exact-path
-  deletion and reconciliation, Markdown compatibility, link policy, and
-  renderer limits. Tests never read
+  mapping through the injected no-network boundary, the remote file service's
+  connection reuse and cleanup, path/argument handling, listing parsing,
+  upload byte progress and exact-path deletion, and the broker's requests from
+  the reader's session. The shared Markdown compatibility pass and renderer
+  limits are tested in `./scripts/test.sh shared`. Tests never read
   or change the real login-item registration and never start Sparkle.
 - Build the Xcode app target with complete Swift strict-concurrency checking and warnings treated as errors.
 - Run `plutil -lint` against the application property list.
@@ -32,8 +31,8 @@
   title bar in place, and closes on Command-W, Escape and Cancel.
   `VisualSnapshotHarness/testCaptureSettingsWindowSnapshots` captures the
   window's content in Aqua/Dark Aqua by default, with the Launch at Login
-  approval note, with the Frame access box, with an update result, and with a
-  deferred update, a three-digit retry limit and a format switched off; each
+  approval note, with an update result, and with a deferred update and a
+  three-digit retry limit; each
   capture must equal the content's fitting height and contain no scroll view.
   `PopoverPresentationTests` cover the popover header's summary and issue
   text, each row state's second-line detail and tooltip, the group header's
@@ -65,10 +64,7 @@
   off every screen, the window is never key or main, ordering it in puts it
   behind everything, full screen is refused, and making one sets the process's
   activation policy to prohibited. Frame's tests use their own `QuietWindow`
-  with the same rules. `RemoteFilesModelTests.testMarkdownPreviewKeepsTheWindowKeysWhetherOrNotItHasTheFocus`
-  needs the app's key window to route keys to the page, so it runs only with
-  `RELAYBAR_KEY_WINDOW_TESTS=1`; its window still stays off screen and the
-  process still cannot activate.
+  with the same rules.
 - `HousePaletteTests` check every text token against the surfaces and fills it
   is drawn on, in both forms and both appearances, at 4.5:1 or more; that the
   paper form keeps Frame's values and the standard form follows macOS; that
@@ -81,18 +77,17 @@
   before the next launch's first window, that Frame draws exactly as before
   with the plugin on, that a Markdown page on show takes the new paper without
   loading again, and that a page made before a switch takes it when it loads. `VisualSnapshotHarness/testCaptureTask069PaperAppearanceSnapshots`
-  writes the popover, profile editor, Settings, Remote Files and Plugins window
+  writes the popover, profile editor, Settings and Plugins window
   with the plugin on and off in both appearances, and Frame's
   `PaperAppearanceTests/testWritesPaperAppearanceDocumentSnapshots` the
   Markdown page, when their snapshot folders are set.
-- Deletion tests verify that single and bulk requests cannot reach the service
-  during the five-second Undo window and that Undo/close prevent submission
-  past the original deadline. Existing acknowledged, partial, stale, and
-  unknown-outcome cases use an injected zero wait to isolate transport results.
+- Deletion tests verify that the reader sends nothing during the five-second
+  Undo window and that Undo, leaving the library, closing the reader and
+  quitting prevent submission. The service's acknowledged, stale, rejected and
+  unknown-outcome cases run against the fixture SFTP executable.
 - Presentation coverage preserves full SSH/copy values while testing compact
   endpoint summaries, IPv6, allocated ports, and actionable rule-validation
-  reasons. `testCaptureTasks046To048Snapshots` covers the Undo strip, red bulk
-  action, narrow suffix-preserving paths, and invalid/Remote SOCKS editor states.
+  reasons.
 
 ## Optional live check
 
@@ -118,35 +113,15 @@ Set `RELAYBAR_FLEXIBLE_LIVE_TEST=1` with `RELAYBAR_LIVE_SSH_HOST` to verify that
 Flexible-forwarding changes additionally require a live OpenSSH control workflow. Exercise Local SOCKS with client-side hostname delegation, Remote SOCKS with allowed and denied `PermitRemoteOpen` destinations, repeated remote port-`0` allocation, and each server-supported fixed TCP/Unix matrix. Record server-controlled `GatewayPorts` or Unix-socket limitations instead of silently skipping them.
 
 Set `RELAYBAR_REMOTE_FILES_LIVE_TEST=1`, `RELAYBAR_LIVE_SSH_HOST`, and
-`RELAYBAR_LIVE_REMOTE_PATH` to run the opt-in Remote Files path test against a
+`RELAYBAR_LIVE_REMOTE_PATH` to run the opt-in SFTP path test against a
 real saved-server target. Add `RELAYBAR_LIVE_SSH_IDENTITY_FILE` when that saved
 connection uses an explicit identity. Use `RELAYBAR_LIVE_REMOTE_EXPECT_NONEMPTY=1`
-for a nonempty folder or `RELAYBAR_LIVE_REMOTE_EXPECT_FILE=1` for a directly
-previewable Markdown file.
+for a nonempty folder or `RELAYBAR_LIVE_REMOTE_EXPECT_FILE=1` for a nonempty
+file, which the test fetches as the reader fetches an original.
 
-Remote Files changes should additionally exercise that server and absolute path manually for nested navigation, cached Back and revisit, uncached-open cancellation, refresh, file download, recursive folder download, cancellation, image preview, Markdown preview, connection loss, window close, and representative failures. For transport-reuse changes, record cold initial-open and at least five warm uncached nested-folder timings against a genuinely high-latency server, and confirm the warm operations reuse one master without another key exchange or authentication.
+Remote file changes should additionally exercise that server and path in the reader: nested navigation, Refresh, opening an image, a document and a video, Upload… (new name, approved replacement, Cancel during staging), Download Folder…, Export Exact Copy… of a file over 100 MiB, Delete with Undo (Undo, and a deletion that goes through), connection loss, closing the reader during a transfer, and representative failures. For transport-reuse changes, record cold initial-open and at least five warm uncached nested-folder timings against a genuinely high-latency server, and confirm the warm operations reuse one master without another key exchange or authentication.
 
-JSON, video, and deletion changes additionally exercise bounded valid and malformed
-JSON, long-token wrapping, full vertical scrolling, playable and unsupported
-MP4, progress/cancellation, and paused native playback plus a uniquely named isolated remote fixture for
-direct browser and image-preview deletion, literal metacharacter names,
-permission denial, stale replacement, transport interruption, and excluded
-directory and link cases. Confirm every delete entry point has no confirmation
-UI, acknowledged image deletion advances in preview, and non-acknowledged
-outcomes do not advance. Never use production data as a deletion fixture.
-
-Workspace or upload changes additionally exercise one-click recent-folder
-revisit, Add Path retry, individual and complete history removal, sidebar
-focus-only traversal plus Return activation, and sidebar/detail preview arrow
-ownership. Against an isolated writable remote directory, record the server's
-exact hard-link and POSIX-rename advertisements; verify a new upload, approved
-replacement, cancel during staging, cancel after publication, hard-link target
-race, unsupported-extension failure, master loss, cleanup retry/failure, and
-window-close/app-quit retirement. Use unique test names and remove only those
-exact names. Never treat a skipped or unreachable live target as passing live
-evidence.
-
-Before a live server is available, use the DEBUG-only Remote Files fixture to review light and dark appearance, minimum-window truncation, empty folders, long names, recent-folder and recent-host overflow, Add Path validation, immediate target-path and **Opening folder…** feedback, cached revalidation, rapid navigation and Back cancellation, file-only Select mode, split image, Markdown, wrapping JSON, and MP4 previews, video progress and cancellation, sibling selection, sidebar focus and Return activation, Left/Right switching, sidebar dragging and Control-Command-S visibility, focused reading, refresh recovery, initial connection errors, upload percentage/publishing/cleanup states, and direct or selected-file deletion outcomes with no confirmation UI. Fixture downloads must remain inside their private temporary directory and must not open Finder.
+Upload and deletion changes additionally use an isolated writable remote directory: record the server's exact hard-link and POSIX-rename advertisements; verify a hard-link target race, an unsupported extension, master loss, a stale replacement before deletion, permission denial, literal metacharacter names, and excluded directory and link cases. Use unique test names and remove only those exact names. Never use production data as a deletion fixture, and never treat a skipped or unreachable live target as passing live evidence.
 
 Start a DEBUG build with `--preview-window --flexible-forwarding-preview` to review rule-aware profile rows and the editor without reading or changing the user's saved profiles. Review add, type switching, duplicate, reorder, remove, automatic ports, Unix fields, exposure warnings, reverse-SOCKS policy, scrolling, keyboard focus, and accessibility labels in light and dark appearance.
 
@@ -164,8 +139,6 @@ legacy receipt without the directive and record that Homebrew cannot apply a
 new uninstall artifact retroactively; do not count that transition as a pass.
 
 Launch at Login changes require a signed packaged build verified manually for enable, login relaunch as the menu-bar-only app with every saved profile stopped, disable without quitting the running app, and state synchronization after changes made directly in System Settings. Use the offscreen snapshot harness for the Settings window and its approval-required note in light and dark appearance.
-
-For a native live-transport review without changing the user's saved tunnels, start a DEBUG build with `--remote-files-live-preview <ssh-host>`. This route uses the real SFTP service while keeping review downloads inside the same private temporary directory and suppressing Finder launch.
 
 Markdown changes should exercise a local fixture in light and dark appearance for GFM, properties, callouts, code highlighting/copy, math, footnotes, blocked images/embeds, wiki links, inert tags, Mermaid source, raw HTML, keyboard return, and accessibility reading order.
 

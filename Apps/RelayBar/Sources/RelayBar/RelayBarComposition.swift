@@ -6,7 +6,6 @@ import CompositionUI
 import Frame
 import FrameKit
 import HouseStyle
-import PreviewSupport
 
 /// The services RelayBar's features exchange. A key is a type, so a feature can only name what exists.
 enum RelayServices {
@@ -15,11 +14,6 @@ enum RelayServices {
     enum UpdateService: ServiceKey { typealias Value = any UpdateServicing }
     enum Login: ServiceKey { typealias Value = LaunchAtLoginModel }
     enum FrameHost: ServiceKey { typealias Value = FrameBridgeBroker }
-    enum RemoteFiles: ServiceKey { typealias Value = RemoteFilesModel }
-    enum RemoteWindow: ServiceKey { typealias Value = RemoteFilesWindowController }
-    enum PreviewRegistry: ServiceKey { typealias Value = RemotePreviewPlugins.Registry }
-    enum PreviewReader: ServiceKey { typealias Value = any RemoteFileServing }
-    enum PreviewDecoders: ServiceKey { typealias Value = RelayPreviewDecoders }
     enum ServiceLabels: ServiceKey { typealias Value = ServiceLabelBoard }
     enum Reader: ServiceKey { typealias Value = ReaderSession }
 }
@@ -30,9 +24,8 @@ final class RelayBarEnvironment {
     let defaults: UserDefaults
     let catalog: RemoteServerCatalog
     let makeTunnels: @MainActor () -> TunnelStore
-    let makeFileService: () -> any RemoteFileServing
-    /// The reader's remote files; nil uses the broker's own SFTP service, sized for originals.
-    let makeReaderFileService: (() -> any RemoteFileServing)?
+    /// The SSH work behind the reader's remote files; nil uses the broker's own SFTP service.
+    let makeFileService: (() -> any RemoteFileServing)?
     let makeUpdates: @MainActor (TunnelStore) -> any UpdateServicing
     let loginService: any LoginItemServicing
     let showsWindows: Bool
@@ -47,15 +40,14 @@ final class RelayBarEnvironment {
     let stopDeadline: Duration
 
     init(defaults: UserDefaults, catalog: RemoteServerCatalog, makeTunnels: @escaping @MainActor () -> TunnelStore,
-         makeFileService: @escaping () -> any RemoteFileServing,
-         makeReaderFileService: (() -> any RemoteFileServing)? = nil,
+         makeFileService: (() -> any RemoteFileServing)? = nil,
          makeUpdates: @escaping @MainActor (TunnelStore) -> any UpdateServicing,
          loginService: any LoginItemServicing, showsWindows: Bool,
          recoveryEvents: any RecoveryEvents, recoveryDebounce: Duration, serviceProbe: any ServiceProbing,
          shell: AppShell = .live, readerStorage: ReaderStorage = .inMemory, stopDeadline: Duration = .seconds(20)) {
         self.shell = shell; self.readerStorage = readerStorage; self.stopDeadline = stopDeadline
         self.defaults = defaults; self.catalog = catalog; self.makeTunnels = makeTunnels
-        self.makeFileService = makeFileService; self.makeReaderFileService = makeReaderFileService
+        self.makeFileService = makeFileService
         self.makeUpdates = makeUpdates
         self.loginService = loginService; self.showsWindows = showsWindows
         self.recoveryEvents = recoveryEvents
@@ -132,7 +124,7 @@ struct FrameHostFeature: Feature {
         let store = tunnels, catalog = environment.catalog, transferRoot = environment.readerStorage.transferRoot
         let tunnels = { [weak context] in context?.isActive == true ? store.tunnels : [] }
         let available = { [weak context] in context?.isActive == true }
-        let broker = environment.makeReaderFileService.map {
+        let broker = environment.makeFileService.map {
             FrameBridgeBroker(catalog: catalog, tunnels: tunnels, available: available, transferRoot: transferRoot, makeService: $0)
         } ?? FrameBridgeBroker(catalog: catalog, tunnels: tunnels, available: available, transferRoot: transferRoot)
         try context.effect("reader files", cancel: { broker.stop() }) { await broker.shutdown() }
@@ -155,42 +147,6 @@ extension FrameBridgeBroker {
     }
 }
 
-/// Present while the Remote Files window is open. Its children are the enabled preview formats.
-struct RemoteFilesWindowFeature: Feature {
-    @Constant var environment: RelayBarEnvironment
-    @Constant var onClose: @MainActor () -> Void
-    /// Open in Viewer: the reader at a folder, with the named files selected.
-    @Constant var openInViewer: @MainActor (RemoteServer, String, [String]) -> Void
-    @Need(RelayServices.Tunnels.self) var tunnels
-    @Offer(RelayServices.RemoteWindow.self) var window
-    @Offer(RelayServices.RemoteFiles.self) var files
-    @Offer(RelayServices.PreviewRegistry.self) var registry
-    @Offer(RelayServices.PreviewReader.self) var reader
-    @Offer(RelayServices.PreviewDecoders.self) var decoders
-
-    func run(_ context: FeatureContext) async throws {
-        let service = environment.makeFileService(), previewRegistry = RemotePreviewPlugins.Registry()
-        let previews = RemotePreviews(registry: previewRegistry, ready: { [weak context] in
-            guard let context else { throw CancellationError() }
-            try context.checkActive()
-        }, stop: {}) // The parent runtime owns registrations and awaits their disposal.
-        let model = RemoteFilesModel(tunnels: tunnels.tunnels, service: service,
-                                     serverCatalog: environment.catalog, previews: previews)
-        let windows = RemoteFilesWindowController()
-        let observation = tunnels.$tunnels.sink { [weak model] in model?.updateTunnels($0) }
-        windows.onClose = onClose
-        model.viewer = openInViewer
-        try context.effect("remote files window") {
-            observation.cancel(); windows.onClose = nil; model.viewer = nil
-            windows.close()
-            await model.shutdown()
-        }
-        window.set(windows); files.set(model); registry.set(previewRegistry)
-        reader.set(service); decoders.set(model.previewDecoders)
-        if environment.showsWindows { windows.show(model: model) }
-    }
-}
-
 // MARK: - Composition root
 
 /// The app's one composition root: it owns the only feature runtime and is the only code that sets its tree. The
@@ -209,7 +165,6 @@ final class RelayBarComposition: ObservableObject {
     private(set) var mainMenu: RelayBarMainMenu?
     let preferences: PreferenceStore<RelayBarPreferences>
     let environment: RelayBarEnvironment
-    private var remoteFilesOpen = false
     private var additionalFeatures: [FeatureNode]
     private var stopping = false
     private var reported: Set<String> = []
@@ -229,14 +184,12 @@ final class RelayBarComposition: ObservableObject {
     private let tunnelsPort: ServicePort<TunnelStore>
     private let loginPort: ServicePort<LaunchAtLoginModel>
     private let updatesPort: ServicePort<UpdateModel>
-    private let windowPort: ServicePort<RemoteFilesWindowController>
     private let labelsPort: ServicePort<ServiceLabelBoard>
     private let hostPort: ServicePort<FrameBridgeBroker>
 
     var store: TunnelStore? { tunnelsPort.value }
     var login: LaunchAtLoginModel? { loginPort.value }
     var updates: UpdateModel { updatesPort.value ?? unavailableUpdates }
-    var windows: RemoteFilesWindowController? { windowPort.value }
     /// Present while Website Labels runs.
     var serviceLabels: ServiceLabelBoard? { labelsPort.value }
     /// Present while the reader is open.
@@ -245,8 +198,7 @@ final class RelayBarComposition: ObservableObject {
     init(defaults: UserDefaults = .standard, preferencesURL: URL? = nil, showsWindows: Bool = true,
          makeCatalog: @MainActor () -> RemoteServerCatalog = RemoteServerCatalog.appDefault,
          makeTunnels: (@MainActor () -> TunnelStore)? = nil,
-         makeFileService: @escaping () -> any RemoteFileServing = { SFTPRemoteFileService() },
-         makeReaderFileService: (() -> any RemoteFileServing)? = nil,
+         makeFileService: (() -> any RemoteFileServing)? = nil,
          makeUpdates: @escaping @MainActor (TunnelStore) -> any UpdateServicing = UpdateServiceFactory.make,
          loginService: any LoginItemServicing = MainAppLoginItemService(),
          browser: @escaping (URL) -> Void = { NSWorkspace.shared.open($0) },
@@ -257,7 +209,7 @@ final class RelayBarComposition: ObservableObject {
          additionalFeatures: [FeatureNode] = []) {
         environment = RelayBarEnvironment(defaults: defaults, catalog: makeCatalog(), makeTunnels: makeTunnels ?? {
             TunnelStore(defaults: defaults, browserOpener: browser, persistsRetryLimit: false)
-        }, makeFileService: makeFileService, makeReaderFileService: makeReaderFileService, makeUpdates: makeUpdates, loginService: loginService, showsWindows: showsWindows,
+        }, makeFileService: makeFileService, makeUpdates: makeUpdates, loginService: loginService, showsWindows: showsWindows,
            recoveryEvents: recoveryEvents, recoveryDebounce: recoveryDebounce, serviceProbe: serviceProbe,
            shell: shell, readerStorage: readerStorage, stopDeadline: stopDeadline)
         readerWindow = ReaderWindowController(shell: shell)
@@ -268,7 +220,6 @@ final class RelayBarComposition: ObservableObject {
         tunnelsPort = runtime.port(RelayServices.Tunnels.self)
         loginPort = runtime.port(RelayServices.Login.self)
         updatesPort = runtime.port(RelayServices.Updates.self)
-        windowPort = runtime.port(RelayServices.RemoteWindow.self)
         labelsPort = runtime.port(RelayServices.ServiceLabels.self)
         hostPort = runtime.port(RelayServices.FrameHost.self)
 
@@ -281,8 +232,7 @@ final class RelayBarComposition: ObservableObject {
             self?.labelsObservation = board?.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
             self?.objectWillChange.send()
         }.store(in: &observations)
-        for change in [loginPort.objectWillChange, updatesPort.objectWillChange, windowPort.objectWillChange,
-                       hostPort.objectWillChange, preferences.objectWillChange] {
+        for change in [loginPort.objectWillChange, updatesPort.objectWillChange, hostPort.objectWillChange, preferences.objectWillChange] {
             change.sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &observations)
         }
         runtime.$statuses.sink { [weak self] statuses in self?.statusesChanged(statuses) }.store(in: &observations)
@@ -305,11 +255,7 @@ final class RelayBarComposition: ObservableObject {
     /// The whole tree, decided in one place from what the user chose and what is open.
     @FeatureTreeBuilder
     private func tree() -> [FeatureNode] {
-        let environment = environment, chosen = preferences.value, close: @MainActor () -> Void = { [weak self] in
-            self?.closeRemoteFiles()
-        }, openInViewer: @MainActor (RemoteServer, String, [String]) -> Void = { [weak self] server, path, focus in
-            self?.openInViewer(server: server, path: path, focus: focus)
-        }
+        let environment = environment, chosen = preferences.value
         FeatureNode("tunnels") { TunnelsFeature(environment: environment) }
         FeatureNode("tunnels.retry-limit") { RetryLimitSetting(limit: chosen.retryLimit) }
         if chosen.plugins.isEnabled(RelayPlugins.recovery) {
@@ -323,23 +269,10 @@ final class RelayBarComposition: ObservableObject {
         FeatureNode("updates") { UpdatesFeature(environment: environment) }
         FeatureNode("updates.schedule") { AutomaticUpdateSetting(enabled: chosen.automaticallyChecksForUpdates) }
         FeatureNode("login") { LoginFeature(environment: environment) }
-        if remoteFilesOpen {
-            FeatureNode("remote.files") {
-                RemoteFilesWindowFeature(environment: environment, onClose: close, openInViewer: openInViewer)
-            } children: {
-                for descriptor in RemotePreviewPlugins.descriptors where chosen.preview(descriptor.id).enabled {
-                    FeatureNode("preview.\(descriptor.id)") {
-                        RemotePreviewFormat(kind: descriptor.id, maximumBytes: chosen.preview(descriptor.id).maximumBytes,
-                                            extendedImages: descriptor.id != "image" || chosen.plugins.isEnabled(PreviewPlugins.moreImages))
-                    }
-                }
-            }
-        }
         if let reader {
             let window = readerWindow, shows = environment.showsWindows
-            let host = ReaderHostActions(openRemoteFiles: { [weak self] in self?.openRemoteFiles() })
             FeatureNode(Self.readerID) {
-                ReaderWindowFeature(session: reader, window: window, showsWindow: shows, host: host)
+                ReaderWindowFeature(session: reader, window: window, showsWindow: shows)
             } children: {
                 FeatureNode("host") { FrameHostFeature(environment: environment) }
                 reader.composition.features()
@@ -372,7 +305,6 @@ final class RelayBarComposition: ObservableObject {
     func stop() async {
         stopping = true
         if let closing = closeReader() { await closing.value }
-        remoteFilesOpen = false
         pluginsWindow?.close()
         pluginsWindow = nil
         settingsWindow?.close()
@@ -405,20 +337,6 @@ final class RelayBarComposition: ObservableObject {
         try await apply()
     }
 
-    func setRemoteFilesOpen(_ open: Bool) async throws {
-        guard !stopping else { throw CancellationError() }
-        remoteFilesOpen = open
-        try await apply()
-    }
-
-    func openRemoteFiles() {
-        guard !stopping else { return }
-        if remoteFilesOpen, let windows, let model = windows.model { windows.show(model: model); return }
-        Task {
-            do { try await setRemoteFilesOpen(true) } catch { errorMessage = error.localizedDescription }
-        }
-    }
-
     /// The popover's Remote Files…: the reader on its start page, never the folder last on show. While the reader is
     /// busy with a file operation or a comment, its window only comes forward.
     func remoteFiles() {
@@ -431,26 +349,6 @@ final class RelayBarComposition: ObservableObject {
         await openReaderNow()
         // A reader that has just opened shows its start page already.
         if wasOpen, readerClosing == nil { reader?.store.showStartPage() }
-    }
-
-    /// Open in Viewer, from the Remote Files window: the reader at that folder with the named files selected.
-    func openInViewer(server: RemoteServer, path: String, focus: [String]) {
-        guard !stopping, FrameBridgeEnvironment.validPath(path) else { return }
-        let path = RemotePath.normalized(path), focus = Array(focus.filter(FrameBridgeEnvironment.validName).prefix(1_000))
-        Task {
-            await openReaderNow()
-            guard let reader, readerClosing == nil, let host = frameHost else { return }
-            let store = reader.store
-            guard store.showsRemoteFolders else { store.errorMessage = FrameRemoteLink.hiddenMessage; return }
-            await store.openRemote(host.source(server), path: path, focus: focus)
-        }
-    }
-
-    func closeRemoteFiles() {
-        guard !stopping, remoteFilesOpen else { return }
-        Task {
-            do { try await setRemoteFilesOpen(false) } catch { errorMessage = error.localizedDescription }
-        }
     }
 
     // MARK: Reader
@@ -588,25 +486,5 @@ final class RelayBarComposition: ObservableObject {
     func setPlugin(_ plugin: PluginDescriptor, enabled: Bool) async throws {
         guard plugins.contains(where: { $0.id == plugin.id }) else { throw CompositionError("Unknown plugin.") }
         try await update { $0.plugins.set(plugin, enabled: enabled) }
-    }
-
-    func previewEnabled(_ kind: String) -> Bool { preferences.value.preview(kind).enabled }
-    func previewLimit(_ kind: String) -> Int64 { preferences.value.preview(kind).maximumBytes }
-
-    func setPreviewEnabled(_ kind: String, _ enabled: Bool) async throws {
-        try await update { preferences in
-            var preview = preferences.preview(kind)
-            preview.enabled = enabled
-            preferences.previews[kind] = preview
-        }
-    }
-
-    func setPreviewLimit(_ kind: String, _ bytes: Int64) async throws {
-        _ = try RemotePreviewPlugins.descriptor(kind, maximumBytes: bytes)
-        try await update { preferences in
-            var preview = preferences.preview(kind)
-            preview.maximumBytes = bytes
-            preferences.previews[kind] = preview
-        }
     }
 }
