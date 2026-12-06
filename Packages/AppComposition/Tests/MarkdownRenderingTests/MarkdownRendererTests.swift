@@ -295,6 +295,9 @@ final class MarkdownRendererTests: XCTestCase {
         XCTAssertEqual(MarkdownRenderer.prettyJSON(Data(#"{"z":"a/b","a":[1,true,null]}"#.utf8)),
                        "{\n  \"a\" : [\n    1,\n    true,\n    null\n  ],\n  \"z\" : \"a/b\"\n}")
         XCTAssertEqual(MarkdownRenderer.prettyJSON(Data("\u{feff}42".utf8)), "42")
+        // Fractions come back as they were written, not with a binary fraction's tail; whole numbers are untouched.
+        XCTAssertEqual(MarkdownRenderer.prettyJSON(Data("[0.65,0.17,-2.5,3.0,1e-7,12345678901234567,true,1.7976931348623157e308]".utf8)),
+                       "[\n  0.65,\n  0.17,\n  -2.5,\n  3,\n  0.0000001,\n  12345678901234567,\n  true,\n  1.7976931348623157e+308\n]")
         XCTAssertNil(MarkdownRenderer.prettyJSON(Data(#"{"a":"#.utf8)))
         let padding = MarkdownRenderer.jsonByteLimit - 2
         XCTAssertNotNil(MarkdownRenderer.prettyJSON(Data(("\"" + String(repeating: "x", count: padding) + "\"").utf8)))

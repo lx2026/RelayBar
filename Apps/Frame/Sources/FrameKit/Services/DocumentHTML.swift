@@ -67,15 +67,8 @@ public enum DocumentHTML {
     }
     return Page(html: "<style>\(theme(paper))</style><article><pre>\(MarkdownRenderer.escaped(source))</pre></article>")
   }
-  /// The JSON in `data` indented, keys sorted, when it is no larger than `jsonLimit` and parses; nil otherwise.
-  public static func prettyJSON(_ data: Data) -> String? {
-    guard data.count <= jsonLimit,
-          let value = try? JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed]),
-          let pretty = try? JSONSerialization.data(withJSONObject: value,
-                                                   options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes, .fragmentsAllowed])
-    else { return nil }
-    return String(data: pretty, encoding: .utf8)
-  }
+  /// The JSON in `data` indented, keys sorted, by the rule every reader shares; nil when it is too large or does not parse.
+  public static func prettyJSON(_ data: Data) -> String? { MarkdownRenderer.prettyJSON(data) }
   @MainActor public static func page(_ data: Data, extension ext: String, referenceToken: String, source asSource: Bool = false) throws -> String {
     try page(data, extension: ext, referenceToken: referenceToken, source: asSource, paper: .current)
   }

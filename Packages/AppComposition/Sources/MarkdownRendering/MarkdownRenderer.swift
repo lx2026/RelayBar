@@ -115,9 +115,23 @@ public enum MarkdownRenderer {
         guard data.count <= jsonByteLimit,
               let value = try? JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed]),
               let pretty = try? JSONSerialization.data(
-                  withJSONObject: value, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes, .fragmentsAllowed])
+                  withJSONObject: shortestFractions(value),
+                  options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes, .fragmentsAllowed])
         else { return nil }
         return String(data: pretty, encoding: .utf8)
+    }
+
+    /// A fraction is written back as the shortest text that reads as the same number: 0.65, not 0.65000000000000002.
+    /// A number that such text cannot hold exactly is left as it was read.
+    private static func shortestFractions(_ value: Any) -> Any {
+        switch value {
+        case let object as [String: Any]: return object.mapValues(shortestFractions)
+        case let array as [Any]: return array.map(shortestFractions)
+        case let number as NSNumber where !(number is NSDecimalNumber) && ["d", "f"].contains(String(cString: number.objCType)):
+            let short = NSDecimalNumber(string: "\(number.doubleValue)")
+            return short != .notANumber && Double(short.stringValue) == number.doubleValue ? short : number
+        default: return value
+        }
     }
 
     /// A whole JSON file as one code block, coloured as a fenced JSON block is, without the block's bar, at any size.
