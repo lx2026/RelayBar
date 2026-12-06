@@ -1,6 +1,7 @@
 import AppKit
 import BridgeProtocol
 import Composition
+import FrameKit
 import HouseStyle
 import SwiftUI
 import UniformTypeIdentifiers
@@ -63,28 +64,34 @@ final class RelayBarAppDelegate: NSObject, NSApplicationDelegate {
     private var finishedStartup = false
     private var pendingRemoteFiles = false
     private var termination: Task<Void, Never>?
+    /// AppKit's answer to `.terminateLater`; replaceable so a test can see the one reply without ending its process.
+    private let replyToTermination: @MainActor (NSApplication, Bool) -> Void
 
     override convenience init() {
-        let url = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        let folder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent(Bundle.main.bundleIdentifier ?? "com.lx2026.RelayBar", isDirectory: true)
-            .appendingPathComponent("preferences.json")
+        let url = folder.appendingPathComponent("preferences.json")
         #if DEBUG
         let previewArguments: Set<String> = [
             "--preview-window", "--remote-files-preview", "--remote-files-live-preview"
         ]
         let preview = !previewArguments.isDisjoint(with: ProcessInfo.processInfo.arguments.dropFirst())
-        self.init(composition: RelayBarComposition(preferencesURL: preview ? nil : url, startsBridge: !preview))
+        self.init(composition: RelayBarComposition(preferencesURL: preview ? nil : url, startsBridge: !preview,
+                                                   readerStorage: preview ? .inMemory : .inApplicationSupport(folder)))
         #else
-        self.init(composition: RelayBarComposition(preferencesURL: url))
+        self.init(composition: RelayBarComposition(preferencesURL: url, readerStorage: .inApplicationSupport(folder)))
         #endif
     }
 
-    init(composition: RelayBarComposition) {
+    init(composition: RelayBarComposition,
+         replyToTermination: @escaping @MainActor (NSApplication, Bool) -> Void = { $0.reply(toApplicationShouldTerminate: $1) }) {
         self.composition = composition
+        self.replyToTermination = replyToTermination
         super.init()
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        Self.applyReaderAppState()
         startup = Task {
             await composition.start()
             finishedStartup = true
@@ -100,13 +107,30 @@ final class RelayBarAppDelegate: NSObject, NSApplicationDelegate {
         if finishedStartup { composition.openRemoteFiles() } else { pendingRemoteFiles = true }
     }
 
+    /// App-wide state the reader needs, set once at launch where it leaves the popover and the tunnels as they are:
+    /// the overlay scroller WebKit draws documents with (the popover keeps its own overlay scroller either way), and
+    /// a clean folder for the reader's session files.
+    static func applyReaderAppState() {
+        var arguments = UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)
+        arguments["AppleShowScrollBars"] = "WhenScrolling"
+        UserDefaults.standard.setVolatileDomain(arguments, forName: UserDefaults.argumentDomain)
+        RemoteSessionStorage.start()
+    }
+
+    /// With the reader open, a click on the Dock icon brings its window forward.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        !composition.reopenReader()
+    }
+
+    /// The one quit path. The reader shuts down first, by its own protocol, then RelayBar inside its own deadline,
+    /// and AppKit gets one reply.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         if composition.prepareForUpdateTermination() { return .terminateCancel }
         if termination == nil {
             termination = Task {
                 await startup?.value
                 await composition.stop()
-                sender.reply(toApplicationShouldTerminate: true)
+                replyToTermination(sender, true)
             }
         }
         return .terminateLater
@@ -357,7 +381,7 @@ final class RelayBarAppDelegate: NSObject, NSApplicationDelegate {
         window.contentView = NSHostingView(rootView: rootView)
         window.center()
         window.makeKeyAndOrderFront(nil)
-        NSApplication.shared.activate(ignoringOtherApps: true)
+        NSApplication.shared.activate()
         previewWindow = window
     }
     #else
@@ -365,6 +389,7 @@ final class RelayBarAppDelegate: NSObject, NSApplicationDelegate {
     #endif
 
     func applicationWillTerminate(_ notification: Notification) {
+        RemoteSessionStorage.clear()
         #if DEBUG
         debugRemoteWindows.close()
         remoteFilesPreviewPresenter?.cleanup()

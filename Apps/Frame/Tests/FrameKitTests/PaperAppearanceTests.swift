@@ -48,30 +48,28 @@ final class PaperAppearanceTests: XCTestCase {
     }
   }
 
-  func testThePluginIsListedOnByDefaultAndItsChoiceAppliesBeforeTheNextWindow() async throws {
+  /// The choice is stored like any plugin's, and the reader leaves the palette to the app that hosts it, which applies
+  /// it from one place.
+  func testThePluginIsListedOnByDefaultAndItsChoiceIsStoredWithoutTouchingThePalette() async throws {
     XCTAssertEqual(FramePlugins.all.map(\.id), ["prompt-search", "comments", "paper", "more-images"])
     let root = FileManager.default.temporaryDirectory.appendingPathComponent("FramePaper-\(UUID())")
     let storage = root.appendingPathComponent("preferences.json")
     defer { try? FileManager.default.removeItem(at: root) }
     HousePalette.apply(.standard)
     let first = FrameComposition(preferencesURL: storage)
-    XCTAssertEqual(HousePalette.form, .paper, "on by default")
     try await first.start()
-    XCTAssertTrue(first.isPluginEnabled(FramePlugins.paperAppearance))
+    XCTAssertTrue(first.isPluginEnabled(FramePlugins.paperAppearance), "on by default")
     let ids = first.runtime.statuses.map(\.id)
-    let redraw = expectation(forNotification: HousePalette.didChangeNotification, object: nil)
     try await first.setPlugin(FramePlugins.paperAppearance, enabled: false)
-    await fulfillment(of: [redraw], timeout: 1)
-    XCTAssertEqual(HousePalette.form, .standard)
     XCTAssertEqual(first.runtime.statuses.map(\.id), ids, "no feature comes or goes")
     await first.stop()
     XCTAssertTrue(try String(contentsOf: storage, encoding: .utf8).contains(#""paper" : false"#))
 
     HousePalette.apply(.paper)
     let reopened = FrameComposition(preferencesURL: storage)
-    XCTAssertEqual(HousePalette.form, .standard, "applied when the composition is made, before Frame's window")
     try await reopened.start()
     XCTAssertFalse(reopened.isPluginEnabled(FramePlugins.paperAppearance))
+    XCTAssertEqual(HousePalette.form, .paper, "the reader never applies the palette itself")
     await reopened.stop()
   }
 

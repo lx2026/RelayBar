@@ -46,7 +46,7 @@ final class FolderOpeningTests: XCTestCase {
   }
   private func store(_ container: ModelContainer, subfolders: Bool = true, scanner: LibraryStore.Scanner? = nil,
                      previews: FrameComposition? = nil) async -> LibraryStore {
-    let store = LibraryStore(defaults: defaults(subfolders: subfolders), scanner: scanner, previews: previews)
+    let store = LibraryStore(defaults: defaults(subfolders: subfolders), scanner: scanner, previews: previews ?? FrameComposition())
     await store.start(modelContext: container.mainContext)
     addTeardownBlock { [self] in await releaseGates(); await store.shutdown() }
     return store

@@ -704,7 +704,7 @@ private struct ForwardingRuleEditor: View {
             .frame(maxWidth: .infinity)
             .font(.callout)
             .accessibilityLabel("Rule \(position) type")
-            .onChange(of: draft.kind) { newKind in
+            .onChange(of: draft.kind) { _, newKind in
                 if newKind.isDynamic {
                     draft.listenKind = .tcp
                 }

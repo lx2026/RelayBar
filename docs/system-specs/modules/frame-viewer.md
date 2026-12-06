@@ -84,7 +84,7 @@ Comments is enabled by default. It works on local documents and primary document
 
 ## Window layout
 
-When the running app receives a Dock or Finder reopen request, it restores a closed or minimized library window with the current folder and selected file. This also works while Settings or Plugins is open. Reopen and File ▸ Open Quickly… focus the start field when the window has no library. With a library open they present the palette.
+In the current source the reader runs inside RelayBar ([Application shell](application-shell.md#reader-window)). A Dock click while its window is open brings the window forward, deminiaturizing it if needed; closing the window ends the reader's session, so the next opening starts as a launch did, with the most recent folder. Reopen and File ▸ Open Quickly… focus the start field when the window has no library. With a library open they present the palette.
 
 When the selected document changes, the reader hides the previous page and shows a centered loading indicator until WebKit commits the selected document.
 

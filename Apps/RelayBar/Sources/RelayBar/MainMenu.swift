@@ -1,0 +1,65 @@
+import AppKit
+import Frame
+
+/// RelayBar's menu bar while the reader is open: the app menu, the reader's File, Edit, View and Media menus, and the
+/// standard Window menu. RelayBar runs in the menu bar only otherwise, so it has no menu bar of its own before this.
+///
+/// The menu is built with AppKit and installed as the app's main menu when the reader opens, and again whenever the
+/// reader window becomes key, so the reader's key equivalents work and nothing else can stand in for the menu.
+@MainActor
+final class RelayBarMainMenu: NSObject {
+    let menu = NSMenu(title: "Main Menu")
+    let windows = NSMenu(title: "Window")
+    private let about: @MainActor () -> Void
+    private let settings: @MainActor () -> Void
+    private let plugins: @MainActor () -> Void
+    private let quit: @MainActor () -> Void
+
+    init(reader: ReaderMenus, about: @escaping @MainActor () -> Void, settings: @escaping @MainActor () -> Void,
+         plugins: @escaping @MainActor () -> Void, quit: @escaping @MainActor () -> Void) {
+        self.about = about; self.settings = settings; self.plugins = plugins; self.quit = quit
+        super.init()
+        let app = NSMenu(title: "RelayBar")
+        app.addItem(item("About RelayBar", #selector(showAbout(_:))))
+        app.addItem(.separator())
+        app.addItem(item("Settings…", #selector(showSettings(_:)), ","))
+        app.addItem(item("Plugins…", #selector(showPlugins(_:))))
+        app.addItem(.separator())
+        app.addItem(standard("Hide RelayBar", #selector(NSApplication.hide(_:)), "h"))
+        app.addItem(standard("Hide Others", #selector(NSApplication.hideOtherApplications(_:)), "h", [.command, .option]))
+        app.addItem(standard("Show All", #selector(NSApplication.unhideAllApplications(_:)), ""))
+        app.addItem(.separator())
+        app.addItem(item("Quit RelayBar", #selector(quitRelayBar(_:)), "q"))
+        add(app, title: "RelayBar")
+        for top in reader.menus() { menu.addItem(top) }
+        windows.addItem(standard("Minimize", #selector(NSWindow.performMiniaturize(_:)), "m"))
+        windows.addItem(standard("Zoom", #selector(NSWindow.performZoom(_:)), ""))
+        windows.addItem(.separator())
+        windows.addItem(standard("Bring All to Front", #selector(NSApplication.arrangeInFront(_:)), ""))
+        add(windows, title: "Window")
+    }
+
+    private func add(_ submenu: NSMenu, title: String) {
+        let top = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+        top.submenu = submenu
+        menu.addItem(top)
+    }
+
+    private func item(_ title: String, _ action: Selector, _ key: String = "") -> NSMenuItem {
+        let item = NSMenuItem(title: title, action: action, keyEquivalent: key)
+        item.target = self
+        return item
+    }
+
+    private func standard(_ title: String, _ action: Selector, _ key: String,
+                          _ modifiers: NSEvent.ModifierFlags = .command) -> NSMenuItem {
+        let item = NSMenuItem(title: title, action: action, keyEquivalent: key)
+        item.keyEquivalentModifierMask = key.isEmpty ? [] : modifiers
+        return item
+    }
+
+    @objc func showAbout(_ sender: Any?) { about() }
+    @objc func showSettings(_ sender: Any?) { settings() }
+    @objc func showPlugins(_ sender: Any?) { plugins() }
+    @objc func quitRelayBar(_ sender: Any?) { quit() }
+}

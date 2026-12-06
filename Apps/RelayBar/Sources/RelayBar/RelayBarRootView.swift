@@ -799,7 +799,7 @@ private struct ProgressArc: View {
             )
             .frame(width: 10, height: 10)
             .onAppear { isTurning = !reduceMotion }
-            .onChange(of: reduceMotion) { isTurning = !$0 }
+            .onChange(of: reduceMotion) { _, reduced in isTurning = !reduced }
     }
 }
 
@@ -979,7 +979,7 @@ private struct InlineGroupNameEditor: View {
                     .focused($isFocused)
                     .onSubmit(commit)
                     .onExitCommand(perform: cancel)
-                    .onChange(of: draftName) { _ in
+                    .onChange(of: draftName) { _, _ in
                         validationMessage = nil
                     }
 

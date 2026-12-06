@@ -35,6 +35,10 @@
 		400000000000000000000031 /* FrameBridgeBroker.swift in Sources */ = {isa = PBXBuildFile; fileRef = 300000000000000000000031 /* FrameBridgeBroker.swift */; };
 		400000000000000000000032 /* FrameRemoteHelper.swift in Sources */ = {isa = PBXBuildFile; fileRef = 300000000000000000000032 /* FrameRemoteHelper.swift */; };
 		400000000000000000000099 /* FrameRemoteReview.swift in Sources */ = {isa = PBXBuildFile; fileRef = 300000000000000000000099 /* FrameRemoteReview.swift */; };
+		4000000000000000000000A1 /* ReaderWindow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3000000000000000000000A1 /* ReaderWindow.swift */; };
+		4000000000000000000000A2 /* MainMenu.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3000000000000000000000A2 /* MainMenu.swift */; };
+		4000000000000000000000A3 /* FrameKit in Frameworks */ = {isa = PBXBuildFile; productRef = 70000000000000000000000B /* FrameKit */; };
+		4000000000000000000000A4 /* Frame in Frameworks */ = {isa = PBXBuildFile; productRef = 70000000000000000000000C /* Frame */; };
 		400000000000000000000033 /* HTMLPreview.swift in Sources */ = {isa = PBXBuildFile; fileRef = 300000000000000000000033 /* HTMLPreview.swift */; };
 		400000000000000000000045 /* BridgeProtocol in Frameworks */ = {isa = PBXBuildFile; productRef = 700000000000000000000005 /* BridgeProtocol */; };
 		400000000000000000000046 /* AssetGrouping in Frameworks */ = {isa = PBXBuildFile; productRef = 700000000000000000000006 /* AssetGrouping */; };
@@ -82,6 +86,8 @@
 		300000000000000000000031 /* FrameBridgeBroker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FrameBridgeBroker.swift; sourceTree = "<group>"; };
 		300000000000000000000032 /* FrameRemoteHelper.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FrameRemoteHelper.swift; sourceTree = "<group>"; };
 		300000000000000000000099 /* FrameRemoteReview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FrameRemoteReview.swift; sourceTree = "<group>"; };
+		3000000000000000000000A1 /* ReaderWindow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReaderWindow.swift; sourceTree = "<group>"; };
+		3000000000000000000000A2 /* MainMenu.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MainMenu.swift; sourceTree = "<group>"; };
 		300000000000000000000033 /* HTMLPreview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HTMLPreview.swift; sourceTree = "<group>"; };
 		300000000000000000000034 /* RemotePreviewPlugins.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemotePreviewPlugins.swift; sourceTree = "<group>"; };
 		300000000000000000000035 /* RelayBarComposition.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RelayBarComposition.swift; sourceTree = "<group>"; };
@@ -103,6 +109,8 @@
 				400000000000000000000048 /* PreviewSupport in Frameworks */,
 				400000000000000000000049 /* MarkdownRendering in Frameworks */,
 				40000000000000000000004A /* HouseStyle in Frameworks */,
+				4000000000000000000000A3 /* FrameKit in Frameworks */,
+				4000000000000000000000A4 /* Frame in Frameworks */,
 				40000000000000000000001D /* Sparkle in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -150,6 +158,8 @@
 				300000000000000000000031 /* FrameBridgeBroker.swift */,
 				300000000000000000000032 /* FrameRemoteHelper.swift */,
 				300000000000000000000099 /* FrameRemoteReview.swift */,
+				3000000000000000000000A1 /* ReaderWindow.swift */,
+				3000000000000000000000A2 /* MainMenu.swift */,
 		300000000000000000000033 /* HTMLPreview.swift */,
 		300000000000000000000034 /* RemotePreviewPlugins.swift */,
 		300000000000000000000035 /* RelayBarComposition.swift */,
@@ -214,6 +224,8 @@
 				700000000000000000000006 /* AssetGrouping */,
 				700000000000000000000005 /* BridgeProtocol */,
 				700000000000000000000004 /* Sparkle */,
+				70000000000000000000000B /* FrameKit */,
+				70000000000000000000000C /* Frame */,
 			);
 			productName = RelayBar;
 			productReference = 300000000000000000000000 /* RelayBar.app */;
@@ -245,6 +257,7 @@
 			mainGroup = 120000000000000000000000;
 			packageReferences = (
 				800000000000000000000005 /* AppComposition */,
+				800000000000000000000006 /* Frame */,
 				800000000000000000000004 /* XCRemoteSwiftPackageReference "Sparkle" */,
 			);
 			productRefGroup = 130000000000000000000000 /* Products */;
@@ -317,6 +330,8 @@
 				400000000000000000000031 /* FrameBridgeBroker.swift in Sources */,
 				400000000000000000000032 /* FrameRemoteHelper.swift in Sources */,
 				400000000000000000000099 /* FrameRemoteReview.swift in Sources */,
+				4000000000000000000000A1 /* ReaderWindow.swift in Sources */,
+				4000000000000000000000A2 /* MainMenu.swift in Sources */,
 		400000000000000000000033 /* HTMLPreview.swift in Sources */,
 		400000000000000000000034 /* RemotePreviewPlugins.swift in Sources */,
 		400000000000000000000035 /* RelayBarComposition.swift in Sources */,
@@ -339,6 +354,7 @@
 
 /* Begin XCLocalSwiftPackageReference section */
 		800000000000000000000005 /* AppComposition */ = {isa = XCLocalSwiftPackageReference; relativePath = ../../Packages/AppComposition; };
+		800000000000000000000006 /* Frame */ = {isa = XCLocalSwiftPackageReference; relativePath = ../Frame; };
 /* End XCLocalSwiftPackageReference section */
 
 /* Begin XCRemoteSwiftPackageReference section */
@@ -364,6 +380,8 @@
 		700000000000000000000008 /* PreviewSupport */ = {isa = XCSwiftPackageProductDependency; package = 800000000000000000000005; productName = PreviewSupport; };
 		700000000000000000000009 /* MarkdownRendering */ = {isa = XCSwiftPackageProductDependency; package = 800000000000000000000005; productName = MarkdownRendering; };
 		70000000000000000000000A /* HouseStyle */ = {isa = XCSwiftPackageProductDependency; package = 800000000000000000000005; productName = HouseStyle; };
+		70000000000000000000000B /* FrameKit */ = {isa = XCSwiftPackageProductDependency; package = 800000000000000000000006; productName = FrameKit; };
+		70000000000000000000000C /* Frame */ = {isa = XCSwiftPackageProductDependency; package = 800000000000000000000006; productName = Frame; };
 /* End XCSwiftPackageProductDependency section */
 
 /* Begin XCBuildConfiguration section */
@@ -381,7 +399,7 @@
 				GCC_C_LANGUAGE_STANDARD = gnu17;
 				GCC_NO_COMMON_BLOCKS = YES;
 				GCC_OPTIMIZATION_LEVEL = 0;
-				MACOSX_DEPLOYMENT_TARGET = 13.0;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
 				ONLY_ACTIVE_ARCH = YES;
 				SDKROOT = macosx;
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
@@ -401,7 +419,7 @@
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				GCC_C_LANGUAGE_STANDARD = gnu17;
 				GCC_NO_COMMON_BLOCKS = YES;
-				MACOSX_DEPLOYMENT_TARGET = 13.0;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
 				SDKROOT = macosx;
 				SWIFT_COMPILATION_MODE = wholemodule;
 		};
@@ -422,7 +440,7 @@
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = Packaging/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/../Frameworks";
-				MACOSX_DEPLOYMENT_TARGET = 13.0;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
 				MARKETING_VERSION = 2.0.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.lx2026.RelayBar;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -447,7 +465,7 @@
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = Packaging/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/../Frameworks";
-				MACOSX_DEPLOYMENT_TARGET = 13.0;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
 				MARKETING_VERSION = 2.0.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.lx2026.RelayBar;
 				PRODUCT_NAME = "$(TARGET_NAME)";

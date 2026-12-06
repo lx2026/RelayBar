@@ -91,7 +91,7 @@ func openSearchStore(_ test: XCTestCase, _ root: URL, subfolders: Bool = false, 
   defaults.set(subfolders, forKey: "localIncludesSubfolders")
   test.addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
   let catalog = try ModelContainer(for: FrameCatalogStore.schema, configurations: ModelConfiguration(isStoredInMemoryOnly: true))
-  let store = LibraryStore(defaults: defaults, scanner: scanner, previews: composition)
+  let store = LibraryStore(defaults: defaults, scanner: scanner, previews: composition ?? FrameComposition())
   await store.start(modelContext: catalog.mainContext)
   await store.openRoot(root)
   try await waitUntil { store.localFolders?.results[""] != nil && !store.isReadingFolder }

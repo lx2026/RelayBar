@@ -12,13 +12,16 @@ import XCTest
 /// and after edits, another program's edits, the isolated world and the plugin switch.
 @MainActor
 final class CommentsPageTests: XCTestCase {
-  /// Forward the termination decision to Frame while keeping its process-wide temp cleanup
-  /// out of the test runner, which shares the installed app’s system temporary directory.
+  /// Runs the reader's shutdown before the process may end, as the app that hosts the reader does, while keeping
+  /// process-wide temp cleanup out of the test runner, which shares the installed app’s system temporary directory.
   private final class ProbeDelegate: NSObject, NSApplicationDelegate {
-    let frame: FrameAppDelegate
-    init(_ frame: FrameAppDelegate) { self.frame = frame }
+    let shutdown: ReaderShutdown
+    private var ready = false
+    init(_ shutdown: ReaderShutdown) { self.shutdown = shutdown }
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-      frame.applicationShouldTerminate(sender)
+      if ready { return .terminateNow }
+      shutdown.request { [self] in ready = true; sender.terminate(nil) }
+      return .terminateCancel
     }
   }
 
@@ -147,8 +150,7 @@ final class CommentsPageTests: XCTestCase {
       }
       panel.orderInOffscreen()
       panel.contentView?.layoutSubtreeIfNeeded()
-      let delegate = FrameAppDelegate()
-      delegate.store = store
+      let delegate = ReaderShutdown(store: store)
       // A standalone invocation can measure process exit using the real AppKit termination reply.
       if surface == "editor", ProcessInfo.processInfo.environment["FRAME_QUIT_PROCESS_PROBE"] == "1" {
         // Only the explicit standalone invocation enters the process-termination path.
@@ -167,8 +169,8 @@ final class CommentsPageTests: XCTestCase {
       }
       var replies = 0
       let start = ContinuousClock.now
-      delegate.requestTermination { replies += 1 }
-      delegate.requestTermination { replies += 1 }
+      delegate.request { replies += 1 }
+      delegate.request { replies += 1 }
       try await waitFor("a single quit reply with " + surface) { replies == 1 }
       XCTAssertLessThan(start.duration(to: .now), .seconds(10), surface)
       panel.close()

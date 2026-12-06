@@ -26,10 +26,11 @@ Excluded: Settings organisation, internal renames, website and release tooling (
 5. **Hosts and history.** Add SSH Host and the saved hosts on the start page; the reader writes the one history RelayBar keeps.
 6. **Delete.** One behaviour for remote deletion, with the five-second Undo.
 7. **JSON.** The structured JSON view as a preview the reader offers.
-8. **Removal.** Delete the Remote Files window, its model and feature, "Upload and Download…" and "Open in Viewer", and the tests that covered only them, once the reader's tests cover each ability above.
+8. **Removal.** Delete the Remote Files window, its model and feature, "Upload and Download…" and "Open in Viewer", and the tests that covered only them, once the reader's tests cover each ability above. With them go RelayBar's own preview features and limits, thumbnail and listing paths, resources and settings that only that window used. Where the window and the reader each had an implementation of the same thing, one remains.
 
 ## Acceptance
 
 - Each ability in items 1 to 7 works in the reader on a live host, and on a host without Python 3 for items 2 to 4.
 - No Remote Files window exists in the code or the installed app; Remote Files… still opens the start page.
+- RelayBar's production code is smaller than before the task by about the size of the removed window (roughly 4,500 lines) less what the reader gained; the verification record gives the counts.
 - The suites, parity and `git diff --check` pass; the installed app is tested as `AGENTS.md` says.

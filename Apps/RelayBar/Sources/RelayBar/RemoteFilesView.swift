@@ -111,7 +111,7 @@ struct RemoteFilesView: View {
                 focusedSidebarItem = initialFocusedSidebarItem
             }
         }
-        .onChange(of: model.deletionAnnouncement) { announcement in
+        .onChange(of: model.deletionAnnouncement) { _, announcement in
             if let announcement {
                 SystemAccessibilityAnnouncer().announce(announcement)
             }
@@ -1245,7 +1245,7 @@ struct AddRemotePathView: View {
         .onAppear {
             isPathFocused = true
         }
-        .onChange(of: model.successfulOpenSequence) { _ in
+        .onChange(of: model.successfulOpenSequence) { _, _ in
             if isOpening {
                 dismiss()
             }

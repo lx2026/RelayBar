@@ -30,7 +30,7 @@ final class RemoteFilesWindowController: NSObject, NSWindowDelegate {
     func show(model: RemoteFilesModel) {
         if let window {
             window.deminiaturize(nil); window.makeKeyAndOrderFront(nil)
-            NSApplication.shared.activate(ignoringOtherApps: true)
+            NSApplication.shared.activate()
             return
         }
         let view = RemoteFilesView(model: model)
@@ -59,7 +59,7 @@ final class RemoteFilesWindowController: NSObject, NSWindowDelegate {
         self.model = model
         self.window = window
         window.makeKeyAndOrderFront(nil)
-        NSApplication.shared.activate(ignoringOtherApps: true)
+        NSApplication.shared.activate()
     }
 
     func close() {

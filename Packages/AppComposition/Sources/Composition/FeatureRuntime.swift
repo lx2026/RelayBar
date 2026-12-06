@@ -175,8 +175,15 @@ public final class FeatureRuntime: ObservableObject {
     @discardableResult
     public func shutdown(deadline: Duration = .seconds(20)) async -> [FeatureStatus] {
         try? set([])
-        _ = await within(deadline) { await self.settled() }
+        _ = await settled(within: deadline)
         return statuses.filter { if case .pending = $0.phase { return false }; return true }
+    }
+
+    /// Waits as `settled()` does, but never longer than `deadline`. True when the runtime came to rest in time.
+    /// Lets the owner of one subtree wait for its own removal under the same bound as `shutdown`.
+    @discardableResult
+    public func settled(within deadline: Duration) async -> Bool {
+        await within(deadline) { await self.settled() }
     }
 
     public func status(_ id: String) -> FeatureStatus? {

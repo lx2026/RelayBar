@@ -276,8 +276,7 @@ public final class LibraryStore: ObservableObject {
   private var preferenceTask: Task<Void, Never>?
 
   /// `scanner` replaces the whole-library scan's own breadth-first walk with one finished result, as tests do.
-  public init(defaults: UserDefaults = .standard, scanner: Scanner? = nil, previews: FrameComposition? = nil) {
-    let previews = previews ?? FrameComposition()
+  public init(defaults: UserDefaults = .standard, scanner: Scanner? = nil, previews: FrameComposition) {
     self.previews = previews
     previews.preferences.configure(defaults: defaults)
     let preferences = previews.preferences.value
@@ -297,7 +296,7 @@ public final class LibraryStore: ObservableObject {
       .store(in: &featureObservations)
     runtime.port(FrameServices.Scanning.self).$value.sink { [weak self] in if $0 != nil { self?.scanningBecameAvailable() } }
       .store(in: &featureObservations)
-    for port in [runtime.port(FrameServices.Metadata.self), runtime.port(FrameServices.Metadata.self, realm: "remote"),
+    for port in [runtime.port(FrameServices.Metadata.self), runtime.port(FrameServices.Metadata.self, realm: previews.remoteRealm),
                  runtime.port(FrameServices.HelperMetadata.self)] {
       port.$generation.dropFirst().sink { [weak self] _ in self?.metadataReaderChanged() }.store(in: &featureObservations)
     }
@@ -772,6 +771,9 @@ public final class LibraryStore: ObservableObject {
   }
 
   var runFolderPanel: (NSOpenPanel) -> NSApplication.ModalResponse = { $0.runModal() }
+  /// The reader's window. The app that hosts the reader names it, so a command chosen while another of the app's
+  /// windows is key still acts on the reader; on its own the reader takes the key window.
+  public var window: () -> NSWindow? = { NSApp?.keyWindow }
   public func presentOpenPanel() { presentFolderPanel(relocating: nil) }
   /// The Quick Open palette over a folder on show; with none, the start page's field takes the focus instead.
   public func presentOpenChooser() {
@@ -1586,8 +1588,8 @@ public final class LibraryStore: ObservableObject {
   }
   public func escape() {
     if viewMode == .contactSheet && isScanningSubfolders { stopSubfolderScan(); return }
-    if NSApp?.keyWindow?.styleMask.contains(.fullScreen) == true {
-      NSApp.keyWindow?.toggleFullScreen(nil)
+    if let window = window(), window.styleMask.contains(.fullScreen) {
+      window.toggleFullScreen(nil)
       isFocusMode = false
     } else if isFocusMode { isFocusMode = false }
     else if viewMode == .inspect { toggleContactSheet() }
@@ -1619,14 +1621,14 @@ public final class LibraryStore: ObservableObject {
   private func revealSearchColumn() -> Bool {
     let hidden = isFocusMode || showsFolderOutline == false
     if isFocusMode {
-      if let window = NSApp?.keyWindow, window.styleMask.contains(.fullScreen) { window.toggleFullScreen(nil) }
+      if let window = window(), window.styleMask.contains(.fullScreen) { window.toggleFullScreen(nil) }
       isFocusMode = false
     }
     if showsFolderOutline == false { showsFolderOutline = true }
     return hidden
   }
   public func toggleFullScreen() {
-    guard canInspect, let window = NSApp?.keyWindow else { return }
+    guard canInspect, let window = window() else { return }
     if window.styleMask.contains(.fullScreen) {
       isFocusMode = false
     } else {
@@ -2688,7 +2690,7 @@ public final class LibraryStore: ObservableObject {
   private func searchSources() -> [any LibrarySearchTextSource] {
     if isRemote {
       guard remoteFolders?.reviewLibrary?.capabilities.contains("search") == true,
-            let images = previews.runtime.service(FrameServices.PromptSearch.self, realm: "remote") else { return [] }
+            let images = previews.runtime.service(FrameServices.PromptSearch.self, realm: previews.remoteRealm) else { return [] }
       return [images]
     }
     let documents: (any LibrarySearchTextSource)? = previews.runtime.service(FrameServices.DocumentText.self)

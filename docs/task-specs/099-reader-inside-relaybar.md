@@ -26,6 +26,7 @@ These hold for every work item and are what review checks first.
 - **The reader is a subtree.** It mounts when the reader window opens and unmounts after the window has closed and the reader has shut down, as `RemoteFilesWindowFeature` does today. With the window closed the reader holds no store, watcher, WebKit view, timer or task. Feature identifiers stay as they are.
 - **Capabilities, not reach-through.** The reader gets remote files through a service a RelayBar feature offers to the runtime. Neither side imports the other's internals to get at it.
 - **Delete, do not wrap.** Code that existed only because there were two processes is removed, not kept behind an in-process shim.
+- **The merge is a cleanup.** Older RelayBar code the reader makes unnecessary is removed in the task that makes it unnecessary, with its tests. Each verification record gives production and test line counts before and after, by app.
 - **No new names or surfaces.** Labels come from the two apps as they are. The exceptions are listed in items 7 and 8.
 
 ## Work

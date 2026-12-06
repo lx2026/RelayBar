@@ -1,10 +1,11 @@
 # Application Shell
 
-RelayBar is a native SwiftUI `MenuBarExtra` application for macOS 13 or newer.
+RelayBar is a native SwiftUI `MenuBarExtra` application for macOS 14 or newer. It also hosts the reader (formerly the
+separate Frame app) in its own process; see Reader window below.
 
 ## Contract
 
-- The app runs as a menu-bar accessory with no Dock icon (`LSUIElement`).
+- The app runs as a menu-bar accessory with no Dock icon (`LSUIElement`), except while the reader window is open.
 - Clicking the menu bar icon after a hidden launch shows the popover on the first click.
 - The popover is a 380 × 440 point window containing the tunnel list or the
   profile editor. Its size, header height and icon-button shape are defined
@@ -135,10 +136,52 @@ RelayBar is a native SwiftUI `MenuBarExtra` application for macOS 13 or newer.
   not persisted. An invalid requested override prevents the updater from
   starting; an ordinary launch uses the signed HTTPS production feed.
 - Quit stops all managed SSH processes before terminating the app.
+- Quit has one path. The reader, when open, shuts down first by its own
+  protocol (10 seconds after its work was cancelled at most), then RelayBar's
+  features unload within their 20-second bound, and AppKit gets one reply.
+  Quit RelayBar chosen from the menu bar, or Command-Q, while any tunnel is
+  starting, retrying or running asks once: "Quit RelayBar?", "Running tunnels
+  will stop.", Cancel and Quit. The popover's Quit and quitting at logout do
+  not ask.
 - Only Debug builds recognize the explicit preview-window and Remote Files
   preview launch modes. Release builds always enable normal configuration
   persistence and bridge startup, regardless of preview-looking arguments or
   the containing folder's name.
+
+## Reader window
+
+The reader's root view (`FrameRootView`) is hosted by `ReaderWindowController`
+in an AppKit window: hidden title bar with the window controls placed by the
+reader's own chrome, title "RelayBar", 1280 × 800 by default, at least 960 ×
+640 below the title bar, frame saved under "RelayBar Reader", no tabs. Launch,
+including at login, never opens it. Dropping a folder on it opens the folder.
+The reader's store acts on this window, not on whichever of RelayBar's windows
+is key.
+
+- While the reader is open RelayBar is a regular app with a Dock icon; when the
+  window closes it returns at once to the menu bar only. Clicking the Dock icon
+  brings the window forward with its chooser (the start field, or Quick Open
+  over a folder).
+- While it is open RelayBar has a menu bar, built with AppKit
+  (`RelayBarMainMenu`) and installed as the app's main menu when the reader
+  opens and whenever its window becomes key; the app's previous menu returns
+  when it closes. The app menu has About RelayBar, Settings… (Command-comma),
+  Plugins…, Hide, Hide Others, Show All and Quit RelayBar (Command-Q). File,
+  Edit, View and Media are the reader's (`ReaderMenus`): Open Quickly…
+  (Command-O), Open Folder… (Shift-Command-O), Close (Command-W, which closes
+  the window and leaves RelayBar running); Undo (or Undo and Redo Typing
+  while a comment is typed), the pasteboard items, Add Comment
+  (Option-Command-M, while Comments is on), and one Find group (Find…,
+  Find Next, Find Previous, Search Library…); Parent Folder (Command-Up Arrow,
+  remote folders) and Refresh Folder (Command-R); and the Media commands. Each
+  item's title, state and visibility follow the reader whenever AppKit
+  validates it. The Window menu is the standard one. Debug builds add the
+  reader's Verification menu. Settings… and Plugins… open RelayBar's own
+  windows.
+- App-wide state the reader needs is set once at launch: the overlay scroller
+  for WebKit's document scroll bars (the popover keeps its own overlay
+  scroller either way) and a clean folder for the reader's session files,
+  cleared again when the app terminates.
 
 ## Ownership
 

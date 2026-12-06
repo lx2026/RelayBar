@@ -8,7 +8,9 @@ let package = Package(
         .macOS(.v14)
     ],
     products: [
-        .executable(name: "Frame", targets: ["Frame"])
+        // The reader: its features and stores, and the views and commands RelayBar hosts in its own process.
+        .library(name: "FrameKit", targets: ["FrameKit"]),
+        .library(name: "Frame", targets: ["Frame"])
     ],
     dependencies: [.package(path: "../../Packages/AppComposition")],
     targets: [
@@ -17,7 +19,7 @@ let package = Package(
             .product(name: "AssetGrouping", package: "AppComposition"), .product(name: "MarkdownRendering", package: "AppComposition"),
             .product(name: "HouseStyle", package: "AppComposition")
         ]),
-        .executableTarget(
+        .target(
             name: "Frame",
             dependencies: ["FrameKit", .product(name: "Composition", package: "AppComposition"), .product(name: "DocumentReview", package: "AppComposition"), .product(name: "PreviewSupport", package: "AppComposition"), .product(name: "BridgeProtocol", package: "AppComposition"), .product(name: "AssetGrouping", package: "AppComposition"), .product(name: "HouseStyle", package: "AppComposition")]
         ),

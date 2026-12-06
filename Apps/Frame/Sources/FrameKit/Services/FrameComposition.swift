@@ -152,12 +152,38 @@ struct RemoteSourceFeature: Feature {
     func run(_ context: FeatureContext) async throws { source.set(.remote(session)) }
 }
 
-// MARK: - Composition root
+// MARK: - Mount
+
+/// Where the reader's features run. The app owns the runtime and its tree; the reader contributes one subtree,
+/// `FrameComposition.features()`, and asks the owner to set its tree again whenever that subtree changes.
+@MainActor
+public struct FrameFeatureMount {
+    public let runtime: FeatureRuntime
+    /// The full id of the node the reader's features are children of; nil when they sit at the root.
+    public let path: String?
+    let apply: @MainActor () throws -> Void
+
+    /// `apply` sets the owner's whole tree, taking the reader's part from `features()`.
+    public init(runtime: FeatureRuntime, path: String?, apply: @escaping @MainActor () throws -> Void) {
+        self.runtime = runtime; self.path = path; self.apply = apply
+    }
+
+    /// A feature id relative to the reader's subtree as the runtime knows it.
+    public func id(_ relative: String) -> String { path.map { "\($0)/\(relative)" } ?? relative }
+}
+
+// MARK: - The reader's features
 
 @MainActor
 public final class FrameComposition: ObservableObject {
     public typealias Registry = FilePreviewRegistry<FramePreviewRequest, FramePreviewContent>
-    public let runtime = FeatureRuntime()
+    /// The app's runtime. The reader never sets its tree; it hands its subtree to `mount`.
+    public let runtime: FeatureRuntime
+    public let mount: FrameFeatureMount
+    /// The remote realm's id in the app's runtime.
+    public var remoteRealm: String { mount.id("remote") }
+    /// True while the reader's features are part of the app's tree: from `start()` until `stop()` removes them.
+    private var mounted = false
     public let files: FrameFileFeatures
     public let remoteLibrary = FrameRemoteLibrary()
     public let library: FrameLibraryFeatures
@@ -225,10 +251,12 @@ public final class FrameComposition: ObservableObject {
     ]
 
     /// `remoteSession` mounts a fixed session in place of the RelayBar link (fixtures, verification bundle).
-    public init(link: FrameRemoteLink? = nil, preferencesURL: URL? = nil, connectAutomatically: Bool = false,
+    public init(mount: FrameFeatureMount, link: FrameRemoteLink? = nil, preferencesURL: URL? = nil, connectAutomatically: Bool = false,
                 fileFeatures: FrameFileFeatures? = nil, mediaFeatures: FrameMediaFeatures? = nil,
                 libraryFeatures: FrameLibraryFeatures? = nil, remoteSession: FixedRemoteSession? = nil,
                 additionalFeatures: [FeatureNode] = []) {
+        self.mount = mount
+        runtime = mount.runtime
         files = fileFeatures ?? FrameFileFeatures()
         library = libraryFeatures ?? FrameLibraryFeatures()
         media = mediaFeatures ?? FrameMediaFeatures()
@@ -245,7 +273,8 @@ public final class FrameComposition: ObservableObject {
         self.client = client
         playback = PlaybackController()
         documentOwner = DocumentRendererOwner(client: client)
-        files.attach(runtime); library.attach(runtime); media.attach(runtime); remoteLibrary.attach(runtime)
+        files.attach(runtime); library.attach(runtime); media.attach(runtime, remoteRealm: mount.id("remote"))
+        remoteLibrary.attach(runtime)
         link.runtime = runtime
         // A late request must never reopen a composition that has shut down; only an explicit start does.
         link.ensureStarted = { [weak self] in
@@ -263,12 +292,7 @@ public final class FrameComposition: ObservableObject {
                        transfers.objectWillChange, files.objectWillChange] {
             change.sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &observations)
         }
-        // Paper Appearance is drawn by the shell, not run as a feature: the saved choice applies before the first
-        // window, and each later choice applies at once.
-        let saved = preferences.store.peek()?.plugins ?? preferences.store.value.plugins
-        HousePalette.apply(PaperAppearance.form(saved))
-        preferences.store.$value.dropFirst().map { PaperAppearance.form($0.plugins) }.removeDuplicates()
-            .sink { HousePalette.apply($0) }.store(in: &observations)
+        // Paper Appearance is drawn by the app that hosts the reader, which applies the palette from one place.
         runtime.$statuses.sink { [weak self] in self?.report($0) }.store(in: &observations)
         // The comments controller follows its feature as the plugin is switched or reloaded.
         runtime.$statuses.receive(on: DispatchQueue.main).sink { [weak self] _ in self?.commentsController?.featureChanged() }.store(in: &observations)
@@ -345,10 +369,13 @@ public final class FrameComposition: ObservableObject {
         additionalFeatures
     }
 
-    /// Hands the runtime the current tree. Cheap when nothing changed.
+    /// The reader's subtree, ids relative to the mount; empty before `start()` and after `stop()`.
+    public func features() -> [FeatureNode] { mounted ? tree().excluding(excluded) : [] }
+
+    /// Asks the app to set its tree again with the current subtree. Cheap when nothing changed.
     private func reconfigure() throws {
         link.setHidden(fixedSession == nil && !preferences.store.value.display.showsRemoteFolders)
-        try runtime.set(tree().excluding(excluded))
+        try mount.apply()
     }
 
     private func apply() async throws {
@@ -357,8 +384,9 @@ public final class FrameComposition: ObservableObject {
     }
 
     private func report(_ statuses: [FeatureStatus]) {
-        // A feature that failed or is stuck is told to the user once, with its reason.
-        for status in statuses {
+        // A feature that failed or is stuck is told to the user once, with its reason. The app reports its own.
+        let prefix = mount.path.map { "\($0)/" }
+        for status in statuses where prefix.map(status.id.hasPrefix) ?? true {
             let reason: String
             switch status.phase {
             case .failed(let message): reason = message
@@ -384,7 +412,8 @@ public final class FrameComposition: ObservableObject {
         }
         guard !started else { return }
         try preferences.load()
-        try await apply()
+        mounted = true
+        do { try await apply() } catch { mounted = false; throw error }
         started = true
     }
 
@@ -430,8 +459,8 @@ public final class FrameComposition: ObservableObject {
         try await setExcluded(ids)
     }
 
-    /// The feature's status while it is running, otherwise nil.
-    func active(_ id: String) -> FeatureStatus? { runtime.status(id).flatMap { $0.isActive ? $0 : nil } }
+    /// The feature's status while it is running, otherwise nil. `id` is relative to the reader's subtree.
+    func active(_ id: String) -> FeatureStatus? { runtime.status(mount.id(id)).flatMap { $0.isActive ? $0 : nil } }
 
     func setAdditionalFeatures(_ features: [FeatureNode]) async throws {
         guard !closing else { throw CancellationError() }
@@ -486,7 +515,7 @@ public final class FrameComposition: ObservableObject {
     }
 
     private func identity(_ photo: PhotoItem, feature: String, kind: String) -> String {
-        let id = (photo.remote == nil ? "" : "remote/") + feature
+        let id = mount.id((photo.remote == nil ? "" : "remote/") + feature)
         let generation = runtime.status(id).flatMap { $0.isActive ? "\($0.generation)" : nil } ?? "unavailable"
         return "\(enabledKinds.contains(kind)):\(maximumBytes(kind) ?? 0):\(photo.remote == nil || remoteAvailable):\(generation)"
     }
@@ -588,15 +617,23 @@ public final class FrameComposition: ObservableObject {
         await documentRetirement?.value; await playbackRetirement?.value
     }
 
-    /// Unloads every feature. Never waits past the deadline; whatever did not finish is logged.
+    /// Takes the reader's subtree out of the app's tree and waits for it to unload. Never waits past the deadline;
+    /// whatever did not finish is logged.
     public func stop() async {
         if let shutdownTask { await shutdownTask.value; return }
         closing = true
         stopDocument(); clearPlayback()
         let document = documentRetirement, playback = playbackRetirement
         let task = Task {
-            let unfinished = await runtime.shutdown(deadline: .seconds(20))
-            for status in unfinished { NSLog("Frame: %@ did not finish unloading: %@", status.id, "\(status.phase)") }
+            mounted = false
+            do { try mount.apply() } catch { NSLog("Reader: could not remove its features: %@", error.localizedDescription) }
+            await runtime.settled(within: .seconds(20))
+            let prefix = mount.path.map { "\($0)/" }
+            let unfinished = runtime.statuses.filter { status in
+                if case .pending = status.phase { return false }
+                return prefix.map(status.id.hasPrefix) ?? true
+            }
+            for status in unfinished { NSLog("Reader: %@ did not finish unloading: %@", status.id, "\(status.phase)") }
             await document?.value; await playback?.value
             started = false
             shutdownComplete = true

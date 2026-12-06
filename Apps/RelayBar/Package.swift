@@ -5,18 +5,20 @@ import PackageDescription
 let package = Package(
     name: "RelayBar",
     platforms: [
-        .macOS(.v13)
+        .macOS(.v14)
     ],
     products: [
         .executable(name: "RelayBar", targets: ["RelayBar"])
     ],
     dependencies: [
-        .package(path: "../../Packages/AppComposition")
+        .package(path: "../../Packages/AppComposition"),
+        .package(path: "../Frame")
     ],
     targets: [
         .executableTarget(
             name: "RelayBar",
             dependencies: [
+                .product(name: "FrameKit", package: "Frame"), .product(name: "Frame", package: "Frame"),
                 .product(name: "Composition", package: "AppComposition"), .product(name: "PreviewSupport", package: "AppComposition"), .product(name: "BridgeProtocol", package: "AppComposition"),
                 .product(name: "AssetGrouping", package: "AppComposition"),
                 .product(name: "MarkdownRendering", package: "AppComposition"),
@@ -32,7 +34,7 @@ let package = Package(
         ),
         .testTarget(
             name: "RelayBarTests",
-            dependencies: ["RelayBar", .product(name: "CompositionFixtures", package: "AppComposition"), .product(name: "Composition", package: "AppComposition"), .product(name: "PreviewSupport", package: "AppComposition"), .product(name: "BridgeProtocol", package: "AppComposition"), .product(name: "AssetGrouping", package: "AppComposition"), .product(name: "MarkdownRendering", package: "AppComposition"), .product(name: "HouseStyle", package: "AppComposition")],
+            dependencies: ["RelayBar", .product(name: "FrameKit", package: "Frame"), .product(name: "Frame", package: "Frame"), .product(name: "CompositionFixtures", package: "AppComposition"), .product(name: "Composition", package: "AppComposition"), .product(name: "PreviewSupport", package: "AppComposition"), .product(name: "BridgeProtocol", package: "AppComposition"), .product(name: "AssetGrouping", package: "AppComposition"), .product(name: "MarkdownRendering", package: "AppComposition"), .product(name: "HouseStyle", package: "AppComposition")],
             path: "Tests/RelayBarTests",
             swiftSettings: [
                 .enableExperimentalFeature("StrictConcurrency")

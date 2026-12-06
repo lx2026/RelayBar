@@ -259,15 +259,17 @@ final class SearchViewTests: XCTestCase {
   }
 
   func testEditHasOneFindGroupWithFindAndSearchLibrary() async throws {
-    guard #available(macOS 15, *) else { throw XCTSkip("Menus from SwiftUI views need macOS 15.") }
     let view = try await hosted(library)
-    let menu = NSHostingMenu(rootView: FindCommands(store: view.store))
-    menu.update()
-    let items = menu.items.filter { !$0.isSeparatorItem }
+    let menus = ReaderMenus(store: view.store)
+    let edit = try XCTUnwrap(menus.menus().first { $0.title == "Edit" }?.submenu)
+    edit.update()
+    let start = try XCTUnwrap(edit.items.firstIndex { $0.title == "Find…" })
+    let items = Array(edit.items[start...])
     XCTAssertEqual(items.map(\.title), ["Find…", "Find Next", "Find Previous", "Search Library…"])
     XCTAssertEqual(items.map(\.keyEquivalent), ["f", "g", "g", "f"])
     XCTAssertEqual(items.map { $0.keyEquivalentModifierMask.intersection([.command, .shift, .option, .control]) }, [[.command], [.command], [.command, .shift], [.command, .shift]])
     XCTAssertEqual(items.map(\.isEnabled), [true, false, false, true])
+    XCTAssertFalse(edit.items.contains { ["Spelling and Grammar", "Substitutions", "Transformations", "Speech"].contains($0.title) })
   }
 }
 

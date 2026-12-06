@@ -5,13 +5,18 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 /// Two full-height columns: the library on the panel colour, the file or folder on the paper colour.
-struct FrameRootView: View {
+public struct FrameRootView: View {
   @ObservedObject var store: LibraryStore
   let modelContainer: ModelContainer
+
+  public init(store: LibraryStore, modelContainer: ModelContainer) {
+    self.store = store
+    self.modelContainer = modelContainer
+  }
   @State private var dropTarget = false
   @State private var isFullScreen = false
 
-  var body: some View {
+  public var body: some View {
     if !store.isClosing { workspace }
   }
 
@@ -34,7 +39,7 @@ struct FrameRootView: View {
     .background(FramePalette.paper)
     .background(MediaKeyboardShortcuts(store: store))
     .tint(FramePalette.ink)
-    .onExitCommand { if store.showsOpenChooser { store.showsOpenChooser = false } else if !DocumentFocus.ownsKeys(NSApp.keyWindow?.firstResponder) { store.escape() } }
+    .onExitCommand { if store.showsOpenChooser { store.showsOpenChooser = false } else if !DocumentFocus.ownsKeys(store.window()?.firstResponder) { store.escape() } }
     .overlay {
       if dropTarget {
         RoundedRectangle(cornerRadius: 10).strokeBorder(FramePalette.ink, style: StrokeStyle(lineWidth: 3, dash: [8]))

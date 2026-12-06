@@ -237,15 +237,16 @@ public final class FrameMediaFeatures {
     let operations: FrameMediaOperations
     private var runtime: FeatureRuntime?
     var thumbnails: FrameThumbnailsFeature? { runtime?.service(FrameServices.Thumbnails.self) }
-    var remoteThumbnails: FrameThumbnailsFeature? { runtime?.service(FrameServices.Thumbnails.self, realm: "remote") }
+    var remoteThumbnails: FrameThumbnailsFeature? { runtime?.service(FrameServices.Thumbnails.self, realm: remoteRealm) }
     var metadata: FrameMetadataFeature? { runtime?.service(FrameServices.Metadata.self) }
-    var remoteMetadata: FrameMetadataFeature? { runtime?.service(FrameServices.Metadata.self, realm: "remote") }
+    var remoteMetadata: FrameMetadataFeature? { runtime?.service(FrameServices.Metadata.self, realm: remoteRealm) }
     var helperMetadata: FrameMetadataFeature? { runtime?.service(FrameServices.HelperMetadata.self) }
     var originals: FrameOriginalsFeature? { runtime?.service(FrameServices.Originals.self) }
     public var canResolveOriginal: Bool { originals?.isActive == true }
     public init() { operations = FrameMediaOperations() }
     init(operations: FrameMediaOperations) { self.operations = operations }
-    func attach(_ runtime: FeatureRuntime) { self.runtime = runtime }
+    private var remoteRealm = "remote"
+    func attach(_ runtime: FeatureRuntime, remoteRealm: String) { self.runtime = runtime; self.remoteRealm = remoteRealm }
     private func metadataFeature(for photo: PhotoItem) -> FrameMetadataFeature? {
         if photo.remote == nil { return metadata }
         if photo.format.isImage, let helperMetadata, helperMetadata.isActive { return helperMetadata }

@@ -426,7 +426,7 @@ private struct MediaStage: View {
   /// or a text control being edited has it: a file opened from there, or a result arriving while someone types,
   /// must not move the focus.
   private var mayTakeFocus: Bool {
-    let responder = NSApp.keyWindow?.firstResponder
+    let responder = store.window()?.firstResponder
     return !(responder is NSTableView) && !TypingGuard.isEditingText(responder)
   }
 

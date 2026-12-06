@@ -2,7 +2,7 @@
 
 ## Requirements
 
-- macOS 13 or newer
+- macOS 14 or newer (the current source; published builds up to 2.0.0 Beta 6 run on macOS 13)
 - Full Xcode with Swift 6.2 or newer and the macOS SDK
 - macOS 14 or newer for Frame
 - Developer ID Application certificate for packaged builds

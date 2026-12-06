@@ -1,0 +1,418 @@
+import AppKit
+import Composition
+import CompositionFixtures
+import Frame
+@testable import FrameKit
+import XCTest
+@testable import RelayBar
+
+/// The reader inside RelayBar: one runtime, the reader as one subtree mounted while its window is open, the activation
+/// policy and the menu bar that follow it, and one quit path. Every AppKit request goes through a recording shell, so
+/// nothing is shown, nothing is activated and the test process keeps its own policy and menu.
+@MainActor
+final class ReaderHostTests: XCTestCase {
+    func testLaunchOpensNoWindowAndRequestsNothing() async throws {
+        let fixture = try HostFixture()
+        addTeardownBlock { await fixture.close() }
+        await fixture.app.start()
+        XCTAssertNil(fixture.app.errorMessage)
+        XCTAssertNotNil(fixture.app.store)
+        XCTAssertNil(fixture.app.reader)
+        XCTAssertNil(fixture.app.runtime.status(RelayBarComposition.readerID))
+        XCTAssertEqual(fixture.shell.windowsMade, 0)
+        XCTAssertEqual(fixture.shell.policies, [])
+        XCTAssertEqual(fixture.shell.menus.count, 0)
+        XCTAssertEqual(fixture.shell.activations, 0)
+        XCTAssertFalse(fixture.app.reopenReader(), "with no reader a Dock click does nothing new")
+    }
+
+    func testOneRuntimeHoldsRelayBarAndTheReaderWithUniqueIdentifiers() async throws {
+        let fixture = try HostFixture(showsWindows: false)
+        addTeardownBlock { await fixture.close() }
+        await fixture.app.start()
+        // Both windows' preview formats are loaded at once.
+        try await fixture.app.setRemoteFilesOpen(true)
+        await fixture.app.openReaderNow()
+        let session = try XCTUnwrap(fixture.app.reader)
+        await session.store.start(modelContext: session.container.mainContext)
+        await fixture.app.runtime.settled()
+
+        let ids = fixture.app.runtime.graph.nodes.map(\.id)
+        XCTAssertEqual(Set(ids).count, ids.count, "every feature id is unique")
+        for id in ["tunnels", "updates", "login", "remote.files", "remote.files/preview.image", "remote.files/preview.markdown",
+                   "reader", "reader/access", "reader/library.catalog", "reader/documents", "reader/preview.image",
+                   "reader/preview.markdown", "reader/comments", "reader/prompt-search", "reader/remote",
+                   "reader/remote/preview.image", "reader/remote/thumbnails"] {
+            XCTAssertTrue(ids.contains(id), id)
+        }
+        for id in ["tunnels", "remote.files/preview.image", "remote.files/preview.markdown", "reader", "reader/access",
+                   "reader/library.catalog", "reader/documents", "reader/preview.image", "reader/preview.markdown"] {
+            XCTAssertEqual(fixture.app.runtime.status(id)?.phase, .active, id)
+        }
+        // The reader keeps its own identifiers, below its node; RelayBar's stay where they were.
+        let readerIDs = Set(ids.filter { $0.hasPrefix("reader/") }.map { String($0.dropFirst("reader/".count)) })
+        XCTAssertTrue(readerIDs.isSuperset(of: ["relay.link", "remote.access", "remote/source", "files.trash", "search.documents"]))
+        XCTAssertTrue(ids.filter { !$0.hasPrefix("reader") }.allSatisfy { !readerIDs.contains($0) || $0.hasPrefix("remote") },
+                      "no RelayBar feature sits where a reader feature would")
+        XCTAssertEqual(session.composition.remoteRealm, "reader/remote")
+        XCTAssertTrue(session.composition.runtime === fixture.app.runtime, "the reader has no runtime of its own")
+        XCTAssertNil(fixture.app.errorMessage)
+        XCTAssertNil(session.store.errorMessage)
+        XCTAssertTrue(fixture.app.runtime.diagnostics.isEmpty, fixture.app.runtime.diagnostics.joined(separator: "\n"))
+    }
+
+    func testTheReaderMountedAndUnmountedFiftyTimesLeavesNothingBehind() async throws {
+        let fixture = try HostFixture()
+        addTeardownBlock { await fixture.close() }
+        await fixture.app.start()
+        let tunnels = try XCTUnwrap(fixture.app.store)
+        let tunnelsGeneration = try XCTUnwrap(fixture.app.runtime.status("tunnels")?.generation)
+        let before = Set(fixture.app.runtime.statuses.map(\.id))
+        var left: [Weak] = []
+        for round in 0..<50 {
+            await fixture.app.openReaderNow()
+            let session = try XCTUnwrap(fixture.app.reader, "round \(round)")
+            await session.store.start(modelContext: session.container.mainContext)
+            XCTAssertEqual(fixture.app.runtime.status("reader/access")?.phase, .active, "round \(round)")
+            _ = session.store.documentRenderer.webView
+            let window = try XCTUnwrap(fixture.app.readerWindow.window)
+            left += [Weak(session), Weak(session.store), Weak(session.composition), Weak(session.container),
+                     Weak(session.menus), Weak(session.store.documentRenderer), Weak(session.store.documentRenderer.webView),
+                     Weak(window)]
+            // Command-W: File > Close sends performClose: to the reader's window.
+            window.performClose(nil)
+            XCTAssertNil(fixture.app.readerWindow.window, "round \(round)")
+            await fixture.app.closeReader()?.value
+            XCTAssertNil(fixture.app.reader)
+        }
+        await fixture.app.runtime.settled()
+        XCTAssertEqual(Set(fixture.app.runtime.statuses.map(\.id)), before, "only RelayBar's own features remain")
+        XCTAssertFalse(fixture.app.runtime.graph.nodes.contains { $0.id.hasPrefix(RelayBarComposition.readerID) })
+        let released = await waitUntil(seconds: 10) { left.allSatisfy { $0.object == nil } }
+        XCTAssertTrue(released, "still held: \(left.filter { $0.object != nil }.map(\.name))")
+        XCTAssertEqual(fixture.shell.policies, Array(repeating: [.regular, .accessory], count: 50).flatMap { $0 })
+        XCTAssertEqual(fixture.shell.windowsMade, 50)
+        XCTAssertTrue(fixture.app.store === tunnels)
+        XCTAssertEqual(fixture.app.runtime.status("tunnels")?.generation, tunnelsGeneration)
+        XCTAssertTrue(fixture.app.runtime.diagnostics.isEmpty, fixture.app.runtime.diagnostics.joined(separator: "\n"))
+    }
+
+    func testTheReaderWindowFollowsTheRulesAndTunnelsKeepRunning() async throws {
+        let profile = Tunnel(name: "Kept", localPort: 43_391, destinationHost: "127.0.0.1", destinationPort: 80,
+                             sshHost: "fixture.invalid")
+        let fixture = try HostFixture(profiles: [profile])
+        addTeardownBlock { await fixture.close() }
+        await fixture.app.start()
+        let tunnels = try XCTUnwrap(fixture.app.store)
+        tunnels.start(profile)
+        let running = await waitUntil { tunnels.phase(for: profile) == .running }
+        XCTAssertTrue(running)
+        let generation = try XCTUnwrap(fixture.app.runtime.status("tunnels")?.generation)
+
+        await fixture.app.openReaderNow()
+        XCTAssertEqual(fixture.shell.policies, [.regular])
+        XCTAssertEqual(fixture.shell.menus.count, 1)
+        XCTAssertNotNil(fixture.shell.menus.last ?? nil)
+        let session = try XCTUnwrap(fixture.app.reader)
+        let window = try XCTUnwrap(fixture.app.readerWindow.window)
+        XCTAssertEqual(window.title, "RelayBar")
+        XCTAssertEqual(window.titleVisibility, .hidden)
+        XCTAssertTrue(window.titlebarAppearsTransparent)
+        XCTAssertTrue(window.styleMask.isSuperset(of: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]))
+        // The reader's own minimum is 960 × 640 below the hidden title bar, as it was in Frame's window.
+        XCTAssertEqual(window.contentMinSize.width, 960)
+        XCTAssertEqual(window.contentMinSize.height, 640 + window.frame.height - window.contentLayoutRect.height)
+        XCTAssertEqual(window.contentRect(forFrameRect: window.frame).size, NSSize(width: 1_280, height: 800))
+        XCTAssertTrue(session.store.window() === window, "the reader's commands act on its own window")
+        XCTAssertEqual(fixture.shell.windowsMade, 1)
+        await session.store.start(modelContext: session.container.mainContext)
+
+        // A second open and a Dock click bring the same window forward, the Dock click with its chooser.
+        await fixture.app.openReaderNow()
+        let requests = session.store.startFocusRequests
+        XCTAssertTrue(fixture.app.reopenReader())
+        XCTAssertEqual(session.store.startFocusRequests, requests + 1)
+        XCTAssertEqual(fixture.shell.windowsMade, 1)
+        XCTAssertEqual(fixture.shell.policies, [.regular])
+
+        window.performClose(nil)
+        XCTAssertEqual(fixture.shell.policies, [.regular, .accessory])
+        XCTAssertNil(fixture.shell.menus.last ?? nil, "the app's own menu comes back")
+        await fixture.app.closeReader()?.value
+        XCTAssertNil(fixture.app.reader)
+        XCTAssertFalse(fixture.app.reopenReader())
+        XCTAssertEqual(tunnels.phase(for: profile), .running, "the reader never touches a tunnel")
+        XCTAssertTrue(fixture.app.store === tunnels)
+        XCTAssertEqual(fixture.app.runtime.status("tunnels")?.generation, generation)
+        XCTAssertEqual(fixture.shell.terminations, 0, "Command-W leaves RelayBar running")
+    }
+
+    func testEveryReaderCommandIsInTheMainMenuWithItsShortcut() async throws {
+        let fixture = try HostFixture()
+        addTeardownBlock { await fixture.close() }
+        await fixture.app.start()
+        await fixture.app.openReaderNow()
+        let session = try XCTUnwrap(fixture.app.reader)
+        await session.store.start(modelContext: session.container.mainContext)
+        let installed = try XCTUnwrap(fixture.shell.menus.last ?? nil)
+        let menu = installed.menu
+        var tops = ["RelayBar", "File", "Edit", "View", "Media"]
+#if DEBUG
+        tops.append("Verification")
+#endif
+        tops.append("Window")
+        XCTAssertEqual(menu.items.map(\.title), tops)
+        XCTAssertTrue(menu.items.last?.submenu === installed.windows, "the Window menu lists the app's windows")
+
+        func item(_ top: String, _ title: String) -> NSMenuItem? {
+            let submenu = menu.items.first { $0.title == top }?.submenu
+            submenu?.update()
+            return submenu?.items.first { $0.title == title }
+        }
+        let command: NSEvent.ModifierFlags = .command
+        let expected: [(String, String, String, NSEvent.ModifierFlags)] = [
+            ("RelayBar", "About RelayBar", "", []), ("RelayBar", "Settings…", ",", command), ("RelayBar", "Plugins…", "", []),
+            ("RelayBar", "Quit RelayBar", "q", command),
+            ("File", "Open Quickly…", "o", command), ("File", "Open Folder…", "o", [.command, .shift]), ("File", "Close", "w", command),
+            ("Edit", session.store.undoTitle, "z", command), ("Edit", "Cut", "x", command), ("Edit", "Copy", "c", command),
+            ("Edit", "Paste", "v", command), ("Edit", "Select All", "a", command),
+            ("Edit", "Add Comment", "m", [.command, .option]), ("Edit", "Find…", "f", command), ("Edit", "Find Next", "g", command),
+            ("Edit", "Find Previous", "g", [.command, .shift]), ("Edit", "Search Library…", "f", [.command, .shift]),
+            ("View", "Parent Folder", "\u{F700}", command), ("View", "Refresh Folder", "r", command),
+            ("Media", "Previous File (← in viewer)", "", []), ("Media", "Next File (→ in viewer)", "", []),
+            ("Media", "Pin and Next (F)", "", []), ("Media", "Contact Sheet (G in viewer)", "", []),
+            ("Media", "Open Viewer (Return)", "", []), ("Media", "Full Screen Viewer", "f", [.control, .command]),
+            ("Media", "Play (Space in viewer)", "", []), ("Media", "Archive Selected Assets", "", []),
+            ("Media", "Move to Trash 0 Assets", "", []), ("Media", "Export Exact Copy…", "e", [.command, .shift]),
+            ("Window", "Minimize", "m", command), ("Window", "Zoom", "", []), ("Window", "Bring All to Front", "", [])
+        ]
+        for (top, title, key, modifiers) in expected {
+            guard let found = item(top, title) else { XCTFail("\(top) > \(title) is missing"); continue }
+            XCTAssertEqual(found.keyEquivalent, key, title)
+            if !key.isEmpty {
+                XCTAssertEqual(found.keyEquivalentModifierMask.intersection([.command, .shift, .option, .control]), modifiers, title)
+            }
+        }
+        // Every command the reader declares has an item, so nothing it can do is missing from the menu bar.
+        let tags = Set(menu.items.compactMap(\.submenu).flatMap(\.items).filter { $0.target === session.menus }.map(\.tag))
+        XCTAssertEqual(tags, Set(ReaderMenus.Command.allCases.map(\.rawValue)))
+        // Command-W is the window's own Close; the reader's Parent Folder shows only in a remote folder.
+        XCTAssertEqual(item("File", "Close")?.action, #selector(NSWindow.performClose(_:)))
+        XCTAssertTrue(item("View", "Parent Folder")?.isHidden == true)
+        // With nothing open, Find and Search Library wait for a folder and Open Folder is ready.
+        XCTAssertEqual(item("Edit", "Find…")?.isEnabled, false)
+        XCTAssertEqual(item("File", "Open Folder…")?.isEnabled, true)
+        XCTAssertEqual(item("File", "Open Quickly…")?.isEnabled, true)
+
+        // Settings… and Plugins… open RelayBar's own windows; here windows are recorded, not shown.
+        XCTAssertEqual(item("RelayBar", "Settings…")?.target as? RelayBarMainMenu, installed)
+        XCTAssertEqual(item("RelayBar", "Plugins…")?.action, #selector(RelayBarMainMenu.showPlugins(_:)))
+
+        // A window becoming key installs the menu again, in case anything replaced it.
+        fixture.app.readerWindow.windowDidBecomeKey(Notification(name: NSWindow.didBecomeKeyNotification))
+        XCTAssertTrue(fixture.shell.menus.last ?? nil === installed)
+    }
+
+    func testQuitFromTheMenuAsksOnceOnlyWhileATunnelRuns() async throws {
+        let profile = Tunnel(name: "Asked", localPort: 43_392, destinationHost: "127.0.0.1", destinationPort: 80,
+                             sshHost: "fixture.invalid")
+        let fixture = try HostFixture(profiles: [profile])
+        addTeardownBlock { await fixture.close() }
+        await fixture.app.start()
+        await fixture.app.openReaderNow()
+        let installed = try XCTUnwrap(fixture.shell.menus.last ?? nil)
+        let quit = try XCTUnwrap(installed.menu.items.first?.submenu?.items.first { $0.title == "Quit RelayBar" })
+        func choose() { NSApplication.shared.sendAction(quit.action!, to: quit.target, from: quit) }
+
+        choose()
+        XCTAssertEqual(fixture.shell.questions, 0, "nothing to stop, nothing to ask")
+        XCTAssertEqual(fixture.shell.terminations, 1)
+
+        let tunnels = try XCTUnwrap(fixture.app.store)
+        tunnels.start(profile)
+        let running = await waitUntil { tunnels.phase(for: profile) == .running }
+        XCTAssertTrue(running)
+        fixture.shell.answer = false
+        choose()
+        XCTAssertEqual(fixture.shell.questions, 1)
+        XCTAssertEqual(fixture.shell.terminations, 1, "Cancel keeps RelayBar running")
+        XCTAssertEqual(tunnels.phase(for: profile), .running)
+        fixture.shell.answer = true
+        choose()
+        XCTAssertEqual(fixture.shell.questions, 2, "asked once per Quit")
+        XCTAssertEqual(fixture.shell.terminations, 2)
+    }
+
+    func testQuitShutsTheReaderDownFirstThenRelayBarWithinTheDeadlinesAndRepliesOnce() async throws {
+        let log = QuitLog()
+        let fixture = try HostFixture(readerDeadline: .milliseconds(300), stopDeadline: .milliseconds(500),
+                                      additionalFeatures: [FeatureNode("held") { HeldCleanup(log: log) }])
+        addTeardownBlock { @MainActor in log.release(); await fixture.close() }
+        await fixture.app.start()
+        await fixture.app.openReaderNow()
+        let session = try XCTUnwrap(fixture.app.reader)
+        await session.store.start(modelContext: session.container.mainContext)
+        log.app = fixture.app
+        // The reader's cleanup is held past its own deadline.
+        try session.store.presentation.own("held reader cleanup") { await log.wait() }
+
+        var replies: [Bool] = []
+        let delegate = RelayBarAppDelegate(composition: fixture.app) { _, reply in replies.append(reply) }
+        let start = ContinuousClock.now
+        XCTAssertEqual(delegate.applicationShouldTerminate(NSApplication.shared), .terminateLater)
+        XCTAssertEqual(delegate.applicationShouldTerminate(NSApplication.shared), .terminateLater)
+        let replied = await waitUntil(seconds: 10) { replies.count == 1 }
+        XCTAssertTrue(replied)
+        let elapsed = start.duration(to: .now)
+        XCTAssertGreaterThanOrEqual(elapsed, .milliseconds(800), "the reader's deadline, then RelayBar's")
+        XCTAssertLessThan(elapsed, .seconds(5))
+        XCTAssertEqual(replies, [true])
+        XCTAssertEqual(log.readerFeaturesWhenRelayBarStopped, [], "the reader was out of the tree before RelayBar stopped")
+        XCTAssertEqual(log.readerWhenRelayBarStopped, false, "the reader had shut down before RelayBar stopped")
+        XCTAssertEqual(fixture.shell.questions, 0, "quitting from elsewhere never asks")
+        XCTAssertEqual(fixture.shell.policies, [.regular, .accessory])
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertEqual(replies, [true], "one reply")
+    }
+
+    private func waitUntil(seconds: Double = 5, _ condition: () -> Bool) async -> Bool {
+        let deadline = ContinuousClock.now + .seconds(seconds)
+        while ContinuousClock.now < deadline {
+            if condition() { return true }
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+        return condition()
+    }
+}
+
+// MARK: - Fixtures
+
+/// Records what the app asks of AppKit and makes quiet windows.
+@MainActor
+final class RecordingShell {
+    var policies: [NSApplication.ActivationPolicy] = []
+    var menus: [RelayBarMainMenu?] = []
+    var activations = 0
+    var windowsMade = 0
+    var questions = 0
+    var answer = true
+    var terminations = 0
+
+    func makeShell() -> AppShell {
+        AppShell(setActivationPolicy: { [unowned self] in policies.append($0) },
+                 activate: { [unowned self] in activations += 1 },
+                 installMenu: { [unowned self] in menus.append($0) },
+                 makeWindow: { [unowned self] rect, style in
+                     windowsMade += 1
+                     return QuietWindow(contentRect: rect, styleMask: style, backing: .buffered, defer: false)
+                 },
+                 frameAutosaveName: nil,
+                 confirmQuit: { [unowned self] in questions += 1; return answer },
+                 terminate: { [unowned self] in terminations += 1 })
+    }
+}
+
+@MainActor
+private final class HostFixture {
+    let app: RelayBarComposition
+    let shell = RecordingShell()
+    private let suite: String
+    private let defaults: UserDefaults
+    private let directory: URL
+
+    init(profiles: [Tunnel] = [], showsWindows: Bool = true, readerDeadline: Duration = .seconds(10),
+         stopDeadline: Duration = .seconds(20), additionalFeatures: [FeatureNode] = []) throws {
+        QuietWindow.prepareTestProcess()
+        let suite = "ReaderHost.\(UUID())", defaults = UserDefaults(suiteName: suite)!
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(suite)
+        self.suite = suite; self.defaults = defaults; self.directory = directory
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defaults.set(try JSONEncoder().encode(profiles), forKey: "savedTunnels.v2")
+        let executable = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Fixtures/fake-ssh.sh")
+        let environment = ["RELAYBAR_FAKE_SSH_LOG": directory.appendingPathComponent("ssh.log").path]
+        let readerDefaults = UserDefaults(suiteName: suite + ".reader")!
+        app = RelayBarComposition(defaults: defaults, preferencesURL: directory.appendingPathComponent("preferences.json"),
+            startsBridge: false, showsWindows: showsWindows,
+            makeCatalog: { RemoteServerCatalog(defaults: defaults, sshConfigURL: URL(fileURLWithPath: "/nonexistent")) },
+            makeTunnels: { TunnelStore(defaults: defaults, sshExecutableURL: executable, maxRetryAttempts: 2,
+                retryDelayProvider: { _ in 1 }, browserOpener: { _ in }, processEnvironment: environment,
+                processTerminationGracePeriod: 0.1, persistsRetryLimit: false) },
+            makeFileService: { IdleFileService() },
+            makeUpdates: { _ in UnavailableUpdateService() }, loginService: HostLoginService(),
+            shell: shell.makeShell(),
+            readerStorage: ReaderStorage(preferencesURL: nil, catalogURL: nil, defaults: readerDefaults,
+                                         shutdownDeadline: readerDeadline),
+            stopDeadline: stopDeadline, additionalFeatures: additionalFeatures)
+    }
+
+    func close() async {
+        await app.stop()
+        defaults.removePersistentDomain(forName: suite)
+        UserDefaults.standard.removePersistentDomain(forName: suite + ".reader")
+        try? FileManager.default.removeItem(at: directory)
+    }
+}
+
+/// Holds a reference without keeping its object alive.
+private struct Weak {
+    weak var object: AnyObject?
+    let name: String
+    init(_ object: AnyObject) { self.object = object; name = String(describing: type(of: object)) }
+}
+
+/// What RelayBar's own features saw when they began to stop, and a cleanup held until the test lets it go.
+@MainActor
+private final class QuitLog {
+    weak var app: RelayBarComposition?
+    var readerFeaturesWhenRelayBarStopped: [String]?
+    var readerWhenRelayBarStopped: Bool?
+    private var waiters: [CheckedContinuation<Void, Never>] = []
+    private var released = false
+
+    func relayBarStopping() {
+        guard readerWhenRelayBarStopped == nil, let app else { return }
+        readerFeaturesWhenRelayBarStopped = app.runtime.statuses.map(\.id).filter { $0.hasPrefix("reader") }
+        readerWhenRelayBarStopped = app.reader != nil
+    }
+
+    func wait() async {
+        if released { return }
+        await withCheckedContinuation { waiters.append($0) }
+    }
+
+    func release() {
+        released = true
+        for waiter in waiters { waiter.resume() }
+        waiters = []
+    }
+}
+
+/// A RelayBar feature whose cleanup does not finish by itself.
+private struct HeldCleanup: Feature {
+    @Constant var log: QuitLog
+
+    func run(_ context: FeatureContext) async throws {
+        let log = log
+        try context.effect("held") {
+            log.relayBarStopping()
+            await log.wait()
+        }
+    }
+}
+
+private struct HostLoginService: LoginItemServicing {
+    var status: LoginItemStatus { .notRegistered }
+    func register() throws {}
+    func unregister() throws {}
+    func openLoginItemsSettings() {}
+}
+
+private final class IdleFileService: RemoteFileServing, @unchecked Sendable {
+    func list(server: RemoteServer, path: String) async throws -> [RemoteFileEntry] { [] }
+    func download(server: RemoteServer, entry: RemoteFileEntry, to destination: URL,
+                  progress: @escaping @Sendable (Int64) -> Void) async throws {}
+    func preparePreview(server: RemoteServer, entry: RemoteFileEntry) async throws -> URL {
+        throw CancellationError()
+    }
+}

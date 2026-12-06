@@ -171,10 +171,10 @@ struct SettingsView: View {
                 .frame(width: 40)
                 .focused($retryFieldFocused)
                 .onSubmit(commitRetryDraft)
-                .onChange(of: retryFieldFocused) { focused in
+                .onChange(of: retryFieldFocused) { _, focused in
                     if !focused { commitRetryDraft() }
                 }
-                .onChange(of: store.maxRetryAttempts) { value in
+                .onChange(of: store.maxRetryAttempts) { _, value in
                     if retryDraft == value || !retryFieldFocused { retryDraft = nil }
                 }
                 .accessibilityValue(retryAccessibilityValue)
@@ -555,7 +555,7 @@ final class RelaySettingsWindowController: NSObject, NSWindowDelegate {
         composition.login?.refresh()
         composition.updates.refresh()
         window.makeKeyAndOrderFront(nil)
-        NSApplication.shared.activate(ignoringOtherApps: true)
+        NSApplication.shared.activate()
     }
 
     func close() {

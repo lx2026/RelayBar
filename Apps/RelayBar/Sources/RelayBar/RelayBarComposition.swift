@@ -3,6 +3,8 @@ import BridgeProtocol
 import Combine
 import Composition
 import CompositionUI
+import Frame
+import FrameKit
 import HouseStyle
 import PreviewSupport
 
@@ -19,6 +21,7 @@ enum RelayServices {
     enum PreviewReader: ServiceKey { typealias Value = any RemoteFileServing }
     enum PreviewDecoders: ServiceKey { typealias Value = RelayPreviewDecoders }
     enum ServiceLabels: ServiceKey { typealias Value = ServiceLabelBoard }
+    enum Reader: ServiceKey { typealias Value = ReaderSession }
 }
 
 /// Values the composition root hands to features: stores that never unload, factories, and test doubles.
@@ -38,14 +41,22 @@ final class RelayBarEnvironment {
     let bridgeRoot: () throws -> URL
     /// The installed Frame, for the start-page request.
     let frame: FrameApplication
+    /// AppKit requests made on the reader's behalf and around quitting.
+    let shell: AppShell
+    /// Where the reader keeps what it saves.
+    let readerStorage: ReaderStorage
+    /// How long stopping may wait for RelayBar's own features once the reader has shut down.
+    let stopDeadline: Duration
 
     init(defaults: UserDefaults, catalog: RemoteServerCatalog, makeTunnels: @escaping @MainActor () -> TunnelStore,
          makeFileService: @escaping () -> any RemoteFileServing,
          makeUpdates: @escaping @MainActor (TunnelStore) -> any UpdateServicing,
          loginService: any LoginItemServicing, showsWindows: Bool,
          recoveryEvents: any RecoveryEvents, recoveryDebounce: Duration, serviceProbe: any ServiceProbing,
-         bridgeRoot: @escaping () throws -> URL, frame: FrameApplication = FrameApplication()) {
+         bridgeRoot: @escaping () throws -> URL, frame: FrameApplication = FrameApplication(),
+         shell: AppShell = .live, readerStorage: ReaderStorage = .inMemory, stopDeadline: Duration = .seconds(20)) {
         self.frame = frame
+        self.shell = shell; self.readerStorage = readerStorage; self.stopDeadline = stopDeadline
         self.defaults = defaults; self.catalog = catalog; self.makeTunnels = makeTunnels
         self.makeFileService = makeFileService; self.makeUpdates = makeUpdates
         self.loginService = loginService; self.showsWindows = showsWindows
@@ -180,10 +191,20 @@ struct OpenInFrameFeature: Feature {
 
 // MARK: - Composition root
 
+/// The app's one composition root: it owns the only feature runtime and is the only code that sets its tree. The
+/// reader's features are one subtree in it, under `reader`, while the reader is open.
 @MainActor
 final class RelayBarComposition: ObservableObject {
+    /// The node the reader's features are mounted under.
+    static let readerID = "reader"
     @Published var errorMessage: String?
     let runtime = FeatureRuntime()
+    /// The open reader, from the window opening until the reader has shut down after it closed.
+    private(set) var reader: ReaderSession?
+    private var readerClosing: Task<Void, Never>?
+    let readerWindow: ReaderWindowController
+    /// The menu bar while the reader is open.
+    private(set) var mainMenu: RelayBarMainMenu?
     let preferences: PreferenceStore<RelayBarPreferences>
     let environment: RelayBarEnvironment
     private let startsBridge: Bool
@@ -233,12 +254,14 @@ final class RelayBarComposition: ObservableObject {
          frameInstalled: Bool = NSWorkspace.shared.urlForApplication(withBundleIdentifier: FrameBridgeEnvironment.frameBundle) != nil,
          bridgeRoot: @escaping () throws -> URL = FrameBridgeEnvironment.root,
          frame: FrameApplication = FrameApplication(),
+         shell: AppShell = .live, readerStorage: ReaderStorage = .inMemory, stopDeadline: Duration = .seconds(20),
          additionalFeatures: [FeatureNode] = []) {
         environment = RelayBarEnvironment(defaults: defaults, catalog: makeCatalog(), makeTunnels: makeTunnels ?? {
             TunnelStore(defaults: defaults, browserOpener: browser, persistsRetryLimit: false)
         }, makeFileService: makeFileService, makeUpdates: makeUpdates, loginService: loginService, showsWindows: showsWindows,
            recoveryEvents: recoveryEvents, recoveryDebounce: recoveryDebounce, serviceProbe: serviceProbe,
-           bridgeRoot: bridgeRoot, frame: frame)
+           bridgeRoot: bridgeRoot, frame: frame, shell: shell, readerStorage: readerStorage, stopDeadline: stopDeadline)
+        readerWindow = ReaderWindowController(shell: shell)
         preferences = PreferenceStore(url: preferencesURL, initial: RelayBarPreferences()) { try $0.validate() }
         self.startsBridge = startsBridge
         self.additionalFeatures = additionalFeatures
@@ -265,8 +288,13 @@ final class RelayBarComposition: ObservableObject {
             change.sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &observations)
         }
         runtime.$statuses.sink { [weak self] statuses in self?.statusesChanged(statuses) }.store(in: &observations)
+        readerWindow.onClose = { [weak self] in self?.closeReader() }
+        readerWindow.onBecomeKey = { [weak self] in
+            guard let self, let mainMenu else { return }
+            environment.shell.installMenu(mainMenu)
+        }
         // Paper Appearance is drawn by the shell, not run as a feature: the saved choice applies before the first
-        // window, and each later choice applies at once.
+        // window, and each later choice applies at once. This is the one place in the app that applies it.
         let saved = preferences.peek()?.plugins ?? preferences.value.plugins
         HousePalette.apply(PaperAppearance.form(saved))
         preferences.$value.dropFirst().map { PaperAppearance.form($0.plugins) }.removeDuplicates()
@@ -305,11 +333,22 @@ final class RelayBarComposition: ObservableObject {
                 if frame { FeatureNode("open-in-frame") { OpenInFrameFeature() } }
             }
         }
+        if let reader {
+            let window = readerWindow, shows = environment.showsWindows
+            FeatureNode(Self.readerID) { ReaderWindowFeature(session: reader, window: window, showsWindow: shows) } children: {
+                reader.composition.features()
+            }
+        }
         additionalFeatures
     }
 
-    private func apply() async throws {
+    /// Sets the tree from the current state. The reader calls this through its mount when its own part changes.
+    private func applyTree() throws {
         try runtime.set(tree())
+    }
+
+    private func apply() async throws {
+        try applyTree()
         await runtime.settled()
     }
 
@@ -322,22 +361,24 @@ final class RelayBarComposition: ObservableObject {
         } catch { errorMessage = error.localizedDescription }
     }
 
-    /// Unloads every feature. Never waits past the deadline; whatever did not finish is reported.
+    /// Unloads every feature: the reader first, by its own shutdown, then everything else, never waiting past the
+    /// deadline. Whatever did not finish is reported.
     func stop() async {
         stopping = true
+        if let closing = closeReader() { await closing.value }
         remoteFilesOpen = false
         pluginsWindow?.close()
         pluginsWindow = nil
         settingsWindow?.close()
         settingsWindow = nil
-        let unfinished = await runtime.shutdown(deadline: .seconds(20))
+        let unfinished = await runtime.shutdown(deadline: environment.stopDeadline)
         for status in unfinished { NSLog("RelayBar: %@ did not finish unloading: %@", status.id, "\(status.phase)") }
     }
 
     private func statusesChanged(_ statuses: [FeatureStatus]) {
         updates.refresh()
-        // A feature that failed or is stuck is told to the user once, with its reason.
-        for status in statuses {
+        // A feature that failed or is stuck is told to the user once, with its reason. The reader tells its own.
+        for status in statuses where !status.id.hasPrefix(Self.readerID + "/") {
             let reason: String
             switch status.phase {
             case .failed(let message): reason = message
@@ -392,6 +433,76 @@ final class RelayBarComposition: ObservableObject {
     }
 
     func revokeFrame() { runtime.service(RelayServices.FrameHost.self)?.revoke() }
+
+    // MARK: Reader
+
+    /// Opens the reader window, or brings it forward when it is already open. Launch never opens it.
+    func openReader() {
+        guard !stopping else { return }
+        if let reader, readerClosing == nil, environment.showsWindows { readerWindow.show(reader); return }
+        Task { await openReaderNow() }
+    }
+
+    /// Opens the reader and returns once its window feature is mounted; the reader's own features follow as it starts.
+    func openReaderNow() async {
+        if let readerClosing { await readerClosing.value }
+        guard !stopping else { return }
+        if let reader {
+            if environment.showsWindows { readerWindow.show(reader) }
+            return
+        }
+        let mount = FrameFeatureMount(runtime: runtime, path: Self.readerID) { [weak self] in try self?.applyTree() }
+        let session: ReaderSession
+        do { session = try ReaderSession(mount: mount, storage: environment.readerStorage) }
+        catch { errorMessage = error.localizedDescription; return }
+        reader = session
+        let menu = RelayBarMainMenu(reader: session.menus, about: {
+            NSApplication.shared.orderFrontStandardAboutPanel(nil)
+        }, settings: { [weak self] in self?.showSettings() }, plugins: { [weak self] in self?.showPlugins() },
+           quit: { [weak self] in self?.quitFromMenu() })
+        mainMenu = menu
+        environment.shell.setActivationPolicy(.regular)
+        environment.shell.installMenu(menu)
+        do { try await apply() } catch { errorMessage = error.localizedDescription }
+    }
+
+    /// The reader window closed, or the app is stopping: the window goes at once and RelayBar leaves the Dock; the
+    /// reader then shuts down by its own protocol, and its window feature is unmounted after that. Returns the work
+    /// to wait on, the same for every call until it has finished.
+    @discardableResult
+    func closeReader() -> Task<Void, Never>? {
+        if let readerClosing { return readerClosing }
+        guard let session = reader else { return nil }
+        let task = Task { [weak self] in
+            await session.shutDown()
+            guard let self else { return }
+            reader = nil
+            do { try await apply() } catch { NSLog("RelayBar: could not unmount the reader: %@", error.localizedDescription) }
+            readerClosing = nil
+        }
+        readerClosing = task
+        readerWindow.close()
+        mainMenu = nil
+        environment.shell.installMenu(nil)
+        environment.shell.setActivationPolicy(.accessory)
+        return task
+    }
+
+    /// The Dock icon was clicked. With the reader open its window comes forward with its chooser, as it always has;
+    /// false when there is no reader to bring forward.
+    func reopenReader() -> Bool {
+        guard let reader, readerClosing == nil else { return false }
+        if environment.showsWindows { readerWindow.show(reader) }
+        reader.store.presentOpenChooser()
+        return true
+    }
+
+    /// Quit RelayBar from the menu bar or Command-Q: while a tunnel runs, it asks once first. The popover's Quit does
+    /// not come here.
+    func quitFromMenu() {
+        if (store?.runningCount ?? 0) > 0, !environment.shell.confirmQuit() { return }
+        environment.shell.terminate()
+    }
 
     /// Shows the Plugins window, creating it the first time.
     func showPlugins() {
