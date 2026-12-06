@@ -1,7 +1,7 @@
 import AppKit
 import CompositionFixtures
 import XCTest
-@testable import FrameKit
+@testable import ReaderKit
 @testable import RelayBar
 
 @MainActor
@@ -98,9 +98,9 @@ final class SettingsWindowTests: XCTestCase {
         func switches() -> [NSSwitch] { views(in: content).compactMap { $0 as? NSSwitch } }
         func remote() -> NSSwitch { switches()[2] }
         func format(_ id: String) throws -> NSSwitch {
-            switches()[3 + (try XCTUnwrap(FrameComposition.descriptors.firstIndex { $0.id == id }))]
+            switches()[3 + (try XCTUnwrap(ReaderComposition.descriptors.firstIndex { $0.id == id }))]
         }
-        XCTAssertEqual(switches().count, 2 + 1 + FrameComposition.descriptors.count)
+        XCTAssertEqual(switches().count, 2 + 1 + ReaderComposition.descriptors.count)
 
         // With the reader closed, a switch changes the reader's stored settings.
         XCTAssertTrue(composition.readerSettings.isEnabled("image"))
@@ -118,7 +118,7 @@ final class SettingsWindowTests: XCTestCase {
         await composition.openReaderNow()
         let reader = try XCTUnwrap(composition.reader)
         _ = try settle(window)
-        XCTAssertEqual(switches().count, 2 + 1 + FrameComposition.descriptors.count)
+        XCTAssertEqual(switches().count, 2 + 1 + ReaderComposition.descriptors.count)
         try format("image").performClick(nil)
         try await waitUntil { composition.readerSettings.isEnabled("image") }
         reader.store.isFileOperation = true

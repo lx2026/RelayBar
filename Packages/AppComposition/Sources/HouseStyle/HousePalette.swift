@@ -11,7 +11,7 @@ typealias PaletteAppearance = UITraitCollection
 import os
 import SwiftUI
 
-/// The two forms of the house palette: the warm paper tones RelayBar and Frame share, or the standard macOS colours.
+/// The two forms of the house palette: the warm paper tones of RelayBar and the reader, or the standard macOS colours.
 public enum HouseForm: String, CaseIterable, Sendable {
     case paper
     case standard
@@ -152,12 +152,12 @@ public final class HouseToken: @unchecked Sendable {
     }
 }
 
-/// The colours RelayBar and Frame draw with, defined once. Each token has Frame's paper values, light and dark, and a
+/// The colours RelayBar and the reader draw with, defined once. Each token has the reader's paper values, light and dark, and a
 /// standard form made of the matching macOS semantic colours. The system accent colour is not a token.
 public enum HousePalette {
     // MARK: Surfaces
 
-    /// The main surface: Frame's reader and grid, RelayBar's popover, the Remote Files content and the Plugins map.
+    /// The main surface: the reader's document and grid, RelayBar's popover and the Plugins map.
     public static let paper = HouseToken("paper", light: 0xf8f8f6, dark: 0x242526) { _ in StandardColors.windowBackgroundColor }
     /// Sidebars and side panels, and the Settings window behind its boxes.
     public static let panel = HouseToken("panel", light: 0xf0f0ed, dark: 0x292a2b) { standardPanel($0) }

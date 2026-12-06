@@ -217,7 +217,7 @@ package struct AssetFolder: Sendable {
       }
     }
     let target = try await files.resolve("/" + parts.joined(separator: "/"))
-    guard !FrameReservedNames.isReserved(path: relative), !FrameReservedNames.isReserved(path: target), target.hasPrefix("/"), !target.split(separator: "/").contains("..") else {
+    guard !ReaderReservedNames.isReserved(path: relative), !ReaderReservedNames.isReserved(path: target), target.hasPrefix("/"), !target.split(separator: "/").contains("..") else {
       throw CompositionError("Invalid asset path.")
     }
     return try await files.read(target, limit: Int(Format.image.descriptor.maximumBytes))

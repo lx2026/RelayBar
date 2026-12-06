@@ -1,7 +1,7 @@
 import AppKit
 import Composition
-import Frame
-import FrameKit
+import ReaderViews
+import ReaderKit
 import SwiftData
 import SwiftUI
 
@@ -77,11 +77,11 @@ struct ReaderStorage {
     @MainActor
     func openCatalog() throws -> ModelContainer {
         guard let catalogURL else {
-            return try ModelContainer(for: FrameCatalogStore.schema,
+            return try ModelContainer(for: ReaderCatalogStore.schema,
                                       configurations: ModelConfiguration(isStoredInMemoryOnly: true))
         }
         try FileManager.default.createDirectory(at: catalogURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-        return try FrameCatalogStore.open(at: catalogURL)
+        return try ReaderCatalogStore.open(at: catalogURL)
     }
 }
 
@@ -89,17 +89,17 @@ struct ReaderStorage {
 /// released once the window has closed and the reader has shut down.
 @MainActor
 final class ReaderSession {
-    let composition: FrameComposition
+    let composition: ReaderComposition
     let store: LibraryStore
     let container: ModelContainer
     let menus: ReaderMenus
     private let shutdown: ReaderShutdown
 
     /// `settings` are the app's for its whole run; `connector` reaches the remote files RelayBar offers.
-    init(mount: FrameFeatureMount, storage: ReaderStorage, settings: ReaderSettings,
-         connector: @escaping FrameRemoteLink.Connector) throws {
+    init(mount: ReaderFeatureMount, storage: ReaderStorage, settings: ReaderSettings,
+         connector: @escaping ReaderRemoteLink.Connector) throws {
         container = try storage.openCatalog()
-        composition = FrameComposition(mount: mount, connector: connector, settings: settings)
+        composition = ReaderComposition(mount: mount, connector: connector, settings: settings)
         store = LibraryStore(defaults: storage.defaults, previews: composition)
         menus = ReaderMenus(store: store)
         shutdown = ReaderShutdown(store: store, deadline: storage.shutdownDeadline)
@@ -142,10 +142,10 @@ final class ReaderWindowController: NSObject, NSWindowDelegate {
         window.isReleasedWhenClosed = false
         window.tabbingMode = .disallowed
         window.collectionBehavior.insert(.fullScreenPrimary)
-        // As in Frame's own window: the reader is at least 960 × 640 below the hidden title bar, draws under the bar
+        // As in the earlier separate app: the reader is at least 960 × 640 below the hidden title bar, draws under the bar
         // itself, and its overlays keep clear of it. The hosted view keeps the window's minimum to that.
         window.contentMinSize = Self.minimumSize
-        window.contentView = NSHostingView(rootView: FrameRootView(store: session.store, modelContainer: session.container)
+        window.contentView = NSHostingView(rootView: ReaderRootView(store: session.store, modelContainer: session.container)
             .frame(minWidth: Self.minimumSize.width, minHeight: Self.minimumSize.height))
         window.setContentSize(Self.defaultSize)
         window.center()

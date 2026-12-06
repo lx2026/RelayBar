@@ -1,10 +1,10 @@
 import AppKit
-import BridgeProtocol
+import RemoteFileProtocol
 import Combine
 import Composition
 import CompositionUI
-import Frame
-import FrameKit
+import ReaderViews
+import ReaderKit
 import HouseStyle
 
 /// The services RelayBar's features exchange. A key is a type, so a feature can only name what exists.
@@ -13,7 +13,7 @@ enum RelayServices {
     enum Updates: ServiceKey { typealias Value = UpdateModel }
     enum UpdateService: ServiceKey { typealias Value = any UpdateServicing }
     enum Login: ServiceKey { typealias Value = LaunchAtLoginModel }
-    enum FrameHost: ServiceKey { typealias Value = FrameBridgeBroker }
+    enum Broker: ServiceKey { typealias Value = RemoteFileBroker }
     enum ServiceLabels: ServiceKey { typealias Value = ServiceLabelBoard }
     enum Reader: ServiceKey { typealias Value = ReaderSession }
 }
@@ -115,18 +115,18 @@ struct LoginFeature: Feature {
 
 /// Remote files for the reader, present while the reader is open: the hosts RelayBar knows and the SSH work behind
 /// each request. The reader reaches it through the session its link opens, never directly.
-struct FrameHostFeature: Feature {
+struct ReaderHostFeature: Feature {
     @Constant var environment: RelayBarEnvironment
     @Need(RelayServices.Tunnels.self) var tunnels
-    @Offer(RelayServices.FrameHost.self) var host
+    @Offer(RelayServices.Broker.self) var host
 
     func run(_ context: FeatureContext) async throws {
         let store = tunnels, catalog = environment.catalog
         let tunnels = { [weak context] in context?.isActive == true ? store.tunnels : [] }
         let available = { [weak context] in context?.isActive == true }
         let broker = environment.makeFileService.map {
-            FrameBridgeBroker(catalog: catalog, tunnels: tunnels, available: available, makeService: $0)
-        } ?? FrameBridgeBroker(catalog: catalog, tunnels: tunnels, available: available)
+            RemoteFileBroker(catalog: catalog, tunnels: tunnels, available: available, makeService: $0)
+        } ?? RemoteFileBroker(catalog: catalog, tunnels: tunnels, available: available)
         try context.effect("reader files", cancel: { broker.stop() }) { await broker.shutdown() }
         host.set(broker)
     }
@@ -170,7 +170,7 @@ final class RelayBarComposition: ObservableObject {
     private let loginPort: ServicePort<LaunchAtLoginModel>
     private let updatesPort: ServicePort<UpdateModel>
     private let labelsPort: ServicePort<ServiceLabelBoard>
-    private let hostPort: ServicePort<FrameBridgeBroker>
+    private let hostPort: ServicePort<RemoteFileBroker>
 
     var store: TunnelStore? { tunnelsPort.value }
     var login: LaunchAtLoginModel? { loginPort.value }
@@ -178,7 +178,7 @@ final class RelayBarComposition: ObservableObject {
     /// Present while Website Labels runs.
     var serviceLabels: ServiceLabelBoard? { labelsPort.value }
     /// Present while the reader is open.
-    var frameHost: FrameBridgeBroker? { hostPort.value }
+    var readerHost: RemoteFileBroker? { hostPort.value }
 
     init(defaults: UserDefaults = .standard, preferencesURL: URL? = nil, showsWindows: Bool = true,
          makeCatalog: @MainActor () -> RemoteServerCatalog = RemoteServerCatalog.appDefault,
@@ -206,7 +206,7 @@ final class RelayBarComposition: ObservableObject {
         loginPort = runtime.port(RelayServices.Login.self)
         updatesPort = runtime.port(RelayServices.Updates.self)
         labelsPort = runtime.port(RelayServices.ServiceLabels.self)
-        hostPort = runtime.port(RelayServices.FrameHost.self)
+        hostPort = runtime.port(RelayServices.Broker.self)
 
         // Views observe this object; it republishes when a service appears, changes or disappears.
         tunnelsPort.$value.sink { [weak self] store in
@@ -259,7 +259,7 @@ final class RelayBarComposition: ObservableObject {
             FeatureNode(Self.readerID) {
                 ReaderWindowFeature(session: reader, window: window, showsWindow: shows)
             } children: {
-                FeatureNode("host") { FrameHostFeature(environment: environment) }
+                FeatureNode("host") { ReaderHostFeature(environment: environment) }
                 reader.composition.features()
             }
         }
@@ -340,7 +340,7 @@ final class RelayBarComposition: ObservableObject {
 
     /// How the reader's link reaches the remote files RelayBar offers while the reader is open: a session with the
     /// broker, or none when it is not running.
-    private var readerConnector: FrameRemoteLink.Connector {
+    private var readerConnector: ReaderRemoteLink.Connector {
         let port = hostPort
         return { ended in port.value?.openSession(ended: ended) }
     }
@@ -353,7 +353,7 @@ final class RelayBarComposition: ObservableObject {
             if environment.showsWindows { readerWindow.show(reader) }
             return
         }
-        let mount = FrameFeatureMount(runtime: runtime, path: Self.readerID) { [weak self] in try self?.applyTree() }
+        let mount = ReaderFeatureMount(runtime: runtime, path: Self.readerID) { [weak self] in try self?.applyTree() }
         let session: ReaderSession
         do { session = try ReaderSession(mount: mount, storage: environment.readerStorage, settings: readerSettings, connector: readerConnector) }
         catch { errorMessage = error.localizedDescription; return }

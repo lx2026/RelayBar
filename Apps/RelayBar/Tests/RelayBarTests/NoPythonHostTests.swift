@@ -1,11 +1,11 @@
 import AppKit
-import BridgeProtocol
+import RemoteFileProtocol
 import Foundation
 import ImageIO
 import PreviewSupport
 import UniformTypeIdentifiers
 import XCTest
-@testable import FrameKit
+@testable import ReaderKit
 @testable import RelayBar
 
 /// A host with no Python 3: the reader lists, opens, copies and deletes its files through RelayBar over SFTP alone,
@@ -13,11 +13,11 @@ import XCTest
 @MainActor
 final class NoPythonHostTests: XCTestCase {
     private struct Fixture {
-        let broker: FrameBridgeBroker
+        let broker: RemoteFileBroker
         let host: NoPythonHost
-        let source: BridgeSource
+        let source: HostSource
         let root: URL
-        let session: FrameBridgeBroker.Session
+        let session: RemoteFileBroker.Session
         let client: RelayRemoteClient
         var folder: URL { root.appendingPathComponent("host") }
     }
@@ -29,7 +29,7 @@ final class NoPythonHostTests: XCTestCase {
         let catalog = RemoteServerCatalog(defaults: defaults, sshConfigURL: URL(fileURLWithPath: "/nonexistent"))
         let server = try catalog.add(name: "Fixture", sshHost: "fixture.invalid")
         let host = try NoPythonHost(folder: root.appendingPathComponent("host"))
-        let broker = FrameBridgeBroker(catalog: catalog, makeService: { host })
+        let broker = RemoteFileBroker(catalog: catalog, makeService: { host })
         let session = broker.openSession { XCTFail("RelayBar ended the session: \($0.localizedDescription)") }
         let client = RelayRemoteClient(host: session, cacheRoot: root.appendingPathComponent("cache"))
         addTeardownBlock { await client.shutdown(); await session.close(); await broker.shutdown() }
@@ -109,7 +109,7 @@ final class NoPythonHostTests: XCTestCase {
         do {
             _ = try await fixture.client.preview(image, pixels: 512)
             XCTFail("A host-made preview was offered")
-        } catch { XCTAssertEqual(error.localizedDescription, FrameRemoteHelper.missingPython) }
+        } catch { XCTAssertEqual(error.localizedDescription, ReaderRemoteHelper.missingPython) }
         actions = await fixture.host.takeActions()
         XCTAssertFalse(actions.contains { $0.hasPrefix("helper") }, "nothing that needs the helper reaches the host")
         XCTAssertTrue(actions.contains("get /docs/a.png"))
@@ -167,7 +167,7 @@ final class NoPythonHostTests: XCTestCase {
         // A folder is refused on its own; the file beside it in the same batch is deleted.
         let listingID = try XCTUnwrap(listed.photos.first { $0.name == "notes.md" }?.remote?.listingID)
         let outcomes = try await fixture.session.delete(sourceID: fixture.source.id, root: "/docs", targets: [
-            BridgeDeleteTarget(listingID: listingID, path: "/docs/sub"), BridgeDeleteTarget(listingID: listingID, path: "/docs/notes.md")])
+            HostDeleteTarget(listingID: listingID, path: "/docs/sub"), HostDeleteTarget(listingID: listingID, path: "/docs/notes.md")])
         XCTAssertEqual(outcomes.map(\.path), ["/docs/sub", "/docs/notes.md"])
         XCTAssertEqual(outcomes[0].error, "The folder was not deleted. Only listed regular files can be deleted.")
         XCTAssertNil(outcomes[1].error)
@@ -208,7 +208,7 @@ final class NoPythonHostTests: XCTestCase {
             (1, "xcode-select: note: No developer tools were found, requesting install.")
         ]
         for (status, words) in missing {
-            XCTAssertTrue(FrameRemoteHelper.lacksPython(status: status, diagnostics: words), words)
+            XCTAssertTrue(ReaderRemoteHelper.lacksPython(status: status, diagnostics: words), words)
         }
         let other: [(Int32, String)] = [
             (0, "bash: python3: command not found"),
@@ -217,7 +217,7 @@ final class NoPythonHostTests: XCTestCase {
             (1, "PermissionError: [Errno 13] Permission denied: '/docs'")
         ]
         for (status, words) in other {
-            XCTAssertFalse(FrameRemoteHelper.lacksPython(status: status, diagnostics: words), words)
+            XCTAssertFalse(ReaderRemoteHelper.lacksPython(status: status, diagnostics: words), words)
         }
 
         // Through the real service, with an `ssh` that answers as bash does.
@@ -232,9 +232,9 @@ final class NoPythonHostTests: XCTestCase {
         defer { service.shutdown() }
         let server = RemoteServer(id: UUID(), name: "Fixture", sshHost: "fixture.invalid", additionalArguments: [])
         do {
-            _ = try await service.frameAsset(server: server, input: BridgeAssetInput(action: "list", root: "/docs"))
+            _ = try await service.readerAsset(server: server, input: HostAssetInput(action: "list", root: "/docs"))
             XCTFail("The helper ran on a host with no Python 3")
-        } catch { XCTAssertTrue(error is FrameHelperMissing, "\(error)") }
+        } catch { XCTAssertTrue(error is ReaderHelperMissing, "\(error)") }
     }
 }
 
@@ -263,11 +263,11 @@ actor NoPythonHost: RemoteFileServing {
     func setSFTPWorks(_ value: Bool) { sftpWorks = value }
     func takeActions() -> [String] { defer { actions = [] }; return actions }
 
-    func frameAsset(server: RemoteServer, input: BridgeAssetInput) async throws -> BridgeAssetResult {
+    func readerAsset(server: RemoteServer, input: HostAssetInput) async throws -> HostAssetResult {
         actions.append("helper " + input.action)
         switch helper {
-        case .missing: throw FrameHelperMissing()
-        case .failing: throw BridgeError(FrameRemoteHelper.missingPython + " Permission was denied for this server or path.")
+        case .missing: throw ReaderHelperMissing()
+        case .failing: throw HostError(ReaderRemoteHelper.missingPython + " Permission was denied for this server or path.")
         }
     }
 
@@ -374,7 +374,7 @@ actor NoPythonHost: RemoteFileServing {
 /// disabled, and Delete with Undo as on any host.
 @MainActor
 final class NoPythonReaderTests: XCTestCase {
-    private func open(showsWindows: Bool) async throws -> (HostFixture, NoPythonHost, LibraryStore, BridgeSource) {
+    private func open(showsWindows: Bool) async throws -> (HostFixture, NoPythonHost, LibraryStore, HostSource) {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("NoPythonReader-\(UUID())")
         addTeardownBlock { try? FileManager.default.removeItem(at: folder) }
         let host = try NoPythonHost(folder: folder)
@@ -392,7 +392,7 @@ final class NoPythonReaderTests: XCTestCase {
         let session = try XCTUnwrap(fixture.app.reader)
         await session.store.start(modelContext: session.container.mainContext)
         await fixture.app.runtime.settled()
-        let source = try XCTUnwrap(fixture.app.frameHost).source(server)
+        let source = try XCTUnwrap(fixture.app.readerHost).source(server)
         await session.store.openRemote(source, path: "/docs")
         return (fixture, host, session.store, source)
     }
@@ -485,7 +485,7 @@ final class NoPythonReaderTests: XCTestCase {
         XCTAssertTrue(listed)
         let window = try XCTUnwrap(fixture.app.readerWindow.window)
         let content = try XCTUnwrap(window.contentView)
-        for (mode, name) in [(FrameViewMode.contactSheet, "sheet"), (.inspect, "tree")] {
+        for (mode, name) in [(ReaderViewMode.contactSheet, "sheet"), (.inspect, "tree")] {
             store.setViewMode(mode)
             if mode == .inspect, let image = store.photos.first(where: { $0.name == "a.png" }) { store.select(image) }
             for (label, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {

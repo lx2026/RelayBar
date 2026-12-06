@@ -44,7 +44,7 @@ final class HousePaletteTests: XCTestCase {
 
     /// Text on the fill wherever the apps draw text on it: once (a highlighted row, a hovered or selected control, a
     /// field) over paper, panel and card; laid twice behind a pressed popover button, and at 1.6 times under the
-    /// pointer in Frame's details, both over paper. Status text sits on a fill only in a highlighted popover row.
+    /// pointer in the reader's details, both over paper. Status text sits on a fill only in a highlighted popover row.
     func testTextKeepsAtLeastFourAndAHalfToOneOnFills() {
         let P = HousePalette.self
         let layers: [(String, (NSColor) -> NSColor)] = [
@@ -89,7 +89,7 @@ final class HousePaletteTests: XCTestCase {
 
     // MARK: Values
 
-    func testPaperFormKeepsFramesValuesAndTheStandardFormFollowsMacOS() {
+    func testPaperFormKeepsTheReadersValuesAndTheStandardFormFollowsMacOS() {
         let light = NSAppearance(named: .aqua)!, dark = NSAppearance(named: .darkAqua)!
         XCTAssertEqual(HousePalette.paper.css(in: .paper, dark: false), "#f8f8f6")
         XCTAssertEqual(HousePalette.paper.css(in: .paper, dark: true), "#242526")

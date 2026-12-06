@@ -50,7 +50,7 @@ The desired-active state lets a retrying profile remain stoppable while no proce
   config remain unchanged. Remove from Recents removes one folder record and
   Clear Recent Locations removes them all; host records stay.
 - Forwarding profiles and concrete aliases discovered from `~/.ssh/config` remain external inputs to the catalog. Config aliases are read on refresh and are not persisted as standalone RelayBar hosts.
-- The broker's listings are session-only and bounded ([Reader bounds](../modules/frame-viewer.md#bounds)); no listing or downloaded content enters `UserDefaults`.
+- The broker's listings are session-only and bounded ([Reader bounds](../modules/reader.md#bounds)); no listing or downloaded content enters `UserDefaults`.
 - Fetched originals, transfer byte measurements, deletion fingerprints and
   outcomes are session-only. RelayBar persists no file content, transfer
   history, deletion history, remote filename, or deletion telemetry.
@@ -61,4 +61,4 @@ The desired-active state lets a retrying profile remain stoppable while no proce
 
 ## Frame comments
 
-Comments on a local or linked document are kept beside it on the machine that holds the document in `.frame/comments/<document name>.json`, written only when the person changes a comment and read by any program; the format is in [Frame viewer](../modules/frame-viewer.md#comments). Frame keeps no copy: the comments shown, where each was found and the document's hash are held in memory for the document on show and dropped when it changes or the plugin is switched off. Nothing about comments is stored in `preferences.json` other than the plugin choice.
+Comments on a local or linked document are kept beside it on the machine that holds the document in `.frame/comments/<document name>.json`, written only when the person changes a comment and read by any program; the format is in [Frame viewer](../modules/reader.md#comments). Frame keeps no copy: the comments shown, where each was found and the document's hash are held in memory for the document on show and dropped when it changes or the plugin is switched off. Nothing about comments is stored in `preferences.json` other than the plugin choice.

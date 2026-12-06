@@ -169,7 +169,7 @@ package actor NameIndex {
     self.directory = directory.appending(path: profile.id.uuidString)
     identity = Self.hash(profile.account + "\u{0}" + fingerprint)
     self.home = home
-    roots = ([home] + pins.filter { $0 != home }).filter { !FrameReservedNames.isReserved(path: $0) }
+    roots = ([home] + pins.filter { $0 != home }).filter { !ReaderReservedNames.isReserved(path: $0) }
     self.fileLimit = fileLimit
     self.folderLimit = folderLimit
     self.documentLimit = documentLimit
@@ -588,7 +588,7 @@ package actor NameIndex {
   @concurrent private static func match(
     _ query: String, visits: [Visit], groups: [[NameMatcher.Candidate]], bodies: [String: IndexedBody]
   ) async -> [NameHit] {
-    let ordered = visits.filter { !FrameReservedNames.isReserved(path: $0.path) }.sorted { $0.date > $1.date }
+    let ordered = visits.filter { !ReaderReservedNames.isReserved(path: $0.path) }.sorted { $0.date > $1.date }
     if SearchMatching.Query(query) == nil {
       var seen = Set<String>()
       return ordered.filter { seen.insert($0.path).inserted }.prefix(10).map {

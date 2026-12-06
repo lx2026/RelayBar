@@ -49,6 +49,6 @@ Frame's Markdown and text pages take the reader column's paper as their page col
 - RelayBar's popover and profile editor: paper behind, ink and muted text, line hairlines, fill for hover and pressed, the status tokens for the glyphs and the orange and red text, card for the rule cards, line for their edges. The Quick Add card and selections stay accent.
 - RelayBar's Settings window: panel behind, card boxes with line edges and dividers, ink and muted text, failure for an error note.
 - The Plugins window in both apps: panel for the plugin and inspector columns, paper for the map, card for map nodes, line for dividers and node edges, ink and muted text, and the status tokens for the phase marks.
-- Frame: every surface, text and mark, through `FrameColors` (AppKit) and `FramePalette` (SwiftUI), which pass through to the palette.
+- Frame: every surface, text and mark, through `ReaderColors` (AppKit) and `ReaderPalette` (SwiftUI), which pass through to the palette.
 
 Alerts, menus and system controls keep their system colours.

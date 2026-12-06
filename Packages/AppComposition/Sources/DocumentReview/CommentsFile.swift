@@ -22,14 +22,14 @@ public struct CommentLineRange: Equatable, Hashable, Sendable {
   public init(start: Int, end: Int) { self.start = start; self.end = max(start, end) }
 }
 
-/// A reply another program added. Frame shows replies and never writes them.
+/// A reply another program added. The reader shows replies and never writes them.
 public struct CommentReply: Equatable, Sendable {
   public let author: String?
   public let created: Date?
   public let body: String
 }
 
-public struct FrameComment: Identifiable, Equatable, Sendable {
+public struct ReaderComment: Identifiable, Equatable, Sendable {
   public let id: String
   public var created: Date?
   public var edited: Date?
@@ -47,7 +47,7 @@ public struct FrameComment: Identifiable, Equatable, Sendable {
   }
 }
 
-/// What Frame records about the document a comments file belongs to.
+/// What the reader records about the document a comments file belongs to.
 public struct CommentDocumentFacts: Equatable, Sendable {
   public var name: String
   public var sha256: String?
@@ -59,14 +59,14 @@ public struct CommentDocumentFacts: Equatable, Sendable {
 
 /// One change the person made. Each write applies exactly one, by id, to the file as it is on disk then.
 public enum CommentChange: Equatable, Sendable {
-  case add(FrameComment)
+  case add(ReaderComment)
   case edit(id: String, body: String)
   case setStatus(id: String, CommentStatus)
   case delete(id: String)
 }
 
 public enum CommentsError: Error, Equatable, LocalizedError {
-  /// The file is not a version 1 comments file Frame can read. It is never overwritten.
+  /// The file is not a version 1 comments file the reader can read. It is never overwritten.
   case unreadable
   /// Another program removed the comment since it was shown.
   case missingComment
@@ -80,7 +80,7 @@ public enum CommentsError: Error, Equatable, LocalizedError {
   }
 }
 
-/// A version 1 comments file. Fields Frame does not know, at every level, are kept as they were read.
+/// A version 1 comments file. Fields the reader does not know, at every level, are kept as they were read.
 public struct CommentsFile: Equatable, Sendable {
   public static let format = "frame-comments"
   public static let version = 1
@@ -97,7 +97,7 @@ public struct CommentsFile: Equatable, Sendable {
   public static let subfolder = "comments"
 
   public private(set) var json: CommentsJSON
-  public private(set) var comments: [FrameComment]
+  public private(set) var comments: [ReaderComment]
 
   /// Reads a file another program may have written. Anything that is not a version 1 comments file is refused.
   public init(data: Data) throws {
@@ -198,7 +198,7 @@ public struct CommentsFile: Equatable, Sendable {
     return (try? Date.ISO8601FormatStyle().parse(text)) ?? (try? Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse(text))
   }
 
-  private static func check(_ comment: FrameComment) throws {
+  private static func check(_ comment: ReaderComment) throws {
     guard !comment.quote.exact.isEmpty, comment.quote.exact.count <= maximumQuote else {
       throw CommentsError.limit("A passage can be at most 2,000 characters.")
     }
@@ -216,7 +216,7 @@ public struct CommentsFile: Equatable, Sendable {
     object = .object(pairs)
   }
 
-  private static func json(for comment: FrameComment) -> CommentsJSON {
+  private static func json(for comment: ReaderComment) -> CommentsJSON {
     var pairs: [(key: String, value: CommentsJSON)] = [("id", .string(comment.id))]
     if let created = comment.created { pairs.append(("created", .string(timestamp(created)))) }
     if let edited = comment.edited { pairs.append(("edited", .string(timestamp(edited)))) }
@@ -230,7 +230,7 @@ public struct CommentsFile: Equatable, Sendable {
     return .object(pairs)
   }
 
-  private static func comment(_ item: CommentsJSON) throws -> FrameComment {
+  private static func comment(_ item: CommentsJSON) throws -> ReaderComment {
     guard item.isObject, let id = item["id"]?.string, !id.isEmpty, id.count <= 200,
           let body = item["body"]?.string, body.count <= maximumBody,
           let status = item["status"]?.string.flatMap(CommentStatus.init(rawValue:)),
@@ -263,7 +263,7 @@ public struct CommentsFile: Equatable, Sendable {
                             body: body)
       }
     }
-    return FrameComment(id: id, created: date(created), edited: date(edited), status: status, body: body,
+    return ReaderComment(id: id, created: date(created), edited: date(edited), status: status, body: body,
                         quote: CommentQuote(exact: exact, prefix: prefix, suffix: suffix), lines: lines, view: view, replies: replies)
   }
 }

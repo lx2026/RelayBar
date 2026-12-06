@@ -1,6 +1,6 @@
 import Foundation
 
-/// The one rule for finding files by what was typed, used by Frame's library search and the mobile app's File
+/// The one rule for finding files by what was typed, used by the Mac reader's library search and the mobile app's File
 /// Search. Case and diacritics are folded, the query is split on white space and every word must appear in one of
 /// the fields searched; quotes and other punctuation are ordinary characters. A name match is also ranked by how
 /// the whole query meets the name.

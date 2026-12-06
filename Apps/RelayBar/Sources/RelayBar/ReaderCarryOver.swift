@@ -1,6 +1,6 @@
 import Composition
 import Foundation
-import FrameKit
+import ReaderKit
 import OSLog
 import PreviewSupport
 
@@ -11,7 +11,7 @@ import PreviewSupport
 /// failed is tried again at the next launch. A destination that already exists is never replaced. The log says, for
 /// each part, where it looked and how many records it carried, in fixed words and numbers only. No folder the person
 /// chose is looked at here: the catalog's bookmarks are copied as they are, and each folder is found again the first
-/// time it is used (`FrameCatalogStore.resolve`).
+/// time it is used (`ReaderCatalogStore.resolve`).
 @MainActor
 struct ReaderCarryOver {
     enum Part: String, CaseIterable {
@@ -178,7 +178,7 @@ struct ReaderCarryOver {
             guard let destination = storage.catalogURL else { return ["result=none"] }
             guard !FileManager.default.fileExists(atPath: destination.path) else { return ["result=exists"] }
             guard let source else { return ["result=none"] }
-            let carried = try FrameCatalogStore.carryOver(from: source, to: destination)
+            let carried = try ReaderCatalogStore.carryOver(from: source, to: destination)
             return ["roots=\(carried.roots)", "favourites=\(carried.favorites)", "opened=\(carried.openedFiles)",
                     "baselines=\(carried.baselines)", "result=copied"]
         }

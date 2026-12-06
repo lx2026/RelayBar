@@ -4,7 +4,7 @@ import SwiftData
 import XCTest
 import Composition
 import PreviewSupport
-@testable import FrameKit
+@testable import ReaderKit
 @testable import RelayBar
 
 /// What a person had in the reader's earlier, separate app is copied once into RelayBar's own stores, from fixtures
@@ -29,8 +29,8 @@ final class ReaderCarryOverTests: XCTestCase {
 
         var storage: ReaderStorage { .inApplicationSupport(support, defaults: defaults) }
         var relayPreferences: URL { support.appendingPathComponent("preferences.json") }
-        var framePreferences: URL { appData.appendingPathComponent("Library/Application Support/com.lx2026.Frame/preferences.json") }
-        var frameDefaults: URL { appData.appendingPathComponent("Library/Preferences/com.lx2026.Frame.plist") }
+        var readerPreferences: URL { appData.appendingPathComponent("Library/Application Support/com.lx2026.Frame/preferences.json") }
+        var readerDefaults: URL { appData.appendingPathComponent("Library/Preferences/com.lx2026.Frame.plist") }
         var groupStore: URL { group.appendingPathComponent("Library/Application Support/default.store") }
         var folders: URL { root.appendingPathComponent("Library Folders", isDirectory: true) }
     }
@@ -161,14 +161,14 @@ final class ReaderCarryOverTests: XCTestCase {
     /// Each part fails on its own, leaves nothing half-written, says so once, and is carried at a later launch.
     func testAFailedPartLeavesNoDestinationIsReportedOnceAndIsRetried() async throws {
         var fixture = try makeFixture()
-        let preferences = try Data(contentsOf: fixture.framePreferences), defaultsFile = try Data(contentsOf: fixture.frameDefaults)
+        let preferences = try Data(contentsOf: fixture.readerPreferences), defaultsFile = try Data(contentsOf: fixture.readerDefaults)
         let relay = try Data(contentsOf: fixture.relayPreferences)
         let storeFiles = try ["", "-wal", "-shm"].map { suffix in
             (suffix, FileManager.default.fileExists(atPath: fixture.groupStore.path + suffix)
                 ? try Data(contentsOf: URL(fileURLWithPath: fixture.groupStore.path + suffix)) : nil)
         }
-        try Data(#"{"version":1,"preferences":{"display":"#.utf8).write(to: fixture.framePreferences)
-        try Data("not a property list".utf8).write(to: fixture.frameDefaults)
+        try Data(#"{"version":1,"preferences":{"display":"#.utf8).write(to: fixture.readerPreferences)
+        try Data("not a property list".utf8).write(to: fixture.readerDefaults)
         try Data(#"{"version":2,"preferences":{}}"#.utf8).write(to: fixture.relayPreferences)
         for suffix in ["-wal", "-shm"] { try? FileManager.default.removeItem(atPath: fixture.groupStore.path + suffix) }
         try Data(repeating: 7, count: 8_192).write(to: fixture.groupStore)
@@ -187,8 +187,8 @@ final class ReaderCarryOverTests: XCTestCase {
         XCTAssertEqual(fixture.lines.count, 8)
 
         // Mended: everything is carried, and nothing that already succeeded runs twice.
-        try preferences.write(to: fixture.framePreferences)
-        try defaultsFile.write(to: fixture.frameDefaults)
+        try preferences.write(to: fixture.readerPreferences)
+        try defaultsFile.write(to: fixture.readerDefaults)
         try relay.write(to: fixture.relayPreferences)
         for (suffix, data) in storeFiles { try data?.write(to: URL(fileURLWithPath: fixture.groupStore.path + suffix)) }
         XCTAssertNil(run(&fixture))
@@ -245,7 +245,7 @@ final class ReaderCarryOverTests: XCTestCase {
         XCTAssertNil(run(&fixture))
         XCTAssertEqual(fixture.lines.last,
                        "catalog source=group-container roots=1 favourites=1 opened=0 baselines=0 result=copied")
-        let container = try FrameCatalogStore.open(at: try XCTUnwrap(fixture.storage.catalogURL)), context = container.mainContext
+        let container = try ReaderCatalogStore.open(at: try XCTUnwrap(fixture.storage.catalogURL)), context = container.mainContext
         XCTAssertEqual(try context.fetch(FetchDescriptor<LibraryRootRecord>()).map(\.id), [rootID])
         XCTAssertEqual(try context.fetch(FetchDescriptor<FavoriteRecord>()).map(\.relativePath), ["a.png"])
         context.insert(OpenedFileRecord(rootID: rootID, relativePath: "a.png", openedAt: .now))
@@ -298,7 +298,7 @@ final class ReaderCarryOverTests: XCTestCase {
         guard earlierApp else { return fixture }
 
         // The earlier app's preference document, with the plugin choices it used to keep.
-        var document = FramePreferenceDocument()
+        var document = ReaderPreferenceDocument()
         document.recentFiles = [fixture.studioID.uuidString: ["Notes/plan.md", "cover.png"], fixture.remoteID.uuidString: ["/srv/media/brief.md"]]
         document.lastLibrary = fixture.studioID.uuidString
         document.display.showsMediaInfo = false
@@ -308,18 +308,18 @@ final class ReaderCarryOverTests: XCTestCase {
         var preferences = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(document)) as? [String: Any])
         preferences["plugins"] = ["comments": false, "prompt-search": false, "paper": false, "more-images": false]
         let saved = try JSONSerialization.data(withJSONObject: ["version": 1, "preferences": preferences], options: [.prettyPrinted, .sortedKeys])
-        try FileManager.default.createDirectory(at: fixture.framePreferences.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try saved.write(to: fixture.framePreferences)
-        try saved.write(to: fixture.framePreferences.appendingPathExtension("previous"))
+        try FileManager.default.createDirectory(at: fixture.readerPreferences.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try saved.write(to: fixture.readerPreferences)
+        try saved.write(to: fixture.readerPreferences.appendingPathExtension("previous"))
 
         // Its defaults: the keys the reader reads, and others it does not.
-        let frameDefaults: [String: Any] = [
+        let readerDefaults: [String: Any] = [
             "hiddenRecentRoots": [fixture.goneID.uuidString], "showsMediaInfo": false, "documentLayoutMigrated": true,
             "layout.\(fixture.studioID.uuidString)": "contactSheet", "contactSheetThumbnailWidth": 200.0,
             "NSWindow Frame main": "0 0 1280 800", "NSNavLastRootDirectory": studio.path
         ]
-        try FileManager.default.createDirectory(at: fixture.frameDefaults.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try PropertyListSerialization.data(fromPropertyList: frameDefaults, format: .binary, options: 0).write(to: fixture.frameDefaults)
+        try FileManager.default.createDirectory(at: fixture.readerDefaults.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try PropertyListSerialization.data(fromPropertyList: readerDefaults, format: .binary, options: 0).write(to: fixture.readerDefaults)
 
         // Its catalog, in the app group's container: a root that can be read, one that has moved away and one whose
         // bookmark cannot be read; favourites on a local root and a remote one; opened files and baselines.
@@ -331,7 +331,7 @@ final class ReaderCarryOverTests: XCTestCase {
         try FileManager.default.removeItem(at: gone)
         try FileManager.default.createDirectory(at: fixture.groupStore.deletingLastPathComponent(), withIntermediateDirectories: true)
         try autoreleasepool {
-            let container = try FrameCatalogStore.open(at: fixture.groupStore), context = container.mainContext
+            let container = try ReaderCatalogStore.open(at: fixture.groupStore), context = container.mainContext
             context.insert(LibraryRootRecord(id: fixture.studioID, displayName: "Studio Shots",
                                              bookmarkData: try XCTUnwrap(fixture.bookmarks[fixture.studioID]),
                                              lastOpenedAt: Date(timeIntervalSince1970: 1_800_000_000)))
@@ -352,7 +352,7 @@ final class ReaderCarryOverTests: XCTestCase {
     }
 
     private func assertCatalog(_ fixture: Fixture, file: StaticString = #filePath, line: UInt = #line) throws {
-        let container = try FrameCatalogStore.open(at: try XCTUnwrap(fixture.storage.catalogURL)), context = container.mainContext
+        let container = try ReaderCatalogStore.open(at: try XCTUnwrap(fixture.storage.catalogURL)), context = container.mainContext
         let roots = Dictionary(uniqueKeysWithValues: try context.fetch(FetchDescriptor<LibraryRootRecord>()).map { ($0.id, $0) })
         XCTAssertEqual(Set(roots.keys), [fixture.studioID, fixture.goneID, fixture.brokenID], file: file, line: line)
         XCTAssertEqual(roots[fixture.studioID]?.displayName, "Studio Shots", file: file, line: line)

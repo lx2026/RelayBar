@@ -179,7 +179,7 @@ private struct FakeConnection: HostConnection {
     for name in ["ordinary", "extended"] {
       let data = try Data(
         contentsOf: apps.appending(
-          path: "Frame/Tests/FrameKitTests/Fixtures/markdown/" + name + ".md"))
+          path: "Reader/Tests/ReaderKitTests/Fixtures/markdown/" + name + ".md"))
       let doc = try await Format.markdown.render(
         path: name + ".md",
         file: .init(
@@ -189,7 +189,7 @@ private struct FakeConnection: HostConnection {
         path: "Packages/AppComposition/Tests/MarkdownRenderingTests/ReferencePages")
       let reference = try String(
         contentsOf: references.appending(path: name + ".html"), encoding: .utf8)
-      // Frame preserves the relative image where the standalone preview uses a placeholder.
+      // The Mac reader preserves the relative image where the standalone preview uses a placeholder.
       let expected = reference.replacingOccurrences(
         of: "<strong>Image not loaded:</strong> Colour bands from the run",
         with: #"<img src="diagram.png" alt="Colour bands from the run" />"#)

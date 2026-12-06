@@ -31,7 +31,7 @@ class ReleasePlanTests(unittest.TestCase):
                 bundle.writestr("RelayBar.app/Contents/Frameworks/Updater.app/Contents/Info.plist", b"helper")
             self.assertIn("sha256", release.plan("relaybar", archive))
             with self.assertRaises(KeyError):
-                release.plan("frame", archive)
+                release.plan("reader", archive)
             metadata["CFBundleVersion"] = "-1"
             with zipfile.ZipFile(archive, "w") as bundle:
                 bundle.writestr("RelayBar.app/Contents/Info.plist", plistlib.dumps(metadata))

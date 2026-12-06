@@ -92,7 +92,7 @@ final class ComposerSnapshotTests: XCTestCase {
 
 #endif
 
-/// A static graph shaped like Frame's tree, shared by the layout tests and the snapshots.
+/// A static graph shaped like the reader's tree, shared by the layout tests and the snapshots.
 /// The link runs without a session, so the whole remote realm waits; one plugin feature has failed.
 enum ComposerFixture {
     static let plugins = [

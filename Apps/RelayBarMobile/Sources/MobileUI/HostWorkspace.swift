@@ -136,7 +136,7 @@ struct HostWorkspace: View, WorkspaceViews {
     #endif
   }
   var state: HostState { states.values[profile.id] ?? .connecting }
-  var visits: [Visit] { profiles.value.history.filter { $0.profile == profile.id && !FrameReservedNames.isReserved(path: $0.path) } }
+  var visits: [Visit] { profiles.value.history.filter { $0.profile == profile.id && !ReaderReservedNames.isReserved(path: $0.path) } }
   var pinned: [Place] { profiles.value.places(for: profile.id) }
   var canPin: Bool { profiles.value.enabled("favorites", host: profile.id) }
   func update(_ change: (inout Preferences) -> Void) {

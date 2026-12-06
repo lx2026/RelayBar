@@ -11,7 +11,7 @@ Make a feature only where something can come or go by itself: a user switch, ava
 1. Name what it exchanges. A service key is a type:
 
    ```swift
-   enum Thumbnails: ServiceKey { typealias Value = FrameThumbnailsFeature }
+   enum Thumbnails: ServiceKey { typealias Value = ReaderThumbnailsFeature }
    ```
 
 2. Write the feature as a struct. Stored properties are the whole contract.
@@ -43,7 +43,7 @@ Make a feature only where something can come or go by itself: a user switch, ava
 
 5. If the user can change it, add a field to the app's preference document and edit it through the preference store. Do not persist feature ids.
 
-6. If the person should be able to switch the whole feature off, declare it as a plugin instead of adding a setting: add a `PluginDescriptor` to the app's catalog (`RelayPlugins` or `FramePlugins`) naming the feature ids it contributes, and return its nodes from the tree function only while `preferences.value.plugins.isEnabled(descriptor)` is true. The Plugins window then lists it, shows what it needs and what depends on it, and switches it; nothing else is required.
+6. If the person should be able to switch the whole feature off, declare it as a plugin instead of adding a setting: add a `PluginDescriptor` to the app's catalog (`RelayPlugins` or `ReaderPlugins`) naming the feature ids it contributes, and return its nodes from the tree function only while `preferences.value.plugins.isEnabled(descriptor)` is true. The Plugins window then lists it, shows what it needs and what depends on it, and switches it; nothing else is required.
 
 ## Rules of thumb
 

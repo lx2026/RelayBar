@@ -41,7 +41,7 @@ public enum CommentPageReport {
     return place
   }
 
-  public static func markdown(documentPath: String, comments: [FrameComment], changed: Set<String>, located: [String: CommentLineRange]) -> String {
+  public static func markdown(documentPath: String, comments: [ReaderComment], changed: Set<String>, located: [String: CommentLineRange]) -> String {
     var output = "`\(CommentsFile.path(for: documentPath))`\n\n\(CommentsFile.answerInstructions)\n\n## Comments on `\(documentPath)`\n"
     for comment in comments where comment.status == .open {
       let where_: String

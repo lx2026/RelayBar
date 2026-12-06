@@ -12,14 +12,14 @@ let package = Package(
     ],
     dependencies: [
         .package(path: "../../Packages/AppComposition"),
-        .package(path: "../Frame")
+        .package(path: "../Reader")
     ],
     targets: [
         .executableTarget(
             name: "RelayBar",
             dependencies: [
-                .product(name: "FrameKit", package: "Frame"), .product(name: "Frame", package: "Frame"),
-                .product(name: "Composition", package: "AppComposition"), .product(name: "PreviewSupport", package: "AppComposition"), .product(name: "BridgeProtocol", package: "AppComposition"),
+                .product(name: "ReaderKit", package: "Reader"), .product(name: "ReaderViews", package: "Reader"),
+                .product(name: "Composition", package: "AppComposition"), .product(name: "PreviewSupport", package: "AppComposition"), .product(name: "RemoteFileProtocol", package: "AppComposition"),
                 .product(name: "AssetGrouping", package: "AppComposition"),
                 .product(name: "HouseStyle", package: "AppComposition")
             ],
@@ -33,7 +33,7 @@ let package = Package(
         ),
         .testTarget(
             name: "RelayBarTests",
-            dependencies: ["RelayBar", .product(name: "FrameKit", package: "Frame"), .product(name: "Frame", package: "Frame"), .product(name: "CompositionFixtures", package: "AppComposition"), .product(name: "Composition", package: "AppComposition"), .product(name: "PreviewSupport", package: "AppComposition"), .product(name: "BridgeProtocol", package: "AppComposition"), .product(name: "AssetGrouping", package: "AppComposition"), .product(name: "MarkdownRendering", package: "AppComposition"), .product(name: "HouseStyle", package: "AppComposition")],
+            dependencies: ["RelayBar", .product(name: "ReaderKit", package: "Reader"), .product(name: "ReaderViews", package: "Reader"), .product(name: "CompositionFixtures", package: "AppComposition"), .product(name: "Composition", package: "AppComposition"), .product(name: "PreviewSupport", package: "AppComposition"), .product(name: "RemoteFileProtocol", package: "AppComposition"), .product(name: "AssetGrouping", package: "AppComposition"), .product(name: "MarkdownRendering", package: "AppComposition"), .product(name: "HouseStyle", package: "AppComposition")],
             path: "Tests/RelayBarTests",
             swiftSettings: [
                 .enableExperimentalFeature("StrictConcurrency")

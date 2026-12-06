@@ -1,5 +1,5 @@
 import AppKit
-import Frame
+import ReaderViews
 
 /// RelayBar's menu bar while the reader is open: the app menu, the reader's File, Edit, View and Media menus, and the
 /// standard Window menu. RelayBar runs in the menu bar only otherwise, so it has no menu bar of its own before this.

@@ -1,5 +1,5 @@
 import AppKit
-import BridgeProtocol
+import RemoteFileProtocol
 import Combine
 import Composition
 import CompositionUI
@@ -660,7 +660,7 @@ final class PluginTests: XCTestCase {
     // MARK: One catalog
 
     /// RelayBar's plugins and the reader's are one list with one stored choice each; a choice left by the plugin
-    /// that opened Frame is ignored.
+    /// that opened the earlier separate app is ignored.
     func testOneCatalogOfSixPluginsWithOneStoredChoiceEach() async throws {
         let ids = ["recovery", "services", "paper", "more-images", "prompt-search", "comments"]
         XCTAssertEqual(RelayPlugins.all.map(\.id), ids)

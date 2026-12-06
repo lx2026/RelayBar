@@ -22,11 +22,11 @@ final class ProductNameTests: XCTestCase {
         word.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) != nil
     }
 
-    func testNoVisibleStringInEitherSourceTreeNamesFrame() throws {
+    func testNoVisibleStringInEitherSourceTreeNamesReader() throws {
         let literal = try NSRegularExpression(pattern: #""((?:[^"\\\n]|\\.)*)"|'((?:[^'\\\n]|\\.)*)'"#)
         var found: [String] = []
         var scanned = 0
-        for tree in ["Apps/RelayBar/Sources", "Apps/Frame/Sources"] {
+        for tree in ["Apps/RelayBar/Sources", "Apps/Reader/Sources"] {
             let root = Self.repository.appendingPathComponent(tree)
             let files = try XCTUnwrap(FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil))
             for case let file as URL in files where file.pathExtension == "swift" {
@@ -49,10 +49,10 @@ final class ProductNameTests: XCTestCase {
         XCTAssertEqual(found, [], found.joined(separator: "\n"))
     }
 
-    func testNoInfoPlistValueNamesFrame() throws {
+    func testNoInfoPlistValueNamesReader() throws {
         var found: [String] = []
         var plists = 0
-        for tree in ["Apps/RelayBar", "Apps/Frame/Sources"] {
+        for tree in ["Apps/RelayBar", "Apps/Reader/Sources"] {
             let root = Self.repository.appendingPathComponent(tree)
             let files = try XCTUnwrap(FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil))
             for case let file as URL in files where file.lastPathComponent == "Info.plist" && !file.path.contains("/.build/") {
@@ -69,7 +69,7 @@ final class ProductNameTests: XCTestCase {
 
     /// The app `./scripts/build-app.sh` makes, when `RELAYBAR_BUILT_APP` names it: every Info.plist value, every file
     /// and folder name, and every string table in it. Module and symbol names inside the binary are not scanned.
-    func testTheBuiltAppNamesNoFrame() throws {
+    func testTheBuiltAppNamesNoReader() throws {
         guard let path = ProcessInfo.processInfo.environment["RELAYBAR_BUILT_APP"] else {
             throw XCTSkip("Set RELAYBAR_BUILT_APP to a built RelayBar.app to scan it.")
         }

@@ -42,9 +42,9 @@ configuration, while its credentials remain in Keychain. Sparkle's
   loopback enclosure, the embedded/keychain EdDSA key match, the declared byte
   length, a positive build number, and valid feed and archive signatures.
 
-RelayBar source and its Xcode project live in `Apps/RelayBar`; the reader's libraries (`FrameKit` and `Frame`) live in `Apps/Frame`, and RelayBar's Xcode target and SwiftPM package link both. Shared contracts are local Swift package dependencies under `Packages/AppComposition`. Root distribution commands and public Pages/feed paths are unchanged.
+RelayBar source and its Xcode project live in `Apps/RelayBar`; the reader's libraries (`ReaderKit` and `Frame`) live in `Apps/Reader`, and RelayBar's Xcode target and SwiftPM package link both. Shared contracts are local Swift package dependencies under `Packages/AppComposition`. Root distribution commands and public Pages/feed paths are unchanged.
 
-There is one app bundle. Since Task 099 no Frame app is built: its executable, `Apps/Frame/AppBundle`, its bundle script, `bundle-renderer-resources.sh`, the Frame branches of the packaging and notarization scripts, the Makefile and CI are gone. The reader's only bundle resources are the Markdown renderer's two SwiftPM resource bundles (`Highlighter_Highlighter.bundle` and `SwiftMath_SwiftMath.bundle`), which RelayBar's Xcode build already packages once and prunes; their licences are in `THIRD_PARTY_NOTICES.txt`. The reader's other lookup in the main bundle, the bundled verification library, belongs to the Debug-only Verification menu and does nothing when it is absent.
+There is one app bundle. Since Task 099 no Frame app is built: its executable, `Apps/Reader/AppBundle`, its bundle script, `bundle-renderer-resources.sh`, the Frame branches of the packaging and notarization scripts, the Makefile and CI are gone. The reader's only bundle resources are the Markdown renderer's two SwiftPM resource bundles (`Highlighter_Highlighter.bundle` and `SwiftMath_SwiftMath.bundle`), which RelayBar's Xcode build already packages once and prunes; their licences are in `THIRD_PARTY_NOTICES.txt`. The reader's other lookup in the main bundle, the bundled verification library, belongs to the Debug-only Verification menu and does nothing when it is absent.
 
 Distribution commands require explicit approval for the selected release. After that approval, set `RELAYBAR_PUBLICATION_APPROVED=yes` and `NOTARY_PROFILE=AC_NOTARY` for the notarization invocation. Unknown app names and extra arguments fail before building. The script stops on a failed submission or any status other than Accepted; it never staples a rejected submission. Final verification covers strict signatures, stapled tickets and Gatekeeper on both the original bundle and a clean extraction, then archive identity/version/build and SHA-256 through `release-plan.py`. Local workflow tests substitute Apple tools and do not submit anything.
 
@@ -70,7 +70,7 @@ The Xcode target prunes unused renderer resources from the generated app bundle.
 
 Release builds generate a dSYM and then apply non-global symbol stripping to the installed executable. Debug builds remain unstripped. The dSYM and executable UUIDs must match before a release artifact is accepted.
 
-The app is distributed outside the Mac App Store, uses the hardened runtime, and is intentionally not sandboxed. Its one entitlement, the `39HYFR5Z65.FrameRelay` app group, stays only so the carry-over can read the separate reader's catalog from that group's container ([Reader stores](../modules/frame-viewer.md#stores-and-carry-over)); it can go when the carry-over does.
+The app is distributed outside the Mac App Store, uses the hardened runtime, and is intentionally not sandboxed. Its one entitlement, the `39HYFR5Z65.FrameRelay` app group, stays only so the carry-over can read the separate reader's catalog from that group's container ([Reader stores](../modules/reader.md#stores-and-carry-over)); it can go when the carry-over does.
 
 ## Stable GitHub release
 
@@ -90,7 +90,7 @@ On 2026-11-24, **RelayBar 2.0.0 (34)** and **Frame 2.0.0 (30)** replaced builds 
 
 On 2026-11-24, **RelayBar 2.0.0 (33)** and **Frame 2.0.0 (29)** replaced local builds 32 and 28 from the uncommitted review fixes on `codex/frame-folder-search-comments`. The plain Release scripts produced a universal RelayBar and arm64-only Frame. Both installed bundles passed strict, deep Developer ID verification. Their previous bundles are in `.build/app-backups/`. RelayBar and then Frame completed background launch from Applications. This was a local signed installation without notarization or publication. [Review verification](../../verification/093-remote-search-and-comments.md#review-build-checks)
 
-On 2026-11-24, **RelayBar 2.0.0 (32)** and **Frame 2.0.0 (28)** were installed locally from the uncommitted working tree on `codex/frame-folder-search-comments`. The RelayBar build included `FrameRemoteReview.swift` through a local Xcode build setting. Both apps were Developer ID signed without notarization and passed strict signature verification in Applications.
+On 2026-11-24, **RelayBar 2.0.0 (32)** and **Frame 2.0.0 (28)** were installed locally from the uncommitted working tree on `codex/frame-folder-search-comments`. The RelayBar build included `ReaderRemoteReview.swift` through a local Xcode build setting. Both apps were Developer ID signed without notarization and passed strict signature verification in Applications.
 
 On 2026-11-20, notarized universal RelayBar 2.0.0 (31) replaced build 30 on the maintainer's Mac. To launch the installed copy in the background, use `open -g /Applications/RelayBar.app`. The additional `-j` flag requests a hidden launch. [Build 31 verification](../../verification/067-switchboard-popover-settings-window-icon.md#local-installation-build-31)
 

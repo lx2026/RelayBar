@@ -1,6 +1,6 @@
 import AppKit
 import Composition
-import FrameKit
+import ReaderKit
 import HouseStyle
 import SwiftUI
 import UniformTypeIdentifiers

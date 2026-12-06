@@ -127,7 +127,7 @@ public enum DocumentPageText {
       for (let t = walker.nextNode(); t && t !== node; t = walker.nextNode()) offset += t.length;
       return lastAtOrBefore(ix.breaks, offset - 1) + 2;
     }
-    // Where a stretch of text is, in the terms Frame maps to lines.
+    // Where a stretch of text is, in the terms the reader maps to lines.
     function place(ix, s, e) {
       const a = point(ix, s), b = point(ix, e - 1);
       if (!a || !b) return {};
@@ -139,7 +139,7 @@ public enum DocumentPageText {
       const match = /^(\d+):\d+-(\d+):\d+$/.exec(info.start || '');
       return match ? [Number(match[1]), Number(match[2])] : null;
     };
-    window.framePageText = { current, rangeFor, span, place, pageLine, collapse };
+    window.readerPageText = { current, rangeFor, span, place, pageLine, collapse };
   })();
   """#
 }

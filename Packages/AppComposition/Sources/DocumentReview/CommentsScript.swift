@@ -1,21 +1,21 @@
 import Foundation
 
-/// Frame's comments script. It runs only in WebKit's isolated client world: the page's own scripts cannot call
+/// The reader's comments script. It runs only in WebKit's isolated client world: the page's own scripts cannot call
 /// it, read its state or post to its message handler. It never receives a comment's body, only the quoted text,
 /// the text around it and a line hint, and it adds no element or attribute to the page. Marks are drawn with the
 /// CSS Custom Highlight API and a constructed style sheet; without that API (macOS 14.0 and 14.1) nothing is marked.
 public enum CommentsScript {
-  public static let message = "frameComments"
-  /// Longest quote the script reports in full; Frame counts characters and refuses above 2,000.
+  public static let message = "readerComments"
+  /// Longest quote the script reports in full; the reader counts characters and refuses above 2,000.
   public static let reportLimit = 4_000
 
   public static let source = #"""
   (() => {
     const channel = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.\#(message);
-    if (!channel || window.frameComments) return;
+    if (!channel || window.readerComments) return;
     const CONTEXT = 64, REPORT = \#(reportLimit), MAX_HITS = 500;
     const canMark = typeof CSS !== 'undefined' && !!CSS.highlights && typeof Highlight === 'function';
-    const {current, rangeFor, span, place, pageLine, collapse} = window.framePageText;
+    const {current, rangeFor, span, place, pageLine, collapse} = window.readerPageText;
     let sheet = null, marked = [], byKey = new Map(), active = null;
     const rectOf = range => { const r = range.getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; };
 
@@ -52,15 +52,15 @@ public enum CommentsScript {
       if (!canMark) return;
       const all = marked.filter(([k]) => k !== active).map(([, r]) => r);
       const on = marked.filter(([k]) => k === active).map(([, r]) => r);
-      CSS.highlights.set('frame-comment', new Highlight(...all));
-      CSS.highlights.set('frame-comment-active', new Highlight(...on));
+      CSS.highlights.set('reader-comment', new Highlight(...all));
+      CSS.highlights.set('reader-comment-active', new Highlight(...on));
       try {
         if (!sheet) {
           sheet = new CSSStyleSheet();
-          sheet.replaceSync('::highlight(frame-comment){background-color:rgba(241,189,98,.34)}' +
-            '::highlight(frame-comment-active){background-color:rgba(241,189,98,.7)}' +
-            '@media(prefers-color-scheme:dark){::highlight(frame-comment){background-color:rgba(241,189,98,.26)}' +
-            '::highlight(frame-comment-active){background-color:rgba(241,189,98,.5)}}');
+          sheet.replaceSync('::highlight(reader-comment){background-color:rgba(241,189,98,.34)}' +
+            '::highlight(reader-comment-active){background-color:rgba(241,189,98,.7)}' +
+            '@media(prefers-color-scheme:dark){::highlight(reader-comment){background-color:rgba(241,189,98,.26)}' +
+            '::highlight(reader-comment-active){background-color:rgba(241,189,98,.5)}}');
         }
         if (!document.adoptedStyleSheets.includes(sheet)) document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
       } catch (_) {}
@@ -86,7 +86,7 @@ public enum CommentsScript {
       return n;
     };
 
-    window.frameComments = {
+    window.readerComments = {
       canMark,
       // Finds each quote, choosing between repeats by the text around it and then the line hint, and marks
       // those asked for. Returns where each found quote is.

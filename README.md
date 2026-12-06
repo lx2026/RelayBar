@@ -2,7 +2,7 @@
 
 RelayBar keeps SSH forwarding profiles in your Mac's menu bar and opens remote files by path. Frame is its companion for reviewing images, video and documents in a folder workspace. Both are native macOS apps; RelayBar runs the system's `/usr/bin/ssh` and `/usr/bin/sftp` directly.
 
-[Download stable RelayBar v1.6.0](https://github.com/lx2026/RelayBar/releases/download/v1.6.0/RelayBar.zip) · [RelayBar 2.0.0 Beta 6](https://github.com/lx2026/RelayBar/releases/tag/v2.0.0-beta.6) · [Frame 2.0.0 Beta 6](https://github.com/lx2026/RelayBar/releases/tag/frame-v2.0.0-beta.6) · [Changelog](CHANGELOG.md) · [Frame source](Apps/Frame)
+[Download stable RelayBar v1.6.0](https://github.com/lx2026/RelayBar/releases/download/v1.6.0/RelayBar.zip) · [RelayBar 2.0.0 Beta 6](https://github.com/lx2026/RelayBar/releases/tag/v2.0.0-beta.6) · [Frame 2.0.0 Beta 6](https://github.com/lx2026/RelayBar/releases/tag/frame-v2.0.0-beta.6) · [Changelog](CHANGELOG.md) · [Frame source](Apps/Reader)
 
 ## Availability
 
@@ -108,7 +108,7 @@ After explicit distribution approval, `scripts/notarize-release.sh` notarizes Re
 ## Source layout
 
 - `Apps/RelayBar`: menu-bar app, SSH/SFTP operations, the reader's window and Xcode project.
-- `Apps/Frame`: the reader's libraries (folder, media and document viewer), linked into RelayBar.
+- `Apps/Reader`: the reader's libraries (folder, media and document viewer), linked into RelayBar.
 - `Packages/AppComposition`: composition kernel, plugin UI, bridge protocol, preview contracts, grouping, Markdown rendering and the shared palette.
 - `scripts/`: tests, builds and distribution tools. `docs/`: static website, specifications and verification.
 

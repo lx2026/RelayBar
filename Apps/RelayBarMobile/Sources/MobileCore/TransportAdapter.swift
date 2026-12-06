@@ -123,13 +123,13 @@ struct RemoteAdapter: RangeFiles {
     try await listing(path).rows
   }
   func listing(_ path: String) async throws -> FolderListing {
-    guard !FrameReservedNames.isReserved(path: path) else { return .init(rows: [], truncated: false) }
+    guard !ReaderReservedNames.isReserved(path: path) else { return .init(rows: [], truncated: false) }
     let listing = Listing()
     let client = try await session.sftp()
-    guard !FrameReservedNames.isReserved(path: try await client.realpath(path)) else {
+    guard !ReaderReservedNames.isReserved(path: try await client.realpath(path)) else {
       return .init(rows: [], truncated: false)
     }
-    let result = try await client.list(Data(path.utf8), limit: PreviewLimits.entries, including: { !FrameReservedNames.isReserved($0) }) {
+    let result = try await client.list(Data(path.utf8), limit: PreviewLimits.entries, including: { !ReaderReservedNames.isReserved($0) }) {
       try await listing.add($0, parent: path, client: client)
     }
     let rows = await listing.rows.sorted {

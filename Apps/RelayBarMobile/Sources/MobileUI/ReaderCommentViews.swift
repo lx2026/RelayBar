@@ -65,7 +65,7 @@ struct ReaderCommentEditor: View {
 
 struct ReaderCommentList: View {
   @ObservedObject var comments: ReaderComments
-  @State private var editing: FrameComment?
+  @State private var editing: ReaderComment?
   @State private var showsResolved = false
   @Environment(\.dismiss) private var dismiss
 
@@ -116,7 +116,7 @@ struct ReaderCommentList: View {
       }
   }
 
-  private func row(_ item: FrameComment) -> some View {
+  private func row(_ item: ReaderComment) -> some View {
     VStack(alignment: .leading, spacing: 8) {
       CommentPassage(text: item.quote.exact)
       Text(item.body).mobileFont(17).fixedSize(horizontal: false, vertical: true)
@@ -154,7 +154,7 @@ struct ReaderCommentList: View {
 
   private static func time(_ date: Date) -> String { date.formatted(date: .abbreviated, time: .shortened) }
 
-  private func metadata(_ item: FrameComment) -> String {
+  private func metadata(_ item: ReaderComment) -> String {
     var parts = item.created.map { [Self.time($0)] } ?? []
     if item.edited != nil { parts.append("Edited") }
     if let lines = comments.located[item.id] ?? item.lines {

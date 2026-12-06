@@ -59,7 +59,7 @@ package actor DocumentScheme {
     requested.insert(path)
     let root = try await files.resolve(directory)
     let target = try await files.resolve(path)
-    guard !FrameReservedNames.isReserved(path: path), !FrameReservedNames.isReserved(path: target), target.hasPrefix(root == "/" ? "/" : root + "/") else { throw URLError(.noPermissionsToReadFile) }
+    guard !ReaderReservedNames.isReserved(path: path), !ReaderReservedNames.isReserved(path: target), target.hasPrefix(root == "/" ? "/" : root + "/") else { throw URLError(.noPermissionsToReadFile) }
     let limit = min(PreviewLimits.asset, PreviewLimits.page - totalBytes)
     let data = try await files.read(target, limit: limit)
     // Another request for this path may have finished during the read.

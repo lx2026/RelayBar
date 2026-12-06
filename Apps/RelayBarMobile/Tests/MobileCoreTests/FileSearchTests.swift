@@ -224,7 +224,7 @@ func checkingProgressDoesNotRetryAnInterruptedWalk(_ interruption: SFTPError) as
   #expect(hits("cafe", (1...35).map { "cafe-\($0)" }).count == 30)
 }
 
-/// The shared search rule's cases, which Frame's library search runs too.
+/// The shared search rule's cases, which the Mac reader's library search runs too.
 @Test func sharedSearchRuleCases() {
   for sample in SearchRuleFixture.allCases {
     let candidates = sample.candidates.map { path in

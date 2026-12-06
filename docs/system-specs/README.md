@@ -9,7 +9,7 @@ Concise specifications for the behavior currently implemented by RelayBar. Frame
 - [SSH command import](modules/ssh-command-import.md)
 - [Process lifecycle](modules/process-lifecycle.md)
 - [Browser launch](modules/browser-launch.md)
-- [Reader and its remote files](modules/frame-viewer.md)
+- [Reader and its remote files](modules/reader.md)
 - [Markdown rendering](modules/markdown-preview.md)
 - [SSH transport](modules/ssh-transport.md)
 - [RelayBar for iPhone and iPad](modules/mobile-app.md)

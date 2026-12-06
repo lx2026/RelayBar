@@ -1,21 +1,21 @@
-import BridgeProtocol
+import RemoteFileProtocol
 import Foundation
 @testable import RelayBar
 
 /// What a test's file service leaves out: it refuses what it was not written to answer. These apply only to services
 /// declared in the tests; RelayBar's own service answers every call itself.
 extension RemoteFileServing {
-    func frameAsset(server: RemoteServer, input: BridgeAssetInput) async throws -> BridgeAssetResult {
-        throw BridgeError("No \(input.action) expected.")
+    func readerAsset(server: RemoteServer, input: HostAssetInput) async throws -> HostAssetResult {
+        throw HostError("No \(input.action) expected.")
     }
     func loadPath(server: RemoteServer, path: String) async throws -> RemotePathLoadResult {
         .directory(try await list(server: server, path: path))
     }
     func uploadWithProgress(server: RemoteServer, localFile: URL, remoteDirectory: String, replaceExisting: Bool,
                             update: @escaping @Sendable (RemoteUploadUpdate) -> Void) async throws {
-        throw BridgeError("No upload expected.")
+        throw HostError("No upload expected.")
     }
-    func delete(server: RemoteServer, entry: RemoteFileEntry) async throws { throw BridgeError("No delete expected.") }
+    func delete(server: RemoteServer, entry: RemoteFileEntry) async throws { throw HostError("No delete expected.") }
     func shutdown() {}
     func shutdownAndWait() async { shutdown() }
 }

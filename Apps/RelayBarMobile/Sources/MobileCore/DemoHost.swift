@@ -143,7 +143,7 @@ package struct DemoHost: RangeFiles, HostConnection {
   package func list(_ path: String) throws -> [FileRow] {
     let parent = try resolve(path)
     return try (Array(contents.keys) + Array(folders)).sorted().filter {
-      !FrameReservedNames.isReserved(path: $0) && !removed.contains($0) && $0 != parent && ($0 as NSString).deletingLastPathComponent == parent
+      !ReaderReservedNames.isReserved(path: $0) && !removed.contains($0) && $0 != parent && ($0 as NSString).deletingLastPathComponent == parent
     }.map { child in
       var row = FileRow(name: (child as NSString).lastPathComponent, stamp: try stat(child))
       if !row.stamp.directory {

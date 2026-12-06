@@ -128,7 +128,7 @@ class NotarizationTests(unittest.TestCase):
 
     def test_unknown_app_and_extra_arguments_have_no_side_effects(self):
         # The reader is part of RelayBar: there is no second app to notarize.
-        for args in (("unknown",), ("frame",), ("relaybar", "relaybar")):
+        for args in (("unknown",), ("reader",), ("relaybar", "relaybar")):
             self.assertEqual(self.run_script(*args).returncode, 2)
         self.assertEqual(self.calls(), [])
 

@@ -1,9 +1,9 @@
-import BridgeProtocol
+import RemoteFileProtocol
 import Foundation
 import XCTest
 @testable import RelayBar
 
-/// A remote reply never chooses a local path, and a bridge fetch is bounded by the bridge's own limit.
+/// A remote reply never chooses a local path, and a broker fetch is bounded by the broker's own limit.
 /// Each test owns a short folder below /private/tmp and gives the services a temporary directory two
 /// levels further down, so even a write or removal that escapes it stays inside the test's folder.
 /// The SFTP and SSH executables are disposable stand-ins: no host, window or app is involved.
@@ -15,7 +15,7 @@ import XCTest
     }
 
     private func sandbox() throws -> Sandbox {
-        // Short, so the bridge socket path inside it fits.
+        // Short, so a socket path inside it fits.
         let root = URL(fileURLWithPath: "/private/tmp", isDirectory: true)
             .appendingPathComponent("RB-" + UUID().uuidString.prefix(8), isDirectory: true)
         let temporary = root.appendingPathComponent("a/b/tmp", isDirectory: true)
@@ -67,7 +67,7 @@ import XCTest
 
     func testReaderFetchRefusesANameThatIsNotOneFileName() async throws {
         let box = try sandbox()
-        let hostile = BridgeEntry(name: "../../escape.md", path: "/docs/escape.md", directory: false, size: 10,
+        let hostile = HostEntry(name: "../../escape.md", path: "/docs/escape.md", directory: false, size: 10,
                                   modified: "0", fingerprint: "1")
         let service = SFTPRemoteFileService(executableURL: fakeSFTP, fileManager: SandboxTemporaryFileManager(box.temporary),
                                             connectionSharing: false, sshExecutableURL: try fakeHelper(in: box, listing: [hostile]))
@@ -88,7 +88,7 @@ import XCTest
 
     func testReaderFetchMovesOnlyTheListedOriginalIntoTheReadersFolder() async throws {
         let box = try sandbox()
-        let notes = BridgeEntry(name: "notes.md", path: "/docs/notes.md", directory: false, size: 10, modified: "0", fingerprint: "1")
+        let notes = HostEntry(name: "notes.md", path: "/docs/notes.md", directory: false, size: 10, modified: "0", fingerprint: "1")
         let service = SFTPRemoteFileService(executableURL: fakeSFTP, fileManager: SandboxTemporaryFileManager(box.temporary),
                                             connectionSharing: false,
                                             sshExecutableURL: try fakeHelper(in: box, listing: [notes]))
@@ -113,8 +113,8 @@ import XCTest
 
     /// A disposable SSH stand-in that answers the fixed helper's JSON from a file. It never runs the
     /// helper or opens a host: a listing gets `listing`, and a stat check gets an empty, successful reply.
-    private func fakeHelper(in box: Sandbox, listing: [BridgeEntry]) throws -> URL {
-        var reply = BridgeAssetResult(); reply.entries = listing
+    private func fakeHelper(in box: Sandbox, listing: [HostEntry]) throws -> URL {
+        var reply = HostAssetResult(); reply.entries = listing
         let listingURL = box.root.appendingPathComponent("listing.json")
         try JSONEncoder().encode(reply).write(to: listingURL)
         let script = box.root.appendingPathComponent("ssh-fixture")
@@ -124,13 +124,13 @@ import XCTest
         return script
     }
 
-    private func broker(_ box: Sandbox, service: SFTPRemoteFileService) throws -> (FrameBridgeBroker, FrameBridgeBroker.Session, BridgeSource) {
+    private func broker(_ box: Sandbox, service: SFTPRemoteFileService) throws -> (RemoteFileBroker, RemoteFileBroker.Session, HostSource) {
         let suite = "RemoteReplyContainment.\(UUID())"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
         let catalog = RemoteServerCatalog(defaults: defaults, sshConfigURL: URL(fileURLWithPath: "/nonexistent"))
         _ = try catalog.add(name: "Fixture", sshHost: "success")
-        let broker = FrameBridgeBroker(catalog: catalog, makeService: { service })
+        let broker = RemoteFileBroker(catalog: catalog, makeService: { service })
         let session = broker.openSession { _ in }
         return (broker, session, try XCTUnwrap(session.catalog().sources.first))
     }

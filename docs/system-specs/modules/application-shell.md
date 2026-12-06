@@ -69,7 +69,7 @@ separate Frame app) in its own process; see Reader window below.
   "RelayBar, 2 tunnels active, 1 failed", and is carried by the image's
   accessibility description, which is what the menu bar reads.
 - **Remote Files…** in the list's footer opens the reader on its start page
-  ([Reader](frame-viewer.md#start-page)). Its help reads "Open a folder on a
+  ([Reader](reader.md#start-page)). Its help reads "Open a folder on a
   saved SSH server" and its accessibility hint "Opens the RelayBar window".
 - Settings has a Plugins row whose button opens or focuses the Plugins window described in [Composition](../shared/composition.md).
 - The gear button in the list header, or Command-comma while the popover is
@@ -148,7 +148,7 @@ separate Frame app) in its own process; see Reader window below.
 
 ## Reader window
 
-The reader's root view (`FrameRootView`) is hosted by `ReaderWindowController`
+The reader's root view (`ReaderRootView`) is hosted by `ReaderWindowController`
 in an AppKit window: hidden title bar with the window controls placed by the
 reader's own chrome, title "RelayBar", 1280 × 800 by default, at least 960 ×
 640 below the title bar, frame saved under "RelayBar Reader", no tabs. Launch,
@@ -179,7 +179,7 @@ is key.
   reader's Verification menu. Settings… and Plugins… open RelayBar's own
   windows.
 - Before the app's composition is made, the reader's earlier data is carried
-  over once ([Reader stores](frame-viewer.md#stores-and-carry-over)); it
+  over once ([Reader stores](reader.md#stores-and-carry-over)); it
   looks at no folder the person chose, and a part that fails is said once in
   the app's alert after it starts.
 - RelayBar is not sandboxed. Its Info.plist gives the reason macOS shows before
@@ -206,5 +206,5 @@ is key.
   supply an inert or injected service and cannot contact the update feed.
 - `ApplicationAboutModel` owns bundle metadata, version copying, and canonical
   project-link routing.
-- `FrameHostFeature` (`reader/host`) supplies the reader's remote files
-  through `FrameBridgeBroker` while the reader is open.
+- `ReaderHostFeature` (`reader/host`) supplies the reader's remote files
+  through `RemoteFileBroker` while the reader is open.

@@ -1,7 +1,7 @@
-import BridgeProtocol
+import RemoteFileProtocol
 import Foundation
 import XCTest
-@testable import FrameKit
+@testable import ReaderKit
 @testable import RelayBar
 
 /// Upload, download, Export Exact Copy… and the saved hosts, as the reader asks for them through its session with
@@ -9,14 +9,14 @@ import XCTest
 @MainActor
 final class ReaderTransferTests: XCTestCase {
     private struct Fixture {
-        let broker: FrameBridgeBroker
+        let broker: RemoteFileBroker
         let catalog: RemoteServerCatalog
         let service: ScriptedReaderService
         let client: RelayRemoteClient
-        let session: FrameBridgeBroker.Session
+        let session: RemoteFileBroker.Session
         let root: URL
         let defaults: UserDefaults
-        @MainActor func source(_ host: String) throws -> BridgeSource {
+        @MainActor func source(_ host: String) throws -> HostSource {
             let server = try XCTUnwrap(catalog.servers(from: []).first { $0.sshHost == host })
             return broker.source(server)
         }
@@ -32,7 +32,7 @@ final class ReaderTransferTests: XCTestCase {
         for host in ["fixture.invalid", "success", "folder", "slow"] { _ = try catalog.add(name: "", sshHost: host) }
         let real = sftp ? SFTPRemoteFileService(executableURL: Self.scriptedSFTP, forceStopDelay: 0.1, connectionSharing: false) : nil
         let service = ScriptedReaderService(folder: root.appendingPathComponent("host"), transfers: real)
-        let broker = FrameBridgeBroker(catalog: catalog, makeService: { service })
+        let broker = RemoteFileBroker(catalog: catalog, makeService: { service })
         let session = broker.openSession { XCTFail("RelayBar ended the session: \($0.localizedDescription)") }
         let client = RelayRemoteClient(host: session)
         addTeardownBlock { await client.shutdown(); await session.close(); real?.shutdown(); await broker.shutdown() }
@@ -71,7 +71,7 @@ final class ReaderTransferTests: XCTestCase {
         do {
             try await fixture.client.upload(taken, source: source, folder: "/docs", replacing: false) { _ in }
             XCTFail("An upload over a remote file of the same name was not refused")
-        } catch { XCTAssertEqual(error.localizedDescription, FrameBridgeEnvironment.uploadConflict) }
+        } catch { XCTAssertEqual(error.localizedDescription, RemoteFileRules.uploadConflict) }
         try await fixture.client.upload(taken, source: source, folder: "/docs", replacing: true) { _ in }
         let uploads = await fixture.service.uploads
         XCTAssertEqual(uploads, ["/docs/report.pdf", "/docs/notes.md", "/docs/notes.md replacing"])

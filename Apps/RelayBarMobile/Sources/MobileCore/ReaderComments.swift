@@ -10,7 +10,7 @@ package protocol ReviewFiles: Sendable {
 }
 
 @MainActor package final class ReaderComments: NSObject, ObservableObject, WKScriptMessageHandler {
-  @Published package private(set) var entries: [FrameComment] = []
+  @Published package private(set) var entries: [ReaderComment] = []
   @Published package private(set) var changed: Set<String> = []
   @Published package private(set) var selection: CommentPageReport.Selection?
   @Published package var draft: CommentPageReport.Selection?
@@ -86,7 +86,7 @@ package protocol ReviewFiles: Sendable {
       if let start = comment.lines?.start { anchor["hint"] = mapper.pageLine(forFileLine: start) }
       return anchor
     }
-    let reply = try? await web.callAsyncJavaScript("return window.frameComments.locate(anchors)",
+    let reply = try? await web.callAsyncJavaScript("return window.readerComments.locate(anchors)",
       arguments: ["anchors": anchors], in: nil, contentWorld: .defaultClient)
     guard token == revision, comments == entries, let results = reply as? [[String: Any]] else { return }
     var missing = Set<String>(), lines: [String: CommentLineRange] = [:]
@@ -133,7 +133,7 @@ package protocol ReviewFiles: Sendable {
   }
   package func add(_ body: String) async -> Bool {
     guard let draft else { return false }
-    let item = FrameComment(body: body, quote: draft.quote, lines: mapper?.lines(for: draft.place, quote: draft.quote.exact),
+    let item = ReaderComment(body: body, quote: draft.quote, lines: mapper?.lines(for: draft.place, quote: draft.quote.exact),
                             view: source ? .source : .rendered)
     return await save(.add(item))
   }

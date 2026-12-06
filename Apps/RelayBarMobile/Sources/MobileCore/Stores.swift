@@ -183,7 +183,7 @@ package struct FolderListing: Sendable {
   package let rows: [FileRow]
   package let truncated: Bool
   package init(rows: [FileRow], truncated: Bool) {
-    self.rows = rows.filter { !FrameReservedNames.isReserved($0.name) }
+    self.rows = rows.filter { !ReaderReservedNames.isReserved($0.name) }
     self.truncated = truncated
   }
   package var notice: String { truncated ? "Showing the first 10,000 items" : "" }

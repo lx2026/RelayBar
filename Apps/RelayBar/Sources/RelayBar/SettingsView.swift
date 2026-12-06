@@ -1,5 +1,5 @@
 import AppKit
-import FrameKit
+import ReaderKit
 import HouseStyle
 import PreviewSupport
 import SwiftUI
@@ -421,7 +421,7 @@ private struct ReaderSettingsSection: View {
                     .accessibilityAddTraits(.isHeader)
 
                 SettingsBox {
-                    ForEach(Array(FrameComposition.descriptors.enumerated()), id: \.element.id) { index, descriptor in
+                    ForEach(Array(ReaderComposition.descriptors.enumerated()), id: \.element.id) { index, descriptor in
                         if index > 0 { SettingsDivider() }
                         previewRow(descriptor)
                     }

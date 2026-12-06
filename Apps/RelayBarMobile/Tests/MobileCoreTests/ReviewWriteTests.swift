@@ -15,7 +15,7 @@ import Testing
   let directory = root.appending(path: "comments")
   let target = directory.appending(path: facts.name + ".json")
   let fm = FileManager.default
-  let comment = FrameComment(id: "one", body: "First", quote: .init(exact: "Paragraph."))
+  let comment = ReaderComment(id: "one", body: "First", quote: .init(exact: "Paragraph."))
   let first = try await service.apply(.add(comment), for: path, facts: facts, lines: [:])
   #expect(first.comments.map(\.id) == ["one"])
   #expect(try CommentsFile(data: Data(contentsOf: target)) == first)
@@ -98,7 +98,7 @@ private struct FixtureSigner: SSHSigner {
   #expect(item.lines == CommentLineRange(start: 1, end: 1))
   let marks = try await preview.web.evaluateJavaScript("CSS.highlights.size", in: nil, contentWorld: .defaultClient)
   #expect((marks as? Int ?? 0) > 0)
-  let second = FrameComment(id: "two", body: "Another review", quote: .init(exact: "this quarter"))
+  let second = ReaderComment(id: "two", body: "Another review", quote: .init(exact: "this quarter"))
   let attempts = OSAllocatedUnfairLock(initialState: 0)
   let result = try await review.apply(.edit(id: item.id, body: "Checked"), facts: .init(name: "report.html"), lines: [:]) { data, before in
     let attempt = attempts.withLock { $0 += 1; return $0 }

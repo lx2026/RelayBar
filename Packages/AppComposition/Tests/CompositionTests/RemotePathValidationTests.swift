@@ -1,0 +1,28 @@
+#if os(macOS)
+import RemoteFileProtocol
+import XCTest
+
+final class RemotePathValidationTests: XCTestCase {
+    /// A slash followed by a combining mark is one `Character`, but the file system still splits the path there.
+    func testASlashIsFoundEvenWhenACombiningMarkFollowsIt() {
+        let mark = "\u{0301}"
+        XCTAssertFalse(RemoteFileRules.validName("a/\(mark)b"))
+        XCTAssertFalse(RemoteFileRules.validName("/\(mark)"))
+        // The only `..` here ends at a slash that a combining mark follows, so a split by Character never sees it.
+        XCTAssertFalse(RemoteFileRules.validPath("/library/../\(mark)outside"))
+        XCTAssertFalse(RemoteFileRules.validPath("/library/./\(mark)file"))
+        XCTAssertFalse(RemoteFileRules.validPath("/library/..\(mark)/../outside"))
+        XCTAssertFalse(RemoteFileRules.validPath("/library/x/\(mark)/../../outside"))
+        XCTAssertFalse(RemoteFileRules.validPath("/library/./file"))
+    }
+
+    func testOrdinaryNamesAndPathsStayValid() {
+        XCTAssertTrue(RemoteFileRules.validName("résumé e\u{0301}.md"))
+        XCTAssertTrue(RemoteFileRules.validName("..hidden"))
+        XCTAssertTrue(RemoteFileRules.validPath("/srv/photos/2026/été/a..b.png"))
+        XCTAssertTrue(RemoteFileRules.validPath("/"))
+        XCTAssertFalse(RemoteFileRules.validName(".."))
+        XCTAssertFalse(RemoteFileRules.validPath("relative/path"))
+    }
+}
+#endif

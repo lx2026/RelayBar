@@ -1,8 +1,8 @@
 import Foundation
 
-/// Cases for the shared search rule (`SearchMatching`): Frame's library search and the mobile app's File Search
+/// Cases for the shared search rule (`SearchMatching`): the Mac reader's library search and the mobile app's File Search
 /// both run every case and must find exactly `expected`, best first. Within a case each expected file ranks in a
-/// different tier, so the order does not depend on either app's own tie-breaks (newest first in Frame, a visited
+/// different tier, so the order does not depend on either app's own tie-breaks (newest first in the Mac reader, a visited
 /// page's title and the shorter path on mobile).
 public enum SearchRuleFixture: String, CaseIterable, Sendable {
   case tiers, everyWord, diacritics, quotes, blank

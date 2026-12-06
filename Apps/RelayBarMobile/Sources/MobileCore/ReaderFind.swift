@@ -31,7 +31,7 @@ import WebKit
   private func applyQuery() {
     position = 0
     count = 0
-    run("return window.frameFind.query(text, literal)", ["text": query, "literal": literal])
+    run("return window.readerFind.query(text, literal)", ["text": query, "literal": literal])
   }
 
   package func mark(words: [String], line: Int, document: ReadDocument, in view: WKWebView, literal: Bool) async -> Bool {
@@ -42,19 +42,19 @@ import WebKit
       }.value
     }
     guard web === view, !Task.isCancelled else { return true }
-    let result = try? await view.callAsyncJavaScript("return window.frameFind.library(words, hint, literal, scroll)",
+    let result = try? await view.callAsyncJavaScript("return window.readerFind.library(words, hint, literal, scroll)",
       arguments: ["words": words, "hint": hint, "literal": literal, "scroll": !words.isEmpty],
       in: nil, contentWorld: .defaultClient)
     return (result as? Int ?? 0) > 0
   }
 
   package func clearMarks() {
-    web?.evaluateJavaScript("CSS.highlights.delete('frame-library-hit')", in: nil, in: .defaultClient) { _ in }
+    web?.evaluateJavaScript("CSS.highlights.delete('reader-library-hit')", in: nil, in: .defaultClient) { _ in }
   }
 
   package func step(_ delta: Int) {
     guard count > 0 else { return }
-    run("return window.frameFind.step(delta)", ["delta": delta])
+    run("return window.readerFind.step(delta)", ["delta": delta])
   }
 
   package func close() {

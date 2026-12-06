@@ -2,7 +2,7 @@ import PreviewSupport
 import AppKit
 import Composition
 import CompositionUI
-import FrameKit
+import ReaderKit
 import HouseStyle
 import SwiftUI
 
@@ -31,8 +31,8 @@ enum RelayPlugins {
     static let paperAppearance = PaperAppearance.plugin
 
     /// The reader's plugins, with their features where the reader's subtree is mounted.
-    static let promptSearch = mountedInReader(FramePlugins.promptSearch)
-    static let comments = mountedInReader(FramePlugins.comments)
+    static let promptSearch = mountedInReader(ReaderPlugins.promptSearch)
+    static let comments = mountedInReader(ReaderPlugins.comments)
 
     static let all = [recovery, services, paperAppearance, PreviewPlugins.moreImages, promptSearch, comments]
 

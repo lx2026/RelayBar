@@ -1,7 +1,7 @@
-import BridgeProtocol
+import RemoteFileProtocol
 import Foundation
 import XCTest
-@testable import FrameKit
+@testable import ReaderKit
 @testable import RelayBar
 
 /// The reader reaches RelayBar's remote files through a session with the broker in the same process: requests are
@@ -9,9 +9,9 @@ import XCTest
 @MainActor
 final class ReaderSessionTests: XCTestCase {
     private struct Fixture {
-        let broker: FrameBridgeBroker
+        let broker: RemoteFileBroker
         let service: ScriptedReaderService
-        let source: BridgeSource
+        let source: HostSource
         let root: URL
     }
 
@@ -22,7 +22,7 @@ final class ReaderSessionTests: XCTestCase {
         let catalog = RemoteServerCatalog(defaults: defaults, sshConfigURL: URL(fileURLWithPath: "/nonexistent"))
         let server = try catalog.add(name: "Fixture", sshHost: "fixture.invalid")
         let service = ScriptedReaderService(folder: root.appendingPathComponent("host"))
-        let broker = FrameBridgeBroker(catalog: catalog, makeService: { service })
+        let broker = RemoteFileBroker(catalog: catalog, makeService: { service })
         addTeardownBlock { await broker.shutdown() }
         return Fixture(broker: broker, service: service, source: broker.source(server), root: root)
     }
@@ -118,9 +118,9 @@ actor ScriptedReaderService: RemoteFileServing {
     func failNextUploads(_ count: Int) { failures = count }
     func holdUploads() { holdsUploads = true }
 
-    func frameAsset(server: RemoteServer, input: BridgeAssetInput) async throws -> BridgeAssetResult {
+    func readerAsset(server: RemoteServer, input: HostAssetInput) async throws -> HostAssetResult {
         actions.append(input.action)
-        var result = BridgeAssetResult()
+        var result = HostAssetResult()
         switch input.action {
         case "list":
             if input.root == "/held" {
@@ -128,35 +128,35 @@ actor ScriptedReaderService: RemoteFileServing {
                 do { try await Task.sleep(for: .seconds(60)) } catch { cancelled += 1; throw error }
             }
             result.entries = [
-                BridgeEntry(name: "notes.md", path: input.root + "/notes.md", directory: false, size: 7, modified: "fixture",
+                HostEntry(name: "notes.md", path: input.root + "/notes.md", directory: false, size: 7, modified: "fixture",
                             fingerprint: "1"),
-                BridgeEntry(name: "a.jpg", path: input.root + "/a.jpg", directory: false, size: 3, modified: "fixture",
+                HostEntry(name: "a.jpg", path: input.root + "/a.jpg", directory: false, size: 3, modified: "fixture",
                             fingerprint: "2")
             ]
             if input.root == "/big" {
                 // A file larger than the reader's 100 MiB limit, by its listed size only: nothing that large is written.
-                result.entries?.append(BridgeEntry(name: "take.mov", path: "/big/take.mov", directory: false,
+                result.entries?.append(HostEntry(name: "take.mov", path: "/big/take.mov", directory: false,
                                                    size: 200 * 1_024 * 1_024, modified: "fixture", fingerprint: "3"))
             }
         case "stat":
             break
         case "search":
             let entry = try JSONSerialization.jsonObject(with: JSONEncoder().encode(
-                BridgeEntry(name: "notes.md", path: input.root + "/notes.md", directory: false, size: 7, modified: "fixture")))
+                HostEntry(name: "notes.md", path: input.root + "/notes.md", directory: false, size: 7, modified: "fixture")))
             let reply: [String: Any] = ["hits": [["entry": entry, "rank": 0]], "files": 2, "folders": 1, "matched": 1]
-            result.search = try JSONDecoder().decode(BridgeSearchResult.self, from: JSONSerialization.data(withJSONObject: reply))
+            result.search = try JSONDecoder().decode(HostSearchResult.self, from: JSONSerialization.data(withJSONObject: reply))
         case "readComments":
-            var reply = BridgeComments()
+            var reply = HostComments()
             if let comments { reply.text = comments; reply.fingerprint = Self.fingerprint }
             result.comments = reply
         case "saveComments":
             comments = input.commentText
-            var reply = BridgeComments(); reply.fingerprint = Self.fingerprint
+            var reply = HostComments(); reply.fingerprint = Self.fingerprint
             result.comments = reply
         case "deleteBatch":
-            result.outcomes = input.batch?.map { BridgeDeleteOutcome(path: $0.members[0].path) }
+            result.outcomes = input.batch?.map { HostDeleteOutcome(path: $0.members[0].path) }
         default:
-            throw BridgeError("No \(input.action) expected")
+            throw HostError("No \(input.action) expected")
         }
         return result
     }

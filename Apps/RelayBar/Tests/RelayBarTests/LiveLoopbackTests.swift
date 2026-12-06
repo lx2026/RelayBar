@@ -1,9 +1,9 @@
 // Exercises the real /usr/bin/ssh and /usr/bin/sftp paths against a throwaway
 // loopback sshd. Skipped unless RELAYBAR_LOOPBACK_SSH_DIR points at that setup.
 import Foundation
-import BridgeProtocol
+import RemoteFileProtocol
 import XCTest
-@testable import FrameKit
+@testable import ReaderKit
 @testable import RelayBar
 
 @MainActor
@@ -46,11 +46,11 @@ final class LiveLoopbackTests: XCTestCase {
         let root = try workFolder()
         let service = SFTPRemoteFileService(executableURL: try executable("sftp-fixture"),
             sshExecutableURL: try executable("ssh-search-fixture"), sessionTemporaryDirectory: URL(fileURLWithPath: try fixtureDirectory))
-        let suite = "FrameSearchCancel-\(UUID())", defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let suite = "ReaderSearchCancel-\(UUID())", defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let catalog = RemoteServerCatalog(defaults: defaults, sshConfigURL: URL(fileURLWithPath: "/nonexistent"))
         _ = try catalog.add(name: "Loopback", sshHost: "127.0.0.1")
-        let broker = FrameBridgeBroker(catalog: catalog, tunnels: { [] }, makeService: { service })
+        let broker = RemoteFileBroker(catalog: catalog, tunnels: { [] }, makeService: { service })
         defer { broker.stop() }
         let session = broker.openSession { _ in }
         let sourceID = try XCTUnwrap(session.catalog().sources.first?.id)
@@ -80,11 +80,11 @@ final class LiveLoopbackTests: XCTestCase {
         try Data("remove me".utf8).write(to: root.appendingPathComponent("old.txt"))
         let service = SFTPRemoteFileService(executableURL: try executable("sftp-fixture"),
             sshExecutableURL: try executable("ssh-no-python-fixture"), sessionTemporaryDirectory: URL(fileURLWithPath: try fixtureDirectory))
-        let suite = "FrameNoPython-\(UUID())", defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let suite = "ReaderNoPython-\(UUID())", defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let catalog = RemoteServerCatalog(defaults: defaults, sshConfigURL: URL(fileURLWithPath: "/nonexistent"))
         let server = try catalog.add(name: "Loopback", sshHost: "127.0.0.1")
-        let broker = FrameBridgeBroker(catalog: catalog, tunnels: { [] }, makeService: { service })
+        let broker = RemoteFileBroker(catalog: catalog, tunnels: { [] }, makeService: { service })
         let source = broker.source(server)
         let session = broker.openSession { _ in }
         let client = RelayRemoteClient(host: session, cacheRoot: root.appendingPathComponent("cache"))
@@ -102,7 +102,7 @@ final class LiveLoopbackTests: XCTestCase {
         await client.shutdown()
     }
 
-    func testLiveFrameSearchAndCommentConflictInDisposableLibrary() async throws {
+    func testLiveReaderSearchAndCommentConflictInDisposableLibrary() async throws {
         let root = try workFolder(), server = try server()
         let nested = root.appendingPathComponent("one/two/three")
         try FileManager.default.createDirectory(at: nested, withIntermediateDirectories: true)
@@ -111,31 +111,31 @@ final class LiveLoopbackTests: XCTestCase {
         let service = SFTPRemoteFileService(executableURL: try executable("sftp-fixture"),
             sshExecutableURL: try executable("ssh-fixture"), sessionTemporaryDirectory: URL(fileURLWithPath: try fixtureDirectory))
         defer { service.shutdown() }
-        var input = BridgeAssetInput(action: "search", root: root.path)
+        var input = HostAssetInput(action: "search", root: root.path)
         input.query = "LIGHTHOUSE"
-        let search = try await service.frameAsset(server: server, input: input)
+        let search = try await service.readerAsset(server: server, input: input)
         XCTAssertEqual(search.search?.hits.first?.entry.path, doc.path)
         XCTAssertEqual(search.search?.hits.first?.snippet, "A distant lighthouse.")
-        let names = try await service.frameAsset(server: server, input: .init(action: "names", root: root.path))
+        let names = try await service.readerAsset(server: server, input: .init(action: "names", root: root.path))
         XCTAssertEqual(names.names?.files, ["one/two/three/report.md"])
         XCTAssertEqual(names.names?.folders, ["one", "one/two", "one/two/three"])
-        input = BridgeAssetInput(action: "saveComments", root: root.path)
+        input = HostAssetInput(action: "saveComments", root: root.path)
         input.document = doc.path; input.fingerprint = "none"
         input.commentText = #"{"format":"frame-comments","version":1,"comments":[{"id":"one","body":"Check this.","quote":{"exact":"lighthouse"}}]}"#
-        let saved = try await service.frameAsset(server: server, input: input)
+        let saved = try await service.readerAsset(server: server, input: input)
         let url = nested.appendingPathComponent(".frame/comments/report.md.json")
         XCTAssertEqual(try String(contentsOf: url, encoding: .utf8), input.commentText)
         input.fingerprint = try XCTUnwrap(saved.comments?.fingerprint)
         let external = try XCTUnwrap(input.commentText).replacingOccurrences(of: "Check this.", with: "Updated elsewhere.")
         try Data(external.utf8).write(to: url, options: .atomic)
-        let stale = try await service.frameAsset(server: server, input: input)
+        let stale = try await service.readerAsset(server: server, input: input)
         XCTAssertEqual(stale.comments?.conflict, true)
-        var read = BridgeAssetInput(action: "readComments", root: root.path); read.document = doc.path
-        let current = try await service.frameAsset(server: server, input: read)
+        var read = HostAssetInput(action: "readComments", root: root.path); read.document = doc.path
+        let current = try await service.readerAsset(server: server, input: read)
         XCTAssertEqual(current.comments?.text, external)
         input.fingerprint = current.comments?.fingerprint
         input.commentText = external.replacingOccurrences(of: #""id":"one""#, with: #""id":"one","status":"resolved""#)
-        _ = try await service.frameAsset(server: server, input: input)
+        _ = try await service.readerAsset(server: server, input: input)
         XCTAssertEqual(try String(contentsOf: url, encoding: .utf8), input.commentText)
     }
 
@@ -147,26 +147,26 @@ final class LiveLoopbackTests: XCTestCase {
         let service = SFTPRemoteFileService(executableURL: try executable("sftp-fixture"),
             sshExecutableURL: try executable("ssh-fixture"), sessionTemporaryDirectory: URL(fileURLWithPath: try fixtureDirectory))
         addTeardownBlock { await service.shutdownAndWait() }
-        func call(_ input: BridgeAssetInput) async throws -> BridgeAssetResult {
-            try await service.frameAsset(server: server, input: input)
+        func call(_ input: HostAssetInput) async throws -> HostAssetResult {
+            try await service.readerAsset(server: server, input: input)
         }
         let listing = try await call(.init(action: "list", root: root.path))
         let entries = try XCTUnwrap(listing.entries), primary = try XCTUnwrap(entries.first { $0.name == "a.jpg" })
-        var archive = BridgeAssetInput(action: "archive", root: root.path)
-        archive.members = [primary] + FrameBridgeBroker.companions(for: primary, entries: entries)
+        var archive = HostAssetInput(action: "archive", root: root.path)
+        archive.members = [primary] + RemoteFileBroker.companions(for: primary, entries: entries)
         XCTAssertEqual(Set(archive.members.map(\.name)), ["a.jpg", "a.prompt.json", "a.txt"])
         let archived = try await call(archive)
         XCTAssertFalse(FileManager.default.fileExists(atPath: root.appendingPathComponent("a.jpg").path))
         XCTAssertEqual(try Data(contentsOf: root.appendingPathComponent("keep.md")), originals["keep.md"])
-        var restore = BridgeAssetInput(action: "restore", root: root.path)
+        var restore = HostAssetInput(action: "restore", root: root.path)
         restore.recordID = try XCTUnwrap(archived.recordID)
         _ = try await call(restore)
         for (name, bytes) in originals { XCTAssertEqual(try Data(contentsOf: root.appendingPathComponent(name)), bytes) }
         let restoredListing = try await call(.init(action: "list", root: root.path))
         let current = try XCTUnwrap(restoredListing.entries), restored = try XCTUnwrap(current.first { $0.name == "a.jpg" })
-        var target = BridgeAssetInput(action: "delete", root: root.path)
-        target.members = [restored] + FrameBridgeBroker.companions(for: restored, entries: current)
-        var batch = BridgeAssetInput(action: "deleteBatch", root: root.path); batch.batch = [target]
+        var target = HostAssetInput(action: "delete", root: root.path)
+        target.members = [restored] + RemoteFileBroker.companions(for: restored, entries: current)
+        var batch = HostAssetInput(action: "deleteBatch", root: root.path); batch.batch = [target]
         let deleted = try await call(batch)
         XCTAssertEqual(deleted.outcomes?.count, 1)
         XCTAssertNil(deleted.outcomes?.first?.error)
@@ -232,11 +232,11 @@ final class LiveLoopbackTests: XCTestCase {
                 sshExecutableURL: try executable("ssh-receipt-fixture"), sessionTemporaryDirectory: fixture)
         }
         let first = try service()
-        let listing = try await first.frameAsset(server: server, input: .init(action: "list", root: root.path))
-        var archive = BridgeAssetInput(action: "archive", root: root.path)
+        let listing = try await first.readerAsset(server: server, input: .init(action: "list", root: root.path))
+        var archive = HostAssetInput(action: "archive", root: root.path)
         archive.members = [try XCTUnwrap(listing.entries?.first { $0.name == "a.jpg" })]
         let input = archive
-        let operation = Task { try await first.frameAsset(server: server, input: input) }
+        let operation = Task { try await first.readerAsset(server: server, input: input) }
         let committed = await waitUntil { FileManager.default.fileExists(atPath: marker.path) }
         XCTAssertTrue(committed, "The wrapper holds only a receipt returned by the real SSH server")
         XCTAssertFalse(FileManager.default.fileExists(atPath: image.path))
@@ -247,7 +247,7 @@ final class LiveLoopbackTests: XCTestCase {
         try FileManager.default.removeItem(at: control)
         let fresh = try service()
         addTeardownBlock { await fresh.shutdownAndWait() }
-        let collection = try await fresh.frameAsset(server: server, input: .init(action: "collection", root: root.path))
+        let collection = try await fresh.readerAsset(server: server, input: .init(action: "collection", root: root.path))
         let record = try XCTUnwrap(collection.records?.first)
         XCTAssertEqual(collection.records?.count, 1)
         XCTAssertEqual(try Data(contentsOf: URL(fileURLWithPath: XCTUnwrap(record.members.first?.path))), bytes)

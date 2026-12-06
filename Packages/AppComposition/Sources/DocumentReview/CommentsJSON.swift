@@ -1,6 +1,6 @@
 import Foundation
 
-/// A JSON value that keeps what Frame does not interpret exactly as it was read: the order of an object's keys and
+/// A JSON value that keeps what the reader does not interpret exactly as it was read: the order of an object's keys and
 /// the spelling of each number. A comments file another program edited is written back with its own fields intact.
 public indirect enum CommentsJSON: Equatable, Sendable {
   case object([(key: String, value: CommentsJSON)])

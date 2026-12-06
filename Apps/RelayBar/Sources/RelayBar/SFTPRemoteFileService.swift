@@ -1,11 +1,11 @@
 import PreviewSupport
-import BridgeProtocol
+import RemoteFileProtocol
 import Darwin
 import Foundation
 
 /// What the broker asks of a host: the helper, SFTP listings and stats, copies each way and a checked delete.
 protocol RemoteFileServing: AnyObject, Sendable {
-    func frameAsset(server: RemoteServer, input: BridgeAssetInput) async throws -> BridgeAssetResult
+    func readerAsset(server: RemoteServer, input: HostAssetInput) async throws -> HostAssetResult
     func loadPath(server: RemoteServer, path: String) async throws -> RemotePathLoadResult
     func list(server: RemoteServer, path: String) async throws -> [RemoteFileEntry]
     func download(
@@ -333,20 +333,20 @@ final class SFTPRemoteFileService: RemoteFileServing, @unchecked Sendable {
         await connectionSession?.shutdownAndWait()
     }
 
-    func frameAsset(server: RemoteServer, input: BridgeAssetInput) async throws -> BridgeAssetResult {
+    func readerAsset(server: RemoteServer, input: HostAssetInput) async throws -> HostAssetResult {
         let data = try JSONEncoder().encode(input)
-        guard data.count <= 8 * 1_024 * 1_024 else { throw BridgeError("Asset request is too large.") }
+        guard data.count <= 8 * 1_024 * 1_024 else { throw HostError("Asset request is too large.") }
         let result = try await run(server: server, batchInput: String(decoding: data, as: UTF8.self),
-                                   frameHelper: true, keepSearchInputOpen: ["search", "names"].contains(input.action))
-        guard !result.exceededOutputLimit else { throw BridgeError("Remote preview exceeded its output limit.") }
+                                   readerHelper: true, keepSearchInputOpen: ["search", "names"].contains(input.action))
+        guard !result.exceededOutputLimit else { throw HostError("Remote preview exceeded its output limit.") }
         guard result.status == 0 else {
-            if FrameRemoteHelper.lacksPython(status: result.status, diagnostics: result.error) { throw FrameHelperMissing() }
+            if ReaderRemoteHelper.lacksPython(status: result.status, diagnostics: result.error) { throw ReaderHelperMissing() }
             let message = Self.friendlyMessage(from: result.error)
-            if ConnectionFailure.allCases.contains(where: { $0.message == message }) { throw BridgeError(message) }
-            throw BridgeError("Remote helper failed. Python 3 is required on this host. " + message)
+            if ConnectionFailure.allCases.contains(where: { $0.message == message }) { throw HostError(message) }
+            throw HostError("Remote helper failed. Python 3 is required on this host. " + message)
         }
-        let response = try JSONDecoder().decode(BridgeAssetResult.self, from: Data(result.output.utf8))
-        if let error = response.error { throw BridgeError(error, resolvedFolder: response.resolvedFolder) }
+        let response = try JSONDecoder().decode(HostAssetResult.self, from: Data(result.output.utf8))
+        if let error = response.error { throw HostError(error, resolvedFolder: response.resolvedFolder) }
         return response
     }
 
@@ -463,7 +463,7 @@ final class SFTPRemoteFileService: RemoteFileServing, @unchecked Sendable {
         // The local file is the requested file's own name, one path component inside a new
         // private folder, so a name from a remote reply can never place it elsewhere and callers
         // remove exactly that folder.
-        guard FrameBridgeEnvironment.validName(entry.name),
+        guard RemoteFileRules.validName(entry.name),
               entry.name == (entry.path as NSString).lastPathComponent else {
             throw RemoteFileError.invalidPath
         }
@@ -925,7 +925,7 @@ final class SFTPRemoteFileService: RemoteFileServing, @unchecked Sendable {
         batchInput: String,
         diagnosticLevel: Int = 0,
         requiredSessionToken: String? = nil,
-        frameHelper: Bool = false,
+        readerHelper: Bool = false,
         keepSearchInputOpen: Bool = false
     ) async throws -> CommandResult {
         let controlSocket: URL?
@@ -944,7 +944,7 @@ final class SFTPRemoteFileService: RemoteFileServing, @unchecked Sendable {
         {
             throw RemoteFileError.connectionSessionUnavailable
         }
-        let arguments = try frameHelper ? FrameRemoteHelper.arguments(server: server, socket: controlSocket) : SFTPCommandBuilder.processArguments(
+        let arguments = try readerHelper ? ReaderRemoteHelper.arguments(server: server, socket: controlSocket) : SFTPCommandBuilder.processArguments(
             for: server,
             controlSocket: controlSocket,
             diagnosticLevel: diagnosticLevel
@@ -1046,7 +1046,7 @@ final class SFTPRemoteFileService: RemoteFileServing, @unchecked Sendable {
                             throw RemoteFileError.connectionSessionUnavailable
                         }
                         let processIdentifier = try Self.spawnProcess(
-                            executableURL: frameHelper ? sshExecutableURL : executableURL,
+                            executableURL: readerHelper ? sshExecutableURL : executableURL,
                             arguments: arguments,
                             inputPipe: inputPipe,
                             outputURL: outputURL,

@@ -1,6 +1,6 @@
 # Markdown rendering
 
-The reader and the mobile app draw Markdown with the shared `MarkdownRendering` library. The reader shows the page in its document view ([Reader](frame-viewer.md)); the mobile app in its own ([Mobile app](mobile-app.md)).
+The reader and the mobile app draw Markdown with the shared `MarkdownRendering` library. The reader shows the page in its document view ([Reader](reader.md)); the mobile app in its own ([Mobile app](mobile-app.md)).
 
 ## Rendering
 

@@ -1,8 +1,8 @@
 import AppKit
 import Composition
 import CompositionFixtures
-import Frame
-@testable import FrameKit
+import ReaderViews
+@testable import ReaderKit
 import XCTest
 @testable import RelayBar
 
@@ -116,7 +116,7 @@ final class ReaderHostTests: XCTestCase {
         XCTAssertEqual(window.titleVisibility, .hidden)
         XCTAssertTrue(window.titlebarAppearsTransparent)
         XCTAssertTrue(window.styleMask.isSuperset(of: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]))
-        // The reader's own minimum is 960 × 640 below the hidden title bar, as it was in Frame's window.
+        // The reader's own minimum is 960 × 640 below the hidden title bar, as it was in the earlier separate app.
         XCTAssertEqual(window.contentMinSize.width, 960)
         XCTAssertEqual(window.contentMinSize.height, 640 + window.frame.height - window.contentLayoutRect.height)
         XCTAssertEqual(window.contentRect(forFrameRect: window.frame).size, NSSize(width: 1_280, height: 800))
@@ -367,12 +367,12 @@ final class ReaderHostTests: XCTestCase {
         addTeardownBlock { await fixture.close() }
         await fixture.app.start()
         let server = try fixture.app.environment.catalog.add(name: "Fixture", sshHost: "fixture.invalid")
-        XCTAssertNil(fixture.app.frameHost, "no broker while the reader is closed")
+        XCTAssertNil(fixture.app.readerHost, "no broker while the reader is closed")
         await fixture.app.openReaderNow()
         let session = try XCTUnwrap(fixture.app.reader)
         await session.store.start(modelContext: session.container.mainContext)
         await fixture.app.runtime.settled()
-        let broker = try XCTUnwrap(fixture.app.frameHost)
+        let broker = try XCTUnwrap(fixture.app.readerHost)
         let store = session.store, source = broker.source(server)
         let opening = Task { await store.openRemote(source, path: "/held") }
         var holding = false
@@ -390,7 +390,7 @@ final class ReaderHostTests: XCTestCase {
         XCTAssertEqual(cancelled, 1, "the reader's transfer stopped when it closed")
         await opening.value
         XCTAssertNil(fixture.app.reader)
-        XCTAssertNil(fixture.app.frameHost)
+        XCTAssertNil(fixture.app.readerHost)
         XCTAssertNil(fixture.app.runtime.status("reader/host"))
     }
 
@@ -447,13 +447,13 @@ final class ReaderHostTests: XCTestCase {
         await fixture.app.runtime.settled()
         XCTAssertNil(fixture.app.runtime.status("reader/comments"))
         XCTAssertNil(fixture.app.runtime.status("reader/prompt-search"))
-        XCTAssertFalse(session.composition.isPluginEnabled(FramePlugins.comments))
+        XCTAssertFalse(session.composition.isPluginEnabled(ReaderPlugins.comments))
         XCTAssertNotNil(fixture.app.runtime.status("reader/documents"), "the rest of the reader runs")
 
         try await fixture.app.setPlugin(RelayPlugins.comments, enabled: true)
         await fixture.app.runtime.settled()
         XCTAssertEqual(fixture.app.runtime.status("reader/comments")?.isActive, true)
-        XCTAssertTrue(session.composition.isPluginEnabled(FramePlugins.comments))
+        XCTAssertTrue(session.composition.isPluginEnabled(ReaderPlugins.comments))
         XCTAssertNil(fixture.app.runtime.status("reader/prompt-search"))
         try await fixture.app.setPlugin(RelayPlugins.comments, enabled: false)
         await fixture.app.runtime.settled()
@@ -468,7 +468,7 @@ final class ReaderHostTests: XCTestCase {
         addTeardownBlock { await fixture.close() }
         await fixture.app.start()
         let settings = fixture.app.readerSettings
-        let kind = try XCTUnwrap(FrameComposition.descriptors.first { $0.maximumBytes < Int64.max })
+        let kind = try XCTUnwrap(ReaderComposition.descriptors.first { $0.maximumBytes < Int64.max })
         try settings.load()
         try await settings.setEnabled(kind.id, false)
         try await settings.setShowsRemoteFolders(false)
