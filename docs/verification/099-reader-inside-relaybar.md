@@ -94,3 +94,34 @@ Run from the repository root on Apple silicon, with every window off screen.
 The carry-over and the packaging are on the Mac alone, and the mobile app has no such surface. The Start screen row now says that opening RelayBar again with the reader closed opens the start page; the mobile app's Home is what opening it shows already.
 
 ## Installed app
+
+On 2026-12-06 RelayBar 2.0.0 (39) replaced build 36 in `/Applications`, and the earlier app (build 35) left it. Build 39 holds Tasks 099, 100 and 101.
+
+**Notarization.** The Mac's screen had been locked since the night before, and `notarytool` cannot read its profile while the screen is locked, so the install waited until it was unlocked at 17:16. Submission `32893274-20ca-427c-a7e1-319f929a4436` was accepted. The stapled ZIP's SHA-256 is `66c61123c53d84dde634377306eeaa31c923e6ca297571c92781c82f9fb0a042`. The built bundle, its clean extraction and the installed copy passed the strict deep signature check, the stapled-ticket check and Gatekeeper, which reported `Notarized Developer ID`. The installed app has arm64 and x86_64 slices, needs macOS 14.0 and keeps the app-group entitlement the carry-over reads through.
+
+**Swap.** Build 36 was copied to `.build/app-backups/2026-12-06-RelayBar-build-36/RelayBar.app` and its signature verified. The earlier app quit the ordinary way in 0.244 s and its bundle was moved, not copied, to `.build/app-backups/2026-12-06-Frame-build-35/Frame.app`, where its signature still verifies. RelayBar 36 quit the ordinary way in 0.138 s; no tunnel was running. Nothing was force-quit. Build 39 was launched in the background at 17:17:22.
+
+**Launch.** RelayBar runs as a menu bar app (`UIElement`) with no window. No crash report appeared. `/Applications` holds no earlier app, the Dock's saved items name none, and no such process runs.
+
+**Carry-over on the real data.** The app's log, one second after launch:
+
+```text
+preferences source=app-container result=copied
+plugins source=app-container filled=0 result=done
+defaults source=app-container keys=1 result=done
+catalog source=group-container roots=11 favourites=4 opened=2 baselines=4405 result=copied
+```
+
+This answers the three points that tests could not: the catalog was in the group container, macOS let RelayBar read the earlier app's containers without asking, and (below) the earlier bookmarks lead to the folders. Checked afterwards:
+
+- `readerCarryOver.v1` in RelayBar's preferences file on disk lists all four parts, and the retired grant key is gone.
+- `reader-preferences.json` holds the same 20 settings with the same values as the earlier file.
+- `reader-catalog.store` holds 11 library roots, 4 favourites, 2 opened marks and 4,405 folder baselines.
+- The earlier app's preferences file and defaults file kept their dates and sizes (5 December 15:34:32, 1,943 bytes; 1 December 17:59:38, 1,898 bytes).
+- RelayBar's own data is as it was: nine saved tunnels, one saved host, two recent hosts and three recent locations. A `defaults read` from a shell shows an older view of this domain, as Task 098's record notes, so the file on disk was read.
+
+**Opening it again.** `open -g -a /Applications/RelayBar.app` took the app from no window to one ordinary 1280 × 800 window and from `UIElement` to `Foreground`. Eight `root result=relocated` lines followed as the reader found its library folders from the earlier bookmarks; three of the eleven roots are hidden recents and were not looked up, and none was unreadable. In the same seconds the system logged six `Could not open() the item: Operation not permitted` lines for scoped file URLs, which is the earlier app's own bookmark scope being refused before the path record is used. The window was left open.
+
+**Names.** `ProductNameTests` passed with `RELAYBAR_BUILT_APP=/Applications/RelayBar.app`: the installed bundle names no earlier app.
+
+**Not exercised in the installed app.** Nothing was clicked and no picture of the screen was taken. Left for the owner: the click on Remote Files… in the popover, opening a recent folder and a folder on a host, and how the window, the Dock icon and the menus look. macOS may ask once before RelayBar reads a protected folder such as Documents.

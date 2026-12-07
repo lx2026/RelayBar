@@ -9,7 +9,7 @@ The task was delivered in two packages. Package A (commit `ac7e865`, with `ace45
 | The check passes, and a search of the repository outside the excluded records finds the earlier app's name only in the allowlist. | `ProductNameTests.testNoTrackedFileNamesTheEarlierApp` lists every tracked path with `git ls-files` and reads every tracked UTF-8 file (sources of the Mac and mobile apps, shared packages, scripts, project files, property lists, the website and documents), and finds nothing outside `ProductName.kept` and `ProductName.records`. Appending "Open in Frame" to `docs/system-specs/shared/composition.md` made it fail with that line; the file was then restored. `testTheCheckFindsTheNameAndOnlyTheName` covers the forms (`Frame`, `FrameKit`, `FRAME_…`, `frameFind`, `frame-document:`) and what is not the name (frame rate, `iframe`, `setFrameSize`, `frame-src`, the kept names, links to records, the changelog's released sections, the website's marked downloads). `testTheBuiltAppNamesNoEarlierApp` scanned `.build/RelayBar.app`, build 39, built from this tree, and passed. | Passed. |
 | Settings shows one page; every setting either app had is on it once. | Package A: `SettingsWindowTests.testOnePageHoldsEveryReaderSettingOnceWithTheReaderClosedOrOpen` and `ReaderHostTests.testReaderSettingsChangeWhileTheReaderIsClosedAndOpen`. | Passed in tests; the installed app is recorded under Installed app. |
 | Across Tasks 099 to 101 the production code is smaller than before Task 099; the totals by app and what was removed are recorded. | See Line counts. | Passed. |
-| The suites, parity and `git diff --check` pass; the installed app is tested as `AGENTS.md` says. | See Commands. The installed app is recorded under Installed app. | Suites passed; install open. |
+| The suites, parity and `git diff --check` pass; the installed app is tested as `AGENTS.md` says. | See Commands. The installed app is recorded under Installed app. | Suites passed; installed and checked on 2026-12-06. |
 
 ## Deadlines
 
@@ -99,3 +99,7 @@ Two small changes followed, and the whole tree was run again after them on 2026-
 | `git diff --check` | Clean. |
 
 ## Installed app
+
+RelayBar 2.0.0 (39) was notarized, installed and launched on 2026-12-06; the whole installation is recorded in [Task 099's record](099-reader-inside-relaybar.md#installed-app).
+
+For this task: `ProductNameTests` passed against `/Applications/RelayBar.app`, the signature, stapled ticket and Gatekeeper checks passed on the installed copy, and the app-group entitlement is still present for the carry-over. The Settings page and the Plugins window were not opened in the installed app; their tests and snapshots are above, and how they look is the owner's to see.

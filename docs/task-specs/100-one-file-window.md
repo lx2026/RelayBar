@@ -1,6 +1,6 @@
 # Task 100: One file window
 
-Status: Implemented; install open
+Status: Installed as RelayBar 2.0.0 (39) on 2026-12-06; the owner's check of the abilities in the installed app on a live host is open
 Depends on: Task 099
 
 ## Outcome

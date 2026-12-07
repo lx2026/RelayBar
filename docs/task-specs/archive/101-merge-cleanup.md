@@ -1,6 +1,6 @@
 # Task 101: After the merge
 
-Status: Implemented; install open
+Status: Complete; installed as RelayBar 2.0.0 (39) on 2026-12-06
 Depends on: Task 100
 
 ## Outcome

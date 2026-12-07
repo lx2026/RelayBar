@@ -84,3 +84,9 @@ Before the follow-up, a recent row on the start page or in the palette could be 
 The mobile app has no such window. Its rows in the ledger are unchanged by this package; the JSON and host-removal follow-up is Task 102.
 
 ## Installed app
+
+RelayBar 2.0.0 (39) was notarized, installed and launched on 2026-12-06; the whole installation is recorded in [Task 099's record](099-reader-inside-relaybar.md#installed-app).
+
+For this task: the installed bundle declares no URL scheme and holds no Remote Files window; opening RelayBar again shows one ordinary window, the start page's. The saved host, the two recent hosts and the three recent locations the window used are still in RelayBar's preferences file.
+
+Upload, download, delete with Undo and a host without Python 3 ran against real SSH in the live-host tests and the loopback suite on the code that was installed. They were not exercised in the installed app, because that takes clicks in its window. That check is the owner's and is the one acceptance item still open.

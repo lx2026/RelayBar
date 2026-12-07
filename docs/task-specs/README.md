@@ -31,15 +31,9 @@ Completion does not authorize a commit, push, release, or deployment. Follow [`A
 
 ## Active tasks
 
-- [Task 099 — The reader inside RelayBar](099-reader-inside-relaybar.md) — active; Frame's code runs inside RelayBar in one process under one plugin kernel, its data is carried over, and no Frame app is built or installed
-
-- [Task 100 — One file window](100-one-file-window.md) — implemented; install open; the reader takes over upload, unlimited download and hosts without Python 3, and the Remote Files window is removed; see the [verification record](../verification/100-one-file-window.md)
-
-- [Task 101 — After the merge](101-merge-cleanup.md) — implemented; install open; one Settings page, a typed in-process interface in place of the bridge, the reader's names and the records describe one app; see the [verification record](../verification/101-merge-cleanup.md)
+- [Task 100 — One file window](100-one-file-window.md) — installed as RelayBar 2.0.0 (39) on 2026-12-06; the owner's check in the installed app on a live host is open; the reader takes over upload, unlimited download and hosts without Python 3, and the Remote Files window is removed; see the [verification record](../verification/100-one-file-window.md)
 
 - [Task 102 — JSON colour and saved-host removal on mobile](102-mobile-json-colour-and-host-removal.md) — implemented; device install open; the mobile JSON page and Remove Saved Host follow the reader's
-
-- [Task 098 — A start page behind Remote Files…](098-start-page.md) — implemented and installed as RelayBar 2.0.0 (36) and Frame 2.0.0 (35); its start page stays, and its request between two apps is replaced by Task 099 before the owner's click check was made; see the [verification record](../verification/098-start-page.md)
 
 - [Task 096 — Large libraries](096-large-libraries.md) — active; Frame build 33 installed. Every automated line is met except the first text search on the large library, which completes in about 2.6 s against 2.5 s; the owner's checks remain open in the [verification record](../verification/096-large-libraries.md)
 
@@ -72,6 +66,12 @@ Completion does not authorize a commit, push, release, or deployment. Follow [`A
 No deferred tasks.
 
 ## Recent completed work
+
+- [Task 099 — The reader inside RelayBar](archive/099-reader-inside-relaybar.md) — complete; installed as RelayBar 2.0.0 (39) on 2026-12-06; the reader runs inside RelayBar in one process under one plugin kernel, what a person had was carried over, and no second app is built or installed; see the [verification record](../verification/099-reader-inside-relaybar.md)
+
+- [Task 101 — After the merge](archive/101-merge-cleanup.md) — complete; installed as RelayBar 2.0.0 (39) on 2026-12-06; one Settings page, a typed in-process interface in place of the bridge, and names and records that describe one app; see the [verification record](../verification/101-merge-cleanup.md)
+
+- [Task 098 — A start page behind Remote Files…](archive/098-start-page.md) — complete as built; its start page stays, and Task 099 replaced its request between two apps
 
 - [Task 050 — Frame viewer handoff](archive/050-frame-viewer-handoff.md) — superseded by Task 099; the handoff between two apps no longer exists
 - [Task 037 — Implement Remote Files Workspace](archive/037-implement-remote-files-workspace.md) — superseded by Task 100; the Remote Files window no longer exists

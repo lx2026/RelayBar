@@ -1,6 +1,6 @@
 # Task 099: The reader inside RelayBar
 
-Status: Active
+Status: Complete; installed as RelayBar 2.0.0 (39) on 2026-12-06
 Depends on: Task 098
 Part of: the merge of Frame into RelayBar, with Tasks 100 and 101
 

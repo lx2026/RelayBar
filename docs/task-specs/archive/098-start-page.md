@@ -1,6 +1,6 @@
 # Task 098: A start page behind Remote Files…
 
-Status: Implemented and installed (RelayBar 36, Frame 35); the request between two apps is replaced by Task 099
+Status: Complete as built (RelayBar 36 and the reader app 35); its start page stays, and Task 099 replaced the request between two apps, so the click check it left open is made in the one app
 Depends on: Tasks 050, 052 and 094
 
 ## Outcome
@@ -70,4 +70,4 @@ Excluded: any change to the Remote Files window; putting Frame inside RelayBar's
 
 ## Manual evidence
 
-The click from the popover, where the focus lands, Browse in RelayBar… opening the Remote Files window, and the look of the page in light and dark are checked by the owner in an installed pair. Focus and drawing faults have not shown in off-screen snapshots before, and the tests call the two request handlers directly, so only an installed pair shows the system delivering the requests. The automated evidence is in the [verification record](../verification/098-start-page.md).
+The click from the popover, where the focus lands, Browse in RelayBar… opening the Remote Files window, and the look of the page in light and dark are checked by the owner in an installed pair. Focus and drawing faults have not shown in off-screen snapshots before, and the tests call the two request handlers directly, so only an installed pair shows the system delivering the requests. The automated evidence is in the [verification record](../../verification/098-start-page.md).
