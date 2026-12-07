@@ -1,6 +1,6 @@
 # Task 104 — Testing the installed app without a click
 
-Status: Implemented; install open
+Status: Complete; installed as RelayBar 2.0.0 (40) on 2026-12-06
 
 ## Outcome
 

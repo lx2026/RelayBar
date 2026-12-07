@@ -44,3 +44,11 @@ Run with `READER_HELPER_PYTHON` set to a Python 3.12 with Pillow, `RELAYBAR_SNAP
 | `git diff --check` | Clean. |
 
 ## Installed app
+
+On 2026-12-06 at 23:50 RelayBar 2.0.0 (40) replaced build 39 in `/Applications`. It holds Tasks 103 and 104.
+
+**Notarization and swap.** Submission `60a1ade2-f190-4c23-b782-cefbdaa271ae` was accepted, after the Mac's screen was unlocked at 23:49. The stapled ZIP's SHA-256 is `cf65c4f1bbd408878ef4bc4bdc19552a01db3ba520135d5feadef0dd3decb0c1`. The built bundle, its clean extraction and the installed copy passed the strict deep signature check, the stapled-ticket check and Gatekeeper (`Notarized Developer ID`); the installed app is universal. Build 39 was copied to `.build/app-backups/2026-12-06-RelayBar-build-39/RelayBar.app` and verified, then quit the ordinary way in 0.140 s with no tunnel running. Build 40 launched in the background as a menu bar app with no window. No crash report appeared. The carry-over did not run again; its four parts stay marked done, and the nine saved tunnels, the saved host, the two recent hosts and the three recent locations are as they were.
+
+**Names.** `ProductNameTests` passed with `RELAYBAR_BUILT_APP=/Applications/RelayBar.app`.
+
+**Moves on the owner's data: not yet seen.** A move happens when a document's comments are read or an archive is used, and that takes opening a document in the window, which this install did not do. The app's log held no `names` line in the minutes after launch, as expected. The split view had saved no sizes under the earlier name in RelayBar's defaults, so there was nothing to move there. The first `names` lines will appear when the owner opens a document that has comments from an earlier build; until one is read here, the last acceptance line rests on the tests and the live-host test above.

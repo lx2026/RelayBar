@@ -31,11 +31,9 @@ Completion does not authorize a commit, push, release, or deployment. Follow [`A
 
 ## Active tasks
 
-- [Task 103 — RelayBar's names on disk](103-names-on-disk.md) — implemented, install open; what RelayBar and the mobile app write into folders, onto hosts and into defaults carries RelayBar's name, and what an earlier build wrote is moved to it in place
+- [Task 103 — RelayBar's names on disk](103-names-on-disk.md) — installed as RelayBar 2.0.0 (40) on 2026-12-06; a move on the owner's own data not yet seen, mobile device install open; what RelayBar and the mobile app write into folders, onto hosts and into defaults carries RelayBar's name, and what an earlier build wrote is moved to it in place
 
-- [Task 104 — Testing the installed app without a click](104-installed-check-without-clicks.md) — implemented, install open; a headless check of the installed app's remote files against a host, and a log line for each time the file window is shown
-
-- [Task 100 — One file window](100-one-file-window.md) — installed as RelayBar 2.0.0 (39) on 2026-12-06; the owner's check in the installed app on a live host is open; the reader takes over upload, unlimited download and hosts without Python 3, and the Remote Files window is removed; see the [verification record](../verification/100-one-file-window.md)
+- [Task 100 — One file window](100-one-file-window.md) — installed and tested on a live host without a click as RelayBar 2.0.0 (40) on 2026-12-06; what only the window shows is the owner's to see; the reader takes over upload, unlimited download and hosts without Python 3, and the Remote Files window is removed; see the [verification record](../verification/100-one-file-window.md)
 
 - [Task 102 — JSON colour and saved-host removal on mobile](102-mobile-json-colour-and-host-removal.md) — implemented; device install open; the mobile JSON page and Remove Saved Host follow the reader's
 
@@ -70,6 +68,8 @@ Completion does not authorize a commit, push, release, or deployment. Follow [`A
 No deferred tasks.
 
 ## Recent completed work
+
+- [Task 104 — Testing the installed app without a click](archive/104-installed-check-without-clicks.md) — complete; installed as RelayBar 2.0.0 (40) on 2026-12-06; `RelayBar --check-remote-files <host> <folder>` tests the installed app's remote files against a host with no window, and the log says when the file window is shown; see the [verification record](../verification/104-installed-check-without-clicks.md)
 
 - [Task 099 — The reader inside RelayBar](archive/099-reader-inside-relaybar.md) — complete; installed as RelayBar 2.0.0 (39) on 2026-12-06; the reader runs inside RelayBar in one process under one plugin kernel, what a person had was carried over, and no second app is built or installed; see the [verification record](../verification/099-reader-inside-relaybar.md)
 

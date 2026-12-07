@@ -1,6 +1,6 @@
 # Task 103 — RelayBar's names on disk
 
-Status: Implemented; install open
+Status: Installed as RelayBar 2.0.0 (40) on 2026-12-06; a move on the owner's own data has not been seen yet, and the mobile app's device install is open
 
 ## Outcome
 

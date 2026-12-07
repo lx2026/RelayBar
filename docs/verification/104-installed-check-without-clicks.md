@@ -1,6 +1,6 @@
 # Task 104 verification
 
-`RelayBar --check-remote-files <ssh-host> <remote-folder>` tests the reader's remote files against a host from a terminal without starting the app, and the reader's host logs each time the file window is asked for ([Task 104](../task-specs/104-installed-check-without-clicks.md)). The build number stays 40. Nothing was notarized, installed or published by this change. The remote home is written `<remote home>` below.
+`RelayBar --check-remote-files <ssh-host> <remote-folder>` tests the reader's remote files against a host from a terminal without starting the app, and the reader's host logs each time the file window is asked for ([Task 104](../task-specs/archive/104-installed-check-without-clicks.md)). The build number stays 40. Nothing was notarized, installed or published by this change. The remote home is written `<remote home>` below.
 
 ## Acceptance
 
@@ -58,3 +58,30 @@ Run on this commit's tree with `READER_HELPER_PYTHON` set to a Python 3.12 with 
 | `git diff --check` | Clean. |
 
 ## Installed app
+
+On 2026-12-06 at 23:50 RelayBar 2.0.0 (40) replaced build 39 in `/Applications`. It holds Tasks 103 and 104.
+
+**Notarization and swap.** Submission `60a1ade2-f190-4c23-b782-cefbdaa271ae` was accepted, after the Mac's screen was unlocked at 23:49. The stapled ZIP's SHA-256 is `cf65c4f1bbd408878ef4bc4bdc19552a01db3ba520135d5feadef0dd3decb0c1`. The built bundle, its clean extraction and the installed copy passed the strict deep signature check, the stapled-ticket check and Gatekeeper (`Notarized Developer ID`); the installed app is universal. Build 39 was copied to `.build/app-backups/2026-12-06-RelayBar-build-39/RelayBar.app` and verified, then quit the ordinary way in 0.140 s with no tunnel running. Build 40 launched in the background as a menu bar app with no window. No crash report appeared. The carry-over did not run again; its four parts stay marked done, and the nine saved tunnels, the saved host, the two recent hosts and the three recent locations are as they were.
+
+**The check, from the installed copy,** with RelayBar running:
+
+```text
+$ /Applications/RelayBar.app/Contents/MacOS/RelayBar --check-remote-files spark-422e.local <remote home>
+list      passed 0.44 s   answered through the helper
+upload    passed 0.41 s   4128 bytes
+find      passed 0.14 s   listed
+fetch     passed 0.19 s   bytes match
+download  passed 0.08 s   bytes match
+delete    passed 0.05 s   deleted
+gone      passed 0.05 s   no longer listed
+passed: 7 steps
+exit 0
+
+$ /Applications/RelayBar.app/Contents/MacOS/RelayBar --check-remote-files no-such-host.invalid /tmp
+list failed in 0.11 s: the host did not answer (The host could not be found. Check the host address and network connection, then retry.)
+exit 1
+```
+
+The running RelayBar kept its process and stayed a menu bar app with no window through both runs.
+
+**The log line.** `open -g -a /Applications/RelayBar.app` gave `shown asked=reopen` under the category `file-window`, one ordinary window and a `Foreground` app. The popover's and the menu's lines need a click and were not produced here; the tests above cover them, and they will show in the log when the owner uses either.
