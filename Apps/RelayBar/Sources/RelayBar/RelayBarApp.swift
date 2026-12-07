@@ -5,7 +5,20 @@ import HouseStyle
 import SwiftUI
 import UniformTypeIdentifiers
 
+/// RelayBar's entry point. `--check-remote-files` runs the headless check and never starts the app; any other
+/// arguments start it as before.
 @main
+@MainActor
+enum RelayBarMain {
+    static func main() {
+        let arguments = CommandLine.arguments
+        if arguments.count > 1, arguments[1] == RemoteFilesCheck.flag {
+            RemoteFilesCheck.runAndExit(Array(arguments.dropFirst(2)))
+        }
+        RelayBarApp.main()
+    }
+}
+
 @MainActor
 struct RelayBarApp: App {
     @NSApplicationDelegateAdaptor(RelayBarAppDelegate.self) private var appDelegate

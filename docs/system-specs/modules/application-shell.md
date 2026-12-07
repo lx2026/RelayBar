@@ -142,6 +142,7 @@ separate app, in its own process; see Reader window below.
   starting, retrying or running asks once: "Quit RelayBar?", "Running tunnels
   will stop.", Cancel and Quit. The popover's Quit and quitting at logout do
   not ask.
+- The executable's entry point (`RelayBarMain`) looks at its first argument before anything else: `--check-remote-files` runs the headless remote files check ([Build and release](../operations/build-and-release.md#commands)) and exits without starting the app; any other arguments start RelayBar as before.
 - Only Debug builds recognize the explicit preview-window launch mode. Release builds always enable normal configuration
   persistence, regardless of preview-looking arguments or
   the containing folder's name.
@@ -162,6 +163,10 @@ is key.
   an open reader comes forward with its chooser (the start field, or Quick
   Open over a folder); a closed one opens on its start page by the same path
   as the popover's Remote Files… (`RelayBarComposition.reopen()`).
+- Each time the file window is asked for, the system log gets one line under
+  RelayBar's identifier, category `file-window`: `shown asked=popover`
+  (Remote Files…), `shown asked=reopen` (opening RelayBar again) or
+  `shown asked=menu` (Open Quickly…). It names no path and no host.
 - While it is open RelayBar has a menu bar, built with AppKit
   (`RelayBarMainMenu`) and installed as the app's main menu when the reader
   opens and whenever its window becomes key; the app's previous menu returns

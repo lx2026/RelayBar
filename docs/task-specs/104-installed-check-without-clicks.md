@@ -1,6 +1,6 @@
 # Task 104 — Testing the installed app without a click
 
-Status: Active
+Status: Implemented; install open
 
 ## Outcome
 

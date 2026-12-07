@@ -358,6 +358,37 @@ final class ReaderHostTests: XCTestCase {
         store.previews.comments.draft = nil
     }
 
+    /// Each way of asking for the file window logs one line that names it, and no path or host.
+    func testEachWayOfAskingForTheFileWindowIsLogged() async throws {
+        let fixture = try HostFixture(showsWindows: false)
+        addTeardownBlock { await fixture.close() }
+        var lines: [String] = []
+        fixture.app.readerWindow.log = { lines.append($0) }
+        await fixture.app.start()
+        fixture.app.remoteFiles()
+        let opened = await waitUntil { fixture.app.reader != nil }
+        XCTAssertTrue(opened)
+        let session = try XCTUnwrap(fixture.app.reader)
+        await session.store.start(modelContext: session.container.mainContext)
+        XCTAssertEqual(lines, ["shown asked=popover"])
+
+        fixture.app.reopen()
+        XCTAssertEqual(lines.last, "shown asked=reopen", "opening RelayBar again with the reader open")
+
+        session.store.window = { nil }
+        let item = NSMenuItem()
+        item.tag = ReaderMenus.Command.openQuickly.rawValue
+        session.menus.performCommand(item)
+        XCTAssertEqual(lines.last, "shown asked=menu")
+
+        await fixture.app.closeReader()?.value
+        fixture.app.reopen()
+        let reopened = await waitUntil { fixture.app.reader != nil }
+        XCTAssertTrue(reopened)
+        XCTAssertEqual(lines, ["shown asked=popover", "shown asked=reopen", "shown asked=menu", "shown asked=reopen"],
+                       "opening RelayBar again with the reader closed")
+    }
+
     /// Closing the reader ends its session with RelayBar: the broker goes and the reader's transfer stops at once.
     func testClosingTheReaderEndsItsSessionAndStopsItsWork() async throws {
         let host = FileManager.default.temporaryDirectory.appendingPathComponent("ReaderCloseHost-\(UUID())")

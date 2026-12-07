@@ -324,8 +324,11 @@ final class RelayBarComposition: ObservableObject {
 
     /// The popover's Remote Files…: the reader on its start page, never the folder last on show. While the reader is
     /// busy with a file operation or a comment, its window only comes forward.
-    func remoteFiles() {
+    func remoteFiles() { showFileWindow(asked: .popover) }
+
+    private func showFileWindow(asked request: FileWindowRequest) {
         guard !stopping else { return }
+        readerWindow.logShown(asked: request)
         Task { await showStartPage() }
     }
 
@@ -358,6 +361,7 @@ final class RelayBarComposition: ObservableObject {
         do { session = try ReaderSession(mount: mount, storage: environment.readerStorage, settings: readerSettings, connector: readerConnector) }
         catch { errorMessage = error.localizedDescription; return }
         reader = session
+        session.menus.broughtForward = { [weak self] in self?.readerWindow.logShown(asked: .menu) }
         let menu = RelayBarMainMenu(reader: session.menus, about: {
             NSApplication.shared.orderFrontStandardAboutPanel(nil)
         }, settings: { [weak self] in self?.showSettings() }, plugins: { [weak self] in self?.showPlugins() },
@@ -394,6 +398,7 @@ final class RelayBarComposition: ObservableObject {
     /// false when there is no reader to bring forward.
     func reopenReader() -> Bool {
         guard let reader, readerClosing == nil else { return false }
+        readerWindow.logShown(asked: .reopen)
         if environment.showsWindows { readerWindow.show(reader) }
         reader.store.presentOpenChooser()
         return true
@@ -402,7 +407,7 @@ final class RelayBarComposition: ObservableObject {
     /// RelayBar was opened again, from the Dock, Finder, Spotlight or Launchpad. The open reader comes forward with
     /// its chooser; a closed one opens on its start page, as Remote Files… opens it.
     func reopen() {
-        if !reopenReader() { remoteFiles() }
+        if !reopenReader() { showFileWindow(asked: .reopen) }
     }
 
     /// Quit RelayBar from the menu bar or Command-Q: while a tunnel runs, it asks once first. The popover's Quit does

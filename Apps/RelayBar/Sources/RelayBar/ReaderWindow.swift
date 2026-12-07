@@ -1,5 +1,6 @@
 import AppKit
 import Composition
+import OSLog
 import ReaderViews
 import ReaderKit
 import SwiftData
@@ -110,6 +111,9 @@ final class ReaderSession {
     func shutDown() async { await shutdown.run() }
 }
 
+/// What asked for the file window: the popover's Remote Files…, opening RelayBar again, or the menu's Open Quickly….
+enum FileWindowRequest: String { case popover, reopen, menu }
+
 /// The reader's window: a hidden title bar with the traffic lights placed by the reader's own chrome.
 @MainActor
 final class ReaderWindowController: NSObject, NSWindowDelegate {
@@ -124,7 +128,15 @@ final class ReaderWindowController: NSObject, NSWindowDelegate {
     /// Called each time the window becomes key.
     var onBecomeKey: (() -> Void)?
 
+    /// Where the line for each showing goes: the system log under RelayBar's identifier. A test replaces it.
+    var log: (String) -> Void = { line in ReaderWindowController.logger.notice("\(line, privacy: .public)") }
+    private nonisolated static let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "com.lx2026.RelayBar",
+                                                   category: "file-window")
+
     init(shell: AppShell) { self.shell = shell }
+
+    /// One line each time the file window is asked for, naming what asked; never a path or a host.
+    func logShown(asked request: FileWindowRequest) { log("shown asked=\(request.rawValue)") }
 
     /// Shows the session's window, making it the first time; a window already open comes forward.
     func show(_ session: ReaderSession) {

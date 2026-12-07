@@ -19,6 +19,8 @@ public final class ReaderMenus: NSObject, NSMenuItemValidation, NSMenuDelegate {
   }
 
   public let store: LibraryStore
+  /// Called each time Open Quickly… brings the window forward; the host logs it.
+  public var broughtForward: () -> Void = {}
   private static let commentSeparator = 9_001
 
   public init(store: LibraryStore) {
@@ -175,6 +177,7 @@ public final class ReaderMenus: NSObject, NSMenuItemValidation, NSMenuDelegate {
     switch command {
     case .openQuickly:
       store.window()?.makeKeyAndOrderFront(nil)
+      broughtForward()
       store.presentOpenChooser()
     case .openFolder: store.showsOpenChooser = false; store.presentOpenPanel()
     case .undo:

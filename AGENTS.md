@@ -34,7 +34,7 @@ The repository holds one Mac app, RelayBar, with the reader inside it, and the m
 
 - Raise the build number above every installed and every published build. Build the release bundle, then notarize and staple it with the maintainer's profile (`docs/system-specs/operations/build-and-release.md`).
 - Back up the installed bundle under `.build/app-backups/`, quit RelayBar normally, install it into `/Applications`, and relaunch it in the background. Do not force-quit it without the owner's word.
-- Test the installed app itself: signature, stapled ticket and Gatekeeper, the reader's remote files through the broker, and the behaviour the change touched. Record the result in the task's verification record and the installation in `build-and-release.md`.
+- Test the installed app itself: signature, stapled ticket and Gatekeeper, the reader's remote files through the broker, and the behaviour the change touched. For remote files, run `/Applications/RelayBar.app/Contents/MacOS/RelayBar --check-remote-files <ssh-host> <remote-folder>`; it needs no click and leaves the running app alone. Record the result in the task's verification record and the installation in `build-and-release.md`.
 - Do all of this without asking for approval, then say what is installed and what is left for the owner to look at.
 
 A local install publishes nothing and is not a deployment.
