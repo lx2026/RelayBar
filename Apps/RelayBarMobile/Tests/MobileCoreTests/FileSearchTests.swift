@@ -397,7 +397,7 @@ private actor TextIndexFixture: RemoteFiles {
   var second = Visit.following("/home/rpmd.md", profile: profile.id, stamp: stamp)
   second.date = first.date.addingTimeInterval(-1)
   let foreign = Visit.following("/other.txt", profile: UUID(), stamp: stamp)
-  let hidden = Visit.following("/home/.frame/notes.json", profile: profile.id, stamp: stamp)
+  let hidden = Visit.following("/home/.relaybar/notes.json", profile: profile.id, stamp: stamp)
   let history = [second, foreign, hidden, first]
   let empty = await index.results("", visits: history, since: nil, waitForIndex: true)
   #expect(empty?.1.map(\.id) == [first.path, second.path])

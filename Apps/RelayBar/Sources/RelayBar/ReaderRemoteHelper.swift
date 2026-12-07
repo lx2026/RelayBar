@@ -53,8 +53,9 @@ DOCUMENTS = \#(pythonSet(PreviewFileTypes.markdown.union(PreviewFileTypes.html))
 SEARCH_TEXT = \#(pythonSet(PreviewFileTypes.markdown.union(["txt", "text"])))
 COMMENT_DOCUMENTS = \#(pythonSet(PreviewFileTypes.commentDocuments))
 SKIPPED = set(\#(SkippedFolders.names.sorted()))
-MARKER = b'Frame Remote Assets 1\n'
 NOFOLLOW = os.O_NOFOLLOW
+\#(namesScript)
+REMOTE_MARKER, MARKER_TEXT, MANIFEST = '.relaybar-remote', 'RelayBar Remote Assets 1\n', '.relaybar-asset.json'
 
 def check_path(path):
     if not isinstance(path, str) or not path.startswith('/') or len(path.encode()) > 16384:
@@ -135,7 +136,7 @@ def read_json(path, maximum=2*1024*1024):
         if s.st_size > maximum: raise ValueError('JSON exceeds 2 MiB.')
         return json.loads(f.read(maximum+1))
 
-def managed(root, create=False):
+def managed(root, create=False, use=False):
     base = os.path.join(root, 'Archive')
     rootfd = directory(root)
     try:
@@ -144,16 +145,19 @@ def managed(root, create=False):
                 os.mkdir('Archive', 0o700, dir_fd=rootfd)
                 d = os.open('Archive', os.O_RDONLY | os.O_DIRECTORY | NOFOLLOW, dir_fd=rootfd)
                 try:
-                    f = os.open('.frame-remote', os.O_WRONLY | os.O_CREAT | os.O_EXCL | NOFOLLOW, 0o600, dir_fd=d)
-                    with os.fdopen(f, 'wb') as out: out.write(MARKER)
+                    f = os.open(REMOTE_MARKER, os.O_WRONLY | os.O_CREAT | os.O_EXCL | NOFOLLOW, 0o600, dir_fd=d)
+                    with os.fdopen(f, 'wb') as out: out.write(MARKER_TEXT.encode())
                 finally: os.close(d)
             except FileExistsError: pass
     finally: os.close(rootfd)
     d = directory(base)
     try:
-        f = os.open('.frame-remote', os.O_RDONLY | NOFOLLOW | os.O_NONBLOCK, dir_fd=d)
+        # Either marker with its own text; an earlier one is renamed and rewritten when the archive is used.
+        name = settle(d, REMOTE_MARKER, MARKER_TEXT, move=create or use)
+        text = MARKER_TEXT if name == REMOTE_MARKER else both(MARKER_TEXT)[1]
+        f = os.open(name, os.O_RDONLY | NOFOLLOW | os.O_NONBLOCK, dir_fd=d)
         with os.fdopen(f, 'rb') as src:
-            if not stat.S_ISREG(os.fstat(src.fileno()).st_mode) or src.read(128) != MARKER:
+            if not stat.S_ISREG(os.fstat(src.fileno()).st_mode) or src.read(128) != text.encode():
                 raise ValueError('This folder was not created by RelayBar.')
     finally: os.close(d)
     return base
@@ -191,12 +195,16 @@ def list_folder(root):
 
 def record_path(root, ident):
     ident = str(uuid.UUID(ident))
-    base = managed(root)
+    base = managed(root, use=True)
     return os.path.join(base, ident)
 
 def record(root, ident):
     folder = record_path(root, ident)
-    data = read_json(os.path.join(folder, '.frame-asset.json'))
+    # An earlier build's record is renamed as it is read.
+    d = directory(folder)
+    try: name = settle(d, MANIFEST)
+    finally: os.close(d)
+    data = read_json(os.path.join(folder, name))
     originals = data.get('originals', [])
     if data.get('version') != 1 or not 1 <= len(originals) <= \#(PreviewLimits.entries):
         raise ValueError('Invalid asset record.')
@@ -225,7 +233,7 @@ def record(root, ident):
     return folder, data
 
 def collection(root):
-    try: base = managed(root)
+    try: base = managed(root, use=True)
     except FileNotFoundError: return dict(records=[])
     d = directory(base)
     try: names = os.listdir(d)
@@ -265,8 +273,9 @@ def drop_record(folder):
     # Only this manifest and the then-empty record folder; never recursive deletion. The files have
     # already moved, so metadata that cannot be removed stays behind instead of failing the operation.
     try:
-        if os.listdir(folder)==['.frame-asset.json']:
-            os.unlink(os.path.join(folder,'.frame-asset.json')); os.rmdir(folder)
+        names=os.listdir(folder)
+        if len(names)==1 and names[0] in both(MANIFEST):
+            os.unlink(os.path.join(folder,names[0])); os.rmdir(folder)
     except OSError: pass
 
 def move_one(source, destination, expected):
@@ -350,7 +359,7 @@ def mutate(q):
         folder,data=record(root,q['recordID'])
         identities=data.get('identities')
         # Any other file would be stranded in the record folder, so nothing is restored.
-        extra=sorted(set(os.listdir(filesystem_path(folder)))-{'.frame-asset.json'}-{os.path.basename(p) for p in data['originals']})
+        extra=sorted(set(os.listdir(filesystem_path(folder)))-set(both(MANIFEST))-{os.path.basename(p) for p in data['originals']})
         if extra: raise ValueError('The archive record also holds other files; nothing was restored: '+', '.join(extra[:20]))
         pairs=[]
         for index,original in enumerate(data['originals']):
@@ -380,13 +389,13 @@ def mutate(q):
         fd,s=snapshot(path,e); identities.append(identity(s)); os.close(fd)
     base=managed(root,True); ident=str(uuid.uuid4()); folder=filesystem_path(os.path.join(base,ident))
     os.mkdir(folder,0o700)
-    manifest=os.path.join(folder,'.frame-asset.json')
+    manifest=os.path.join(folder,MANIFEST)
     with open(manifest,'x',encoding='utf8') as f:
         json.dump(dict(version=1,originals=originals,identities=identities),f); f.flush(); os.fsync(f.fileno())
     pairs=[(e['path'],os.path.join(folder,e['name']),e['fingerprint']) for e in members]
     try: move_group(pairs)
     except:
-        if os.listdir(folder)==['.frame-asset.json']: os.unlink(manifest); os.rmdir(folder)
+        if os.listdir(folder)==[MANIFEST]: os.unlink(manifest); os.rmdir(folder)
         raise
     return dict(recordID=ident)
 
@@ -539,7 +548,7 @@ try:
             except FileNotFoundError: pass
             except (ValueError, OSError):
                 # A malformed comments sidecar must not interrupt the page resource batch.
-                if '/.frame/comments/' not in path: raise
+                if not any('/%s/comments/' % n in path for n in both('.relaybar')): raise
         result=dict(entries=entries)
     elif action=='stat':
         for e in q['members']:

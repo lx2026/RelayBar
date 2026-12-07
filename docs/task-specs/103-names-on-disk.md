@@ -1,6 +1,6 @@
 # Task 103 — RelayBar's names on disk
 
-Status: Active
+Status: Implemented; install open
 
 ## Outcome
 

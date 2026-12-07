@@ -121,9 +121,9 @@ final class LiveLoopbackTests: XCTestCase {
         XCTAssertEqual(names.names?.folders, ["one", "one/two", "one/two/three"])
         input = HostAssetInput(action: "saveComments", root: root.path)
         input.document = doc.path; input.fingerprint = "none"
-        input.commentText = #"{"format":"frame-comments","version":1,"comments":[{"id":"one","body":"Check this.","quote":{"exact":"lighthouse"}}]}"#
+        input.commentText = #"{"format":"relaybar-comments","version":1,"comments":[{"id":"one","body":"Check this.","quote":{"exact":"lighthouse"}}]}"#
         let saved = try await service.readerAsset(server: server, input: input)
-        let url = nested.appendingPathComponent(".frame/comments/report.md.json")
+        let url = nested.appendingPathComponent(".relaybar/comments/report.md.json")
         XCTAssertEqual(try String(contentsOf: url, encoding: .utf8), input.commentText)
         input.fingerprint = try XCTUnwrap(saved.comments?.fingerprint)
         let external = try XCTUnwrap(input.commentText).replacingOccurrences(of: "Check this.", with: "Updated elsewhere.")

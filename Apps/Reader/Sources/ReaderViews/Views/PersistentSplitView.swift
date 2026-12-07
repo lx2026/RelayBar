@@ -1,10 +1,13 @@
 import AppKit
+import DocumentReview
 import ReaderKit
 import SwiftUI
 
 /// The library and reader columns. A native splitter gives the resize cursor and remembers the library's width.
 struct ColumnSplitView<First: View, Second: View>: NSViewControllerRepresentable {
-  static var autosaveName: String { "Frame.Workspace.Sidebar.v2" }
+  static var autosaveName: String { "Reader.Workspace.Sidebar.v2" }
+  /// The key AppKit saves the columns' sizes under, in the standard defaults.
+  static func sizesKey(_ name: String) -> String { "NSSplitView Subview Frames \(name)" }
   static var minimumFirst: CGFloat { 200 }
   static var maximumFirst: CGFloat { 420 }
   static var defaultFirst: CGFloat { 260 }
@@ -17,6 +20,8 @@ struct ColumnSplitView<First: View, Second: View>: NSViewControllerRepresentable
     controller.splitView = ColumnDividerView()
     controller.splitView.isVertical = true
     controller.splitView.dividerStyle = .thin
+    // Sizes saved under the name an earlier build used move to this one, so the library keeps its width.
+    EarlierNames.moveDefaults(Self.autosaveName, keys: [Self.sizesKey], in: .standard, kind: "split-view")
     controller.splitView.autosaveName = Self.autosaveName
     controller.splitView.setAccessibilityLabel("Folders width")
     let firstHost = NSHostingController(rootView: styled(first))

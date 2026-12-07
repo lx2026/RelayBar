@@ -1,3 +1,4 @@
+import DocumentReview
 import PreviewSupport
 import RemoteFileProtocol
 import AssetGrouping
@@ -254,7 +255,7 @@ final class RemoteFileBroker {
                 guard entries.count <= PreviewLimits.entries else { throw HostError("This folder exceeds 10,000 entries. Open a smaller folder.") }
                 let listing = broker.keep(Listing(sourceID: sourceID, path: path, entries: entries, date: .now, sftp: sftp))
                 // Search and comments need the helper, so a host without one opens no library.
-                let library = sftp == nil && openLibrary && !path.split(separator: "/").contains(where: { $0.lowercased() == ".frame" })
+                let library = sftp == nil && openLibrary && !ReaderReservedNames.isReserved(path: path)
                     ? broker.openLibrary(sourceID, path, id) : nil
                 return HostListing(id: listing, entries: entries, libraryID: library, limited: sftp != nil)
             }
@@ -475,7 +476,7 @@ final class RemoteFileBroker {
             let reply = try await review(libraryID, action: text == nil ? "readComments" : "saveComments") { input in
                 let prefix = input.root == "/" ? "/" : input.root + "/"
                 guard RemoteFileRules.validPath(document), document.hasPrefix(prefix), document.utf8.count > prefix.utf8.count,
-                      !document.split(separator: "/").contains(where: { $0.lowercased() == ".frame" }),
+                      !ReaderReservedNames.isReserved(path: document),
                       PreviewFileTypes.commentDocuments.contains((document as NSString).pathExtension.lowercased()) else {
                     throw HostError("Choose a document inside the opened library.")
                 }
@@ -596,7 +597,7 @@ final class RemoteFileBroker {
             } catch let error as RemoteFileError where error == .commandFailed("The remote path wasn’t found.") {
                 continue
             } catch {
-                if path.contains("/.frame/comments/") { continue }
+                if ReaderReservedNames.isReserved(path: path) { continue }
                 throw error
             }
         }

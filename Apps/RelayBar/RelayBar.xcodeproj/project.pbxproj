@@ -33,6 +33,7 @@
 		4000000000000000000000A1 /* ReaderWindow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3000000000000000000000A1 /* ReaderWindow.swift */; };
 		4000000000000000000000A2 /* MainMenu.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3000000000000000000000A2 /* MainMenu.swift */; };
 		4000000000000000000000A5 /* ReaderCarryOver.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3000000000000000000000A5 /* ReaderCarryOver.swift */; };
+		4000000000000000000000A6 /* ReaderRemoteNames.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3000000000000000000000A6 /* ReaderRemoteNames.swift */; };
 		4000000000000000000000A3 /* ReaderKit in Frameworks */ = {isa = PBXBuildFile; productRef = 70000000000000000000000B /* ReaderKit */; };
 		4000000000000000000000A4 /* ReaderViews in Frameworks */ = {isa = PBXBuildFile; productRef = 70000000000000000000000C /* ReaderViews */; };
 		400000000000000000000045 /* RemoteFileProtocol in Frameworks */ = {isa = PBXBuildFile; productRef = 700000000000000000000005 /* RemoteFileProtocol */; };
@@ -46,6 +47,7 @@
 		400000000000000000000047 /* Composition in Frameworks */ = {isa = PBXBuildFile; productRef = 700000000000000000000007 /* Composition */; };
 		400000000000000000000048 /* PreviewSupport in Frameworks */ = {isa = PBXBuildFile; productRef = 700000000000000000000008 /* PreviewSupport */; };
 		40000000000000000000004A /* HouseStyle in Frameworks */ = {isa = PBXBuildFile; productRef = 70000000000000000000000A /* HouseStyle */; };
+		40000000000000000000004B /* DocumentReview in Frameworks */ = {isa = PBXBuildFile; productRef = 70000000000000000000000D /* DocumentReview */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -77,6 +79,7 @@
 		3000000000000000000000A1 /* ReaderWindow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReaderWindow.swift; sourceTree = "<group>"; };
 		3000000000000000000000A2 /* MainMenu.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MainMenu.swift; sourceTree = "<group>"; };
 		3000000000000000000000A5 /* ReaderCarryOver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReaderCarryOver.swift; sourceTree = "<group>"; };
+		3000000000000000000000A6 /* ReaderRemoteNames.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReaderRemoteNames.swift; sourceTree = "<group>"; };
 		300000000000000000000035 /* RelayBarComposition.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RelayBarComposition.swift; sourceTree = "<group>"; };
 		300000000000000000000036 /* RelayPreferences.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RelayPreferences.swift; sourceTree = "<group>"; };
 		30000000000000000000003A /* RelayPlugins.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RelayPlugins.swift; sourceTree = "<group>"; };
@@ -95,6 +98,7 @@
 				400000000000000000000047 /* Composition in Frameworks */,
 				400000000000000000000048 /* PreviewSupport in Frameworks */,
 				40000000000000000000004A /* HouseStyle in Frameworks */,
+				40000000000000000000004B /* DocumentReview in Frameworks */,
 				4000000000000000000000A3 /* ReaderKit in Frameworks */,
 				4000000000000000000000A4 /* ReaderViews in Frameworks */,
 				40000000000000000000001D /* Sparkle in Frameworks */,
@@ -143,6 +147,7 @@
 				300000000000000000000031 /* RemoteFileBroker.swift */,
 				300000000000000000000032 /* ReaderRemoteHelper.swift */,
 				300000000000000000000099 /* ReaderRemoteReview.swift */,
+				3000000000000000000000A6 /* ReaderRemoteNames.swift */,
 				3000000000000000000000A1 /* ReaderWindow.swift */,
 				3000000000000000000000A2 /* MainMenu.swift */,
 				3000000000000000000000A5 /* ReaderCarryOver.swift */,
@@ -205,6 +210,7 @@
 				700000000000000000000004 /* Sparkle */,
 				70000000000000000000000B /* ReaderKit */,
 				70000000000000000000000C /* ReaderViews */,
+				70000000000000000000000D /* DocumentReview */,
 			);
 			productName = RelayBar;
 			productReference = 300000000000000000000000 /* RelayBar.app */;
@@ -308,6 +314,7 @@
 				400000000000000000000031 /* RemoteFileBroker.swift in Sources */,
 				400000000000000000000032 /* ReaderRemoteHelper.swift in Sources */,
 				400000000000000000000099 /* ReaderRemoteReview.swift in Sources */,
+				4000000000000000000000A6 /* ReaderRemoteNames.swift in Sources */,
 				4000000000000000000000A1 /* ReaderWindow.swift in Sources */,
 				4000000000000000000000A2 /* MainMenu.swift in Sources */,
 				4000000000000000000000A5 /* ReaderCarryOver.swift in Sources */,
@@ -354,6 +361,7 @@
 		70000000000000000000000A /* HouseStyle */ = {isa = XCSwiftPackageProductDependency; package = 800000000000000000000005; productName = HouseStyle; };
 		70000000000000000000000B /* ReaderKit */ = {isa = XCSwiftPackageProductDependency; package = 800000000000000000000006; productName = ReaderKit; };
 		70000000000000000000000C /* ReaderViews */ = {isa = XCSwiftPackageProductDependency; package = 800000000000000000000006; productName = ReaderViews; };
+		70000000000000000000000D /* DocumentReview */ = {isa = XCSwiftPackageProductDependency; package = 800000000000000000000005; productName = DocumentReview; };
 /* End XCSwiftPackageProductDependency section */
 
 /* Begin XCBuildConfiguration section */
@@ -404,7 +412,7 @@
 				CODE_SIGN_STYLE = Automatic;
 				CODE_SIGN_ENTITLEMENTS = Packaging/RelayBar.entitlements;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 39;
+				CURRENT_PROJECT_VERSION = 40;
 				DEAD_CODE_STRIPPING = YES;
 				ENABLE_DEBUG_DYLIB = NO;
 				ENABLE_HARDENED_RUNTIME = YES;
@@ -430,7 +438,7 @@
 				CODE_SIGN_STYLE = Automatic;
 				CODE_SIGN_ENTITLEMENTS = Packaging/RelayBar.entitlements;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 39;
+				CURRENT_PROJECT_VERSION = 40;
 				DEAD_CODE_STRIPPING = YES;
 				DEPLOYMENT_POSTPROCESSING = YES;
 				ENABLE_HARDENED_RUNTIME = YES;

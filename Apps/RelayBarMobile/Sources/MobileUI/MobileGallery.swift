@@ -358,7 +358,7 @@
           let quote = "Dropping layout exemplars costs nine points of preference."
           if try await demo.comments(for: study.path) == nil {
             let fixture = try CommentsFile(data: Data(#"""
-              {"format":"frame-comments","version":1,"comments":[
+              {"format":"relaybar-comments","version":1,"comments":[
                 {"id":"comparison","status":"open","created":"2026-11-20T09:00:00Z",
                  "body":"Check the comparison against the previous run.","quote":{"exact":"\#(quote)"},
                  "replies":[{"author":"Reviewer","body":"The baseline matches Table 2."}]},

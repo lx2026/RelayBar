@@ -4,16 +4,18 @@ import SwiftData
 import XCTest
 @testable import ReaderKit
 
-/// `.frame` holds the reader's own files. It is in no listing, count, scan or search, in either kind of library, with the
-/// Comments plugin on or off; other dot names are counted and shown as before.
+/// `.relaybar` holds the reader's own files, as `.frame` did for an earlier build. Neither is in any listing, count, scan
+/// or search, in either kind of library, with the Comments plugin on or off; other dot names are counted and shown as
+/// before.
 @MainActor
 final class ReservedFolderTests: XCTestCase {
   private var catalogs: [ModelContainer] = []
 
   private func makeStore() async throws -> (LibraryStore, URL) {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent("ReaderReserved-\(UUID())")
-    let files = ["report.md", "notes/plan.md", ".frame/comments/report.md.json", "notes/.frame/comments/plan.md.json",
-                 ".frame/stray.md", ".hidden.md", "notes/.frame/comments/inside.png"]
+    let files = ["report.md", "notes/plan.md", ".relaybar/comments/report.md.json", "notes/.relaybar/comments/plan.md.json",
+                 ".relaybar/stray.md", ".hidden.md", "notes/.relaybar/comments/inside.png", ".frame/comments/report.md.json",
+                 "notes/.frame/stray.md"]
     for name in files {
       let url = root.appendingPathComponent(name)
       try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -33,7 +35,7 @@ final class ReservedFolderTests: XCTestCase {
   }
 
   private func assertHidden(_ store: LibraryStore, _ note: String, file: StaticString = #filePath, line: UInt = #line) async throws {
-    XCTAssertFalse(store.subfolders.map(\.name).contains(".frame"), note, file: file, line: line)
+    XCTAssertFalse(store.subfolders.map(\.name).contains { ReaderReservedNames.isReserved($0) }, note, file: file, line: line)
     XCTAssertEqual(store.hiddenCount(in: ""), 1, "only .hidden.md is counted: \(note)", file: file, line: line)
     store.revealHidden(in: "")
     XCTAssertEqual(Set(store.visiblePhotos.map(\.name)), [".hidden.md", "report.md"], note, file: file, line: line)
@@ -65,9 +67,10 @@ final class ReservedFolderTests: XCTestCase {
     try await assertHidden(store, "plugin off")
     // The scanners themselves leave it out.
     let rootID = UUID()
-    XCTAssertFalse(try FileScanner.directory(rootURL: root, rootID: rootID, path: "").rootFolder.children.contains { $0.name == ".frame" })
+    XCTAssertFalse(try FileScanner.directory(rootURL: root, rootID: rootID, path: "").rootFolder.children.contains { ReaderReservedNames.isReserved($0.name) })
     XCTAssertFalse(try FileScanner.directory(rootURL: root, rootID: rootID, path: "notes").files.contains { ReaderReservedNames.isReserved(path: $0.relativePath) })
-    XCTAssertThrowsError(try FileScanner.directory(rootURL: root, rootID: rootID, path: "notes/.frame/comments"))
+    XCTAssertThrowsError(try FileScanner.directory(rootURL: root, rootID: rootID, path: "notes/.relaybar/comments"))
+    XCTAssertThrowsError(try FileScanner.scan(rootURL: root.appendingPathComponent(".relaybar"), rootID: rootID))
     XCTAssertThrowsError(try FileScanner.scan(rootURL: root.appendingPathComponent(".frame"), rootID: rootID))
     let scan = try FileScanner.scan(rootURL: root, rootID: rootID)
     XCTAssertFalse(scan.files.contains { ReaderReservedNames.isReserved(path: $0.relativePath) })
@@ -76,15 +79,17 @@ final class ReservedFolderTests: XCTestCase {
 
   func testRemoteListingsLeaveItOut() async throws {
     let source = HostSource(id: String(repeating: "c", count: 64), name: "Fixture")
-    let folders: [HostEntry] = [".frame", ".cache", "notes"].map { HostEntry(name: $0, path: "/docs/" + $0, directory: true, size: 0, modified: "") }
-    let files: [HostEntry] = ["report.md", ".frame.md"].map { HostEntry(name: $0, path: "/docs/" + $0, directory: false, size: 4, modified: "") }
+    let folders: [HostEntry] = [".relaybar", ".frame", ".cache", "notes"].map { HostEntry(name: $0, path: "/docs/" + $0, directory: true, size: 0, modified: "") }
+    let files: [HostEntry] = ["report.md", ".relaybar.md"].map { HostEntry(name: $0, path: "/docs/" + $0, directory: false, size: 4, modified: "") }
     let client = RelayRemoteClient(host: HostFixture.listing(folders + files))
-    do {
-      _ = try await client.list(source: source, path: "/docs/.Frame/comments")
-      XCTFail("A manually entered reserved folder opened")
-    } catch { XCTAssertTrue(error.localizedDescription.contains("stores comments")) }
+    for path in ["/docs/.RelayBar/comments", "/docs/.Frame/comments"] {
+      do {
+        _ = try await client.list(source: source, path: path)
+        XCTFail("A manually entered reserved folder opened: \(path)")
+      } catch { XCTAssertTrue(error.localizedDescription.contains("stores comments"), path) }
+    }
     let result = try await client.list(source: source, path: "/docs")
     XCTAssertEqual(result.rootFolder.children.map(\.name).sorted(), [".cache", "notes"], "other dot folders are still listed for the Show row")
-    XCTAssertEqual(result.files.map(\.name).sorted(), [".frame.md", "report.md"])
+    XCTAssertEqual(result.files.map(\.name).sorted(), [".relaybar.md", "report.md"])
   }
 }

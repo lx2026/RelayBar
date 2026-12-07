@@ -50,7 +50,7 @@ import XCTest
         _ = try await owner.search(libraryID: library, query: "needle")
         await assertRefused { try await other.names(libraryID: library) }
         _ = try await owner.names(libraryID: library)
-        for invalid in ["/other/doc.md", "/docs/../doc.md", "/docs/.frame/comments/file.json", "/docs/movie.mp4", "/docs/"] {
+        for invalid in ["/other/doc.md", "/docs/../doc.md", "/docs/.relaybar/comments/file.json", "/docs/movie.mp4", "/docs/"] {
             let refused = await message { try await owner.comments(libraryID: library, document: invalid, text: "{}", expected: "none") }
             XCTAssertEqual(refused, "Choose a document inside the opened library.", invalid)
         }

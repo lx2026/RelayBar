@@ -39,3 +39,4 @@ Task verification reports record automated, visual, manual, security, and live-s
 - [Task 097 — Paired macOS Beta 6](097-paired-macos-beta-6.md)
 - [Task 098 — Remote Files start page](098-start-page.md)
 - [Task 100 — One file window](100-one-file-window.md)
+- [Task 103 — RelayBar's names on disk](103-names-on-disk.md)

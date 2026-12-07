@@ -82,7 +82,7 @@ public enum CommentsError: Error, Equatable, LocalizedError {
 
 /// A version 1 comments file. Fields the reader does not know, at every level, are kept as they were read.
 public struct CommentsFile: Equatable, Sendable {
-  public static let format = "frame-comments"
+  public static let format = "relaybar-comments"
   public static let version = 1
   public static let answerInstructions = "Set a comment’s status to `resolved` or append a reply with `author`, `created` and `body` to its `replies`, leaving every other field as it is."
   public static let about = "Review comments made in RelayBar on the document below. Each comment quotes the passage it is attached to. Lines are 1-based lines of the document's source as it was when this file was last written. " + answerInstructions
@@ -92,17 +92,19 @@ public struct CommentsFile: Equatable, Sendable {
   public static let maximumBody = 10_000
   public static let maximumQuote = 2_000
   public static let maximumContext = 64
-  /// The reserved folder beside a document, and the folder inside it that holds comments.
-  public static let folder = ".frame"
+  /// The reserved folder beside a document, and the folder inside it that holds comments. What an earlier build named
+  /// it is reserved too (`ReaderReservedNames`) and renamed to this when a document's comments are read or saved.
+  public static let folder = ".relaybar"
   public static let subfolder = "comments"
 
   public private(set) var json: CommentsJSON
   public private(set) var comments: [ReaderComment]
 
-  /// Reads a file another program may have written. Anything that is not a version 1 comments file is refused.
+  /// Reads a file another program may have written. Anything that is not a version 1 comments file is refused. A file
+  /// an earlier build wrote, with its `format`, is read alike.
   public init(data: Data) throws {
     guard data.count <= Self.maximumBytes, let json = try? CommentsJSON.parse(data) else { throw CommentsError.unreadable }
-    guard json.isObject, json["format"]?.string == Self.format, json["version"]?.integer == Self.version,
+    guard json.isObject, let format = json["format"]?.string, EarlierNames.both(Self.format).contains(format), json["version"]?.integer == Self.version,
           json["document"].map(\.isObject) ?? true, json["about"].map({ $0.string != nil }) ?? true else { throw CommentsError.unreadable }
     let items = json["comments"].map { $0.array } ?? []
     guard let items, items.count <= Self.maximumComments else { throw CommentsError.unreadable }
@@ -171,15 +173,18 @@ public struct CommentsFile: Equatable, Sendable {
     json.set("comments", .array(items))
   }
 
-  /// Records the document's name, hash and modified time and the lines where each comment was found.
+  /// Records the document's name, hash and modified time and the lines where each comment was found. Every save goes
+  /// through here, so it also writes the current `format`, and the current `about` in place of an earlier build's
+  /// default one; an `about` written any other way is kept.
   public mutating func update(document: CommentDocumentFacts, lines: [String: CommentLineRange]) {
+    json.set("format", .string(Self.format))
     var record = json["document"] ?? .object([])
     record.set("name", .string(document.name))
     record.set("path", .string("../../" + document.name))
     if let sha256 = document.sha256 { record.set("sha256", .string(sha256)) }
     if let modified = document.modified { record.set("modified", .string(Self.timestamp(modified))) }
     json.set("document", record)
-    if json["about"] == nil { json.set("about", .string(Self.about)) }
+    if json["about"] == nil || json["about"]?.string == EarlierNames.earlier(Self.about) { json.set("about", .string(Self.about)) }
     guard !lines.isEmpty, var items = json["comments"]?.array else { return }
     for (index, comment) in comments.enumerated() {
       guard let range = lines[comment.id] else { continue }

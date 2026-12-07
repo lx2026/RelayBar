@@ -202,7 +202,7 @@ final class CommentsPageTests: XCTestCase {
     XCTAssertEqual((json["document"] as? [String: Any])?["sha256"] as? String, digest)
     let id = try XCTUnwrap(comment["id"] as? String)
     let copy = session.comments.markdown(documentPath: "notes/report.md")
-    XCTAssertTrue(copy.hasPrefix("`notes/.frame/comments/report.md.json`\n\n" + CommentsFile.answerInstructions))
+    XCTAssertTrue(copy.hasPrefix("`notes/.relaybar/comments/report.md.json`\n\n" + CommentsFile.answerInstructions))
     XCTAssertTrue(copy.contains("### Line \(line(of: "revenue grew", in: report)) · `\(id)`"))
     try await waitFor("the passage is marked") { session.comments.entries.first?.placement == .found }
     let marked = try await marks(session)
@@ -394,7 +394,7 @@ final class CommentsPageTests: XCTestCase {
     let root = try library(["report.md": report])
     let url = root.appendingPathComponent(CommentsFile.path(for: "report.md"))
     try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-    let bytes = Data(#"{"format": "frame-comments", "version": 2, "comments": []}"#.utf8)
+    let bytes = Data(#"{"format": "relaybar-comments", "version": 2, "comments": []}"#.utf8)
     try bytes.write(to: url)
     let session = try await open(root, "report.md")
     try await waitFor("the file is read") { session.comments.isUnreadable }

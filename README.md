@@ -68,10 +68,10 @@ Markdown uses one shared renderer: highlighted code with Copy, typeset math, fro
 
 Use **⌘F** to find text in the open document; **⌘G** and **⇧⌘G** move between matches.
 
-Select a passage and choose **Comment** or press **⌥⌘M**. Comments are saved beside the document in `.frame/comments/<filename>.json`, on this Mac or over SSH on the host, and that folder is hidden in the reader. For `notes/report.md`, open `notes/.frame/comments/report.md.json`. Version 1 records the document path and hash; each comment has an ID, status, body, quote with surrounding context, view and creation time, and can have source lines, an edit time and replies. Copy All includes the file path and IDs. Three lines for a project's AGENTS.md:
+Select a passage and choose **Comment** or press **⌥⌘M**. Comments are saved beside the document in `.relaybar/comments/<filename>.json`, on this Mac or over SSH on the host, and that folder is hidden in the reader. For `notes/report.md`, open `notes/.relaybar/comments/report.md.json`. Comments an earlier build saved in `.frame/comments/` move to `.relaybar/comments/` the first time the reader opens them. Version 1 records the document path and hash; each comment has an ID, status, body, quote with surrounding context, view and creation time, and can have source lines, an edit time and replies. Copy All includes the file path and IDs. Three lines for a project's AGENTS.md:
 
 ```text
-Read review notes in the document's sibling .frame/comments/<filename>.json.
+Read review notes in the document's sibling .relaybar/comments/<filename>.json.
 Answer by comment ID: append a reply with author, created (ISO 8601) and body, or set status to resolved.
 Preserve every other field and reread the file before saving concurrent edits.
 ```

@@ -230,7 +230,7 @@ private actor ReviewPeer {
   private func stats(_ paths: [String]) -> [HostEntry] {
     statCount += 1
     var entries = [entry]
-    let path = "/docs/nested/.frame/comments/plan.md.json"
+    let path = "/docs/nested/.relaybar/comments/plan.md.json"
     if paths.contains(path), file != nil {
       entries.append(HostEntry(name: "plan.md.json", path: path, directory: false, size: 100, modified: entry.modified, fingerprint: stamp))
     }

@@ -667,7 +667,8 @@ final class FolderOpeningTests: XCTestCase {
     try await waitFor("the scan") { store.libraryScan.phase == .finished }
     let log = try OSLogStore(scope: .currentProcessIdentifier)
     let entries = try log.getEntries(at: log.position(date: started),
-                                     matching: NSPredicate(format: "subsystem == %@", "com.lx2026.Frame"))
+                                     matching: NSPredicate(format: "subsystem == %@",
+                                                           Bundle.main.bundleIdentifier ?? "com.lx2026.RelayBar"))
       .compactMap { $0 as? OSLogEntryLog }.map(\.composedMessage)
     XCTAssertTrue(entries.contains { $0.hasPrefix("Top-level listing: ") && $0.contains("1 folders, 1 files") }, "\(entries)")
     XCTAssertTrue(entries.contains { $0.hasPrefix("Library open: ") }, "\(entries)")

@@ -104,9 +104,9 @@ final class DocumentFindTests: XCTestCase {
   }
 
   func testCommentFilesAreOutsideThePreviewResourceNamespace() async throws {
-    let root = try makeSearchLibrary(self, ["notes/.frame/comments/report.md.json": "private", "notes/report.md": "public"])
+    let root = try makeSearchLibrary(self, ["notes/.relaybar/comments/report.md.json": "private", "notes/report.md": "public"])
     let resources = DocumentResources(location: .local(root))
-    for path in ["notes/.frame/comments/report.md.json", "notes/.FRAME/comments/report.md.json"] {
+    for path in ["notes/.relaybar/comments/report.md.json", "notes/.RELAYBAR/comments/report.md.json"] {
       do { _ = try await resources.data(at: path); XCTFail("Reserved path was accepted") }
       catch { XCTAssertEqual(error.localizedDescription, "Resource outside this folder.") }
     }

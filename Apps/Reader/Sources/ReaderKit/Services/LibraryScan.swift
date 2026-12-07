@@ -5,7 +5,7 @@ import PreviewSupport
 
 /// The reader's own lines in the unified log. Counts and durations only: never a name or a path.
 enum ReaderLog {
-  static let library = Logger(subsystem: "com.lx2026.Frame", category: "library")
+  static let library = Logger(subsystem: Bundle.main.bundleIdentifier ?? "com.lx2026.RelayBar", category: "library")
   static func milliseconds(_ duration: Duration) -> Int {
     Int(duration.components.seconds * 1_000 + duration.components.attoseconds / 1_000_000_000_000_000)
   }

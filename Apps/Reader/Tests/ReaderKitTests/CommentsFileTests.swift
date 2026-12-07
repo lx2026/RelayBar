@@ -20,11 +20,13 @@ final class CommentsFileTests: XCTestCase {
   }
 
   func testTheFileLivesInTheReservedFolderBesideTheDocument() {
-    XCTAssertEqual(CommentsFile.path(for: "notes/report.md"), "notes/.frame/comments/report.md.json")
-    XCTAssertEqual(CommentsFile.path(for: "report.md"), ".frame/comments/report.md.json")
-    XCTAssertTrue(ReaderReservedNames.isReserved(".frame"))
-    XCTAssertFalse(ReaderReservedNames.isReserved(".frames"))
-    XCTAssertTrue(ReaderReservedNames.isReserved(path: "notes/.frame/comments/report.md.json"))
+    XCTAssertEqual(CommentsFile.path(for: "notes/report.md"), "notes/.relaybar/comments/report.md.json")
+    XCTAssertEqual(CommentsFile.path(for: "report.md"), ".relaybar/comments/report.md.json")
+    XCTAssertTrue(ReaderReservedNames.isReserved(".relaybar"))
+    XCTAssertFalse(ReaderReservedNames.isReserved(".relaybars"))
+    XCTAssertTrue(ReaderReservedNames.isReserved(".frame"), "the name an earlier build used")
+    XCTAssertTrue(ReaderReservedNames.isReserved(".RelayBar"))
+    XCTAssertTrue(ReaderReservedNames.isReserved(path: "notes/.relaybar/comments/report.md.json"))
     XCTAssertFalse(ReaderReservedNames.isReserved(path: "notes/frame/report.md"))
   }
 
@@ -35,10 +37,10 @@ final class CommentsFileTests: XCTestCase {
     let added = comment(id: "8F3A")
     let snapshot = try storage.apply(.add(added), documentPath: "notes/report.md", document: facts, lines: [:])
     XCTAssertEqual(snapshot.state.comments.map(\.id), ["8F3A"])
-    let url = root.appendingPathComponent("notes/.frame/comments/report.md.json")
+    let url = root.appendingPathComponent("notes/.relaybar/comments/report.md.json")
     let text = try String(contentsOf: url, encoding: .utf8)
     let json = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any])
-    XCTAssertEqual(json["format"] as? String, "frame-comments")
+    XCTAssertEqual(json["format"] as? String, "relaybar-comments")
     XCTAssertEqual(json["version"] as? Int, 1)
     XCTAssertEqual(json["about"] as? String, CommentsFile.about)
     let document = try XCTUnwrap(json["document"] as? [String: Any])
@@ -53,7 +55,7 @@ final class CommentsFileTests: XCTestCase {
     XCTAssertEqual((saved["lines"] as? [String: Any])?["start"] as? Int, 3)
     XCTAssertNil(saved["replies"], "The reader never writes replies")
     // Indented, one field per line, with the known fields in the documented order.
-    XCTAssertTrue(text.hasPrefix("{\n  \"format\": \"frame-comments\",\n  \"version\": 1,\n  \"about\": "))
+    XCTAssertTrue(text.hasPrefix("{\n  \"format\": \"relaybar-comments\",\n  \"version\": 1,\n  \"about\": "))
     XCTAssertTrue(text.hasSuffix("}\n"))
     // Nothing else was left in the folder.
     XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: url.deletingLastPathComponent().path), ["report.md.json"])
@@ -65,7 +67,7 @@ final class CommentsFileTests: XCTestCase {
     let first = comment(id: "one"), second = comment("Second thought.", id: "two")
     _ = try storage.apply(.add(first), documentPath: "notes/report.md", document: facts, lines: [:])
     _ = try storage.apply(.add(second), documentPath: "notes/report.md", document: facts, lines: [:])
-    let url = root.appendingPathComponent("notes/.frame/comments/report.md.json")
+    let url = root.appendingPathComponent("notes/.relaybar/comments/report.md.json")
     // An agent rewrites the file: a reply, a resolved status and fields of its own at every level.
     var json = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
     json["about"] = "Original instructions."
@@ -102,17 +104,17 @@ final class CommentsFileTests: XCTestCase {
   func testAFileReaderCannotReadIsLeftByteForByte() throws {
     let root = try library()
     let storage = LocalCommentStorage(root: root)
-    let folder = root.appendingPathComponent("notes/.frame/comments")
+    let folder = root.appendingPathComponent("notes/.relaybar/comments")
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     let url = folder.appendingPathComponent("report.md.json")
     let cases: [String] = [
-      #"{"format": "frame-comments", "version": 2, "comments": []}"#,
-      #"{"format": "frame-comments", "version": 1, "comments": [ "#,
+      #"{"format": "relaybar-comments", "version": 2, "comments": []}"#,
+      #"{"format": "relaybar-comments", "version": 1, "comments": [ "#,
       "not json at all",
       #"{"format": "something-else", "version": 1, "comments": []}"#,
-      #"{"format": "frame-comments", "version": 1, "comments": [{"id": "a", "body": "x", "status": "wontfix", "quote": {"exact": "q"}}]}"#,
-      #"{"format": "frame-comments", "version": 1, "comments": [{"id": "a", "body": "x", "status": "open", "quote": {"exact": "q"}}, {"id": "a", "body": "y", "status": "open", "quote": {"exact": "q"}}]}"#,
-      #"{"format": "frame-comments", "version": 1.0, "comments": []}"#,
+      #"{"format": "relaybar-comments", "version": 1, "comments": [{"id": "a", "body": "x", "status": "wontfix", "quote": {"exact": "q"}}]}"#,
+      #"{"format": "relaybar-comments", "version": 1, "comments": [{"id": "a", "body": "x", "status": "open", "quote": {"exact": "q"}}, {"id": "a", "body": "y", "status": "open", "quote": {"exact": "q"}}]}"#,
+      #"{"format": "relaybar-comments", "version": 1.0, "comments": []}"#,
     ]
     for text in cases {
       let bytes = Data(text.utf8)
@@ -132,7 +134,7 @@ final class CommentsFileTests: XCTestCase {
     let root = try library()
     let elsewhere = root.appendingPathComponent("elsewhere")
     try FileManager.default.createDirectory(at: elsewhere, withIntermediateDirectories: true)
-    try FileManager.default.createSymbolicLink(at: root.appendingPathComponent("notes/.frame"), withDestinationURL: elsewhere)
+    try FileManager.default.createSymbolicLink(at: root.appendingPathComponent("notes/.relaybar"), withDestinationURL: elsewhere)
     XCTAssertThrowsError(try LocalCommentStorage(root: root).apply(.add(comment()), documentPath: "notes/report.md", document: facts, lines: [:]))
     XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: elsewhere.path), [])
   }

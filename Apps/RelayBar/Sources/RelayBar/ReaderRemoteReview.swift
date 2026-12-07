@@ -34,7 +34,7 @@ def search_library(root, typed):
     words = query.split()
     if len(typed.encode()) > 4096: raise ValueError('Invalid search query.')
     if not names_only and not words: return dict(search=dict(hits=[],files=0,folders=0,matched=0))
-    if any(p.lower()=='.frame' for p in root.split('/')): raise ValueError('Reserved folder.')
+    if any(p.lower() in both('.relaybar') for p in root.split('/')): raise ValueError('Reserved folder.')
     folders = files = used = matched = unreadable = 0
     queue = collections.deque([root])
     hits, notices = [], set()
@@ -138,6 +138,11 @@ def child_dir(fd, name, create):
         except FileExistsError: pass
     return os.open(name, os.O_RDONLY | os.O_DIRECTORY | NOFOLLOW, dir_fd=fd)
 
+def comments_dir(parent, name, create):
+    base = child_dir(parent, name, create)
+    try: return child_dir(base, 'comments', create)
+    finally: os.close(base)
+
 def comment_snapshot(folder, name):
     try: fd = os.open(name, os.O_RDONLY | NOFOLLOW | os.O_NONBLOCK, dir_fd=folder)
     except FileNotFoundError: return {}
@@ -153,7 +158,7 @@ def comment_snapshot(folder, name):
 
 def review_document(q, root, saving):
     path = check_path(q['document'])
-    if not path.startswith(root.rstrip('/')+'/') or any(p.lower()=='.frame' for p in path.split('/')):
+    if not path.startswith(root.rstrip('/')+'/') or any(p.lower() in both('.relaybar') for p in path.split('/')):
         raise ValueError('Document is outside the library.')
     relative = os.path.relpath(path,root).split('/')
     if relative[0]=='Archive' and is_managed(root): raise ValueError('Comments are unavailable in Archive.')
@@ -163,7 +168,7 @@ def review_document(q, root, saving):
         data = q['commentText'].encode('utf8')
         if len(data)>COMMENT_BYTES: raise ValueError('Comments exceed 1 MiB.')
         decoded = json.loads(data)
-        if decoded.get('format')!='frame-comments' or decoded.get('version')!=1 or not isinstance(decoded.get('comments'),list):
+        if decoded.get('format')!='relaybar-comments' or decoded.get('version')!=1 or not isinstance(decoded.get('comments'),list):
             raise ValueError('Unsupported comments format.')
         expected = q['fingerprint']
     parent = directory(os.path.dirname(path))
@@ -178,22 +183,31 @@ def review_document(q, root, saving):
                     if os.path.splitext(child.name)[1].lower() in MEDIA and child.is_file(follow_symlinks=False): media.add(child.name)
             if companion(name, media, collections.Counter(os.path.splitext(n)[0] for n in media)):
                 raise ValueError('Choose a primary document.')
+        filename = name + '.json'
+        # An earlier build's folder is renamed. With both folders there, a document whose file is only in the earlier
+        # one has it moved across; what cannot be moved is used where it is.
+        reserved = settle(parent, '.relaybar')
+        old = None
+        if reserved == '.relaybar':
+            try: old = comments_dir(parent, both(reserved)[1], False)
+            except OSError: pass
+        try: folder = comments_dir(parent, reserved, saving or old is not None)
+        except OSError as error:
+            if old is not None: folder, old = old, None
+            elif saving or not isinstance(error, FileNotFoundError): raise
+            else: return dict(comments={})
+        if old is not None:
+            if settle(old, filename, into=folder) == old:
+                os.close(folder); folder = old
+            else: os.close(old)
         try:
-            base = child_dir(parent,'.frame',saving)
-            try: folder = child_dir(base,'comments',saving)
-            finally: os.close(base)
-        except FileNotFoundError:
-            if saving: raise
-            return dict(comments={})
-        try:
-            filename = name + '.json'
             if not saving: return dict(comments=comment_snapshot(folder,filename))
             fcntl.flock(folder,fcntl.LOCK_EX)
             current = comment_snapshot(folder,filename)
             if current.get('fingerprint','none') != expected: return dict(comments=dict(conflict=True))
             if current:
                 previous = json.loads(current.get('text',''))
-                if previous.get('format')!='frame-comments' or previous.get('version')!=1:
+                if previous.get('format') not in both('relaybar-comments') or previous.get('version')!=1:
                     raise ValueError('Unsupported comments file.')
             tmp = '.' + uuid.uuid4().hex + '.tmp'
             fd = os.open(tmp,os.O_WRONLY|os.O_CREAT|os.O_EXCL|NOFOLLOW,0o600,dir_fd=folder)

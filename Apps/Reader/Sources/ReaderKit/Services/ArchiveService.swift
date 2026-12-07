@@ -1,9 +1,13 @@
 import AssetGrouping
+import Darwin
+import DocumentReview
 import Foundation
 
 public enum ArchiveService {
-  private static let marker = "Frame Archive 1\n"
-  private static let manifestName = ".frame-asset.json"
+  /// The file that marks the folder as the reader's archive, and its text.
+  private static let markerName = ".relaybar-archive"
+  private static let marker = "RelayBar Archive 1\n"
+  private static let manifestName = ".relaybar-asset.json"
 
   private struct Member: Codable {
     let path: String
@@ -24,23 +28,30 @@ public enum ArchiveService {
     let members: [Member]
   }
 
-  public static func isManaged(_ archive: URL) -> Bool {
-    guard (try? archive.resourceValues(forKeys: [.isSymbolicLinkKey]))?.isSymbolicLink != true,
-          let file = try? AssetFile.snapshot(archive.appendingPathComponent(".frame-archive"), relativePath: ".frame-archive"),
+  /// Whether the folder holds a marker with its own text: the current one, or the one an earlier build wrote. With
+  /// `settle`, an earlier marker is first renamed and given the current text (`EarlierNames`), as when the archive
+  /// is used.
+  public static func isManaged(_ archive: URL, settle: Bool = false) -> Bool {
+    let fd = open(archive.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
+    guard fd >= 0 else { return false }
+    defer { close(fd) }
+    let name = EarlierNames.settle(markerName, in: fd, kind: "archive-marker", text: marker, move: settle)
+    guard let text = name == markerName ? marker : EarlierNames.earlier(marker),
+          let file = try? AssetFile.snapshot(archive.appendingPathComponent(name), relativePath: name),
           file.size < 1_024 else { return false }
-    return (try? String(contentsOf: file.url, encoding: .utf8)) == marker
+    return (try? String(contentsOf: file.url, encoding: .utf8)) == text
   }
 
   private static func prepare(root: URL) throws -> URL {
     let archive = try AssetPaths.below(root, relativePath: "Archive")
     if AssetPaths.exists(archive) {
-      guard isManaged(archive) else { throw AssetError("Archive already exists and was not created by RelayBar. Rename that folder in Finder or choose another root; nothing was moved.") }
+      guard isManaged(archive, settle: true) else { throw AssetError("Archive already exists and was not created by RelayBar. Rename that folder in Finder or choose another root; nothing was moved.") }
       return archive
     }
-    let stage = root.resolvingSymlinksInPath().appendingPathComponent(".frame-archive-\(UUID())")
+    let stage = root.resolvingSymlinksInPath().appendingPathComponent("\(markerName)-\(UUID())")
     try FileManager.default.createDirectory(at: stage, withIntermediateDirectories: false)
     do {
-      try Data(marker.utf8).write(to: stage.appendingPathComponent(".frame-archive"), options: .withoutOverwriting)
+      try Data(marker.utf8).write(to: stage.appendingPathComponent(markerName), options: .withoutOverwriting)
       try FileManager.default.moveItem(at: stage, to: archive)
       return archive
     } catch {
@@ -85,7 +96,7 @@ public enum ArchiveService {
 
   public static func load(root: URL, rootID: UUID) -> (photos: [PhotoItem], warnings: [String]) {
     let archive = root.resolvingSymlinksInPath().appendingPathComponent("Archive")
-    guard isManaged(archive) else { return ([], []) }
+    guard isManaged(archive, settle: true) else { return ([], []) }
     var photos: [PhotoItem] = [], warnings: [String] = []
     do {
       let folders = try FileManager.default.contentsOfDirectory(at: archive, includingPropertiesForKeys: nil, options: .skipsHiddenFiles)
@@ -112,7 +123,12 @@ public enum ArchiveService {
   private static func read(_ folder: URL, root: URL) throws -> (Record, [AssetFile], AssetFile) {
     guard let id = UUID(uuidString: folder.lastPathComponent),
           folder.standardizedFileURL.path == folder.resolvingSymlinksInPath().standardizedFileURL.path else { throw AssetError("Unrecognized archive directory.") }
-    let manifest = try AssetFile.snapshot(folder.appendingPathComponent(manifestName), relativePath: "Archive/\(id)/\(manifestName)")
+    // An earlier build's record is renamed as it is read.
+    let directory = open(folder.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
+    guard directory >= 0 else { throw AssetError("Unrecognized archive directory.") }
+    let name = EarlierNames.settle(manifestName, in: directory, kind: "archive-record")
+    close(directory)
+    let manifest = try AssetFile.snapshot(folder.appendingPathComponent(name), relativePath: "Archive/\(id)/\(name)")
     guard manifest.size <= 2 * 1_024 * 1_024 else { throw AssetError("Invalid archive record.") }
     let record = try JSONDecoder().decode(Record.self, from: Data(contentsOf: manifest.url))
     guard record.version == 1, record.id == id, (1...10_000).contains(record.members.count),
@@ -139,9 +155,9 @@ public enum ArchiveService {
     move: (URL, URL) throws -> Void = { try FileManager.default.moveItem(at: $0, to: $1) }) throws {
     guard let id = photo.archiveID else { throw AssetError("This asset is not archived.") }
     let archive = try AssetPaths.below(root, relativePath: "Archive")
-    guard isManaged(archive) else { throw AssetError("Archive is unavailable.") }
+    guard isManaged(archive, settle: true) else { throw AssetError("Archive is unavailable.") }
     let folder = archive.appendingPathComponent(id.uuidString)
-    let (_, files, _) = try read(folder, root: root)
+    let (_, files, manifest) = try read(folder, root: root)
     let pending = files.filter { $0.url.path.hasPrefix(folder.path + "/") }
     var destinations: [URL: URL] = [:]
     for member in pending {
@@ -165,7 +181,7 @@ public enum ArchiveService {
     }
     if let error = result.error { throw AssetError(error) }
     // Remove only the known manifest; never recursively delete unrecognized added files.
-    try FileManager.default.removeItem(at: folder.appendingPathComponent(manifestName))
+    try FileManager.default.removeItem(at: manifest.url)
     if try FileManager.default.contentsOfDirectory(atPath: folder.path).isEmpty { try FileManager.default.removeItem(at: folder) }
   }
 }

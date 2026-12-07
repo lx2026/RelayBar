@@ -19,7 +19,7 @@ let package = Package(
             name: "RelayBar",
             dependencies: [
                 .product(name: "ReaderKit", package: "Reader"), .product(name: "ReaderViews", package: "Reader"),
-                .product(name: "Composition", package: "AppComposition"), .product(name: "PreviewSupport", package: "AppComposition"), .product(name: "RemoteFileProtocol", package: "AppComposition"),
+                .product(name: "Composition", package: "AppComposition"), .product(name: "DocumentReview", package: "AppComposition"), .product(name: "PreviewSupport", package: "AppComposition"), .product(name: "RemoteFileProtocol", package: "AppComposition"),
                 .product(name: "AssetGrouping", package: "AppComposition"),
                 .product(name: "HouseStyle", package: "AppComposition")
             ],
