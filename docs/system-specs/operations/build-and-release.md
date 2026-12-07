@@ -200,7 +200,7 @@ Homebrew or guesses the installation source.
 The GitHub Pages site is a build-free static site under `docs/`. Its
 `index.html`, `styles.css`, and local image assets are sufficient to render the
 page; it does not require a generated page runtime or third-party font request.
-The primary download and the Homebrew command point to stable RelayBar 1.6.0. The beta download rows and the reader band's button link to the published 2.0.0 Beta 6 downloads on GitHub, which were two apps. Those blocks are marked `Published downloads` in `index.html` and change only with a release; the rest of the page describes RelayBar as one app with the reader inside it.
+The primary download and the Homebrew command point to stable RelayBar 1.6.0. The page offers one app. The beta row still names the published 2.0.0 Beta 6 RelayBar, which has no reader inside it; the next beta's version and links are set in that row when it is published. The page describes RelayBar with the reader inside, so it is published only together with that beta, never before it.
 
 The hero shows the menu bar popover, followed by product features, Remote Files, the reader and the downloads. The page lists system requirements, manual beta updates and which betas to use together. Screenshots use sample data and follow the system colour scheme.
 

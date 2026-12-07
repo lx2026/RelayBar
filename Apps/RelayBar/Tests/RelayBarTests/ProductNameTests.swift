@@ -37,9 +37,6 @@ final class ProductNameTests: XCTestCase {
             .folder("Apps/Reader/Scripts/"),
             .from("CHANGELOG.md", "\n## ["),
             .from("docs/system-specs/operations/build-and-release.md", "\n## Release and installation history"),
-            // The website's links to the published 2.0.0 Beta 6 pair, and the icon they show; they change with a release.
-            .between("docs/index.html", "<!-- Published downloads", "<!-- /Published downloads -->"),
-            .path("docs/frame-icon.png"),
             // This check, which has to spell the name it looks for.
             .path("Apps/RelayBar/Tests/RelayBarTests/ProductNameTests.swift"),
         ]
@@ -49,8 +46,6 @@ final class ProductNameTests: XCTestCase {
             case folder(String)
             /// The file from the first occurrence of the marker to its end.
             case from(String, String)
-            /// Each stretch of the file from one marker to the next occurrence of the other.
-            case between(String, String, String)
             /// The file at that path, which a record uses.
             case path(String)
         }
@@ -89,11 +84,6 @@ final class ProductNameTests: XCTestCase {
                 case .path(let kept) where path == kept: return nil
                 case .from(let file, let marker) where file == path:
                     if let start = text.range(of: marker) { text = String(text[..<start.lowerBound]) }
-                case .between(let file, let open, let close) where file == path:
-                    while let start = text.range(of: open),
-                          let end = text.range(of: close, range: start.upperBound..<text.endIndex) {
-                        text.replaceSubrange(start.lowerBound..<end.upperBound, with: " ")
-                    }
                 default: continue
                 }
             }
@@ -151,9 +141,6 @@ final class ProductNameTests: XCTestCase {
         XCTAssertNil(ProductName.scanned("docs/verification/053-frame-direct-delete.md", "Frame"))
         XCTAssertEqual(ProductName.scanned("CHANGELOG.md", "## Unreleased\nFrame\n## [1.0]\nFrame")
             .map(ProductName.mentions(in:))?.count, 1, "the unreleased section is scanned and the released ones are not")
-        XCTAssertEqual(ProductName.scanned("docs/index.html",
-                                           "a <!-- Published downloads -->Frame<!-- /Published downloads --> Frame")
-            .map(ProductName.mentions(in:))?.count, 1)
     }
 
     /// The app `./scripts/build-app.sh` makes, when `RELAYBAR_BUILT_APP` names it: every Info.plist value, every file

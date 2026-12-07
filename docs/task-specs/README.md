@@ -31,6 +31,10 @@ Completion does not authorize a commit, push, release, or deployment. Follow [`A
 
 ## Active tasks
 
+- [Task 103 — RelayBar's names on disk](103-names-on-disk.md) — active; what RelayBar and the mobile app write into folders, onto hosts and into defaults carries RelayBar's name, and what an earlier build wrote is moved to it in place
+
+- [Task 104 — Testing the installed app without a click](104-installed-check-without-clicks.md) — active; a headless check of the installed app's remote files against a host, and a log line for each time the file window is shown
+
 - [Task 100 — One file window](100-one-file-window.md) — installed as RelayBar 2.0.0 (39) on 2026-12-06; the owner's check in the installed app on a live host is open; the reader takes over upload, unlimited download and hosts without Python 3, and the Remote Files window is removed; see the [verification record](../verification/100-one-file-window.md)
 
 - [Task 102 — JSON colour and saved-host removal on mobile](102-mobile-json-colour-and-host-removal.md) — implemented; device install open; the mobile JSON page and Remove Saved Host follow the reader's

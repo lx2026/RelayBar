@@ -110,8 +110,7 @@ check that nothing names the reader's earlier separate app:
   file's format, the archive's names and marker and the remote marker) and the records left as written (`records`: task specs, verification
   records, the earlier app's own records under `Apps/Reader/docs` and the
   scripts that drew its mock, the changelog's released sections, the release
-  guide's dated history, the website's marked links to the published 2.0.0
-  Beta 6 pair and their icon, and the check's own file). The ordinary word and
+  guide's dated history, and the check's own file). The ordinary word and
   system names that hold it (frame rate, `frameRect`, `frame-src`) are not the
   name;
 - with `RELAYBAR_BUILT_APP` set to a built `RelayBar.app` it also scans the
