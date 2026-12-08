@@ -79,16 +79,14 @@ final class ReaderRemoteArchiveFeature {
 @MainActor
 final class ReaderRemoteTransfersFeature {
     private weak var context: FeatureContext?
-    private let session: any RemoteAssetServing
+    private let session: any RemoteSessionServing
     var isActive: Bool { context?.isActive == true }
-    init(_ context: FeatureContext, session: any RemoteAssetServing) {
+    init(_ context: FeatureContext, session: any RemoteSessionServing) {
         self.context = context; self.session = session
     }
     private func transfers() throws -> (FeatureContext, any RemoteTransferServing) {
-        guard let context, let transfers = session as? any RemoteTransferServing else {
-            throw CompositionError("Remote transfers are unavailable.")
-        }
-        return (context, transfers)
+        guard let context else { throw CompositionError("Remote transfers are unavailable.") }
+        return (context, session)
     }
     func upload(_ file: URL, source: HostSource, folder: String, replacing: Bool,
                 progress: @escaping @Sendable (RemoteTransferProgress) -> Void) async throws {

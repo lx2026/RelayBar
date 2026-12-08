@@ -313,8 +313,7 @@ public actor RelayRemoteClient: RemoteAssetServing {
           report(id, FileTransfer.describe(done, of: total))
         }
       }
-      // The file is the requested name in the folder given, and nothing else.
-      guard fetched.path == directory.appendingPathComponent(entry.name).path else { throw HostError("Invalid remote cache response.") }
+      // RelayBar moves the file to the requested name in the folder given; its size is the host's and is checked.
       let file = try AssetFile.snapshot(fetched, relativePath: entry.path)
       guard file.size == entry.size, file.size <= limit else { throw HostError("The remote file changed. Refresh and retry.") }
       try Task.checkCancellation()

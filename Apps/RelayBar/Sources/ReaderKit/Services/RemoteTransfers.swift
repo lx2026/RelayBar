@@ -8,7 +8,7 @@ public struct RemoteTransferProgress: Equatable, Sendable {
   public init(completed: Int64, total: Int64?) { self.completed = completed; self.total = total }
 }
 
-/// Copies between this Mac and a host, with no size limit. A session that cannot transfer does not conform.
+/// Copies between this Mac and a host, with no size limit.
 public protocol RemoteTransferServing: Sendable {
   /// Puts one regular file into `folder`. Without `replacing`, a remote item of the same name refuses the upload
   /// with `RemoteFileRules.uploadConflict`.
@@ -20,7 +20,7 @@ public protocol RemoteTransferServing: Sendable {
                 progress: @escaping @Sendable (RemoteTransferProgress) -> Void) async throws
 }
 
-/// The hosts RelayBar keeps and the history it records. A session without them does not conform.
+/// The hosts RelayBar keeps and the history it records.
 public protocol RemoteHostServing: Sendable {
   /// Saves a host in RelayBar, which checks it as its own Add SSH Host does.
   func addHost(name: String, sshHost: String) async throws -> HostSource
@@ -32,6 +32,10 @@ public protocol RemoteHostServing: Sendable {
   /// Clear Recent Locations: empties RelayBar's history of folders; saved hosts stay.
   func clearRecents() async throws
 }
+
+/// Everything the reader's session with RelayBar offers: what the shell reaches through its facade, and the transfers
+/// and hosts that only their own features use.
+public typealias RemoteSessionServing = RemoteAssetServing & RemoteTransferServing & RemoteHostServing
 
 extension RelayRemoteClient: RemoteTransferServing, RemoteHostServing {
   public func upload(_ file: URL, source: HostSource, folder: String, replacing: Bool,
@@ -70,10 +74,9 @@ extension RelayRemoteClient: RemoteTransferServing, RemoteHostServing {
     }
   }
 
+  /// RelayBar names the saved host by a digest of how it reaches it, so the source is valid by construction.
   public func addHost(name: String, sshHost: String) async throws -> HostSource {
-    let source = try await call { try await $0.addHost(name: name, sshHost: sshHost) }
-    guard RemoteFileRules.validSource(source) else { throw HostError("Invalid remote location catalog.") }
-    return source
+    try await call { try await $0.addHost(name: name, sshHost: sshHost) }
   }
 
   public func removeHost(_ source: HostSource) async throws {

@@ -151,20 +151,6 @@ public struct HostStoredAsset: Codable, Sendable {
   public var members: [HostEntry]
   public var originals: [String]
 }
-public struct HostAssetInput: Codable, Sendable {
-  public var action: String
-  public var root: String
-  public var members: [HostEntry] = []
-  public var recordID: UUID?
-  public var pixels: Int?
-  public var fingerprint: String?
-  public var batch: [HostAssetInput]?
-  public var paths: [String]?
-  public var query: String?
-  public var document: String?
-  public var commentText: String?
-  public init(action: String, root: String) { self.action = action; self.root = root }
-}
 public struct HostAssetResult: Codable, Sendable {
   public var names: HostNames?
   public var search: HostSearchResult?

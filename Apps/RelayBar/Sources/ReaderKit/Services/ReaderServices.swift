@@ -8,7 +8,7 @@ import PreviewSupport
 /// so one definition serves both worlds.
 enum ReaderServices {
     /// The session with the app's remote-file service. Filled and cleared by the link while it runs.
-    enum RelaySession: ServiceKey { typealias Value = any RemoteAssetServing }
+    enum RelaySession: ServiceKey { typealias Value = any RemoteSessionServing }
     /// The shell's owned access to the session: calls made through it are joined before the session is released.
     enum RemoteAccess: ServiceKey { typealias Value = ReaderRemoteAccess }
     enum LocalAccess: ServiceKey { typealias Value = ReaderLocalAccessFeature }

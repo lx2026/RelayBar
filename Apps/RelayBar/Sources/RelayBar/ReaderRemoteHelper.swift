@@ -1,6 +1,24 @@
 import AssetGrouping
 import PreviewSupport
+import RemoteFileProtocol
 import Foundation
+
+/// One request to the host's helper, sent as JSON on its standard input. Only RelayBar builds one; the reader names
+/// listings and paths, and RelayBar fills the request from what it listed.
+struct HostAssetInput: Codable, Sendable {
+    var action: String
+    var root: String
+    var members: [HostEntry] = []
+    var recordID: UUID?
+    var pixels: Int?
+    var fingerprint: String?
+    var batch: [HostAssetInput]?
+    var paths: [String]?
+    var query: String?
+    var document: String?
+    var commentText: String?
+    init(action: String, root: String) { self.action = action; self.root = root }
+}
 
 /// The helper did not start because the host has no Python 3. RelayBar then serves the reader over SFTP alone.
 struct ReaderHelperMissing: LocalizedError, Equatable {

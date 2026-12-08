@@ -21,7 +21,7 @@ public final class ReaderRemoteLink: ObservableObject {
     @MainActor
     private final class Active {
         let context: FeatureContext
-        let slot: Slot<any RemoteAssetServing>
+        let slot: Slot<any RemoteSessionServing>
         var client: RelayRemoteClient?
         var host: (any RemoteFileHost)?
         /// Identifies one authenticated session, so a late result from an earlier one is ignored.
@@ -29,7 +29,7 @@ public final class ReaderRemoteLink: ObservableObject {
         var probe: Task<Void, Never>?
         var retiring: [(client: RelayRemoteClient, host: (any RemoteFileHost)?)] = []
         var releases: [UUID: Task<Void, Never>] = [:]
-        init(context: FeatureContext, slot: Slot<any RemoteAssetServing>) { self.context = context; self.slot = slot }
+        init(context: FeatureContext, slot: Slot<any RemoteSessionServing>) { self.context = context; self.slot = slot }
     }
 
     @Published public private(set) var state: State = .idle
@@ -69,7 +69,7 @@ public final class ReaderRemoteLink: ObservableObject {
 
     // MARK: Feature body
 
-    fileprivate func run(_ context: FeatureContext, slot: Slot<any RemoteAssetServing>) throws {
+    fileprivate func run(_ context: FeatureContext, slot: Slot<any RemoteSessionServing>) throws {
         let active = Active(context: context, slot: slot)
         try context.effect("relay session", cancel: { [weak self] in self?.detach(active) }) {
             // The link unloads after everything that used its session, so the clients can be released here.
@@ -188,9 +188,9 @@ struct RelayLinkFeature: Feature {
 /// A session supplied directly instead of through the app's service, for fixtures.
 @MainActor
 public final class FixedRemoteSession {
-    let value: any RemoteAssetServing
-    fileprivate var slot: Slot<any RemoteAssetServing>?
-    public init(_ value: any RemoteAssetServing) { self.value = value }
+    let value: any RemoteSessionServing
+    fileprivate var slot: Slot<any RemoteSessionServing>?
+    public init(_ value: any RemoteSessionServing) { self.value = value }
     /// Ends the session as the service would: every remote feature stops admitting work before this returns.
     public func withdraw() { slot?.clear() }
     public func restore() { slot?.set(value) }

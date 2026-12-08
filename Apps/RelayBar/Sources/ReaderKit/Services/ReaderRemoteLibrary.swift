@@ -5,11 +5,11 @@ import Foundation
 @MainActor
 final class ReaderRemoteLibraryFeature {
     private weak var context: FeatureContext?
-    private let session: any RemoteAssetServing
+    private let session: any RemoteSessionServing
     private var indexes: [UUID: RemoteFolderIndex] = [:]
     private var closed = false
     var isActive: Bool { !closed && context?.isActive == true }
-    init(_ context: FeatureContext, session: any RemoteAssetServing) {
+    init(_ context: FeatureContext, session: any RemoteSessionServing) {
         self.context = context; self.session = session
     }
     func catalog() async throws -> HostCatalog {
@@ -18,10 +18,8 @@ final class ReaderRemoteLibraryFeature {
         return try await context.perform { try await session.catalog() }
     }
     private func hosts() throws -> (FeatureContext, any RemoteHostServing) {
-        guard let context, !closed, let hosts = session as? any RemoteHostServing else {
-            throw CompositionError("Hosts are kept in RelayBar, which is unavailable.")
-        }
-        return (context, hosts)
+        guard let context, !closed else { throw CompositionError("Hosts are kept in RelayBar, which is unavailable.") }
+        return (context, session)
     }
     /// Add SSH Host: RelayBar checks and saves it.
     func addHost(name: String, sshHost: String) async throws -> HostSource {
