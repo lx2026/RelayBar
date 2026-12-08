@@ -455,6 +455,7 @@ import XCTest
     keys.press(#selector(NSResponder.moveRight(_:)))
     keys.press(#selector(NSResponder.moveLeft(_:)))
     keys.press(#selector(NSResponder.moveRight(_:)))
+    try await record(page, window, "host-expanded", prefix: "task-109")
     keys.press(#selector(NSResponder.moveDown(_:)))
     keys.press(#selector(NSResponder.insertNewline(_:)))
     try await waitUntil { store.remoteSource == Self.nightly && store.remoteFolders != nil && !store.isReadingFolder }
@@ -731,6 +732,43 @@ import XCTest
     try await waitUntil { store.remoteFolders?.rootPath == "/srv/reports" }
     asked = await calls.count
     XCTAssertEqual(asked, 1, "the home folder is asked for once")
+  }
+
+  /// Task 109: a path that fails leaves the sheet up, with the host and path as typed and the reason under them, and
+  /// the folder on show behind it.
+  func testAddPathSheetKeepsAFailedTryWithItsReason() async throws {
+    actor Asked { var paths: [String] = []; func add(_ path: String) { paths.append(path) } }
+    let asked = Asked(), staging = Self.staging
+    let library = FixtureRemoteLibrary(readCatalog: { .fixture([staging]) }, loader: { _, path in
+      await asked.add(path)
+      if path.hasPrefix("/missing") { throw HostError("No such folder") }
+      return ScanResult(photos: [], rootFolder: FolderNode(id: path, name: path, relativePath: path, photoCount: 0, children: []))
+    }, readHome: { _ in "/srv" })
+    let root = try makeSearchLibrary(self, ["Notes/todo.md": "# Tasks"])
+    let (store, _) = try await openSearchStore(self, root.appendingPathComponent("Notes", isDirectory: true),
+                                               composition: .fixture(library: library))
+    await store.refreshRemoteLocations()
+    let shown = store.activeRootID
+    let (window, sheet) = host(AddPathSheet(store: store, hosts: store.startHosts, host: staging.id),
+                               size: NSSize(width: 430, height: Self.sheetHeight))
+    let field = try await Self.pathField(sheet)
+    try await waitUntil { field.stringValue == "/srv/" }
+    XCTAssertTrue(window.makeFirstResponder(field))
+    let editor = try XCTUnwrap(field.currentEditor() as? NSTextView)
+    editor.insertText("/missing/report.md", replacementRange: NSRange(location: 0, length: (editor.string as NSString).length))
+    try await Task.sleep(for: .milliseconds(30))
+    XCTAssertTrue(Self.press(field, #selector(NSResponder.insertNewline(_:))))
+    var paths: [String] = []
+    let deadline = ContinuousClock.now + .seconds(5)
+    while !paths.contains("/missing") {
+      guard ContinuousClock.now < deadline else { return XCTFail("The folder was not asked for: \(paths)") }
+      try await Task.sleep(for: .milliseconds(10))
+      paths = await asked.paths
+    }
+    try await Task.sleep(for: .milliseconds(200))
+    XCTAssertEqual(field.stringValue, "/missing/report.md", "The path stays as typed")
+    XCTAssertEqual(store.activeRootID, shown, "The folder on show stays")
+    try await record(sheet, window, "add-path-error", prefix: "task-109")
   }
 
   func testAddPathSheetOpensOnlyAnAbsolutePathOnTheChosenHost() async throws {

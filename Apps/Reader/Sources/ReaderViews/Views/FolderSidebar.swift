@@ -541,7 +541,8 @@ final class TreeCell: NSTableCellView {
       trailing -= 15
     }
     let x: CGFloat = 22
-    let width = detail.stringValue.isEmpty ? 0 : ceil(detail.intrinsicContentSize.width)
+    // The text field's own inset needs a few points beyond its measured width, or the last letter is clipped.
+    let width = detail.stringValue.isEmpty ? 0 : ceil(detail.intrinsicContentSize.width) + 4
     // The date and size show only when the name keeps its room beside them.
     detail.isHidden = width == 0 || trailing - x - width - 10 < Self.nameRoom
     if !detail.isHidden {

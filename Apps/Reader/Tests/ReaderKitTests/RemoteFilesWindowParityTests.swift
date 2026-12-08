@@ -1,5 +1,7 @@
+import AppKit
 import RemoteFileProtocol
 import Foundation
+import SwiftUI
 import SwiftData
 import XCTest
 @testable import ReaderKit
@@ -257,7 +259,8 @@ extension RemoteFilesWindowParityTests {
 extension RemoteFilesWindowParityTests {
   /// A host folder `/photos` with a document, a file the reader cannot show and the folder `sub`; deletes and
   /// downloads are recorded.
-  private func rowStore(_ host: RowHost) async throws -> LibraryStore {
+  private func rowStore(_ host: RowHost) async throws -> LibraryStore { try await rowStoreAndCatalog(host).0 }
+  private func rowStoreAndCatalog(_ host: RowHost) async throws -> (LibraryStore, ModelContainer) {
     let client = RelayRemoteClient(host: HostFixture(list: { _, path, _, _ in await host.list(path) }))
     let actions = FixtureRemoteActions(deletion: { photos, _ in await host.deleted(photos.map(\.name)); return [] })
     let transfers = FixtureRemoteTransfers(downloading: { _, path, directory, destination, _ in
@@ -273,7 +276,7 @@ extension RemoteFilesWindowParityTests {
     await store.start(modelContext: container.mainContext)
     await store.openRemote(host.source, path: "/photos")
     store.deletionClock = { _ in try await Task.sleep(for: .seconds(60)) }
-    return store
+    return (store, container)
   }
   private func node(_ store: LibraryStore, _ name: String) throws -> FileTree.Coordinator.Node {
     let file = try XCTUnwrap(store.visiblePhotos.first { $0.name == name })
@@ -505,5 +508,108 @@ private actor Recents {
   init(_ locations: [HostLocation]) { self.locations = locations }
   func remove(_ location: HostLocation) {
     removed.append(location.id); locations.removeAll { $0.id == location.id }
+  }
+}
+
+/// Pictures of what the file window took over, made off screen in light and dark when READER_SNAPSHOT_DIR is set.
+extension RemoteFilesWindowParityTests {
+  func testRemoteFilesWindowPictures() async throws {
+    guard ProcessInfo.processInfo.environment["READER_SNAPSHOT_DIR"] != nil else {
+      throw XCTSkip("Set READER_SNAPSHOT_DIR to make the pictures.")
+    }
+    // A folder on a host: Back and the path in the header (Icons), then a file with the tree beside it.
+    let (store, container) = try await rowStoreAndCatalog(RowHost())
+    store.setViewMode(.contactSheet)
+    let (window, page) = pictureWindow(ReaderRootView(store: store, modelContainer: container))
+    try await waitUntil { !store.isReadingFolder && !store.showsStartPage }
+    try await picture(page, window, "folder-header")
+    store.setViewMode(.inspect)
+    let notes = try XCTUnwrap(store.visiblePhotos.first { $0.name == "notes.md" })
+    store.showFile(notes)
+    try await picture(page, window, "tree-and-back")
+
+    // A file row with its date and size, and the same row too narrow for them.
+    let dated = PhotoItem(id: "d", rootID: UUID(), url: URL(fileURLWithPath: "/fixture/report.md"), relativePath: "report.md",
+                          folderRelativePath: "", name: "report.md", format: .markdown, fileSize: 48_213, createdAt: nil,
+                          modifiedAt: Date(timeIntervalSince1970: 1_780_000_000), fileIdentifier: nil)
+    for width in [420.0, 220] {
+      let cell = TreeCell(frame: NSRect(x: 0, y: 0, width: width, height: 26))
+      cell.configure(name: dated.name, symbol: "doc.text", symbolDescription: "Markdown", isRoot: false, favorite: false,
+                     changed: false, detail: LibraryStore.treeDetail(dated))
+      let row = QuietWindow(size: NSSize(width: width, height: 26))
+      row.contentView = cell
+      row.orderInOffscreen()
+      defer { row.orderOut(nil); row.contentView = nil }
+      cell.layout()
+      XCTAssertEqual(cell.showsDetail, width > 300)
+      try await picture(cell, row, "tree-row-\(Int(width))")
+    }
+
+    // A folder that fails, opened from the recent folders.
+    let source = source
+    let recents = Recents([HostLocation(id: "shown", source: source, path: "/shown"),
+                           HostLocation(id: "gone", source: source, path: "/gone")])
+    let failing = makeRemoteStore(
+      defaults: UserDefaults(suiteName: "Parity.\(UUID())")!,
+      remoteCatalogLoader: { .fixture([source], locations: await recents.locations) },
+      remoteFolderLoader: { _, path in
+        if path == "/gone" { throw HostError("No such folder") }
+        return FolderOpeningTests.remoteListing(path, files: ["a.md"])
+      }, hosts: FixtureRemoteHosts(removingRecent: { await recents.remove($0) }))
+    let failingCatalog = try catalog()
+    addTeardownBlock { await failing.shutdown(); _ = failingCatalog }
+    await failing.start(modelContext: failingCatalog.mainContext)
+    await failing.refreshRemoteLocations()
+    await failing.openRemote(source, path: "/shown")
+    await failing.openRemote(source, path: "/gone")
+    XCTAssertEqual(failing.failedRecentLocation?.id, "gone")
+    let (failedWindow, failedPage) = pictureWindow(ReaderRootView(store: failing, modelContainer: failingCatalog))
+    try await picture(failedPage, failedWindow, "folder-failed")
+
+    // A video whose original is being fetched, with Cancel.
+    let gate = KeyedGate(failure: "The fetch did not start", timeout: CancellationError())
+    let client = RelayRemoteClient(host: HostFixture(list: { _, path, _, _ in
+      HostListing(id: UUID(), entries: [HostEntry(name: "take.mov", path: path + "/take.mov", directory: false, size: 4_096, modified: "fixture")])
+    }))
+    let library = FixtureRemoteLibrary(loader: { try await client.list(source: $0, path: $1) })
+    let composition = ReaderComposition.fixture(library: library, files: HeldFiles(gate: gate))
+    let video = LibraryStore(defaults: UserDefaults(suiteName: "Parity.\(UUID())")!, previews: composition)
+    let videoCatalog = try catalog()
+    addTeardownBlock { await gate.releaseAll(); await video.shutdown(); await client.shutdown(); _ = videoCatalog }
+    await video.start(modelContext: videoCatalog.mainContext)
+    await video.openRemote(source, path: "/videos")
+    video.clearFileFilters()
+    let take = try XCTUnwrap(video.visiblePhotos.first { $0.name == "take.mov" })
+    video.showFile(take)
+    video.previews.preparePlayback(take, downloadOriginal: true)
+    try await gate.waitFor()
+    let (videoWindow, videoPage) = pictureWindow(ReaderRootView(store: video, modelContainer: videoCatalog))
+    try await picture(videoPage, videoWindow, "video-fetch")
+  }
+
+  private func pictureWindow<V: View>(_ view: V) -> (QuietWindow, NSHostingView<V>) {
+    let window = QuietWindow(size: NSSize(width: 1280, height: 760), styleMask: [.titled, .fullSizeContentView])
+    let page = NSHostingView(rootView: view)
+    window.contentView = page
+    window.orderInOffscreen()
+    addTeardownBlock { window.orderOut(nil); window.contentView = nil }
+    return (window, page)
+  }
+
+  private func picture(_ view: NSView, _ window: NSWindow, _ name: String) async throws {
+    guard let path = ProcessInfo.processInfo.environment["READER_SNAPSHOT_DIR"] else { return }
+    let directory = URL(fileURLWithPath: path)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    for (label, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
+      window.appearance = NSAppearance(named: appearance)
+      try await Task.sleep(for: .milliseconds(300))
+      view.layoutSubtreeIfNeeded()
+      let bitmap = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+      view.cacheDisplay(in: view.bounds, to: bitmap)
+      try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
+        .write(to: directory.appendingPathComponent("task-109-\(name)-\(label).png"))
+      XCTAssertFalse(window.isKeyWindow)
+      XCTAssertLessThan(window.frame.maxX, -50_000)
+    }
   }
 }
