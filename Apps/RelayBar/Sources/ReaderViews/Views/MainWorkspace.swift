@@ -270,14 +270,25 @@ private struct FileView: View {
   @ObservedObject var store: LibraryStore
   let photo: PhotoItem
   private var showsRail: Bool { store.showsInfo && !store.isFocusMode && !store.selectionMissing }
+  /// Puts the viewer of a new kind above the one it replaces.
+  @State private var changesOfKind = 0
+  /// A viewer of one kind replacing the other: the one leaving stays whole beneath the one arriving for
+  /// `Motion.content`, so a quick load shows the file before until the new one is drawn over it (Task 119).
+  private var replacing: AnyTransition {
+    .asymmetric(insertion: .identity,
+                removal: AnyTransition.modifier(active: Unchanged(), identity: Unchanged()).animation(Motion.fade(Motion.content)))
+  }
   var body: some View {
-    Group {
+    ZStack {
       if photo.format.isDocument {
         DocumentReader(store: store, renderer: store.documentRenderer, photo: photo, showsRail: showsRail)
+          .zIndex(Double(changesOfKind)).transition(replacing)
       } else {
         MediaStage(photo: photo, store: store, showsRail: showsRail)
+          .zIndex(Double(changesOfKind)).transition(replacing)
       }
     }
+    .onChange(of: photo.format.isDocument) { _, _ in changesOfKind += 1 }
     .frame(maxWidth: .infinity, maxHeight: .infinity)
     // Being displayed here is what opening a file means for the changed marker.
     .onAppear { store.noteDisplayed(photo) }
