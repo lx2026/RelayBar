@@ -98,4 +98,22 @@ final class SearchPathBytesTests: XCTestCase {
     XCTAssertTrue(relative.path.isSamePath(SearchMatching.fold(vowel + "x.md")), "The path within the library is matched")
     XCTAssertNil(relative.quickRank(SearchMatching.Query("lib")!), "The root is not matched as part of the path")
   }
+
+  /// Two folders on a host whose names differ only in Unicode spelling are two folders: each is listed for itself,
+  /// and removing a file from one leaves the other's file of the same spelling-equivalent name in its listing.
+  func testTwoHostFoldersSpelledDifferentlyKeepTheirOwnListings() async throws {
+    let composed = "/lib/caf\u{e9}", combining = "/lib/cafe\u{301}"
+    let tree = RemoteFolderIndex(source: RemoteSearchTests.source, path: "/lib") { _, path in
+      let files = path.isSamePath(composed) ? [Self.item(composed + "/\u{e9}.md")]
+        : path.isSamePath(combining) ? [Self.item(combining + "/e\u{301}.md")] : []
+      return ScanResult(photos: files, rootFolder: FolderNode(id: path, name: path, relativePath: path, photoCount: files.count, children: []))
+    }
+    let first = try await tree.load(composed), second = try await tree.load(combining)
+    XCTAssertTrue(try XCTUnwrap(first.files.first).relativePath.isSamePath(composed + "/\u{e9}.md"))
+    XCTAssertTrue(try XCTUnwrap(second.files.first).relativePath.isSamePath(combining + "/e\u{301}.md"),
+                  "The second folder was served the first one's listing")
+    tree.remove(first.files)
+    XCTAssertEqual(tree.files(at: composed).count, 0)
+    XCTAssertEqual(tree.files(at: combining).map(\.relativePath.pathKey), [(combining + "/e\u{301}.md").pathKey])
+  }
 }

@@ -37,8 +37,10 @@ import Foundation
   private let loader: Loader
   private struct Cached { let result: ScanResult; let date: Date; var used: Date }
   private struct Flight { let id: UUID; let task: Task<ScanResult, Error>; var consumers: Set<UUID> }
-  private var cache: [String: Cached] = [:]
-  private var flights: [String: Flight] = [:]
+  // Listings and loads in flight are keyed by a folder's bytes: two folders whose names differ only in Unicode
+  // spelling are two folders on the host, and one must never be served the other's listing.
+  private var cache: [PathKey: Cached] = [:]
+  private var flights: [PathKey: Flight] = [:]
   private let work = EffectScope()
   private let authorize: @MainActor () throws -> Void
   private var retirement: Task<Void, Never>?
@@ -63,11 +65,11 @@ import Foundation
   }
   public func files(at path: String) -> [PhotoItem] { cachedFiles(at: path) ?? [] }
   /// The files of the listing cached for `path`: empty for an empty folder, nil when no listing is cached.
-  public func cachedFiles(at path: String) -> [PhotoItem]? { cache[path]?.result.files }
+  public func cachedFiles(at path: String) -> [PhotoItem]? { cache[path.pathKey]?.result.files }
   /// The files of every listing still cached, folder by folder: what a search can know of the library.
   public var cachedListings: [[PhotoItem]] { cache.values.map(\.result.files) }
   func listed(since date: Date) -> Set<String> {
-    Set(cache.compactMap { $0.value.date >= date ? $0.key : nil })
+    Set(cache.compactMap { $0.value.date >= date ? String(decoding: $0.key.bytes, as: UTF8.self) : nil })
   }
   /// Moving up extends the existing tree rather than discarding its hierarchy.
   public func reveal(_ path: String) {
@@ -92,22 +94,22 @@ import Foundation
   }
   public func invalidate(_ path: String) {
     revision += 1
-    for key in cache.keys where Self.contains(key, in: path) { cache.removeValue(forKey: key) }
-    for key in Array(flights.keys) where Self.contains(key, in: path) {
-      flights.removeValue(forKey: key)?.task.cancel(); loading.remove(key)
+    for key in Array(cache.keys) where Self.contains(String(decoding: key.bytes, as: UTF8.self), in: path) { cache.removeValue(forKey: key) }
+    for key in Array(flights.keys) where Self.contains(String(decoding: key.bytes, as: UTF8.self), in: path) {
+      flights.removeValue(forKey: key)?.task.cancel(); loading.remove(String(decoding: key.bytes, as: UTF8.self))
     }
   }
   public func remove(_ items: [PhotoItem]) {
-    let paths = Set(items.flatMap { $0.fileMembers.map(\.relativePath) })
+    let paths = Set(items.flatMap { $0.fileMembers.map(\.relativePath.pathKey) })
     revision += 1
-    let folders = Set(items.map(\.folderRelativePath))
+    let folders = Set(items.map(\.folderRelativePath.pathKey))
     for path in Array(flights.keys) where folders.contains(path) {
-      flights.removeValue(forKey: path)?.task.cancel(); loading.remove(path)
+      flights.removeValue(forKey: path)?.task.cancel(); loading.remove(String(decoding: path.bytes, as: UTF8.self))
     }
-    for path in cache.keys {
+    for path in Array(cache.keys) {
       guard let old = cache[path] else { continue }
-      let photos = old.result.photos.filter { !paths.contains($0.relativePath) }
-      let files = old.result.files.filter { !paths.contains($0.relativePath) }
+      let photos = old.result.photos.filter { !paths.contains($0.relativePath.pathKey) }
+      let files = old.result.files.filter { !paths.contains($0.relativePath.pathKey) }
       var result = ScanResult(photos: photos, rootFolder: old.result.rootFolder, files: files)
       result.reviewLibrary = old.result.reviewLibrary; result.limitedHost = old.result.limitedHost
       cache[path] = Cached(result: result, date: old.date, used: old.used)
@@ -138,32 +140,33 @@ import Foundation
     guard RemoteFileRules.validPath(path), Self.contains(path, in: rootPath) else {
       throw HostError("Choose a folder within this tree.")
     }
-    if let cached = cache[path], cached.date.timeIntervalSinceNow > -60 {
-      cache[path]?.used = .now
+    let key = path.pathKey
+    if let cached = cache[key], cached.date.timeIntervalSinceNow > -60 {
+      cache[key]?.used = .now
       return cached.result
     }
     let consumer = UUID(), flight: Flight
-    if let current = flights[path] {
-      flight = current; flights[path]?.consumers.insert(consumer)
+    if let current = flights[key] {
+      flight = current; flights[key]?.consumers.insert(consumer)
     } else {
       let loader = path == rootPath ? (rootLoader ?? loader) : loader, source = source
       let task = Task { [work] in try await work.run { try await loader(source, path) } }
       flight = Flight(id: UUID(), task: task, consumers: [consumer])
-      flights[path] = flight; loading.insert(path)
+      flights[key] = flight; loading.insert(path)
       nodes[path]?.error = nil
     }
     return try await withTaskCancellationHandler {
       do {
         let result = try await flight.task.value
         try Task.checkCancellation()
-        guard !isStopped, flights[path]?.id == flight.id else { throw CancellationError() }
+        guard !isStopped, flights[key]?.id == flight.id else { throw CancellationError() }
         try authorize()
         // A cancelled/old request must never overwrite a replacement load.
         try install(result, path: path)
         release(path, id: flight.id, consumer: consumer)
         return result
       } catch {
-        if !(error is CancellationError), flights[path]?.id == flight.id {
+        if !(error is CancellationError), flights[key]?.id == flight.id {
           revision += 1
           nodes[path]?.error = error.localizedDescription
         }
@@ -175,10 +178,11 @@ import Foundation
     }
   }
   private func release(_ path: String, id: UUID, consumer: UUID) {
-    guard flights[path]?.id == id else { return }
-    flights[path]?.consumers.remove(consumer)
-    if flights[path]?.consumers.isEmpty == true {
-      flights.removeValue(forKey: path)?.task.cancel(); loading.remove(path)
+    let key = path.pathKey
+    guard flights[key]?.id == id else { return }
+    flights[key]?.consumers.remove(consumer)
+    if flights[key]?.consumers.isEmpty == true {
+      flights.removeValue(forKey: key)?.task.cancel(); loading.remove(path)
     }
   }
   private func install(_ result: ScanResult, path: String) throws {
@@ -194,10 +198,10 @@ import Foundation
     for child in result.rootFolder.children where nodes[child.relativePath] == nil {
       nodes[child.relativePath] = Node(path: child.relativePath, prepared: child.quickName)
     }
-    cache[path] = Cached(result: result, date: .now, used: .now)
+    cache[path.pathKey] = Cached(result: result, date: .now, used: .now)
     var assets = cache.values.reduce(0) { $0 + $1.result.files.count }
     for key in cache.keys.sorted(by: { cache[$0]!.used < cache[$1]!.used })
-      where key != path && (cache.count > 64 || assets > Self.maximumAssets) {
+      where key != path.pathKey && (cache.count > 64 || assets > Self.maximumAssets) {
       if let removed = cache.removeValue(forKey: key) { assets -= removed.result.files.count }
     }
   }
