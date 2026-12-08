@@ -73,6 +73,7 @@
       let html = try await live.open(DemoHost.folder + "/eval.html")
       let json = try await live.open(DemoHost.folder + "/metrics.json")
       let video = try await live.open(DemoHost.folder + "/walkthrough.mp4")
+      let text = try await live.open(DemoHost.folder + "/training.log")
       try prefs.update { $0 = data }
       var facts: [String: RowFacts] = [:]
       for directory in [
@@ -334,8 +335,10 @@
             doc, files: demo, scheme: scheme, selector: selector, height: 654)
           variants.append((name, chrome(reader(doc, page: page), path: doc.title)))
         }
+        var blockedPage: CGImage?
         for allowed in [false, true] {
           let page = try await htmlSnapshot(html, files: demo, scheme: scheme, internet: allowed)
+          if !allowed { blockedPage = page }
           variants.append(
             (
               allowed ? "HTML-allowed" : "HTML-blocked",
@@ -453,10 +456,13 @@
             ("LinkNotice", AnyView(notice.environment(\.padReader, pad)), study.title),
             ("VideoDownload", AnyView(fetching.environment(\.padReader, pad)), video.title),
             ("GoFailed", pad ? AnyView(PadStart(workspace: workspace, query: missingPath, galleryMessage: failedReason)) : AnyView(goFailed), ""),
-          ]
+            // A text file on both, and an HTML page on iPad: each viewer in each layout (Task 116).
+            ("Text", AnyView(reader(text).environment(\.padReader, pad)), text.title),
+          ] + (pad ? [("HTML", AnyView(reader(html, page: blockedPage, internet: false).environment(\.padReader, pad)), html.title)] : [])
           for (name, page, location) in pages {
             if pad {
-              let route: Route? = name == "FolderFailed" ? .folder(failedPath) : name == "GoFailed" ? nil : .document(name == "VideoDownload" ? video.path : study.path)
+              let route: Route? = name == "FolderFailed" ? .folder(failedPath) : name == "GoFailed" ? nil
+                : .document(name == "VideoDownload" ? video.path : name == "Text" ? text.path : name == "HTML" ? html.path : study.path)
               variants.append((prefix + name, AnyView(
                 PadWorkspace(
                   workspace: workspace, selection: .constant(PadSelection(primary: route)),
