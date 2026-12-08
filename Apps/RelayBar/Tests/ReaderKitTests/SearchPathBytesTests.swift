@@ -23,7 +23,7 @@ final class SearchPathBytesTests: XCTestCase {
     return photo
   }
 
-  private func store() async -> LibraryStore {
+  private func store(_ custom: RemoteFolderIndex.Loader? = nil) async -> LibraryStore {
     let mark = mark
     let suite = "ReaderSearchPathBytes.\(UUID())"
     let defaults = UserDefaults(suiteName: suite)!
@@ -39,7 +39,7 @@ final class SearchPathBytesTests: XCTestCase {
       } else { files = []; children = [] }
       return ScanResult(photos: files, rootFolder: FolderNode(id: path, name: path, relativePath: path, photoCount: files.count, children: children))
     }
-    let session = FixedRemoteSession(PartialRemoteSession(library: FixtureRemoteLibrary(loader: loader)))
+    let session = FixedRemoteSession(PartialRemoteSession(library: FixtureRemoteLibrary(loader: custom ?? loader)))
     let store = LibraryStore(defaults: defaults, previews: ReaderComposition(remoteSession: session))
     addTeardownBlock { await store.shutdown() }
     return store
@@ -115,5 +115,28 @@ final class SearchPathBytesTests: XCTestCase {
     tree.remove(first.files)
     XCTAssertEqual(tree.files(at: composed).count, 0)
     XCTAssertEqual(tree.files(at: combining).map(\.relativePath.pathKey), [(combining + "/e\u{301}.md").pathKey])
+  }
+
+  /// A host folder holding one name in both Unicode spellings (review of item 10). Swift's `==` takes the two paths as
+  /// one, and so do a row's id, the palette's selection and the store's file ids; until those are byte-exact, Open
+  /// Quickly offers one row for the two, the first listed, as before item 10, and that row opens the file it shows.
+  func testOpenQuicklyOffersOneRowForTwoSpellingsOfANameAndOpensTheOneItShows() async throws {
+    let composed = "/lib/caf\u{e9}.md", combining = "/lib/cafe\u{301}.md"
+    let store = await store { _, path in
+      let files = path.isSamePath("/lib") ? [Self.item(composed), Self.item(combining)] : []
+      return ScanResult(photos: files, rootFolder: FolderNode(id: path, name: path, relativePath: path, photoCount: files.count, children: []))
+    }
+    await store.openRemote(RemoteSearchTests.source, path: "/lib")
+    try await waitUntil { store.remoteFolders?.cachedFiles(at: "/lib") != nil }
+    let rows = try await store.quickOpenRows("caf")
+    XCTAssertEqual(rows.count, Set(rows.map(\.id)).count, "Every row's id is its own")
+    let files = rows.filter { $0.section == "Files" }
+    XCTAssertEqual(files.count, 1, "One row for the two spellings")
+    let row = try XCTUnwrap(files.first)
+    guard case .file(let path) = row.destination else { return XCTFail("Not a file row") }
+    XCTAssertTrue(path.isSamePath(composed), "The first listed, as before item 10")
+    XCTAssertTrue(row.id.isSamePath("item:" + path))
+    store.openQuickRow(row)
+    try await waitUntil { store.selectedPhoto.map { $0.relativePath.isSamePath(path) } == true }
   }
 }

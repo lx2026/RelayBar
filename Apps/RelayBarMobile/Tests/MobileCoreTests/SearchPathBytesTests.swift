@@ -138,9 +138,14 @@ private func file(_ name: String) -> FolderListing {
   let first = index()
   await first.prepare(deferred: false)
   let both = [precomposed + "/a.md", combining + "/a.md"]
-  #expect(Set(try await search(first, "a.md").map(PathKey.init)) == Set(both.map(PathKey.init)))
-  let folders = Set(try await search(first, "cafe").map(PathKey.init))
-  #expect(folders.isSuperset(of: [precomposed, combining].map(PathKey.init)), "each folder is its own hit")
+  // A hit's id is its path as a `String`, which takes the two spellings as one, and the hit list draws hits by id: until
+  // a file's identity is byte-exact everywhere, the list offers one hit for the two, as before item 10 (review of item 10).
+  let names = try await search(first, "a.md")
+  #expect(names.count == 1, "one hit for two paths that compare equal")
+  #expect(both.contains { same([$0], names) })
+  let folders = try await search(first, "cafe")
+  #expect(Set(folders).count == folders.count, "every hit's id is its own")
+  #expect(folders.filter { $0 == precomposed }.count == 1, "one hit for the two folders")
   #expect(same(try await search(first, "composedword"), [precomposed + "/a.md"]), "each document's own text")
   #expect(same(try await search(first, "combiningword"), [combining + "/a.md"]), "each document's own text")
   await first.stop()
@@ -148,8 +153,10 @@ private func file(_ name: String) -> FolderListing {
   // What was saved reads back with both folders and both texts, before any walk.
   let second = index()
   await second.prepare(deferred: true)
-  let saved = await second.results("a.md", visits: [], since: nil)
-  #expect(Set(try #require(saved).1.map(\.id).map(PathKey.init)) == Set(both.map(PathKey.init)))
+  let saved = await second.results("composedword", visits: [], since: nil)
+  #expect(same(try #require(saved).1.map(\.id), [precomposed + "/a.md"]))
+  let other = await second.results("combiningword", visits: [], since: nil)
+  #expect(same(try #require(other).1.map(\.id), [combining + "/a.md"]))
   await second.stop()
 }
 
@@ -214,3 +221,21 @@ private func file(_ name: String) -> FolderListing {
     #expect(fm.fileExists(atPath: peer.folder.appending(path: "docs/\(mark)sub/inner.md").path))
   }
 #endif
+
+/// Recent files with no query: two visits whose paths compare equal as `String`s are one hit, the latest, so the
+/// hit list's ids stay unique (review of item 10).
+@Test func recentFilesOfferOneHitForTwoSpellingsOfAPath() async throws {
+  let store = URL.temporaryDirectory.appending(path: UUID().uuidString)
+  defer { try? FileManager.default.removeItem(at: store) }
+  let profile = Profile(host: "test.invalid", account: "reader")
+  let index = NameIndex(
+    files: ByteFiles(folders: [("/home", [])]), directory: store, profile: profile, fingerprint: "pin", home: "/home", pins: [])
+  await index.prepare(deferred: true)
+  var latest = Visit.following("/home/caf\u{e9}.md", profile: profile.id, stamp: .init(directory: false))
+  latest.date = Date(timeIntervalSince1970: 2)
+  var earlier = Visit.following("/home/cafe\u{301}.md", profile: profile.id, stamp: .init(directory: false))
+  earlier.date = Date(timeIntervalSince1970: 1)
+  let found = await index.results("", visits: [earlier, latest], since: nil)
+  #expect(same(try #require(found).1.map(\.id), ["/home/caf\u{e9}.md"]))
+  await index.stop()
+}

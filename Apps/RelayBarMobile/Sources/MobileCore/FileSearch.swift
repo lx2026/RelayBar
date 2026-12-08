@@ -42,14 +42,16 @@ enum NameMatcher {
     }
   }
 
-  /// Titles, recency, document text and hits are keyed by a path's bytes: two folders whose names differ only in
-  /// Unicode spelling are two places on the host and each keeps its own hit.
+  /// Titles, recency and document text are keyed by a path's bytes: two folders whose names differ only in Unicode
+  /// spelling are two places on the host and each keeps its own text. Hits are keyed by `String`: a hit's id is its
+  /// path, which takes the two spellings as one, so the better ranked stands for both, as before item 10, until a
+  /// file's identity is byte-exact everywhere.
   static func matches(_ query: String, candidates: some Sequence<Candidate>, foldedTitles: [PathKey: String], recency: [PathKey: Int] = [:], bodies: [PathKey: IndexedBody] = [:])
     -> [NameHit]
   {
     guard let query = SearchMatching.Query(query) else { return [] }
     typealias Rank = (Int, Int, Int, Double, String)
-    var best: [PathKey: (rank: Rank, hit: NameHit)] = [:]
+    var best: [String: (rank: Rank, hit: NameHit)] = [:]
     var cutoff: Rank?
     for item in candidates {
       if Task.isCancelled { return [] }
@@ -75,13 +77,13 @@ enum NameMatcher {
       let rank = SearchMatching.order(tier: tier, recent: recency[key] ?? (title == nil ? .max : 0),
                                       title: item.entry.name, modified: Double(item.entry.modified ?? 0), path: item.path)
       if let cutoff, cutoff < rank { continue }
-      if let previous = best[key], previous.rank <= rank { continue }
+      if let previous = best[item.path], previous.rank <= rank { continue }
       let parent = (item.relative as NSString).deletingLastPathComponent
       let subtitle = [
         item.rootLabel, parent.isEmpty ? (item.rootLabel == nil ? "." : nil) : parent,
       ]
       .compactMap { $0 }.joined(separator: " · ")
-      best[key] = (
+      best[item.path] = (
         rank,
         NameHit(place: .init(path: item.path, directory: item.entry.directory), subtitle: found?.snippet ?? subtitle,
                 words: found == nil ? [] : query.words, line: found?.line ?? 0, prepared: prepared)
@@ -638,8 +640,9 @@ package actor NameIndex {
   ) async -> [NameHit] {
     let ordered = visits.filter { !ReaderReservedNames.isReserved(path: $0.path) }.sorted { $0.date > $1.date }
     if SearchMatching.Query(query) == nil {
-      var seen = Set<PathKey>()
-      return ordered.filter { seen.insert($0.path.pathKey).inserted }.prefix(10).map {
+      // By `String`, as hits are (above).
+      var seen = Set<String>()
+      return ordered.filter { seen.insert($0.path).inserted }.prefix(10).map {
         NameHit(place: Place(path: $0.path, directory: false), subtitle: ($0.path as NSString).deletingLastPathComponent)
       }
     }

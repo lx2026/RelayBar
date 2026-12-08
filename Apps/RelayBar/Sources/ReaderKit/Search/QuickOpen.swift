@@ -155,10 +155,13 @@ extension LibraryStore {
       let foldedPrefix = SearchMatching.fold(prefix)
       typealias Order = (Int, Int, Int, Double, String)
       var fileCutoff: Order?, folderCutoff: Order?
-      var seen = Set<PathKey>()
+      // Keyed by `String`, not by byte: a row's id, the palette's selection and the store's file ids take two Unicode
+      // spellings of one path as one, so offering both would list two rows with one id and open the first for either.
+      // Until a file's identity is byte-exact everywhere, the first listed stands for both, as before item 10.
+      var seen = Set<String>()
       func add(_ path: String, name: String, prepared: SearchMatching.Candidate, rank: Int?, folder: Bool, time: Double) {
         if query != nil && rank == nil { return }
-        guard !path.isEmpty, seen.insert(path.pathKey).inserted else { return }
+        guard !path.isEmpty, seen.insert(path).inserted else { return }
         let full = prefix + path
         let visited = history[full] ?? Int.max
         if query == nil {
