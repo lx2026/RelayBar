@@ -424,8 +424,13 @@ final class RemoteFileBroker {
             }
             let size = (try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize).map(Int64.init)
             try await broker.run(self, on: sourceID) { service in
-                try await service.uploadWithProgress(server: server, localFile: file, remoteDirectory: folder,
-                                                     replaceExisting: replacing) { progress($0.completedBytes, $0.totalBytes) }
+                do {
+                    try await service.uploadWithProgress(server: server, localFile: file, remoteDirectory: folder,
+                                                         replaceExisting: replacing) { progress($0.completedBytes, $0.totalBytes) }
+                } catch RemoteFileError.uploadConflict {
+                    // The reader asks before replacing by this reason, not by the words.
+                    throw HostError(RemoteFileRules.uploadConflict, reason: .uploadConflict)
+                }
                 if let size { progress(size, size) }
             }
         }

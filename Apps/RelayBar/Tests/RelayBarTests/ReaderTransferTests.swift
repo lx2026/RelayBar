@@ -66,7 +66,10 @@ final class ReaderTransferTests: XCTestCase {
         do {
             try await fixture.client.upload(taken, source: source, folder: "/docs", replacing: false) { _ in }
             XCTFail("An upload over a remote file of the same name was not refused")
-        } catch { XCTAssertEqual(error.localizedDescription, RemoteFileRules.uploadConflict) }
+        } catch {
+            XCTAssertEqual(error.localizedDescription, RemoteFileRules.uploadConflict)
+            XCTAssertEqual((error as? HostError)?.reason, .uploadConflict, "Retry asks before replacing by this reason")
+        }
         try await fixture.client.upload(taken, source: source, folder: "/docs", replacing: true) { _ in }
         let uploads = await fixture.service.uploads
         XCTAssertEqual(uploads, ["/docs/report.pdf", "/docs/notes.md", "/docs/notes.md replacing"])

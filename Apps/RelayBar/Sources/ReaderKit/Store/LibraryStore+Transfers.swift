@@ -181,7 +181,7 @@ extension LibraryStore {
     let name = file.lastPathComponent
     let size = (try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize).map(Int64.init)
     runTransfer(FileTransfer(kind: .upload, name: name, progress: RemoteTransferProgress(completed: 0, total: size)),
-      retry: { [weak self] failure in
+      retry: { [weak self] reason in
         guard let self else { return }
         guard remoteSource == source, remoteFolders != nil else {
           errorMessage = "Return to the original remote folder and choose Upload again."
@@ -189,7 +189,7 @@ extension LibraryStore {
         }
         // Someone made a file of that name meanwhile: the window asked before replacing it, and so does Retry.
         var replacing = replacing
-        if failure == RemoteFileRules.uploadConflict, !replacing {
+        if reason == .uploadConflict, !replacing {
           guard panels.confirmUploadReplacement(name) else { return }
           replacing = true
         }
@@ -272,11 +272,11 @@ extension LibraryStore {
 
   /// Runs one transfer behind the strip: its bytes while it runs; on success `done`; on Cancel the strip goes and
   /// the notice says so; on failure the strip stays with the reason, Retry and Dismiss.
-  private func runTransfer(_ value: FileTransfer, retry: @escaping @MainActor (String) -> Void,
+  private func runTransfer(_ value: FileTransfer, retry: @escaping @MainActor (HostError.Reason?) -> Void,
                            work: @escaping @MainActor (_ progress: @escaping @Sendable (RemoteTransferProgress) -> Void) async throws -> Void,
                            done: @escaping @MainActor () async -> Void) {
     let id = UUID()
-    transferID = id; transfer = value; transferRetry = retry
+    transferID = id; transfer = value; transferRetry = nil
     isFileOperation = true
     let report: @Sendable (RemoteTransferProgress) -> Void = { [weak self] progress in
       Task { @MainActor in self?.transferProgressed(id, progress) }
@@ -296,6 +296,8 @@ extension LibraryStore {
           if !isClosing { showNotice("Canceled \(value.name)") }
         } else {
           transfer?.phase = .failed(error.localizedDescription)
+          let reason = (error as? HostError)?.reason
+          transferRetry = { retry(reason) }
         }
       }
     }
@@ -317,9 +319,9 @@ extension LibraryStore {
 
   /// Retry, in the strip after a failure.
   public func retryTransfer() {
-    guard let failure = transfer?.failure, let retry = transferRetry else { return }
+    guard transfer?.failure != nil, let retry = transferRetry else { return }
     transfer = nil; transferRetry = nil
-    retry(failure)
+    retry()
   }
 
   /// Dismiss, in the strip after a failure.

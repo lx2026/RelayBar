@@ -243,7 +243,8 @@ public final class LibraryStore: ObservableObject {
   @Published public internal(set) var transfer: FileTransfer?
   var transferID: UUID?
   var transferTask: Task<Void, Never>?
-  var transferRetry: (@MainActor (String) -> Void)?
+  /// Retry for the failed transfer on show, with the reason the host gave for the failure.
+  var transferRetry: (@MainActor () -> Void)?
   /// The panels and alerts the reader's file commands show; tests answer them instead.
   public var panels = ReaderPanels.live
   /// Reveal in Finder, after an export or a download; replaceable so tests leave Finder alone.

@@ -17,6 +17,8 @@ final class RemoteTransferTests: XCTestCase {
     var downloads: [String] = []
     var opened: [String] = []
     var failures = 0
+    /// Refuses the next upload that does not replace, as a host does when someone made a file of that name meanwhile.
+    var conflict: HostError?
     var gate: KeyedGate?
     func list(_ root: String) -> HostListing {
       HostListing(id: UUID(), entries: files.sorted { $0.key < $1.key }.map {
@@ -25,11 +27,13 @@ final class RemoteTransferTests: XCTestCase {
     }
     func hold(_ gate: KeyedGate) { self.gate = gate }
     func fail(_ count: Int) { failures = count }
+    func conflict(_ error: HostError) { conflict = error }
     func upload(_ file: URL, replacing: Bool, progress: @Sendable (RemoteTransferProgress) -> Void) async throws {
       uploads.append(file.lastPathComponent + (replacing ? " replacing" : ""))
       progress(RemoteTransferProgress(completed: 512, total: 1_024))
       if let gate { await gate.wait(); try Task.checkCancellation() }
       if failures > 0 { failures -= 1; throw HostError("Permission denied") }
+      if !replacing, let error = conflict { conflict = nil; throw error }
       files[file.lastPathComponent] = 1_024
     }
     func download(_ path: String, directory: Bool, to destination: URL,
@@ -165,6 +169,42 @@ final class RemoteTransferTests: XCTestCase {
     let uploads = await host.uploads
     XCTAssertEqual(uploads, ["retry.txt", "retry.txt"])
     XCTAssertEqual(answers.asked, ["upload"], "Retry sends the same file without asking again")
+  }
+
+  /// Retry asks before replacing when the upload was refused for a name taken meanwhile, by the reason the host gives
+  /// and whatever its words (Task 115).
+  func testRetryAfterAnUploadConflictAsksBeforeReplacingWhateverTheWords() async throws {
+    let host = Host(), answers = Answers()
+    answers.upload = try local("late.txt")
+    answers.replace = true
+    await host.conflict(HostError("Someone got there first.", reason: .uploadConflict))
+    let store = try await store(host, panels: answers.panels())
+    store.uploadFile()
+    try await waitUntil { store.transfer?.failure != nil }
+    XCTAssertEqual(store.transfer?.failure, "Someone got there first.")
+    store.retryTransfer()
+    try await waitUntil { store.transfer == nil && store.selectedPhoto?.name == "late.txt" }
+    let uploads = await host.uploads
+    XCTAssertEqual(uploads, ["late.txt", "late.txt replacing"])
+    XCTAssertEqual(answers.asked, ["upload", "replace late.txt"])
+  }
+
+  /// A refusal in the conflict's words but without its reason is retried as any failure is: without replacing and
+  /// without asking.
+  func testRetryAfterAnUploadFailureWithoutTheConflictReasonNeverReplaces() async throws {
+    let host = Host(), answers = Answers()
+    answers.upload = try local("late.txt")
+    answers.replace = true
+    await host.conflict(HostError(RemoteFileRules.uploadConflict))
+    let store = try await store(host, panels: answers.panels())
+    store.uploadFile()
+    try await waitUntil { store.transfer?.failure != nil }
+    XCTAssertEqual(store.transfer?.failure, RemoteFileRules.uploadConflict)
+    store.retryTransfer()
+    try await waitUntil { store.transfer == nil && store.selectedPhoto?.name == "late.txt" }
+    let uploads = await host.uploads
+    XCTAssertEqual(uploads, ["late.txt", "late.txt"])
+    XCTAssertEqual(answers.asked, ["upload"])
   }
 
   func testDownloadFolderCopiesTheFolderOnShowWithNoTotal() async throws {
