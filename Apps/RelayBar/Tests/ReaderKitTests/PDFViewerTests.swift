@@ -286,6 +286,51 @@ final class PDFViewerTests: XCTestCase {
     await features.stop()
   }
 
+  /// A PDF on this Mac is read by its real bytes, not the size it was listed with: one that grew past the limit after
+  /// it was listed is refused with the limit's message. Leaving it while it is read stops the read at the next chunk.
+  func testALocalPDFIsReadByItsRealBytesAndLeavingStopsTheRead() async throws {
+    let (store, _) = try await openLibrary(["Grown.pdf": PDFFixtures.make(), "Large.pdf": PDFFixtures.large(6 << 20)])
+    try await store.previews.setMaximumBytes("pdf", 1 << 20)
+    let grown = try photo("Grown.pdf", in: store)
+    XCTAssertLessThan(grown.fileSize, 1 << 20)
+    try PDFFixtures.large(2 << 20).write(to: grown.url)
+    do { _ = try await store.previews.pdf(grown); XCTFail("a PDF that grew past the limit opened") }
+    catch { XCTAssertEqual(error.localizedDescription, "This file exceeds the PDF preview limit.") }
+    // The read stops at the next megabyte once the person has moved on.
+    let large = try photo("Large.pdf", in: store)
+    let left = Task { () throws -> Data in
+      withUnsafeCurrentTask { $0?.cancel() }
+      return try PDFFileRead.read(large.url, limit: 100 << 20, title: "PDF")
+    }
+    do { _ = try await left.value; XCTFail("a read left behind went on") } catch { XCTAssertTrue(error is CancellationError) }
+    let whole = try PDFFileRead.read(large.url, limit: 100 << 20, title: "PDF")
+    XCTAssertEqual(whole.count, Int(large.fileSize))
+  }
+
+  /// A PDF's first page as a tile is made as an image's is: kept in the thumbnail cache, and made again when the file
+  /// changes.
+  func testAPDFsFirstPageIsKeptAsAnImagesIsAndRedoneWhenTheFileChanges() async throws {
+    let (store, _) = try await openLibrary(["Report.pdf": PDFFixtures.make()])
+    let pdf = try photo("Report.pdf", in: store)
+    let before = ImageRepository.residentBytes
+    let first = try await store.previews.image(pdf, pixels: 256)
+    let picture = try XCTUnwrap(first.content.image)
+    await first.close()
+    XCTAssertGreaterThan(ImageRepository.residentBytes, before, "the first page is kept in the thumbnail cache")
+    let again = try await store.previews.image(pdf, pixels: 256)
+    XCTAssertTrue(again.content.image === picture, "the same first page comes from the cache")
+    await again.close()
+    try PDFFixtures.make(dark: true).write(to: pdf.url)
+    try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSince1970: 1_800_000_000)], ofItemAtPath: pdf.url.path)
+    store.refresh()
+    try await waitUntil(seconds: 10, failing: "the folder is read again") {
+      store.visiblePhotos.first { $0.name == "Report.pdf" }?.modifiedAt != pdf.modifiedAt
+    }
+    let changed = try await store.previews.image(try photo("Report.pdf", in: store), pixels: 256)
+    XCTAssertFalse(changed.content.image === picture, "a changed file's first page is made again")
+    await changed.close()
+  }
+
   func testSearchReadsAPDFsTextOnThisMacAndItsFirstPageMakesItsTile() async throws {
     let (store, _) = try await openLibrary(["Report.pdf": PDFFixtures.make()])
     let pdf = try photo("Report.pdf", in: store)

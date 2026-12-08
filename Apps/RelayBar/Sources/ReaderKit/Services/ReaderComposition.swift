@@ -4,6 +4,7 @@ import Composition
 import DocumentReview
 import HouseStyle
 import PreviewSupport
+import RemoteFileProtocol
 import SwiftData
 
 /// One WebKit document renderer follows the selection in either world.
@@ -123,12 +124,14 @@ struct PDFPreviewFormat: Feature {
     @Need(ReaderServices.Previews.self) var previews
     @Need(ReaderServices.LocalAccess.self) var access
     @Need(ReaderServices.MediaSource.self) var source
+    @Need(ReaderServices.Thumbnails.self) var thumbnails
 
     /// Opens on any thread; the reader is handed to the main actor once, and used only there after.
-    private struct Opened: @unchecked Sendable { let reading: PDFReading?; let image: CGImage? }
+    private struct Opened: @unchecked Sendable { let reading: PDFReading }
 
     func run(_ context: FeatureContext) async throws {
-        let remote = source.isRemote, session = source.session, access = access
+        let remote = source.isRemote, session = source.session, access = access, thumbnails = thumbnails
+        let limit = Int(descriptor.maximumBytes), title = descriptor.title
         try previews.register(descriptor, in: context) { request in
             try context.checkActive()
             let photo = request.photo
@@ -146,20 +149,68 @@ struct PDFPreviewFormat: Feature {
             }
             defer { lease?.release() }
             try context.checkActive()
-            let firstPage = request.firstPage, pixels = request.pixels
-            let opened = try await Task.detached(priority: .userInitiated) { () throws -> Opened in
-                if firstPage { return Opened(reading: nil, image: PDFReading.firstPage(url: url, maxPixels: pixels)) }
-                // Read whole, so the file is not held open or mapped while it is on show.
-                let data = try Data(contentsOf: url)
-                return Opened(reading: try PDFReading(data: data), image: nil)
-            }.value
-            try Task.checkCancellation()
-            if firstPage {
-                guard let image = opened.image else { throw CompositionError("Preview unavailable for this file.") }
+            if request.firstPage {
+                // A tile's first page is made as an image's thumbnail is: off the main thread, a few at a time, and
+                // kept in the thumbnail cache by the file's path, date and size, so a changed file is drawn again.
+                let image = try await thumbnails.image(photo, pixels: request.pixels, priority: request.priority,
+                                                       cacheImage: request.cacheImage)
+                try Task.checkCancellation()
+                guard let image else { throw CompositionError("Preview unavailable for this file.") }
                 return PreviewResource(ReaderPreviewContent(image: image))
             }
+            let read = Task.detached(priority: .userInitiated) { () throws -> Opened in
+                // Read whole, so the file is not held open or mapped while it is on show; by its real bytes, at most
+                // the limit, stopping when the person moves on.
+                let data = try PDFFileRead.read(url, limit: limit, title: title)
+                try Task.checkCancellation()
+                return Opened(reading: try PDFReading(data: data))
+            }
+            let opened = try await withTaskCancellationHandler { try await read.value } onCancel: { read.cancel() }
+            try Task.checkCancellation()
             return PreviewResource(ReaderPreviewContent(pdf: opened.reading))
         }
+    }
+}
+
+/// A PDF's bytes read for the viewer: a megabyte at a time, stopping when the task is cancelled; refused once its
+/// real bytes pass the limit, whatever size it was listed with; and refused when it changes while it is read, in the
+/// words a local document uses.
+enum PDFFileRead {
+    static let chunk = 1 << 20
+
+    static func read(_ url: URL, limit: Int, title: String) throws -> Data {
+        let handle = try FileHandle(forReadingFrom: url)
+        defer { try? handle.close() }
+        let over = CompositionError("This file exceeds the \(title) preview limit.")
+        let before = try stamp(handle.fileDescriptor)
+        guard before.size <= limit else { throw over }
+        var data = Data()
+        data.reserveCapacity(min(limit, before.size))
+        while true {
+            try Task.checkCancellation()
+            guard let part = try handle.read(upToCount: chunk), !part.isEmpty else { break }
+            data.append(part)
+            guard data.count <= limit else { throw over }
+        }
+        guard try stamp(handle.fileDescriptor) == before, data.count == before.size else {
+            throw HostError("File is changing. Retry shortly.")
+        }
+        return data
+    }
+
+    private struct Stamp: Equatable { let device: dev_t, inode: ino_t, size: Int, modified: timespec, changed: timespec
+        static func == (a: Stamp, b: Stamp) -> Bool {
+            a.device == b.device && a.inode == b.inode && a.size == b.size
+                && a.modified.tv_sec == b.modified.tv_sec && a.modified.tv_nsec == b.modified.tv_nsec
+                && a.changed.tv_sec == b.changed.tv_sec && a.changed.tv_nsec == b.changed.tv_nsec
+        }
+    }
+
+    private static func stamp(_ fd: Int32) throws -> Stamp {
+        var info = stat()
+        guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG else { throw HostError("Only regular files can be previewed.") }
+        return Stamp(device: info.st_dev, inode: info.st_ino, size: Int(info.st_size), modified: info.st_mtimespec,
+                     changed: info.st_ctimespec)
     }
 }
 

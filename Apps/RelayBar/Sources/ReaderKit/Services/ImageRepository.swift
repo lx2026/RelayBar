@@ -1,7 +1,9 @@
 import AppKit
 import AVFoundation
+import DocumentReview
 import Foundation
 import ImageIO
+import PreviewSupport
 import os
 
 private final class CachedCGImage: NSObject {
@@ -97,6 +99,9 @@ public actor ImageRepository {
       let result: CGImage?
       if PhotoFormat(pathExtension: url.pathExtension)?.isVideo == true {
         result = await Self.poster(url: url, maxPixelSize: normalizedSize)
+      } else if PreviewFileTypes.pdf.contains(url.pathExtension.lowercased()) {
+        // A PDF's first page, for its tile (Task 118); nil when it is locked or cannot be read.
+        result = PDFReading.firstPage(url: url, maxPixels: normalizedSize)
       } else {
         result = Self.downsample(url: url, maxPixelSize: normalizedSize)
       }
