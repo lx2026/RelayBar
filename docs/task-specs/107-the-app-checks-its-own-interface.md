@@ -25,6 +25,12 @@ Excluded: the list of everything the separate reader app did and the rows that p
 2. **The menu rows.** For each item of the menu bar that has a key: the key reaches its command while the file window is key. The rows are run at each of these points: just after Remote Files… opened the window; with a folder open; after the popover was shown and closed again; after Settings or Plugins was key and the file window is key again; after the app was left and came back. At each point the menu bar holds the reader's menus. Quit is checked by its menu item, not pressed.
 3. **The cause and the fix.** Find, with the check, why the shortcuts do not arrive, and fix it so that they arrive whatever else changes the app's menu bar. The check must fail on the tree before the fix, for the reason the owner saw.
 4. **The rule.** `AGENTS.md` Local install runs the check from `/Applications` and counts a build as done only when no row fails. The verification guide says which claims need the check: a claim about a key, a menu, a click or what a window shows is proven only by a row of this check or by the owner, never by a test in a window that is not shown.
+5. **What the run on build 42 showed** ([record](../verification/107-the-app-checks-its-own-interface.md#second-fix-on-screen)).
+   - The reopen event is sent by another process, so the copy takes it on the main thread as it takes the Dock's; the stages after `settings` run.
+   - A key row waits until its item can be enabled, updates the menu, and reports the item's state as it was when the key was pressed.
+   - The ⌃⌘F row waits for the window to finish entering full screen before it leaves, and "after full screen and back" fails while the window is still in full screen. A row that types after ⌘F waits for the window to settle.
+   - The Services row prints which menu the app holds as its services menu and which the item shows. RelayBar puts its services menu back when its app menu opens, not only when a change is announced.
+   - Two things a person might meet are tried and, if real, fixed: ⇧⌘O in the first second after the window first opens, and typing at once after ⌘F in the full-screen viewer.
 
 ## Acceptance
 

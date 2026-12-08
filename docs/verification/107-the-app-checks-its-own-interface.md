@@ -352,7 +352,7 @@ What passed: RelayBar came forward with the file window key after Remote Files�
 
 ## Second fix, on screen
 
-Run on 2026-12-08 from the installed, notarized RelayBar 2.0.0 (42): `/Applications/RelayBar.app/Contents/MacOS/RelayBar --check-interface --pictures .build/interface-check/42`. It started after 302 s without use, ran 102 s and exited 1: 105 rows passed, 12 failed and 4 were skipped. The first fix had 31 failed rows.
+Run on 2026-12-08 from the installed, notarized RelayBar 2.0.0 (42): `/Applications/RelayBar.app/Contents/MacOS/RelayBar --check-interface --pictures .build/interface-check/42`. It started after 302 s without use, ran 102 s and exited 1. The run is incomplete: the check's copy crashed after the `settings` stage, so the `returned`, `files`, `closed`, `source`, `trash` and `export` rows never ran. Of the 121 rows that did run, 105 passed, 12 failed and 4 were skipped. The first fix had 31 failed rows.
 
 | Failed row | Stage | What the check saw |
 | --- | --- | --- |
@@ -361,7 +361,14 @@ Run on 2026-12-08 from the installed, notarized RelayBar 2.0.0 (42): `/Applicati
 | ⌘M Minimize, ⌘G Find Next, ⇧⌘G Find Previous | popover | The items are disabled with the file window key. |
 | ⌘H Hide RelayBar, ⌘M Minimize, ⌘G Find Next, ⇧⌘G Find Previous | settings | The items are disabled with the file window key. |
 
-The cause of each is not yet known, nor whether a person meets it or the check's own order of rows produces it. The four skipped rows are the popover's: the check cannot show it.
+The four skipped rows are the popover's: the check cannot show it.
+
+Causes, read from the code, the copy's log, the pictures and the crash report. None was confirmed by running anything:
+
+- **The crash is the check's.** `leftAndReturned` sends the reopen event to its own process from a detached task; an event an app sends to itself is handled on the sending thread, so the window was ordered front off the main thread and the copy trapped ("Must only be used from the main thread"). A reopen from the Dock arrives on the main thread. The check should have another process send it.
+- **⇧⌘O in `opened` is the check's.** Open Folder… is disabled until the reader's catalog and scanning have started; the pictures of this stage show the start page's Open Folder… button grey until the row after. The check pressed the key in that first second and read the item's state four seconds later. A person meets it only by pressing ⇧⌘O in about the first second after the window first opens in a launch.
+- **⌘M, ⌘G, ⇧⌘G and ⌘H in `popover` and `settings` are the check's, likely.** The ⌃⌘F row asked to leave full screen while the window was still entering it, macOS ignored that, and the window stayed in full screen: the pictures of the rows from ⌃⌘F on are screen-sized. Minimize is disabled in full screen, and the find field was empty when ⌘G was pressed because the typing fell in the animation that ⌘F starts when it leaves the viewer. Not explained: ⌘H passed in `popover` in the same state. Whether a person who presses ⌘F in the full-screen viewer and types at once loses the first letters is not known.
+- **Services is probably the app's, and how is not known.** The Services item's submenu is not the menu AppKit fills. The row does not say which of the two was replaced. If it is real, RelayBar ▸ Services is empty; one look at that menu with the file window open settles it.
 
 ### Real events on the installed app
 
@@ -559,7 +566,8 @@ The mobile app gets nothing: the fault is in how the Mac app keeps its menu bar 
 
 ## Unproven
 
-- The twelve failed rows of the second fix: their cause, and whether a person meets them.
+- The causes given for the twelve failed rows and for the crash: read, not run.
+- The stages after `settings` (`returned`, `files`, `closed`, `source`, `trash`, `export`) in the installed build 42: they never ran.
 - The popover, in every run: no event in the copy shows it, so the rows that open, close and use it are skipped, and Remote Files… and Settings were asked for through the calls their buttons make. That SwiftUI replaces the menu when the popover closes was done by setting its menu directly, not by closing the popover. That the popover closes after Remote Files… was seen once by a real click on the installed build 42, not by the check.
 - Whether the in-process key path matches a real key press. The check's keys are made by the system from key codes, as a keyboard's are, and posted to the copy's own queue; that is the path from `NSApplication.sendEvent` on, but not the window server's delivery to the app. A run of the installed RelayBar 41 with real pointer and key events saw the same loss.
 - Opening RelayBar again was driven by a reopen Apple Event the copy sent to itself, not by the Dock.
