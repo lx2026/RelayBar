@@ -45,6 +45,8 @@ Completion does not authorize a commit, push, release, or deployment. Follow [`A
 
 - [Task 112 — A comment marks the words selected](112-a-comment-marks-the-words-selected.md) — proposed; the owner reported marks on the wrong text; measure first, record a passage by where it was as well as by its words, and keep the button and the editor off the text.
 
+- [Task 113 — One Mac package, and the confirmed defects](113-one-mac-package-and-the-confirmed-defects.md) — proposed; first of four reorganisation tasks the owner asked for on 2026-12-08: the reader's targets inside the RelayBar package, AppComposition at macOS 14, and the audit's defects that a second reading confirmed. Built after Tasks 107 and 109 to 112.
+
 - [Task 100 — One file window](100-one-file-window.md) — installed and tested on a live host without a click as RelayBar 2.0.0 (40) on 2026-12-06; what only the window shows is the owner's to see; the reader takes over upload, unlimited download and hosts without Python 3, and the Remote Files window is removed; see the [verification record](../verification/100-one-file-window.md)
 
 - [Task 102 — JSON colour and saved-host removal on mobile](102-mobile-json-colour-and-host-removal.md) — implemented; device install open; the mobile JSON page and Remove Saved Host follow the reader's
