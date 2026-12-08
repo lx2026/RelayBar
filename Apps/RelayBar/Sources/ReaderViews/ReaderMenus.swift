@@ -134,7 +134,7 @@ public final class ReaderMenus: NSObject, NSMenuItemValidation, NSMenuDelegate {
     item.isHidden = false
     switch command {
     case .openQuickly: return !store.isFileOperation
-    case .openFolder: return store.canOpenLocalFolder && !store.isFileOperation
+    case .openFolder: return store.canChooseLocalFolder
     case .undo:
       // While a comment is being typed, Command-Z undoes the typing and never the last Trash.
       if comments.editorHasFocus { item.title = "Undo Typing"; return true }

@@ -259,6 +259,9 @@ public final class LibraryStore: ObservableObject {
   public var gridScopeKey: String { "\(activeRootID?.uuidString ?? "")|\(selectedFolderPath)|\(filter.rawValue)|\(fileTypeFilter.rawValue)|\(includesSubfolders)|\(showsSidecarFiles)" }
 
   private var started = false
+  /// Set once `start` has ended, whether or not the library came up.
+  private var startEnded = false
+  private var startWaiters: [CheckedContinuation<Void, Never>] = []
   private var featureObservations: Set<AnyCancellable> = []
   private var metadataGeneration: String?
   private var selectionCache: (ids: Set<String>, items: [PhotoItem])?
@@ -441,6 +444,7 @@ public final class LibraryStore: ObservableObject {
     step(current)
     cancelPendingDeletion()
     isClosing = true
+    endStartWait()
     search.clear()
     presentation.invalidate()
     let localScan = localScanTask
@@ -621,6 +625,10 @@ public final class LibraryStore: ObservableObject {
   }
   public var canFavorite: Bool { hasAvailableSelection && !favoritePhotos.isEmpty && previews.library.canFavorite }
   public var canOpenLocalFolder: Bool { !isClosing && !isFileOperation && previews.library.canUseCatalog && previews.library.canScan }
+  /// Open Folder…: the folder panel needs no catalog, so it is offered from the moment the window opens. While the
+  /// library is still starting, the folder chosen opens once it has started; a library that will not come up, a file
+  /// operation or quitting keep it unavailable, as `canOpenLocalFolder` does.
+  public var canChooseLocalFolder: Bool { canOpenLocalFolder || (!isClosing && !isFileOperation && !startEnded) }
   public var canInspect: Bool {
     hasAvailableSelection
   }
@@ -813,12 +821,39 @@ public final class LibraryStore: ObservableObject {
   public func start(modelContext: ModelContext) async {
     guard !isClosing else { return }
     guard !started else { return }
+    defer { endStart() }
     do { try await previews.bindLibrary(modelContext); started = true }
     catch { errorMessage = error.localizedDescription; return }
     reloadRecents()
   }
 
+  private func endStart() {
+    startEnded = true
+    let waiters = startWaiters
+    startWaiters = []
+    for waiter in waiters { waiter.resume() }
+  }
+
+  /// Returns once `start` has ended, or after `limit`; a library that never starts never holds a chosen folder.
+  func librarySettled(within limit: Duration = .seconds(10)) async {
+    guard !startEnded else { return }
+    let timeout = Task { [weak self] in
+      try? await Task.sleep(for: limit)
+      self?.endStartWait()
+    }
+    await withCheckedContinuation { startWaiters.append($0) }
+    timeout.cancel()
+  }
+
+  private func endStartWait() {
+    let waiters = startWaiters
+    startWaiters = []
+    for waiter in waiters { waiter.resume() }
+  }
+
   var runFolderPanel: (NSOpenPanel) -> NSApplication.ModalResponse = { $0.runModal() }
+  /// The folder the panel holds once it was confirmed; a test names its own.
+  var chosenFolder: (NSOpenPanel) -> URL? = { $0.url }
   /// The reader's window. The app that hosts the reader names it, so a command chosen while another of the app's
   /// windows is key still acts on the reader; on its own the reader takes the key window.
   public var window: () -> NSWindow? = { NSApp?.keyWindow }
@@ -1122,7 +1157,7 @@ public final class LibraryStore: ObservableObject {
   public func locateRoot() { presentFolderPanel(relocating: activeRootID) }
 
   private func presentFolderPanel(relocating id: UUID?) {
-    guard canOpenLocalFolder else { return }
+    guard id == nil ? canChooseLocalFolder : canOpenLocalFolder else { return }
     let panel = NSOpenPanel()
     panel.title = id == nil ? "Choose a folder" : "Locate \(rootName)"
     panel.message = id == nil ? ""
@@ -1133,8 +1168,15 @@ public final class LibraryStore: ObservableObject {
     panel.allowsMultipleSelection = false
     panel.resolvesAliases = true
     panel.allowedContentTypes = [.folder]
-    guard runFolderPanel(panel) == .OK, let url = panel.url else { return }
-    _ = try? presentation.task { [self] in await openRoot(url, replacingRootID: id) }
+    guard runFolderPanel(panel) == .OK, let url = chosenFolder(panel) else { return }
+    _ = try? presentation.task { [self] in
+      await librarySettled()
+      guard canOpenLocalFolder else {
+        if !isClosing { errorMessage = "Could not open the folder: the library is not available." }
+        return
+      }
+      await openRoot(url, replacingRootID: id)
+    }
   }
 
   public func openRoot(_ url: URL, replacingRootID: UUID? = nil) async {

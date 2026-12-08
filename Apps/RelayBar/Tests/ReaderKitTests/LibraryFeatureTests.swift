@@ -129,6 +129,32 @@ final class LibraryFeatureTests: XCTestCase {
         XCTAssertTrue(store.previews.runtime.statuses.isEmpty)
     }
 
+    /// Open Folder… pressed before the library has started (the first second after the window opens) shows the folder
+    /// panel, and the folder chosen opens once the library is up. A library withdrawn after it started keeps it
+    /// unavailable.
+    func testOpenFolderBeforeTheLibraryStartedOpensTheChosenFolderOnceItHas() async throws {
+        let root = try folder(), composition = ReaderComposition(preferencesURL: nil)
+        let store = LibraryStore(defaults: defaults(), previews: composition)
+        try await composition.start()
+        XCTAssertFalse(store.canOpenLocalFolder)
+        XCTAssertTrue(store.canChooseLocalFolder)
+        var panels = 0
+        store.runFolderPanel = { _ in panels += 1; return .OK }
+        store.chosenFolder = { _ in root }
+        store.presentOpenPanel()
+        XCTAssertEqual(panels, 1)
+        XCTAssertNil(store.rootURL)
+        let model = try container()
+        await store.start(modelContext: model.mainContext)
+        try await waitFor { store.rootURL?.standardizedFileURL == root.standardizedFileURL }
+        try await waitFor { store.photos.contains { $0.name == "a.jpg" } }
+        try await store.previews.exclude("library.catalog", true)
+        XCTAssertFalse(store.canChooseLocalFolder)
+        store.presentOpenPanel()
+        XCTAssertEqual(panels, 1)
+        await store.shutdown()
+    }
+
     func testCatalogWithdrawalPreservesBookmarksAndScannerRequiresMatchingRoot() async throws {
         let first = try folder(), second = try folder(), model = try container(), store = LibraryStore(defaults: defaults())
         await store.start(modelContext: model.mainContext)

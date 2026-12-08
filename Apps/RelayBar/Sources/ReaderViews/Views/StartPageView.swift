@@ -192,7 +192,7 @@ struct StartPageView: View {
           .disabled(!store.canAddPath)
       }
       Button("Open Folder…", action: store.presentOpenPanel).buttonStyle(FilledButtonStyle(prominent: false))
-        .disabled(!store.canOpenLocalFolder)
+        .disabled(!store.canChooseLocalFolder)
       Spacer(minLength: 8)
       Text("↑ ↓ Navigate").font(.caption).foregroundStyle(ReaderPalette.muted)
       Text("↩ Open").font(.caption).foregroundStyle(ReaderPalette.muted).padding(.leading, 10)
