@@ -9,6 +9,12 @@ import XCTest
 final class PopoverPresentationTests: XCTestCase {
     private let retrying = TunnelPhase.retrying(attempt: 2, maxAttempts: 10, delay: 3.2, message: "Connection refused")
 
+    /// Remote Files…'s help and VoiceOver hint read as they did before Task 098, as Task 099 said (Task 109).
+    func testRemoteFilesHelpAndHintReadAsBeforeTheStartPage() {
+        XCTAssertEqual(RelayBarPopoverLayout.remoteFilesHelp, "Open a folder on a saved SSH server")
+        XCTAssertEqual(RelayBarPopoverLayout.remoteFilesHint, "Opens the Remote Files window")
+    }
+
     func testHeaderSummaryCountsActiveTunnelsAndIssues() {
         let empty = PopoverHeaderSummary(phases: [])
         XCTAssertNil(empty.activity)

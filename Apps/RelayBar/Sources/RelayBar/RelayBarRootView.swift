@@ -410,8 +410,8 @@ private struct TunnelListView: View {
                 }
             }
             .buttonStyle(PopoverTextButtonStyle())
-            .help("Open a folder on a saved SSH server")
-            .accessibilityHint("Opens the RelayBar window")
+            .help(RelayBarPopoverLayout.remoteFilesHelp)
+            .accessibilityHint(RelayBarPopoverLayout.remoteFilesHint)
 
             Spacer(minLength: 0)
 

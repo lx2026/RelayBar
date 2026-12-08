@@ -51,7 +51,7 @@ final class RelayPluginsWindowController {
     init(composer: PluginComposer) {
         window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 1_180, height: 720),
-            styleMask: [.titled, .closable, .resizable],
+            styleMask: [.titled, .closable, .miniaturizable, .resizable],
             backing: .buffered,
             defer: false
         )

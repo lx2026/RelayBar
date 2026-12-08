@@ -254,7 +254,7 @@ final class RelayBarComposition: ObservableObject {
         FeatureNode("updates.schedule") { AutomaticUpdateSetting(enabled: chosen.automaticallyChecksForUpdates) }
         FeatureNode("login") { LoginFeature(environment: environment) }
         if let reader {
-            let window = readerWindow, shows = environment.showsWindows
+            let window = readerWindow, shows = environment.showsWindows && readerMountShowsWindow
             FeatureNode(Self.readerID) {
                 ReaderWindowFeature(session: reader, window: window, showsWindow: shows)
             } children: {
@@ -361,18 +361,41 @@ final class RelayBarComposition: ObservableObject {
             if environment.showsWindows { readerWindow.show(reader) }
             return
         }
+        guard let session = makeReader(showingWindow: true) else { return }
+        windowOpened(session)
+        do { try await apply() } catch { errorMessage = error.localizedDescription }
+    }
+
+    /// Plugins… shows the reader's features on its map, so a plugin of the reader can be selected there, whether or not
+    /// the file window has opened: a reader not yet running starts with its window closed, as it is kept after the
+    /// window closes (Task 109).
+    func startReaderClosed() async {
+        if let readerEnding { await readerEnding.value }
+        guard !stopping, reader == nil, let session = makeReader(showingWindow: false) else { return }
+        session.store.windowDidClose()
+        do { try await apply() } catch { errorMessage = error.localizedDescription }
+        // The window's view starts the reader when it shows; with no window the reader is started here, so its
+        // features mount. Starting again when the window opens does nothing.
+        await session.store.start(modelContext: session.container.mainContext)
+    }
+
+    /// Whether the reader's window feature shows the window when it mounts; fixed for each reader, so a later change
+    /// to the tree never mounts it again.
+    private var readerMountShowsWindow = true
+
+    private func makeReader(showingWindow: Bool) -> ReaderSession? {
         let mount = ReaderFeatureMount(runtime: runtime, path: Self.readerID) { [weak self] in try self?.applyTree() }
         let session: ReaderSession
         do { session = try ReaderSession(mount: mount, storage: environment.readerStorage, settings: readerSettings, connector: readerConnector) }
-        catch { errorMessage = error.localizedDescription; return }
+        catch { errorMessage = error.localizedDescription; return nil }
+        readerMountShowsWindow = showingWindow
         reader = session
         // Open Quickly… chosen while another of RelayBar's windows is key brings the file window forward in an active app.
         session.menus.broughtForward = { [weak self] in
             self?.readerWindow.logShown(asked: .menu)
             self?.environment.shell.activate()
         }
-        windowOpened(session)
-        do { try await apply() } catch { errorMessage = error.localizedDescription }
+        return session
     }
 
     /// The window is open, or about to be: RelayBar is in the Dock with the reader's menus in its menu bar.
@@ -444,15 +467,18 @@ final class RelayBarComposition: ObservableObject {
     /// Shows the Plugins window, creating it the first time.
     func showPlugins() {
         guard !stopping, environment.showsWindows else { return }
-        if pluginsWindow == nil {
-            let composer = PluginComposer(runtime: runtime, plugins: plugins, isEnabled: { [weak self] plugin in
-                self?.isPluginEnabled(plugin) ?? false
-            }, setEnabled: { [weak self] plugin, enabled in
-                try await self?.setPlugin(plugin, enabled: enabled)
-            })
-            pluginsWindow = RelayPluginsWindowController(composer: composer)
-        }
+        if pluginsWindow == nil { pluginsWindow = RelayPluginsWindowController(composer: makePluginComposer()) }
         pluginsWindow?.show()
+        if reader == nil { Task { await startReaderClosed() } }
+    }
+
+    /// The Plugins window's state: the one catalog over the live feature graph.
+    func makePluginComposer() -> PluginComposer {
+        PluginComposer(runtime: runtime, plugins: plugins, isEnabled: { [weak self] plugin in
+            self?.isPluginEnabled(plugin) ?? false
+        }, setEnabled: { [weak self] plugin, enabled in
+            try await self?.setPlugin(plugin, enabled: enabled)
+        })
     }
 
     /// Shows the Settings window, creating it the first time; a second request focuses it.

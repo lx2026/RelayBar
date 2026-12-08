@@ -134,12 +134,42 @@ final class PluginTests: XCTestCase {
                                       setEnabled: { plugin, enabled in try await app.setPlugin(plugin, enabled: enabled) })
         let controller = RelayPluginsWindowController(composer: composer)
         XCTAssertEqual(controller.window.title, "Plugins")
-        XCTAssertEqual(controller.window.styleMask, [.titled, .closable, .resizable])
+        XCTAssertEqual(controller.window.styleMask, [.titled, .closable, .miniaturizable, .resizable], "it can be minimised (Task 109)")
         XCTAssertEqual(controller.window.contentMinSize, NSSize(width: 900, height: 540))
         XCTAssertFalse(controller.window.isReleasedWhenClosed)
         XCTAssertEqual(controller.window.frameAutosaveName, "RelayBarPlugins")
         controller.close()
         await app.stop()
+    }
+
+    /// A plugin of the reader is selected on the map whether or not the file window has opened: Plugins… starts the
+    /// reader with its window closed, so its features are on the map (Task 109).
+    func testAReaderPluginIsSelectedOnTheMapBeforeTheFileWindowOpens() async throws {
+        let fixture = try HostFixture()
+        addTeardownBlock { await fixture.close() }
+        await fixture.app.start()
+        let composer = fixture.app.makePluginComposer()
+        composer.reveal(RelayPlugins.comments)
+        XCTAssertNil(composer.selection, "no reader feature is on the map before the reader runs")
+        await fixture.app.startReaderClosed()
+        await fixture.app.runtime.settled()
+        XCTAssertNotNil(fixture.app.reader)
+        XCTAssertFalse(fixture.app.readerWindowOpen, "the file window stays closed")
+        XCTAssertFalse(fixture.app.readerWindow.window?.isVisible ?? false)
+        let mapped = await waitUntil {
+            [RelayPlugins.comments, RelayPlugins.promptSearch].allSatisfy { composer.node($0.features.first) != nil }
+        }
+        XCTAssertTrue(mapped, "the reader's features reach the map: \(composer.graph.nodes.map(\.id))")
+        for plugin in [RelayPlugins.comments, RelayPlugins.promptSearch] {
+            composer.selection = nil
+            composer.reveal(plugin)
+            XCTAssertEqual(composer.selection, plugin.features.first, plugin.title)
+        }
+        // Remote Files… afterwards opens the window on the reader already running.
+        let session = fixture.app.reader
+        await fixture.app.openReaderNow()
+        XCTAssertTrue(fixture.app.reader === session)
+        XCTAssertTrue(fixture.app.readerWindowOpen)
     }
 
     // MARK: Reconnect on Wake
