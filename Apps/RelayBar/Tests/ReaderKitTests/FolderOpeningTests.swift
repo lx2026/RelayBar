@@ -633,6 +633,7 @@ final class FolderOpeningTests: XCTestCase {
     defer { window.orderOut(nil); window.contentView = nil }
     // The button sits in a band below the spinner and its label; nothing else is ever drawn there.
     func cancelShown() throws -> Bool {
+      dispatchPrecondition(condition: .onQueue(.main))  // drawing a view off the main thread hangs
       host.layoutSubtreeIfNeeded()
       let bitmap = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
       host.cacheDisplay(in: host.bounds, to: bitmap)
