@@ -104,22 +104,15 @@ check that nothing names the reader's earlier separate app:
   packages, scripts, project files, property lists, the website and the
   documents. The name as a word or the start of an identifier, as an
   environment variable, or in a lowercase identifier fails it;
-- one allowlist, `ProductNameTests.ProductName`, holds the names that must stay
-  (`kept`: the identifiers the carry-over reads, which are the earlier bundle
-  identifier, its app group and the earlier access grant's defaults key) and the records left as written (`records`: task specs, verification
-  records, the earlier app's own records under `Apps/Reader/docs` and the
-  scripts that drew its mock, the changelog's released sections, the release
-  guide's dated history, and the check's own file). The ordinary word and
-  system names that hold it (frame rate, `frameRect`, `frame-src`) are not the
-  name;
-- what the earlier app wrote on disks, on hosts and in defaults (`earlier`: the
-  `.frame` folder, `frame-comments` and its default description, the archive's
-  and the host archive's markers, texts and records, and the split view's
-  autosave name) may appear only in the two tables the rename rule reads
-  (`tables`: `EarlierNames.swift` and `ReaderRemoteNames.swift`), in tests, and
-  in Markdown documents that describe the move; anywhere else in sources it
-  fails, the reserved folder's earlier name included where it stands in a path
-  or a quoted name;
+- one allowlist, `ProductNameTests.ProductName.records`, holds the records left
+  as written: task specs, verification records, the earlier app's own records
+  under `Apps/Reader/docs` and the scripts that drew its mock, the changelog's
+  released sections, the release guide's dated history, and the check's own
+  file. Nothing in code, tests, resources or system specs is excepted: what the
+  earlier app wrote on disks, on hosts and in defaults, and its identifiers,
+  fail it like the name, the reserved folder's earlier name included where it
+  stands in a path or a quoted name. The ordinary word and system names that
+  hold it (frame rate, `frameRect`, `frame-src`) are not the name;
 - with `RELAYBAR_BUILT_APP` set to a built `RelayBar.app` it also scans the
   bundle's file names, Info.plist values and string tables.
 

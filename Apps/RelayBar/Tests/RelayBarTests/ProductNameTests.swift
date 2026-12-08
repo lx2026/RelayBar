@@ -2,35 +2,15 @@ import Foundation
 import XCTest
 
 /// RelayBar is one app with the reader inside it. Nothing in the repository, and nothing a person can see in the built
-/// app, names the reader's earlier separate app, except what `ProductName.kept` and `ProductName.records` list. The
-/// names that app wrote on disks and hosts appear only where `ProductName.allowsEarlier` says.
+/// app, names the reader's earlier separate app or what it wrote on disks and hosts, except `ProductName.kept` and the
+/// records `ProductName.records` lists.
 final class ProductNameTests: XCTestCase {
     /// The one allowlist. Everything else that names the earlier app fails `testNoTrackedFileNamesTheEarlierApp`.
     enum ProductName {
-        /// Names that must stay as they are, matched in any letter case: the identifiers the carry-over reads.
-        static let kept: [String] = [
-            // The earlier app's bundle identifier: its preference files and Application Support folder.
-            "com.lx2026.Frame",
-            // The earlier app's app group, in the entitlement and the carry-over, and its stand-in in a release test.
-            "FrameRelay",
-            // The earlier access grant in RelayBar's defaults, which the carry-over removes.
-            "frameViewer.readAccess.v1",
-        ]
+        /// The comments `format` an earlier build wrote, which is still read: RelayBar 40 moved such files into the
+        /// comments folder without rewriting them.
+        static let kept = ["frame-comments"]
 
-        /// What the earlier app wrote on disks, on hosts and in defaults, longest first, matched in any letter case:
-        /// the comments folder, format and default description, the archive's marker, text, records and staging
-        /// folder, the host archive's marker and text, and the split view's autosave name.
-        static let earlier: [String] = [
-            "Review comments made in Frame", "Frame.Workspace.Sidebar.v2", "Frame Remote Assets 1", ".frame-asset.json",
-            "Frame Archive 1", ".frame-archive", "frame-comments", ".frame-remote", ".frame",
-        ]
-        /// The two tables the rename rule reads (Swift for the reader and the mobile app, Python for the helper).
-        static let tables = ["Packages/AppComposition/Sources/DocumentReview/EarlierNames.swift",
-                             "Apps/RelayBar/Sources/RelayBar/ReaderRemoteNames.swift"]
-        /// An earlier on-disk name may appear in the tables, in tests, and in documents that describe the move.
-        static func allowsEarlier(_ path: String) -> Bool {
-            tables.contains(path) || path.contains("/Tests/") || path.contains("/UITests/") || path.hasSuffix(".md")
-        }
         /// The reserved folder's earlier name where the word pattern below does not see it: in a path or a quoted name.
         static let folder = try! NSRegularExpression(pattern: #"\.frame(?=[/'"`])"#, options: .caseInsensitive)
 
@@ -69,11 +49,10 @@ final class ProductNameTests: XCTestCase {
         static let word = try! NSRegularExpression(pattern: #"(?<![A-Za-z0-9_])(?:Frame(?![a-z])|FRAME(?![A-Z])|frame(?=[A-Z]|-))"#)
         static let recordLink = try! NSRegularExpression(pattern: #"[\w./-]*(?:verification|task-specs)/[\w./#-]*"#)
 
-        /// Each mention of the earlier app in `text`, after the kept names, the ordinary word and links to records, and
-        /// the earlier on-disk names where they are allowed.
-        static func mentions(in text: String, allowingEarlier: Bool = false) -> [String] {
+        /// Each mention of the earlier app in `text`, after the kept name, the ordinary word and links to records.
+        static func mentions(in text: String) -> [String] {
             var rest = text
-            for name in kept + ordinary + (allowingEarlier ? earlier : []) {
+            for name in kept + ordinary {
                 rest = rest.replacingOccurrences(of: name, with: " ", options: .caseInsensitive)
             }
             let range = NSRange(rest.startIndex..., in: rest)
@@ -129,14 +108,15 @@ final class ProductNameTests: XCTestCase {
             found += ProductName.mentions(in: path).map { _ in "path: \(path)" }
             guard text != nil else { continue }
             texts += 1
-            found += ProductName.mentions(in: scanned, allowingEarlier: ProductName.allowsEarlier(path)).map { "\(path): \($0)" }
+            found += ProductName.mentions(in: scanned).map { "\(path): \($0)" }
         }
         XCTAssertGreaterThan(texts, 400, "the tracked text files were read")
         XCTAssertGreaterThan(records, 100, "the records were set aside")
         XCTAssertEqual(found, [], found.joined(separator: "\n"))
     }
 
-    /// The check finds the name where it would come back, and leaves the kept names, the ordinary word and records.
+    /// The check finds the name where it would come back, in what the earlier app wrote on disks too, and leaves the
+    /// kept name, the ordinary word and records.
     func testTheCheckFindsTheNameAndOnlyTheName() {
         for text in ["Open in Frame", "Frame's window", "FrameKit", "import Frame", "FRAME_SNAPSHOT_DIR", "frameFind",
                      "--frame-page", "frame-document:", "Frame.", "the Frame app", "FRAME"] {
@@ -144,24 +124,16 @@ final class ProductNameTests: XCTestCase {
         }
         for text in ["frame rate", "Frame rate", "window.frame.width", ".frame(width: 4)", "iframe", "setFrameSize",
                      "Frameworks", "Frames of the drawn features", "frame-src 'none'", "frameRect", "NSWindow Frame main",
-                     "view.frame = rect", "com.lx2026.Frame.plist", "39HYFR5Z65.FrameRelay",
-                     "[Task 050](../../verification/050-frame-viewer-local-install.md)", "frameViewer.readAccess.v1"] {
+                     "view.frame = rect", "[Task 050](../../verification/050-frame-viewer-local-install.md)",
+                     #""format": "frame-comments""#] {
             XCTAssertEqual(ProductName.mentions(in: text), [], text)
         }
-        // The earlier on-disk names are found outside the tables, tests and documents, and only there.
-        for text in ["notes/.frame/comments/a.md.json", "notes/.FRAME/comments", #""format": "frame-comments""#,
+        // What the earlier app wrote on disks, on hosts and in defaults, and its identifiers, are found anywhere.
+        for text in ["notes/.frame/comments/a.md.json", "notes/.FRAME/comments",
                      "Frame Archive 1\n", ".frame-remote", #"child_dir(parent,'.frame',saving)"#, #"folder = ".frame""#,
-                     "Frame.Workspace.Sidebar.v2", ".frame-asset.json", "Review comments made in Frame on the document"] {
+                     "Frame.Workspace.Sidebar.v2", ".frame-asset.json", "Review comments made in Frame on the document",
+                     "com.lx2026.Frame.plist", "39HYFR5Z65.FrameRelay", "frameViewer.readAccess.v1"] {
             XCTAssertFalse(ProductName.mentions(in: text).isEmpty, text)
-            XCTAssertEqual(ProductName.mentions(in: text, allowingEarlier: true), [], text)
-        }
-        XCTAssertEqual(ProductName.mentions(in: "Open in Frame", allowingEarlier: true).count, 1, "only the on-disk names are allowed")
-        for path in ProductName.tables + ["Apps/Reader/Tests/ReaderKitTests/EarlierNamesTests.swift", "docs/system-specs/modules/reader.md"] {
-            XCTAssertTrue(ProductName.allowsEarlier(path), path)
-        }
-        for path in ["Apps/Reader/Sources/ReaderKit/Services/ArchiveService.swift", "Apps/RelayBar/Sources/RelayBar/ReaderRemoteHelper.swift",
-                     "Packages/AppComposition/Sources/DocumentReview/CommentsFile.swift", "docs/index.html"] {
-            XCTAssertFalse(ProductName.allowsEarlier(path), path)
         }
         XCTAssertNil(ProductName.scanned("docs/verification/053-frame-direct-delete.md", "Frame"))
         XCTAssertEqual(ProductName.scanned("CHANGELOG.md", "## Unreleased\nFrame\n## [1.0]\nFrame")

@@ -34,8 +34,10 @@ struct ReaderPreferenceDocument: Codable, Equatable {
     var display = ReaderPreferenceValues()
     /// Only formats the user changed are stored; every other format uses its default.
     var previews: [String: Preview] = [:]
-    /// Folders known before layouts were remembered open in the contact sheet. Applied once, when the catalog first opens.
-    var importedDocumentLayouts = false
+    /// Whether layouts were imported from the earlier app's defaults. Nothing imports them any more. The key is kept,
+    /// and set in a new document, because RelayBar 40 requires it and, should it open this document again, would
+    /// otherwise import into it.
+    var importedDocumentLayouts = true
 
     @MainActor
     func preview(_ kind: String) -> Preview {
@@ -63,7 +65,8 @@ struct ReaderPreferenceDocument: Codable, Equatable {
 }
 
 extension ReaderPreferenceDocument {
-    /// Reads every key as before. A `plugins` key written by earlier versions is ignored: the app holds those choices.
+    /// Reads every key as before. A missing `recentFiles` or `lastLibrary` takes its default, and a key the reader does
+    /// not know, such as the `plugins` an earlier version wrote, is ignored.
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         recentFiles = try container.decodeIfPresent([String: [String]].self, forKey: .recentFiles) ?? [:]
@@ -74,68 +77,24 @@ extension ReaderPreferenceDocument {
     }
 }
 
-/// The preference document plus the legacy UserDefaults values it is first created from.
+/// The reader's preference document.
 @MainActor
 final class ReaderPreferences {
     let store: PreferenceStore<ReaderPreferenceDocument>
-    private var legacyDefaults = UserDefaults.standard
 
     init(url: URL?) {
         store = PreferenceStore(url: url, initial: ReaderPreferenceDocument()) { try $0.validate() }
     }
 
-    /// Names the defaults domain holding pre-document preferences. Ignored once the document exists.
-    func configure(defaults: UserDefaults) {
-        guard !store.isLoaded else { return }
-        legacyDefaults = defaults
-    }
-
-    /// The display preferences; before the document is loaded, what the legacy defaults say.
-    var value: ReaderPreferenceValues { store.isLoaded ? store.value.display : legacyValues() }
+    /// The display preferences; before the document is loaded, the defaults.
+    var value: ReaderPreferenceValues { store.value.display }
 
     /// Display preferences each time the document is loaded or saved; nothing before it has loaded.
     var values: AnyPublisher<ReaderPreferenceValues, Never> {
         store.$value.dropFirst().map(\.display).removeDuplicates().eraseToAnyPublisher()
     }
 
-    func load() throws {
-        try store.load(importing: { [self] in ReaderPreferenceDocument(display: legacyValues()) })
-    }
-
-    /// The oldest preference keys, read only to make the document the first time.
-    static let legacyKeys = ["showsMediaInfo", "showsRemoteFolders", "localIncludesSubfolders", "contactSheetThumbnailWidth",
-                             "documentLayoutMigrated"]
-    static let legacyLayoutPrefix = "layout."
-
-    private func legacyValues() -> ReaderPreferenceValues {
-        var value = ReaderPreferenceValues()
-        value.showsMediaInfo = legacyDefaults.object(forKey: "showsMediaInfo") as? Bool ?? true
-        value.showsRemoteFolders = legacyDefaults.object(forKey: "showsRemoteFolders") as? Bool ?? true
-        value.localIncludesSubfolders = legacyDefaults.object(forKey: "localIncludesSubfolders") as? Bool ?? true
-        value.thumbnailWidth = ContactSheetMetrics.normalizedWidth(
-            legacyDefaults.object(forKey: "contactSheetThumbnailWidth") as? Double ?? ContactSheetMetrics.defaultThumbnailWidth)
-        for (key, raw) in legacyDefaults.dictionaryRepresentation() where key.hasPrefix(Self.legacyLayoutPrefix) {
-            guard let id = UUID(uuidString: String(key.dropFirst(Self.legacyLayoutPrefix.count))),
-                  let raw = raw as? String, let layout = ReaderViewMode(rawValue: raw) else { continue }
-            value.layouts[id.uuidString] = layout
-        }
-        return value
-    }
-
-    /// Runs once, when the catalog is first available: every folder that existed before layouts were
-    /// remembered, including those outside the recent menu, keeps opening in the contact sheet.
-    func importDocumentLayouts(roots: [UUID]) throws {
-        guard store.isLoaded, !store.value.importedDocumentLayouts else { return }
-        let alreadyMigrated = legacyDefaults.bool(forKey: "documentLayoutMigrated")
-        try store.update { document in
-            if !alreadyMigrated {
-                for root in roots where document.display.layouts[root.uuidString] == nil {
-                    document.display.layouts[root.uuidString] = .contactSheet
-                }
-            }
-            document.importedDocumentLayouts = true
-        }
-    }
+    func load() throws { try store.load() }
 }
 
 /// The reader's settings, readable and changeable whether or not the reader is open. The app keeps one for its whole
@@ -151,47 +110,15 @@ public final class ReaderSettings: ObservableObject {
     weak var composition: ReaderComposition?
     private var observation: AnyCancellable?
 
-    /// `url` is the reader's preference document; nil keeps it in memory. `defaults` holds the oldest preferences,
-    /// read once when the document is first made.
-    public init(url: URL?, defaults: UserDefaults = .standard, plugins: PluginChoices = PluginChoices()) {
+    /// `url` is the reader's preference document; nil keeps it in memory.
+    public init(url: URL?, plugins: PluginChoices = PluginChoices()) {
         preferences = ReaderPreferences(url: url)
-        preferences.configure(defaults: defaults)
         self.plugins = plugins
         observation = preferences.store.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
     }
 
     /// Reads the saved document the first time; later calls do nothing.
     public func load() throws { try preferences.load() }
-
-    /// Whether the reader reads `key` from its `UserDefaults`: the recent folders a person hid, and the oldest
-    /// preferences the document is first made from.
-    public static func readsDefaultsKey(_ key: String) -> Bool {
-        key == ReaderLibraryData.hiddenRootsKey || ReaderPreferences.legacyKeys.contains(key)
-            || key.hasPrefix(ReaderPreferences.legacyLayoutPrefix)
-    }
-
-    /// Writes a preference document saved by an earlier version of the reader to `url`, in the reader's own form and
-    /// with the checks every load makes. An existing file at `url` is never replaced.
-    public static func writeDocument(_ saved: Data, to url: URL) throws {
-        struct Earlier: Decodable {
-            var version: Int
-            var preferences: ReaderPreferenceDocument
-        }
-        let earlier = try JSONDecoder().decode(Earlier.self, from: saved)
-        guard earlier.version == 1 else { throw CompositionError("Preferences were saved by a different version (\(earlier.version)).") }
-        guard !FileManager.default.fileExists(atPath: url.path) else { throw CocoaError(.fileWriteFileExists) }
-        let document = PreferenceStore(url: url, initial: ReaderPreferenceDocument()) { try $0.validate() }
-        try document.load(importing: { earlier.preferences })
-    }
-
-    /// The plugin choices a preference document from an earlier version held, which the app now keeps.
-    public static func pluginChoices(in saved: Data) throws -> [String: Bool] {
-        struct Earlier: Decodable {
-            struct Preferences: Decodable { var plugins: PluginChoices? }
-            var preferences: Preferences
-        }
-        return try JSONDecoder().decode(Earlier.self, from: saved).preferences.plugins?.overrides ?? [:]
-    }
 
     public var showsRemoteFolders: Bool { preferences.value.showsRemoteFolders }
 

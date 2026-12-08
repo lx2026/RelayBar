@@ -49,7 +49,7 @@ public struct LocalCommentStorage: CommentStorage {
   }
 
   public func stamp(documentPath: String) throws -> String? {
-    guard let folder = try openFolder(documentPath, create: false, move: false) else { return nil }
+    guard let folder = try openFolder(documentPath, create: false) else { return nil }
     defer { close(folder.fd) }
     return try Self.stamp(at: folder.fd, name: folder.name)
   }
@@ -155,9 +155,9 @@ public struct LocalCommentStorage: CommentStorage {
     return parts
   }
 
-  /// Opens the folders below the root, or below the folder open at `base`, one component at a time.
-  private func openDirectory(_ parts: [String], create: Bool = false, from base: Int32? = nil) throws -> Int32 {
-    var fd = base.map { dup($0) } ?? open(root.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
+  /// Opens the folders below the root, one component at a time.
+  private func openDirectory(_ parts: [String], create: Bool = false) throws -> Int32 {
+    var fd = open(root.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
     guard fd >= 0 else { throw CocoaError(.fileReadNoPermission) }
     for part in parts {
       var next = openat(fd, part, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
@@ -177,32 +177,15 @@ public struct LocalCommentStorage: CommentStorage {
   }
 
   /// The comments folder beside the document and the file's name in it; nil when it does not exist and `create` is
-  /// false. What an earlier build left is settled first (`EarlierNames`): its folder is renamed, or, when both folders
-  /// are there, the document's file is moved across if only the earlier folder has one. Whatever cannot be moved is
-  /// used where it is. With `move` false nothing changes and the file found is the one used.
-  private func openFolder(_ documentPath: String, create: Bool, move: Bool = true) throws -> (fd: Int32, name: String)? {
+  /// false.
+  private func openFolder(_ documentPath: String, create: Bool) throws -> (fd: Int32, name: String)? {
     let parts = try components(documentPath)
-    let parent = try openDirectory(Array(parts.dropLast()))
-    defer { close(parent) }
-    let name = parts.last! + ".json"
-    let reserved = EarlierNames.settle(CommentsFile.folder, in: parent, kind: "comments-folder", move: move)
-    let earlier = reserved == CommentsFile.folder
-      ? EarlierNames.earlier(reserved).flatMap { try? openDirectory([$0, CommentsFile.subfolder], from: parent) } : nil
-    defer { if let earlier { close(earlier) } }
-    let folder: Int32
+    let document = try openDirectory(Array(parts.dropLast()))
+    close(document)
     do {
-      folder = try openDirectory([reserved, CommentsFile.subfolder], create: create || (move && earlier != nil), from: parent)
-    } catch {
-      if let earlier { return (dup(earlier), name) }
-      if let error = error as? CocoaError, error.code == .fileNoSuchFile, !create { return nil }
-      throw error
-    }
-    guard let earlier,
-          EarlierNames.settleFile(name, from: earlier, into: folder, kind: "comments-file", move: move) == earlier else {
-      return (folder, name)
-    }
-    close(folder)
-    return (dup(earlier), name)
+      let fd = try openDirectory(Array(parts.dropLast()) + [CommentsFile.folder, CommentsFile.subfolder], create: create)
+      return (fd, parts.last! + ".json")
+    } catch let error as CocoaError where error.code == .fileNoSuchFile && !create { return nil }
   }
 
   /// The SHA-256 of the bytes, in lowercase hexadecimal.

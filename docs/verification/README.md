@@ -41,3 +41,4 @@ Task verification reports record automated, visual, manual, security, and live-s
 - [Task 100 — One file window](100-one-file-window.md)
 - [Task 103 — RelayBar's names on disk](103-names-on-disk.md)
 - [Task 104 — Testing the installed app without a click](104-installed-check-without-clicks.md)
+- [Task 106 — Removing the migration from the earlier beta](106-remove-migration.md)

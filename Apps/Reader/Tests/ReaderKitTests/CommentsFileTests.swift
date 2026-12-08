@@ -24,7 +24,6 @@ final class CommentsFileTests: XCTestCase {
     XCTAssertEqual(CommentsFile.path(for: "report.md"), ".relaybar/comments/report.md.json")
     XCTAssertTrue(ReaderReservedNames.isReserved(".relaybar"))
     XCTAssertFalse(ReaderReservedNames.isReserved(".relaybars"))
-    XCTAssertTrue(ReaderReservedNames.isReserved(".frame"), "the name an earlier build used")
     XCTAssertTrue(ReaderReservedNames.isReserved(".RelayBar"))
     XCTAssertTrue(ReaderReservedNames.isReserved(path: "notes/.relaybar/comments/report.md.json"))
     XCTAssertFalse(ReaderReservedNames.isReserved(path: "notes/frame/report.md"))
@@ -101,6 +100,25 @@ final class CommentsFileTests: XCTestCase {
     XCTAssertTrue(try String(contentsOf: url, encoding: .utf8).contains("\"ratio\": 0.125"))
   }
 
+  /// RelayBar 40 moved comments files into the reserved folder without rewriting them, so a file can still hold the
+  /// `format` an earlier build wrote. It is read, and the reader's next change writes the current `format`.
+  func testAFileInTheEarlierFormatIsReadAndTheNextChangeWritesTheCurrentOne() throws {
+    let root = try library()
+    let url = root.appendingPathComponent("notes/.relaybar/comments/report.md.json")
+    try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+    try Data("""
+    {"format": "\(CommentsFile.earlierFormat)", "version": 1, "about": "Kept.",
+     "comments": [{"id": "one", "status": "open", "body": "Kept", "quote": {"exact": "revenue grew"}}]}
+    """.utf8).write(to: url)
+    let storage = LocalCommentStorage(root: root)
+    XCTAssertEqual(try storage.read(documentPath: "notes/report.md").state.comments.map(\.body), ["Kept"])
+    _ = try storage.apply(.add(comment(id: "two")), documentPath: "notes/report.md", document: facts, lines: [:])
+    let saved = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+    XCTAssertEqual(saved["format"] as? String, CommentsFile.format)
+    XCTAssertEqual(saved["about"] as? String, "Kept.")
+    XCTAssertEqual((saved["comments"] as? [[String: Any]])?.compactMap { $0["id"] as? String }, ["one", "two"])
+  }
+
   func testAFileReaderCannotReadIsLeftByteForByte() throws {
     let root = try library()
     let storage = LocalCommentStorage(root: root)
@@ -128,6 +146,22 @@ final class CommentsFileTests: XCTestCase {
       XCTAssertEqual(try Data(contentsOf: url), bytes, text)
     }
     XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path), ["report.md.json"], "no temporary file is left")
+  }
+
+  /// Only `.relaybar` is looked in. Comments kept beside the document under any other folder name, such as one an
+  /// earlier build wrote, show nothing and are neither moved nor changed, also when a comment is added.
+  func testCommentsUnderAnotherFolderNameAreNeitherReadNorChanged() throws {
+    let root = try library()
+    let storage = LocalCommentStorage(root: root)
+    let other = root.appendingPathComponent("notes/.earlier/comments")
+    try FileManager.default.createDirectory(at: other, withIntermediateDirectories: true)
+    let bytes = Data(#"{"format": "relaybar-comments", "version": 1, "comments": []}"#.utf8)
+    try bytes.write(to: other.appendingPathComponent("report.md.json"))
+    XCTAssertEqual(try storage.read(documentPath: "notes/report.md").state, .none)
+    XCTAssertNil(try storage.stamp(documentPath: "notes/report.md"))
+    XCTAssertEqual(try storage.apply(.add(comment()), documentPath: "notes/report.md", document: facts, lines: [:]).state.comments.count, 1)
+    XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: other.path), ["report.md.json"])
+    XCTAssertEqual(try Data(contentsOf: other.appendingPathComponent("report.md.json")), bytes)
   }
 
   func testLinksInTheReservedFolderAreNotFollowed() throws {

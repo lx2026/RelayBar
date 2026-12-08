@@ -31,7 +31,7 @@ Completion does not authorize a commit, push, release, or deployment. Follow [`A
 
 ## Active tasks
 
-- [Task 103 — RelayBar's names on disk](103-names-on-disk.md) — installed as RelayBar 2.0.0 (40) on 2026-12-06; a move on the owner's own data not yet seen, mobile device install open; what RelayBar and the mobile app write into folders, onto hosts and into defaults carries RelayBar's name, and what an earlier build wrote is moved to it in place
+- [Task 106 — Removing the migration from the earlier beta](106-remove-migration.md) — implemented; install open; RelayBar renames nothing an earlier build wrote and carries nothing over from the separate reader app; what RelayBar 40 wrote keeps opening; see the [verification record](../verification/106-remove-migration.md)
 
 - [Task 100 — One file window](100-one-file-window.md) — installed and tested on a live host without a click as RelayBar 2.0.0 (40) on 2026-12-06; what only the window shows is the owner's to see; the reader takes over upload, unlimited download and hosts without Python 3, and the Remote Files window is removed; see the [verification record](../verification/100-one-file-window.md)
 
@@ -68,6 +68,8 @@ Completion does not authorize a commit, push, release, or deployment. Follow [`A
 No deferred tasks.
 
 ## Recent completed work
+
+- [Task 103 — RelayBar's names on disk](archive/103-names-on-disk.md) — complete as built; installed as RelayBar 2.0.0 (40) on 2026-12-06; RelayBar's own names on disk stay, and [Task 106](106-remove-migration.md) removed its renaming of earlier names; see the [verification record](../verification/103-names-on-disk.md)
 
 - [Task 104 — Testing the installed app without a click](archive/104-installed-check-without-clicks.md) — complete; installed as RelayBar 2.0.0 (40) on 2026-12-06; `RelayBar --check-remote-files <host> <folder>` tests the installed app's remote files against a host with no window, and the log says when the file window is shown; see the [verification record](../verification/104-installed-check-without-clicks.md)
 

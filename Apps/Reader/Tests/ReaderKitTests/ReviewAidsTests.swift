@@ -39,9 +39,8 @@ final class ReviewAidsTests: XCTestCase {
   private func store(_ container: ModelContainer, root: URL, subfolders: Bool = false) async throws -> LibraryStore {
     let suite = "ReaderReviewAids.\(UUID())"
     let defaults = UserDefaults(suiteName: suite)!
-    defaults.set(subfolders, forKey: "localIncludesSubfolders")
     addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
-    let store = LibraryStore(defaults: defaults)
+    let store = LibraryStore(defaults: defaults, previews: ReaderComposition().startingWith(subfolders: subfolders))
     await store.start(modelContext: container.mainContext)
     await store.openRoot(root)
     try await settle(store)

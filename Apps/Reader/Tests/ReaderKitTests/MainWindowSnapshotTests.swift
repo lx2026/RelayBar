@@ -33,8 +33,7 @@ final class MainWindowSnapshotTests: XCTestCase {
     let suite = "ReaderBrowsing.\(UUID())"
     let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
     addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
-    defaults.set(false, forKey: "localIncludesSubfolders")
-    let store = LibraryStore(defaults: defaults)
+    let store = LibraryStore(defaults: defaults, previews: ReaderComposition().startingWith(subfolders: false))
     await store.start(modelContext: model.mainContext)
     addTeardownBlock { await store.shutdown() }
     await store.openRecent(id)

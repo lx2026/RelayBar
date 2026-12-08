@@ -1,6 +1,6 @@
 # Task 106 — Removing the migration from the earlier beta
 
-Status: Proposed
+Status: Implemented; install open
 
 ## Outcome
 

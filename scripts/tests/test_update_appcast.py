@@ -118,8 +118,6 @@ class UpdateAppcastTests(unittest.TestCase):
         packaging = self.root / "Apps/RelayBar/Packaging"
         packaging.mkdir(parents=True)
         (packaging / "Info.plist").write_bytes(plistlib.dumps(self.metadata))
-        entitlements = {"com.apple.security.application-groups": ["ABCDE12345.FrameRelay"]}
-        (packaging / "RelayBar.entitlements").write_bytes(plistlib.dumps(entitlements))
         (self.root / "docs").mkdir()
         self.feed = self.root / "docs/appcast.xml"
         self.feed.write_text("<rss><!-- the feed already published --></rss>\n")
@@ -131,7 +129,7 @@ class UpdateAppcastTests(unittest.TestCase):
         for name in ("FAIL_FEED_VERIFY", "FAIL_FEED_COPY", "FIXTURE_KEYCHAIN_KEY", "SPARKLE_ACCOUNT"):
             self.env.pop(name, None)
 
-    def build_archive(self, stapled=True, team="ABCDE12345", **changes):
+    def build_archive(self, stapled=True, team="39HYFR5Z65", **changes):
         with zipfile.ZipFile(self.archive, "w") as bundle:
             bundle.writestr("RelayBar.app/Contents/Info.plist", plistlib.dumps({**self.metadata, **changes}))
             bundle.writestr("RelayBar.app/Contents/fixture-team", team)
@@ -169,7 +167,7 @@ class UpdateAppcastTests(unittest.TestCase):
         codesign = next(call for call in calls if call[0] == "codesign")
         requirement = codesign[codesign.index("-R") + 1]
         self.assertEqual(requirement, '=anchor apple generic and identifier "fixture.RelayBar" and '
-                                      'certificate leaf[subject.OU] = "ABCDE12345"')
+                                      'certificate leaf[subject.OU] = "39HYFR5Z65"')
         feed_checks = [call for call in calls if call[:2] == ["sign_update", "--account"] and len(call) == 5]
         self.assertEqual(len(feed_checks), 1)
         self.assertNotEqual(feed_checks[0][-1], str(self.feed), "The staged feed is verified, not the repository's")

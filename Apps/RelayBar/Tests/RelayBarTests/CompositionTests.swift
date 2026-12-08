@@ -48,7 +48,7 @@ final class RelayBarCompositionTests: XCTestCase {
 
         // Only choices are stored: no grants, no saved profiles, and no feature wiring.
         let text = try String(contentsOf: url, encoding: .utf8)
-        for forbidden in ["readAccess", "savedTunnels", "tunnels", "frame.host", "remote.files", "updates.schedule"] {
+        for forbidden in ["readAccess", "savedTunnels", "tunnels", "remote.files", "updates.schedule"] {
             XCTAssertFalse(text.contains(forbidden), forbidden)
         }
         await app.stop()

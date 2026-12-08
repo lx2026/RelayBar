@@ -429,11 +429,8 @@ public final class ReaderComposition: ObservableObject {
     func bindLibrary(_ model: ModelContext) async throws {
         guard !closing else { throw CancellationError() }
         try library.bind(model)
-        // Read identifiers only for the one-time layout import; bookmarks stay in SwiftData.
-        let roots = try model.fetch(FetchDescriptor<LibraryRootRecord>()).map(\.id)
         try await start()
         try await apply()
-        try preferences.importDocumentLayouts(roots: roots)
     }
 
     func updatePreferences(_ change: @escaping @MainActor (inout ReaderPreferenceValues) -> Void) async throws {

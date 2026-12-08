@@ -183,10 +183,6 @@ is key.
   validates it. The Window menu is the standard one. Debug builds add the
   reader's Verification menu. Settings… and Plugins… open RelayBar's own
   windows.
-- Before the app's composition is made, the reader's earlier data is carried
-  over once ([Reader stores](reader.md#stores-and-carry-over)); it
-  looks at no folder the person chose, and a part that fails is said once in
-  the app's alert after it starts.
 - RelayBar is not sandboxed. Its Info.plist gives the reason macOS shows before
   it first reads Documents, Desktop, Downloads, removable volumes or network
   volumes: "RelayBar shows the folders you open from …".

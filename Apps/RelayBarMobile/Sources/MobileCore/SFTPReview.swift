@@ -22,44 +22,6 @@ struct SFTPReview: Sendable {
     container = (folder as NSString).deletingLastPathComponent
   }
 
-  /// The same review with the comments kept in `container`, beside the document.
-  private init(_ review: SFTPReview, container: String) {
-    client = review.client; document = review.document; self.container = container
-    folder = (container as NSString).appendingPathComponent(CommentsFile.subfolder)
-    target = (folder as NSString).appendingPathComponent((review.target as NSString).lastPathComponent)
-  }
-
-  /// This review once what an earlier build left beside the document is settled (`EarlierNames`): its folder is
-  /// renamed, or, when both folders are there, the document's file is moved across if only the earlier folder has
-  /// one. Only a real folder or a regular file is renamed, never onto anything that exists. What cannot be moved is
-  /// used where it is.
-  func settled() async throws -> SFTPReview {
-    let parent = (container as NSString).deletingLastPathComponent
-    func at(_ name: String) -> String { (parent as NSString).appendingPathComponent(name) }
-    func isFolder(_ path: String) async throws -> Bool {
-      guard try await attributes(path)?.permissions.map({ $0 & 0o170000 }) == 0o040000 else { return false }
-      return try await client.realpath(path) == path
-    }
-    var present: Set<String> = []
-    for name in EarlierNames.both(CommentsFile.folder) where try await attributes(at(name)) != nil { present.insert(name) }
-    switch EarlierNames.step(CommentsFile.folder, present: present.contains) {
-    case .rename(let earlier, let current):
-      guard try await isFolder(at(earlier)) else { return SFTPReview(self, container: at(earlier)) }
-      do { try await client.rename(at(earlier), to: at(current), replacing: false) } catch { return SFTPReview(self, container: at(earlier)) }
-      return self
-    case .use:
-      guard present.count > 1, let name = EarlierNames.earlier(CommentsFile.folder) else { return self }
-      let earlier = SFTPReview(self, container: at(name))
-      guard try await attributes(target) == nil, try await isFolder(earlier.container), try await isFolder(earlier.folder),
-            try await attributes(earlier.target)?.permissions.map({ $0 & 0o170000 }) == 0o100000 else { return self }
-      do {
-        _ = try await directories(create: true)
-        try await client.rename(earlier.target, to: target, replacing: false)
-      } catch { return earlier }
-      return self
-    }
-  }
-
   private func attributes(_ path: String) async throws -> FileAttributes? {
     do { return try await client.lstat(path) } catch SFTPError.noSuchFile { return nil }
   }
@@ -169,10 +131,10 @@ private actor ReviewBuffer {
 extension RemoteAdapter: ReviewFiles {
   var reviewFiles: (any ReviewFiles)? { self }
   func comments(for path: String) async throws -> CommentsFile? {
-    try await SFTPReview(client: session.sftp(), document: path).settled().read().file
+    try await SFTPReview(client: session.sftp(), document: path).read().file
   }
   func apply(_ change: CommentChange, for path: String, facts: CommentDocumentFacts,
              lines: [String: CommentLineRange]) async throws -> CommentsFile {
-    try await SFTPReview(client: session.sftp(), document: path).settled().apply(change, facts: facts, lines: lines)
+    try await SFTPReview(client: session.sftp(), document: path).apply(change, facts: facts, lines: lines)
   }
 }

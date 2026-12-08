@@ -17,9 +17,8 @@ final class FolderOpeningTests: XCTestCase {
   private var gates: [KeyedGate] = []
   private func releaseGates() async { for gate in gates { await gate.releaseAll() } }
 
-  private func defaults(subfolders: Bool = true) -> UserDefaults {
+  private func defaults() -> UserDefaults {
     let suite = "ReaderFolderOpening.\(UUID())", defaults = UserDefaults(suiteName: suite)!
-    defaults.set(subfolders, forKey: "localIncludesSubfolders")
     addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
     return defaults
   }
@@ -46,7 +45,7 @@ final class FolderOpeningTests: XCTestCase {
   }
   private func store(_ container: ModelContainer, subfolders: Bool = true, scanner: LibraryStore.Scanner? = nil,
                      previews: ReaderComposition? = nil) async -> LibraryStore {
-    let store = LibraryStore(defaults: defaults(subfolders: subfolders), scanner: scanner, previews: previews ?? ReaderComposition())
+    let store = LibraryStore(defaults: defaults(), scanner: scanner, previews: (previews ?? ReaderComposition()).startingWith(subfolders: subfolders))
     await store.start(modelContext: container.mainContext)
     addTeardownBlock { [self] in await releaseGates(); await store.shutdown() }
     return store

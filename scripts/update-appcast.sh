@@ -31,13 +31,8 @@ PRODUCTION_PLIST="$ROOT/Apps/RelayBar/Packaging/Info.plist"
 BUNDLE_ID="$(plutil -extract CFBundleIdentifier raw "$PRODUCTION_PLIST")"
 EXPECTED_FEED="$(plutil -extract SUFeedURL raw "$PRODUCTION_PLIST")"
 EXPECTED_KEY="$(plutil -extract SUPublicEDKey raw "$PRODUCTION_PLIST")"
-# The App Group RelayBar is signed with carries the Developer ID team as its prefix.
-APP_GROUP="$(plutil -extract 'com\.apple\.security\.application-groups.0' raw "$ROOT/Apps/RelayBar/Packaging/RelayBar.entitlements")"
-TEAM="${APP_GROUP%%.*}"
-if [[ ! "$TEAM" =~ ^[A-Z0-9]{10}$ ]]; then
-  echo "Cannot read the Developer ID team from RelayBar's App Group: $APP_GROUP" >&2
-  exit 1
-fi
+# The Developer ID team RelayBar is signed by.
+TEAM="39HYFR5Z65"
 
 RELAYBAR_TEMP="$(mktemp -d /tmp/relaybar-update-appcast.XXXXXX)"
 NEW_APPCAST=""

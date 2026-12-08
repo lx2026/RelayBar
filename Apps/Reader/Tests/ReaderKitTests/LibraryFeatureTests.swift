@@ -43,7 +43,6 @@ final class LibraryFeatureTests: XCTestCase {
         XCTAssertTrue(composition.library.canUseCatalog)
         XCTAssertTrue(composition.library.canScan)
         XCTAssertTrue(composition.library.canFavorite)
-        XCTAssertTrue(composition.preferences.store.value.importedDocumentLayouts)
         var expected = composition.preferences.store.value
         await store.openRoot(root)
         store.toggleFavorite()

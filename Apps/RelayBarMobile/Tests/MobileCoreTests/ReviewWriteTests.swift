@@ -116,9 +116,9 @@ private struct FixtureSigner: SSHSigner {
   await session.suspend()
 }
 
-/// What an earlier build left beside a document on a host, read and saved over SFTP: renamed in place, read where it
-/// is when that fails, and the current name used when both are there.
-@Test @MainActor func earlierCommentsAreRenamedInPlaceOverSFTP() async throws {
+/// Only `.relaybar` is looked in over SFTP. Comments kept beside a document under any other folder name, such as one
+/// an earlier build wrote, show nothing and are neither moved nor changed, also when a comment is added.
+@Test @MainActor func commentsUnderAnotherFolderNameAreNeitherReadNorChangedOverSFTP() async throws {
   let peer = try OpenSSHFixture()
   defer { peer.cleanup() }
   try await peer.start()
@@ -129,66 +129,18 @@ private struct FixtureSigner: SSHSigner {
   let client = try await session.sftp()
   let adapter = RemoteAdapter(session: session)
   let fm = FileManager.default
-  func earlier(_ body: String) -> Data {
-    Data(#"{"format":"frame-comments","version":1,"comments":[{"id":"one","status":"open","body":"\#(body)","quote":{"exact":"passage"}}]}"#.utf8)
-  }
-  func contents(_ folder: URL) -> [String: Data] {
-    let names = (try? fm.contentsOfDirectory(atPath: folder.path)) ?? []
-    return Dictionary(uniqueKeysWithValues: names.map { ($0, (try? Data(contentsOf: folder.appending(path: $0))) ?? Data()) })
-  }
-  func folder(_ name: String, documents: [String: Data]) throws -> URL {
-    let folder = peer.folder.appending(path: name)
-    let comments = folder.appending(path: ".frame/comments")
-    try fm.createDirectory(at: comments, withIntermediateDirectories: true)
-    for (document, data) in documents {
-      try Data("A passage".utf8).write(to: folder.appending(path: document))
-      try data.write(to: comments.appending(path: document + ".json"))
-    }
-    return folder
-  }
-  func document(_ url: URL) async throws -> String { try await client.realpath(url.path) }
-
-  // A read-only folder: read where it is, nothing changes.
-  let locked = try folder("locked", documents: ["report.md": earlier("Kept")])
-  let lockedFiles = contents(locked.appending(path: ".frame/comments"))
-  for url in [locked.appending(path: ".frame/comments"), locked.appending(path: ".frame"), locked] {
-    try fm.setAttributes([.posixPermissions: 0o555], ofItemAtPath: url.path)
-  }
-  defer {
-    for url in [locked, locked.appending(path: ".frame"), locked.appending(path: ".frame/comments")] {
-      try? fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: url.path)
-    }
-  }
-  #expect(try await adapter.comments(for: document(locked.appending(path: "report.md")))?.comments.map(\.body) == ["Kept"])
-  #expect(contents(locked.appending(path: ".frame/comments")) == lockedFiles)
-  #expect(!fm.fileExists(atPath: locked.appending(path: ".relaybar").path))
-
-  // Both folders: the current file is used and the earlier one left alone; a file only in the earlier one moves across.
-  let both = try folder("both", documents: ["report.md": earlier("Earlier"), "plan.md": earlier("Plan")])
-  try Data("A passage".utf8).write(to: both.appending(path: "plan.md"))
-  let current = both.appending(path: ".relaybar/comments")
-  try fm.createDirectory(at: current, withIntermediateDirectories: true)
-  var now = CommentsFile(document: .init(name: "report.md"))
-  try now.apply(.add(ReaderComment(id: "current", body: "Current", quote: .init(exact: "passage"))))
-  try now.encoded().write(to: current.appending(path: "report.md.json"))
-  #expect(try await adapter.comments(for: document(both.appending(path: "report.md")))?.comments.map(\.id) == ["current"])
-  #expect(contents(both.appending(path: ".frame/comments")).keys.sorted() == ["plan.md.json", "report.md.json"])
-  #expect(try await adapter.comments(for: document(both.appending(path: "plan.md")))?.comments.map(\.body) == ["Plan"])
-  #expect(contents(current)["plan.md.json"] == earlier("Plan"), "moved across, byte for byte")
-  #expect(contents(both.appending(path: ".frame/comments")) == ["report.md.json": earlier("Earlier")])
-
-  // Only the earlier folder: renamed when read, the same files byte for byte, and a save writes the current format.
-  let renamed = try folder("renamed", documents: ["report.md": earlier("Report"), "other.md": earlier("Other")])
-  let files = contents(renamed.appending(path: ".frame/comments"))
-  let path = try await document(renamed.appending(path: "report.md"))
-  #expect(try await adapter.comments(for: path)?.comments.map(\.body) == ["Report"])
-  #expect(!fm.fileExists(atPath: renamed.appending(path: ".frame").path))
-  #expect(contents(renamed.appending(path: ".relaybar/comments")) == files)
+  let folder = peer.folder.appending(path: "other"), other = folder.appending(path: ".earlier/comments")
+  try fm.createDirectory(at: other, withIntermediateDirectories: true)
+  try Data("A passage".utf8).write(to: folder.appending(path: "report.md"))
+  let kept = Data(#"{"format":"relaybar-comments","version":1,"comments":[{"id":"one","status":"open","body":"Kept","quote":{"exact":"passage"}}]}"#.utf8)
+  try kept.write(to: other.appending(path: "report.md.json"))
+  let path = try await client.realpath(folder.appending(path: "report.md").path)
+  #expect(try await adapter.comments(for: path) == nil)
   let comment = ReaderComment(id: "two", body: "Added", quote: .init(exact: "passage"))
   _ = try await adapter.apply(.add(comment), for: path, facts: .init(name: "report.md"), lines: [:])
-  let saved = try Data(contentsOf: renamed.appending(path: ".relaybar/comments/report.md.json"))
-  let json = try #require(try JSONSerialization.jsonObject(with: saved) as? [String: Any])
-  #expect(json["format"] as? String == "relaybar-comments")
+  #expect(try CommentsFile(data: Data(contentsOf: folder.appending(path: ".relaybar/comments/report.md.json"))).comments.map(\.body) == ["Added"])
+  #expect(try fm.contentsOfDirectory(atPath: other.path) == ["report.md.json"])
+  #expect(try Data(contentsOf: other.appending(path: "report.md.json")) == kept)
   await session.suspend()
 }
 #endif

@@ -54,7 +54,6 @@ SEARCH_TEXT = \#(pythonSet(PreviewFileTypes.markdown.union(["txt", "text"])))
 COMMENT_DOCUMENTS = \#(pythonSet(PreviewFileTypes.commentDocuments))
 SKIPPED = set(\#(SkippedFolders.names.sorted()))
 NOFOLLOW = os.O_NOFOLLOW
-\#(namesScript)
 REMOTE_MARKER, MARKER_TEXT, MANIFEST = '.relaybar-remote', 'RelayBar Remote Assets 1\n', '.relaybar-asset.json'
 
 def check_path(path):
@@ -136,7 +135,7 @@ def read_json(path, maximum=2*1024*1024):
         if s.st_size > maximum: raise ValueError('JSON exceeds 2 MiB.')
         return json.loads(f.read(maximum+1))
 
-def managed(root, create=False, use=False):
+def managed(root, create=False):
     base = os.path.join(root, 'Archive')
     rootfd = directory(root)
     try:
@@ -152,12 +151,9 @@ def managed(root, create=False, use=False):
     finally: os.close(rootfd)
     d = directory(base)
     try:
-        # Either marker with its own text; an earlier one is renamed and rewritten when the archive is used.
-        name = settle(d, REMOTE_MARKER, MARKER_TEXT, move=create or use)
-        text = MARKER_TEXT if name == REMOTE_MARKER else both(MARKER_TEXT)[1]
-        f = os.open(name, os.O_RDONLY | NOFOLLOW | os.O_NONBLOCK, dir_fd=d)
+        f = os.open(REMOTE_MARKER, os.O_RDONLY | NOFOLLOW | os.O_NONBLOCK, dir_fd=d)
         with os.fdopen(f, 'rb') as src:
-            if not stat.S_ISREG(os.fstat(src.fileno()).st_mode) or src.read(128) != text.encode():
+            if not stat.S_ISREG(os.fstat(src.fileno()).st_mode) or src.read(128) != MARKER_TEXT.encode():
                 raise ValueError('This folder was not created by RelayBar.')
     finally: os.close(d)
     return base
@@ -195,16 +191,12 @@ def list_folder(root):
 
 def record_path(root, ident):
     ident = str(uuid.UUID(ident))
-    base = managed(root, use=True)
+    base = managed(root)
     return os.path.join(base, ident)
 
 def record(root, ident):
     folder = record_path(root, ident)
-    # An earlier build's record is renamed as it is read.
-    d = directory(folder)
-    try: name = settle(d, MANIFEST)
-    finally: os.close(d)
-    data = read_json(os.path.join(folder, name))
+    data = read_json(os.path.join(folder, MANIFEST))
     originals = data.get('originals', [])
     if data.get('version') != 1 or not 1 <= len(originals) <= \#(PreviewLimits.entries):
         raise ValueError('Invalid asset record.')
@@ -233,7 +225,7 @@ def record(root, ident):
     return folder, data
 
 def collection(root):
-    try: base = managed(root, use=True)
+    try: base = managed(root)
     except FileNotFoundError: return dict(records=[])
     d = directory(base)
     try: names = os.listdir(d)
@@ -273,9 +265,8 @@ def drop_record(folder):
     # Only this manifest and the then-empty record folder; never recursive deletion. The files have
     # already moved, so metadata that cannot be removed stays behind instead of failing the operation.
     try:
-        names=os.listdir(folder)
-        if len(names)==1 and names[0] in both(MANIFEST):
-            os.unlink(os.path.join(folder,names[0])); os.rmdir(folder)
+        if os.listdir(folder)==[MANIFEST]:
+            os.unlink(os.path.join(folder,MANIFEST)); os.rmdir(folder)
     except OSError: pass
 
 def move_one(source, destination, expected):
@@ -359,7 +350,7 @@ def mutate(q):
         folder,data=record(root,q['recordID'])
         identities=data.get('identities')
         # Any other file would be stranded in the record folder, so nothing is restored.
-        extra=sorted(set(os.listdir(filesystem_path(folder)))-set(both(MANIFEST))-{os.path.basename(p) for p in data['originals']})
+        extra=sorted(set(os.listdir(filesystem_path(folder)))-{MANIFEST}-{os.path.basename(p) for p in data['originals']})
         if extra: raise ValueError('The archive record also holds other files; nothing was restored: '+', '.join(extra[:20]))
         pairs=[]
         for index,original in enumerate(data['originals']):
@@ -548,7 +539,7 @@ try:
             except FileNotFoundError: pass
             except (ValueError, OSError):
                 # A malformed comments sidecar must not interrupt the page resource batch.
-                if not any('/%s/comments/' % n in path for n in both('.relaybar')): raise
+                if '/.relaybar/comments/' not in path: raise
         result=dict(entries=entries)
     elif action=='stat':
         for e in q['members']:

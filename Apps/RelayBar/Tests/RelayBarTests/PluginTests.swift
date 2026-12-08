@@ -659,8 +659,8 @@ final class PluginTests: XCTestCase {
 
     // MARK: One catalog
 
-    /// RelayBar's plugins and the reader's are one list with one stored choice each; a choice left by the plugin
-    /// that opened the earlier separate app is ignored.
+    /// RelayBar's plugins and the reader's are one list with one stored choice each; a choice stored for a plugin
+    /// outside the catalog is ignored.
     func testOneCatalogOfSixPluginsWithOneStoredChoiceEach() async throws {
         let ids = ["recovery", "services", "paper", "more-images", "prompt-search", "comments"]
         XCTAssertEqual(RelayPlugins.all.map(\.id), ids)
@@ -670,7 +670,7 @@ final class PluginTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: root) }
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         let url = root.appendingPathComponent("preferences.json")
-        let saved = #"{"version":1,"preferences":{"automaticallyChecksForUpdates":true,"previews":{},"retryLimit":4,"plugins":{"frame":true}}}"#
+        let saved = #"{"version":1,"preferences":{"automaticallyChecksForUpdates":true,"previews":{},"retryLimit":4,"plugins":{"retired":true}}}"#
         try Data(saved.utf8).write(to: url)
         let (defaults, suite) = makeIsolatedDefaults()
         defer { defaults.removePersistentDomain(forName: suite) }
@@ -680,7 +680,7 @@ final class PluginTests: XCTestCase {
         XCTAssertEqual(app.plugins.map(\.id), ids)
         for plugin in app.plugins { XCTAssertEqual(app.isPluginEnabled(plugin), plugin.isOnByDefault, plugin.id) }
         do {
-            try await app.setPlugin(PluginDescriptor(id: "frame", title: "Retired", summary: "", symbol: "eye", isOnByDefault: false), enabled: true)
+            try await app.setPlugin(PluginDescriptor(id: "retired", title: "Retired", summary: "", symbol: "eye", isOnByDefault: false), enabled: true)
             XCTFail("A plugin outside the catalog was stored")
         } catch {}
         try await app.setPlugin(RelayPlugins.comments, enabled: false)

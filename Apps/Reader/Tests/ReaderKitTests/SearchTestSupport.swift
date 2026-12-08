@@ -88,10 +88,9 @@ func openSearchStore(_ test: XCTestCase, _ root: URL, subfolders: Bool = false, 
                      composition: ReaderComposition? = nil, scanner: LibraryStore.Scanner? = nil) async throws -> (LibraryStore, ModelContainer) {
   let suite = "ReaderSearch.\(UUID())"
   let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-  defaults.set(subfolders, forKey: "localIncludesSubfolders")
   test.addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
   let catalog = try ModelContainer(for: ReaderCatalogStore.schema, configurations: ModelConfiguration(isStoredInMemoryOnly: true))
-  let store = LibraryStore(defaults: defaults, scanner: scanner, previews: composition ?? ReaderComposition())
+  let store = LibraryStore(defaults: defaults, scanner: scanner, previews: (composition ?? ReaderComposition()).startingWith(subfolders: subfolders))
   await store.start(modelContext: catalog.mainContext)
   await store.openRoot(root)
   try await waitUntil { store.localFolders?.results[""] != nil && !store.isReadingFolder }
@@ -170,4 +169,15 @@ func waitUntil(seconds: Double = 5, _ condition: () -> Bool) async throws {
     }
   }
   func stop() async { task?.cancel(); await task?.value; ReaderStage.observer = nil }
+}
+
+extension ReaderComposition {
+  /// This composition, not yet started, with its preferences loaded and Subfolders on or off; a document already
+  /// saved at its preferences URL is read as it is.
+  func startingWith(subfolders: Bool) -> ReaderComposition {
+    var document = ReaderPreferenceDocument()
+    document.display.localIncludesSubfolders = subfolders
+    try? preferences.store.load { document }
+    return self
+  }
 }

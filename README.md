@@ -10,7 +10,7 @@ RelayBar keeps SSH forwarding profiles in your Mac's menu bar and reads the file
 | --- | --- | --- |
 | RelayBar | **1.6.0, build 11**, notarized; macOS 13+. In-app updates and Homebrew. | [**2.0.0 Beta 6, build 35**](https://github.com/lx2026/RelayBar/releases/tag/v2.0.0-beta.6), notarized; macOS 13+ on Apple silicon and Intel. Manual download. |
 
-The current source is one app: RelayBar with the reader inside it, for macOS 14 or later on Apple silicon and Intel. The published betas up to Beta 6 shipped the reader as a separate download; their release notes say which to use together. The next beta needs only RelayBar, which copies the separate reader's folders and settings at its first launch.
+The current source is one app: RelayBar with the reader inside it, for macOS 14 or later on Apple silicon and Intel. The published betas up to Beta 6 shipped the reader as a separate download; their release notes say which to use together. The next beta needs only RelayBar; it does not copy the separate reader's folders or settings.
 
 ## Install stable RelayBar
 
@@ -68,7 +68,7 @@ Markdown uses one shared renderer: highlighted code with Copy, typeset math, fro
 
 Use **⌘F** to find text in the open document; **⌘G** and **⇧⌘G** move between matches.
 
-Select a passage and choose **Comment** or press **⌥⌘M**. Comments are saved beside the document in `.relaybar/comments/<filename>.json`, on this Mac or over SSH on the host, and that folder is hidden in the reader. For `notes/report.md`, open `notes/.relaybar/comments/report.md.json`. Comments an earlier build saved in `.frame/comments/` move to `.relaybar/comments/` the first time the reader opens them. Version 1 records the document path and hash; each comment has an ID, status, body, quote with surrounding context, view and creation time, and can have source lines, an edit time and replies. Copy All includes the file path and IDs. Three lines for a project's AGENTS.md:
+Select a passage and choose **Comment** or press **⌥⌘M**. Comments are saved beside the document in `.relaybar/comments/<filename>.json`, on this Mac or over SSH on the host, and that folder is hidden in the reader. For `notes/report.md`, open `notes/.relaybar/comments/report.md.json`. Version 1 records the document path and hash; each comment has an ID, status, body, quote with surrounding context, view and creation time, and can have source lines, an edit time and replies. Copy All includes the file path and IDs. Three lines for a project's AGENTS.md:
 
 ```text
 Read review notes in the document's sibling .relaybar/comments/<filename>.json.

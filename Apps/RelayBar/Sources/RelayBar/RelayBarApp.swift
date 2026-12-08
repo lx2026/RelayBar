@@ -72,7 +72,6 @@ final class RelayBarAppDelegate: NSObject, NSApplicationDelegate {
     let composition: RelayBarComposition
     private var startup: Task<Void, Never>?
     private var termination: Task<Void, Never>?
-    private let carryOverMessage: String?
     /// AppKit's answer to `.terminateLater`; replaceable so a test can see the one reply without ending its process.
     private let replyToTermination: @MainActor (NSApplication, Bool) -> Void
 
@@ -87,17 +86,12 @@ final class RelayBarAppDelegate: NSObject, NSApplicationDelegate {
             return
         }
         #endif
-        // Before anything reads the reader's settings, its catalog or the plugin choices.
-        let message = ReaderCarryOver(locations: .live, storage: storage, preferencesURL: url, defaults: .standard,
-                                      log: ReaderCarryOver.systemLog).run()
-        self.init(composition: RelayBarComposition(preferencesURL: url, readerStorage: storage), carryOverMessage: message)
+        self.init(composition: RelayBarComposition(preferencesURL: url, readerStorage: storage))
     }
 
-    /// `carryOverMessage` is shown once the app has started: the reader's earlier data was not all carried over.
-    init(composition: RelayBarComposition, carryOverMessage: String? = nil,
+    init(composition: RelayBarComposition,
          replyToTermination: @escaping @MainActor (NSApplication, Bool) -> Void = { $0.reply(toApplicationShouldTerminate: $1) }) {
         self.composition = composition
-        self.carryOverMessage = carryOverMessage
         self.replyToTermination = replyToTermination
         super.init()
     }
@@ -106,9 +100,6 @@ final class RelayBarAppDelegate: NSObject, NSApplicationDelegate {
         Self.applyReaderAppState()
         startup = Task {
             await composition.start()
-            if let carryOverMessage {
-                composition.errorMessage = [composition.errorMessage, carryOverMessage].compactMap { $0 }.joined(separator: "\n\n")
-            }
             configureDebugPreviewIfNeeded()
         }
     }

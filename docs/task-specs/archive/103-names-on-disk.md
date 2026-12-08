@@ -1,6 +1,6 @@
 # Task 103 — RelayBar's names on disk
 
-Status: Installed as RelayBar 2.0.0 (40) on 2026-12-06; a move on the owner's own data has not been seen yet, and the mobile app's device install is open
+Status: Complete as built (RelayBar 2.0.0 (40), 2026-12-06): RelayBar's own names on disk stay; the renaming of earlier names was removed by [Task 106](../106-remove-migration.md)
 
 ## Outcome
 

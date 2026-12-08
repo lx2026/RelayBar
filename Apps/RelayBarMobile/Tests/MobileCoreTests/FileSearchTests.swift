@@ -321,14 +321,14 @@ private actor PageTrafficFixture: RemoteFiles {
 @Test func reservedFoldersAreAbsentFromListingsCompletionAndIndexedPlaces() async throws {
   let store = URL.temporaryDirectory.appending(path: UUID().uuidString)
   defer { try? FileManager.default.removeItem(at: store) }
-  let files = SearchFixture(["/home": [".FrAmE/", ".other/"], "/home/.FrAmE": ["secret.md"]])
+  let files = SearchFixture(["/home": [".ReLaYbAr/", ".other/"], "/home/.ReLaYbAr": ["secret.md"]])
   #expect(try await files.listing("/home").rows.map(\.name) == [".other"])
-  #expect(try await completePath(".F", "/home", files).isEmpty)
+  #expect(try await completePath(".R", "/home", files).isEmpty)
   let index = NameIndex(files: files, directory: store, profile: Profile(host: "test.invalid", account: "reader"),
-                        fingerprint: "pin", home: "/home", pins: ["/home/.FrAmE"])
+                        fingerprint: "pin", home: "/home", pins: ["/home/.ReLaYbAr"])
   await index.prepare(deferred: false)
   #expect(try await finished(index, "secret").0.isEmpty)
-  #expect(await !files.listed.contains("/home/.FrAmE"))
+  #expect(await !files.listed.contains("/home/.ReLaYbAr"))
   await index.stop()
 }
 

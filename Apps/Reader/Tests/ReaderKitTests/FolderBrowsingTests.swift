@@ -7,7 +7,6 @@ import XCTest
 final class FolderBrowsingTests: XCTestCase {
   private func defaults() -> UserDefaults {
     let suite = "ReaderFolderBrowsing.\(UUID())", defaults = UserDefaults(suiteName: suite)!
-    defaults.set(false, forKey: "localIncludesSubfolders")
     addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
     return defaults
   }
@@ -21,7 +20,7 @@ final class FolderBrowsingTests: XCTestCase {
     addTeardownBlock { try? FileManager.default.removeItem(at: root) }
     let model = try ModelContainer(for: LibraryRootRecord.self, FavoriteRecord.self,
       configurations: ModelConfiguration(isStoredInMemoryOnly: true))
-    let store = LibraryStore(defaults: defaults())
+    let store = LibraryStore(defaults: defaults(), previews: ReaderComposition().startingWith(subfolders: false))
     await store.start(modelContext: model.mainContext)
     await store.openRoot(root)
     store.selectFolder("Notes")
@@ -92,7 +91,7 @@ final class FolderBrowsingTests: XCTestCase {
     addTeardownBlock { try? FileManager.default.removeItem(at: root) }
     let model = try ModelContainer(for: LibraryRootRecord.self, FavoriteRecord.self,
       configurations: ModelConfiguration(isStoredInMemoryOnly: true))
-    let store = LibraryStore(defaults: defaults())
+    let store = LibraryStore(defaults: defaults(), previews: ReaderComposition().startingWith(subfolders: false))
     await store.start(modelContext: model.mainContext)
     await store.openRoot(root)
     XCTAssertEqual(store.visiblePhotos.count, 4, "A companion is folded into the file it describes")
@@ -161,7 +160,7 @@ final class FolderBrowsingTests: XCTestCase {
     addTeardownBlock { try? FileManager.default.removeItem(at: root) }
     let model = try ModelContainer(for: LibraryRootRecord.self, FavoriteRecord.self,
       configurations: ModelConfiguration(isStoredInMemoryOnly: true))
-    let store = LibraryStore(defaults: defaults())
+    let store = LibraryStore(defaults: defaults(), previews: ReaderComposition().startingWith(subfolders: false))
     await store.start(modelContext: model.mainContext)
     await store.openRoot(root)
     try FileManager.default.removeItem(at: child)

@@ -4,9 +4,8 @@ import SwiftData
 import XCTest
 @testable import ReaderKit
 
-/// `.relaybar` holds the reader's own files, as `.frame` did for an earlier build. Neither is in any listing, count, scan
-/// or search, in either kind of library, with the Comments plugin on or off; other dot names are counted and shown as
-/// before.
+/// `.relaybar` holds the reader's own files. It is in no listing, count, scan or search, in either kind of library, with
+/// the Comments plugin on or off; other dot names are counted and shown as before.
 @MainActor
 final class ReservedFolderTests: XCTestCase {
   private var catalogs: [ModelContainer] = []
@@ -14,8 +13,7 @@ final class ReservedFolderTests: XCTestCase {
   private func makeStore() async throws -> (LibraryStore, URL) {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent("ReaderReserved-\(UUID())")
     let files = ["report.md", "notes/plan.md", ".relaybar/comments/report.md.json", "notes/.relaybar/comments/plan.md.json",
-                 ".relaybar/stray.md", ".hidden.md", "notes/.relaybar/comments/inside.png", ".frame/comments/report.md.json",
-                 "notes/.frame/stray.md"]
+                 ".relaybar/stray.md", ".hidden.md", "notes/.relaybar/comments/inside.png"]
     for name in files {
       let url = root.appendingPathComponent(name)
       try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -23,11 +21,10 @@ final class ReservedFolderTests: XCTestCase {
     }
     addTeardownBlock { try? FileManager.default.removeItem(at: root) }
     let suite = "ReaderReserved.\(UUID())", defaults = UserDefaults(suiteName: suite)!
-    defaults.set(false, forKey: "localIncludesSubfolders")
     addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
     let model = try ModelContainer(for: LibraryRootRecord.self, FavoriteRecord.self, configurations: ModelConfiguration(isStoredInMemoryOnly: true))
     catalogs.append(model)
-    let store = LibraryStore(defaults: defaults)
+    let store = LibraryStore(defaults: defaults, previews: ReaderComposition().startingWith(subfolders: false))
     await store.start(modelContext: model.mainContext)
     await store.openRoot(root)
     for _ in 0..<400 where store.localFolders?.results[""] == nil || store.isScanning { try await Task.sleep(for: .milliseconds(5)) }
@@ -41,7 +38,7 @@ final class ReservedFolderTests: XCTestCase {
     XCTAssertEqual(Set(store.visiblePhotos.map(\.name)), [".hidden.md", "report.md"], note, file: file, line: line)
     XCTAssertEqual(Set(store.subfolders.map(\.name)), ["notes"], note, file: file, line: line)
     XCTAssertFalse(store.treeFiles(in: "").contains { ReaderReservedNames.isReserved(path: $0.relativePath) }, note, file: file, line: line)
-    // Subfolders scans the whole library; nothing below .frame is found, at the top or deeper. (With a document
+    // Subfolders scans the whole library; nothing below .relaybar is found, at the top or deeper. (With a document
     // on show, turning Subfolders on refreshes only its folder, so the folder is chosen again first.)
     store.selectFolder("notes"); store.selectFolder("")
     await store.setIncludesSubfolders(true)
@@ -71,7 +68,6 @@ final class ReservedFolderTests: XCTestCase {
     XCTAssertFalse(try FileScanner.directory(rootURL: root, rootID: rootID, path: "notes").files.contains { ReaderReservedNames.isReserved(path: $0.relativePath) })
     XCTAssertThrowsError(try FileScanner.directory(rootURL: root, rootID: rootID, path: "notes/.relaybar/comments"))
     XCTAssertThrowsError(try FileScanner.scan(rootURL: root.appendingPathComponent(".relaybar"), rootID: rootID))
-    XCTAssertThrowsError(try FileScanner.scan(rootURL: root.appendingPathComponent(".frame"), rootID: rootID))
     let scan = try FileScanner.scan(rootURL: root, rootID: rootID)
     XCTAssertFalse(scan.files.contains { ReaderReservedNames.isReserved(path: $0.relativePath) })
     await store.shutdown()
@@ -79,10 +75,10 @@ final class ReservedFolderTests: XCTestCase {
 
   func testRemoteListingsLeaveItOut() async throws {
     let source = HostSource(id: String(repeating: "c", count: 64), name: "Fixture")
-    let folders: [HostEntry] = [".relaybar", ".frame", ".cache", "notes"].map { HostEntry(name: $0, path: "/docs/" + $0, directory: true, size: 0, modified: "") }
+    let folders: [HostEntry] = [".relaybar", ".cache", "notes"].map { HostEntry(name: $0, path: "/docs/" + $0, directory: true, size: 0, modified: "") }
     let files: [HostEntry] = ["report.md", ".relaybar.md"].map { HostEntry(name: $0, path: "/docs/" + $0, directory: false, size: 4, modified: "") }
     let client = RelayRemoteClient(host: HostFixture.listing(folders + files))
-    for path in ["/docs/.RelayBar/comments", "/docs/.Frame/comments"] {
+    for path in ["/docs/.relaybar/comments", "/docs/.RelayBar/comments"] {
       do {
         _ = try await client.list(source: source, path: path)
         XCTFail("A manually entered reserved folder opened: \(path)")

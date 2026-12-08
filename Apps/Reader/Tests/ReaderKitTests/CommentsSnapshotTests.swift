@@ -56,8 +56,7 @@ final class CommentsSnapshotTests: XCTestCase {
     let model = try ModelContainer(for: LibraryRootRecord.self, FavoriteRecord.self, configurations: ModelConfiguration(isStoredInMemoryOnly: true))
     let suite = "ReaderCommentsSnapshot.\(UUID())", defaults = UserDefaults(suiteName: suite)!
     addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
-    defaults.set(false, forKey: "localIncludesSubfolders")
-    let store = LibraryStore(defaults: defaults)
+    let store = LibraryStore(defaults: defaults, previews: ReaderComposition().startingWith(subfolders: false))
     await store.start(modelContext: model.mainContext)
     await store.openRoot(root)
     for _ in 0..<400 where store.visiblePhotos.isEmpty || store.isScanning { try await Task.sleep(for: .milliseconds(5)) }

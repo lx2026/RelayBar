@@ -25,8 +25,8 @@ configuration, while its credentials remain in Keychain. Sparkle's
 - `./scripts/update-appcast.sh <final ZIP> <immutable HTTPS URL>` first checks
   a clean extraction of the archive: a strict deep signature that satisfies
   RelayBar's designated requirement (Apple anchor, the bundle identifier
-  from the production Info.plist, and the Developer ID team that prefixes the
-  App Group in `RelayBar.entitlements`), the stapled ticket, Gatekeeper, and
+  from the production Info.plist, and the Developer ID team the script names),
+  the stapled ticket, Gatekeeper, and
   RelayBar's identity, version and build through `release-plan.py`. It then
   requires the archive's `SUFeedURL` and `SUPublicEDKey` and the signing
   account's public key to match the production Info.plist, verifies the
@@ -71,7 +71,7 @@ The Xcode target prunes unused renderer resources from the generated app bundle.
 
 Release builds generate a dSYM and then apply non-global symbol stripping to the installed executable. Debug builds remain unstripped. The dSYM and executable UUIDs must match before a release artifact is accepted.
 
-The app is distributed outside the Mac App Store, uses the hardened runtime, and is intentionally not sandboxed. Its one entitlement, the `39HYFR5Z65.FrameRelay` app group, stays only so the carry-over can read the separate reader's catalog from that group's container ([Reader stores](../modules/reader.md#stores-and-carry-over)); it can go when the carry-over does.
+The app is distributed outside the Mac App Store, uses the hardened runtime, and is intentionally not sandboxed. It is signed with no entitlements.
 
 ## Stable GitHub release
 
@@ -162,7 +162,7 @@ chain.
 
 ## One app
 
-The next release is one app: RelayBar with the reader inside it, for macOS 14 or later on Apple silicon and Intel, with RelayBar's bundle identifier, Sparkle feed and Homebrew cask. The reader has no download, tag, feed or update path of its own. Before the first such release, finish native and live-host acceptance, choose explicitly approved release versions and a build above every published build, and follow the order above. Its release notes say that the separate reader app is no longer needed and that RelayBar copies its folders and settings at first launch ([Reader stores](../modules/reader.md#stores-and-carry-over)).
+The next release is one app: RelayBar with the reader inside it, for macOS 14 or later on Apple silicon and Intel, with RelayBar's bundle identifier, Sparkle feed and Homebrew cask. The reader has no download, tag, feed or update path of its own. Before the first such release, finish native and live-host acceptance, choose explicitly approved release versions and a build above every published build, and follow the order above. Its release notes say that the separate reader app is no longer needed and that RelayBar does not copy its folders, settings, comments or archives.
 
 ## Homebrew cask
 

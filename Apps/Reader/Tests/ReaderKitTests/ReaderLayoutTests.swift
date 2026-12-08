@@ -22,12 +22,11 @@ final class ReaderLayoutTests: XCTestCase {
     addTeardownBlock { try? FileManager.default.removeItem(at: root) }
     let suite = "ReaderLayout.\(UUID())"
     let defaults = UserDefaults(suiteName: suite)!
-    defaults.set(false, forKey: "localIncludesSubfolders")
     addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
     let model = try ModelContainer(for: LibraryRootRecord.self, FavoriteRecord.self,
       configurations: ModelConfiguration(isStoredInMemoryOnly: true))
     catalogs.append(model)
-    let store = LibraryStore(defaults: defaults)
+    let store = LibraryStore(defaults: defaults, previews: ReaderComposition().startingWith(subfolders: false))
     await store.start(modelContext: model.mainContext)
     await store.openRoot(root)
     for _ in 0..<200 where store.localFolders?.results[""] == nil || store.isScanning {

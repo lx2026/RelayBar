@@ -272,6 +272,27 @@ final class ReaderRemoteHelperTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: root.appendingPathComponent(".relaybar/comments/other.md.json").path))
     }
 
+    /// A comments file RelayBar 40 moved into `.relaybar/comments/` keeps the `format` an earlier build wrote until it
+    /// is next saved; it is read, and a save replaces it.
+    func testACommentsFileInTheEarlierFormatIsReadAndSavedOver() throws {
+        let root = try fixture(), doc = root.appendingPathComponent("report.md")
+        try Data("A passage".utf8).write(to: doc)
+        let folder = root.appendingPathComponent(".relaybar/comments")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let earlier = #"{"format":"frame-comments","version":1,"comments":[]}"#
+        try Data(earlier.utf8).write(to: folder.appendingPathComponent("report.md.json"))
+        var read = HostAssetInput(action: "readComments", root: root.path)
+        read.document = doc.path
+        let comments = try XCTUnwrap(try call(read).comments)
+        XCTAssertEqual(comments.text, earlier)
+        var save = HostAssetInput(action: "saveComments", root: root.path)
+        save.document = doc.path
+        save.fingerprint = comments.fingerprint
+        save.commentText = #"{"format":"relaybar-comments","version":1,"comments":[]}"#
+        XCTAssertNotNil(try call(save).comments?.fingerprint)
+        XCTAssertEqual(try String(contentsOf: folder.appendingPathComponent("report.md.json"), encoding: .utf8), save.commentText)
+    }
+
     private func fixture() throws -> URL {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().appendingPathComponent(".build/ReaderHelperTests-\(UUID())")
@@ -544,55 +565,6 @@ final class ReaderRemoteHelperTests: XCTestCase {
         XCTAssertNil(result.error)
         XCTAssertNotNil(result.entries)
     }
-    /// On a real host, in a folder this test makes under /tmp and removes: an earlier comments folder is renamed when
-    /// read and keeps its bytes, and an earlier archive's marker and record are renamed when the archive is listed.
-    func testEarlierNamesAreRenamedOnALiveHost() async throws {
-        let environment = ProcessInfo.processInfo.environment
-        guard environment["RELAYBAR_REMOTE_FILES_LIVE_TEST"] == "1",
-              let sshHost = environment["RELAYBAR_LIVE_SSH_HOST"], !sshHost.isEmpty else {
-            throw XCTSkip("Set RELAYBAR_REMOTE_FILES_LIVE_TEST=1 and RELAYBAR_LIVE_SSH_HOST to run the helper on a live host.")
-        }
-        func shell(_ command: String) throws -> String {
-            let process = Process(), output = Pipe()
-            process.executableURL = URL(fileURLWithPath: "/usr/bin/ssh")
-            process.arguments = ["-T", "-o", "BatchMode=yes", sshHost, command]
-            process.standardOutput = output; process.standardError = FileHandle.nullDevice
-            try process.run()
-            let data = output.fileHandleForReading.readDataToEndOfFile()
-            process.waitUntilExit()
-            XCTAssertEqual(process.terminationStatus, 0, command)
-            // A login shell may print terminal control sequences as it exits; they are not the command's output.
-            return String(decoding: data, as: UTF8.self).replacingOccurrences(of: "\u{1B}\\[[?0-9;]*[A-Za-z]", with: "", options: .regularExpression)
-                .trimmingCharacters(in: .whitespacesAndNewlines)
-        }
-        let root = try shell("mktemp -d /tmp/relaybar-names.XXXXXX")
-        XCTAssertTrue(root.hasPrefix("/tmp/relaybar-names."))
-        defer { _ = try? shell("rm -rf '\(root)'") }
-        let earlier = #"{"format":"frame-comments","version":1,"comments":[{"id":"one","status":"open","body":"Kept","quote":{"exact":"passage"}}]}"#
-        let encoded = Data(earlier.utf8).base64EncodedString()
-        _ = try shell("cd '\(root)' && printf 'A passage' > report.md && printf 'media' > a.jpg && mkdir -p .frame/comments && "
-                      + "printf '%s' '\(encoded)' | base64 -d > .frame/comments/report.md.json")
-        let service = SFTPRemoteFileService()
-        defer { service.shutdown() }
-        let server = RemoteServer(id: UUID(), name: "Live", sshHost: sshHost, additionalArguments: [])
-        var read = HostAssetInput(action: "readComments", root: root); read.document = root + "/report.md"
-        let reply = try await service.readerAsset(server: server, input: read)
-        XCTAssertEqual(reply.comments?.text, earlier)
-        XCTAssertEqual(try shell("cd '\(root)' && LC_ALL=C ls -A && cat .relaybar/comments/report.md.json"),
-                       ".relaybar\na.jpg\nreport.md\n" + earlier)
-        // An archive made now, given the earlier names by hand, is listed and takes the current names.
-        let listing = try await service.readerAsset(server: server, input: HostAssetInput(action: "list", root: root))
-        var archive = HostAssetInput(action: "archive", root: root)
-        archive.members = try XCTUnwrap(listing.entries).filter { $0.name == "a.jpg" }
-        let archived = try await service.readerAsset(server: server, input: archive)
-        let id = try XCTUnwrap(archived.recordID, archived.error ?? "").uuidString.lowercased()
-        _ = try shell("cd '\(root)/Archive' && rm .relaybar-remote && printf 'Frame Remote Assets 1\\n' > .frame-remote && "
-                      + "mv \(id)/.relaybar-asset.json \(id)/.frame-asset.json")
-        let collection = try await service.readerAsset(server: server, input: HostAssetInput(action: "collection", root: root))
-        XCTAssertEqual(collection.records?.map { $0.id.uuidString.lowercased() }, [id])
-        XCTAssertEqual(try shell("cd '\(root)/Archive' && LC_ALL=C ls -A && cat .relaybar-remote && LC_ALL=C ls -A \(id)"),
-                       ".relaybar-remote\n\(id)\nRelayBar Remote Assets 1\n.relaybar-asset.json\na.jpg")
-    }
     func testVideoPosterAndMetadataWithoutOriginalTransfer() throws {
         guard ProcessInfo.processInfo.environment["READER_HELPER_PYTHON"] != nil,
               FileManager.default.isExecutableFile(atPath: "/opt/homebrew/bin/ffmpeg") else {
@@ -682,7 +654,7 @@ final class ReaderRemoteHelperTests: XCTestCase {
     }
     func testRestoreSucceedsWhenOnlyRecordCleanupFails() throws {
         // Either the record folder or its manifest cannot be removed; both times the files are back.
-        for step in ["os.rmdir(folder)", "os.unlink(os.path.join(folder,names[0]))"] {
+        for step in ["os.rmdir(folder)", "os.unlink(os.path.join(folder,MANIFEST))"] {
             let root = try fixture()
             let id = try XCTUnwrap(try move(root, action: "archive", members: entries(root)).recordID)
             let script = ReaderRemoteHelper.script.replacingOccurrences(of: step,
@@ -730,149 +702,28 @@ final class ReaderRemoteHelperTests: XCTestCase {
         }
     }
 
-    // MARK: What an earlier build left on a host
+    // MARK: Other folder names
 
-    private func contents(_ folder: URL) -> [String: Data] {
-        let names = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
-        return Dictionary(uniqueKeysWithValues: names.map { ($0, (try? Data(contentsOf: folder.appendingPathComponent($0))) ?? Data()) })
-    }
-    private func earlierComments(_ body: String) -> Data {
-        Data(#"{"format":"frame-comments","version":1,"comments":[{"id":"one","status":"open","body":"\#(body)","quote":{"exact":"passage"}}]}"#.utf8)
-    }
-    private func readComments(_ root: URL, _ document: String) throws -> HostComments {
-        var read = HostAssetInput(action: "readComments", root: root.path)
-        read.document = root.appendingPathComponent(document).path
-        let reply = try call(read)
-        return try XCTUnwrap(reply.comments, reply.error ?? "no reply")
-    }
-    private func writable(_ urls: URL...) {
-        addTeardownBlock { for url in urls { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: url.path) } }
-    }
-
-    func testAReadOnlyHostFolderWithTheEarlierNameIsReadWhereItIs() throws {
-        let root = try fixture(), folder = root.appendingPathComponent(".frame/comments")
+    /// Only `.relaybar` is looked in. Comments kept beside a document under any other folder name, such as one an
+    /// earlier build wrote, show nothing and are neither moved nor changed, also when comments are saved.
+    func testCommentsUnderAnotherFolderNameOnAHostAreNeitherReadNorChanged() throws {
+        let root = try fixture(), other = root.appendingPathComponent(".earlier/comments")
         try Data("A passage".utf8).write(to: root.appendingPathComponent("report.md"))
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let earlier = earlierComments("Kept")
-        try earlier.write(to: folder.appendingPathComponent("report.md.json"))
-        writable(root, root.appendingPathComponent(".frame"), folder)
-        for url in [folder, root.appendingPathComponent(".frame"), root] {
-            try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: url.path)
-        }
-        XCTAssertEqual(try readComments(root, "report.md").text, String(decoding: earlier, as: UTF8.self))
-        XCTAssertEqual(contents(folder), ["report.md.json": earlier], "nothing changed")
-        XCTAssertFalse(FileManager.default.fileExists(atPath: root.appendingPathComponent(".relaybar").path))
-    }
-
-    func testWithBothHostFoldersTheCurrentFileIsUsedAndAnEarlierOneAloneIsMovedAcross() throws {
-        let root = try fixture(), earlier = root.appendingPathComponent(".frame/comments")
-        let current = root.appendingPathComponent(".relaybar/comments")
-        for name in ["report.md", "plan.md"] { try Data("A passage".utf8).write(to: root.appendingPathComponent(name)) }
-        for folder in [earlier, current] { try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true) }
-        let report = earlierComments("Earlier report"), plan = earlierComments("Plan")
-        let now = Data(#"{"format":"relaybar-comments","version":1,"comments":[]}"#.utf8)
-        try report.write(to: earlier.appendingPathComponent("report.md.json"))
-        try plan.write(to: earlier.appendingPathComponent("plan.md.json"))
-        try now.write(to: current.appendingPathComponent("report.md.json"))
-        XCTAssertEqual(try readComments(root, "report.md").text, String(decoding: now, as: UTF8.self))
-        XCTAssertEqual(contents(earlier), ["report.md.json": report, "plan.md.json": plan], "the earlier files are untouched")
-        XCTAssertEqual(try readComments(root, "plan.md").text, String(decoding: plan, as: UTF8.self))
-        XCTAssertEqual(contents(current), ["report.md.json": now, "plan.md.json": plan], "moved across, byte for byte")
-        XCTAssertEqual(contents(earlier), ["report.md.json": report])
-    }
-
-    func testAnEarlierHostFolderIsRenamedWhenReadAndKeepsItsFilesByteForByte() throws {
-        let root = try fixture(), folder = root.appendingPathComponent(".frame/comments")
-        try Data("A passage".utf8).write(to: root.appendingPathComponent("report.md"))
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let report = earlierComments("Report"), other = earlierComments("Other")
-        try report.write(to: folder.appendingPathComponent("report.md.json"))
-        try other.write(to: folder.appendingPathComponent("other.md.json"))
-        // Listing the folder and searching it change nothing.
-        XCTAssertNil(try call(HostAssetInput(action: "list", root: root.path)).error)
-        XCTAssertTrue(FileManager.default.fileExists(atPath: root.appendingPathComponent(".frame").path))
-        let read = try readComments(root, "report.md")
-        XCTAssertEqual(read.text, String(decoding: report, as: UTF8.self))
-        XCTAssertFalse(FileManager.default.fileExists(atPath: root.appendingPathComponent(".frame").path))
-        XCTAssertEqual(contents(root.appendingPathComponent(".relaybar/comments")), ["report.md.json": report, "other.md.json": other])
-        var save = HostAssetInput(action: "saveComments", root: root.path)
-        save.document = root.appendingPathComponent("report.md").path
-        save.fingerprint = read.fingerprint
-        save.commentText = #"{"format":"frame-comments","version":1,"comments":[]}"#
-        XCTAssertNotNil(try call(save).error, "a save writes the current format only")
-        save.commentText = #"{"format":"relaybar-comments","version":1,"comments":[]}"#
-        XCTAssertNotNil(try call(save).comments?.fingerprint)
-        XCTAssertEqual(try String(contentsOf: root.appendingPathComponent(".relaybar/comments/report.md.json"), encoding: .utf8), save.commentText)
-        var stat = HostAssetInput(action: "documentStat", root: root.path)
-        stat.paths = [root.appendingPathComponent(".frame/comments/report.md.json").path, root.appendingPathComponent("report.md").path]
-        XCTAssertEqual(try call(stat).entries?.map(\.name), ["report.md"], "a comments path is reserved under either name")
-        var search = HostAssetInput(action: "search", root: root.appendingPathComponent(".frame").path); search.query = "x"
-        XCTAssertNotNil(try call(search).error)
-    }
-
-    func testALinkWithTheEarlierNameOnAHostIsNeitherRenamedNorFollowed() throws {
-        let root = try fixture(), elsewhere = root.appendingPathComponent("elsewhere/comments")
-        try Data("A passage".utf8).write(to: root.appendingPathComponent("report.md"))
-        try FileManager.default.createDirectory(at: elsewhere, withIntermediateDirectories: true)
-        try earlierComments("Elsewhere").write(to: elsewhere.appendingPathComponent("report.md.json"))
-        let link = root.appendingPathComponent(".frame")
-        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: elsewhere.deletingLastPathComponent())
+        try FileManager.default.createDirectory(at: other, withIntermediateDirectories: true)
+        let kept = Data(#"{"format":"relaybar-comments","version":1,"comments":[]}"#.utf8)
+        try kept.write(to: other.appendingPathComponent("report.md.json"))
         var read = HostAssetInput(action: "readComments", root: root.path)
         read.document = root.appendingPathComponent("report.md").path
-        XCTAssertNotNil(try call(read).error)
-        XCTAssertEqual(try FileManager.default.destinationOfSymbolicLink(atPath: link.path), elsewhere.deletingLastPathComponent().path)
-        XCTAssertFalse(FileManager.default.fileExists(atPath: root.appendingPathComponent(".relaybar").path))
-    }
-
-    /// A host archive as an earlier build left it: one archived pair under the earlier marker and record names.
-    private func earlierHostArchive() throws -> (root: URL, id: UUID, record: URL) {
-        let root = try fixture()
-        let id = try XCTUnwrap(try move(root, action: "archive", members: entries(root)).recordID)
-        let archive = root.appendingPathComponent("Archive"), record = recordFolder(root, id)
-        try FileManager.default.removeItem(at: archive.appendingPathComponent(".relaybar-remote"))
-        try Data("Frame Remote Assets 1\n".utf8).write(to: archive.appendingPathComponent(".frame-remote"))
-        try FileManager.default.moveItem(at: record.appendingPathComponent(".relaybar-asset.json"), to: record.appendingPathComponent(".frame-asset.json"))
-        try Data("second".utf8).write(to: root.appendingPathComponent("b.jpg"))
-        return (root, id, record)
-    }
-
-    func testAReadOnlyEarlierHostArchiveIsListedWhereItIs() throws {
-        let (root, id, record) = try earlierHostArchive()
-        let archive = root.appendingPathComponent("Archive")
-        let before = contents(archive), recordBefore = contents(record)
-        writable(archive, record)
-        for url in [archive, record] { try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: url.path) }
-        XCTAssertEqual(try call(HostAssetInput(action: "collection", root: root.path)).records?.map(\.id), [id])
-        XCTAssertEqual(try entries(root).map(\.name), ["b.jpg"], "the archive stays out of the listing")
-        XCTAssertEqual(contents(archive), before, "nothing changed")
-        XCTAssertEqual(contents(record), recordBefore)
-    }
-
-    func testWithBothHostMarkersAndRecordsTheCurrentOnesAreUsedAndTheEarlierOnesLeftAlone() throws {
-        let (root, id, record) = try earlierHostArchive()
-        let archive = root.appendingPathComponent("Archive")
-        try Data("RelayBar Remote Assets 1\n".utf8).write(to: archive.appendingPathComponent(".relaybar-remote"))
-        let earlierRecord = try Data(contentsOf: record.appendingPathComponent(".frame-asset.json"))
-        try earlierRecord.write(to: record.appendingPathComponent(".relaybar-asset.json"))
-        XCTAssertEqual(try call(HostAssetInput(action: "collection", root: root.path)).records?.map(\.id), [id])
-        XCTAssertEqual(try Data(contentsOf: archive.appendingPathComponent(".frame-remote")), Data("Frame Remote Assets 1\n".utf8))
-        XCTAssertEqual(try Data(contentsOf: record.appendingPathComponent(".frame-asset.json")), earlierRecord)
-    }
-
-    func testAnEarlierHostArchiveListsRestoresAndTakesNewItemsUnderTheCurrentNames() throws {
-        let (root, id, record) = try earlierHostArchive()
-        let archive = root.appendingPathComponent("Archive")
-        XCTAssertEqual(try entries(root).map(\.name), ["b.jpg"], "an earlier archive is still recognised and hidden")
-        XCTAssertTrue(FileManager.default.fileExists(atPath: archive.appendingPathComponent(".frame-remote").path), "listing changes nothing")
-        XCTAssertEqual(try call(HostAssetInput(action: "collection", root: root.path)).records?.map(\.id), [id])
-        XCTAssertEqual(contents(archive).filter { $0.key.hasPrefix(".") }, [".relaybar-remote": Data("RelayBar Remote Assets 1\n".utf8)])
-        XCTAssertEqual(Set(contents(record).keys), [".relaybar-asset.json", "a.jpg", "a.jpg.json"])
-        var restore = HostAssetInput(action: "restore", root: root.path); restore.recordID = id
-        XCTAssertNil(try call(restore).error)
-        XCTAssertEqual(try String(contentsOf: root.appendingPathComponent("a.jpg"), encoding: .utf8), "original media")
-        XCTAssertFalse(FileManager.default.fileExists(atPath: record.path))
-        let second = try XCTUnwrap(entries(root).first { $0.name == "b.jpg" })
-        XCTAssertNil(try move(root, action: "archive", members: [second]).error)
-        XCTAssertEqual(try call(HostAssetInput(action: "collection", root: root.path)).records?.count, 1)
+        let reply = try call(read)
+        XCTAssertNil(reply.error)
+        XCTAssertNil(reply.comments?.text, "no comments")
+        var save = HostAssetInput(action: "saveComments", root: root.path)
+        save.document = read.document
+        save.fingerprint = "none"
+        save.commentText = #"{"format":"relaybar-comments","version":1,"comments":[]}"#
+        XCTAssertNotNil(try call(save).comments?.fingerprint)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: root.appendingPathComponent(".relaybar/comments/report.md.json").path))
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: other.path), ["report.md.json"])
+        XCTAssertEqual(try Data(contentsOf: other.appendingPathComponent("report.md.json")), kept)
     }
 }

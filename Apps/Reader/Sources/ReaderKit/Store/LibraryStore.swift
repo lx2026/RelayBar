@@ -292,7 +292,6 @@ public final class LibraryStore: ObservableObject {
   /// `scanner` replaces the whole-library scan's own breadth-first walk with one finished result, as tests do.
   public init(defaults: UserDefaults = .standard, scanner: Scanner? = nil, previews: ReaderComposition) {
     self.previews = previews
-    previews.preferences.configure(defaults: defaults)
     let preferences = previews.preferences.value
     showsMediaInfo = preferences.showsMediaInfo
     previews.library.configure(defaults: defaults, scanner: scanner)
