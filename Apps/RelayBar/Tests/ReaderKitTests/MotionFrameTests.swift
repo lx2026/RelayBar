@@ -145,7 +145,7 @@ final class MotionFrameTests: XCTestCase {
     window.orderInOffscreen()
     defer { window.orderOut(nil); window.contentView = nil }
 
-    struct Frame { let millis: Int; let bitmap: NSBitmapImageRep; let pages: [NSRect]; let drawn: Bool }
+    struct Shot { let millis: Int; let bitmap: NSBitmapImageRep; let pages: [NSRect]; let drawn: Bool }
 
     func snapshot(_ page: WKWebView) async -> NSImage? {
       await withCheckedContinuation { done in page.takeSnapshot(with: nil) { image, _ in done.resume(returning: image) } }
@@ -164,13 +164,13 @@ final class MotionFrameTests: XCTestCase {
       let before = await visiblePages().first.asyncMap(snapshot)
       let start = ContinuousClock.now
       change()
-      var frames: [Frame] = []
+      var frames: [Shot] = []
       while ContinuousClock.now - start < span {
         let at = ContinuousClock.now - start
         host.layoutSubtreeIfNeeded()
         let bitmap = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
         host.cacheDisplay(in: host.bounds, to: bitmap)
-        frames.append(Frame(millis: Int(at.components.seconds * 1000 + at.components.attoseconds / 1_000_000_000_000_000),
+        frames.append(Shot(millis: Int(at.components.seconds * 1000 + at.components.attoseconds / 1_000_000_000_000_000),
                             bitmap: bitmap, pages: visiblePages().map { $0.convert($0.bounds, to: host) },
                             drawn: target?() ?? true))
         try await Task.sleep(until: start + step * frames.count, clock: .continuous)
@@ -203,7 +203,7 @@ final class MotionFrameTests: XCTestCase {
         }
         NSGraphicsContext.restoreGraphicsState()
         let scale = CGFloat(each.bitmap.pixelsWide) / host.bounds.width
-        if let frameBytes = each.bitmap.bitmapData, let pageBytes = paged.bitmapData,
+        if let shotBytes = each.bitmap.bitmapData, let pageBytes = paged.bitmapData,
            each.bitmap.bitsPerPixel == paged.bitsPerPixel, each.bitmap.bytesPerRow == paged.bytesPerRow {
           let step = each.bitmap.bitsPerPixel / 8, row = each.bitmap.bytesPerRow
           for page in each.pages {
@@ -211,12 +211,12 @@ final class MotionFrameTests: XCTestCase {
             let y0 = max(0, Int(page.minY * scale)), y1 = min(each.bitmap.pixelsHigh, Int(page.maxY * scale))
             guard x1 > x0 + 4, y1 > y0 + 4 else { continue }
             let corner = (y0 + 3) * row + (x0 + 3) * step
-            let paper = (frameBytes[corner], frameBytes[corner + 1], frameBytes[corner + 2])
+            let paper = (shotBytes[corner], shotBytes[corner + 1], shotBytes[corner + 2])
             for y in y0..<y1 {
               for x in x0..<x1 {
                 let i = y * row + x * step
-                if (frameBytes[i], frameBytes[i + 1], frameBytes[i + 2]) == paper {
-                  for c in 0..<min(step, 4) { frameBytes[i + c] = pageBytes[i + c] }
+                if (shotBytes[i], shotBytes[i + 1], shotBytes[i + 2]) == paper {
+                  for c in 0..<min(step, 4) { shotBytes[i + c] = pageBytes[i + c] }
                 }
               }
             }
