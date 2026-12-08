@@ -15,6 +15,7 @@ Branch `refactor/one-mac-package`, made from `5641ba5`, 2026-12-08. Everything b
 | `5ac7910` | 7. Code nothing calls |
 | `917cf42` | 8. The broker compares remote paths by byte |
 | the commit that adds section 9 | 9. The mobile app and the transport compare names and paths by byte |
+| `2855df6` to `7bfea7c`, and the commit that adds section 10 | 10. The remaining cuts by character, and sftp's locale |
 | this record | — |
 
 ## 1. Defects
@@ -233,6 +234,78 @@ Tests: `testStatisticsKeepAFileWhoseNameStartsWithACombiningMarkApart` (the refr
 Left for work item 10: the same cut by character where a path is shown or matched but nothing is opened, written or deleted from it (Open Quickly, library search results, the start page, the search matcher), in the local folder index and scanner, and the mobile search index, which is keyed by character.
 
 Not settled: whether `sftp`, started from a RelayBar launched from the Dock with no `LANG`, prints non-ASCII names as octal escapes, in which case the listing half of item 8 only takes effect under a UTF-8 locale.
+
+## 10. The remaining cuts by character, and sftp's locale
+
+Branch `fix/remaining-path-cuts`, made from `660ba57`. Every new check is the old one by byte, or by byte and else by character as before on this Mac; nothing below accepts what it refused except a name that starts with a combining mark, and nothing reaches a file other than the one chosen.
+
+### Cuts and keys changed
+
+| Where | Before (by character) | Now | What a person got wrong |
+| --- | --- | --- | --- |
+| The scanner's relative path, `FileScanner.relativePath` | the root cut off by character; a path not starting with it by character fell back to the bare name | `localPathRemainder` (by byte, else by character) | A file in a folder whose name starts with a mark, directly in the opened folder, took its namesake's relative path and identity: `◌́d/x.md` became `x.md`, so one of the two was not listed, and opening, comments and archive went to `x.md`'s path (archive refused it). The task's report placed the fault on a file directly in the folder; the test shows that one was right by accident (the fallback is its bare name) and the folder case was wrong. |
+| The folder tree's parts, `FolderTreeBuilder.build` | `split(separator: "/")` | `pathParts()` | A mark folder below another folder showed as one wrongly named node |
+| A path under the library, `AssetPaths.below` (listing one folder at a time, archive, restore) | `hasPrefix(root + "/")` | `localPathRemainder != nil` | A file directly in the folder whose name starts with a mark could not be archived, and a folder whose name starts with one could not be listed on its own |
+| The archive's own folder, `ArchiveService.load` and `restore` | `hasPrefix(folder + "/")` | the same | Restoring such a file moved nothing, then removed its record, leaving it stranded in `Archive/` |
+| The folder tree's change events, `LocalFolderIndex.changed` (now `relative`) | the root cut off by character | the same | Changes to such a file or folder were ignored |
+| Access and search reads, `ReaderLocalAccess.contains`, `ReaderFileFeatures.readSearchBatch` | `hasPrefix` | the same | Such a file was read for search through a temporary root of its own, or not at all |
+| Open Quickly, `QuickOpen.swift:199-229` | root `hasPrefix`/`dropFirst`, parts by character, `seen` and the folder cache keyed by `String` | `hasPathPrefix`, `droppingPathPrefix`, `pathParts`, `PathKey` | A host file or folder starting with a mark directly in the library was not offered |
+| Library search's folder, `FileListSearch.folder` | `==`, `hasPrefix`, `dropFirst`, parts by character | `isSamePath`, byte helpers | A host folder starting with a mark was not searched, and its files' folder was not shown |
+| The start page's remembered files, `StartPage.content` | `hasPrefix`/`dropFirst` | byte helpers | A remembered host file starting with a mark, or in such a folder, was left off the page |
+| The matcher, `SearchMatching.Candidate.below` | `hasPrefix`/`dropFirst` on the folded path | by byte; the emphasis map is dropped (letters emphasised from the folded path) only when the cut splits a character | When folding keeps a mark after the root's `/` (U+093F does; U+0301 folds away), the root stayed in the matched path |
+| The file list's folder filters, `LibraryStore.listed` and `subfolderSkips`, `PhotoQuery.visiblePhotos`, `LibraryScan.install`, `applyScanRefresh`; the filter cache | `==`, `hasPrefix`, parts by character, `lastIndex(of: "/")`, `[String: Bool]` | byte helpers, the byte `/`, `PathKey` | With Subfolders on, a folder starting with a mark was left out, and a skipped folder above one was missed |
+| The walk to a remembered host file's folder, `LibraryStore.openSearchFile` (was 1476) | `dropFirst(ancestor.count).split(separator: "/")` | `droppingPathPrefix(ancestor).pathParts()` | The folders above it were listed under wrong names |
+| Typed and remembered path normalising, `LibraryStore` (opening a remote path), `RemoteFolderIndex.normalize` | parts by character | `pathParts()` | `//` followed by a mark was kept |
+| A recent file's path, `ReaderLibraryFeatures.existingFiles` | `hasPrefix("/")`, `..` by character | by byte | `../` followed by a mark was not refused (stricter now) |
+| The remote tree's cached listings and loads in flight, `RemoteFolderIndex` `cache`, `flights`, `remove` | keyed by `String` | `PathKey` | Two host folders whose names differ only in spelling shared one listing: the second showed the first's files, and deleting a file from one hid its namesake in the other |
+| Mobile File Search, `NameIndex` (`trees`, `tree.folders`, `candidates`, `bodies`, `checkedRoots`, `dirty`, `known`/`retained`/`removed`, the pending checks, the hit, title and recency maps, the empty-query recents) | `String` keys and `==` | `PathKey` and `isSamePath` | Two folders whose names differ only in spelling shared one entry: one folder's names and text stood for both, and a hit could open the other |
+| Mobile labels: `displayPath` (folder titles under Home), `ReaderLink.open`'s notice, the iPad's place list and the place that holds the page | `hasPrefix`/`dropFirst`, `==` | byte helpers | A folder starting with a mark under Home was shown by its full path |
+
+The mobile index's saved checkpoints (`Tree` as JSON, the text as a property list) were keyed by path, which a decoder joins; they now hold lists. They are a cache of what the host lists: a checkpoint in the earlier shape does not decode and the place is walked and read again, as for any unreadable checkpoint. Nothing a person made is in them.
+
+The other app: the mobile app has no folder on the device, so the local items have no surface there; its File Search took the search, Open Quickly and start-page share of this item (above), and its folder titles and link notice the label share. RelayBar's remote tree is the counterpart of the mobile index fix.
+
+### Looked at and left
+
+| Where | Why |
+| --- | --- |
+| `QuickOpen.swift:163, 202` `history[…]`, `:208` `indexed`/`relisted`, `:216`, `:229` `files.skipped`; `LibrarySearch.swift:635` `skipped.contains(ancestor)` | Sets and maps keyed by `String` that only rank or filter what is offered; two spellings share one entry, so one folder's state ranks or hides the other's rows. Nothing is opened from them. |
+| `RemoteFolderIndex.nodes`, `expanded`, `loading` | The tree's shape, shared with the sidebar and the local tree. Two sibling host folders whose names differ only in spelling share one node: both rows expand together and show one subfolder list. A file row still opens its own path, and listings are now apart (above). Changing the published keys is a wider change to the views. |
+| `DocumentResources.swift:24-27`, `VideoMetadataReader.swift:25`, `FolderSidebar.swift:171`, `LibraryStore.swift:79` `folderBaselines`, mobile `galleryRows` | Display caches by path: an image a document loads, a video's details, a sidebar row, a new-files badge. With two spellings in one folder on a host, one's picture or badge can stand for the other's; nothing is written. |
+| `LibraryStore+Transfers.swift:167` | An upload whose name matches an existing name by character is treated as already there: stricter. |
+| `LocalFolderIndex.results`, `LibraryScan.folders`, `FileScanner` `folderDates`, `AssetExporter.existing`, `ReaderLocalAccess.remembered`/`retiredPaths` | Paths on this Mac, whose file systems cannot hold two spellings of one name in one folder. |
+| `RemoteFileBroker.swift:419, 439` | `file.path.hasPrefix("/")` on a local file URL: refuses a mark name at `/` itself, stricter. |
+| `RemoteFile.swift:395-398` (the `pwd` line), `:496-499` (the listing's line filter) | Parsing sftp's own lines; the cut is of a fixed ASCII prefix that ends in a space. |
+| `DocumentCache.swift:42` (mobile) | Keyed by a SHA-256 of the encoded key, which keeps the path's bytes. |
+| `DemoHost.swift:52` | The demo host's own fixed files. |
+| `SSHCommandParser`, `SSHArgumentPolicy`, `RemoteFile.swift:322-328`, `RemoteFileSSHSession.swift:110, 132`, `TunnelProfileRuntime.swift:847`, `RelayBarComposition.swift:303`, `MobilePluginsWorkspace.swift:89, 122`, `MobilePluginDetail.swift:39`, `Places.swift`, `HostWorkspace.swift`, `Registries.swift`, `ServiceAddress`, `ServiceApproval`, `GateRequest`, `SOCKSProxy`, `Configuration`, Markdown, `ImageDetails`, `CommentLines`, `SearchTextMatch` | SSH arguments, local temporary folder names, feature ids, typed input, web addresses and text, not paths on a host. |
+| `PathBytes.swift`, `FileSearch.swift` (mobile) remaining `hasPrefix(".")`, `SkippedFolders`, `FolderListing.swift:18`, `AssetCompanionNames.swift:50` | Name rules applied to one part; a `.` is one byte. |
+
+### sftp's locale on a host without Python
+
+Checked first by hand with the system `sftp` against a loopback sshd, then in the app's own listing. With no `LANG` or `LC_*`, `sftp` printed `caf\303\251.md`, `\314\201x.md`, `\346\226\207\346\233\270.md` and `\360\237\230\200.md`; a name with a space was printed as is, and a backslash in a name was printed as itself, so the escapes cannot be decoded exactly. The `pwd` line was escaped the same way. `LC_CTYPE=UTF-8`, `LC_CTYPE=C.UTF-8`, `LC_CTYPE=en_US.UTF-8` and `LANG=en_US.UTF-8` each gave the names as they are; `LC_ALL=C` overrides any of them. So every non-ASCII name on a host without Python was garbled in a RelayBar opened from the Dock or Finder.
+
+Fix: the `sftp` child is started with `LC_CTYPE=C.UTF-8` when the first of `LC_ALL`, `LC_CTYPE`, `LANG` that is set does not name UTF-8, and then without `LC_ALL`; nothing else is set. `C.UTF-8` rather than `UTF-8`: macOS's `ssh_config` has `SendEnv LANG LC_*`, so the value can reach the host, where `UTF-8` is not a locale name and makes a shell warn. The `ssh` that runs the Python helper keeps RelayBar's environment: `ssh` passes the host's output through untouched, and the helper prints names as JSON with `\u` escapes; RelayBar runs no `find`, `ls` or `grep` on a host. The mobile app speaks SFTP itself (`SFTPClient`), whose names are the bytes of the protocol's reply, so the question does not arise there.
+
+`SFTPLocaleTests` (2) checks the environment rule and that the child gets exactly the environment given. `LiveLoopbackTests.testLiveListingWithoutALocaleKeepsNamesInEveryScript`, real OpenSSH on 127.0.0.1 through `scripts/verify-live-loopback.py`, removes `LANG` and every `LC_*` from the test process, creates `café.md` (precomposed, with `open(2)`, since Foundation's file URLs decompose), `文書.md`, `😀.md`, `◌́x.md`, `with space.md` and `back\slash.md`, and lists the folder without Python (sftp) and with the helper: both lists are the names on disk. With the fix switched off the sftp listing held the escapes and the test failed; with it the live run passed 10 of 10 (`test_exit_code` 0). The OpenSSH fixture in RelayTransport was not used: RelayBar's package does not depend on RelayTransport, and that fixture forces `internal-sftp`, so it cannot run the helper; the live harness is RelayBar's own loopback server.
+
+### Tests
+
+Each was run against the code before the change and failed, then passed:
+
+| Test | Without the change |
+| --- | --- |
+| `ReaderKitTests.LocalPathBytesTests` (4): a real temporary folder with `x.md`, `◌́x.md`, `d/x.md` and `◌́d/x.md`; the scan, one folder at a time, change events, archive and restore, comments and Trash each on the one chosen, with the namesake untouched | 10 failures: three files for four, a shared identity, `◌́d/x.md` named `x.md`, the mark file refused by `AssetPaths.below`; restore stranded the file (found while fixing) |
+| `ReaderKitTests.SearchPathBytesTests` (5): library search finds and opens a host file in a mark folder; Open Quickly lists and opens a host file and folder starting with a mark; the start page; the matcher with U+093F; two host folders spelled differently keep their own listings | each failed: the mark folder unsearched, Open Quickly offered `x.md` alone, the start page empty, the root kept in the matched path, the second folder served the first's listing |
+| `MobileCoreTests.twoFoldersSpelledDifferentlyAreIndexedSearchedAndSavedApart`: indexed, each document's own text, and read back from the saved checkpoint | 4 issues |
+| `MobileCoreTests.aFolderShownUnderHomeKeepsANameThatStartsWithAMark` | new; the old cut gives the full path |
+| `RelayBarTests.SFTPLocaleTests` (2), `LiveLoopbackTests.testLiveListingWithoutALocaleKeepsNamesInEveryScript` | above |
+
+APFS keeps `x.md` and `◌́x.md` as two names but cannot hold two canonically equivalent spellings in one folder, so no test on this Mac's disk holds both spellings of one name; the host-side cases use test doubles.
+
+`./scripts/test.sh all` (warnings are errors) passed: RelayTransport 48; AppComposition Markdown 59 (2 skipped), DocumentReview 14, CompositionTests 101 (2); RelayBarTests 416 (36); ReaderKitTests 416 (14); RelayBarMobile 6 and 90. The live loopback run passed 10 of 10. `./scripts/test.sh parity`: 48 rows, 0 to fix, 36 of 36 shared fixture cases. The mobile app built for the iOS SDK (`generic/platform=iOS`, Debug, `CODE_SIGNING_ALLOWED=NO`). `git diff --check` clean. Everything ran off screen; no build number changed.
+
+Not exercised: the installed app (nothing was installed, by instruction), the mobile app on a device or simulator, and a Linux host receiving `LC_CTYPE=C.UTF-8` through `SendEnv`.
 
 ## A wait that left the main actor
 
