@@ -107,13 +107,19 @@ final class RemoteFileBroker {
         servers[id] = server
         return HostSource(id: id, name: server.name)
     }
-    private func service(_ sourceID: String) throws -> any RemoteFileServing {
+    /// The host's service, made when first needed. At most eight are held: when all eight are idle they are retired,
+    /// and their SSH masters gone, before this host's is made; while work runs, a ninth host is busy.
+    private func service(_ sourceID: String) async throws -> any RemoteFileServing {
         if let service = services[sourceID] { return service }
-        guard serviceRetirement == nil else { throw HostError(Self.busy) }
-        if services.count >= 8 {
-            if activeWork == 0 { retireServices() }
-            throw HostError(Self.busy)
+        if services.count >= 8, activeWork == 0, serviceRetirement == nil {
+            retireServices()
+            await serviceRetirement?.value
+            guard !stopped else { throw HostError(Self.closing, sessionFailure: .unavailable) }
+            try Task.checkCancellation()
+            // Another call may have made this host's service while this one waited.
+            if let service = services[sourceID] { return service }
         }
+        guard serviceRetirement == nil, services.count < 8 else { throw HostError(Self.busy, reason: .busy) }
         let service = makeService()
         try serviceEffects.own { await service.shutdownAndWait() }
         services[sourceID] = service
@@ -139,8 +145,8 @@ final class RemoteFileBroker {
     /// cancels it. At most four run at once.
     private func run<Value>(_ session: Session, on sourceID: String,
                             _ body: @escaping @MainActor (any RemoteFileServing) async throws -> Value) async throws -> Value {
-        guard activeWork < 4 else { throw HostError(Self.busy) }
-        let service = try service(sourceID)
+        guard activeWork < 4 else { throw HostError(Self.busy, reason: .busy) }
+        let service = try await service(sourceID)
         return try await session.work.run("remote call") { try await body(service) }
     }
 
