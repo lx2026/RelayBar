@@ -48,7 +48,7 @@ struct ReaderColumn: View {
       ReadingFolderView(store: store)
     } else if let error = store.remoteError {
       MessageRow(store: store, leading: leading)
-      WorkspaceMessage(symbol: "network", title: "Remote folder unavailable", detail: error) {
+      WorkspaceMessage(symbol: "network", title: RemoteFolderFailure.title, detail: error) {
         FailedFolderActions(store: store)
       }
     } else if store.folderReadError != nil {
@@ -72,12 +72,12 @@ struct FailedFolderActions: View {
   @ObservedObject var store: LibraryStore
   var body: some View {
     HStack(spacing: 10) {
-      Button("Retry", action: store.refresh).buttonStyle(FilledButtonStyle())
+      Button(RemoteFolderFailure.retry, action: store.refresh).buttonStyle(FilledButtonStyle())
       if store.failedRecentLocation != nil {
-        Button("Remove from Recents") { Task { await store.removeFailedFromRecents() } }
+        Button(RemoteFolderFailure.removeFromRecents) { Task { await store.removeFailedFromRecents() } }
           .buttonStyle(FilledButtonStyle(prominent: false)).disabled(store.isFileOperation)
       }
-      Button("Dismiss", action: store.dismissFolderError).buttonStyle(FilledButtonStyle(prominent: false))
+      Button(RemoteFolderFailure.dismiss, action: store.dismissFolderError).buttonStyle(FilledButtonStyle(prominent: false))
         .disabled(store.isFileOperation)
     }
   }
@@ -584,7 +584,7 @@ struct VideoStage: View {
           }
       } else {
         VStack(spacing: 10) {
-          ProgressView("Loading video…").controlSize(.small)
+          ProgressView(TransferProgress.loadingVideo).controlSize(.small)
           FetchProgressLine(transfers: previews.transfers, id: photo.id)
           // A video fetched from a host can be stopped, as in the Remote Files window (Task 109).
           if photo.remote != nil, let store {

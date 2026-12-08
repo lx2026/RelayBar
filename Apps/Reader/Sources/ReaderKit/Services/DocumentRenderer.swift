@@ -410,30 +410,14 @@ import WebKit
     } else {
       if navigationAction.navigationType == .linkActivated, let host,
          let block = MarkdownRenderer.copiedBlockIndex(from: url, referenceToken: host) { copyCode(block) }
-      else if navigationAction.navigationType == .linkActivated, ["https", "http", "mailto"].contains(url.scheme ?? "") { NSWorkspace.shared.open(url) }
+      else if navigationAction.navigationType == .linkActivated, ReaderLinkNotice.externalSchemes.contains(url.scheme ?? "") { NSWorkspace.shared.open(url) }
       else if navigationAction.navigationType == .linkActivated { onRefusedLink?(Self.refusedLinkNotice(url)) }
       decisionHandler(.cancel)
     }
   }
   /// What the notice says for a clicked link the reader does not open: the words the Remote Files window's alerts
   /// used, with the link's own text where the page names it.
-  public nonisolated static func refusedLinkNotice(_ url: URL) -> String {
-    let value = url.pathComponents.count >= 3 ? decodedLinkValue(url.lastPathComponent) : nil
-    switch url.scheme {
-    case "relaybar-wiki": return "Wiki Link Not Opened" + (value.map { ": “\($0)”" } ?? "")
-    case "relaybar-tag": return "Tag Not Opened" + (value.map { ": “#\($0)”" } ?? "")
-    case "relaybar-footnote": return "Footnote" + (value.map { " \($0)" } ?? "") + ": The footnote is listed at the end of this document."
-    default: return "Link Not Opened: RelayBar only opens absolute HTTP, HTTPS, and email links."
-    }
-  }
-  /// The value an internal link carries, in URL-safe Base64 without padding.
-  private nonisolated static func decodedLinkValue(_ token: String) -> String? {
-    var text = token.replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
-    while text.count % 4 != 0 { text += "=" }
-    guard let data = Data(base64Encoded: text), let value = String(data: data, encoding: .utf8), !value.isEmpty,
-          value.count <= 200 else { return nil }
-    return value
-  }
+  public nonisolated static func refusedLinkNotice(_ url: URL) -> String { ReaderLinkNotice.refused(url) }
   /// Only a Markdown page from this renderer has Copy links; an HTML document that learns the host cannot use one.
   private func copyCode(_ block: Int) {
     // Only a page this renderer loaded as Markdown, which carries no script. An HTML document can

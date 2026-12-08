@@ -5,6 +5,7 @@ import AppKit
 import Combine
 import Composition
 import Foundation
+import MarkdownRendering
 import SwiftData
 import UniformTypeIdentifiers
 
@@ -1253,7 +1254,7 @@ public final class LibraryStore: ObservableObject {
           item = try await tree.load(parent).files.first { $0.relativePath == path }
         } else { item = nil }
         guard !isClosing, scanGeneration == generation else { return }
-        if let item { selectFile(item) } else { refuseLink("Link Not Opened: “\(relative)”") }
+        if let item { selectFile(item) } else { refuseLink(ReaderLinkNotice.missing(relative)) }
       } catch { if !isClosing, scanGeneration == generation { errorMessage = error.localizedDescription } }
     }
   }

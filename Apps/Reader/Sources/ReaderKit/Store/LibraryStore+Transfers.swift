@@ -31,12 +31,7 @@ public struct FileTransfer: Equatable, Sendable {
   /// How far a copy has got, as the Remote Files window said it (Task 109): the percentage, held at 99 until the copy
   /// ends, then the bytes.
   public static func describe(_ completed: Int64, of total: Int64?) -> String {
-    let done = ByteCountFormatter.string(fromByteCount: completed, countStyle: .file)
-    guard let total else { return done }
-    let all = ByteCountFormatter.string(fromByteCount: total, countStyle: .file)
-    guard total > 0 else { return "\(done) of \(all)" }
-    let percent = min(Int(Double(min(max(completed, 0), total)) / Double(total) * 100), 99)
-    return "\(percent)% · \(done) of \(all)"
+    TransferProgress.describe(completed, of: total)
   }
   public var failure: String? { if case .failed(let message) = phase { return message }; return nil }
 }
