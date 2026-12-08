@@ -148,7 +148,7 @@ struct PromptSearchFeature: Feature {
       .init(id: "image-prompt") { doc, preferences in
         switch doc.viewer {
         case .image: break
-        case .page, .video: return
+        case .page, .video, .pdf: return
         }
         var prompts = preferences.prompts ?? [:]
         prompts[host, default: [:]][doc.path] = doc.imagePrompt.map { String($0.prefix(4096)) }

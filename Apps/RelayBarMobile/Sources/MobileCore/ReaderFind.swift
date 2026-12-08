@@ -35,6 +35,15 @@ import WebKit
     applyQuery()
   }
 
+  /// Hands the find bar to a viewer other than a page, such as a PDF (Task 118); the bar, its keys and wording are
+  /// the same.
+  package func attach(viewer: any FindableViewer) {
+    web = nil
+    self.viewer = viewer
+    literal = false
+    applyQuery()
+  }
+
   private func applyQuery() {
     position = 0
     count = 0
@@ -57,6 +66,9 @@ import WebKit
   package func clearMarks() {
     viewer?.clearLibraryMarks()
   }
+
+  /// The viewer on show, for the tests.
+  package var currentViewer: (any FindableViewer)? { viewer }
 
   package func step(_ delta: Int) {
     guard count > 0 else { return }

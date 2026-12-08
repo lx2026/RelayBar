@@ -19,12 +19,13 @@ func displayPath(_ path: String, home: String?) -> String {
 }
 
 private enum FileKind: Int {
-  case document, html, data, image, video, other
+  case document, html, data, image, video, other, pdf
   init(_ name: String, extended: Bool = true) {
     switch (name as NSString).pathExtension.lowercased() {
     case let ext where PreviewFileTypes.json.contains(ext): self = .data
     case let ext where PreviewFileTypes.html.contains(ext): self = .html
     case let ext where PreviewFileTypes.video.contains(ext): self = .video
+    case let ext where PreviewFileTypes.pdf.contains(ext): self = .pdf
     default: self = imageFile(name, extended: extended) ? .image : Format.isDocument(name) ? .document : .other
     }
   }
@@ -36,6 +37,7 @@ private enum FileKind: Int {
     case .image: "photo"
     case .video: "film"
     case .other: "doc"
+    case .pdf: "doc.richtext"
     }
   }
 }

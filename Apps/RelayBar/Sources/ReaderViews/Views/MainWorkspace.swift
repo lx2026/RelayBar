@@ -338,12 +338,12 @@ private struct FileView: View {
     .onChange(of: photo.id) { _, _ in
       guard let before = current, place(before) != place(photo), Motion.fade(Motion.content) != nil,
             let area = anchor.view, let root = area.window?.contentView else { current = photo; return }
-      Task { await hold(from: place(before) == .reader, area: area.convert(area.bounds, to: root), in: root, before: before) }
+      Task { await hold(from: place(before), area: area.convert(area.bounds, to: root), in: root, before: before) }
     }
   }
 
   /// Pictures the viewer on show, then lets the new viewer in beneath the picture.
-  private func hold(from wasDocument: Bool, area: CGRect, in root: NSView, before: PhotoItem) async {
+  private func hold(from old: Place, area: CGRect, in root: NSView, before: PhotoItem) async {
     defer { if current?.id == before.id { current = photo } }
     let rect = area.intersection(root.bounds)
     guard rect.width > 1, rect.height > 1, let bitmap = root.bitmapImageRepForCachingDisplay(in: rect) else { return }
@@ -351,7 +351,17 @@ private struct FileView: View {
     let picture = NSImage(size: rect.size)
     picture.addRepresentation(bitmap)
     // `cacheDisplay` leaves a page out; WebKit pictures it in a few milliseconds.
-    if wasDocument, let page = store.documentRenderer.webView as WKWebView?, page.window === root.window {
+    // PDFKit draws its pages into tiled layers, which `cacheDisplay` leaves out too; the part on show is drawn as
+    // PDFKit prints it.
+    if old == .pdf, let pages = Self.pdfView(in: root), let document = pages.documentView,
+       let image = NSImage(data: document.dataWithPDF(inside: document.visibleRect)) {
+      let frame = pages.convert(pages.bounds, to: root)
+      picture.lockFocusFlipped(true)
+      image.draw(in: frame.offsetBy(dx: -rect.minX, dy: -rect.minY), from: .zero, operation: .sourceOver,
+                 fraction: 1, respectFlipped: true, hints: nil)
+      picture.unlockFocus()
+    }
+    if old == .reader, let page = store.documentRenderer.webView as WKWebView?, page.window === root.window {
       let frame = page.convert(page.bounds, to: root)
       let snapshot: NSImage? = await withCheckedContinuation { done in
         page.takeSnapshot(with: nil) { image, _ in done.resume(returning: image) }
@@ -370,6 +380,10 @@ private struct FileView: View {
     current = photo
     try? await Task.sleep(for: .seconds(Motion.spinnerDelay))
     release(id)
+  }
+
+  private static func pdfView(in view: NSView) -> ReaderPDFView? {
+    (view as? ReaderPDFView) ?? view.subviews.lazy.compactMap(pdfView).first
   }
 
   private func release(_ id: Int) {

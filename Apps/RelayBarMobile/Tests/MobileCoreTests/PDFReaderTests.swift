@@ -1,0 +1,150 @@
+import Composition
+import CompositionFixtures
+import DocumentReview
+import Foundation
+import MarkdownRendering
+import PreviewSupport
+import Testing
+
+@testable import MobileCore
+
+/// A PDF in the mobile reader (Task 118): read whole into the document cache up to 100 MiB so a saved one opens
+/// offline, its find through the reader's find bar, its outline and page, and a locked one said plainly. The files
+/// come from a fake host; no window is drawn.
+private actor PDFFiles: RemoteFiles {
+  static let report = "/papers/report.pdf"
+  static let locked = "/papers/locked.pdf"
+  static let huge = "/papers/huge.pdf"
+  let files: [String: Data] = [
+    report: PDFFixtures.make(), locked: PDFFixtures.make(password: "fixture"),
+  ]
+  var reads: [String] = []
+  func home() -> String { "/" }
+  func resolve(_ path: String) -> String { path }
+  func list(_ path: String) -> [FileRow] { [] }
+  func stat(_ path: String) throws -> FileStamp {
+    if path == Self.huge { return .init(size: UInt64(PreviewLimits.pdf) + 1, modified: 1, directory: false) }
+    guard let data = files[path] else { throw CocoaError(.fileNoSuchFile) }
+    return .init(size: UInt64(data.count), modified: 1, directory: false)
+  }
+  func read(_ path: String, limit: Int) throws -> Data {
+    reads.append(path)
+    guard let data = files[path] else { throw CocoaError(.fileNoSuchFile) }
+    return data
+  }
+}
+
+private struct PDFConnection: HostConnection {
+  let remote: PDFFiles
+  let stream: AsyncStream<ConnectionEvent>
+  func files() async throws -> any RemoteFiles { remote }
+  func run(_ publish: @escaping @MainActor @Sendable (ConnectionEvent) -> Void) async {
+    for await event in stream { await publish(event) }
+  }
+  func suspend() async {}
+}
+
+@MainActor private func eventually<T>(_ value: () -> T?) async throws -> T {
+  let until = ContinuousClock.now + .seconds(15)
+  while ContinuousClock.now < until {
+    if let value = value() { return value }
+    try await Task.sleep(for: .milliseconds(10))
+  }
+  throw CompositionError("Timed out.")
+}
+
+@Test func aPDFIsReadWithItsOwnLimitAndViewer() {
+  #expect(Format.pdf.viewer == .pdf)
+  #expect(Format.pdf.descriptor.title == "PDF")
+  #expect(Format.pdf.descriptor.maximumBytes == Int64(PreviewLimits.pdf))
+  #expect(Format.pdf.descriptor.extensions == PreviewFileTypes.pdf)
+  #expect(FormatFeature().formats.contains(.pdf), "a PDF is built in, as video is")
+}
+
+@Test @MainActor func aHostsPDFOpensFindsAndOpensOfflineAndOneOverTheLimitIsNotRead() async throws {
+  let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+  defer { try? FileManager.default.removeItem(at: folder) }
+  let remote = PDFFiles()
+  let (stream, events) = AsyncStream<ConnectionEvent>.makeStream()
+  let core = try MobileComposition(directory: folder, cache: folder.appending(path: "cache")) { _, _, _ in
+    PDFConnection(remote: remote, stream: stream)
+  }
+  let profile = Profile(host: "example.invalid", account: "reader")
+  do {
+    await core.runtime.settled()
+    let prefs = try #require(core.runtime.service(Profiles.self))
+    try #require(core.runtime.service(Trust.self)).update {
+      $0[profile.id.uuidString] = .init(algorithm: "test", fingerprint: "test-pin")
+    }
+    try prefs.update {
+      $0.hosts.append(profile)
+      $0.lastHost = profile.id
+    }
+    let demand = try #require(core.runtime.service(Demand.self))
+    let screen = UUID()
+    demand.show(profile.id, in: screen)
+    await core.runtime.settled()
+    events.yield(.ready)
+    let port = core.runtime.port(Readers.self, realm: profile.realm)
+    let reader = try await eventually { port.value }
+
+    let doc = try await reader.open(PDFFiles.report)
+    #expect(doc.viewer == .pdf && doc.file.data == remote.files[PDFFiles.report])
+    let model = ReaderPDF()
+    let find = ReaderFind()
+    model.load(doc, find: find)
+    #expect(model.failure == nil && model.pageCount == 3 && model.pageLabel == "Page 1 of 3")
+    #expect(model.outline.map(\.title) == ["Harbour report", "Tides", "Weather"])
+    #expect(model.outline.map(\.level) == [1, 2, 1])
+    #expect(find.currentViewer is PDFFind, "the find bar drives the PDF")
+    var marked: Int?
+    model.marks = { _, matches in marked = matches.count }
+    find.query = "HARBOUR"
+    _ = try await eventually { find.count == 5 && find.position == 1 ? true : nil }
+    #expect(marked == 5)
+    find.step(-1)
+    _ = try await eventually { find.position == 5 ? true : nil }
+    find.step(1)
+    _ = try await eventually { find.position == 1 ? true : nil }
+    var jumped: Int?
+    model.jump = { jumped = $0.page }
+    model.go(2)
+    #expect(jumped == model.outline[2].page && model.activeEntry == 2)
+    #expect(model.pageLabel == "Page \(model.outline[2].page + 1) of 3")
+
+    await #expect(throws: CompositionError.self) { try await reader.open(PDFFiles.huge) }
+    #expect(await !remote.reads.contains(PDFFiles.huge), "a PDF over the limit is not fetched")
+
+    let locked = try await reader.open(PDFFiles.locked)
+    let lockedModel = ReaderPDF()
+    lockedModel.load(locked, find: ReaderFind())
+    #expect(lockedModel.failure == "This PDF is protected by a password." && lockedModel.reading == nil)
+
+    demand.show(nil, in: screen)
+    await core.runtime.settled()
+    let offline = try #require(try await core.savedDocument(PDFFiles.report, profile: profile))
+    #expect(offline.viewer == .pdf && offline.file.data == doc.file.data, "a saved PDF opens offline")
+    let damaged = ReaderPDF()
+    damaged.load(
+      ReadDocument(path: "/papers/broken.pdf", format: .pdf,
+                   file: .init(stamp: .init(directory: false), data: Data("not a pdf".utf8), date: Date()),
+                   title: "broken.pdf"),
+      find: ReaderFind())
+    #expect(damaged.failure == "The file may be damaged or unavailable.")
+  } catch {
+    await core.runtime.shutdown()
+    throw error
+  }
+  await core.runtime.shutdown()
+}
+
+@Test func aLinkInAPDFIsTakenAsALinkInAHostsPage() throws {
+  let web = try #require(URL(string: "https://example.com/tides"))
+  let mail = try #require(URL(string: "mailto:reader@example.com"))
+  let file = try #require(URL(string: "file:///etc/hosts"))
+  let other = try #require(URL(string: "x-app://open"))
+  #expect(ReaderPDF.link(web) == .external(web))
+  #expect(ReaderPDF.link(mail) == .external(mail))
+  #expect(ReaderPDF.link(file) == .refused(ReaderLinkNotice.refused(file)))
+  #expect(ReaderPDF.link(other) == .refused(ReaderLinkNotice.refused(other)))
+}

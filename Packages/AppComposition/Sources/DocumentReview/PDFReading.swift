@@ -117,7 +117,8 @@ public final class PDFReading {
     return picture(page, maxPixels: maxPixels)
   }
 
-  static func picture(_ page: PDFPage, maxPixels: Int) -> CGImage? {
+  /// A page drawn on white, its longer side `maxPixels` long.
+  public static func picture(_ page: PDFPage, maxPixels: Int) -> CGImage? {
     let bounds = page.bounds(for: .cropBox)
     let rotated = page.rotation % 180 != 0
     let size = rotated ? CGSize(width: bounds.height, height: bounds.width) : bounds.size

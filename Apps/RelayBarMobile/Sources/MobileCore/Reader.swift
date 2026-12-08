@@ -97,13 +97,14 @@ package struct ReadDocument: Identifiable, Sendable {
 }
 
 package enum Format: String, CaseIterable, Sendable {
-  case markdown, text, json, image, html, video, notebook, table
+  case markdown, text, json, image, html, video, notebook, table, pdf
   /// The viewer that shows a file of this format: decided here, and switched over wherever the reader differs by it.
   package var viewer: ReaderViewer {
     switch self {
     case .image: .image
     case .video: .video
     case .markdown, .text, .json, .html, .notebook, .table: .page
+    case .pdf: .pdf
     }
   }
   package static func isDocument(_ name: String) -> Bool {
@@ -122,6 +123,7 @@ package enum Format: String, CaseIterable, Sendable {
     case .video: extensions = PreviewFileTypes.video
     case .json: extensions = PreviewFileTypes.json
     case .image: extensions = PreviewFileTypes.images(extended: extendedImages)
+    case .pdf: extensions = PreviewFileTypes.pdf
     }
     let limit: Int
     switch self {
@@ -130,9 +132,11 @@ package enum Format: String, CaseIterable, Sendable {
     case .markdown, .html, .text, .json: limit = PreviewLimits.document
     // A video is not read into the cache: it is fetched for the player, by its own limit.
     case .notebook, .table, .video: limit = StructuredPreview.limit
+    // A PDF is read whole into the document cache, so a saved one opens offline (Task 118).
+    case .pdf: limit = PreviewLimits.pdf
     }
     return .init(
-      id: rawValue, title: rawValue.capitalized, extensions: extensions,
+      id: rawValue, title: self == .pdf ? "PDF" : rawValue.capitalized, extensions: extensions,
       maximumBytes: Int64(limit))
   }
 
@@ -143,6 +147,8 @@ package enum Format: String, CaseIterable, Sendable {
   {
     var doc = ReadDocument(path: path, format: self, file: file, title: (path as NSString).lastPathComponent)
     if self == .video { return doc }
+    // A PDF is opened by the shared reader where it is shown, which says there if it is locked or damaged.
+    if self == .pdf { return doc }
     if self == .image {
       guard let source = CGImageSourceCreateWithData(file.data as CFData, nil),
         let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [String: Any]
@@ -320,7 +326,7 @@ struct ReadRequest {
           doc.details[name] = clipped
         }
       }
-    case .page, .video: break
+    case .page, .video, .pdf: break
     }
     try Task.checkCancellation()
     if let previous = prefs.value.history.first(where: {

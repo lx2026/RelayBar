@@ -64,6 +64,8 @@ struct ReaderScreen: View {
   /// A link's notice or a video download's progress, for the screen gallery.
   var galleryNotice: String?
   var galleryFetched: Int64?
+  /// The reader's message in place of a file, for the screen gallery.
+  var galleryError: String?
   @State private var preview: HTMLPreview?
   @State private var local: URL?
   @State private var playbackURL: URL?
@@ -75,6 +77,8 @@ struct ReaderScreen: View {
   @Environment(\.scenePhase) private var phase
   @StateObject var comments = ReaderComments()
   @StateObject var find = ReaderFind()
+  /// The PDF on show, when the file is one (Task 118).
+  @StateObject var pdf = ReaderPDF()
   @FocusState private var findFocused: Bool
   @State private var clearedMarks: ReaderMarks?
   @State private var source = false
@@ -148,7 +152,7 @@ struct ReaderScreen: View {
                 Text({
                   switch doc.viewer {
                   case .image: imageCaption(path, position: facts[path]?.position ?? position)
-                  case .page, .video:
+                  case .page, .video, .pdf:
                     displayPath(
                       (path as NSString).deletingLastPathComponent,
                       home: profiles.value.homeFolders?[profile.id])
@@ -173,6 +177,16 @@ struct ReaderScreen: View {
                     }.card(22)
                   }
                 }
+              }
+            case .pdf:
+              // The outline, as a Markdown file's; a PDF has no Source switch.
+              if !pad && !split && !pdf.outline.isEmpty {
+                Button {
+                  outline = true
+                } label: {
+                  Glyph("list.bullet").frame(width: 44, height: 44)
+                }
+                .accessibilityLabel("On this page").buttonStyle(.plain).card(22)
               }
             case .page, .video:
               if doc.html != nil {
@@ -211,7 +225,9 @@ struct ReaderScreen: View {
                 }
               }
             }
-            if pad, width < 1000 || focused, doc.html != nil, !doc.isHTML, !source {
+            if pad, width < 1000 || focused,
+              doc.viewer == .pdf ? !pdf.outline.isEmpty : doc.html != nil && !doc.isHTML && !source
+            {
               IconButton(label: "On this page", symbol: "list.bullet", circle: false) {
                 outline.toggle()
               }
@@ -225,7 +241,7 @@ struct ReaderScreen: View {
                 label: "Open beside reader", symbol: "rectangle.split.2x1", circle: false,
                 action: controls.split)
             }
-            let takesComments = switch doc.viewer { case .page: true; case .image, .video: false }
+            let takesComments = switch doc.viewer { case .page: true; case .image, .video, .pdf: false }
             if takesComments && files.value?.reviewFiles != nil {
               Button {
                 comments.listed = true
@@ -248,7 +264,7 @@ struct ReaderScreen: View {
             #if os(iOS)
               Menu {
                 switch doc.viewer {
-                case .page:
+                case .page, .pdf:
                   Button("Find in Document") {
                     find.presented = true
                     findFocused = true
@@ -280,7 +296,7 @@ struct ReaderScreen: View {
             }
           }.padding(.leading, pad ? 12 : 22).padding(.trailing, 14)
         }
-        let findsText = switch doc.viewer { case .page: true; case .image, .video: false }
+        let findsText = switch doc.viewer { case .page, .pdf: true; case .image, .video: false }
         if find.presented && findsText {
           HStack(spacing: 4) {
             HStack(spacing: 6) {
@@ -339,6 +355,26 @@ struct ReaderScreen: View {
           #endif
         case .image:
           ImagePage(doc: doc, image: galleryImage)
+        case .pdf:
+          GeometryReader { geo in
+            HStack(alignment: .top, spacing: 0) {
+              PDFPane(
+                model: pdf,
+                form: profiles.value.enabled(PaperAppearance.plugin, host: profile.id) ? .paper : .standard,
+                follow: follow, shown: { contentSwap.ready() })
+              if pad, !focused, geo.size.width >= 1000, !pdf.outline.isEmpty, !galleryOutline {
+                Divider()
+                outlineView(doc).frame(width: 288)
+              }
+            }.overlay(alignment: .topTrailing) {
+              if pad && galleryOutline {
+                outlineView(doc).frame(width: 310, height: 620).background(
+                  HouseColor.card, in: RoundedRectangle(cornerRadius: 14)
+                ).shadow(radius: 6).padding(12)
+              }
+            }
+          }.onAppear { pdf.load(doc, find: find) }
+            .onChange(of: doc.id) { pdf.load(doc, find: find) }
         case .page:
           if doc.isHTML && !source {
             let allowed =
@@ -443,10 +479,10 @@ struct ReaderScreen: View {
             .secondaryText().padding(.horizontal, 12).padding(.vertical, 6).card(15).frame(
               maxWidth: .infinity)
         }
-      } else if error.isEmpty {
+      } else if error.isEmpty && galleryError == nil {
         Text("Opening document…").secondaryText().frame(maxWidth: .infinity, maxHeight: .infinity)
       }
-      if !error.isEmpty { Text(error).padding(20) }
+      if let message = galleryError ?? (error.isEmpty ? nil : error) { Text(message).padding(20) }
     }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).background(
       HouseColor.paper
     )
@@ -469,7 +505,7 @@ struct ReaderScreen: View {
       guard let document else { return }
       switch document.viewer {
       case .video: contentSwap.ready()
-      case .page, .image: break
+      case .page, .image, .pdf: break
       }
     }
     .onChange(of: error) { if !error.isEmpty { contentSwap.ready() } }
@@ -561,7 +597,10 @@ struct ReaderScreen: View {
     }
   }
   private var entries: [OutlineHeading] {
-    galleryHeadings.isEmpty
+    if document?.viewer == .pdf {
+      return pdf.outline.map { OutlineHeading(text: $0.title, level: $0.level) }
+    }
+    return galleryHeadings.isEmpty
       ? headings
       : galleryHeadings.map { text in
         let level = text.prefix { $0 == "#" }.count
@@ -572,13 +611,15 @@ struct ReaderScreen: View {
   }
   private func outlineView(_ doc: ReadDocument) -> some View {
     let entries = self.entries
-    let selected = currentHeading ?? entries.firstIndex { $0.text == doc.position.heading } ?? 0
+    let isPDF = doc.viewer == .pdf
+    let selected = isPDF ? pdf.activeEntry ?? 0 : currentHeading ?? entries.firstIndex { $0.text == doc.position.heading } ?? 0
     return VStack(alignment: .leading, spacing: 6) {
       HStack {
         Text("On this page").mobileFont(pad ? 14 : 20, .semibold)
         Spacer()
         Text(
-          "\(max(0, Int(ceil(Double(doc.wordCount) * (1 - min(1, max(0, progress))) / 220)))) min left"
+          isPDF ? pdf.pageLabel
+            : "\(max(0, Int(ceil(Double(doc.wordCount) * (1 - min(1, max(0, progress))) / 220)))) min left"
         ).secondaryText()
         if !pad { Button("Done") { outline = false } }
       }.padding(.horizontal, 12)
@@ -590,8 +631,12 @@ struct ReaderScreen: View {
               let entry = entries[i]
               let active = i == selected
               Button {
-                source = false
-                jump = i
+                if isPDF {
+                  pdf.go(i)
+                } else {
+                  source = false
+                  jump = i
+                }
                 outline = false
               } label: {
                 Text(entry.text).mobileFont(15, active ? .semibold : .regular)
@@ -634,7 +679,7 @@ struct ReaderScreen: View {
               result = try await DownloadTracker.shared.download(
                 source, core: core, profile: profile.id
               ) { fetched = $0 }
-            case .page, .image:
+            case .page, .image, .pdf:
               let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
               try FileManager.default.createDirectory(
                 at: folder, withIntermediateDirectories: false)

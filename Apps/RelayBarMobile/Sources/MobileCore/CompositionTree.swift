@@ -157,7 +157,8 @@ package enum HTMLScripts: ServiceKey { package typealias Value = Bool }
 struct FormatFeature: Feature {
   var extendedImages = true
   var plainTables = false
-  var formats: [Format] = [.markdown, .text, .json, .image, .html, .video]
+  /// The built-in formats; a PDF is built in, as video is (Task 118).
+  var formats: [Format] = [.markdown, .text, .json, .image, .html, .video, .pdf]
   @Need(Formats.self) var registry
   func run(_ context: FeatureContext) async throws {
     for format in formats {

@@ -1,0 +1,131 @@
+import DocumentReview
+import HouseStyle
+import MobileCore
+import PDFKit
+import SwiftUI
+
+/// A PDF in the reader (Task 118): PDFKit's view of continuous vertical pages with pinch zoom, on the reader's paper,
+/// with no toolbar or thumbnails. A locked or damaged file says so in place of the pages, and the reader's Share and
+/// Save to Files stay in its menu.
+struct PDFPane: View {
+  @ObservedObject var model: ReaderPDF
+  let form: HouseForm
+  let follow: (ReaderLink) -> Void
+  /// Told when the first page is drawn, so the file before can give way to it (Task 119).
+  let shown: () -> Void
+
+  var body: some View {
+    if let failure = model.failure {
+      Text(failure).padding(20).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .onAppear(perform: shown)
+    } else if model.reading != nil {
+      #if os(iOS)
+        PDFPages(model: model, form: form, follow: follow).onAppear(perform: shown)
+      #else
+        PDFPictures(model: model).onAppear(perform: shown)
+      #endif
+    }
+  }
+}
+
+#if os(iOS)
+  /// PDFKit's view with the reader's paper around the pages; a link is followed only as a link in a host's page is.
+  private struct PDFPages: UIViewRepresentable {
+    @ObservedObject var model: ReaderPDF
+    let form: HouseForm
+    let follow: (ReaderLink) -> Void
+
+    func makeCoordinator() -> Links { Links() }
+
+    func makeUIView(context: Context) -> PDFView {
+      let view = PDFView()
+      view.displayMode = .singlePageContinuous
+      view.displayDirection = .vertical
+      view.displaysPageBreaks = true
+      view.autoScales = true
+      view.delegate = context.coordinator
+      view.document = model.reading?.document
+      context.coordinator.observe(view, model: model)
+      model.marks = { [weak view] current, matches in
+        guard let view else { return }
+        for match in matches { match.color = UIColor.systemYellow.withAlphaComponent(0.45) }
+        view.highlightedSelections = matches.isEmpty ? nil : matches
+        view.currentSelection = current
+        if let current { view.go(to: current) }
+      }
+      model.jump = { [weak view] entry in
+        guard let view, let page = view.document?.page(at: entry.page) else { return }
+        if let point = entry.point { view.go(to: PDFDestination(page: page, at: point)) } else { view.go(to: page) }
+      }
+      return view
+    }
+
+    func updateUIView(_ view: PDFView, context: Context) {
+      context.coordinator.follow = follow
+      view.backgroundColor = HousePalette.paper.uiColor(in: form)
+      if view.document !== model.reading?.document {
+        view.document = model.reading?.document
+      }
+    }
+
+    @MainActor final class Links: NSObject, PDFViewDelegate {
+      var follow: (ReaderLink) -> Void = { _ in }
+      private weak var model: ReaderPDF?
+
+      /// Keeps the page being read up to date; the centre drops the observation when this object goes.
+      func observe(_ view: PDFView, model: ReaderPDF) {
+        self.model = model
+        NotificationCenter.default.addObserver(
+          self, selector: #selector(pageChanged(_:)), name: .PDFViewPageChanged, object: view)
+      }
+
+      @objc private func pageChanged(_ note: Notification) {
+        guard let view = note.object as? PDFView, let document = view.document, let page = view.currentPage else {
+          return
+        }
+        model?.page = document.index(for: page)
+      }
+
+      nonisolated func pdfViewWillClick(onLink sender: PDFView, with url: URL) {
+        MainActor.assumeIsolated { follow(ReaderPDF.link(url)) }
+      }
+    }
+  }
+#else
+  /// The pages as pictures, with the find's marks, for the screen gallery, which runs on the Mac.
+  struct PDFPictures: View {
+    @ObservedObject var model: ReaderPDF
+
+    var body: some View {
+      ScrollView {
+        VStack(spacing: 12) {
+          if let document = model.reading?.document {
+            ForEach(0..<document.pageCount, id: \.self) { index in
+              if let page = document.page(at: index), let picture = PDFReading.picture(page, maxPixels: 1100) {
+                let bounds = page.bounds(for: .cropBox)
+                Image(decorative: picture, scale: 1).resizable().aspectRatio(contentMode: .fit)
+                  .overlay {
+                    GeometryReader { geo in
+                      let scale = geo.size.width / bounds.width
+                      let current = model.reading?.current
+                      ForEach(Array((model.reading?.matches ?? []).enumerated()), id: \.offset) { _, match in
+                        let box = match.bounds(for: page)
+                        if !box.isEmpty {
+                          Rectangle().fill(Color.yellow.opacity(match === current ? 0.6 : 0.35))
+                            .frame(width: box.width * scale, height: box.height * scale)
+                            .position(
+                              x: (box.midX - bounds.minX) * scale,
+                              y: (bounds.maxY - box.midY) * scale)
+                        }
+                      }
+                    }
+                  }
+              }
+            }
+          }
+        }.padding(16)
+      }
+      .background(HouseColor.paper)
+    }
+  }
+#endif

@@ -12,7 +12,7 @@ private let sources = URL(fileURLWithPath: #filePath).deletingLastPathComponent(
 
 @Test func eachFormatHasItsViewer() {
   for format in Format.allCases {
-    let expected: ReaderViewer = format == .image ? .image : format == .video ? .video : .page
+    let expected: ReaderViewer = format == .image ? .image : format == .video ? .video : format == .pdf ? .pdf : .page
     #expect(format.viewer == expected, "\(format)")
   }
 }

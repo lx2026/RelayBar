@@ -116,7 +116,7 @@
           scriptPort: core.runtime.port(HTMLScripts.self, realm: profile.realm),
           files: workspace.files, galleryHeadings: headings, galleryInternet: internet,
           galleryNotice: notice, galleryFetched: fetched,
-          galleryImage: { switch doc.viewer { case .image: image; case .page, .video: page } }(), document: doc, comments: review, find: find)
+          galleryImage: { switch doc.viewer { case .image: image; case .page, .video, .pdf: page } }(), document: doc, comments: review, find: find)
       }
       func chrome(_ view: some View, path: String, back: Bool = true, state: HostState = .connected)
         -> AnyView
@@ -530,6 +530,47 @@
                 }.frame(maxWidth: name == "PadOutline" ? 1194 : .infinity))
             ))
         }
+        // A PDF in each layout: its pages, find with a match marked, the outline, a locked one and one over the
+        // limit (Task 118). The PDFs are made here; the Mac draws the pages as pictures.
+        for pad in [false, true] {
+          let prefix = pad ? "Pad" : ""
+          let report = ReaderPDF.document(path: DemoHost.folder + "/harbour-report.pdf", data: PDFFixtures.make())
+          let locked = ReaderPDF.document(
+            path: DemoHost.folder + "/harbour-locked.pdf", data: PDFFixtures.make(password: "fixture"))
+          let large = ReaderPDF.document(path: DemoHost.folder + "/harbour-chart.pdf", data: Data())
+          for (name, doc) in [("PDF", report), ("PDFFind", report), ("PDFOutline", report), ("PDFLocked", locked),
+                              ("PDFTooLarge", large)] {
+            let model = ReaderPDF()
+            let find = ReaderFind()
+            if name != "PDFTooLarge" { model.load(doc, find: find) }
+            if name == "PDFFind" {
+              find.presented = true
+              find.query = "harbour"
+              let deadline = ContinuousClock.now + .seconds(4)
+              while find.count == 0 {
+                guard .now < deadline else { throw CompositionError("Gallery PDF has no matches.") }
+                try await Task.sleep(for: .milliseconds(15))
+              }
+              find.step(1)
+            }
+            var screen = ReaderScreen(
+              path: doc.path, profile: profile, core: core, profiles: prefs, reader: workspace.readerPort,
+              scriptPort: core.runtime.port(HTMLScripts.self, realm: profile.realm), files: workspace.files,
+              galleryError: name == "PDFTooLarge" ? "File exceeds the reading limit." : nil,
+              document: name == "PDFTooLarge" ? nil : doc, find: find, pdf: model)
+            screen.galleryOutline = name == "PDFOutline"
+            let page = AnyView(screen.environment(\.padReader, pad))
+            if pad {
+              variants.append((prefix + name, AnyView(
+                PadWorkspace(
+                  workspace: workspace, selection: .constant(PadSelection(primary: .document(doc.path))),
+                  pick: { _, _ in }, service: { _, _ in }
+                ) { page } secondary: { EmptyView() })))
+            } else {
+              variants.append((name, chrome(page, path: doc.title)))
+            }
+          }
+        }
         for (name, selector) in [
           ("Document", "h1"), ("Document-table-code", "table"),
           ("Document-equation", ".math-display img.math"), ("Resume", "h1"),
@@ -581,7 +622,7 @@
           let pixels: CGImage?
           let folderScreen = name.contains("Folder") || name.hasPrefix("Delete") || name.hasSuffix("Failed")
             || name.hasSuffix("VideoDownload")
-          if folderScreen || pad || name.contains("Comment") || name == "HiddenItems"
+          if folderScreen || pad || name.contains("Comment") || name == "HiddenItems" || name.hasPrefix("PDF")
             || ["Plugins", "PadPlugins", "PluginDetail", "Settings", "LogFollow"].contains(name)
           {
             pixels = try await hosted(

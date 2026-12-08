@@ -223,11 +223,23 @@ final class PDFViewerTests: XCTestCase {
     func settle() async throws {
       for _ in 0..<12 { host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(60)) }
     }
-    func record(_ name: String) throws {
+    func record(_ name: String, pages showsPages: Bool = true) throws {
       host.layoutSubtreeIfNeeded()
       host.displayIfNeeded()
       let bitmap = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
       host.cacheDisplay(in: host.bounds, to: bitmap)
+      // PDFKit draws its pages into tiled layers, which a view's cached display leaves out; the visible part of its
+      // pages, as PDFKit prints it, is drawn over the same place. Behind a message the pages are hidden, and not drawn.
+      if showsPages, let pages = pdfView(in: host), let document = pages.documentView, !pages.isHiddenOrHasHiddenAncestor,
+         let image = NSImage(data: document.dataWithPDF(inside: document.visibleRect)),
+         let context = NSGraphicsContext(bitmapImageRep: bitmap) {
+        let frame = pages.convert(pages.bounds, to: host)
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = context
+        image.draw(in: NSRect(x: frame.minX, y: host.isFlipped ? host.bounds.height - frame.maxY : frame.minY,
+                              width: frame.width, height: frame.height))
+        NSGraphicsContext.restoreGraphicsState()
+      }
       try XCTUnwrap(bitmap.representation(using: .png, properties: [:])).write(to: directory.appendingPathComponent("\(name).png"))
     }
     let find = store.documentRenderer.find
@@ -242,14 +254,17 @@ final class PDFViewerTests: XCTestCase {
       try await waitUntil(seconds: 10, failing: "find counts") { find.count == 2 }
       find.step(1)
       try await settle()
+      // The marks are PDFKit's own and are left out of the picture; they are checked on the view.
+      XCTAssertEqual(self.pdfView(in: host)?.highlightedSelections?.count, 2)
+      XCTAssertEqual(self.pdfView(in: host)?.currentSelection?.string?.lowercased(), "tides")
       try record("find-\(suffix)")
       find.close()
       store.showFile(try photo("Locked.pdf", in: store))
       try await settle()
-      try record("locked-\(suffix)")
+      try record("locked-\(suffix)", pages: false)
       store.showFile(try photo("Chart.pdf", in: store))
       try await settle()
-      try record("over-limit-\(suffix)")
+      try record("over-limit-\(suffix)", pages: false)
     }
     // The full-screen viewer, as it lays out when the window is full screen, with find working.
     window.appearance = NSAppearance(named: .aqua)
