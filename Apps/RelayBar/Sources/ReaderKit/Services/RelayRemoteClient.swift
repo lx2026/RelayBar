@@ -420,7 +420,7 @@ public actor RelayRemoteClient: RemoteAssetServing {
     if change != .restore, let latest = latestListings[listingKey] { listingID = try currentListing(latest.0) }
     let record: UUID?
     do { record = try await send(listingID) }
-    catch let error as HostError where error.message == Self.staleDownload && change != .restore {
+    catch let error as HostError where error.reason == .staleDownload && change != .restore {
       record = try await send(try currentListing(try await renew(source: remote.source, path: parent, key: listingKey)))
     }
     validatedPreviews.removeAll()

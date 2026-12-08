@@ -130,6 +130,11 @@ import XCTest
                                      path: "/photos/b.jpg", recordID: nil)
         }
         XCTAssertEqual(refused, "Refresh this remote folder before downloading.")
+        let refusedReason = await reason {
+            try await session.change(.archive, sourceID: source.id, root: "/photos", listingID: listing.id, name: "b.jpg",
+                                     path: "/photos/b.jpg", recordID: nil)
+        }
+        XCTAssertEqual(refusedReason, .staleDownload, "The reader lists again and archives by this reason")
         await assertRefused {
             try await session.change(.archive, sourceID: source.id, root: "/photos", listingID: UUID(), name: "a.jpg",
                                      path: "/photos/a.jpg", recordID: nil)

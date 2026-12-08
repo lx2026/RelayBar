@@ -102,6 +102,34 @@ final class TypedRefusalTests: XCTestCase {
     XCTAssertEqual(fetches, 1)
     await client.shutdown()
   }
+
+  // MARK: Archive
+
+  func testAnArchiveRefusedAsStaleIsMadeAgainAfterRelistingWhateverTheWords() async throws {
+    let host = RefusingHost(refusal: HostError("Listing forgotten.", reason: .staleDownload))
+    let client = client(host)
+    let photo = try await client.list(source: source, path: "/photos").photos.first { $0.name == "a.jpg" }!
+    _ = try await client.mutate(photo, .archive, root: "/photos")
+    let (lists, changes) = await (host.lists, host.changes)
+    XCTAssertEqual(lists, 2)
+    XCTAssertEqual(changes, 2)
+    await client.shutdown()
+  }
+
+  func testAnArchiveRefusalWithoutTheReasonAndARestoreWithItAreNotMadeAgain() async throws {
+    for (refusal, change) in [(HostError("Refresh this remote folder before downloading."), HostChange.archive),
+                              (HostError("Listing forgotten.", reason: .staleDownload), .restore)] {
+      let host = RefusingHost(refusal: refusal)
+      let client = client(host)
+      let photo = try await client.list(source: source, path: "/photos").photos.first { $0.name == "a.jpg" }!
+      do { _ = try await client.mutate(photo, change, root: "/photos"); XCTFail("\(change) is not retried") }
+      catch { XCTAssertEqual(error.localizedDescription, refusal.message) }
+      let (lists, changes) = await (host.lists, host.changes)
+      XCTAssertEqual(lists, 1, "\(change)")
+      XCTAssertEqual(changes, 1, "\(change)")
+      await client.shutdown()
+    }
+  }
 }
 
 /// A folder of two photos, one with a companion, whose first call of each kind is refused with `refusal`; later calls
