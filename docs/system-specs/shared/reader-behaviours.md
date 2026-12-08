@@ -23,6 +23,8 @@ Proof is `Unproven` unless the state was observed in the installed RelayBar 2.0.
 
 "Proven" in the counts means a row has an observation; "Unproven" means it has none.
 
+[Task 110](../../task-specs/110-closing-the-file-window-keeps-the-reader.md) changed what closing the file window does: it hides the window and the reader keeps running until RelayBar quits. Rows 1.5, 1.6, 3.7, 8.4, 9.12, 12.3, 12.6, 13.18, 15.6, 19.10 and 20.4 were brought up to date from source on 2026-12-08; 8.4 and 9.12 moved from Different to Same and 20.4 from Same to Chosen. The interface check has rows for them (close during an export and see it finish; close and reopen and see Source still chosen; close, reopen and undo a Trash with ⌘Z; closing the window leaves no Dock icon), which have not been run yet, so the rows stay Unproven.
+
 ## Counts
 
 | Area | Rows | Same | Different | Missing | Chosen | Unclear | Proven | Unproven |
@@ -34,8 +36,8 @@ Proof is `Unproven` unless the state was observed in the installed RelayBar 2.0.
 | 5 Sidebar and folders | 27 | 23 | 1 | 0 | 3 | 0 | 1 | 26 |
 | 6 Contact sheet | 40 | 37 | 3 | 0 | 0 | 0 | 3 | 37 |
 | 7 Viewer: images and video | 36 | 30 | 2 | 0 | 4 | 0 | 2 | 34 |
-| 8 Documents: Markdown, HTML, JSON, text and others | 31 | 26 | 2 | 0 | 3 | 0 | 1 | 30 |
-| 9 Find in a document | 14 | 10 | 4 | 0 | 0 | 0 | 3 | 11 |
+| 8 Documents: Markdown, HTML, JSON, text and others | 31 | 27 | 1 | 0 | 3 | 0 | 1 | 30 |
+| 9 Find in a document | 14 | 11 | 3 | 0 | 0 | 0 | 3 | 11 |
 | 10 Library search | 19 | 17 | 1 | 0 | 1 | 0 | 1 | 18 |
 | 11 Comments | 29 | 20 | 3 | 0 | 6 | 0 | 3 | 26 |
 | 12 Selection and file actions | 21 | 16 | 1 | 0 | 4 | 0 | 1 | 20 |
@@ -46,8 +48,8 @@ Proof is `Unproven` unless the state was observed in the installed RelayBar 2.0.
 | 17 Pointer and trackpad | 14 | 12 | 0 | 0 | 2 | 0 | 0 | 14 |
 | 18 Alerts, errors and progress | 19 | 11 | 0 | 0 | 8 | 0 | 0 | 19 |
 | 19 Links between the two apps | 11 | 1 | 1 | 0 | 9 | 0 | 1 | 10 |
-| 20 The earlier Remote Files window | 68 | 5 | 36 | 9 | 18 | 0 | 4 | 64 |
-| Total | 474 | 268 | 94 | 10 | 102 | 0 | 55 | 419 |
+| 20 The earlier Remote Files window | 68 | 4 | 36 | 9 | 19 | 0 | 4 | 64 |
+| Total | 474 | 269 | 92 | 10 | 103 | 0 | 55 | 419 |
 
 ## 1. App, launch, reopen and quit
 
@@ -57,8 +59,8 @@ Proof is `Unproven` unless the state was observed in the installed RelayBar 2.0.
 | 1.2 | Overlay scroll bars everywhere, WebKit included | Scroll bars in every scroll view of the window are overlay scrollers whatever the system "Show scroll bars" setting; WebKit documents too | Same | The setting is now app-wide, so it also covers the popover | Unproven |
 | 1.3 | Remote session storage starts; reader connects to the broker by itself | Remote session storage starts; the reader connects to RelayBar's broker automatically | Chosen | [Task 099](../../task-specs/archive/099-reader-inside-relaybar.md): Remote locations load when the window opens; there is no connection to wait for or lose | Unproven |
 | 1.4 | Dock click while the window is visible: Open Quickly over it | The Open Quickly palette appears over the library (start page field takes focus when no library is open) | Same | The window is also ordered front and restored if minimised; the Dock icon exists only while the window is open | Unproven |
-| 1.5 | Dock click after the library window was closed: window returns, Open Quickly shown | The library window opens again and Open Quickly is presented | Chosen | [Task 099](../../task-specs/archive/099-reader-inside-relaybar.md): No Dock icon after closing; opening RelayBar again opens the start page, not the old library and not the palette | Unproven |
-| 1.6 | Close the last window; app and Dock icon stay | The app keeps running (no terminate-after-last-window handler); Dock icon remains | Chosen | [Task 099](../../task-specs/archive/099-reader-inside-relaybar.md): The Dock icon goes; a running export, upload, scan or video stops when the window closes, with no question | Unproven |
+| 1.5 | Dock click after the library window was closed: window returns, Open Quickly shown | The library window opens again and Open Quickly is presented | Chosen | [Task 099](../../task-specs/archive/099-reader-inside-relaybar.md): No Dock icon after closing; opening RelayBar again opens the start page, not the palette. Since [Task 110](../../task-specs/110-closing-the-file-window-keeps-the-reader.md) the folder that was on show is kept behind the start page, listed first, and opening it returns to it as it was left | Unproven |
+| 1.6 | Close the last window; app and Dock icon stay | The app keeps running (no terminate-after-last-window handler); Dock icon remains | Chosen | [Task 099](../../task-specs/archive/099-reader-inside-relaybar.md): The Dock icon goes. Since [Task 110](../../task-specs/110-closing-the-file-window-keeps-the-reader.md) the reader keeps running with everything it had, as the earlier app did: a running export, upload, scan or remote delete finishes and its notice waits for the window; video and sound pause | Unproven |
 | 1.7 | Quit (⌘Q): deferred, 10 s deadline | Quit is deferred: work is cancelled, the store shuts down and the workspace is blanked, then the app ends; a 10 s deadline forces the end | Different | Quit key lost after the popover closes; a "Quit RelayBar?" question when a tunnel runs; leaving can take up to 30 s, not 10 s | Seen failing 2026-12-07 (menu replaced) |
 | 1.8 | Session storage cleared at terminate | Remote session storage is cleared | Same | — | Unproven |
 | 1.9 | Open the reader’s URL that asks for its start page | The start page is shown (library closed to the start page) | Chosen | [Task 099](../../task-specs/archive/099-reader-inside-relaybar.md): The URL does nothing; Remote Files… in the popover is the only way (19.3) | Unproven |
@@ -94,7 +96,7 @@ The reader’s menus existed whenever its window was open. In RelayBar they exis
 | 3.4 | App menu ▸ Quit (⌘Q), deferred quit | Deferred quit (1.7) | Different | Item and key are lost once the popover has closed with the window open; a "Quit RelayBar?" question appears when a tunnel runs | Seen failing 2026-12-07 (menu replaced) |
 | 3.5 | File ▸ Open Quickly… (⌘O): window forward, reopen if closed, palette or start field | Brings the main window forward (reopening it if closed) and presents Open Quickly: the palette over a library, or focuses the start page field when no library is open | Different | Item and key are lost once the popover has closed with the window open; whether it restores a minimised window is not known | Seen failing 2026-12-07 (menu replaced); with the menu intact and RelayBar active, ⌘O reached Open Quickly… (2026-12-07) |
 | 3.6 | File ▸ Open Folder… (⇧⌘O) | Hides the palette and shows the system folder chooser (NSOpenPanel); the chosen folder opens as a library | Different | Item and key are lost once the popover has closed with the window open | Seen failing 2026-12-07 (menu replaced) |
-| 3.7 | File ▸ Close (⌘W) closes the key window | Closes the key window | Different | Item and key are lost once the popover has closed with the window open; ⌘W on the reader window also ends the reader and removes the Dock icon | Seen failing 2026-12-07 (menu replaced) |
+| 3.7 | File ▸ Close (⌘W) closes the key window | Closes the key window | Different | Item and key are lost once the popover has closed with the window open; ⌘W on the reader window also removes the Dock icon; the reader keeps running ([Task 110](../../task-specs/110-closing-the-file-window-keeps-the-reader.md)) | Seen failing 2026-12-07 (menu replaced) |
 | 3.8 | Edit ▸ Undo {action} (⌘Z) | Undoes the last Move to Trash or other undoable file action; the title names it, for example "Undo Move to Trash" | Different | Item and key are lost once the popover has closed with the window open | Seen failing 2026-12-07 (menu replaced) |
 | 3.9 | Edit ▸ Undo Typing (⌘Z) in the comment editor | Sends undo: to the comment editor | Different | Item and key are lost once the popover has closed with the window open | Seen failing 2026-12-07 (menu replaced) |
 | 3.10 | Edit ▸ Redo Typing (⇧⌘Z), only while the comment editor has focus | Sends redo: to the comment editor | Different | Item and key are lost once the popover has closed with the window open; the hidden item may not fire on the first press | Unproven (menu seen replaced 2026-12-07; this key not pressed) |
@@ -288,7 +290,7 @@ The reader’s menus existed whenever its window was open. In RelayBar they exis
 | 8.1 | Show a document; spinner "Loading document" until the page commits | One web view in the reader column; the previous page is hidden and a centred spinner ("Loading document") shows until the new page commits | Same | — | Unproven |
 | 8.2 | Markdown rendered (GFM, code, math, tables, 680 pt column, heading ids) | Shared Markdown renderer: GFM, Obsidian compatibility, code highlighting, math, tables; on paper in a 680-point column; headings get ids | Same | — | Unproven |
 | 8.3 | Code block "Copy" link | Copies the block's text to the clipboard; link shows a done state for 1.2 s | Same | — | Unproven |
-| 8.4 | Rendered/Source switch; "choice holds for the app's life" | Source shows the Markdown or HTML file's own text monospaced and wrapped on the paper; the choice holds for the app's life | Different | The choice is forgotten when the window is closed and opened again; it holds while the window stays open | Unproven |
+| 8.4 | Rendered/Source switch; "choice holds for the app's life" | Source shows the Markdown or HTML file's own text monospaced and wrapped on the paper; the choice holds for the app's life | Same | — | Unproven |
 | 8.5 | HTML rendered on a white card with scripts and styles, strict CSP | The page runs its own scripts and styles inside a white card with rounded top corners, from a per-library scheme with a strict content security policy | Same | — | Unproven |
 | 8.6 | JSON, JSONL, CSV, TSV, code, text as plain `<pre>` | Shown as plain text in a `<pre>` on the paper | Chosen | [Task 100](../../task-specs/100-one-file-window.md): A .json shows re-indented, keys sorted and coloured; over 2 MiB or invalid it shows as its own text; Find and comments act on the pretty text (11.28) | Unproven |
 | 8.7 | Unknown or binary file: "No text preview." (PDF included) | Listed with a doc icon; preview tries text; binary or non-UTF-8 gives "No text preview." in the error row | Same | — | Unproven |
@@ -332,7 +334,7 @@ The reader’s menus existed whenever its window was open. In RelayBar they exis
 | 9.9 | Down chevron, tooltip "Next match (⌘G)" | Next match | Same | — | Unproven |
 | 9.10 | Edit ▸ Find Next / Previous (⌘G, ⇧⌘G) | Next / previous match | Different | Same loss as 9.1; the chevron buttons still work | Seen failing 2026-12-07 (menu replaced) |
 | 9.11 | x button empties the query, keeps focus | Empties the query and keeps focus in the field | Same | — | Unproven |
-| 9.12 | Query kept across reloads and document changes | The find query is kept across reloads and navigation between documents | Different | After the window is closed and opened again the query is gone; [Task 110](../../task-specs/110-closing-the-file-window-keeps-the-reader.md) keeps it | Unproven |
+| 9.12 | Query kept across reloads and document changes | The find query is kept across reloads and navigation between documents | Same | — | Unproven |
 | 9.13 | Find on an image, video or empty reader focuses library search | Focuses library search instead | Different | Same loss as 9.1; the result is the same once the menu is present | Seen failing 2026-12-07 (menu replaced) |
 | 9.14 | No CSS highlights: native find | WebKit's native find provides next and previous | Same | — | Unproven |
 
@@ -400,10 +402,10 @@ The reader’s menus existed whenever its window was open. In RelayBar they exis
 |---|---|---|---|---|---|
 | 12.1 | Pin button, "Pin and next (F)" | Pins or unpins the action files; with one file, moves to the next file that is still shown | Same | — | Unproven |
 | 12.2 | Archive button, tooltips, strip, "Archived N" | Moves the files with all companions into the library’s managed Archive, or restores them; strip with progress; notice "Archived N" / "Restored N" | Same | — | Unproven |
-| 12.3 | Trash button; local to Trash with "Undo"; remote deletes at once, no undo | Local: to the Trash with a strip and notice "Moved N to Trash" with Undo. Remote: deletes immediately, no confirmation, no undo; notice "N deleted" | Chosen | [Task 100](../../task-specs/100-one-file-window.md): A remote delete leaves the list at once and waits 5 s; the notice offers Undo; closing the window meanwhile deletes nothing; ⌘Z does not undo it | Unproven |
+| 12.3 | Trash button; local to Trash with "Undo"; remote deletes at once, no undo | Local: to the Trash with a strip and notice "Moved N to Trash" with Undo. Remote: deletes immediately, no confirmation, no undo; notice "N deleted" | Chosen | [Task 100](../../task-specs/100-one-file-window.md): A remote delete leaves the list at once and waits 5 s; the notice offers Undo; closing the window does not stop the wait, so the delete is sent ([Task 110](../../task-specs/110-closing-the-file-window-keeps-the-reader.md)); ⌘Z does not undo it | Unproven |
 | 12.4 | Delete on a companion: explaining notice | A notice: "Companion files are managed with their image or video…" or "Archive and delete are available for images, videos, Markdown and HTML." | Same | — | Unproven |
 | 12.5 | Notice "Undo" restores the last trash | Restores the last trashed group; strip "Restoring from Trash"; notice "Restored N"; restored files are selected | Same | — | Unproven |
-| 12.6 | Edit ▸ Undo Trash N Assets (⌘Z) | Same as 12.5; title "Undo Trash N Assets" (or "Undo Trash") | Different | Key and Edit item lost as in 9.1; the notice’s Undo link works for 7 s; after the window is closed and opened there is nothing to undo | Seen failing 2026-12-07 (menu replaced) |
+| 12.6 | Edit ▸ Undo Trash N Assets (⌘Z) | Same as 12.5; title "Undo Trash N Assets" (or "Undo Trash") | Different | Key and Edit item lost as in 9.1; the notice’s Undo link works for 7 s | Seen failing 2026-12-07 (menu replaced) |
 | 12.7 | Notice dismiss (x), timeout | Closes the notice; notices also time out | Same | — | Unproven |
 | 12.8 | More menu contents | Menu: Export Exact Copy…, Original (remote images), Full Screen, Back, Forward, Open in Default App, Hide Details / Show Details | Same | — | Unproven |
 | 12.9 | Export Exact Copy… of a local file | Save panel "Export", name prefilled; writes a byte-exact copy; notice "Exported exact copy to {name}"; only a file present when the panel returned may be replaced | Same | — | Unproven |
@@ -441,7 +443,7 @@ The reader’s menus existed whenever its window was open. In RelayBar they exis
 | 13.15 | Remote Archive/Restore on the host | On the host | Same | — | Unproven |
 | 13.16 | Add a comment to a remote document | The comment is written to the earlier reserved folder on the host | Chosen | [Task 106](../../task-specs/archive/106-remove-migration.md), [Task 099](../../task-specs/archive/099-reader-inside-relaybar.md): Comments go to the reserved .relaybar folder; a folder with comments under the earlier name shows none | Unproven |
 | 13.17 | Remote library search (bounded walk, 200 hits) | See 10.17 | Same | — | Unproven |
-| 13.18 | Connection lost: features withdrawn, previews close with the link message, reader looks for RelayBar every 3 s | Remote features are withdrawn at once; open previews close with the link message; the reader looks for RelayBar every three seconds | Chosen | [Task 099](../../task-specs/archive/099-reader-inside-relaybar.md): A stopped broker (closing the reader or quitting) ends the session; there is no "looking for RelayBar" state | Unproven |
+| 13.18 | Connection lost: features withdrawn, previews close with the link message, reader looks for RelayBar every 3 s | Remote features are withdrawn at once; open previews close with the link message; the reader looks for RelayBar every three seconds | Chosen | [Task 099](../../task-specs/archive/099-reader-inside-relaybar.md): A stopped broker (quitting) ends the session; there is no "looking for RelayBar" state. Closing the window keeps the session ([Task 110](../../task-specs/110-closing-the-file-window-keeps-the-reader.md)) | Unproven |
 | 13.19 | Symlinked home path retried once at the physical path | An explicitly opened library that fails through a symlink is retried once at the verified physical path | Same | — | Unproven |
 | 13.20 | Upload not offered by the reader | Not offered by the reader (no upload control) | Chosen | [Task 100](../../task-specs/100-one-file-window.md): The reader uploads from the File menu and the root menu; not offered for a folder on this Mac | Unproven |
 | 13.21 | Remote folders hidden but a handoff arrives: alert "Remote folders are hidden…" | Alert saying remote folders are hidden and to enable them in the reader’s Settings | Chosen | [Task 099](../../task-specs/archive/099-reader-inside-relaybar.md): No alert; no handoff | Unproven |
@@ -472,7 +474,7 @@ The reader’s menus existed whenever its window was open. In RelayBar they exis
 | 15.3 | Comments switch (on by default) | "Attach comments to passages of a document…" Off: comment button, editor, list, Add Comment menu item and marks disappear | Same | — | Unproven |
 | 15.4 | Paper Appearance switch; summary "Uses the warm paper colours of RelayBar and the reader in this app…" | "Uses the warm paper colours of RelayBar and the reader in this app. Turn it off for standard macOS colours." Off: standard macOS colours | Chosen | [Task 099](../../task-specs/archive/099-reader-inside-relaybar.md): Shorter summary; same effect | Unproven |
 | 15.5 | More Image Formats switch | "Preview BMP, GIF, HEIC, HEIF, TIFF and WebP images." | Same | — | Unproven |
-| 15.6 | Click a plugin's icon, title or summary: selects its first feature and scrolls to it | Selects its first feature on the map and scrolls to it | Different | With the reader closed, clicking Comments or Prompt Search selects nothing on the map; with it open, as before | Unproven |
+| 15.6 | Click a plugin's icon, title or summary: selects its first feature and scrolls to it | Selects its first feature on the map and scrolls to it | Different | Before the file window has first opened, clicking Comments or Prompt Search selects nothing on the map; once it has opened, as before, also with the window closed again | Unproven |
 | 15.7 | Accessibility action "Show on Map" on a plugin row | Same as 15.6 | Same | — | Unproven |
 | 15.8 | Plugin trouble line with "Retry" | Status mark with "{state}: {reason}" and "Retry" for a failed feature | Same | — | Unproven |
 | 15.9 | Click a map node: highlight, inspector with id, phase, Needs, Offers, "Turning this off also unloads" | Neighbourhood highlighted, others dimmed; inspector shows id, phase, Needs, Offers, "Turning this off also unloads" and Retry for a failed node | Different | Map and inspector include RelayBar’s own features and prefixed ids for the reader’s | Unproven |
@@ -549,7 +551,7 @@ The reader’s menus existed whenever its window was open. In RelayBar they exis
 | 19.7 | RelayBar Settings ▸ Revoke the reader’s access | Revokes the reader’s access: connected sessions are told and closed; the row disappears | Chosen | [Task 099](../../task-specs/archive/099-reader-inside-relaybar.md): No access row and no revoke | Unproven |
 | 19.8 | RelayBar Plugins ▸ "Open in …" switch | Opens remote folders in the reader through RelayBar; on by default only if the reader was installed at launch; off removes the buttons, the access row and the bridge | Chosen | [Task 099](../../task-specs/archive/099-reader-inside-relaybar.md): The switch is gone | Unproven |
 | 19.9 | RelayBar quits or revokes while the reader browses | The reader withdraws remote features at once and looks for RelayBar every three seconds | Chosen | [Task 099](../../task-specs/archive/099-reader-inside-relaybar.md): The reader cannot outlive RelayBar; there is no "looking for RelayBar" state | Unproven |
-| 19.10 | Reader quits: RelayBar cancels that session's jobs, removes transfer folders | RelayBar cancels that session's jobs and removes their transfer folders | Chosen | [Task 099](../../task-specs/archive/099-reader-inside-relaybar.md): Closing the window stops its remote jobs | Unproven |
+| 19.10 | Reader quits: RelayBar cancels that session's jobs, removes transfer folders | RelayBar cancels that session's jobs and removes their transfer folders | Chosen | [Task 099](../../task-specs/archive/099-reader-inside-relaybar.md): The reader ends only when RelayBar quits, which stops its remote jobs; closing the window does not ([Task 110](../../task-specs/110-closing-the-file-window-keeps-the-reader.md)) | Unproven |
 | 19.11 | Paper Appearance plugin shared, same title and summary | The same plugin title and summary in both apps | Same | Shown once, in the one Plugins window | Unproven |
 
 ## 20. The earlier Remote Files window of RelayBar
@@ -559,7 +561,7 @@ The reader’s menus existed whenever its window was open. In RelayBar they exis
 | 20.1 | Popover "Remote Files…": tooltip "Open the Remote Files window"; opens the window or the reader’s start page | Opens or focuses the Remote Files window; when a verified, allowed reader is installed, asks it for its start page instead (the window on failure) | Different | Opens the reader on its start page; the tooltip is the earlier one; the VoiceOver hint reads "Opens the RelayBar window" | Unproven |
 | 20.2 | URL `relaybar://remote-files` opens the window | Opens the Remote Files window, after startup if this launched RelayBar | Chosen | [Task 099](../../task-specs/archive/099-reader-inside-relaybar.md): Opening the URL does nothing | Unproven |
 | 20.3 | One 920×600 window, min 760×440, same window reused, deminiaturised, app activated | One titled, closable, miniaturizable, resizable window, 920×600, minimum 760×440; reopening brings the same window forward and activates RelayBar | Chosen | [Task 100](../../task-specs/100-one-file-window.md): One reader window, larger; it comes forward but may not take focus from another app | Seen failing 2026-12-07 (not active) |
-| 20.4 | Close the window cancels listing, preview and transfer; ends SSH session and cache | Cancels listing, preview and transfer work; ends the SSH session and cache | Same | — | Unproven |
+| 20.4 | Close the window cancels listing, preview and transfer; ends SSH session and cache | Cancels listing, preview and transfer work; ends the SSH session and cache | Chosen | [Task 110](../../task-specs/110-closing-the-file-window-keeps-the-reader.md): Closing the file window keeps its listings, transfers and SSH session, which run on; quitting ends them | Unproven |
 | 20.5 | Entering preview grows the window to at least 980×640 | Window grows to at least 980×640 keeping its centre | Chosen | [Task 100](../../task-specs/100-one-file-window.md): No resize on opening a file | Unproven |
 | 20.6 | Sidebar toggle button and ⌃⌘S; tooltip "Hide location sidebar" / "Show location sidebar" | Hides or shows the leading "Locations" sidebar (animated) | Different | The button exists with other words ("Hide folders"); no ⌃⌘S | Unproven |
 | 20.7 | Sidebar header "Locations" with Add Path… (plus), always at hand | Opens the Add Remote Path sheet | Different | Add Path… is only on the start page, so adding a path while browsing a host means Remote Files…, which closes the folder on show | Unproven |
@@ -650,7 +652,7 @@ The reader’s menus existed whenever its window was open. In RelayBar they exis
 - 3.4 App menu ▸ Quit (⌘Q), deferred quit: Item and key are lost once the popover has closed with the window open; a "Quit RelayBar?" question appears when a tunnel runs
 - 3.5 File ▸ Open Quickly… (⌘O): window forward, reopen if closed, palette or start field: Item and key are lost once the popover has closed with the window open; whether it restores a minimised window is not known
 - 3.6 File ▸ Open Folder… (⇧⌘O): Item and key are lost once the popover has closed with the window open
-- 3.7 File ▸ Close (⌘W) closes the key window: Item and key are lost once the popover has closed with the window open; ⌘W on the reader window also ends the reader and removes the Dock icon
+- 3.7 File ▸ Close (⌘W) closes the key window: Item and key are lost once the popover has closed with the window open; ⌘W on the reader window also removes the Dock icon; the reader keeps running (Task 110)
 - 3.8 Edit ▸ Undo {action} (⌘Z): Item and key are lost once the popover has closed with the window open
 - 3.9 Edit ▸ Undo Typing (⌘Z) in the comment editor: Item and key are lost once the popover has closed with the window open
 - 3.10 Edit ▸ Redo Typing (⇧⌘Z), only while the comment editor has focus: Item and key are lost once the popover has closed with the window open; the hidden item may not fire on the first press
@@ -680,22 +682,20 @@ The reader’s menus existed whenever its window was open. In RelayBar they exis
 - 6.37 Switch to Icons; press arrows without clicking: Arrow keys do nothing until the person clicks the window once (the app is not active)
 - 7.12 Choose a file; the viewer takes the keyboard: After Remote Files…, ←/→, F, G and Space do nothing until one click in the window (the app is not active)
 - 7.34 Full-screen viewer (⌃⌘F, green button, Escape): ⌃⌘F is lost after the popover closes with the window open; More ▸ Full Screen and Escape still work
-- 8.4 Rendered/Source switch; "choice holds for the app's life": The choice is forgotten when the window is closed and opened again; it holds while the window stays open
 - 8.20 Document refreshes on change; remote polled every 3 s while the app is active: A remote document is not re-rendered while the app is not active; a click in the window activates it; local documents are unaffected
 - 9.1 Edit ▸ Find… (⌘F) opens the find bar: ⌘F and the Edit item are lost after the popover closes with the window open, until the window becomes key again
 - 9.10 Edit ▸ Find Next / Previous (⌘G, ⇧⌘G): Same loss as 9.1; the chevron buttons still work
-- 9.12 Query kept across reloads and document changes: gone after the window is closed and opened again; Task 110 keeps it
 - 9.13 Find on an image, video or empty reader focuses library search: Same loss as 9.1; the result is the same once the menu is present
 - 10.11 Edit ▸ Search Library… (⇧⌘F): Same loss as 9.1
 - 11.4 Edit ▸ Add Comment (⌥⌘M): Key lost as in 9.1; the right-click item and the capsule still work
 - 11.10 ⌘Z / ⇧⌘Z undo typing in the field; Edit shows "Undo Typing" / "Redo Typing": Typing undo works; the "Undo Typing" / "Redo Typing" titles are absent after the popover closes with the window open
 - 11.27 External change to the comments file shows: local checked each second; remote with the 3-second stat while active: A comments file changed on a host is not noticed while the app is not active (see 8.20)
-- 12.6 Edit ▸ Undo Trash N Assets (⌘Z): Key and Edit item lost as in 9.1; the notice’s Undo link works for 7 s; after the window is closed and opened there is nothing to undo
+- 12.6 Edit ▸ Undo Trash N Assets (⌘Z): Key and Edit item lost as in 9.1; the notice’s Undo link works for 7 s
 - 13.3 View ▸ Parent Folder (⌘↑) or root menu ▸ Parent Folder: ⌘↑ is lost after the popover closes with the window open; the menu item is unchanged
 - 13.5 Refresh (⌘R, footer, root menu) on a remote library: ⌘R can be dead after the popover has been used; the footer button and the root menu still work
 - 13.6 Remote folder unavailable: message, "Open RelayBar" and "Retry"; 75 s timeout: A host that hangs shows the error after up to 180 s, not 75 s; Retry only, no Open RelayBar button
 - 15.1 App menu ▸ Plugins… opens the Plugins window (four plugin rows, map, inspector): Opens from the RelayBar menu or Settings; two more rows (Reconnect on Wake, Website Labels), another order, no minimise button, no ⌘W with the reader closed
-- 15.6 Click a plugin's icon, title or summary: selects its first feature and scrolls to it: With the reader closed, clicking Comments or Prompt Search selects nothing on the map; with it open, as before
+- 15.6 Click a plugin's icon, title or summary: selects its first feature and scrolls to it: Before the file window has first opened, clicking Comments or Prompt Search selects nothing on the map; once it has opened, as before, also with the window closed again
 - 19.3 Popover Remote Files…: reader comes forward on its start page, field focused, kept on the document during file operations, export or comment edit: The window may not come in front of the active app (the app is not made active); no installed reader or access grant is needed
 - 20.6 Sidebar toggle button and ⌃⌘S; tooltip "Hide location sidebar" / "Show location sidebar": The button exists with other words ("Hide folders"); no ⌃⌘S
 - 20.7 Sidebar header "Locations" with Add Path… (plus), always at hand: Add Path… is only on the start page, so adding a path while browsing a host means Remote Files…, which closes the folder on show

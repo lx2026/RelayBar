@@ -38,7 +38,8 @@
   success or weaken publication and cleanup guarantees.
 - Remote deletion accepts only regular files from a listing the broker keeps.
   A five-second Undo in the reader precedes every deletion; Undo, leaving the
-  library, closing the reader or quitting during that wait submits nothing.
+  library or quitting during that wait submits nothing. Closing the window
+  leaves the reader running, so the wait goes on and its batch is sent.
   The helper checks each file against its listing fingerprint before
   unlinking it ([Reader](../modules/reader.md#host-behavior)); on a host
   without Python 3 the broker revalidates exact path, regular-file kind, size
@@ -47,7 +48,7 @@
   recovery after submission, and automatic retry are absent. Only an
   acknowledged result is called deleted; server rejection, pre-submission
   failure, and an unknown post-submission outcome remain distinct.
-- Cancellation, failure, closing the reader, and app quit clean up owned temporary content.
+- Cancellation, failure and app quit clean up owned temporary content; closing the reader window ends nothing, so its content stays until the work that owns it ends or RelayBar quits.
 - Markdown accepts UTF-8 without NULs. HTML-looking spans, including multi-line tags and tags in link labels, are escaped before parsing so raw tags stay literal and never execute; Obsidian embeds never load. Both readers pass ordinary Markdown images through (`images: .passthrough`), so an image loads as the document view's content policy allows: in RelayBar from the document's library and over HTTP or HTTPS, in the mobile app only from the document's host or as data. Mermaid never executes. The rendered page is static HTML with no script.
 - The reader's document view gives each library its own custom-scheme host and serves a request only from the library whose host it names, so a page still on show while another library loads cannot read that library's files.
 - JSON is data: the reader pretty-prints a file up to 2 MiB that parses and otherwise shows its text; it never executes content, resolves references, or fetches a document-controlled resource.

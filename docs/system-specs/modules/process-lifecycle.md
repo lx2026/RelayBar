@@ -47,7 +47,7 @@ Phases are `stopped`, `starting`, `retrying`, `running`, and `failed`.
 
 ## Remote file sessions
 
-- While the reader is open, its broker keeps one remote file service per host it has reached (at most eight). A call for a ninth host is refused as busy; when no call is running at that moment, all eight services are shut down, so the next call starts afresh. Each service owns at most one foreground `/usr/bin/ssh` multiplexing master for that exact connection identity. This process is separate from every forwarding-profile master and has no forwarding rules.
+- While the reader runs, its window open or closed, its broker keeps one remote file service per host it has reached (at most eight). A call for a ninth host is refused as busy; when no call is running at that moment, all eight services are shut down, so the next call starts afresh. Each service owns at most one foreground `/usr/bin/ssh` multiplexing master for that exact connection identity. This process is separate from every forwarding-profile master and has no forwarding rules.
 - Its one-character control socket lives in a short, atomically created `0700` directory below the user's private macOS temporary directory. The path budget reserves both Darwin's terminating NUL and OpenSSH's 17-byte temporary mux-listener suffix.
 - Concurrent initial SFTP operations wait on one serialized startup. The private control socket is considered ready only after it appears while the owned process is still running, with a 120-second bounded readiness ceiling. Cancelling one waiter resumes it immediately without disrupting the shared startup for other or later work.
 - Listings, helper runs, fetches, downloads, upload staging measurements,
@@ -55,7 +55,9 @@ Phases are `stopped`, `starting`, `retrying`, `running`, and `failed`.
   `/usr/bin/sftp` children. Cancelling or reaping one child does not signal the
   master.
 - Master exit removes its socket and temporary directory. There is no retry timer or background reconnect; a later explicit operation starts a replacement master.
-- Closing the reader cancels its calls and shuts every service down: an upload
+- Closing the reader window ends none of this; the masters and services stay
+  until their own limits close them or RelayBar quits. Ending the reader, which
+  only quitting does, cancels its calls and shuts every service down: an upload
   caught before publication removes its staging file, and the feature stays
   until bounded children and every master are reaped and private control
   directories are removed. Quitting waits for that within the quit bound

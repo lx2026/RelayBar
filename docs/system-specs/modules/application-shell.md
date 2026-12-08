@@ -137,8 +137,8 @@ separate app, in its own process; see Reader window below.
   not persisted. An invalid requested override prevents the updater from
   starting; an ordinary launch uses the signed HTTPS production feed.
 - Quit stops all managed SSH processes before terminating the app.
-- Quit has one path. The reader, when open, shuts down first by its own
-  protocol (10 seconds after its work was cancelled at most), then RelayBar's
+- Quit has one path. The reader, when running, with its window open or
+  closed, shuts down first by its own protocol (10 seconds after its work was cancelled at most), then RelayBar's
   features unload within their 20-second bound, and AppKit gets one reply.
   Quit RelayBar chosen from the menu bar, or Command-Q, while any tunnel is
   starting, retrying or running asks once: "Quit RelayBar?", "Running tunnels
@@ -159,12 +159,27 @@ including at login, never opens it. Dropping a folder on it opens the folder.
 The reader's store acts on this window, not on whichever of RelayBar's windows
 is key.
 
-- While the reader is open RelayBar is a regular app with a Dock icon; when the
-  window closes it returns at once to the menu bar only. Opening RelayBar
-  again (the Dock icon, Finder, Spotlight or Launchpad) shows the file window:
-  an open reader comes forward with its chooser (the start field, or Quick
-  Open over a folder); a closed one opens on its start page by the same path
-  as the popover's Remote Files… (`RelayBarComposition.reopen()`). Each way of
+- While the reader window is open RelayBar is a regular app with a Dock icon;
+  when the window closes it returns at once to the menu bar only.
+- Closing the window (Command-W, the red button, File ▸ Close) hides it and
+  nothing more ([Task 110](../../task-specs/110-closing-the-file-window-keeps-the-reader.md)):
+  the reader keeps running until RelayBar quits, as the separate reader app
+  went on after its window closed (`RelayBarComposition.readerWindowClosed()`).
+  The window's views go with it and a new window draws what the reader kept:
+  the folder on show and its selected file, Rendered or Source, the find and
+  library search text, Select mode's selection, the Trash undo history and a
+  comment being written. An export, upload, download, folder scan or remote
+  delete that was running finishes; a notice that arrives meanwhile waits
+  and starts its seven seconds when the folder is on show again. Video and
+  sound pause, and a remote document is not polled while the window is
+  closed. The reader's broker and its SSH services stay. Settings and
+  Plugins act on the running reader at once.
+- Opening RelayBar again (the Dock icon, Finder, Spotlight or Launchpad) shows
+  the file window: an open one comes forward with its chooser (the start
+  field, or Quick Open over a folder); a closed one comes back on its start
+  page by the same path as the popover's Remote Files…
+  (`RelayBarComposition.reopen()`), with the folder that was on show kept
+  behind it ([Reader](reader.md#start-page)). Each way of
   showing the file window, Open Quickly… included, brings RelayBar forward
   over the app in front (`activate(ignoringOtherApps:)`, as the separate
   reader app did), so the keyboard goes to the window.
@@ -173,19 +188,19 @@ is key.
   (Remote Files…), `shown asked=reopen` (opening RelayBar again) or
   `shown asked=menu` (Open Quickly…). It names no path and no host.
 - While it is open RelayBar has a menu bar, built with AppKit
-  (`RelayBarMainMenu`), installed as the app's main menu when the reader
-  opens and kept there while it is open. SwiftUI treats the app's menu as its
+  (`RelayBarMainMenu`), installed as the app's main menu each time the reader
+  window opens and kept there while it is open. SwiftUI treats the app's menu as its
   own: it sets its own main menu again when the popover closes, rewrites the
   items of whatever menu is the main menu when the app is shown again after
   Hide, and sets its own Services menu. `MainMenuKeeper` watches the app's
   main, Window, Services and Help menus and the menu bar's own items, and puts
   RelayBar's back after any such change. The app's previous menu returns when the reader
-  closes. The app menu has About RelayBar, Settings… (Command-comma),
+  window closes. The app menu has About RelayBar, Settings… (Command-comma),
   Plugins…, Services (the app's `servicesMenu`, which AppKit fills), Hide,
   Hide Others, Show All and Quit RelayBar (Command-Q). File,
   Edit, View and Media are the reader's (`ReaderMenus`): Open Quickly…
   (Command-O), Open Folder… (Shift-Command-O), Close (Command-W, which closes
-  the window and leaves RelayBar running); Undo (or Undo and Redo Typing
+  the window and leaves RelayBar and the reader running); Undo (or Undo and Redo Typing
   while a comment is typed), the pasteboard items, Add Comment
   (Option-Command-M, while Comments is on), and one Find group (Find…,
   Find Next, Find Previous, Search Library…); Parent Folder (Command-Up Arrow,
@@ -221,4 +236,4 @@ is key.
 - `ApplicationAboutModel` owns bundle metadata, version copying, and canonical
   project-link routing.
 - `ReaderHostFeature` (`reader/host`) supplies the reader's remote files
-  through `RemoteFileBroker` while the reader is open.
+  through `RemoteFileBroker` while the reader runs, its window open or closed.

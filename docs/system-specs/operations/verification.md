@@ -82,8 +82,9 @@
   `PaperAppearanceTests/testWritesPaperAppearanceDocumentSnapshots` the
   Markdown page, when their snapshot folders are set.
 - Deletion tests verify that the reader sends nothing during the five-second
-  Undo window and that Undo, leaving the library, closing the reader and
-  quitting prevent submission. The service's acknowledged, stale, rejected and
+  Undo window and that Undo, leaving the library and quitting prevent
+  submission, and that a wait running when the window closes still sends its
+  batch (`ClosingTheFileWindowTests`). The service's acknowledged, stale, rejected and
   unknown-outcome cases run against the fixture SFTP executable.
 - Presentation coverage preserves full SSH/copy values while testing compact
   endpoint summaries, IPv6, allocated ports, and actionable rule-validation
@@ -131,8 +132,19 @@ key passes only when the menu reported sending its item's action and the window
 showed the result. The points are: after the status item and Remote Files…
 opened the window, with a folder open, after the popover was opened and closed
 three times, after Settings (from the popover) and Plugins were asked for while
-another app was in front, and after another app came forward and RelayBar was
-opened again by a reopen event. Hide Others, Quit, Cut, Copy, Paste and Paste
+another app was in front, after another app came forward and RelayBar was
+opened again by a reopen event, and, from [Task 110](../../task-specs/110-closing-the-file-window-keeps-the-reader.md),
+with the window closed by ⌘W. The closed rows check that closing the window
+leaves no Dock icon and keeps the reader; that Remote Files… brings it back
+on the start page with the folder first and Return opens that folder as it
+was left; that Source chosen before ⌘W is still chosen after it comes back;
+that ⌘Z after it comes back undoes a Trash made before it closed (the
+library's picture goes to the Trash and comes back); and that an export the
+window closes on, closed as its red button closes it the moment the export
+starts, finishes with the window closed and its notice is shown when the
+window comes back. Source is chosen and the Trash and export are started by
+the calls their controls make; the keys, Return and the window's coming back
+are events. Hide Others, Quit, Cut, Copy, Paste and Paste
 and Match Style are checked by their items, not pressed, because pressing them
 would reach the person's other apps or pasteboard; the line says whether each
 is enabled, which rightly depends on the focus. Undo and Redo while a comment
@@ -146,7 +158,8 @@ counts the rows skipped as unproven.
 
 `InterfaceCheckTests` cover what needs no screen: the arguments, the idle
 rule, the refusals, the copy's identifier, home and temporary folder, the
-generated library, and that only the copy's preferences domain is removed.
+generated library, that only the copy's preferences domain is removed, and
+the closed rows' judgements on the reader driven off screen.
 
 ## Product name
 
