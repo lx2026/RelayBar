@@ -494,6 +494,12 @@ struct ReaderScreen: View {
           if document?.file.stamp != result.file.stamp
             || (document?.html == nil) != (result.html == nil)
           {
+            // On opening, a table or notebook with an open comment only its text holds shows as text, as the Mac
+            // reader does; the switch stays to show it rendered.
+            if document == nil, !source, await opensAsText(result, files: files.value?.reviewFiles) {
+              try Task.checkCancellation()
+              source = true
+            }
             document = result
           }
           error = ""

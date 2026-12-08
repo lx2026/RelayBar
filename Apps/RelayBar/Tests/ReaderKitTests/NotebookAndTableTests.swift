@@ -39,6 +39,10 @@ final class NotebookAndTableTests: XCTestCase {
   }
 
   private static let csv = Data("name,count\nalpha,1\n\"beta, two\",2\n".utf8)
+  /// How a rendered table or notebook of `text` is read for comments: its cells carry the lines of the file's own text
+  /// (review of Task 116, finding C; before, `.html`).
+  private static func rendered(_ text: String) -> CommentPageKind { .markdown(positioned: text) }
+  private static let renderedCSV = rendered(String(decoding: csv, as: UTF8.self))
 
   /// Shows `name` in the page viewer and answers `script` once the page is drawn.
   private func show(_ name: String, in store: LibraryStore, answering script: String) async throws -> Any? {
@@ -95,7 +99,7 @@ final class NotebookAndTableTests: XCTestCase {
     let cells = try await show("Rows.csv", in: store,
       answering: "Array.from(document.querySelectorAll('th, td')).map(c => c.textContent).join('|')") as? String
     XCTAssertEqual(cells, "name|count|alpha|1|beta, two|2")
-    XCTAssertEqual(store.documentRenderer.displayedDocument?.kind, .html, "a comment finds its passage by its words")
+    XCTAssertEqual(store.documentRenderer.displayedDocument?.kind, Self.renderedCSV, "a comment is placed by its cell's file lines")
     let book = try await show("Cells.ipynb", in: store,
       answering: "[document.querySelector('h1')?.textContent, document.querySelectorAll('pre').length > 0, document.body.innerText.includes('3')].join('|')") as? String
     XCTAssertEqual(book, "Tide table|true|true")
@@ -106,7 +110,7 @@ final class NotebookAndTableTests: XCTestCase {
     try await waitUntil(seconds: 10, failing: "the source is drawn") { renderer.displayedDocument?.kind == .text }
     XCTAssertEqual(renderer.displayedDocument?.rendersStructured, true, "Source keeps the switch to go back")
     store.setShowsDocumentSource(false)
-    try await waitUntil(seconds: 10, failing: "the notebook is drawn again") { renderer.displayedDocument?.kind == .html }
+    try await waitUntil(seconds: 10, failing: "the notebook is drawn again") { renderer.displayedDocument?.kind == Self.rendered(notebook) }
 
     try await store.previews.setPlugin(ReaderPlugins.table, enabled: false)
     let text = try await show("Rows.csv", in: store, answering: "document.querySelector('article pre')?.textContent") as? String
@@ -149,7 +153,7 @@ final class NotebookAndTableTests: XCTestCase {
       return (composition, comments, window)
     }
     var (composition, comments, window) = try await open()
-    XCTAssertEqual(composition.documentRenderer.displayedDocument?.kind, .html)
+    XCTAssertEqual(composition.documentRenderer.displayedDocument?.kind, Self.renderedCSV)
     let found = try await composition.documentRenderer.webView.callAsyncJavaScript("""
       const cell = Array.from(document.querySelectorAll('td')).find(c => c.textContent === 'beta, two');
       const r = document.createRange(); r.selectNodeContents(cell);
@@ -221,7 +225,7 @@ final class NotebookAndTableTests: XCTestCase {
     let shown = try await showSettled(try photo("Rows.csv", in: store), in: store)
     XCTAssertNil(shown.error)
     XCTAssertNil(shown.text, "a valid table renders")
-    XCTAssertEqual(store.documentRenderer.displayedDocument?.kind, .html)
+    XCTAssertEqual(store.documentRenderer.displayedDocument?.kind, Self.renderedCSV)
     XCTAssertEqual(store.documentRenderer.displayedDocument?.rendersStructured, true)
   }
 
@@ -291,9 +295,9 @@ final class NotebookAndTableTests: XCTestCase {
     let rowsPath = store.documentPath(rows)
     previews.showDocument(rows, path: rowsPath, location: location)
     try await waitUntil(seconds: 10, failing: "the table is drawn") {
-      renderer.isShowing(path: rowsPath, location: location) && renderer.displayedDocument?.kind == .html
+      renderer.isShowing(path: rowsPath, location: location) && renderer.displayedDocument?.kind == Self.renderedCSV
     }
-    for (enabled, kind) in [(false, CommentPageKind.text), (true, .html)] {
+    for (enabled, kind) in [(false, CommentPageKind.text), (true, Self.renderedCSV)] {
       let before = previews.settingsID(for: rows)
       try await previews.setPlugin(ReaderPlugins.table, enabled: enabled)
       XCTAssertNotEqual(previews.settingsID(for: rows), before)

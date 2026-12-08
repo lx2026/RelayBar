@@ -98,7 +98,7 @@ import WebKit
       let result = await viewer.markLibrary(words: marks?.words ?? [], line: hint, literal: page.kind == .text,
                                             scroll: reveal != nil)
       if !Task.isCancelled, self.page?.id == page.id, let reveal, lastSourceRequest != reveal,
-         case .markdown = page.kind, result == 0 {
+         case .markdown = page.kind, !page.rendersStructured, result == 0 {
         lastSourceRequest = reveal
         revealSource?(page)
       }

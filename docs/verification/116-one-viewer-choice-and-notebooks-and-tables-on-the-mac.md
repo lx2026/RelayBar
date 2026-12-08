@@ -163,7 +163,9 @@ A review read the change `0a408b1..907845b` from source and ran nothing. Each fi
 | `376f890` | D: switching either plugin leaves any other open file alone and shows an open table or notebook again |
 | `5149e72` | F: a double click on a notebook that renders offers no export |
 | `a2dba5d` | G: tests that the kind's switch in Settings decides first |
-| this record | The records, pictures, and C left open |
+| `2e19454` | The records, pictures, and C left open |
+| `56cacf7` | A picture of a table the shared page refuses |
+| the commit after `56cacf7` | C: options 1 and 2, this record's section on it, and the system specs |
 
 ### The fix
 
@@ -196,8 +198,32 @@ A, B, D, E and G come from one cause. Item 2 made a notebook and a table kinds o
 
   Each of 2 to 4 changes what a person sees or how a mark is found, so the choice is the owner's.
 
+  **Decision.** The maintainer chose options 1 and 2 on 2026-12-08, in both apps.
+
+  **What was built.**
+  - *Option 1, shared.* `StructuredPreview` marks each table cell (`th`, `td`) with the file lines its field spans, counting `\n`, `\r\n` and `\r`. In a notebook it marks each cell and output (`article`), each line of code (a `span` inside `code`), each line of output or raw text (a `span` inside `pre`), and each block of a Markdown cell, with JSON lines read from the file's bytes (`NotebookPlaces`). A notebook whose structure is in doubt (a repeated or unreadable key, counts that differ from what was decoded) carries no marks and keeps the old matching by words. The marks are attributes holding only numbers, and spans around whole lines; the page has no script and nothing in a file reaches an attribute. Both readers give the rendered page the file's own text as its positioned source, so comments go through `.markdown(positioned:)`, as on rendered Markdown. `DocumentPageText` no longer treats a notebook output (`article > pre` inside a mark) as a text page. Library search reveals Source only for Markdown, so a hit's marks never switch a table or notebook to text.
+  - *Option 2, both apps.* `StructuredPreview.opensAsText` decides, from the bytes and the open comments, whether one of them is found in Source but not on the rendered page. It ports the page script's `find` to Swift and runs it on the text each view reads as. A table's rendered text is exact; a notebook's is its cells' and outputs' own text. RelayBar reads the comments while it reads the file (`DocumentComments.openingComments`) and, before drawing, shows that file in Source for this file only (`temporarySource`, as Find does). The mobile app reads them before the screen's first page (`ReaderComments.opensAsText`) and starts that file's screen on Source.
+  - *What a person sees.* A table or notebook with such a comment opens as text, with the switch on Source and the comment marked; the rendered page never shows first. The next file opens in the view chosen before. Rendered chosen by hand stays Rendered, where the comment reads "Passage changed". Once resolved, the file opens rendered. A comment found rendered, resolved, or found in neither view changes nothing. Markdown, HTML and other kinds are not touched. No control, label, notice or setting was added.
+  - *Wait.* Comments are read beside the file. Once the bytes are read, the reader waits at most 0.4 seconds more for them: RelayBar keeps the page before on show, as during any load, and mobile keeps its loading spinner. Without the comments by then it opens rendered. A file of this Mac with no comments file is not held at all (tested). A host file's comments are one request beside the file's own.
+
+  **Tests**, each of which fails or does not compile on `56cacf7`:
+  - `StructuredPositionTests` (AppComposition, 7): the table's marks, and its page with the marks removed equals the page before; a comment on the last `0` of a column records line 4, across two cells line 3, inside a quoted field over three lines line 6; a notebook's code lines, output lines and raw cell carry their JSON lines and each `pre`'s text is unchanged; a notebook in doubt carries no marks; `opensAsText` for a table, a repeated value and a notebook.
+  - `StructuredCommentTests` (RelayBar, 8): the three table comments and a notebook code line (line 9), text output (line 14) and heading (line 3) through the reader's comment script; the same table passage made in Source records the same lines and `quote.exact`. Part 2 on this Mac: a CSV with a text-view comment on `alpha,1` opens in Source with one mark and the page kind `text`; the next file opens rendered; Rendered by hand stays Rendered through a refresh; resolved, it opens rendered; a CSV whose comments are found rendered opens rendered with them marked (found, found, and a changed one); a notebook with a comment on its JSON opens in Source; a Markdown file with no comments opens with no wait. Part 2 from the host fixture: the same CSV opens in Source. One picture test, opt-in.
+  - `StructuredCommentTests` (mobile, 3): the table and notebook comments record their lines, and a table and a notebook with a text-view comment open in Source on the demo host.
+  - The comment file a rendered comment writes is not byte for byte what text view writes: `lines` and `quote.exact` are the same, while `view`, the prefix and suffix (each view's own page text), `position`, `id` and the dates differ, as between Rendered and Source in Markdown.
+
+  **Before and after.** The table and notebook pictures (light and dark, the refused table, the plugins off) were taken before and after the change and are identical pixel for pixel; existing find counts are unchanged.
+
+  **What stays open.**
+  - Inside a block of several lines (a quoted field, a Markdown paragraph) a comment records the first line whose letters hold it, as in Markdown.
+  - A notebook line with `\n` escapes inside one JSON string can widen a range to the whole cell's source.
+  - A notebook comment whose passage needs the Markdown marks the rendered page leaves out opens rendered and reads "Passage changed", as in a Markdown file.
+  - On mobile, a file opened before the connection's comment access is ready opens rendered.
+  - Nothing was installed; the behaviour in the installed apps, on a real host, is unproven.
+
 ### Tests whose assertions changed, and why
 
+- For C, `NotebookAndTableTests` asserted six times that a rendered table or notebook's page kind is `.html`; it now asserts `.markdown(positioned:)` with the file's text, as option 1 changes. `RemainingReadersTests` (mobile) checks `<th>Template</th>` and `<pre>31` on the page with the marks removed, and that the marked header is there.
 - `NotebookAndTableTests.testEachFileGoesToItsFormatWhileItsPluginIsOn` asserted the kinds `table` and `notebook`. Renamed `testEachFileKeepsItsKindAndIsTriedRenderedWhileItsPluginIsOn`, it asserts `text` and `file` and whether each file is tried rendered. That is what findings A and B change. Its other assertions are kept.
 - `DocumentPreviewTests.testANotebookAndATableFromAHostRender` asserted the same two kinds. It now asserts `text`, `file` and `mayRenderStructured`; the rendering checks are unchanged.
 - `PreviewPluginTests` had two assertions changed in `907845b` to expect a `table` descriptor while Table Preview is on. They are back to their form before item 2: every text extension goes to `text`, and the registry holds only the reader's six formats. The check that the extensions go to `text` with the plugin off is kept.
@@ -221,6 +247,16 @@ Taken with `ViewerPictureTests` (`READER_SNAPSHOT_DIR`), which now also pictures
 
 ![A notebook, dark](assets/116-viewer/review-mac-notebook-dark.png)
 
+For C, taken with `StructuredCommentTests` and looked at, all four: the CSV in Source with its text-view comment on `alpha,1` marked on line 2, and a rendered table with a new comment on its last `0`, where only that cell is marked.
+
+![A CSV in Source with its comment, light](assets/116-viewer/review-c-source-comment-light.png)
+
+![A CSV in Source with its comment, dark](assets/116-viewer/review-c-source-comment-dark.png)
+
+![A comment on a repeated value, light](assets/116-viewer/review-c-repeated-value-comment-light.png)
+
+![A comment on a repeated value, dark](assets/116-viewer/review-c-repeated-value-comment-dark.png)
+
 ### Read and found clean, not run
 
 - **Untrusted content.** `StructuredPreview` escapes every cell, cell source and output text. It emits no script and no remote reference; images are inline `data:` PNG or JPEG. The page loads under the same scheme handler and content policy as a Markdown page.
@@ -230,7 +266,7 @@ Taken with `ViewerPictureTests` (`READER_SNAPSHOT_DIR`), which now also pictures
 
 ### What stays open
 
-- C, above: the owner's choice among the options.
+- C, above: the limits listed under it.
 - Everything under item 2's Unproven list still holds: a real notebook and CSV in the installed app, and from a real host.
 - An incident while testing: a first version of the F test ran Export Exact Copy… on a file of this Mac. That path opens a real save panel (`NSSavePanel.runModal`), which the test's panel hooks do not cover. The test process waited in that panel for about 20 minutes until it was stopped, and the panel may have been on screen. The test now asks only for the decision.
 
@@ -244,3 +280,13 @@ Taken with `ViewerPictureTests` (`READER_SNAPSHOT_DIR`), which now also pictures
 - `./scripts/test.sh parity`: 50 ledger rows, 0 to fix, 36/36 shared fixture cases.
 - `git diff --check` is clean.
 - No source the mobile app compiles changed, so it was not built for the iOS SDK this time.
+
+After C (options 1 and 2):
+- `./scripts/test.sh all`, warnings as errors, passes:
+  - RelayTransport: 48 tests.
+  - AppComposition: 183 tests, 4 skipped as opt-in.
+  - RelayBar: 879 tests, 54 skipped as opt-in.
+  - The mobile app: 102 tests, and the WebKit check.
+- `./scripts/test.sh parity`: 50 ledger rows, 0 to fix, 36/36 shared fixture cases.
+- `git diff --check` is clean.
+- The mobile app builds for the iOS SDK, unsigned.

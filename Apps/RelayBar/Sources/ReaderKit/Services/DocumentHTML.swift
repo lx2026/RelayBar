@@ -18,6 +18,13 @@ actor DocumentParser {
   }
 }
 
+extension DocumentParser {
+  /// True when a table or notebook that renders opens in Source for one of `comments` (`StructuredPreview.opensAsText`).
+  func opensAsText(_ data: Data, extension ext: String, comments: [ReaderComment]) -> Bool {
+    StructuredPreview.opensAsText(data, extension: ext, text: String(decoding: data, as: UTF8.self), comments: comments)
+  }
+}
+
 public typealias DocumentPaper = HouseStyle.DocumentPaper
 
 public enum DocumentHTML {
@@ -25,7 +32,8 @@ public enum DocumentHTML {
   struct Page {
     var html: String
     var hasOutline = false
-    /// Markdown's source as its block positions count lines, for comments.
+    /// Markdown's source as its block positions count lines, for comments; for a rendered notebook or table, the file's
+    /// own text, whose lines its cells' positions count.
     var positioned: String? = nil
     /// True when a JSON file shows pretty-printed rather than as its own text.
     var formattedJSON = false
@@ -62,7 +70,11 @@ public enum DocumentHTML {
     // The same pages as the mobile app's, under the reader's palette so the paper is the column's. A file the page
     // refuses, or one over its limit, reads as text below, exactly as before Task 116.
     if structured, let rendered = structuredPage(data, extension: ext.lowercased()) {
-      if !asSource { return Page(html: rendered + "<style>\(palette(paper))</style>", structured: true, rendersStructured: true) }
+      // Its cells carry the file lines they came from, counted in the file's own text, as Markdown's blocks do.
+      if !asSource {
+        return Page(html: rendered + "<style>\(palette(paper))</style>", positioned: MarkdownRenderer.normalizedLineEndings(source),
+                    structured: true, rendersStructured: true)
+      }
       var page = try preparedPage(data, extension: ext, referenceToken: referenceToken, source: true, paper: paper)
       page.rendersStructured = true
       return page

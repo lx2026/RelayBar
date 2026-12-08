@@ -60,7 +60,9 @@ public enum DocumentPageText {
         }
       }
       firstSeg.push(segT.length);
-      const pre = document.querySelector('article > pre');
+      // A plain-text page is one `pre`; a `pre` on a page whose blocks carry their file lines is one of those blocks.
+      const first = document.querySelector('article > pre');
+      const pre = first && !first.closest('[data-sourcepos]') ? first : null;
       let breaks = null, preText = null;
       if (pre && pre.textContent !== null) {
         preText = pre.textContent; breaks = [];

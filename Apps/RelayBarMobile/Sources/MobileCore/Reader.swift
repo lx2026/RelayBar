@@ -178,6 +178,8 @@ package enum Format: String, CaseIterable, Sendable {
         file.data, delimiter: path.lowercased().hasSuffix(".tsv") ? "\t" : ",")
     default: break
     }
+    // A rendered table or notebook marks its cells with the lines of the file's own text, which comments map through.
+    if self == .notebook || self == .table { doc.positionedSource = MarkdownRenderer.normalizedLineEndings(source) }
     if self == .markdown {
       doc.wordCount = source.split(whereSeparator: \.isWhitespace).count
       let page = MarkdownRenderer.page(

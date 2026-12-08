@@ -62,6 +62,12 @@ import WebKit
   private var tasks: [ObjectIdentifier: Task<Void, Never>] = [:]
   private var loadTask: Task<Void, Never>?
   var remoteCommentPath: (() -> String?)?
+  /// Starts reading the comments of a file being opened, when comments are kept for it; nil otherwise. A table or
+  /// notebook that renders opens in Source when one of its open comments is found only in the file's text.
+  var openingComments: ((DocumentLocation, String) -> Task<[ReaderComment]?, Never>?)?
+  /// How long a table or notebook being opened waits for its comments once its bytes are read; without them by then
+  /// it opens rendered. The page before stays on show meanwhile, as while any page loads.
+  var commentsWait: Duration = .milliseconds(400)
   var observeCommentStamp: ((String, String?) async -> Void)?
   var appIsActive = { NSApp?.isActive == true }
   /// False while the reader's window is closed: nobody can see the page, so a remote document is not polled.
@@ -204,19 +210,22 @@ import WebKit
   public func show(path: String, location: DocumentLocation, recordHistory: Bool = true,
                    maximumBytes: Int = DocumentResources.documentLimit, structured: Bool = false) {
     error = nil
+    // Opening the file, rather than showing the open file again: only then may a table or notebook open in Source.
+    let opening = !active || self.path != path || self.location != location
     let changedLimit = documentLimit != maximumBytes || !active || self.structured != structured
     self.structured = structured
     active = true
     documentLimit = min(DocumentResources.documentLimit, max(1, maximumBytes))
     let settling = retirement
     loadTask?.cancel()
+    let comments = opening && structured ? openingComments?(location, path) : nil
     guard self.path != path || self.location != location else {
       let needsLoad = changedLimit || loading || prepared?.path != path
       startPolling()
       loadTask = try? work.task {
         await settling?.value
         guard !Task.isCancelled else { return }
-        if needsLoad { await self.load(reset: true) } else { await self.refresh() }
+        if needsLoad { await self.load(reset: true, comments: comments) } else { await self.refresh() }
       }
       return
     }
@@ -240,7 +249,7 @@ import WebKit
       if temporarySource { showsSource = false; temporarySource = false }
       self.path = path
       updateHistory()
-      await load(reset: true)
+      await load(reset: true, comments: comments)
       startPolling()
     }
   }
@@ -349,7 +358,8 @@ import WebKit
       }
     }
   }
-  private func load(reset: Bool) async {
+  /// `comments`, for a table or notebook being opened: its comments being read, which may open it in Source.
+  private func load(reset: Bool, comments: Task<[ReaderComment]?, Never>? = nil) async {
     guard active, !Task.isCancelled, let source, let path, let location else { return }
     let token = UUID(); generation = token
     loading = true
@@ -360,7 +370,16 @@ import WebKit
       if reset { try await source.begin() }
       let data = try await source.data(at: path, limit: documentLimit)
       guard !data.isEmpty else { throw HostError("File is empty. Retry after saving.") }
-      let page = try await self.parser.page(data, extension: (path as NSString).pathExtension, referenceToken: source.host, source: showsSource,
+      let ext = (path as NSString).pathExtension
+      if let comments, structured, !showsSource, let open = await Self.value(of: comments, within: commentsWait),
+         open.contains(where: { $0.status == .open }), await parser.opensAsText(data, extension: ext, comments: open) {
+        guard generation == token, !Task.isCancelled else { return }
+        // Shown as text for this file only, as find's Source is: the next file opens in the view chosen before.
+        showsSource = true
+        temporarySource = true
+      }
+      guard generation == token, !Task.isCancelled else { return }
+      let page = try await self.parser.page(data, extension: ext, referenceToken: source.host, source: showsSource,
                                             paper: .current, positions: true, structured: structured)
       guard generation == token, !Task.isCancelled else { return }
       hasPageOutline = page.hasOutline
@@ -370,9 +389,8 @@ import WebKit
       var url = URLComponents(); url.scheme = "reader-document"; url.host = source.host; url.path = "/" + path
       guard let navigation = webView.load(URLRequest(url: url.url!)) else { throw HostError("Preview could not open. Retry.") }
       pendingPage = (navigation, location, path)
-      // A notebook or a table shows its content in another shape than the file's text, as formatted JSON does.
       pendingDocument = DisplayedDocument(location: location, path: path, data: data, showsSource: showsSource, positioned: page.positioned,
-                                          formattedJSON: page.formattedJSON || page.structured,
+                                          formattedJSON: page.formattedJSON,
                                           rendersStructured: page.rendersStructured)
     } catch {
       guard generation == token, !Task.isCancelled else { return }
@@ -382,6 +400,20 @@ import WebKit
       if reset { pendingPage = nil; displayedPage = nil; shownPage = nil; displayedDocument = nil; hasPageOutline = false; webView.loadHTMLString("<style>\(DocumentHTML.theme)</style><article>No preview</article>", baseURL: nil) }
     }
   }
+  /// The task's value, or nil when it has none within `limit`.
+  private static func value(of task: Task<[ReaderComment]?, Never>, within limit: Duration) async -> [ReaderComment]? {
+    final class Once {
+      var continuation: CheckedContinuation<[ReaderComment]?, Never>?
+      func finish(_ value: [ReaderComment]?) { continuation?.resume(returning: value); continuation = nil }
+    }
+    let once = Once()
+    return await withCheckedContinuation { continuation in
+      once.continuation = continuation
+      Task { @MainActor in once.finish(await task.value) }
+      Task { @MainActor in try? await Task.sleep(for: limit); once.finish(nil) }
+    }
+  }
+
   public func webView(_ webView: WKWebView, start urlSchemeTask: WKURLSchemeTask) {
     let key = ObjectIdentifier(urlSchemeTask)
     // A request is served only from the source whose host it names.

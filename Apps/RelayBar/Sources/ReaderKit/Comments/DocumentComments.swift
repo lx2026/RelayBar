@@ -93,6 +93,7 @@ public final class DocumentComments: ObservableObject {
       await checkForChanges()
     }
     renderer.commentsReport = { [weak self] in self?.receive($0) }
+    renderer.openingComments = { [weak self] location, path in self?.openingComments(location: location, path: path) }
     renderer.contextMenuItems = { [weak self] in self?.menuItems() ?? [] }
     renderer.$finishedLoads.dropFirst().sink { [weak self] _ in
       Task { @MainActor in self?.pageFinished() }
@@ -145,12 +146,21 @@ public final class DocumentComments: ObservableObject {
     objectWillChange.send()
   }
 
-  private func matches(_ page: DisplayedDocument) -> Bool {
-    guard let target, page.path == target.path else { return false }
-    if case .local(let root) = page.location, case .local(let expected) = target.location {
+  private func matches(_ page: DisplayedDocument) -> Bool { matches(location: page.location, path: page.path) }
+
+  private func matches(location: DocumentLocation, path: String) -> Bool {
+    guard let target, path == target.path else { return false }
+    if case .local(let root) = location, case .local(let expected) = target.location {
       return root.standardizedFileURL == expected.standardizedFileURL
     }
-    return page.location == target.location
+    return location == target.location
+  }
+
+  /// The comments of the file the renderer is opening, read for its choice of Rendered or Source; nil when comments
+  /// are not kept for it. An unreadable comments file has none.
+  private func openingComments(location: DocumentLocation, path: String) -> Task<[ReaderComment]?, Never>? {
+    guard let target, matches(location: location, path: path), let feature = feature(), feature.isActive else { return nil }
+    return Task { (try? await feature.read(target, ifChangedSince: nil))?.state.comments }
   }
 
   /// A page finished loading: the first load of a document or a reload after it changed. Comments are read

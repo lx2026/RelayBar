@@ -9,6 +9,27 @@ package protocol ReviewFiles: Sendable {
              lines: [String: CommentLineRange]) async throws -> CommentsFile
 }
 
+/// True when a rendered table or notebook should open in Source: one of its open comments is found in the file's text
+/// but not on the rendered page (`StructuredPreview.opensAsText`). Its comments are waited for at most `limit`; without
+/// them by then it opens rendered.
+@MainActor package func opensAsText(_ document: ReadDocument, files: (any ReviewFiles)?,
+                                    within limit: Duration = .milliseconds(400)) async -> Bool {
+  guard document.format == .notebook || document.format == .table, document.html != nil, let files else { return false }
+  final class Once {
+    var continuation: CheckedContinuation<[ReaderComment]?, Never>?
+    func finish(_ value: [ReaderComment]?) { continuation?.resume(returning: value); continuation = nil }
+  }
+  let once = Once(), path = document.path
+  let comments = await withCheckedContinuation { continuation in
+    once.continuation = continuation
+    Task { @MainActor in once.finish((try? await files.comments(for: path))?.comments) }
+    Task { @MainActor in try? await Task.sleep(for: limit); once.finish(nil) }
+  }
+  guard let comments, comments.contains(where: { $0.status == .open }) else { return false }
+  let data = document.file.data, text = document.source, ext = (path as NSString).pathExtension
+  return await Task.detached { StructuredPreview.opensAsText(data, extension: ext, text: text, comments: comments) }.value
+}
+
 @MainActor package final class ReaderComments: NSObject, ObservableObject, WKScriptMessageHandler {
   @Published package private(set) var entries: [ReaderComment] = []
   @Published package private(set) var changed: Set<String> = []

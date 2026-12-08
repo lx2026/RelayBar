@@ -30,12 +30,19 @@ import Testing
 @Test func structuredPreviewFixturesAndLimits() throws {
   let demo = try DemoHost()
   let csv = try demo.read(DemoHost.folder + "/metrics.csv", limit: StructuredPreview.limit)
-  #expect(try StructuredPreview.table(csv, delimiter: ",").contains("<th>Template</th>"))
+  // Each cell carries its file lines; without them the page is what it was (review of Task 116, finding C).
+  func unmarked(_ page: String) -> String {
+    page.replacingOccurrences(of: #" data-sourcepos="[0-9:-]+""#, with: "", options: .regularExpression)
+      .replacingOccurrences(of: "<span>", with: "")
+  }
+  let table = try StructuredPreview.table(csv, delimiter: ",")
+  #expect(unmarked(table).contains("<th>Template</th>"))
+  #expect(table.contains("<th data-sourcepos=\"1:1-1:1\">Template</th>"))
   let tsv = Data("name\tvalue\r\nA\t\"two\nlines \"\"quoted\"\"\"\r\n".utf8)
   #expect(
     try StructuredPreview.table(tsv, delimiter: "\t").contains("two\nlines &quot;quoted&quot;"))
   let notebook = try demo.read(DemoHost.folder + "/study.ipynb", limit: StructuredPreview.limit)
-  let page = try StructuredPreview.notebook(notebook)
+  let page = unmarked(try StructuredPreview.notebook(notebook))
   #expect(
     page.contains("<strong>48 samples</strong>") && page.contains("preferred")
       && page.contains("<pre>31"))
