@@ -98,7 +98,8 @@ package enum MediaDownload {
       }
     } catch {
       try? FileManager.default.removeItem(at: file)
-      throw error
+      // A cancel that lands during a read surfaces from the transport as its own error; it is still a cancellation.
+      throw Task.isCancelled ? CancellationError() : error
     }
   }
 }
