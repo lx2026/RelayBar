@@ -43,6 +43,8 @@ struct MediaKeyboardShortcuts: NSViewRepresentable {
         typing.pointerDown()
         return event
       }
+      // Letters held for the find field are its, never shortcuts.
+      if store.findTypeAhead.isHolding { return event }
       guard window.attachedSheet == nil, NSApp.modalWindow == nil,
             store.fileActionFailures.isEmpty, store.errorMessage == nil else { return event }
       // The start page over a kept folder takes keys as the start page does; none reaches the folder behind it.
