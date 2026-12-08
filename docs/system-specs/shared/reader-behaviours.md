@@ -29,6 +29,8 @@ Proof is `Unproven` unless the state was observed in the installed RelayBar 2.0.
 
 [Task 109](../../task-specs/109-the-file-window-does-what-the-remote-files-window-did.md) brought the Remote Files window's behaviours into the file window. Rows 2.7, 3.31, 8.17, 13.6, 13.14, 15.1, 15.6 and 36 rows of area 20 were brought up to date from source on 2026-12-08: the nine Missing rows of area 20 moved to Same or Chosen, as did the Different rows the task's Work items cover, and rows that differ only in the reader's words or keys moved to Chosen with Task 109 as the reason, as its Delivery Boundary says. Rows 20.13, 20.14 and 20.18 stay Different: a click or Return on a host row opens Add Path… on the start page, where the Remote Files window expanded the host. Rows 20.50 (⌘[ from a file back to the list) and 20.51 (← and → also stop at files with no preview) are outside the Work items and stay Different too. The interface check has rows for what can be shown on the check's own folder (Remote Files…'s hint, the Plugins window's minimise button, the folder header's path, a file row's date, size and actions, ⌘↓, ⌘[ and Reveal in Finder after an export) and names the rest, which need a host, as unproven. None has been run, so the rows stay Unproven.
 
+[Task 116](../../task-specs/116-one-viewer-choice-and-notebooks-and-tables-on-the-mac.md) renders notebooks and tables in RelayBar as the mobile app does. Rows 8.32 and 8.33 were added for them, as Chosen; they were read from source and from pictures drawn off screen, not observed in the installed app, so they are Unproven.
+
 ## Counts
 
 | Area | Rows | Same | Different | Missing | Chosen | Unclear | Proven | Unproven |
@@ -40,7 +42,7 @@ Proof is `Unproven` unless the state was observed in the installed RelayBar 2.0.
 | 5 Sidebar and folders | 27 | 22 | 1 | 0 | 4 | 0 | 1 | 26 |
 | 6 Contact sheet | 40 | 37 | 3 | 0 | 0 | 0 | 3 | 37 |
 | 7 Viewer: images and video | 36 | 29 | 2 | 0 | 5 | 0 | 2 | 34 |
-| 8 Documents: Markdown, HTML, JSON, text and others | 31 | 24 | 1 | 0 | 6 | 0 | 1 | 30 |
+| 8 Documents: Markdown, HTML, JSON, text and others | 33 | 24 | 1 | 0 | 8 | 0 | 1 | 32 |
 | 9 Find in a document | 14 | 11 | 3 | 0 | 0 | 0 | 3 | 11 |
 | 10 Library search | 19 | 17 | 1 | 0 | 1 | 0 | 1 | 18 |
 | 11 Comments | 29 | 20 | 3 | 0 | 6 | 0 | 3 | 26 |
@@ -53,7 +55,7 @@ Proof is `Unproven` unless the state was observed in the installed RelayBar 2.0.
 | 18 Alerts, errors and progress | 19 | 11 | 0 | 0 | 8 | 0 | 0 | 19 |
 | 19 Links between the two apps | 11 | 1 | 1 | 0 | 9 | 0 | 1 | 10 |
 | 20 The earlier Remote Files window | 68 | 19 | 14 | 0 | 35 | 0 | 4 | 64 |
-| Total | 474 | 280 | 68 | 1 | 125 | 0 | 55 | 419 |
+| Total | 476 | 280 | 68 | 1 | 127 | 0 | 55 | 421 |
 
 ## 1. App, launch, reopen and quit
 
@@ -322,6 +324,8 @@ The reader’s menus existed whenever its window was open. In RelayBar they exis
 | 8.29 | Search highlights; scroll to first passage; temporary Source | Query words are highlighted in a matching document; choosing a text result scrolls to the first passage; a match only in Markdown source shows Source for that document | Same | — | Unproven |
 | 8.30 | Remote documents rendered on the Mac, resources through the bridge | Rendered on the Mac; page resources fetched through the bridge; each library under its own host | Same | — | Unproven |
 | 8.31 | Media in pages: images load, audio/video need a click | Images load in Markdown pages; audio/video in pages require a user action to play | Same | — | Unproven |
+| 8.32 | Open a notebook (`.ipynb`) | Shown as the file's own text, the JSON of its cells | Chosen | [Task 116](../../task-specs/116-one-viewer-choice-and-notebooks-and-tables-on-the-mac.md): With Notebook Preview on (the default) a notebook of at most 2 MiB shows its cells and saved output rendered, as the mobile app shows it, with Rendered/Source, find and comments; with the plugin off, or over 2 MiB, it reads as text as before | Unproven |
+| 8.33 | Open a CSV or TSV file | Shown as plain text in a `<pre>` on the paper (8.6) | Chosen | [Task 116](../../task-specs/116-one-viewer-choice-and-notebooks-and-tables-on-the-mac.md): With Table Preview on (the default) a table of at most 2 MiB shows as a table with a header row, as the mobile app shows it, with Rendered/Source, find and comments; with the plugin off, or over 2 MiB, it reads as text as before | Unproven |
 
 ## 9. Find in a document
 
@@ -473,7 +477,7 @@ The reader’s menus existed whenever its window was open. In RelayBar they exis
 
 | id | What a person does | What happens | State | What differs today, or the task that chose it | Proof |
 |---|---|---|---|---|---|
-| 15.1 | App menu ▸ Plugins… opens the Plugins window (four plugin rows, map, inspector) | Window with a "Plugins" column ("Switch optional features on or off…"), one row per plugin (icon, title, summary, switch), a feature map with legend and an inspector | Different | Opens from the RelayBar menu or Settings; two more rows (Reconnect on Wake, Website Labels), another order, no ⌘W with the reader closed | Seen failing 2026-12-07 (menu replaced; not active) |
+| 15.1 | App menu ▸ Plugins… opens the Plugins window (four plugin rows, map, inspector) | Window with a "Plugins" column ("Switch optional features on or off…"), one row per plugin (icon, title, summary, switch), a feature map with legend and an inspector | Different | Opens from the RelayBar menu or Settings; four more rows (Reconnect on Wake, Website Labels and, since Task 116, Notebook Preview and Table Preview), another order, no ⌘W with the reader closed | Seen failing 2026-12-07 (menu replaced; not active) |
 | 15.2 | Prompt Search switch (on by default) | "Lets search find images by the words in their prompts and notes." Off: images match by name only | Same | — | Unproven |
 | 15.3 | Comments switch (on by default) | "Attach comments to passages of a document…" Off: comment button, editor, list, Add Comment menu item and marks disappear | Same | — | Unproven |
 | 15.4 | Paper Appearance switch; summary "Uses the warm paper colours of RelayBar and the reader in this app…" | "Uses the warm paper colours of RelayBar and the reader in this app. Turn it off for standard macOS colours." Off: standard macOS colours | Chosen | [Task 099](../../task-specs/archive/099-reader-inside-relaybar.md): Shorter summary; same effect. [Task 113](../../task-specs/113-one-mac-package-and-the-confirmed-defects.md): it now reads "Uses warm paper colours in this app. Turn it off for standard system colours." | Unproven |

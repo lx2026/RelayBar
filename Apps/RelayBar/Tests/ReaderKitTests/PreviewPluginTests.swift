@@ -20,10 +20,14 @@ final class PreviewPluginTests: XCTestCase {
         XCTAssertFalse(reopened.enabledKinds.contains("text"))
         XCTAssertEqual(reopened.maximumBytes("text"), 2048)
         try await reopened.setEnabled("text", true)
+        // A table's extensions belong to Table Preview while it is on (Task 116), and to the text reader when it is off.
         for ext in PhotoFormat.textExtensions {
             XCTAssertEqual(PhotoFormat.browsing(pathExtension: ext), .text)
-            XCTAssertEqual(reopened.registry.descriptor(for: "file." + ext)?.id, "text")
+            XCTAssertEqual(reopened.registry.descriptor(for: "file." + ext)?.id,
+                           PreviewFileTypes.table.contains(ext) ? "table" : "text")
         }
+        try await reopened.setPlugin(PreviewPlugins.table, enabled: false)
+        for ext in PreviewFileTypes.table { XCTAssertEqual(reopened.registry.descriptor(for: "file." + ext)?.id, "text") }
         do { try await reopened.setMaximumBytes("text", Int64.max); XCTFail("A limit above the format's maximum was accepted") } catch {}
         await reopened.stop()
     }
@@ -65,7 +69,8 @@ final class PreviewPluginTests: XCTestCase {
         let photo = try image(root())
         let plugins = ReaderComposition()
         try await plugins.start()
-        XCTAssertEqual(Set(plugins.registry.descriptors.map(\.id)), Set(ReaderComposition.descriptors.map(\.id)))
+        XCTAssertEqual(Set(plugins.registry.descriptors.map(\.id)),
+                       Set(ReaderComposition.descriptors.map(\.id)).union(["notebook", "table"]))
         XCTAssertEqual(plugins.registry.descriptor(for: "notes.mkd")?.id, "markdown")
         XCTAssertEqual(plugins.registry.descriptor(for: "image.webp")?.id, "image")
         try await plugins.setPlugin(PreviewPlugins.moreImages, enabled: false)
