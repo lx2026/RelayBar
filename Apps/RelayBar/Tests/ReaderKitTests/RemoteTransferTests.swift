@@ -1,3 +1,4 @@
+import PreviewSupport
 import RemoteFileProtocol
 import Foundation
 import SwiftData
@@ -25,6 +26,7 @@ final class RemoteTransferTests: XCTestCase {
         HostEntry(name: $0.key, path: root + "/" + $0.key, directory: false, size: $0.value, modified: "fixture")
       } + folders.map { HostEntry(name: $0, path: root + "/" + $0, directory: true, size: 0, modified: "fixture") })
     }
+    func add(_ name: String, size: Int64) { files[name] = size }
     func hold(_ gate: KeyedGate) { self.gate = gate }
     func fail(_ count: Int) { failures = count }
     func conflict(_ error: HostError) { conflict = error }
@@ -231,6 +233,25 @@ final class RemoteTransferTests: XCTestCase {
     XCTAssertEqual(answers.asked, ["folder photos"])
     let downloads = await host.downloads
     XCTAssertEqual(downloads, ["/photos/"])
+  }
+
+  /// After a host table was opened, a host text file between 2 and 10 MiB is still within the viewing limit, so a
+  /// double click does not offer Export Exact Copy… for it (review of Task 116, finding E).
+  func testTheViewingLimitAfterATableIsTheTextLimit() async throws {
+    let host = Host()
+    await host.add("rows.csv", size: 30)
+    await host.add("log.txt", size: 5 * 1_024 * 1_024)
+    let store = try await store(host)
+    store.clearFileFilters()
+    let rows = try XCTUnwrap(store.visiblePhotos.first { $0.name == "rows.csv" })
+    let log = try XCTUnwrap(store.visiblePhotos.first { $0.name == "log.txt" })
+    XCTAssertFalse(store.exceedsViewingLimit(log))
+    store.showFile(rows)
+    store.previews.showDocument(rows, path: store.documentPath(rows), location: try XCTUnwrap(store.documentLocation))
+    let renderer = store.documentRenderer
+    try await waitUntil(seconds: 10, failing: "the table was asked for") { renderer.error != nil || renderer.displayedDocument != nil }
+    XCTAssertEqual(renderer.documentLimit, PreviewLimits.document, "a table is read up to the text limit")
+    XCTAssertFalse(store.exceedsViewingLimit(log), "a 5 MiB host text file still reads as text")
   }
 
   func testExportExactCopyCopiesAFileOverTheViewingLimit() async throws {

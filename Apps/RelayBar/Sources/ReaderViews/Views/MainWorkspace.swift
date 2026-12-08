@@ -171,7 +171,7 @@ private struct FileRow: View {
       if photo.format == .markdown || photo.format == .html {
         SourceSwitch(store: store, renderer: store.documentRenderer).padding(.leading, 12)
       } else {
-        StructuredSourceSwitch(store: store, previews: store.previews, photo: photo)
+        StructuredSourceSwitch(store: store, renderer: store.documentRenderer, path: store.documentPath(photo))
       }
       switch photo.format.viewer {
       case .page:
@@ -378,13 +378,14 @@ private struct AnchorView: NSViewRepresentable {
   func updateNSView(_ view: NSView, context: Context) { anchor.view = view }
 }
 
-/// Rendered or Source for a notebook or a table, while Notebook Preview or Table Preview renders it.
+/// Rendered or Source for a notebook or a table, once Notebook Preview or Table Preview has rendered it; not for one
+/// that reads as text.
 private struct StructuredSourceSwitch: View {
   @ObservedObject var store: LibraryStore
-  @ObservedObject var previews: ReaderComposition
-  let photo: PhotoItem
+  @ObservedObject var renderer: DocumentRenderer
+  let path: String
   var body: some View {
-    if previews.rendersStructured(photo) {
+    if let shown = renderer.displayedDocument, shown.path == path, shown.rendersStructured {
       SourceSwitch(store: store, renderer: store.documentRenderer).padding(.leading, 12)
     }
   }

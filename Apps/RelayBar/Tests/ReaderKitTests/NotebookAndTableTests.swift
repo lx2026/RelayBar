@@ -11,11 +11,15 @@ import XCTest
 /// Table Preview; with a plugin off, or a file over the limit, the file reads as text as before (Task 116).
 @MainActor
 final class NotebookAndTableTests: XCTestCase {
+  /// The folder the last `openLibrary` opened.
+  private var root: URL!
+
   private func openLibrary(_ files: [String: Data]) async throws -> LibraryStore {
     let temporary = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     let root = temporary.appendingPathComponent("Tables")
     addTeardownBlock { try? FileManager.default.removeItem(at: temporary) }
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    self.root = root
     for (name, data) in files { try data.write(to: root.appendingPathComponent(name)) }
     let model = try ModelContainer(for: LibraryRootRecord.self, FavoriteRecord.self,
       configurations: ModelConfiguration(isStoredInMemoryOnly: true))
@@ -50,7 +54,9 @@ final class NotebookAndTableTests: XCTestCase {
     return try await renderer.webView.evaluateJavaScript(script)
   }
 
-  func testEachFileGoesToItsFormatWhileItsPluginIsOn() async throws {
+  /// Each file keeps the kind it had before Task 116, a table text and a notebook another file, and is tried
+  /// rendered while its plugin is on; the bytes decide whether it renders (review of Task 116, findings A and B).
+  func testEachFileKeepsItsKindAndIsTriedRenderedWhileItsPluginIsOn() async throws {
     let store = try await openLibrary([
       "Rows.csv": Self.csv, "Rows.tsv": Data("a\tb\n1\t2\n".utf8),
       "Cells.ipynb": Data(##"{"cells":[{"cell_type":"markdown","source":"# Heading"}]}"##.utf8),
@@ -58,23 +64,25 @@ final class NotebookAndTableTests: XCTestCase {
       "Notes.txt": Data("plain".utf8)
     ])
     let previews = store.previews
-    func kind(_ name: String) throws -> String {
-      let photo = try XCTUnwrap(store.visiblePhotos.first { $0.name == name })
-      return previews.kind(for: photo)
-    }
-    XCTAssertEqual(try kind("Rows.csv"), "table")
-    XCTAssertEqual(try kind("Rows.tsv"), "table")
-    XCTAssertEqual(try kind("Cells.ipynb"), "notebook")
+    func photo(_ name: String) throws -> PhotoItem { try XCTUnwrap(store.visiblePhotos.first { $0.name == name }) }
+    func kind(_ name: String) throws -> String { previews.kind(for: try photo(name)) }
+    func tried(_ name: String) throws -> Bool { previews.mayRenderStructured(try photo(name)) }
+    XCTAssertEqual(try kind("Rows.csv"), "text")
+    XCTAssertEqual(try kind("Rows.tsv"), "text")
+    XCTAssertEqual(try kind("Cells.ipynb"), "file")
     XCTAssertEqual(try kind("Big.csv"), "text", "over 2 MiB a table reads as text, as before")
     XCTAssertEqual(try kind("Notes.txt"), "text")
-    XCTAssertTrue(previews.enabledKinds.isSuperset(of: ["notebook", "table"]))
+    XCTAssertTrue(try tried("Rows.csv") && tried("Rows.tsv") && tried("Cells.ipynb") && tried("Big.csv"))
+    XCTAssertFalse(try tried("Notes.txt"))
+    XCTAssertFalse(previews.enabledKinds.contains("notebook") || previews.enabledKinds.contains("table"))
 
     try await previews.setPlugin(ReaderPlugins.table, enabled: false)
     XCTAssertEqual(try kind("Rows.csv"), "text", "with Table Preview off a table reads as text")
-    XCTAssertEqual(try kind("Cells.ipynb"), "notebook")
+    XCTAssertFalse(try tried("Rows.csv"))
+    XCTAssertTrue(try tried("Cells.ipynb"))
     try await previews.setPlugin(ReaderPlugins.notebook, enabled: false)
     XCTAssertEqual(try kind("Cells.ipynb"), "file", "with Notebook Preview off a notebook reads as text")
-    XCTAssertFalse(previews.enabledKinds.contains("notebook") || previews.enabledKinds.contains("table"))
+    XCTAssertFalse(try tried("Cells.ipynb"))
   }
 
   func testATableAndANotebookShowRenderedAndAsTextWithThePluginOff() async throws {
@@ -96,6 +104,7 @@ final class NotebookAndTableTests: XCTestCase {
     store.setShowsDocumentSource(true)
     let renderer = store.documentRenderer
     try await waitUntil(seconds: 10, failing: "the source is drawn") { renderer.displayedDocument?.kind == .text }
+    XCTAssertEqual(renderer.displayedDocument?.rendersStructured, true, "Source keeps the switch to go back")
     store.setShowsDocumentSource(false)
     try await waitUntil(seconds: 10, failing: "the notebook is drawn again") { renderer.displayedDocument?.kind == .html }
 
@@ -160,5 +169,72 @@ final class NotebookAndTableTests: XCTestCase {
     try await waitUntil(seconds: 10, failing: "the comment is found again") { comments.entries.first?.placement == .found }
     comments.setTarget(nil); composition.documentRenderer.stop(); await composition.documentRenderer.finishStopping()
     window.contentView = nil; await composition.stop()
+  }
+
+  // MARK: Review of Task 116, items 1 to 3
+
+  private func photo(_ name: String, in store: LibraryStore) throws -> PhotoItem {
+    try XCTUnwrap(store.visiblePhotos.first { $0.name == name })
+  }
+
+  /// Shows `photo` as the file view does and waits until its page is drawn, failing with the reader's error if it is
+  /// not; answers the error and the text of the page's `article pre`, nil for a page that has none.
+  private func showSettled(_ photo: PhotoItem, in store: LibraryStore) async throws -> (error: String?, text: String?) {
+    let renderer = store.documentRenderer
+    let window = QuietWindow(size: NSSize(width: 700, height: 500), styleMask: [.titled])
+    window.contentView = renderer.webView
+    defer { window.contentView = nil }
+    store.showFile(photo)
+    let path = store.documentPath(photo), location = store.documentLocation
+    store.previews.showDocument(photo, path: path, location: try XCTUnwrap(location))
+    try await waitUntil(seconds: 10, failing: "\(photo.name) is drawn: \(renderer.error ?? "no error")") {
+      renderer.isShowing(path: path, location: location)
+    }
+    let text = try await renderer.webView.evaluateJavaScript("document.querySelector('article pre')?.textContent ?? null") as? String
+    return (renderer.error, text)
+  }
+
+  /// Finding A: a table or notebook within 2 MiB that the shared page refuses reads as text exactly as before Task
+  /// 116, with no error; a valid one renders.
+  func testAFileTheRenderedPageRefusesReadsAsTextWithNoError() async throws {
+    let many = String(repeating: Array(repeating: "0", count: 100).joined(separator: ",") + "\n", count: 2_000)
+    let long = #"{"nbformat": 4, "nbformat_minor": 5, "metadata": {}, "cells": ["#
+      + Array(repeating: #"{"cell_type": "code", "source": "1", "outputs": []}"#, count: 2_100).joined(separator: ", ") + "]}"
+    let refused: [String: String] = [
+      "Many.csv": many,
+      "Screen.csv": "size,label\n\"5\" screen,small\n",
+      "Notes.csv": "\"Draft\" by the team, read before Friday\n",
+      "Old.ipynb": ##"{"nbformat": 3, "nbformat_minor": 0, "metadata": {}, "worksheets": [{"cells": [{"cell_type": "markdown", "source": ["# Old"]}]}]}"##,
+      "Long.ipynb": long
+    ]
+    XCTAssertLessThan(many.utf8.count, StructuredPreview.limit)
+    var files = refused.mapValues { Data($0.utf8) }
+    files["Rows.csv"] = Self.csv
+    let store = try await openLibrary(files)
+    for name in refused.keys.sorted() {
+      guard let shown = try? await showSettled(try photo(name, in: store), in: store) else { continue }
+      XCTAssertNil(shown.error, name)
+      XCTAssertEqual(shown.text, refused[name], "\(name) reads as text, as before")
+      XCTAssertEqual(store.documentRenderer.displayedDocument?.kind, .text, name)
+      XCTAssertEqual(store.documentRenderer.displayedDocument?.rendersStructured, false, "\(name) offers no Rendered/Source switch")
+    }
+    let shown = try await showSettled(try photo("Rows.csv", in: store), in: store)
+    XCTAssertNil(shown.error)
+    XCTAssertNil(shown.text, "a valid table renders")
+    XCTAssertEqual(store.documentRenderer.displayedDocument?.kind, .html)
+    XCTAssertEqual(store.documentRenderer.displayedDocument?.rendersStructured, true)
+  }
+
+  /// Finding B: a table listed under 2 MiB whose bytes are over it when read reads as text, with no error.
+  func testATableThatGrewPastTheRenderedLimitReadsAsText() async throws {
+    let store = try await openLibrary(["Grown.csv": Self.csv])
+    let grown = try photo("Grown.csv", in: store)
+    let big = "a,b\n" + String(repeating: "1,2\n", count: StructuredPreview.limit / 4 + 1)
+    try Data(big.utf8).write(to: root.appendingPathComponent("Grown.csv"))
+    let shown = try await showSettled(grown, in: store)
+    XCTAssertNil(shown.error)
+    XCTAssertEqual(shown.text?.utf8.count, big.utf8.count)
+    XCTAssertEqual(store.documentRenderer.displayedDocument?.rendersStructured, false)
+    XCTAssertEqual(store.documentRenderer.documentLimit, PreviewLimits.document, "a table is read up to the text limit")
   }
 }

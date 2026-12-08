@@ -31,6 +31,8 @@ public enum DocumentHTML {
     var formattedJSON = false
     /// True when a notebook or a table shows rendered rather than as its own text.
     var structured = false
+    /// True when the file has a rendered form, shown here or behind Source: a notebook or a table its plugin renders.
+    var rendersStructured = false
   }
   /// `referenceToken` is carried by the page's Copy links so the renderer can tell them from links a document wrote.
   public static func markdown(_ source: String, referenceToken: String, paper: DocumentPaper) -> String {
@@ -57,13 +59,13 @@ public enum DocumentHTML {
                                        paper: DocumentPaper, positions: Bool = false, structured: Bool = false) throws -> Page {
     guard data.count <= DocumentResources.documentLimit else { throw HostError("Document exceeds 10 MiB.") }
     guard !data.contains(0), let source = String(data: data, encoding: .utf8) else { throw HostError("No text preview.") }
-    // The same pages as the mobile app's, under the reader's palette so the paper is the column's.
-    if structured, !asSource, PreviewFileTypes.notebook.contains(ext.lowercased()) {
-      return Page(html: try StructuredPreview.notebook(data) + "<style>\(palette(paper))</style>", structured: true)
-    }
-    if structured, !asSource, PreviewFileTypes.table.contains(ext.lowercased()) {
-      let table = try StructuredPreview.table(data, delimiter: ext.lowercased() == "tsv" ? "\t" : ",")
-      return Page(html: table + "<style>\(palette(paper))</style>", structured: true)
+    // The same pages as the mobile app's, under the reader's palette so the paper is the column's. A file the page
+    // refuses, or one over its limit, reads as text below, exactly as before Task 116.
+    if structured, let rendered = structuredPage(data, extension: ext.lowercased()) {
+      if !asSource { return Page(html: rendered + "<style>\(palette(paper))</style>", structured: true, rendersStructured: true) }
+      var page = try preparedPage(data, extension: ext, referenceToken: referenceToken, source: true, paper: paper)
+      page.rendersStructured = true
+      return page
     }
     if !asSource, PreviewFileTypes.markdown.contains(ext.lowercased()) {
       return renderedMarkdown(source, referenceToken: referenceToken, paper: paper, positions: positions)
@@ -75,6 +77,14 @@ public enum DocumentHTML {
                   formattedJSON: true)
     }
     return Page(html: "<style>\(theme(paper))</style><article><pre>\(MarkdownRenderer.escaped(source))</pre></article>")
+  }
+  /// A notebook or a table as the shared page draws it; nil for another file, one over `StructuredPreview.limit` or
+  /// one the page refuses.
+  static func structuredPage(_ data: Data, extension ext: String) -> String? {
+    guard data.count <= StructuredPreview.limit else { return nil }
+    if PreviewFileTypes.notebook.contains(ext) { return try? StructuredPreview.notebook(data) }
+    if PreviewFileTypes.table.contains(ext) { return try? StructuredPreview.table(data, delimiter: ext == "tsv" ? "\t" : ",") }
+    return nil
   }
   /// The JSON in `data` indented, keys sorted, by the rule every reader shares; nil when it is too large or does not parse.
   public static func prettyJSON(_ data: Data) -> String? { MarkdownRenderer.prettyJSON(data) }

@@ -96,7 +96,8 @@ import WebKit
   private let parser = DocumentParser()
   private let client: (any RemoteAssetServing)?
   public private(set) var documentLimit = DocumentResources.documentLimit
-  /// A notebook or a table on show is rendered as one (Notebook Preview, Table Preview); otherwise it is text.
+  /// A notebook or a table on show is tried rendered (Notebook Preview, Table Preview); it reads as text when its bytes
+  /// are over `StructuredPreview.limit` or the page refuses them.
   public private(set) var structured = false
   private var work = EffectScope()
   private var retirement: Task<Void, Never>?
@@ -364,7 +365,8 @@ import WebKit
       pendingPage = (navigation, location, path)
       // A notebook or a table shows its content in another shape than the file's text, as formatted JSON does.
       pendingDocument = DisplayedDocument(location: location, path: path, data: data, showsSource: showsSource, positioned: page.positioned,
-                                          formattedJSON: page.formattedJSON || page.structured)
+                                          formattedJSON: page.formattedJSON || page.structured,
+                                          rendersStructured: page.rendersStructured)
     } catch {
       guard generation == token, !Task.isCancelled else { return }
       self.error = (error as NSError).domain == NSCocoaErrorDomain && (error as NSError).code == CocoaError.fileReadNoSuchFile.rawValue

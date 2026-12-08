@@ -1,5 +1,6 @@
 import RemoteFileProtocol
 import AppKit
+import DocumentReview
 import HouseStyle
 import MarkdownRendering
 import SwiftData
@@ -466,8 +467,10 @@ final class DocumentPreviewTests: XCTestCase {
     let listing = try await features.client.list(source: source, path: "/project")
     let table = try XCTUnwrap(listing.files.first { $0.name == "rows.tsv" })
     let notebook = try XCTUnwrap(listing.files.first { $0.name == "cells.ipynb" })
-    XCTAssertEqual(features.kind(for: table), "table")
-    XCTAssertEqual(features.kind(for: notebook), "notebook")
+    // Each keeps the kind it had before Task 116 and is tried rendered while its plugin is on.
+    XCTAssertEqual(features.kind(for: table), "text")
+    XCTAssertEqual(features.kind(for: notebook), "file")
+    XCTAssertTrue(features.mayRenderStructured(table) && features.mayRenderStructured(notebook))
     let renderer = features.documentRenderer
     let window = QuietWindow(size: NSSize(width: 900, height: 700), styleMask: [.titled])
     window.contentView = renderer.webView
@@ -478,6 +481,50 @@ final class DocumentPreviewTests: XCTestCase {
     try await waitFor(renderer, "document.querySelector('h2')?.textContent === 'From the host'")
     let fetched = await fixture.fetches
     XCTAssertTrue(fetched.contains("rows.tsv") && fetched.contains("cells.ipynb"), "\(fetched)")
+    await features.stop()
+  }
+
+  /// A host table whose bytes pass 2 MiB while its listed size is below reads as text, as every table did before
+  /// Task 116, up to the text limit: when it grows under a page on show and the refresh poll reads it again, and when
+  /// it had already grown when it was opened. Neither shows an error (review of Task 116, findings B and E).
+  @MainActor func testAHostTableThatGrowsPastTheRenderedLimitReadsAsText() async throws {
+    QuietWindow.prepareTestProcess()
+    let root = try root(), fixture = DocumentBrokerFixture(root: root)
+    let small = Data("a,b\n1,2\n".utf8)
+    let big = Data(("a,b\n" + String(repeating: "1,2\n", count: StructuredPreview.limit / 4 + 1)).utf8)
+    await fixture.put("rows.csv", small)
+    await fixture.put("late.csv", small)
+    let features = ReaderComposition(link: ReaderRemoteLink(host: fixture.host))
+    _ = try await features.client.catalog()
+    let source = HostSource(id: String(repeating: "d", count: 64), name: "Documents")
+    let listing = try await features.client.list(source: source, path: "/project")
+    let rows = try XCTUnwrap(listing.files.first { $0.name == "rows.csv" })
+    let late = try XCTUnwrap(listing.files.first { $0.name == "late.csv" })
+    let renderer = features.documentRenderer
+    let window = QuietWindow(size: NSSize(width: 900, height: 700), styleMask: [.titled])
+    window.contentView = renderer.webView
+    defer { window.contentView = nil }
+    features.showDocument(rows, path: "rows.csv", location: .remote(source, "/project"))
+    try await waitFor(renderer, "document.querySelectorAll('td').length === 2")
+    XCTAssertEqual(renderer.documentLimit, DocumentResources.documentLimit, "a table is read up to the text limit")
+
+    // The host's copy grows past 2 MiB; the 3-second poll reads it again.
+    await fixture.replace("rows.csv", big)
+    await renderer.refresh()
+    try await waitFor(renderer, "document.querySelector('article pre')?.textContent.length === \(big.count)")
+    XCTAssertNil(renderer.error)
+    XCTAssertEqual(renderer.displayedDocument?.kind, .text)
+    // Retry reads it again, with the same outcome.
+    let loads = renderer.finishedLoads
+    renderer.retry()
+    try await waitUntil(failing: "Retry reads the table again: \(renderer.error ?? "no error")") { renderer.finishedLoads > loads }
+    XCTAssertNil(renderer.error)
+
+    // A table listed small that had grown by the time it is opened.
+    await fixture.replace("late.csv", big)
+    features.showDocument(late, path: "late.csv", location: .remote(source, "/project"))
+    try await waitFor(renderer, "location.pathname.endsWith('late.csv') && document.querySelector('article pre')?.textContent.length === \(big.count)")
+    XCTAssertNil(renderer.error)
     await features.stop()
   }
 
@@ -578,16 +625,20 @@ private actor DocumentBrokerFixture {
     "unused.mp4": Data("not requested".utf8)
   ]
   var version = 0
+  /// A file replaced on the host after it was listed, by how many times.
+  var versions: [String: Int] = [:]
   /// How long each fetch takes, for a slow host.
   var fetchDelay: Duration = .zero
   init(root: URL) { self.root = root }
   func setFetchDelay(_ delay: Duration) { fetchDelay = delay }
   func put(_ name: String, _ data: Data) { files[name] = data }
+  /// The host's copy changes after it was listed, as a file being written does.
+  func replace(_ name: String, _ data: Data) { files[name] = data; versions[name, default: 0] += 1 }
   func changeData() { files["data.json"] = Data(#"{"value":99}"#.utf8); version += 1 }
   func disconnect() { offline = true }
   func reconnect() { offline = false }
   func entry(_ name: String) -> HostEntry {
-    HostEntry(name: name, path: "/project/" + name, directory: false, size: Int64(files[name]!.count), modified: "0", fingerprint: name + "-\(name == "data.json" ? version : 0)")
+    HostEntry(name: name, path: "/project/" + name, directory: false, size: Int64(files[name]!.count), modified: "0", fingerprint: name + "-\(name == "data.json" ? version : versions[name, default: 0])")
   }
   nonisolated var host: HostFixture {
     HostFixture(catalog: {

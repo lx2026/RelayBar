@@ -1,7 +1,6 @@
 import AppKit
 import Combine
 import Composition
-import DocumentReview
 import HouseStyle
 import PreviewSupport
 import SwiftData
@@ -37,6 +36,8 @@ public struct ReaderPreviewRequest {
     var location: DocumentLocation?
     var path: String?
     var downloadOriginal = true
+    /// A notebook or a table whose plugin is on: the renderer shows it rendered if its bytes allow, else as text.
+    var structured = false
 }
 
 // MARK: - Preview features, written once and mounted in both worlds
@@ -83,11 +84,10 @@ struct MediaPreviewFormat: Feature {
     }
 }
 
-/// Markdown, HTML, text and other-file previews in the shared document renderer. `structured` renders a notebook or a
-/// table as the mobile app does (`StructuredPreview`), in the same page viewer.
+/// Markdown, HTML, text and other-file previews in the shared document renderer. A notebook or a table is served by
+/// the format of its kind, text or other file, with that kind's limit; the request says whether to try it rendered.
 struct DocumentPreviewFormat: Feature {
     let descriptor: PreviewDescriptor
-    var structured = false
     @Need(ReaderServices.Previews.self) var previews
     @Need(ReaderServices.Documents.self) var documents
     @Need(ReaderServices.LocalAccess.self) var access
@@ -95,7 +95,6 @@ struct DocumentPreviewFormat: Feature {
 
     func run(_ context: FeatureContext) async throws {
         let remote = source.isRemote, documents = documents, access = access, limit = Int(descriptor.maximumBytes)
-        let structured = structured
         try previews.register(descriptor, in: context) { request in
             try context.checkActive()
             guard (request.photo.remote != nil) == remote else { throw CompositionError("Preview location changed.") }
@@ -104,11 +103,19 @@ struct DocumentPreviewFormat: Feature {
             if case .local(let root) = location { lease = try access.acquire([root], rootID: request.photo.rootID) }
             else { lease = nil }
             let renderer = documents.renderer
-            renderer.show(path: path, location: location, maximumBytes: limit, structured: structured)
+            renderer.show(path: path, location: location, maximumBytes: limit, structured: request.structured)
             return PreviewResource(ReaderPreviewContent(document: renderer), stop: { renderer.stop() },
                                    dispose: { await renderer.finishStopping(); lease?.release() })
         }
     }
+}
+
+/// Notebook Preview or Table Preview, while it is on: the plugin's part of the tree, as the Plugins window maps it. The
+/// format of the file's kind reads the file; like that format, this node waits in the remote realm for a session.
+struct StructuredPreviewPlugin: Feature {
+    let id: String
+    @Need(ReaderServices.MediaSource.self) var source
+    func run(_ context: FeatureContext) async throws {}
 }
 
 /// Video playback through the shared player. A remote video is fetched through the session first.
@@ -228,7 +235,6 @@ public final class ReaderComposition: ObservableObject {
     public var enabledKinds: Set<String> {
         let document = preferences.store.value
         return Set(Self.descriptors.filter { document.preview($0.id).enabled }.map(\.id))
-            .union(Self.structuredFormats.filter { settings.plugins.isEnabled($0.plugin) }.map(\.descriptor.id))
     }
     /// True while a session is available to the shell, from RelayBar or from a fixture.
     public var remoteAvailable: Bool { remoteAccess.value != nil }
@@ -257,13 +263,13 @@ public final class ReaderComposition: ObservableObject {
         .init(id: "file", title: "Other files", extensions: ["*"], maximumBytes: Int64(PreviewLimits.document))
     ]
 
-    /// Notebooks and tables, each while its plugin is on, as the mobile app names and limits them. A larger file, or
-    /// one whose plugin is off, is read as text by the kind it had before.
-    static let structuredFormats: [(descriptor: PreviewDescriptor, plugin: PluginDescriptor)] = [
-        (.init(id: "notebook", title: "Notebook", extensions: PreviewFileTypes.notebook,
-               maximumBytes: Int64(StructuredPreview.limit)), ReaderPlugins.notebook),
-        (.init(id: "table", title: "Table", extensions: PreviewFileTypes.table,
-               maximumBytes: Int64(StructuredPreview.limit)), ReaderPlugins.table)
+    /// Notebooks and tables, each rendered while its plugin is on (Notebook Preview, Table Preview). The file keeps
+    /// the kind it had before Task 116, a notebook another file and a table text, and is read with that kind's limit;
+    /// it renders only if its bytes are within `StructuredPreview.limit` and the page accepts them, else it reads as
+    /// text, as before. With that kind off in Settings the file has no preview, as before.
+    static let structuredPlugins: [(plugin: PluginDescriptor, feature: String, extensions: Set<String>)] = [
+        (ReaderPlugins.notebook, "preview.notebook", PreviewFileTypes.notebook),
+        (ReaderPlugins.table, "preview.table", PreviewFileTypes.table)
     ]
 
     /// `connector` reaches the app's remote-file service; with neither a connector nor a `link`, remote folders are
@@ -331,15 +337,8 @@ public final class ReaderComposition: ObservableObject {
             FeatureNode("metadata") { MetadataFeature(operations: operations) },
             FeatureNode("previews") { PreviewHostFeature(registries: registries) }
         ]
-        let tables = plugins.isEnabled(ReaderPlugins.table)
         for base in Self.descriptors where document.preview(base.id).enabled {
-            var current = document.descriptor(base, extendedImages: extendedImages)
-            // A table goes to its own format while Table Preview is on; a larger one still opens as text, by kind.
-            if base.id == "text", tables {
-                current = PreviewDescriptor(id: current.id, title: current.title,
-                                            extensions: current.extensions.subtracting(PreviewFileTypes.table),
-                                            maximumBytes: current.maximumBytes)
-            }
+            let current = document.descriptor(base, extendedImages: extendedImages)
             if base.id == "image" || base.id == "video" {
                 nodes.append(FeatureNode("preview.\(base.id)") { MediaPreviewFormat(descriptor: current) })
             } else {
@@ -347,9 +346,9 @@ public final class ReaderComposition: ObservableObject {
             }
             if base.id == "video" { nodes.append(FeatureNode("playback.video") { VideoPlaybackFormat(descriptor: current) }) }
         }
-        for format in Self.structuredFormats where plugins.isEnabled(format.plugin) {
-            let descriptor = format.descriptor
-            nodes.append(FeatureNode("preview.\(descriptor.id)") { DocumentPreviewFormat(descriptor: descriptor, structured: true) })
+        for format in Self.structuredPlugins where plugins.isEnabled(format.plugin) {
+            let id = format.plugin.id
+            nodes.append(FeatureNode(format.feature) { StructuredPreviewPlugin(id: id) })
         }
         if plugins.isEnabled(ReaderPlugins.promptSearch) {
             nodes.append(FeatureNode("prompt-search") { PromptSearchFeature() })
@@ -430,25 +429,28 @@ public final class ReaderComposition: ObservableObject {
         }
     }
 
-    /// The preview format that serves the file: its kind, or a notebook or a table while that plugin is on and the
-    /// file is within its limit.
+    /// The preview format that serves the file: its kind. A notebook is another file and a table is text, whether or
+    /// not its plugin renders it.
     public func kind(for photo: PhotoItem) -> String {
         switch photo.format.viewer {
         case .image: return "image"
         case .video: return "video"
         case .page:
-            let ext = (photo.name as NSString).pathExtension.lowercased()
-            if let format = Self.structuredFormats.first(where: { $0.descriptor.extensions.contains(ext) }),
-               settings.plugins.isEnabled(format.plugin), photo.fileSize <= format.descriptor.maximumBytes {
-                return format.descriptor.id
-            }
             switch photo.format { case .markdown: return "markdown"; case .html: return "html"; case .text: return "text"; default: return "file" }
         }
     }
 
-    /// True when the file shows as a rendered notebook or table, which has a Source view as Markdown and HTML do.
-    public func rendersStructured(_ photo: PhotoItem) -> Bool {
-        Self.structuredFormats.contains { $0.descriptor.id == kind(for: photo) }
+    /// The plugin that may render the file, Notebook Preview or Table Preview, whether on or off; nil for any other file.
+    func structuredPlugin(for photo: PhotoItem) -> PluginDescriptor? {
+        let ext = (photo.name as NSString).pathExtension.lowercased()
+        return Self.structuredPlugins.first { $0.extensions.contains(ext) }?.plugin
+    }
+
+    /// True when the reader tries the file rendered: its plugin is on and its kind is on in Settings. Whether it
+    /// renders is known once its bytes are read (`DisplayedDocument.rendersStructured`).
+    public func mayRenderStructured(_ photo: PhotoItem) -> Bool {
+        guard let plugin = structuredPlugin(for: photo) else { return false }
+        return settings.plugins.isEnabled(plugin) && enabledKinds.contains(kind(for: photo))
     }
 
     // MARK: Lifecycle
@@ -587,7 +589,7 @@ public final class ReaderComposition: ObservableObject {
                 try await start(); try Task.checkCancellation()
                 if photo.remote != nil, !remoteAvailable { try await link.connect() }
                 let session = try await (photo.remote == nil ? registry : remoteRegistry).open(kind: kind(for: photo), bytes: photo.fileSize,
-                    request: ReaderPreviewRequest(photo: photo, location: location, path: path))
+                    request: ReaderPreviewRequest(photo: photo, location: location, path: path, structured: mayRenderStructured(photo)))
                 guard documentGeneration == token, !Task.isCancelled, !session.isClosed else { await session.close(); return }
                 documentSession = session
                 session.onClose = { [weak self, weak session] in

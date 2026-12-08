@@ -12,10 +12,14 @@ public struct DisplayedDocument: Equatable, Sendable {
   public let path: String
   public let data: Data
   public let kind: CommentPageKind
+  /// A notebook or a table its plugin renders, shown rendered or behind Source; false when it reads as text.
+  public let rendersStructured: Bool
 
   /// `formattedJSON`: the page shows the JSON re-indented, so a passage is placed by its words, as on an HTML page.
-  init(location: DocumentLocation, path: String, data: Data, showsSource: Bool, positioned: String?, formattedJSON: Bool = false) {
+  init(location: DocumentLocation, path: String, data: Data, showsSource: Bool, positioned: String?, formattedJSON: Bool = false,
+       rendersStructured: Bool = false) {
     id = UUID(); self.location = location; self.path = path; self.data = data
+    self.rendersStructured = rendersStructured
     let ext = (path as NSString).pathExtension.lowercased()
     if let positioned, !showsSource { kind = .markdown(positioned: positioned) }
     else if !showsSource, PreviewFileTypes.html.contains(ext) || formattedJSON { kind = .html }
