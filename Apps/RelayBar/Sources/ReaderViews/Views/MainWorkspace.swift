@@ -522,6 +522,8 @@ struct OutlineRail: View {
   let choose: (Int) -> Void
   let location: String
   let changed: String?
+  /// A file's details in place of where it is and when it changed, as a PDF's under its outline.
+  var details: AnyView?
   var body: some View {
     ScrollView(.vertical) {
       VStack(alignment: .leading, spacing: 0) {
@@ -544,13 +546,17 @@ struct OutlineRail: View {
           .help(heading.title)
           .accessibilityAddTraits(isOn ? .isSelected : [])
         }
-        VStack(alignment: .leading, spacing: 0) {
-          Text(location)
-          if let changed { Text(changed) }
+        if let details {
+          details
+        } else {
+          VStack(alignment: .leading, spacing: 0) {
+            Text(location)
+            if let changed { Text(changed) }
+          }
+          .font(.system(size: 11.5)).lineSpacing(2).foregroundStyle(ReaderPalette.muted)
+          .lineLimit(2).truncationMode(.middle)
+          .padding(.top, 16)
         }
-        .font(.system(size: 11.5)).lineSpacing(2).foregroundStyle(ReaderPalette.muted)
-        .lineLimit(2).truncationMode(.middle)
-        .padding(.top, 16)
       }
       .padding(.top, 10).padding(.bottom, 24)
       .frame(maxWidth: .infinity, alignment: .leading)

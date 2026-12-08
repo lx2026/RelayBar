@@ -14,8 +14,24 @@ struct DetailsRail: View {
   private var hasEmbeddedGeneration: Bool {
     store.metadata.prompt != nil || store.metadata.negativePrompt != nil || !store.metadata.aiGeneration.isEmpty
   }
+  /// Under another rail's rows, as a PDF's details under its outline: the details alone, without a scroll view of their own.
+  var embedded = false
   var body: some View {
-    ScrollView(.vertical) {
+    if embedded {
+      rows
+    } else {
+      ScrollView(.vertical) {
+        rows
+          .padding(.top, 10).padding(.bottom, 24)
+          .frame(maxWidth: .infinity, alignment: .leading)
+          .overlayScroller()
+      }
+      .scrollIndicators(.automatic)
+      .id(photo.id)
+    }
+  }
+
+  private var rows: some View {
       VStack(alignment: .leading, spacing: 0) {
         if photo.sidecar != nil, sidecar.hasGeneration {
           GenerationSection(title: hasEmbeddedGeneration ? "Generation · JSON" : "Generation", rows: sidecar.rows,
@@ -48,12 +64,6 @@ struct DetailsRail: View {
           }
         }
       }
-      .padding(.top, 10).padding(.bottom, 24)
-      .frame(maxWidth: .infinity, alignment: .leading)
-      .overlayScroller()
-    }
-    .scrollIndicators(.automatic)
-    .id(photo.id)
   }
 
   /// The muted lines that close the rail: the kind with the pixel size, then when the file last changed.

@@ -222,6 +222,37 @@ final class PDFViewerTests: XCTestCase {
     await features.stop()
   }
 
+  /// A PDF shows the details it showed before it had a viewer, its type and file size among them, and its outline
+  /// above them when it has one and there is room, as a Markdown file's "On this page" has its headings above where it
+  /// is and when it changed. Shown until Hide Details, which hides both.
+  func testAPDFShowsItsDetailsAndItsOutlineWithThem() async throws {
+    QuietWindow.prepareTestProcess()
+    let (store, catalog) = try await openLibrary(["Report.pdf": PDFFixtures.make(), "Plain.pdf": PDFFixtures.pages(2)])
+    let host = NSHostingView(rootView: ReaderRootView(store: store, modelContainer: catalog))
+    let window = QuietWindow(size: NSSize(width: 1400, height: 760), styleMask: [.titled, .fullSizeContentView])
+    window.contentView = host
+    window.orderInOffscreen()
+    defer { window.orderOut(nil); window.contentView = nil }
+    store.showFile(try photo("Plain.pdf", in: store))
+    try await waitUntil(seconds: 10, failing: "the PDF's details are read") {
+      store.metadata.identity.contains { $0.label == "File size" }
+    }
+    XCTAssertTrue(store.showsInfo, "a PDF's details show until Hide Details, as a Markdown file's outline does")
+    XCTAssertTrue(store.metadata.identity.contains { $0.label == "Type" })
+    let room = DocumentReader.outlineRoom
+    XCTAssertEqual(PDFReader.rail(showsRail: true, outline: false, shown: true, width: room), .details,
+                   "a PDF with no outline shows its details")
+    XCTAssertEqual(PDFReader.rail(showsRail: true, outline: true, shown: true, width: room), .outline,
+                   "a PDF with an outline shows it with its details under it")
+    XCTAssertEqual(PDFReader.rail(showsRail: true, outline: true, shown: true, width: room - 1), .details,
+                   "with no room for the outline, the details alone")
+    XCTAssertEqual(PDFReader.rail(showsRail: true, outline: true, shown: false, width: room), .details,
+                   "while it is read, its details")
+    XCTAssertEqual(PDFReader.rail(showsRail: false, outline: true, shown: true, width: room), PDFRail.none)
+    store.toggleInfo()
+    XCTAssertFalse(store.showsInfo, "Hide Details hides both")
+  }
+
   func testAHostPDFOf11MiBOpensAndOneOver100MiBIsRefusedUnread() async throws {
     QuietWindow.prepareTestProcess()
     let root = FileManager.default.temporaryDirectory.appendingPathComponent("ReaderPDFHost-\(UUID())")

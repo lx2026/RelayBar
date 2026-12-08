@@ -21,6 +21,13 @@ struct PDFReader: View {
   @Environment(\.contentSwap) private var contentSwap
   @State private var retry = 0
 
+  /// What stands beside the pages: the outline with the details under it when the PDF on show has one and there is
+  /// room, else the details alone, as the PDF had before it had a viewer.
+  static func rail(showsRail: Bool, outline: Bool, shown: Bool, width: CGFloat) -> PDFRail {
+    guard showsRail else { return .none }
+    return outline && shown && width >= DocumentReader.outlineRoom ? .outline : .details
+  }
+
   var body: some View {
     let find = store.documentRenderer.find
     VStack(spacing: 0) {
@@ -29,8 +36,10 @@ struct PDFReader: View {
         // The file on show, or the one before while it is held as a picture (Task 119).
         let live = model.shownFile == photo.id && model.failure == nil
         let holding = model.swap.isHolding && model.outgoing != nil
-        let rail = showsRail && !model.outline.isEmpty && (live || holding)
-          && geometry.size.width >= DocumentReader.outlineRoom
+        // The outline with the details under it when it has one and there is room, else the details alone, as the PDF
+        // had before it had a viewer.
+        let rail = Self.rail(showsRail: showsRail, outline: !model.outline.isEmpty, shown: live || holding,
+                             width: geometry.size.width)
         HStack(alignment: .top, spacing: 0) {
           ZStack {
             PDFPages(model: model, store: store)
@@ -72,15 +81,24 @@ struct PDFReader: View {
             }
           }
           .animation(Motion.fade(Motion.content, .arrive), value: model.swap.phase)
-          if rail {
+          switch rail {
+          case .outline:
             OutlineRail(rows: model.outline.map { OutlineRow(title: $0.title, nested: $0.level > 1) },
                         active: model.activeEntry, choose: model.go,
                         location: "\(store.rootName) / \(store.documentPath(photo))",
-                        changed: ChangeTracking.modificationDate(of: photo).map(ReaderFormat.relative.string(from:)))
+                        changed: ChangeTracking.modificationDate(of: photo).map(ReaderFormat.relative.string(from:)),
+                        details: AnyView(DetailsRail(photo: photo, store: store, embedded: true)))
               .allowsHitTesting(live)
               .frame(width: ReaderMetrics.outlineWidth)
               .padding(.leading, 16).padding(.trailing, 36).padding(.top, 16)
               .transition(.opacity)
+          case .details:
+            DetailsRail(photo: photo, store: store)
+              .frame(width: ReaderMetrics.railWidth)
+              .padding(.leading, 24).padding(.trailing, ReaderMetrics.readerLeading)
+              .transition(.opacity)
+          case .none:
+            EmptyView()
           }
         }
         .animation(Motion.movement(Motion.space), value: rail)
@@ -97,6 +115,9 @@ struct PDFReader: View {
     .onDisappear { model.close(find: find) }
   }
 }
+
+/// What stands beside a PDF's pages: its outline with its details under it, its details alone, or nothing.
+enum PDFRail { case none, details, outline }
 
 /// What the PDF viewer has on show: the PDF read, its outline and find, the page being read, or why it failed.
 @MainActor final class PDFReaderModel: ObservableObject {

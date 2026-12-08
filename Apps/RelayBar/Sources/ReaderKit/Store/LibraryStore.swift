@@ -64,7 +64,8 @@ public final class LibraryStore: ObservableObject {
     if photo.format == .markdown { return showsDocumentOutline }
     switch photo.format.viewer {
     case .page: return showsDocumentInfo
-    // A PDF's details are its outline in "On this page", as a Markdown file's are; off, it is another file.
+    // A PDF's details stand with its outline in "On this page", shown until Hide Details as a Markdown file's are;
+    // off, it is another file.
     case .pdf: return previews.showsPDF(photo) ? showsDocumentOutline : showsDocumentInfo
     case .image, .video: return showsMediaInfo
     }
