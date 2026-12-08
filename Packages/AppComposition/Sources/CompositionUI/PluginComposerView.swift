@@ -176,7 +176,7 @@ private struct FeatureMap: View {
                             .onTapGesture { composer.selection = nil }
                     }
                     .onAppear { reveal(composer.selection, with: reader) }
-                    .onChange(of: composer.selection) { reveal($0, with: reader) }
+                    .onChange(of: composer.selection) { _, selection in reveal(selection, with: reader) }
                 }
             }
             Legend()

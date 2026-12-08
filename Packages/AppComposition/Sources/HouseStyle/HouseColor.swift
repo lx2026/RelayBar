@@ -81,11 +81,11 @@ enum HouseFormTracking {
 
     static func read() {
         guard usesObservation else { return }
-        if #available(macOS 14, *) { ObservedForm.shared.read() }
+        ObservedForm.shared.read()
     }
 
     @MainActor static func changed(to form: HouseForm) {
-        if #available(macOS 14, *) { ObservedForm.shared.changed() }
+        ObservedForm.shared.changed()
         legacy.value = form
     }
 
@@ -96,7 +96,6 @@ enum HouseFormTracking {
 }
 
 /// Registers a read of the form with Observation, which SwiftUI tracks in every body it draws.
-@available(macOS 14, *)
 private final class ObservedForm: Observable, @unchecked Sendable {
     static let shared = ObservedForm()
     private let registrar = ObservationRegistrar()

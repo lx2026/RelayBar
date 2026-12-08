@@ -3,7 +3,7 @@ import PackageDescription
 
 let package = Package(
     name: "AppComposition",
-    platforms: [.macOS(.v13), .iOS("27.0")],
+    platforms: [.macOS(.v14), .iOS("27.0")],
     products: [
         .library(name: "DocumentReview", targets: ["DocumentReview"]),
         .library(name: "Composition", targets: ["Composition", "CompositionUI"]),
