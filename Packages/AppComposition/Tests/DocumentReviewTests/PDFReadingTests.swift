@@ -40,7 +40,7 @@ final class PDFReadingTests: XCTestCase {
   @MainActor func testTheFindContractAnswersWithATally() throws {
     let find = PDFFind(reading: try PDFReading(data: PDFFixtures.make()))
     var shown: [Int] = []
-    find.show = { _, matches in shown.append(matches.count) }
+    find.show = { _, matches, _ in shown.append(matches.count) }
     var replies: [FindReply] = []
     find.find("tides", literal: false) { replies.append($0) }
     find.step(1) { replies.append($0) }

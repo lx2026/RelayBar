@@ -14,8 +14,11 @@ import MarkdownRendering
   @Published package var page = 0
   package private(set) var finder: PDFFind?
   private var loaded: UUID?
-  /// Draws the current match and every match; set by the view.
-  package var marks: ((PDFSelection?, [PDFSelection]) -> Void)?
+  private var loadedPath: String?
+  /// True when the PDF on show is the same file read again after it changed: the view keeps its page and zoom.
+  package private(set) var keepsPlace = false
+  /// Draws the current match and every match, and brings the current one into view when asked; set by the view.
+  package var marks: ((PDFSelection?, [PDFSelection], Bool) -> Void)?
   /// Goes to an outline entry; set by the view.
   package var jump: ((PDFOutlineEntry) -> Void)?
 
@@ -32,11 +35,16 @@ import MarkdownRendering
   package func load(_ doc: ReadDocument, find: ReaderFind) {
     guard loaded != doc.id else { return }
     loaded = doc.id
-    page = 0
+    // The same file read again after it changed keeps its page, zoom and match where they still exist.
+    let again = loadedPath == doc.path && reading != nil
+    loadedPath = doc.path
+    keepsPlace = again
+    if !again { page = 0 }
     do {
       let reading = try PDFReading(data: doc.file.data)
       let finder = PDFFind(reading: reading)
-      finder.show = { [weak self] current, matches in self?.marks?(current, matches) }
+      finder.show = { [weak self] current, matches, reveal in self?.marks?(current, matches, reveal) }
+      if again, let position = self.finder?.reading.position, position > 0 { finder.resume = position }
       self.reading = reading
       self.finder = finder
       failure = nil
@@ -60,6 +68,12 @@ import MarkdownRendering
     ReadDocument(
       path: path, format: .pdf, file: CachedFile(stamp: FileStamp(size: UInt64(data.count), directory: false), data: data, date: Date()),
       title: (path as NSString).lastPathComponent)
+  }
+
+  /// Draws the find's marks again without moving the page, for a view that has just taken the document.
+  package func remark() {
+    guard let reading, !reading.matches.isEmpty else { return }
+    marks?(reading.current, reading.matches, false)
   }
 
   package func go(_ index: Int) {

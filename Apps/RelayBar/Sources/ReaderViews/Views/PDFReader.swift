@@ -25,14 +25,14 @@ struct PDFReader: View {
     VStack(spacing: 0) {
       DocumentFindBar(find: find)
       GeometryReader { geometry in
-        let rail = showsRail && !model.outline.isEmpty && model.shown == photo.contentID
+        let rail = showsRail && !model.outline.isEmpty && model.shown == photo.fileStamp
           && geometry.size.width >= DocumentReader.outlineRoom
         HStack(alignment: .top, spacing: 0) {
           ZStack {
             PDFPages(model: model, store: store)
               .opacity(model.shown != nil && model.failure == nil ? 1 : 0)
               .accessibilityHidden(model.shown == nil || model.failure != nil)
-            if let failure = model.failure, model.loaded == photo.contentID {
+            if let failure = model.failure, model.loaded == photo.fileStamp {
               WorkspaceMessage(symbol: "doc.richtext", title: PDFReaderModel.failureTitle, detail: failure) {
                 HStack(spacing: 10) {
                   if photo.remote != nil {
@@ -49,7 +49,7 @@ struct PDFReader: View {
               }
               .background(ReaderPalette.paper)
               .transition(Motion.appearing)
-            } else if model.loaded != photo.contentID, model.shown == nil {
+            } else if model.loaded != photo.fileStamp, model.shown == nil {
               AfterLoadingWait {
                 VStack(spacing: 8) {
                   ProgressView().controlSize(.small).accessibilityLabel("Loading document")
@@ -74,7 +74,8 @@ struct PDFReader: View {
     .animation(Motion.movement(Motion.space), value: find.isOpen)
     .animation(Motion.fade(Motion.content, .arrive), value: model.failure != nil)
     .clipped()
-    .task(id: "\(photo.contentID)|\(previews.settingsID(for: photo))|\(retry)|\(store.documentRevision)") {
+    // Read again only when the file itself changes: a change elsewhere in the folder, or Refresh, leaves it as it is.
+    .task(id: "\(photo.fileStamp)|\(previews.settingsID(for: photo))|\(retry)") {
       await model.load(photo, previews: previews, find: find)
       if !Task.isCancelled { contentSwap.ready() }
     }
@@ -85,12 +86,14 @@ struct PDFReader: View {
 /// What the PDF viewer has on show: the PDF read, its outline and find, the page being read, or why it failed.
 @MainActor final class PDFReaderModel: ObservableObject {
   static let failureTitle = "Can’t display this PDF"
-  /// The file whose PDF is on show (by content), and the one last loaded or failed.
+  /// The file whose PDF is on show (by `fileStamp`), and the one last loaded or failed.
   @Published private(set) var shown: String?
   @Published private(set) var loaded: String?
   @Published private(set) var failure: String?
   @Published private(set) var outline: [PDFOutlineEntry] = []
   @Published private(set) var page = 0
+  /// The file on show by its id, which a change to the file leaves the same.
+  private var shownFile: String?
   let view = ReaderPDFView()
   private var session: PreviewSession<ReaderPreviewContent>?
   private var finder: PDFFind?
@@ -108,21 +111,28 @@ struct PDFReader: View {
   var activeEntry: Int? { outline.lastIndex { $0.page <= page } }
 
   func load(_ photo: PhotoItem, previews: ReaderComposition, find: DocumentFind) async {
-    let id = photo.contentID
+    let id = photo.fileStamp
     if loaded != id { failure = nil }
     do {
       let session = try await previews.pdf(photo)
       guard !Task.isCancelled, !session.isClosed, let reading = session.content.pdf else { await session.close(); return }
       let old = self.session
       self.session = session
+      // The same file read again after it changed keeps its page, zoom and match where they still exist.
+      let again = shownFile == photo.id
+      let place = again ? PDFPlace(view) : nil
+      let match = again ? self.finder?.reading.position : nil
       let finder = PDFFind(reading: reading)
-      finder.show = { [weak self] current, matches in self?.mark(current, matches) }
+      finder.show = { [weak self] current, matches, reveal in self?.mark(current, matches, reveal: reveal) }
+      finder.resume = match.flatMap { $0 > 0 ? $0 : nil }
       self.finder = finder
       view.document = reading.document
       view.layoutDocumentView()
+      place?.restore(in: view)
       outline = reading.outline
-      page = 0
-      shown = id; loaded = id; failure = nil
+      notePage()
+      if place == nil { page = 0 }
+      shown = id; loaded = id; failure = nil; shownFile = photo.id
       find.show(viewer: finder)
       old?.invalidate()
       if let old { await old.close() }
@@ -130,7 +140,7 @@ struct PDFReader: View {
       guard !Task.isCancelled else { return }
       failure = error.localizedDescription
       loaded = id
-      if shown != id { shown = nil }
+      if shown != id { shown = nil; shownFile = nil }
       find.show(viewer: nil)
     }
   }
@@ -149,11 +159,13 @@ struct PDFReader: View {
     if let point = entry.point { view.go(to: PDFDestination(page: page, at: point)) } else { view.go(to: page) }
   }
 
-  private func mark(_ current: PDFSelection?, _ matches: [PDFSelection]) {
+  private func mark(_ current: PDFSelection?, _ matches: [PDFSelection], reveal: Bool) {
     for match in matches { match.color = NSColor.findHighlightColor.withAlphaComponent(0.45) }
+    let place = reveal ? nil : PDFPlace(view)
     view.highlightedSelections = matches.isEmpty ? nil : matches
     view.setCurrentSelection(current, animate: false)
-    if let current { view.go(to: current) }
+    if let current, reveal { view.go(to: current) }
+    place?.restore(in: view)
   }
 
   private func notePage() {

@@ -46,12 +46,14 @@ struct PDFPane: View {
       view.delegate = context.coordinator
       view.document = model.reading?.document
       context.coordinator.observe(view, model: model)
-      model.marks = { [weak view] current, matches in
+      model.marks = { [weak view] current, matches, reveal in
         guard let view else { return }
         for match in matches { match.color = UIColor.systemYellow.withAlphaComponent(0.45) }
+        let place = reveal ? nil : PDFPlace(view)
         view.highlightedSelections = matches.isEmpty ? nil : matches
         view.currentSelection = current
-        if let current { view.go(to: current) }
+        if let current, reveal { view.go(to: current) }
+        place?.restore(in: view)
       }
       model.jump = { [weak view] entry in
         guard let view, let page = view.document?.page(at: entry.page) else { return }
@@ -64,7 +66,11 @@ struct PDFPane: View {
       context.coordinator.follow = follow
       view.backgroundColor = HousePalette.paper.uiColor(in: form)
       if view.document !== model.reading?.document {
+        // The same file read again after it changed keeps its page and zoom.
+        let place = model.keepsPlace ? PDFPlace(view) : nil
         view.document = model.reading?.document
+        place?.restore(in: view)
+        model.remark()
       }
     }
 

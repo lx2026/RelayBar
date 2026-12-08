@@ -126,6 +126,56 @@ final class PDFViewerTests: XCTestCase {
     try await waitUntil(seconds: 10, failing: "the page's match is counted") { find.count == 1 }
   }
 
+  /// A change elsewhere in the folder, or Refresh, leaves an open PDF as it is: not read again, on the same page and
+  /// match. A change to the PDF itself reads it again, keeping the page, the zoom and the match where they still exist.
+  func testAnOpenPDFIsReadAgainOnlyWhenItChangesAndKeepsItsPlace() async throws {
+    QuietWindow.prepareTestProcess()
+    let (store, catalog) = try await openLibrary(["Report.pdf": PDFFixtures.make()])
+    let host = NSHostingView(rootView: ReaderRootView(store: store, modelContainer: catalog))
+    let window = QuietWindow(size: NSSize(width: 1100, height: 680), styleMask: [.titled, .fullSizeContentView])
+    window.contentView = host
+    window.orderInOffscreen()
+    defer { window.orderOut(nil); window.contentView = nil }
+    let report = try photo("Report.pdf", in: store)
+    store.showFile(report)
+    try await waitUntil(seconds: 10, failing: "the PDF is shown") { self.pdfView(in: host)?.document != nil }
+    let view = try XCTUnwrap(pdfView(in: host))
+    let first = try XCTUnwrap(view.document)
+    let find = store.documentRenderer.find
+    find.open()
+    find.setQuery("harbour")
+    try await waitUntil(seconds: 10, failing: "the PDF's matches are counted") { find.count == 5 }
+    find.step(1); find.step(1); find.step(1)
+    try await waitUntil(seconds: 10, failing: "the fourth match is current") { find.position == 4 }
+    view.scaleFactor = view.scaleFactor * 1.5
+    let zoom = view.scaleFactor
+    view.go(to: try XCTUnwrap(first.page(at: 1)))
+    try await waitUntil(seconds: 5, failing: "the second page is on show") { view.currentPage.map(first.index(for:)) == 1 }
+    // Another file in the folder, then Refresh: the PDF is not read again and stays where it is.
+    try Data("# Notes\n".utf8).write(to: report.url.deletingLastPathComponent().appendingPathComponent("Notes.md"))
+    let revision = store.documentRevision
+    store.refresh()
+    try await waitUntil(seconds: 10, failing: "the folder is read again") {
+      store.documentRevision > revision && store.visiblePhotos.contains { $0.name == "Notes.md" }
+    }
+    try await Task.sleep(for: .milliseconds(400))
+    XCTAssertTrue(view.document === first, "an unchanged PDF is not read again")
+    XCTAssertEqual(view.currentPage.map(first.index(for:)), 1, "the page on show stays")
+    XCTAssertEqual(find.status, "4 of 5", "the match stays")
+    // The PDF itself changes: it is read again, on the same page, at the same zoom, with the match kept.
+    var pages = PDFFixtures.report
+    pages.append(PDFFixtures.Page(["Appendix", "", "One more harbour."]))
+    try PDFFixtures.make(pages).write(to: report.url)
+    try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSince1970: 1_800_000_000)], ofItemAtPath: report.url.path)
+    store.refresh()
+    try await waitUntil(seconds: 10, failing: "the changed PDF is read again") { view.document !== first && view.document?.pageCount == 4 }
+    let second = try XCTUnwrap(view.document)
+    try await waitUntil(seconds: 5, failing: "the match is found again") { find.count == 6 }
+    XCTAssertEqual(find.status, "4 of 6", "the match is kept where it still exists")
+    XCTAssertEqual(view.scaleFactor, zoom, accuracy: 0.01, "the zoom is kept")
+    XCTAssertEqual(view.currentPage.map(second.index(for:)), 1, "the page is kept")
+  }
+
   func testAHostPDFOf11MiBOpensAndOneOver100MiBIsRefusedUnread() async throws {
     QuietWindow.prepareTestProcess()
     let root = FileManager.default.temporaryDirectory.appendingPathComponent("ReaderPDFHost-\(UUID())")

@@ -98,7 +98,7 @@ private struct PDFConnection: HostConnection {
     #expect(model.outline.map(\.level) == [1, 2, 1])
     #expect(find.currentViewer is PDFFind, "the find bar drives the PDF")
     var marked: Int?
-    model.marks = { _, matches in marked = matches.count }
+    model.marks = { _, matches, _ in marked = matches.count }
     find.query = "HARBOUR"
     _ = try await eventually { find.count == 5 && find.position == 1 ? true : nil }
     #expect(marked == 5)
@@ -147,4 +147,30 @@ private struct PDFConnection: HostConnection {
   #expect(ReaderPDF.link(mail) == .external(mail))
   #expect(ReaderPDF.link(file) == .refused(ReaderLinkNotice.refused(file)))
   #expect(ReaderPDF.link(other) == .refused(ReaderLinkNotice.refused(other)))
+}
+
+/// The same file read again after it changed keeps its match and asks the view to keep its page and zoom; another
+/// file starts at its top with its first match.
+@Test @MainActor func aPDFReadAgainAfterItChangesKeepsItsPlace() async throws {
+  let model = ReaderPDF()
+  let find = ReaderFind()
+  model.load(ReaderPDF.document(path: "/papers/report.pdf", data: PDFFixtures.make()), find: find)
+  #expect(!model.keepsPlace)
+  find.query = "harbour"
+  _ = try await eventually { find.count == 5 ? true : nil }
+  find.step(1); find.step(1); find.step(1)
+  _ = try await eventually { find.position == 4 ? true : nil }
+  var reveals: [Bool] = []
+  model.marks = { _, _, reveal in reveals.append(reveal) }
+  var pages = PDFFixtures.report
+  pages.append(PDFFixtures.Page(["Appendix", "", "One more harbour."]))
+  model.load(ReaderPDF.document(path: "/papers/report.pdf", data: PDFFixtures.make(pages)), find: find)
+  #expect(model.keepsPlace && model.pageCount == 4)
+  _ = try await eventually { find.count == 6 ? true : nil }
+  #expect(find.position == 4, "the match is kept")
+  #expect(reveals == [false], "the marks are drawn without moving the page")
+  model.load(ReaderPDF.document(path: "/papers/other.pdf", data: PDFFixtures.make()), find: find)
+  #expect(!model.keepsPlace)
+  _ = try await eventually { find.count == 5 ? true : nil }
+  #expect(find.position == 1)
 }

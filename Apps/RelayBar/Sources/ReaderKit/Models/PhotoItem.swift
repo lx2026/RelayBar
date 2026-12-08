@@ -109,6 +109,9 @@ public struct PhotoItem: Identifiable, Hashable, Sendable {
   public var metadataContentID: String { contentID + "|" + companions.map(\.contentID).joined(separator: "|") }
 
   public var contentID: String { "\(id)|\(modifiedAt?.timeIntervalSince1970 ?? 0)|\(fileSize)|\(remote?.listingID.uuidString ?? "")" }
+  /// The file itself, as the image cache knows it: where it is, when it changed and its size. Unlike `contentID` it stays
+  /// the same when a host's folder is listed again and the file has not changed.
+  public var fileStamp: String { "\(id)|\(modifiedAt?.timeIntervalSince1970 ?? 0)|\(fileSize)" }
 
   public init(
     id: String,

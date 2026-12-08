@@ -77,11 +77,12 @@ public final class PDFReading {
 
   // MARK: Find
 
-  /// Finds `query` from the top, ignoring case and accents as the page find does; the first match is current.
-  public func find(_ query: String) -> FindTally {
+  /// Finds `query` from the top, ignoring case and accents as the page find does; the first match is current, or the
+  /// match at `position` (from 1) while there are that many, else the last.
+  public func find(_ query: String, at position: Int? = nil) -> FindTally {
     matches = query.isEmpty ? [] : Array(document.findString(query, withOptions: [.caseInsensitive, .diacriticInsensitive])
       .prefix(FindTally.limit))
-    position = matches.isEmpty ? 0 : 1
+    self.position = matches.isEmpty ? 0 : min(max(1, position ?? 1), matches.count)
     return tally
   }
 
@@ -187,23 +188,57 @@ public final class PDFReading {
 /// tells the view to mark every match and bring the current one into view. A PDF cannot carry a library search's marks.
 @MainActor public final class PDFFind: FindableViewer {
   public let reading: PDFReading
-  /// Called with the current match (nil with none) and every match, whenever they change.
-  public var show: (@MainActor (PDFSelection?, [PDFSelection]) -> Void)?
+  /// Called with the current match (nil with none), every match, and whether to bring the current one into view,
+  /// whenever they change.
+  public var show: (@MainActor (PDFSelection?, [PDFSelection], Bool) -> Void)?
+  /// The match to make current at the next find, from 1, when the same file is read again; that find marks the
+  /// matches without moving the page, which keeps its own place.
+  public var resume: Int?
   public init(reading: PDFReading) { self.reading = reading }
 
   public func find(_ query: String, literal: Bool, reply: @escaping @MainActor (FindReply) -> Void) {
-    let tally = reading.find(query)
-    show?(reading.current, reading.matches)
+    let resume = resume
+    self.resume = nil
+    let tally = reading.find(query, at: resume)
+    show?(reading.current, reading.matches, resume == nil)
     reply(.tally(tally))
   }
 
   public func step(_ delta: Int, reply: @escaping @MainActor (FindReply) -> Void) {
     let tally = reading.step(delta)
-    show?(reading.current, reading.matches)
+    show?(reading.current, reading.matches, true)
     reply(.tally(tally))
   }
 
   public func markLibrary(words: [String], line: Int, literal: Bool, scroll: Bool) async -> Int? { -1 }
 
   public func clearLibraryMarks() {}
+}
+
+/// Where a PDF view is in its document: the page and the point at the top of the view, and the zoom when the person
+/// set one. Taken before the same file is read again and given back after, where the page still exists.
+public struct PDFPlace: Equatable, Sendable {
+  public let page: Int
+  public let point: CGPoint?
+  /// The scale the person zoomed to; nil while the pages fit the view.
+  public let scale: CGFloat?
+  public init(page: Int, point: CGPoint?, scale: CGFloat?) { self.page = page; self.point = point; self.scale = scale }
+
+  /// The place `view` shows, or nil with no document.
+  @MainActor public init?(_ view: PDFView) {
+    guard let document = view.document, let destination = view.currentDestination, let page = destination.page else { return nil }
+    let index = document.index(for: page)
+    guard index >= 0, index < document.pageCount else { return nil }
+    let point = destination.point
+    self.init(page: index, point: point.x.isFinite && point.y.isFinite ? point : nil,
+              scale: view.autoScales ? nil : view.scaleFactor)
+  }
+
+  /// Shows this place in `view`'s document, on its last page if this one's page is gone.
+  @MainActor public func restore(in view: PDFView) {
+    guard let document = view.document, document.pageCount > 0 else { return }
+    if let scale { view.autoScales = false; view.scaleFactor = scale }
+    guard let page = document.page(at: min(self.page, document.pageCount - 1)) else { return }
+    if let point, self.page < document.pageCount { view.go(to: PDFDestination(page: page, at: point)) } else { view.go(to: page) }
+  }
 }
