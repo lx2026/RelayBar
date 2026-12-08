@@ -30,7 +30,7 @@ Proof is `Unproven` unless the state was observed in the installed RelayBar 2.0.
 | 1 App, launch, reopen and quit | 13 | 4 | 2 | 0 | 7 | 0 | 1 | 12 |
 | 2 Windows | 10 | 6 | 2 | 0 | 2 | 0 | 1 | 9 |
 | 3 Menu bar | 32 | 2 | 29 | 1 | 0 | 0 | 29 | 3 |
-| 4 Start page and Open Quickly | 37 | 24 | 1 | 0 | 12 | 0 | 1 | 36 |
+| 4 Start page and Open Quickly | 37 | 19 | 1 | 0 | 17 | 0 | 1 | 36 |
 | 5 Sidebar and folders | 27 | 23 | 1 | 0 | 3 | 0 | 1 | 26 |
 | 6 Contact sheet | 40 | 37 | 3 | 0 | 0 | 0 | 3 | 37 |
 | 7 Viewer: images and video | 36 | 30 | 2 | 0 | 4 | 0 | 2 | 34 |
@@ -47,7 +47,7 @@ Proof is `Unproven` unless the state was observed in the installed RelayBar 2.0.
 | 18 Alerts, errors and progress | 19 | 11 | 0 | 0 | 8 | 0 | 0 | 19 |
 | 19 Links between the two apps | 11 | 1 | 1 | 0 | 9 | 0 | 1 | 10 |
 | 20 The earlier Remote Files window | 68 | 5 | 36 | 9 | 18 | 0 | 4 | 64 |
-| Total | 474 | 273 | 94 | 10 | 97 | 0 | 55 | 419 |
+| Total | 474 | 268 | 94 | 10 | 102 | 0 | 55 | 419 |
 
 ## 1. App, launch, reopen and quit
 
@@ -125,18 +125,18 @@ The reader’s menus existed whenever its window was open. In RelayBar they exis
 
 | id | What a person does | What happens | State | What differs today, or the task that chose it | Proof |
 |---|---|---|---|---|---|
-| 4.1 | Start page when no library is on show: field focused, sections, action row | Start page: 600-point column with the field "Open a file or folder" (focused on appear), sections Recent Folders and Recent Hosts, and the action row | Chosen | [Task 099](../../task-specs/archive/099-reader-inside-relaybar.md): Every window opening starts on this page, not only when no recents exist | Unproven |
-| 4.2 | Title "Remote Files" when remote folders on and RelayBar installed | Large title "Remote Files" above the field | Chosen | [Task 099](../../task-specs/archive/099-reader-inside-relaybar.md): The title shows whenever Show remote folders is on | Unproven |
-| 4.3 | Empty field: four recent folders with two files each, six hosts | Up to 4 recent folders (local first, then catalog locations), each with up to 2 last-read files; then up to 6 hosts | Same | — | Unproven |
+| 4.1 | Start page when no library is on show: field focused, sections, action row | Start page: 600-point column with the field "Open a file or folder" (focused on appear), sections Recent Folders and Recent Hosts, and the action row | Chosen | [Task 111](../../task-specs/111-the-start-page-leads-with-the-field.md), [Task 099](../../task-specs/archive/099-reader-inside-relaybar.md): The field leads at the top of the column; sections Recent Files, Recent Folders and Recent Hosts scroll under it; Add Path…, Open Folder… and the hints are in a bar at the bottom of the window. Every window opening starts on this page | Unproven |
+| 4.2 | Title "Remote Files" when remote folders on and RelayBar installed | Large title "Remote Files" above the field | Chosen | [Task 111](../../task-specs/111-the-start-page-leads-with-the-field.md): The title is gone; the field leads | Unproven |
+| 4.3 | Empty field: four recent folders with two files each, six hosts | Up to 4 recent folders (local first, then catalog locations), each with up to 2 last-read files; then up to 6 hosts | Chosen | [Task 111](../../task-specs/111-the-start-page-leads-with-the-field.md): Recent Files is its own section (two files from each folder, up to eight); folders on this Mac and on hosts are one list, newest first, with both kinds among the first four; hosts show their count of recent paths | Unproven |
 | 4.4 | "Show All Recent Folders…" / "Show Less" | Expands to every recent folder / collapses back to four | Same | — | Unproven |
-| 4.5 | Typing filters rows; "No matches"; "Open a folder to find files in every folder." | Rows filter over remembered files, folder names and host names; a non-matching folder stays as heading of matching files; "No matches"; hint "Open a folder to find files in every folder." | Same | — | Unproven |
+| 4.5 | Typing filters rows; "No matches"; "Open a folder to find files in every folder." | Rows filter over remembered files, folder names and host names; a non-matching folder stays as heading of matching files; "No matches"; hint "Open a folder to find files in every folder." | Chosen | [Task 111](../../task-specs/111-the-start-page-leads-with-the-field.md): No file is listed under a folder heading; each section is best match first, and letters-in-order matches are listed only while fewer than five names contain the text | Unproven |
 | 4.6 | Matched letters emphasised | The typed letters are drawn strongly emphasised in the title and detail | Same | — | Unproven |
 | 4.7 | ↑ ↓ moves the selection | Moves the selection (accent-filled row) among enabled rows; the list scrolls to it | Same | — | Unproven |
 | 4.8 | Return opens the selected row | Recent folder opens as a library; recent file opens its folder and shows the file; host row opens Add Path with that host chosen; toggle row expands or collapses | Same | — | Unproven |
 | 4.9 | Escape clears the field | Clears the field | Same | — | Unproven |
 | 4.10 | Click a row | Same as Return on that row | Same | — | Unproven |
 | 4.11 | Initial selection: first file row | First file row is selected, else the first row; reset whenever the text or the recents change | Same | — | Unproven |
-| 4.12 | Unavailable recent folder: "Unavailable · locate folder" | Row shows a question-mark folder icon and "Unavailable · locate folder"; opening it shows the unavailable message with Locate Folder… | Same | — | Unproven |
+| 4.12 | Unavailable recent folder: "Unavailable · locate folder" | Row shows a question-mark folder icon and "Unavailable · locate folder"; opening it shows the unavailable message with Locate Folder… | Chosen | [Task 111](../../task-specs/111-the-start-page-leads-with-the-field.md): The row is also dimmed and listed after the available folders | Unproven |
 | 4.13 | Right-click recent folder ▸ Remove from Recents | Removes it from the recent list | Same | More items on remote rows | Unproven |
 | 4.14 | Local recent rows disabled when no local folder can be opened | Recent folder and local recent file rows are dimmed and inert | Same | — | Unproven |
 | 4.15 | Remote rows inert during a file operation | Remote rows are inert during a file operation | Same | — | Unproven |
@@ -144,11 +144,11 @@ The reader’s menus existed whenever its window was open. In RelayBar they exis
 | 4.17 | "Add Path…" button, disabled when no hosts | Opens the Add Remote Path sheet (4.34) with the first host | Chosen | [Task 100](../../task-specs/100-one-file-window.md): Add Path… works with no host saved; Add Host… in its sheet adds the first | Unproven |
 | 4.18 | "Open Folder…" button | System folder chooser; chosen folder opens as a library | Same | — | Unproven |
 | 4.19 | "Browse in RelayBar…" link button | Asks RelayBar to show its remote browsing (area 19) | Chosen | [Task 099](../../task-specs/archive/099-reader-inside-relaybar.md): The button is gone; the browsing it led to is the reader itself | Unproven |
-| 4.20 | Hints "↑ ↓ Navigate" and "↩ Open" | Text "↑ ↓ Navigate" and "↩ Open" at the trailing end of the action row | Same | — | Unproven |
+| 4.20 | Hints "↑ ↓ Navigate" and "↩ Open" | Text "↑ ↓ Navigate" and "↩ Open" at the trailing end of the action row | Chosen | [Task 111](../../task-specs/111-the-start-page-leads-with-the-field.md): The hints are at the trailing end of the bar at the bottom of the window, which does not move with the list | Unproven |
 | 4.21 | Remote catalog loads when remote shown; RelayBar-installed check on activation | Remote catalog locations are (re)loaded when remote becomes shown; RelayBar-installed check repeats on app activation | Chosen | [Task 099](../../task-specs/archive/099-reader-inside-relaybar.md): The catalog loads as before; there is no installed check | Unproven |
 | 4.22 | Open Quickly palette: ⌘O, Dock click, the root row's Open… | Dimmed backdrop and a 560-point panel: focused field "Open a file or folder", rows by section, footer "↑ ↓ Navigate  ↩ Open  esc Close" | Different | ⌘O is lost after the popover closes with the window open; Dock click and the root row work as before | Seen failing 2026-12-07 (menu replaced) |
 | 4.23 | Empty field: Recent files, Folders, Actions "Choose Folder…" and "Browse in RelayBar…" | Sections: Recent files (up to 10 in this library), Folders (recent local folders and remote locations), Actions "Choose Folder…" and "Browse in RelayBar…" | Chosen | [Task 099](../../task-specs/archive/099-reader-inside-relaybar.md): One action fewer in the palette | Unproven |
-| 4.24 | Typing: Files, Folders, Libraries (≤50 each), ranking | Files (≤50), Folders (≤50, including the host index), Libraries (≤50); ranked by match tier, recency, name, date; "No matches" when none | Same | — | Unproven |
+| 4.24 | Typing: Files, Folders, Libraries (≤50 each), ranking | Files (≤50), Folders (≤50, including the host index), Libraries (≤50); ranked by match tier, recency, name, date; "No matches" when none | Chosen | [Task 111](../../task-specs/111-the-start-page-leads-with-the-field.md): Letters-in-order matches are listed only while fewer than five names contain the text; libraries in the start page's order within a tier | Unproven |
 | 4.25 | ↑ ↓, Return (waits for results), Escape | Moves the selection; Return opens the selected row (the first result once it arrives, if the typed text is not applied yet); Escape closes and returns focus | Same | — | Unproven |
 | 4.26 | Click a palette row | File shows and clears library search; folder is selected; recent or remote location opens that library; Choose Folder… opens the chooser; Browse in RelayBar… opens RelayBar | Same | — | Unproven |
 | 4.27 | Click the dimmed backdrop closes the palette | Closes the palette | Same | — | Unproven |
@@ -563,12 +563,12 @@ The reader’s menus existed whenever its window was open. In RelayBar they exis
 | 20.5 | Entering preview grows the window to at least 980×640 | Window grows to at least 980×640 keeping its centre | Chosen | [Task 100](../../task-specs/100-one-file-window.md): No resize on opening a file | Unproven |
 | 20.6 | Sidebar toggle button and ⌃⌘S; tooltip "Hide location sidebar" / "Show location sidebar" | Hides or shows the leading "Locations" sidebar (animated) | Different | The button exists with other words ("Hide folders"); no ⌃⌘S | Unproven |
 | 20.7 | Sidebar header "Locations" with Add Path… (plus), always at hand | Opens the Add Remote Path sheet | Different | Add Path… is only on the start page, so adding a path while browsing a host means Remote Files…, which closes the folder on show | Unproven |
-| 20.8 | RECENT FOLDERS: up to 6 of 16, folder name, path truncated from the start, SSH host if several, active root filled, workspace-root dot | Up to six (of 16 stored) host + path pairs: folder name, path (cut from the start), SSH host when several; active root filled; workspace-root dot | Different | Four folders (local and remote together) before Show All…, with files under each; the last folder open is listed first, not highlighted | Unproven |
+| 20.8 | RECENT FOLDERS: up to 6 of 16, folder name, path truncated from the start, SSH host if several, active root filled, workspace-root dot | Up to six (of 16 stored) host + path pairs: folder name, path (cut from the start), SSH host when several; active root filled; workspace-root dot | Different | Four folders (this Mac and hosts together, newest first) before Show All…; the files last read are in Recent Files above them; the last folder open is listed first, not highlighted | Unproven |
 | 20.9 | Click a recent folder (or Return) connects and opens it | Connects and opens that folder | Same | — | Unproven |
 | 20.10 | Right-click a recent folder ▸ Open / Remove from Recents | Opens it / removes it from recents | Different | The menu has no Open (a click opens); Remove from Recents works on the row | Unproven |
 | 20.11 | "Show All Recent Folders…" / "Show Less" when more than six | Shows every stored recent or six | Different | Appears from the fifth folder, not the seventh | Unproven |
 | 20.12 | Recent Folders "…" menu ▸ Clear Recent Locations… with confirmation | Confirmation "Clear all recent remote paths?" with "Saved hosts, forwarding profiles, and SSH config will not change." and buttons Clear Recent Locations / Cancel | Different | Same confirmation; reached only by right-clicking a remote recent row, so absent when none is listed | Unproven |
-| 20.13 | RECENT HOSTS: up to 8 recent hosts, rows with SSH host and "N recent path(s)", click expands or opens Add Path | Click: expands/collapses its extra paths; with none, opens Add Path with that host chosen | Different | Up to six hosts of every kind, name only; a click always opens Add Path…; no SSH host line, path count or expanding | Unproven |
+| 20.13 | RECENT HOSTS: up to 8 recent hosts, rows with SSH host and "N recent path(s)", click expands or opens Add Path | Click: expands/collapses its extra paths; with none, opens Add Path with that host chosen | Different | Up to six hosts of every kind with "N recent paths"; a click always opens Add Path…; no SSH host line or expanding | Unproven |
 | 20.14 | Host row nested path rows, "Show All Paths…" / "Show Less" | Open a nested path; show all or fewer | Different | A host’s paths are in the one Recent Folders list, not under the host | Unproven |
 | 20.15 | Right-click a host ▸ Add Path… / Remove Saved Host… (confirmation "Remove this saved host?") | Opens Add Path with the host chosen; Remove asks "Remove this saved host?" (its recent paths are removed; profiles and SSH config are not changed) | Same | — | Unproven |
 | 20.16 | Up/Down with sidebar focus moves focus, never connects | Move keyboard focus between sidebar items (no connection) | Different | Arrows move the row selection of the start page; the sidebar no longer exists | Unproven |
@@ -700,7 +700,7 @@ The reader’s menus existed whenever its window was open. In RelayBar they exis
 - 20.6 Sidebar toggle button and ⌃⌘S; tooltip "Hide location sidebar" / "Show location sidebar": The button exists with other words ("Hide folders"); no ⌃⌘S
 - 20.7 Sidebar header "Locations" with Add Path… (plus), always at hand: Add Path… is only on the start page, so adding a path while browsing a host means Remote Files…, which closes the folder on show
 - 20.12 Recent Folders "…" menu ▸ Clear Recent Locations… with confirmation: Same confirmation; reached only by right-clicking a remote recent row, so absent when none is listed
-- 20.13 RECENT HOSTS: up to 8 recent hosts, rows with SSH host and "N recent path(s)", click expands or opens Add Path: Up to six hosts of every kind, name only; a click always opens Add Path…; no SSH host line, path count or expanding
+- 20.13 RECENT HOSTS: up to 8 recent hosts, rows with SSH host and "N recent path(s)", click expands or opens Add Path: Up to six hosts of every kind with "N recent paths"; a click always opens Add Path…; no SSH host line or expanding
 - 20.21 Add Remote Path sheet: host picker grouped by source with caption, validation message, error line and spinner, stays open on failure: A failed open closes the sheet and the pane shows "Remote folder unavailable"; the host and path are not kept for another try; no spinner or error line in the sheet
 - 20.27 Toolbar Refresh / ⌘R "Refresh folder", spinner while refreshing: The button is in the folder column footer; ⌘R can be dead (see 13.5)
 - 20.29 Selection mode Cancel or Escape leaves it: Escape does not leave Select mode
@@ -724,7 +724,7 @@ The reader’s menus existed whenever its window was open. In RelayBar they exis
 
 - 15.9 Click a map node: highlight, inspector with id, phase, Needs, Offers, "Turning this off also unloads": Map and inspector include RelayBar’s own features and prefixed ids for the reader’s
 - 20.1 Popover "Remote Files…": tooltip "Open the Remote Files window"; opens the window or the reader’s start page: Opens the reader on its start page; the tooltip is the earlier one; the VoiceOver hint reads "Opens the RelayBar window"
-- 20.8 RECENT FOLDERS: up to 6 of 16, folder name, path truncated from the start, SSH host if several, active root filled, workspace-root dot: Four folders (local and remote together) before Show All…, with files under each; the last folder open is listed first, not highlighted
+- 20.8 RECENT FOLDERS: up to 6 of 16, folder name, path truncated from the start, SSH host if several, active root filled, workspace-root dot: Four folders (this Mac and hosts together, newest first) before Show All…; the files last read are in Recent Files above them; the last folder open is listed first, not highlighted
 - 20.10 Right-click a recent folder ▸ Open / Remove from Recents: The menu has no Open (a click opens); Remove from Recents works on the row
 - 20.11 "Show All Recent Folders…" / "Show Less" when more than six: Appears from the fifth folder, not the seventh
 - 20.14 Host row nested path rows, "Show All Paths…" / "Show Less": A host’s paths are in the one Recent Folders list, not under the host

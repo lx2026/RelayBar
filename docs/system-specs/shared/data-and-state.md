@@ -40,8 +40,10 @@ The desired-active state lets a retrying profile remain stoppable while no proce
 - Hosts of successfully opened folders are JSON records under `remoteFiles.recentServers.v1`. The newest connection is first, equivalent connections collapse by SSH host and arguments, and the collection is capped at eight records.
 - Successfully opened remote folders are JSON records under
   `remoteFiles.recentLocations.v1` (the keys keep the names they had when the Remote Files window wrote them). Each stores a stable UUID, normalized
-  absolute path, exact SSH connection identity, and bounded host display
-  metadata. Equivalent connection-and-path pairs collapse and move to the
+  absolute path, exact SSH connection identity, bounded host display
+  metadata, and when the folder was last opened (`openedAt`, absent from
+  records written before Task 111), which the catalog hands the reader so its
+  start page can order host folders with this Mac's. Equivalent connection-and-path pairs collapse and move to the
   front, and the collection is capped at 16. The reader records a folder once
   per open, only after RelayBar has listed it; failed opens are not recorded.
 - Location history stores no listing, listed file name, remote bytes,
