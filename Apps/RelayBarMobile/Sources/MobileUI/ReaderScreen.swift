@@ -88,6 +88,8 @@ struct ReaderScreen: View {
   /// Bytes of a video downloaded so far, while it is being downloaded.
   @State private var fetched: Int64?
   @Environment(\.openURL) private var openURL
+  /// Told when the file is drawn, so the file before can give way to it (Task 119).
+  @Environment(\.contentSwap) private var contentSwap
 
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
@@ -293,6 +295,7 @@ struct ReaderScreen: View {
           }.frame(maxWidth: 580).padding(.horizontal, 14).padding(.vertical, 5)
             .frame(maxWidth: .infinity, alignment: .trailing)
             .onAppear { if !snapshot { findFocused = true } }
+            .transition(.move(edge: .top).combined(with: .opacity))
         }
         if pad { Hairline() }
         if let issue = comments.issue { Text(issue).secondaryText().padding(.horizontal) }
@@ -339,6 +342,7 @@ struct ReaderScreen: View {
                   try await page.load()
                   try Task.checkCancellation()
                   preview = page
+                  contentSwap.ready()
                 } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
               }
           }
@@ -385,7 +389,7 @@ struct ReaderScreen: View {
                   track: {
                     currentHeading = $0
                     progress = $1
-                  }, save: save).id(files.generation)
+                  }, onShown: { contentSwap.ready() }, save: save).id(files.generation)
               #else
                 if let galleryImage {
                   Image(decorative: galleryImage, scale: 1).resizable().frame(
@@ -414,7 +418,7 @@ struct ReaderScreen: View {
                 await comments.attach(web, document: doc, literal: true, files: files.value?.reviewFiles)
                 if let marks, marks != clearedMarks { _ = await find.mark(words: marks.words, line: marks.line, document: doc, in: web, literal: true) }
               }, html: html, id: doc.id, path: path, files: nil, position: doc.position,
-              token: "", blocks: [], headings: .constant([]), jump: .constant(nil)
+              token: "", blocks: [], headings: .constant([]), jump: .constant(nil), onShown: { contentSwap.ready() }
             ) { position, excerpt in
               if doc.html == nil { save(position, excerpt) }
             }.id(files.generation)
@@ -434,6 +438,9 @@ struct ReaderScreen: View {
     }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).background(
       HouseColor.paper
     )
+    // The find bar takes its room sliding down, and the page makes room with it (Task 119).
+    .animation(Motion.movement(Motion.space), value: find.presented)
+    .clipped()
     .overlay(alignment: .bottom) {
       if let notice = notice ?? galleryNotice {
         Text(notice).mobileFont(15).multilineTextAlignment(.center)
@@ -441,9 +448,14 @@ struct ReaderScreen: View {
           .frame(maxWidth: 560).padding(16)
           .accessibilityAddTraits(.isStaticText)
           .onTapGesture { self.notice = nil }
+          .transition(Motion.floating())
       }
     }
     .onChange(of: files.generation) { comments.disconnect() }
+    // What needs no page drawn is ready once it is read: a video, a failure, and the screen gallery's pictures.
+    .onChange(of: document?.id) { if let document, document.isVideo { contentSwap.ready() } }
+    .onChange(of: error) { if !error.isEmpty { contentSwap.ready() } }
+    .onAppear { if snapshot || galleryImage != nil { contentSwap.ready() } }
     .task(id: phase) {
       guard !snapshot, phase == .active else { return }
       repeat {
@@ -669,14 +681,17 @@ struct ImagePage: View {
   let doc: ReadDocument
   @State var image: CGImage?
   @Environment(\.padReader) private var pad
+  @Environment(\.contentSwap) private var contentSwap
   var body: some View {
     VStack(spacing: 0) {
-      if let image {
-        Image(decorative: image, scale: 1).resizable().scaledToFit().padding(20).frame(
-          maxWidth: .infinity, maxHeight: .infinity
-        )
-        .accessibilityLabel(doc.title)
-      }
+      ZStack {
+        if let image {
+          // The picture fades in when it is decoded rather than appearing from nothing (Task 119).
+          Image(decorative: image, scale: 1).resizable().scaledToFit().padding(20)
+            .accessibilityLabel(doc.title)
+            .transition(Motion.appearing)
+        }
+      }.frame(maxWidth: .infinity, maxHeight: .infinity)
       PageScroll {
         VStack(alignment: .leading, spacing: 8) {
           if !pad {
@@ -745,7 +760,9 @@ struct ImagePage: View {
           ] as CFDictionary)
       }.value
       image = thumbnail
+      contentSwap.ready()
     }
+    .onAppear { if image != nil { contentSwap.ready() } }
   }
 }
 

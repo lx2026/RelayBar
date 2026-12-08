@@ -535,7 +535,7 @@ private struct FolderLine: View {
               Image(decorative: img, scale: 1).resizable().scaledToFit().frame(maxWidth: .infinity)
                 .frame(height: 152).background(HouseColor.stage)
               Text(row.name).mobileFont(15, .semibold).padding(8)
-            }.card(12)
+            }.card(12).transition(Motion.appearing)
           } else if FileKind(child, extended: reader?.extendedImages ?? true) == .document {
             CanvasCard(
               title: title, excerpt: excerpt,

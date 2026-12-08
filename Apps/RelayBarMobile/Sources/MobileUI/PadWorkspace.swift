@@ -261,6 +261,7 @@ struct PadWorkspace<Primary: View, Secondary: View>: View {
     .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
     .contentShape(Rectangle())
     .background(selected ? HouseColor.fill : Color.clear, in: RoundedRectangle(cornerRadius: 8))
+    .animation(Motion.fade(Motion.state), value: selected)
     .accessibilityAddTraits(selected ? .isSelected : [])
 }
 
@@ -461,7 +462,7 @@ struct CanvasCard: View {
         Text(detail).secondaryText().lineLimit(1)
       }.frame(maxWidth: .infinity, alignment: .leading)
       if let image {
-        Image(decorative: image, scale: 1).resizable().scaledToFit().frame(width: 70)
+        Image(decorative: image, scale: 1).resizable().scaledToFit().frame(width: 70).transition(Motion.appearing)
       }
     }.padding(16).frame(height: height).card(12)
   }

@@ -31,6 +31,8 @@ enum HeadingTracking {
     @Binding var jump: Int?
     var onLink: (ReaderLink) -> Void = { _ in }
     var track: (Int?, Double) -> Void = { _, _ in }
+    /// Told once the page is on show at its reading position.
+    var onShown: () -> Void = {}
     let save: (ReadingPosition, String?) -> Void
 
     @Environment(\.dynamicTypeSize) var typeSize
@@ -49,6 +51,8 @@ enum HeadingTracking {
       view.scrollView.delegate = context.coordinator
       view.isOpaque = false
       view.backgroundColor = .clear
+      // Hidden until the page is at its reading position, so its top is never shown first (Task 119).
+      view.alpha = 0
       return view
     }
 
@@ -66,7 +70,7 @@ enum HeadingTracking {
         Task { @MainActor in
           jump = nil
           _ = try? await view.callAsyncJavaScript(
-            "document.querySelectorAll('h1,h2,h3,h4,h5,h6')[index]?.scrollIntoView()",
+            "document.querySelectorAll('h1,h2,h3,h4,h5,h6')[index]?.scrollIntoView({behavior: (window.readerMotion || {}).smooth ? 'smooth' : 'auto'})",
             arguments: ["index": index], in: nil, contentWorld: .defaultClient)
         }
       }
@@ -138,8 +142,21 @@ enum HeadingTracking {
           parent.find?.attach(webView, literal: parent.literal)
           await parent.onReady(webView)
           restored = true
+          reveal(webView)
           capture()
         }
+      }
+      func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { reveal(webView) }
+      func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        reveal(webView)
+      }
+      /// Fades the page in where it will be read.
+      func reveal(_ webView: WKWebView) {
+        guard webView.alpha < 1 else { return }
+        UIView.animate(withDuration: Motion.fadeDuration(Motion.content), delay: 0, options: [.curveEaseOut, .allowUserInteraction]) {
+          webView.alpha = 1
+        }
+        parent.onShown()
       }
       func scrollViewDidScroll(_ scrollView: UIScrollView) {
         guard ContinuousClock.now >= nextCapture, restored else { return }

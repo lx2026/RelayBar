@@ -181,6 +181,8 @@ struct HostWorkspace: View, WorkspaceViews {
     else { return nil }
     return CGImageSourceCreateImageAtIndex(source, 0, nil)
   }
+  /// The pages that say when they are drawn: the reader's documents and images.
+  static func reportsReady(_ route: Route) -> Bool { ["document", "image"].contains(route.kind) }
   func page(_ route: Route) -> some View {
     Group {
       if route.plainTable != true,
@@ -213,12 +215,13 @@ struct HostWorkspace: View, WorkspaceViews {
           }
         ) {
           if let primary = pad.primary {
-            page(primary).id(primary)
+            // A file replacing a file keeps the one before on show until the next is drawn (Task 119).
+            HeldSwap(id: primary, waits: { Self.reportsReady($0) }) { page($0) }
           } else {
             PadStart(workspace: self)
           }
         } secondary: {
-          if let route = pad.beside { page(route).id(route) }
+          if let route = pad.beside { HeldSwap(id: route, waits: { Self.reportsReady($0) }) { page($0) } }
         }
         .overlay {
           if searchingReader {
@@ -229,6 +232,7 @@ struct HostWorkspace: View, WorkspaceViews {
                 canvas: AnyView(EmptyView())
               ).padding(36)
             }.background(HouseColor.paper)
+            .transition(Motion.floating())
           }
         }
         .overlay(alignment: .bottomLeading) {
@@ -277,9 +281,11 @@ struct HostWorkspace: View, WorkspaceViews {
       }
     }.overlay {
       if go {
+        // Go to fades in rising a little, and fades out (Task 119).
         GoPage(
           workspace: self, fromHome: usesPadLayout ? pad.primary == nil : stack.isEmpty,
           hosts: profiles.value.hosts, states: states.values)
+        .transition(Motion.floating())
       }
     }
     #if os(iOS)
