@@ -214,6 +214,16 @@ import XCTest
                                          to: folder.appendingPathComponent("folder")) { _, _ in }
         }
         XCTAssertEqual(folderDownload, "Refresh this remote folder before downloading.")
+        let downloadReason = await reason {
+            try await f.session.download(sourceID: f.source.id, path: self.nfc, directory: true,
+                                         to: folder.appendingPathComponent("folder")) { _, _ in }
+        }
+        XCTAssertEqual(downloadReason, .staleDownload, "The reader lists again and downloads by this reason")
+        let uploadReason = await reason {
+            try await f.session.upload(URL(fileURLWithPath: "/dev/null"), sourceID: f.source.id, folder: self.nfc,
+                                       replacing: false) { _, _ in }
+        }
+        XCTAssertEqual(uploadReason, .staleUpload, "The reader lists again and uploads by this reason")
         XCTAssertTrue(f.host.transfers.isEmpty)
         // The listed spelling itself, and a mark name in the folder, are served.
         let marked = try await f.session.list(sourceID: f.source.id, path: "/a/b", openLibrary: false, recheck: false)

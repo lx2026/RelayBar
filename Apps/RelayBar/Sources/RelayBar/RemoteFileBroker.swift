@@ -420,7 +420,7 @@ final class RemoteFileBroker {
                 throw RemoteFileError.invalidUploadSource
             }
             guard broker.listed(sourceID, folder, directory: true) != nil else {
-                throw HostError("Refresh this remote folder before uploading.")
+                throw HostError("Refresh this remote folder before uploading.", reason: .staleUpload)
             }
             let size = (try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize).map(Int64.init)
             try await broker.run(self, on: sourceID) { service in

@@ -563,7 +563,6 @@ public actor RelayRemoteClient: RemoteAssetServing {
     try? FileManager.default.removeItem(at: cacheRoot)
     await previews.clear()
   }
-  static let staleDownload = "Refresh this remote folder before downloading."
   /// One call to the session. An error that says the session ended is told to the link; a change that is cancelled
   /// says so, since some of it may have happened. Every call that reaches a host is bounded by the client's deadline,
   /// except a transfer, which reports its bytes until it ends.

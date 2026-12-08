@@ -130,6 +130,57 @@ final class TypedRefusalTests: XCTestCase {
       await client.shutdown()
     }
   }
+
+  // MARK: Upload and download
+
+  func testAnUploadOrDownloadRefusedAsStaleIsMadeAgainAfterRelistingWhateverTheWords() async throws {
+    let file = scratch.appendingPathComponent("up.txt")
+    try Data("up".utf8).write(to: file)
+    let upload = RefusingHost(refusal: HostError("Folder not listed.", reason: .staleUpload))
+    var client = client(upload)
+    try await client.upload(file, source: source, folder: "/photos", replacing: false) { _ in }
+    var (lists, transfers) = await (upload.lists, upload.transfers)
+    XCTAssertEqual(lists, 1, "The folder is listed before the upload is sent again")
+    XCTAssertEqual(transfers, 2)
+    await client.shutdown()
+
+    let download = RefusingHost(refusal: HostError("Folder not listed.", reason: .staleDownload))
+    client = self.client(download)
+    try await client.download(source: source, path: "/photos/a.jpg", directory: false,
+                              to: scratch.appendingPathComponent("down.jpg")) { _ in }
+    (lists, transfers) = await (download.lists, download.transfers)
+    XCTAssertEqual(lists, 1)
+    XCTAssertEqual(transfers, 2)
+    await client.shutdown()
+  }
+
+  func testATransferIsNotMadeAgainForAnotherReasonOrWithoutOne() async throws {
+    let file = scratch.appendingPathComponent("up.txt")
+    try Data("up".utf8).write(to: file)
+    for refusal in [HostError("Refresh this remote folder before uploading."), HostError("Stale.", reason: .staleDownload)] {
+      let host = RefusingHost(refusal: refusal)
+      let client = client(host)
+      do { try await client.upload(file, source: source, folder: "/photos", replacing: false) { _ in }; XCTFail() }
+      catch { XCTAssertEqual(error.localizedDescription, refusal.message) }
+      let (lists, transfers) = await (host.lists, host.transfers)
+      XCTAssertEqual(lists, 0)
+      XCTAssertEqual(transfers, 1)
+      await client.shutdown()
+    }
+    for refusal in [HostError("Refresh this remote folder before downloading."), HostError("Stale.", reason: .staleUpload)] {
+      let host = RefusingHost(refusal: refusal)
+      let client = client(host)
+      do {
+        try await client.download(source: source, path: "/photos/a.jpg", directory: false,
+                                  to: scratch.appendingPathComponent("down-\(UUID()).jpg")) { _ in }
+        XCTFail()
+      } catch { XCTAssertEqual(error.localizedDescription, refusal.message) }
+      let (lists, transfers) = await (host.lists, host.transfers)
+      XCTAssertEqual(lists, 0)
+      XCTAssertEqual(transfers, 1)
+      await client.shutdown()
+    }
+  }
 }
 
 /// A folder of two photos, one with a companion, whose first call of each kind is refused with `refusal`; later calls

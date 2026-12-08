@@ -34,13 +34,11 @@ public protocol RemoteHostServing: Sendable {
 }
 
 extension RelayRemoteClient: RemoteTransferServing, RemoteHostServing {
-  static let staleUpload = "Refresh this remote folder before uploading."
-
   public func upload(_ file: URL, source: HostSource, folder: String, replacing: Bool,
                      progress: @escaping @Sendable (RemoteTransferProgress) -> Void) async throws {
     guard file.isFileURL, RemoteFileRules.validName(file.lastPathComponent), RemoteFileRules.validSource(source),
           RemoteFileRules.validPath(folder) else { throw HostError("Choose one local regular file to upload.") }
-    try await transfer(source: source, listed: folder, stale: Self.staleUpload) { host in
+    try await transfer(source: source, listed: folder, stale: .staleUpload) { host in
       try await host.upload(file, sourceID: source.id, folder: folder, replacing: replacing) {
         progress(RemoteTransferProgress(completed: $0, total: $1))
       }
@@ -52,7 +50,7 @@ extension RelayRemoteClient: RemoteTransferServing, RemoteHostServing {
     guard destination.isFileURL, RemoteFileRules.validSource(source), RemoteFileRules.validPath(path), path != "/" || directory
     else { throw HostError("Choose a remote file or folder to download.") }
     let parent = (path as NSString).deletingLastPathComponent
-    try await transfer(source: source, listed: directory ? path : (parent.isEmpty ? "/" : parent), stale: Self.staleDownload) { host in
+    try await transfer(source: source, listed: directory ? path : (parent.isEmpty ? "/" : parent), stale: .staleDownload) { host in
       try await host.download(sourceID: source.id, path: path, directory: directory, to: destination) {
         progress(RemoteTransferProgress(completed: $0, total: $1))
       }
@@ -61,10 +59,10 @@ extension RelayRemoteClient: RemoteTransferServing, RemoteHostServing {
 
   /// A transfer has no deadline: it reports its bytes until it ends. A listing RelayBar has forgotten is made again
   /// once, as a fetch does.
-  private func transfer(source: HostSource, listed folder: String, stale: String,
+  private func transfer(source: HostSource, listed folder: String, stale: HostError.Reason,
                         _ body: @escaping @MainActor @Sendable (any RemoteFileHost) async throws -> Void) async throws {
     do { try await call(bounded: false, body) }
-    catch let error as HostError where error.message == stale {
+    catch let error as HostError where error.reason == stale {
       try Task.checkCancellation()
       _ = try await list(source: source, path: folder)
       try Task.checkCancellation()
