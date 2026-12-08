@@ -18,6 +18,9 @@ public enum CommentsScript {
     const {current, rangeFor, span, place, pageLine, collapse} = window.readerPageText;
     let sheet = null, marked = [], byKey = new Map(), active = null, flashed = null, flashTimer = null;
     let draft = null, draftAnchor = null;
+    // The mark after Save fades in and out over the plain mark (`window.readerMotion.fade`, set by the app).
+    const FLASH = 'reader-comment-flash';
+    let flashSheet = null, flashSteps = null;
     const rectOf = r => [r.left, r.top, r.width, r.height];
     // Runs of the page text's own white space read as one space, without trimming: the text around a passage.
     const squeeze = s => String(s || '').replace(/[ \n\t\f\r ]+/g, ' ');
@@ -201,6 +204,34 @@ public enum CommentsScript {
       }
     }, true);
 
+    // The chosen tint laid over the plain one: at level 1 the two make exactly the chosen tint, in light and dark.
+    function flashTint(level) {
+      const css = '::highlight(' + FLASH + '){background-color:rgba(241,189,98,' + (0.569 * level).toFixed(3) + ')}'
+        + '@media(prefers-color-scheme:dark){::highlight(' + FLASH + '){background-color:rgba(241,189,98,' + (0.216 * level).toFixed(3) + ')}}';
+      try {
+        if (!flashSheet) flashSheet = new CSSStyleSheet();
+        flashSheet.replaceSync(css);
+        if (!document.adoptedStyleSheets.includes(flashSheet)) document.adoptedStyleSheets = [...document.adoptedStyleSheets, flashSheet];
+      } catch (_) {}
+    }
+    function stopFlash() {
+      if (flashSteps) { clearTimeout(flashSteps); flashSteps = null; }
+      if (canMark) CSS.highlights.delete(FLASH);
+    }
+    // Eases out as the tint arrives and in as it leaves, in steps of a frame; timers, since WebKit holds animation
+    // frames back while the view is not on screen.
+    function ramp(range, from, to, ms, then) {
+      const start = Date.now();
+      const step = () => {
+        const t = Math.min(1, (Date.now() - start) / ms);
+        const eased = to > from ? 1 - (1 - t) * (1 - t) : t * t;
+        flashTint(from + (to - from) * eased);
+        CSS.highlights.set(FLASH, new Highlight(range));
+        if (t < 1) flashSteps = setTimeout(step, 16); else { flashSteps = null; then(); }
+      };
+      step();
+    }
+
     function showDraft(ix) {
       draft = null;
       if (!draftAnchor) return null;
@@ -244,7 +275,8 @@ public enum CommentsScript {
         const range = byKey.get(k);
         if (!range) return false;
         const r = range.getBoundingClientRect();
-        scrollTo({ top: Math.max(0, r.top + scrollY - innerHeight * 0.3), behavior: 'auto' });
+        const motion = window.readerMotion || { smooth: false };
+        scrollTo({ top: Math.max(0, r.top + scrollY - innerHeight * 0.3), behavior: motion.smooth ? 'smooth' : 'auto' });
         active = k; paint();
         return true;
       },
@@ -252,13 +284,26 @@ public enum CommentsScript {
       // Shows a passage in the chosen tint for a moment, as a new comment's mark settles.
       flash(k, ms) {
         if (flashTimer) clearTimeout(flashTimer);
-        flashed = k; paint();
-        flashTimer = setTimeout(() => { flashTimer = null; flashed = null; paint(); }, ms || 1200);
-        return byKey.has(k);
+        stopFlash();
+        const hold = ms || 1200, fade = (window.readerMotion || {}).fade || 0, range = byKey.get(k);
+        if (!fade || !range || !canMark || k === active) {
+          flashed = k; paint();
+          flashTimer = setTimeout(() => { flashTimer = null; flashed = null; paint(); }, hold);
+          return byKey.has(k);
+        }
+        flashed = null; paint();
+        ramp(range, 0, 1, fade, () => {
+          CSS.highlights.delete(FLASH); flashed = k; paint();
+          flashTimer = setTimeout(() => {
+            flashTimer = null; flashed = null; paint();
+            ramp(range, 1, 0, fade, () => CSS.highlights.delete(FLASH));
+          }, Math.max(0, hold - 2 * fade));
+        });
+        return true;
       },
       // Where a found passage is now, in the view's coordinates, for anchoring the editor.
       rect(k) { const range = byKey.get(k); return range ? rectOf(range.getBoundingClientRect()) : null; },
-      clear() { marked = []; byKey = new Map(); active = null; draft = null; draftAnchor = null; paint(); return true; }
+      clear() { stopFlash(); marked = []; byKey = new Map(); active = null; draft = null; draftAnchor = null; paint(); return true; }
     };
   })();
   """#

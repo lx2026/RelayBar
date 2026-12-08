@@ -1,5 +1,6 @@
 import RemoteFileProtocol
 import AppKit
+import HouseStyle
 import MarkdownRendering
 import SwiftData
 import WebKit
@@ -549,7 +550,11 @@ private actor DocumentBrokerFixture {
     "unused.mp4": Data("not requested".utf8)
   ]
   var version = 0
+  /// How long each fetch takes, for a slow host.
+  var fetchDelay: Duration = .zero
   init(root: URL) { self.root = root }
+  func setFetchDelay(_ delay: Duration) { fetchDelay = delay }
+  func put(_ name: String, _ data: Data) { files[name] = data }
   func changeData() { files["data.json"] = Data(#"{"value":99}"#.utf8); version += 1 }
   func disconnect() { offline = true }
   func reconnect() { offline = false }
@@ -567,8 +572,9 @@ private actor DocumentBrokerFixture {
   }
   private func online() throws { if offline { throw HostError("Disconnected", sessionFailure: .unavailable) } }
   private func entries() -> [HostEntry] { files.keys.sorted().map(entry) }
-  private func fetch(_ name: String, into directory: URL) throws -> URL {
+  private func fetch(_ name: String, into directory: URL) async throws -> URL {
     try online()
+    if fetchDelay > .zero { try await Task.sleep(for: fetchDelay) }
     fetches.append(name)
     let file = directory.appendingPathComponent(name)
     try files[name]!.write(to: file)
@@ -580,6 +586,120 @@ private actor DocumentBrokerFixture {
     return paths.compactMap { path in
       let name = (path as NSString).lastPathComponent
       return files[name] == nil ? nil : entry(name)
+    }
+  }
+}
+
+/// One document replacing another (Task 119): the page before stays drawn until the next has been drawn, and the time
+/// from choosing a file to the moment the reader may show it is measured against the moment the reader showed it before.
+extension DocumentPreviewTests {
+  /// Milliseconds from `show` to the page's commit (when the reader showed it before Task 119) and to its being drawn
+  /// (when the reader shows it now). Checks on every poll that the page is never called drawn before it is committed,
+  /// and that the page before stays drawn until the next commits.
+  @MainActor private func measureSwap(_ renderer: DocumentRenderer, from old: String, to new: String,
+                                      location: DocumentLocation, picture: Bool = false) async throws -> (commit: Double, shown: Double, picture: Double) {
+    let start = ContinuousClock.now
+    var pictured: Double?
+    // As the file view does: a picture of the page before is asked for just before the next page is asked for.
+    if picture {
+      renderer.webView.takeSnapshot(with: nil) { image, _ in
+        if image != nil { pictured = Double((ContinuousClock.now - start).components.attoseconds) / 1e15 }
+      }
+    }
+    renderer.show(path: new, location: location)
+    var commit: Double?, shown: Double?
+    while shown == nil {
+      let elapsed = Double((ContinuousClock.now - start).components.attoseconds) / 1e15
+        + Double((ContinuousClock.now - start).components.seconds) * 1000
+      XCTAssertLessThan(elapsed, 10_000, "the page was never drawn: \(renderer.error ?? "no error")")
+      if elapsed > 10_000 { break }
+      let committed = renderer.isDisplaying(path: new, location: location)
+      if committed, commit == nil { commit = elapsed }
+      if renderer.isShowing(path: new, location: location) {
+        XCTAssertTrue(committed, "a page is drawn only once committed")
+        shown = elapsed
+      } else if !committed {
+        XCTAssertTrue(renderer.isShowing(path: old, location: location), "the page before stays drawn until the next commits")
+      }
+      try await Task.sleep(for: .milliseconds(1))
+    }
+    if picture {
+      try await waitUntil(every: .milliseconds(1), failing: "picture of the page before") { pictured != nil }
+      XCTAssertLessThan(pictured ?? .infinity, commit ?? 0, "the picture of the page before is taken before the next commits")
+    }
+    return (commit ?? .nan, shown ?? .nan, pictured ?? .nan)
+  }
+
+  @MainActor func testThePageBeforeStaysUntilTheNextIsDrawnLocally() async throws {
+    QuietWindow.prepareTestProcess()
+    let folder = try root()
+    for name in ["first", "second"] {
+      try Data("# \(name.capitalized)\n\n\(String(repeating: "Some words to read. ", count: 400))".utf8)
+        .write(to: folder.appendingPathComponent(name + ".md"))
+    }
+    let renderer = DocumentRenderer()
+    let window = markdownWindow(renderer)
+    defer { renderer.stop(); window.contentView = nil }
+    renderer.show(path: "first.md", location: .local(folder))
+    try await waitUntil(every: .milliseconds(10), failing: "first page drawn") { renderer.isShowing(path: "first.md", location: .local(folder)) }
+    var rows: [String] = []
+    for round in 0..<6 {
+      let (old, new) = round.isMultiple(of: 2) ? ("first.md", "second.md") : ("second.md", "first.md")
+      let time = try await measureSwap(renderer, from: old, to: new, location: .local(folder), picture: round >= 3)
+      rows.append(String(format: "%.1f %.1f %.1f", time.commit, time.shown, time.picture))
+    }
+    print("TASK119-TIMING local commit/shown/picture ms: " + rows.joined(separator: " | "))
+  }
+
+  @MainActor func testThePageBeforeStaysUntilTheNextIsDrawnFromAHost() async throws {
+    QuietWindow.prepareTestProcess()
+    let root = try root(), fixture = DocumentBrokerFixture(root: root)
+    let client = RelayRemoteClient(host: fixture.host, cacheRoot: root.appendingPathComponent("cache"))
+    let source = HostSource(id: String(repeating: "d", count: 64), name: "Documents")
+    let location = DocumentLocation.remote(source, "/project")
+    let renderer = DocumentRenderer(client: client)
+    let window = QuietWindow(size: NSSize(width: 900, height: 700), styleMask: [.titled])
+    window.contentView = renderer.webView
+    defer { renderer.stop(); window.contentView = nil }
+    renderer.show(path: "notes.md", location: location)
+    try await waitUntil(every: .milliseconds(10), failing: "first page drawn") { renderer.isShowing(path: "notes.md", location: location) }
+    var rows: [String] = []
+    for round in 0..<4 {
+      let (old, new) = round.isMultiple(of: 2) ? ("notes.md", "report.html") : ("report.html", "notes.md")
+      let time = try await measureSwap(renderer, from: old, to: new, location: location)
+      rows.append(String(format: "%.1f %.1f", time.commit, time.shown))
+    }
+    print("TASK119-TIMING fixture host commit/shown ms: " + rows.joined(separator: " | "))
+    // A slow host: the page before stays drawn the whole time the next one is fetched.
+    await fixture.setFetchDelay(.milliseconds(600))
+    await fixture.put("slow.md", Data("# Slow\n\nFetched slowly.".utf8))
+    let slow = try await measureSwap(renderer, from: "notes.md", to: "slow.md", location: location)
+    XCTAssertGreaterThan(slow.commit, 300, "the slow fetch outlasts the spinner's wait")
+    print(String(format: "TASK119-TIMING slow fixture host commit/shown ms: %.1f %.1f", slow.commit, slow.shown))
+  }
+
+  @MainActor func testThePageLearnsHowTheAppMoves() async throws {
+    QuietWindow.prepareTestProcess()
+    let folder = try root()
+    try Data("# Motion".utf8).write(to: folder.appendingPathComponent("motion.md"))
+    let renderer = DocumentRenderer()
+    let window = markdownWindow(renderer)
+    defer { renderer.stop(); window.contentView = nil; Motion.setting = .off }
+    Motion.setting = .full
+    renderer.show(path: "motion.md", location: .local(folder))
+    try await waitUntil(every: .milliseconds(10), failing: "page drawn") { renderer.isShowing(path: "motion.md", location: .local(folder)) }
+    func motion() async throws -> String? {
+      try await renderer.webView.evaluateJavaScript("JSON.stringify(window.readerMotion)", in: nil, contentWorld: .defaultClient) as? String
+    }
+    let full = try await motion()
+    XCTAssertEqual(full, #"{"smooth":true,"fade":180}"#)
+    Motion.setting = .reduced
+    try await waitUntil(every: .milliseconds(10), failing: "the page follows Reduce Motion") {
+      (try? await motion()) == #"{"smooth":false,"fade":180}"#
+    }
+    Motion.setting = .off
+    try await waitUntil(every: .milliseconds(10), failing: "the page follows the switch") {
+      (try? await motion()) == #"{"smooth":false,"fade":0}"#
     }
   }
 }

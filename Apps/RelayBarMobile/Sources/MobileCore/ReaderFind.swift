@@ -1,5 +1,6 @@
 import Combine
 import DocumentReview
+import HouseStyle
 import WebKit
 
 @MainActor package final class ReaderFind: ObservableObject {
@@ -15,7 +16,10 @@ import WebKit
 
   package init() {}
 
+  /// Also tells the page's reader scripts how the app moves (`Motion.pageScript`): read when the page is made.
   package static func install(in configuration: WKWebViewConfiguration) {
+    configuration.userContentController.addUserScript(WKUserScript(source: Motion.pageScript, injectionTime: .atDocumentStart,
+                                                                   forMainFrameOnly: true, in: .defaultClient))
     for script in [DocumentPageText.script, DocumentFindScript.source] {
       configuration.userContentController.addUserScript(WKUserScript(source: script, injectionTime: .atDocumentEnd,
                                                                      forMainFrameOnly: true, in: .defaultClient))

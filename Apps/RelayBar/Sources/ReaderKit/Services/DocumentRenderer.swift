@@ -75,6 +75,17 @@ import WebKit
     guard let displayedPage else { return false }
     return displayedPage.path == path && displayedPage.location == location
   }
+  /// The committed page once WebKit has drawn it: after its first frame, or when it finishes loading, whichever comes
+  /// first. The reader keeps the page before on show until then (Task 119).
+  @Published private var shownPage: (location: DocumentLocation, path: String)?
+  public func isShowing(path: String, location: DocumentLocation?) -> Bool {
+    guard let shownPage else { return false }
+    return shownPage.path == path && shownPage.location == location
+  }
+  private func markShown() {
+    guard let displayedPage, !isShowing(path: displayedPage.path, location: displayedPage.location) else { return }
+    shownPage = displayedPage
+  }
 
   private var showsMarkdown = false
   private var prepared: (host: String, path: String, data: Data)?
@@ -89,6 +100,7 @@ import WebKit
   private var retirement: Task<Void, Never>?
   private var active = false
   private var paperObservation: AnyCancellable?
+  private var motionObservation: AnyCancellable?
 
   public init(client: (any RemoteAssetServing)? = nil) {
     self.client = client
@@ -106,6 +118,9 @@ import WebKit
     """, injectionTime: .atDocumentStart, forMainFrameOnly: true))
     // The outline is read by the reader's own script in an isolated world; the page's scripts cannot see it or its
     // message handler, and the page's script and content policies are unchanged.
+    config.userContentController.add(WeakDocumentMessage(self), contentWorld: .defaultClient, name: Self.shownMessage)
+    config.userContentController.addUserScript(WKUserScript(source: Self.shownScript, injectionTime: .atDocumentEnd,
+                                                            forMainFrameOnly: true, in: .defaultClient))
     config.userContentController.add(WeakDocumentMessage(self), contentWorld: .defaultClient, name: Self.outlineMessage)
     config.userContentController.addUserScript(WKUserScript(source: Self.outlineScript, injectionTime: .atDocumentEnd,
                                                             forMainFrameOnly: true, in: .defaultClient))
@@ -123,6 +138,13 @@ import WebKit
     webView.allowsBackForwardNavigationGestures = false
     paperObservation = NotificationCenter.default.publisher(for: HousePalette.didChangeNotification)
       .sink { [weak self] _ in self?.followPaper() }
+    motionObservation = NotificationCenter.default.publisher(for: Motion.didChangeNotification)
+      .sink { [weak self] _ in self?.followMotion() }
+  }
+
+  /// Tells the page's reader scripts whether a scroll they make is smooth and how long a mark fades (`Motion`).
+  private func followMotion() {
+    webView.evaluateJavaScript(Motion.pageScript, in: nil, in: .defaultClient) { _ in }
   }
 
   /// A page on show keeps the reader column's paper when the form changes, and a page that finishes loading takes the
@@ -166,7 +188,7 @@ import WebKit
     stop()
     hasPageOutline = false
     prepared = nil
-    displayedPage = nil
+    displayedPage = nil; shownPage = nil
     webView.loadHTMLString("<style>\(DocumentHTML.theme)</style><article>Preview unavailable</article>", baseURL: nil)
     error = message
   }
@@ -343,7 +365,7 @@ import WebKit
       guard generation == token, !Task.isCancelled else { return }
       self.error = (error as NSError).domain == NSCocoaErrorDomain && (error as NSError).code == CocoaError.fileReadNoSuchFile.rawValue
         ? "File missing." : error.localizedDescription
-      if reset { pendingPage = nil; displayedPage = nil; displayedDocument = nil; hasPageOutline = false; webView.loadHTMLString("<style>\(DocumentHTML.theme)</style><article>No preview</article>", baseURL: nil) }
+      if reset { pendingPage = nil; displayedPage = nil; shownPage = nil; displayedDocument = nil; hasPageOutline = false; webView.loadHTMLString("<style>\(DocumentHTML.theme)</style><article>No preview</article>", baseURL: nil) }
     }
   }
   public func webView(_ webView: WKWebView, start urlSchemeTask: WKURLSchemeTask) {
@@ -434,8 +456,10 @@ import WebKit
   }
   public func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
     find.show(nil)
+    followMotion()
     if let page = pendingPage, page.navigation === navigation {
       displayedPage = (page.location, page.path)
+      shownPage = nil
       pendingPage = nil
       displayedDocument = pendingDocument; pendingDocument = nil
     } else if webView.url?.path != displayedDocument.map({ "/" + $0.path }) {
@@ -450,6 +474,7 @@ import WebKit
   }
   public func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
     followPaper()
+    markShown()
     if displayedDocument != nil { finishedLoads += 1 }
     if let pendingScroll { webView.evaluateJavaScript("window.scrollTo(0,\(pendingScroll))"); self.pendingScroll = nil }
     find.show(displayedDocument)
@@ -461,10 +486,14 @@ import WebKit
   }
   public func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
     find.show(nil)
-    pendingPage = nil; displayedPage = nil; pendingDocument = nil; displayedDocument = nil; error = "Preview stopped. Retry."
+    pendingPage = nil; displayedPage = nil; shownPage = nil; pendingDocument = nil; displayedDocument = nil; error = "Preview stopped. Retry."
   }
   public func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
     if message.name == Self.outlineMessage { receiveOutline(message); return }
+    if message.name == Self.shownMessage {
+      if message.frameInfo.isMainFrame, let path = message.body as? String, path == displayedPage.map({ "/" + $0.path }) { markShown() }
+      return
+    }
     if message.name == CommentsScript.message { receiveComments(message); return }
     guard message.name == "resourceBlocked", message.frameInfo.isMainFrame else { return }
     error = "Some page content is unavailable."
@@ -505,6 +534,22 @@ import WebKit
       Task { try? await Task.sleep(for: .seconds(2)); reply.resume(nil) }
     }
   }
+  static let shownMessage = "readerShown"
+  /// Reports, in the reader's own world, that the page has been laid out and is being drawn: at its first animation
+  /// frame, the frame WebKit paints it in, or after 50 ms when WebKit holds frames back, as for a view not on screen.
+  /// Sends the page's path.
+  static let shownScript = """
+  (() => {
+    let sent = false;
+    const done = () => {
+      if (sent) return; sent = true;
+      let path = location.pathname; try { path = decodeURIComponent(path); } catch (_) {}
+      try { window.webkit.messageHandlers.\(shownMessage).postMessage(path); } catch (_) {}
+    };
+    requestAnimationFrame(done);
+    setTimeout(done, 50);
+  })();
+  """
   static let outlineMessage = "readerOutline"
   static let outlineLimit = 300
   /// Reports the article's h2 and h3 headings and the one being read: the last whose top has passed a quarter
@@ -541,7 +586,8 @@ import WebKit
       const target = headings()[index];
       if (!target) return false;
       chosen = index;
-      scrollTo({ top: Math.max(0, target.getBoundingClientRect().top + scrollY - 16), behavior: 'auto' });
+      const motion = window.readerMotion || { smooth: false };
+      scrollTo({ top: Math.max(0, target.getBoundingClientRect().top + scrollY - 16), behavior: motion.smooth ? 'smooth' : 'auto' });
       schedule();
       return true;
     };

@@ -76,16 +76,19 @@ public enum DocumentFindScript {
       }
       return found;
     }
-    function reveal(range) {
+    // A match in view is marked where it is. One out of view is brought in: at once while typing, and with a smooth
+    // scroll when stepping, unless motion is reduced (`window.readerMotion`, set by the app).
+    function reveal(range, smooth) {
       if (!range) return;
       const r = range.getBoundingClientRect();
+      const motion = window.readerMotion || {smooth: false};
       if (r.top < 8 || r.bottom > innerHeight - 8)
-        scrollBy({top: r.top - innerHeight * 0.35, behavior: 'instant'});
+        scrollBy({top: r.top - innerHeight * 0.35, behavior: smooth && motion.smooth ? 'smooth' : 'instant'});
     }
-    function select() {
+    function select(smooth) {
       const range = matches[selected];
       paint('reader-find-current', range ? [range] : []);
-      reveal(range);
+      reveal(range, smooth);
       return [matches.length, selected + 1];
     }
     window.readerFind = {
@@ -99,7 +102,7 @@ public enum DocumentFindScript {
       step(delta) {
         if (!supported) return [-1, 0];
         if (matches.length) selected = (selected + matches.length + delta) % matches.length;
-        return select();
+        return select(true);
       },
       library(words, hint, literal, scroll) {
         if (!supported) return -1;
