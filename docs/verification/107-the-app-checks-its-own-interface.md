@@ -537,6 +537,237 @@ settings  ⌘↑ Parent Folder (by item)               passed  in the menu bar, 
 ended: 102 s, idle 404 s at the end; pictures in .build/interface-check/42
 ```
 
+## Third round: the check finishes
+
+Work item 5 of the task, on branch `fix/interface-check-finishes`. Each cause the second round read from the code was checked against the crash report, the copy's log, the pictures or a run before it was fixed.
+
+### What each failure really was
+
+- **The crash: confirmed, and it was the check's.** The crash report of the build 42 run shows the copy trapped on a cooperative thread: `NSAppleEventDescriptor sendEvent` → `_handleAEReopen:` → `applicationShouldHandleReopen` → `makeKeyAndOrderFront:` → "Must only be used from the main thread". The reopen is now sent by `/usr/bin/open` on the copy's own bundle (identifier `com.lx2026.RelayBar.interface-check`, so the installed RelayBar is never asked); the copy's log reads `reopen: open on com.lx2026.RelayBar.interface-check ended with 0 after 0.12 s`, and every stage after `settings` ran. The parent now judges what the copy printed: a copy that crashes, ends without its summary or leaves a stage out fails the run, and a line names the stages that did not run (in the run below: `failed: these stages did not run: source, trash, export`).
+- **⇧⌘O in `opened`: confirmed, the check pressed too early, and a person could meet it.** Open Folder… was disabled until the reader's library had started. The app now offers it at once: the folder panel needs no catalog, so while the library is still starting the panel shows and the chosen folder opens once it has started; a library that will not come up, a file operation or quitting still keep it unavailable. The new row `⇧⌘O at once after the window opened` presses the key the moment the window is key, without waiting for the item, and passed. A key row now waits (up to 5 s) until its item can be enabled, asks the item's receiver as AppKit does, and reports the state at the press.
+- **⌘M, ⌘G, ⇧⌘G and ⌘H in `popover` and `settings`: confirmed as the check's full screen.** With the ⌃⌘F row waiting for `didEnterFullScreen` before it leaves, waiting for the exit to finish, and every key row waiting until the window is no longer changing, all eight passed in every stage, and "menu bar after full screen and back" now also requires the window out of full screen. The log of the build 42 run shows Hide RelayBar validated as disabled with only the window as responder; why ⌘H passed in `popover` and not in `settings` in that state was not found: the state no longer arises, so it was not reproduced.
+- **Services: the reading was wrong about which side.** The row now prints both. In the running copy the Services item shows RelayBar's own menu, which AppKit had filled with 39 items, while `NSApp.servicesMenu` reads back as another, empty menu even right after RelayBar's was set. So RelayBar ▸ Services did list the system's services; the row's test of `servicesMenu` identity was what failed. The row is now judged by what a person opens (the item's submenu is RelayBar's own and holds items), and prints what `servicesMenu` reads. The keeper now also puts back the app menu's items, each top item's submenu and the Services item's submenu, on item changes and as the app menu is about to open (a unit test fails without this), and sets `servicesMenu` again only when something has changed it since, so a value that reads back differently cannot make it set it over and over. That the Services menu stays filled after these changes rests on the next run.
+
+### What the run found that was new
+
+- **Typing at once after ⌘F in the full-screen viewer loses every letter: real, fixed.** The new row `⌘F in the viewer, then typing at once` failed in all five stages; its picture shows the find field focused and empty. Letters typed after Find… are now held until the find field has the focus and then put into it; a command key or Escape ends the hold, and letters still held after 1.5 s go on as typed. A unit test drives the hold off screen. Not yet run on screen.
+- **The folder header showed no path: the check's library, not the app.** The header leaves the path out when it does not fit, and the copy's library sat under a temporary path of about 100 characters. The library is now inside the copy's own home, so the header shows `~/library` as for a person's folder. Not yet run on screen.
+- **⌘[ went to the start page instead of the folder's top: cause not found.** Its picture shows the start page, so Back found no folder before `Folder` and left the library, which also failed the `closed` row and kept `source`, `trash` and `export` from running. The same steps pass off screen (`InterfaceCheckTests`). The row now logs Back's history, whether the folder is being read and the scans before the press, and if Back leaves the library the folder is opened again so the later stages run.
+- **`opening RelayBar again` took 5.0 s.** At the moment it was reported RelayBar was active, frontmost and the window key; the wait ended just before. The row now logs when each of the three first held.
+
+### The run's output
+
+Run on 2026-12-08 from the bundle built by `./scripts/build-app.sh` at commit 7e99bfa (not installed, not notarized): `.build/RelayBar.app/Contents/MacOS/RelayBar --check-interface --pictures .build/interface-check/fix-round`. The Mac had been idle 928 s; the run took 120 s and exited 1. Seven of the ten stages ran; `source`, `trash` and `export` did not, because each starts only after `closed` brought the folder back.
+
+| Stage | Passed | Failed | Skipped |
+| --- | --- | --- | --- |
+| opened | 19 | 1 | 3 |
+| folder | 30 | 2 | 0 |
+| popover | 30 | 2 | 1 |
+| settings | 35 | 2 | 0 |
+| returned | 30 | 3 | 0 |
+| files | 3 | 2 | 10 |
+| closed | 1 | 1 | 0 |
+| source, trash, export | did not run | | |
+
+```
+started: idle 928 s, screen unlocked, display awake
+copy: com.lx2026.RelayBar.interface-check, in a new home with a generated library
+opened    status item shows the popover            skipped  unproven: no event in this process shows it. A posted click and one sent through the app reach the status bar button and its own click runs, but the popover stays hidden; the menu bar is drawn by the system, whose click reaches the app another way
+opened    Remote Files… opens the file window      skipped  unproven: the popover could not be shown; its button's own call opens the window instead
+opened    the popover closes after Remote Files…   skipped  unproven: the popover could not be shown
+opened    Remote Files… makes RelayBar active, win passed  active: true, frontmost: RelayBar, key window: the file window, after 0.1 s
+opened    ⇧⌘O at once after the window opened      passed  a folder panel is shown; the menu sent Open Folder…
+opened    menu bar holds the reader's menus        passed  RelayBar's menu: RelayBar, File, Edit, View, Media, Window, Help; key window: the file window; active: true
+opened    ⌘O Open Quickly…                         passed  the Open field has the focus; the menu sent Open Quickly…
+opened    ⇧⌘O Open Folder…                         passed  a folder panel is shown; the menu sent Open Folder…
+opened    ⌘, Settings…                             passed  Settings is key; the menu sent Settings…
+opened    menu bar after Settings closed           passed  RelayBar's menu: RelayBar, File, Edit, View, Media, Window, Help; key window: the file window; active: true
+opened    ⌘H Hide RelayBar                         passed  RelayBar is hidden; the menu sent Hide RelayBar
+opened    menu bar after hide and show             passed  RelayBar's menu: RelayBar, File, Edit, View, Media, Window, Help; key window: the file window; active: true
+opened    ⌘M Minimize                              passed  the file window is minimized; the menu sent Minimize
+opened    menu bar after minimize and restore      passed  RelayBar's menu: RelayBar, File, Edit, View, Media, Window, Help; key window: the file window; active: true
+opened    Help menu is the app's help menu         passed  Help menu present; the app's help menu: this one
+opened    Services in the app menu                 failed  the Services item shows RelayBar's own; the app's services menu is another menu "Services" with 0 items; RelayBar's own has 39 items
+opened    ⌥⌘H Hide Others (by item)                passed  in the menu bar, enabled, receiver: true; not pressed: it hides the person's other apps
+opened    ⌘Q Quit RelayBar (by item)               passed  in the menu bar, enabled, receiver: true; not pressed: the spec checks Quit by its item
+opened    ⌘X Cut (by item)                         passed  in the menu bar, disabled, receiver: true; not pressed: it writes the person's pasteboard
+opened    ⌘C Copy (by item)                        passed  in the menu bar, disabled, receiver: true; not pressed: it writes the person's pasteboard
+opened    ⌘V Paste (by item)                       passed  in the menu bar, enabled, receiver: true; not pressed: it reads the person's pasteboard into the window
+opened    ⌥⇧⌘V Paste and Match Style (by item)     passed  in the menu bar, enabled, receiver: true; not pressed: it reads the person's pasteboard
+opened    ⌘↑ Parent Folder (by item)               passed  in the menu bar, hidden, receiver: true; not pressed: it is for remote folders and hidden for a local one
+folder    a folder opens with a document shown     passed  Notes.md is shown
+folder    menu bar holds the reader's menus        passed  RelayBar's menu: RelayBar, File, Edit, View, Media, Window, Help; key window: the file window; active: true
+folder    ⌘O Open Quickly…                         passed  the Open field has the focus; the menu sent Open Quickly…
+folder    ⇧⌘O Open Folder…                         passed  a folder panel is shown; the menu sent Open Folder…
+folder    ⌘, Settings…                             passed  Settings is key; the menu sent Settings…
+folder    menu bar after Settings closed           passed  RelayBar's menu: RelayBar, File, Edit, View, Media, Window, Help; key window: the file window; active: true
+folder    ⌘H Hide RelayBar                         passed  RelayBar is hidden; the menu sent Hide RelayBar
+folder    menu bar after hide and show             passed  RelayBar's menu: RelayBar, File, Edit, View, Media, Window, Help; key window: the file window; active: true
+folder    ⌘M Minimize                              passed  the file window is minimized; the menu sent Minimize
+folder    menu bar after minimize and restore      passed  RelayBar's menu: RelayBar, File, Edit, View, Media, Window, Help; key window: the file window; active: true
+folder    ⌘F Find…                                 passed  the find field has the focus; the menu sent Find…
+folder    ⌘G Find Next                             passed  the find bar shows 2 of 5; the menu sent Find Next
+folder    ⇧⌘G Find Previous                        passed  the find bar shows 1 of 5; the menu sent Find Previous
+folder    ⌘A Select All                            passed  all 5 characters of the find field are selected; the menu sent Select All
+folder    ⇧⌘F Search Library…                      passed  the library search field has the focus; the menu sent Search Library…
+folder    ⌘R Refresh Folder                        passed  the file tree lists added-folder.md; the menu sent Refresh Folder
+folder    ⌥⌘M Add Comment                          passed  the comment field has the focus; the menu sent Add Comment
+folder    ⌘Z Undo Trash                            passed  the comment's typing was undone; ReaderCommentField took the key before the menu, as it handles that key itself
+folder    ⇧⌘Z Redo Typing                          passed  the comment reads check again; ReaderCommentField took the key before the menu, as it handles that key itself
+folder    ⌃⌘F Full Screen Viewer                   passed  the file window is full screen; the menu sent Full Screen Viewer
+folder    menu bar after full screen and back      passed  RelayBar's menu: RelayBar, File, Edit, View, Media, Window, Help; key window: the file window; active: true; full screen: false
+folder    ⌘F in the viewer, then typing at once    failed  the menu sent Find… but the window did not show: the find field holds relay; first responder: NSTextView
+folder    ⇧⌘E Export Exact Copy…                   passed  an export panel is shown; the menu sent Export Exact Copy…
+folder    Help menu is the app's help menu         passed  Help menu present; the app's help menu: this one
+folder    Services in the app menu                 failed  the Services item shows RelayBar's own; the app's services menu is another menu "Services" with 0 items; RelayBar's own has 39 items
+folder    ⌥⌘H Hide Others (by item)                passed  in the menu bar, enabled, receiver: true; not pressed: it hides the person's other apps
+folder    ⌘Q Quit RelayBar (by item)               passed  in the menu bar, enabled, receiver: true; not pressed: the spec checks Quit by its item
+folder    ⌘X Cut (by item)                         passed  in the menu bar, enabled, receiver: true; not pressed: it writes the person's pasteboard
+folder    ⌘C Copy (by item)                        passed  in the menu bar, enabled, receiver: true; not pressed: it writes the person's pasteboard
+folder    ⌘V Paste (by item)                       passed  in the menu bar, enabled, receiver: true; not pressed: it reads the person's pasteboard into the window
+folder    ⌥⇧⌘V Paste and Match Style (by item)     passed  in the menu bar, enabled, receiver: true; not pressed: it reads the person's pasteboard
+folder    ⌘↑ Parent Folder (by item)               passed  in the menu bar, hidden, receiver: true; not pressed: it is for remote folders and hidden for a local one
+popover   status item opens and closes the popover skipped  unproven: no event in this process shows it. A posted click and one sent through the app reach the status bar button and its own click runs, but the popover stays hidden; the menu bar is drawn by the system, whose click reaches the app another way
+popover   menu bar after SwiftUI's menu is set aga passed  RelayBar's menu: RelayBar, File, Edit, View, Media, Window, Help; key window: the file window; active: true
+popover   menu bar holds the reader's menus        passed  RelayBar's menu: RelayBar, File, Edit, View, Media, Window, Help; key window: the file window; active: true
+popover   ⌘O Open Quickly…                         passed  the Open field has the focus; the menu sent Open Quickly…
+popover   ⇧⌘O Open Folder…                         passed  a folder panel is shown; the menu sent Open Folder…
+popover   ⌘, Settings…                             passed  Settings is key; the menu sent Settings…
+popover   menu bar after Settings closed           passed  RelayBar's menu: RelayBar, File, Edit, View, Media, Window, Help; key window: the file window; active: true
+popover   ⌘H Hide RelayBar                         passed  RelayBar is hidden; the menu sent Hide RelayBar
+popover   menu bar after hide and show             passed  RelayBar's menu: RelayBar, File, Edit, View, Media, Window, Help; key window: the file window; active: true
+popover   ⌘M Minimize                              passed  the file window is minimized; the menu sent Minimize
+popover   menu bar after minimize and restore      passed  RelayBar's menu: RelayBar, File, Edit, View, Media, Window, Help; key window: the file window; active: true
+popover   ⌘F Find…                                 passed  the find field has the focus; the menu sent Find…
+popover   ⌘G Find Next                             passed  the find bar shows 2 of 5; the menu sent Find Next
+popover   ⇧⌘G Find Previous                        passed  the find bar shows 1 of 5; the menu sent Find Previous
+popover   ⌘A Select All                            passed  all 5 characters of the find field are selected; the menu sent Select All
+popover   ⇧⌘F Search Library…                      passed  the library search field has the focus; the menu sent Search Library…
+popover   ⌘R Refresh Folder                        passed  the file tree lists added-popover.md; the menu sent Refresh Folder
+popover   ⌥⌘M Add Comment                          passed  the comment field has the focus; the menu sent Add Comment
+popover   ⌘Z Undo Trash                            passed  the comment's typing was undone; ReaderCommentField took the key before the menu, as it handles that key itself
+popover   ⇧⌘Z Redo Typing                          passed  the comment reads check again; ReaderCommentField took the key before the menu, as it handles that key itself
+popover   ⌃⌘F Full Screen Viewer                   passed  the file window is full screen; the menu sent Full Screen Viewer
+popover   menu bar after full screen and back      passed  RelayBar's menu: RelayBar, File, Edit, View, Media, Window, Help; key window: the file window; active: true; full screen: false
+popover   ⌘F in the viewer, then typing at once    failed  the menu sent Find… but the window did not show: the find field holds relay; first responder: NSTextView
+popover   ⇧⌘E Export Exact Copy…                   passed  an export panel is shown; the menu sent Export Exact Copy…
+popover   Help menu is the app's help menu         passed  Help menu present; the app's help menu: this one
+popover   Services in the app menu                 failed  the Services item shows RelayBar's own; the app's services menu is another menu "Services" with 0 items; RelayBar's own has 39 items
+popover   ⌥⌘H Hide Others (by item)                passed  in the menu bar, enabled, receiver: true; not pressed: it hides the person's other apps
+popover   ⌘Q Quit RelayBar (by item)               passed  in the menu bar, enabled, receiver: true; not pressed: the spec checks Quit by its item
+popover   ⌘X Cut (by item)                         passed  in the menu bar, enabled, receiver: true; not pressed: it writes the person's pasteboard
+popover   ⌘C Copy (by item)                        passed  in the menu bar, enabled, receiver: true; not pressed: it writes the person's pasteboard
+popover   ⌘V Paste (by item)                       passed  in the menu bar, enabled, receiver: true; not pressed: it reads the person's pasteboard into the window
+popover   ⌥⇧⌘V Paste and Match Style (by item)     passed  in the menu bar, enabled, receiver: true; not pressed: it reads the person's pasteboard
+popover   ⌘↑ Parent Folder (by item)               passed  in the menu bar, hidden, receiver: true; not pressed: it is for remote folders and hidden for a local one
+settings  Settings…: RelayBar active, key          passed  active: true, frontmost: RelayBar, key window: RelayBar Settings (RelayBar.SettingsWindow), after 0.0 s
+settings  menu bar with Settings key               passed  RelayBar's menu: RelayBar, File, Edit, View, Media, Window, Help; key window: RelayBar Settings (RelayBar.SettingsWindow); active: true
+settings  Plugins…: RelayBar active, Plugins key   passed  active: true, frontmost: RelayBar, key window: Plugins (NSWindow), after 0.0 s
+settings  Plugins can be minimised                 passed  its yellow button is enabled
+settings  menu bar with Plugins key                passed  RelayBar's menu: RelayBar, File, Edit, View, Media, Window, Help; key window: Plugins (NSWindow); active: true
+settings  ⌘O Open Quickly…                         passed  the file window is key, its Open field has the focus; the menu sent Open Quickly…
+settings  menu bar holds the reader's menus        passed  RelayBar's menu: RelayBar, File, Edit, View, Media, Window, Help; key window: the file window; active: true
+settings  ⌘O Open Quickly…                         passed  the Open field has the focus; the menu sent Open Quickly…
+settings  ⇧⌘O Open Folder…                         passed  a folder panel is shown; the menu sent Open Folder…
+settings  ⌘, Settings…                             passed  Settings is key; the menu sent Settings…
+settings  menu bar after Settings closed           passed  RelayBar's menu: RelayBar, File, Edit, View, Media, Window, Help; key window: the file window; active: true
+settings  ⌘H Hide RelayBar                         passed  RelayBar is hidden; the menu sent Hide RelayBar
+settings  menu bar after hide and show             passed  RelayBar's menu: RelayBar, File, Edit, View, Media, Window, Help; key window: the file window; active: true
+settings  ⌘M Minimize                              passed  the file window is minimized; the menu sent Minimize
+settings  menu bar after minimize and restore      passed  RelayBar's menu: RelayBar, File, Edit, View, Media, Window, Help; key window: the file window; active: true
+settings  ⌘F Find…                                 passed  the find field has the focus; the menu sent Find…
+settings  ⌘G Find Next                             passed  the find bar shows 2 of 5; the menu sent Find Next
+settings  ⇧⌘G Find Previous                        passed  the find bar shows 1 of 5; the menu sent Find Previous
+settings  ⌘A Select All                            passed  all 5 characters of the find field are selected; the menu sent Select All
+settings  ⇧⌘F Search Library…                      passed  the library search field has the focus; the menu sent Search Library…
+settings  ⌘R Refresh Folder                        passed  the file tree lists added-settings.md; the menu sent Refresh Folder
+settings  ⌥⌘M Add Comment                          passed  the comment field has the focus; the menu sent Add Comment
+settings  ⌘Z Undo Trash                            passed  the comment's typing was undone; ReaderCommentField took the key before the menu, as it handles that key itself
+settings  ⇧⌘Z Redo Typing                          passed  the comment reads check again; ReaderCommentField took the key before the menu, as it handles that key itself
+settings  ⌃⌘F Full Screen Viewer                   passed  the file window is full screen; the menu sent Full Screen Viewer
+settings  menu bar after full screen and back      passed  RelayBar's menu: RelayBar, File, Edit, View, Media, Window, Help; key window: the file window; active: true; full screen: false
+settings  ⌘F in the viewer, then typing at once    failed  the menu sent Find… but the window did not show: the find field holds relay; first responder: NSTextView
+settings  ⇧⌘E Export Exact Copy…                   passed  an export panel is shown; the menu sent Export Exact Copy…
+settings  Help menu is the app's help menu         passed  Help menu present; the app's help menu: this one
+settings  Services in the app menu                 failed  the Services item shows RelayBar's own; the app's services menu is another menu "Services" with 0 items; RelayBar's own has 39 items
+settings  ⌥⌘H Hide Others (by item)                passed  in the menu bar, enabled, receiver: true; not pressed: it hides the person's other apps
+settings  ⌘Q Quit RelayBar (by item)               passed  in the menu bar, enabled, receiver: true; not pressed: the spec checks Quit by its item
+settings  ⌘X Cut (by item)                         passed  in the menu bar, enabled, receiver: true; not pressed: it writes the person's pasteboard
+settings  ⌘C Copy (by item)                        passed  in the menu bar, enabled, receiver: true; not pressed: it writes the person's pasteboard
+settings  ⌘V Paste (by item)                       passed  in the menu bar, enabled, receiver: true; not pressed: it reads the person's pasteboard into the window
+settings  ⌥⇧⌘V Paste and Match Style (by item)     passed  in the menu bar, enabled, receiver: true; not pressed: it reads the person's pasteboard
+settings  ⌘↑ Parent Folder (by item)               passed  in the menu bar, hidden, receiver: true; not pressed: it is for remote folders and hidden for a local one
+returned  opening RelayBar again: active, window k failed  active: true, frontmost: RelayBar, key window: the file window, after 5.0 s
+returned  menu bar holds the reader's menus        passed  RelayBar's menu: RelayBar, File, Edit, View, Media, Window, Help; key window: the file window; active: true
+returned  ⌘O Open Quickly…                         passed  the Open field has the focus; the menu sent Open Quickly…
+returned  ⇧⌘O Open Folder…                         passed  a folder panel is shown; the menu sent Open Folder…
+returned  ⌘, Settings…                             passed  Settings is key; the menu sent Settings…
+returned  menu bar after Settings closed           passed  RelayBar's menu: RelayBar, File, Edit, View, Media, Window, Help; key window: the file window; active: true
+returned  ⌘H Hide RelayBar                         passed  RelayBar is hidden; the menu sent Hide RelayBar
+returned  menu bar after hide and show             passed  RelayBar's menu: RelayBar, File, Edit, View, Media, Window, Help; key window: the file window; active: true
+returned  ⌘M Minimize                              passed  the file window is minimized; the menu sent Minimize
+returned  menu bar after minimize and restore      passed  RelayBar's menu: RelayBar, File, Edit, View, Media, Window, Help; key window: the file window; active: true
+returned  ⌘F Find…                                 passed  the find field has the focus; the menu sent Find…
+returned  ⌘G Find Next                             passed  the find bar shows 2 of 5; the menu sent Find Next
+returned  ⇧⌘G Find Previous                        passed  the find bar shows 1 of 5; the menu sent Find Previous
+returned  ⌘A Select All                            passed  all 5 characters of the find field are selected; the menu sent Select All
+returned  ⇧⌘F Search Library…                      passed  the library search field has the focus; the menu sent Search Library…
+returned  ⌘R Refresh Folder                        passed  the file tree lists added-returned.md; the menu sent Refresh Folder
+returned  ⌥⌘M Add Comment                          passed  the comment field has the focus; the menu sent Add Comment
+returned  ⌘Z Undo Trash                            passed  the comment's typing was undone; ReaderCommentField took the key before the menu, as it handles that key itself
+returned  ⇧⌘Z Redo Typing                          passed  the comment reads check again; ReaderCommentField took the key before the menu, as it handles that key itself
+returned  ⌃⌘F Full Screen Viewer                   passed  the file window is full screen; the menu sent Full Screen Viewer
+returned  menu bar after full screen and back      passed  RelayBar's menu: RelayBar, File, Edit, View, Media, Window, Help; key window: the file window; active: true; full screen: false
+returned  ⌘F in the viewer, then typing at once    failed  the menu sent Find… but the window did not show: the find field holds relay; first responder: NSTextView
+returned  ⇧⌘E Export Exact Copy…                   passed  an export panel is shown; the menu sent Export Exact Copy…
+returned  Help menu is the app's help menu         passed  Help menu present; the app's help menu: this one
+returned  Services in the app menu                 failed  the Services item shows RelayBar's own; the app's services menu is another menu "Services" with 0 items; RelayBar's own has 39 items
+returned  ⌥⌘H Hide Others (by item)                passed  in the menu bar, enabled, receiver: true; not pressed: it hides the person's other apps
+returned  ⌘Q Quit RelayBar (by item)               passed  in the menu bar, enabled, receiver: true; not pressed: the spec checks Quit by its item
+returned  ⌘X Cut (by item)                         passed  in the menu bar, enabled, receiver: true; not pressed: it writes the person's pasteboard
+returned  ⌘C Copy (by item)                        passed  in the menu bar, enabled, receiver: true; not pressed: it writes the person's pasteboard
+returned  ⌘V Paste (by item)                       passed  in the menu bar, enabled, receiver: true; not pressed: it reads the person's pasteboard into the window
+returned  ⌥⇧⌘V Paste and Match Style (by item)     passed  in the menu bar, enabled, receiver: true; not pressed: it reads the person's pasteboard
+returned  ⌘↑ Parent Folder (by item)               passed  in the menu bar, hidden, receiver: true; not pressed: it is for remote folders and hidden for a local one
+files     the folder header shows the folder's pat failed  the header does not show <temporary folder>/library
+files     a file row gives its date and size       passed  it reads Dec 8, 2026 at 9:18 AM · 176 bytes; not drawn: the column is 204 points wide, too narrow beside the name
+files     a file row offers Open, Export, Move to  passed  Open, Export Exact Copy…, Move to Trash
+files     ⌘↓ opens the folder row                  passed  Folder is expanded and shown; ReaderFileTree took the key before the menu, as it handles that key itself
+files     ⌘[ goes back to the folder before        failed  the menu sent Back but the window did not show: the folder opened before Folder; first responder: NSTextView
+files     Add Path… opens a file's folder or keeps skipped  unproven: needs a host, and the check's copy has none; the tests cover it off screen
+files     Add Path… over a folder on a host        skipped  unproven: needs a host, and the check's copy has none; the tests cover it off screen
+files     Back cancels a folder being opened       skipped  unproven: needs a host, and the check's copy has none; the tests cover it off screen
+files     ⌘Z undoes a delete on a host             skipped  unproven: needs a host, and the check's copy has none; the tests cover it off screen
+files     Download Folder… on a host folder row    skipped  unproven: needs a host, and the check's copy has none; the tests cover it off screen
+files     percentage and bytes, video fetch Cancel skipped  unproven: needs a host, and the check's copy has none; the tests cover it off screen
+files     failed folder: Remove from Recents, Dism skipped  unproven: needs a host, and the check's copy has none; the tests cover it off screen
+files     host row expands with → and ←; the note  skipped  unproven: needs a host, and the check's copy has none; the tests cover it off screen
+files     a refused link shows its notice          skipped  unproven: it needs a click on a link inside the web view, which draws in its own process; the tests cover it off screen
+files     double-click a file with no preview      skipped  unproven: the check's folder has no such file; the tests cover it off screen
+returned  ⌘W Close                                 passed  closed; the menu sent Close
+closed    closing the window leaves no Dock icon   passed  RelayBar is not in the Dock and the reader is kept
+closed    Remote Files… shows the start page, fold failed  start page: true, folder kept behind it: false, window: the file window
+failed: 13 of 175 rows, 14 skipped as unproven
+failed: these stages did not run: source, trash, export
+ended: 120 s, idle 1048 s at the end; pictures in .build/interface-check/fix-round
+exit 1
+```
+
+SECOND_RUN_PLACEHOLDER
+
+### Tests
+
+`./scripts/test.sh all` with warnings as errors: RelayTransport 47; the shared packages 89 (2 skipped), 8 and 59 (2 skipped); RelayBar 400 (34 skipped); the reader's libraries 401 (13 skipped); the mobile app 6 and its WebKit check with 11 checks passing; the 21 script tests. `./scripts/test.sh parity`: 0 rows to fix. `git diff --check` is clean. New tests, each seen failing without its change: `testOpenFolderBeforeTheLibraryStartedOpensTheChosenFolderOnceItHas`, the Services part of `testTheKeeperPutsRelayBarsMenuBackWhateverReplacesIt`, `testACopyThatEndsEarlyFailsTheRunAndNamesTheStagesThatDidNotRun` (a copy that exits 0 without its summary passed before), `testAKeyRowWaitsForItsItemAndReportsItsStateAtThePress` and `testLettersTypedBeforeTheFieldHasTheFocusArePutIntoIt`.
+
+The mobile app gets nothing from this round: it has no menu bar, Services, Dock reopen or full-screen viewer, and its find field is its own. The held letters live in the reader's store (`FieldTypeAhead` in ReaderKit), which only the Mac app uses.
+
+### Unproven after this round
+
+- On screen, after the last changes: the Services row's new judgement, the held letters in the viewer, `~/library` in the header, and ⌘[ with its cause.
+- The stages `source`, `trash` and `export` from the installed build.
+- Everything listed as unproven in the earlier rounds.
+
 ## The owner's data
 
 Hashed before and after each run: the contents of RelayBar's Application Support folder, its preferences file, the reader's session folder, the saved window state and the running RelayBar's process. Before the run of the unfixed build and after the run of the first fix, they were the same:

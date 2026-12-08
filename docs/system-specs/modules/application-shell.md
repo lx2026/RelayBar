@@ -194,8 +194,13 @@ is key.
   own: it sets its own main menu again when the popover closes, rewrites the
   items of whatever menu is the main menu when the app is shown again after
   Hide, and sets its own Services menu. `MainMenuKeeper` watches the app's
-  main, Window, Services and Help menus and the menu bar's own items, and puts
-  RelayBar's back after any such change. The app's previous menu returns when the reader
+  main, Window, Services and Help menus, the menu bar's own items and the app
+  menu's items, and puts RelayBar's back after any such change; it also puts
+  back each top item's submenu, the app menu's items and the Services item's
+  submenu as the app menu is about to open, since some changes announce
+  nothing. In the running app `servicesMenu` reads back as another, empty menu
+  even right after RelayBar's was set, while AppKit fills RelayBar's; the
+  keeper sets it again only when something has changed it since. The app's previous menu returns when the reader
   window closes. The app menu has About RelayBar, Settings… (Command-comma),
   Plugins…, Services (the app's `servicesMenu`, which AppKit fills), Hide,
   Hide Others, Show All and Quit RelayBar (Command-Q). File,

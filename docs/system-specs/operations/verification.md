@@ -167,16 +167,28 @@ would reach the person's other apps or pasteboard; the line says whether each
 is enabled, which rightly depends on the focus. Undo and Redo while a comment
 is typed are taken by the comment editor, which keeps its own undo, before the
 menu; those rows pass on the effect with the editor focused and say so. The
-menu rows also require the Help menu as the app's `helpMenu` and Services in
-the app menu as its `servicesMenu`. It refuses to start behind
+menu rows also require the Help menu as the app's `helpMenu`, and the app
+menu's Services item to open RelayBar's own services menu with AppKit's items
+in it; the line also says what `servicesMenu` reads, which in the running app
+is another, empty menu. A key row waits up to five seconds until its item can
+be enabled and reports the item's state at the press; keys wait while the
+window enters or leaves full screen, and the full-screen row passes only once
+the window has entered it and fails while it is still in full screen after
+leaving. Two rows try what a person might meet: ⇧⌘O pressed the moment the
+window is key, and ⌘F in the full-screen viewer with the word typed at once.
+Opening RelayBar again is asked by `/usr/bin/open` on the copy's own bundle,
+another process, as the Dock asks. A copy that crashes, ends without its
+summary or leaves a stage out fails the run, and a line names the stages that
+did not run. It refuses to start behind
 a locked screen or with the display asleep, and stops with `interrupted` (exit
 4) the moment the idle count falls. Exit 0 means no row failed; the last line
 counts the rows skipped as unproven.
 
 `InterfaceCheckTests` cover what needs no screen: the arguments, the idle
 rule, the refusals, the copy's identifier, home and temporary folder, the
-generated library, that only the copy's preferences domain is removed, and
-the closed rows' judgements on the reader driven off screen.
+generated library, that only the copy's preferences domain is removed, the
+closed rows' judgements on the reader driven off screen, how a run that ended
+early is judged, and that a key row reports its item's state at the press.
 
 ## Product name
 

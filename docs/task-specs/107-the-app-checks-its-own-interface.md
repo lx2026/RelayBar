@@ -1,6 +1,6 @@
 # Task 107 — The installed app checks its own interface
 
-Status: In progress — the check and the fix are built; the fix has not yet been run on screen (see the [verification record](../verification/107-the-app-checks-its-own-interface.md))
+Status: In progress — item 5 is built on `fix/interface-check-finishes` and ran once on screen from a built bundle: the copy no longer crashes and the full-screen and Open Folder… failures are gone; the Services judgement, the held letters after ⌘F, the header path and ⌘[ wait for a run, and the installed build for its own (see the [verification record](../verification/107-the-app-checks-its-own-interface.md#third-round-the-check-finishes))
 
 ## Outcome
 
