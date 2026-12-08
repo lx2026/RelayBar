@@ -711,7 +711,7 @@ final class RemoteFileSSHSessionTests: XCTestCase {
     func testAcceptsTheExactOpenSSHBindPathBudget() async throws {
         let root = try boundaryTemporaryDirectory(
             finalSocketPathByteCount:
-                RemoteFileSSHSession.maximumControlSocketPathByteCount
+                SSHMaster.maximumControlSocketPathByteCount
         )
         defer { try? FileManager.default.removeItem(at: root) }
         let session = RemoteFileSSHSession(
@@ -726,7 +726,7 @@ final class RemoteFileSSHSessionTests: XCTestCase {
         let socket = try await session.controlSocket(for: server())
         XCTAssertEqual(
             socket.path.utf8.count,
-            RemoteFileSSHSession.maximumControlSocketPathByteCount
+            SSHMaster.maximumControlSocketPathByteCount
         )
         let attributes = try FileManager.default.attributesOfItem(
             atPath: socket.deletingLastPathComponent().path
@@ -744,7 +744,7 @@ final class RemoteFileSSHSessionTests: XCTestCase {
     func testRejectsTheFirstPathThatCannotFitOpenSSHBindSuffix() async throws {
         let root = try boundaryTemporaryDirectory(
             finalSocketPathByteCount:
-                RemoteFileSSHSession.maximumControlSocketPathByteCount + 1
+                SSHMaster.maximumControlSocketPathByteCount + 1
         )
         defer { try? FileManager.default.removeItem(at: root) }
         let session = RemoteFileSSHSession(
@@ -777,13 +777,13 @@ final class RemoteFileSSHSessionTests: XCTestCase {
             socket.path.hasPrefix(
                 FileManager.default.temporaryDirectory.path
                     + "/"
-                    + RemoteFileSSHSession.privateDirectoryPrefix
+                    + SSHMaster.controlFolderPrefix
             )
         )
         XCTAssertLessThan(
             socket.path.utf8.count
-                + RemoteFileSSHSession.openSSHBindTemporarySuffixByteCount,
-            RemoteFileSSHSession.unixSocketPathByteCapacity
+                + SSHMaster.openSSHBindTemporarySuffixByteCount,
+            SSHMaster.unixSocketPathByteCapacity
         )
     }
 
@@ -864,7 +864,7 @@ final class RemoteFileSSHSessionTests: XCTestCase {
         let fixedByteCount =
             "/tmp/".utf8.count
             + 1 // slash between the injected root and private directory
-            + RemoteFileSSHSession.privateDirectoryPrefix.utf8.count
+            + SSHMaster.controlFolderPrefix.utf8.count
             + 8 // mkdtemp template characters
             + "/s".utf8.count
         let repeatedByteCount = finalSocketPathByteCount - fixedByteCount
@@ -887,7 +887,7 @@ final class RemoteFileSSHSessionTests: XCTestCase {
             includingPropertiesForKeys: nil
         ).filter {
             $0.lastPathComponent.hasPrefix(
-                RemoteFileSSHSession.privateDirectoryPrefix
+                SSHMaster.controlFolderPrefix
             )
         }
     }
@@ -2055,7 +2055,7 @@ final class SFTPRemoteFileServiceTests: XCTestCase {
                 .map {
                     FileManager.default.fileExists(
                         atPath: $0.appendingPathComponent(
-                            RemoteFileSSHSession.controlSocketName
+                            SSHMaster.controlSocketName
                         ).path
                     )
                 } == true
@@ -2601,7 +2601,7 @@ final class SFTPRemoteFileServiceTests: XCTestCase {
             includingPropertiesForKeys: nil
         ).filter {
             $0.lastPathComponent.hasPrefix(
-                RemoteFileSSHSession.privateDirectoryPrefix
+                SSHMaster.controlFolderPrefix
             )
         }
     }

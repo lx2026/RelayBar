@@ -394,7 +394,7 @@ final class LiveLoopbackTests: XCTestCase {
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: remote.path), [complete.lastPathComponent], "Cancelled staging must be removed on the live server")
         XCTAssertEqual(try Data(contentsOf: remote.appendingPathComponent(complete.lastPathComponent)), replacement)
         let remaining = try FileManager.default.contentsOfDirectory(atPath: fixtureDirectory)
-            .filter { $0.hasPrefix(RemoteFileSSHSession.privateDirectoryPrefix) }
+            .filter { $0.hasPrefix(SSHMaster.controlFolderPrefix) }
         XCTAssertTrue(remaining.isEmpty, "The retired SSH master must release its private control directory")
     }
 
@@ -473,10 +473,25 @@ final class LiveLoopbackTests: XCTestCase {
             rules: [forward, allocated]
         )
         XCTAssertTrue(profile.isSafeToRun)
+        let temporary = FileManager.default.temporaryDirectory.path
+        func controlFolders() -> Set<String> {
+            Set(((try? FileManager.default.contentsOfDirectory(atPath: temporary)) ?? [])
+                .filter { $0.hasPrefix(SSHMaster.controlFolderPrefix) })
+        }
+        let before = controlFolders()
 
         store.start(profile)
         let started = await waitUntil(seconds: 15, every: .milliseconds(50)) { store.phase(for: profile) == .running }
         XCTAssertTrue(started, "did not reach running: \(store.phase(for: profile))")
+
+        // The master's control socket is in a fresh folder only this user can open (Task 115).
+        let made = controlFolders().subtracting(before)
+        XCTAssertFalse(made.isEmpty, "The tunnel's control folder is made as the remote-file session makes its own")
+        for name in made {
+            let attributes = try FileManager.default.attributesOfItem(atPath: temporary + "/" + name)
+            XCTAssertEqual((attributes[.posixPermissions] as? NSNumber)?.intValue, 0o700, name)
+            XCTAssertEqual((attributes[.ownerAccountID] as? NSNumber)?.uint32Value, getuid(), name)
+        }
 
         // OpenSSH reported a real allocated port for the port-0 remote rule.
         let runtimePort = store.runtimePorts(for: profile)[allocated.id]

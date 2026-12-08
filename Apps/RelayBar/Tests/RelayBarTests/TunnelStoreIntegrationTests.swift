@@ -711,6 +711,52 @@ final class TunnelStoreIntegrationTests: XCTestCase {
         }
     }
 
+    /// The tunnel's master starts with the options it always had, and its control socket sits in a fresh folder only
+    /// this user can open, made as the remote-file session makes its own and removed when the tunnel stops (Task 115).
+    func testMasterKeepsItsOptionsAndItsControlFolderIsFreshAndPrivate() async throws {
+        let fixture = try makeFakeSSHFixture()
+        defer { fixture.cleanup() }
+        let store = makeFakeStore(fixture: fixture)
+        let profile = Tunnel(
+            name: "Options",
+            sshHost: "server",
+            additionalArguments: ["-p", "2200"],
+            rules: [.localTCP(bindAddress: "localhost", port: 8080, destinationHost: "web", destinationPort: 80),
+                    ForwardingRule(kind: .remoteDynamic, listen: .tcp(bindAddress: "localhost", port: 0))],
+            reverseSOCKSPolicy: .allow(["example.com:443"])
+        )
+        store.start(profile)
+        let reachedRunning = await waitUntil(seconds: 4) { store.phase(for: profile) == .running }
+        XCTAssertTrue(reachedRunning)
+        let master = try XCTUnwrap(parsedInvocations(try String(contentsOf: fixture.logURL)).first)
+        let socket = try XCTUnwrap(master.firstIndex(of: "-S").map { master[$0 + 1] })
+        XCTAssertEqual(master, [
+            "-N", "-T", "-M", "-S", socket,
+            "-o", "ControlPersist=no",
+            "-o", "ClearAllForwardings=yes",
+            "-o", "BatchMode=yes",
+            "-o", "ConnectTimeout=10",
+            "-o", "ExitOnForwardFailure=yes",
+            "-o", "ServerAliveInterval=30",
+            "-o", "ServerAliveCountMax=3",
+            "-o", "StreamLocalBindMask=\(profile.streamLocalSettings.bindMaskArgument)",
+            "-o", "StreamLocalBindUnlink=no",
+            "-o", "PermitRemoteOpen=example.com:443",
+            "-p", "2200",
+            "server",
+        ])
+        let folder = URL(fileURLWithPath: socket).deletingLastPathComponent()
+        XCTAssertTrue(folder.lastPathComponent.hasPrefix(SSHMaster.controlFolderPrefix), folder.lastPathComponent)
+        XCTAssertEqual(URL(fileURLWithPath: socket).lastPathComponent, SSHMaster.controlSocketName)
+        let attributes = try FileManager.default.attributesOfItem(atPath: folder.path)
+        XCTAssertEqual((attributes[.posixPermissions] as? NSNumber)?.intValue, 0o700)
+        XCTAssertEqual((attributes[.ownerAccountID] as? NSNumber)?.uint32Value, getuid())
+        XCTAssertEqual(attributes[.type] as? FileAttributeType, .typeDirectory)
+        store.stop(profile)
+        let removed = await waitUntil(seconds: 4) { !FileManager.default.fileExists(atPath: folder.path) }
+        XCTAssertTrue(removed, "The folder goes when the tunnel stops")
+    }
+
     func testRuleFailureRollsBackProfileAndStopsAfterConfiguredRetries() async throws {
         let fixture = try makeFakeSSHFixture(
             overrides: ["RELAYBAR_FAKE_SSH_FAIL_SPEC": "localhost:1080"]

@@ -107,11 +107,7 @@ final class RemoteFileSSHSession: @unchecked Sendable {
             errorBuffer.append(errorPipe.fileHandleForReading.readDataToEndOfFile())
             try? errorPipe.fileHandleForReading.close()
             try? errorPipe.fileHandleForWriting.close()
-            if directory.lastPathComponent.hasPrefix(
-                RemoteFileSSHSession.privateDirectoryPrefix
-            ) {
-                try? fileManager.removeItem(at: directory)
-            }
+            SSHMaster.removeControlFolder(directory, fileManager: fileManager)
             children.leave()
             return errorBuffer.text
         }
@@ -129,11 +125,7 @@ final class RemoteFileSSHSession: @unchecked Sendable {
             errorPipe.fileHandleForReading.readabilityHandler = nil
             try? errorPipe.fileHandleForReading.close()
             try? errorPipe.fileHandleForWriting.close()
-            if directory.lastPathComponent.hasPrefix(
-                RemoteFileSSHSession.privateDirectoryPrefix
-            ) {
-                try? fileManager.removeItem(at: directory)
-            }
+            SSHMaster.removeControlFolder(directory, fileManager: fileManager)
             children.leave()
         }
     }
@@ -171,17 +163,6 @@ final class RemoteFileSSHSession: @unchecked Sendable {
     private let forceStopDelay: TimeInterval
     private let signalProcess: @Sendable (pid_t, Int32) -> Int32
     private let errorOutputLimit: Int
-
-    static let privateDirectoryPrefix = "RelayBar-SSH."
-    static let controlSocketName = "s"
-    static let openSSHBindTemporarySuffixByteCount = 17
-    static let unixSocketPathByteCapacity = MemoryLayout.size(
-        ofValue: sockaddr_un().sun_path
-    )
-    static let maximumControlSocketPathByteCount =
-        unixSocketPathByteCapacity
-        - 1 // NUL terminator
-        - openSSHBindTemporarySuffixByteCount
 
     private var master: Master?
     private let children = DispatchGroup()
@@ -268,24 +249,9 @@ final class RemoteFileSSHSession: @unchecked Sendable {
             throw RemoteFileError.invalidConnection
         }
 
-        var arguments = [
-            "-N",
-            "-T",
-            "-M",
-            "-S", controlSocket.path,
-            "-a",
-            "-x",
-            "-o", "ControlPersist=no",
-            "-o", "ClearAllForwardings=yes",
-            "-o", "BatchMode=yes",
-            "-o", "ConnectTimeout=10",
-            "-o", "ExitOnForwardFailure=yes",
-            "-o", "ServerAliveInterval=30",
-            "-o", "ServerAliveCountMax=3"
-        ]
-        arguments.append(contentsOf: server.additionalArguments)
-        arguments.append(server.sshHost)
-        return arguments
+        // No agent and no X11 forwarding: the master carries only SFTP and helper sessions.
+        return SSHMaster.arguments(controlSocket: controlSocket, flags: ["-a", "-x"],
+                                   additionalArguments: server.additionalArguments, host: server.sshHost)
     }
 
     private func enqueue(
@@ -485,40 +451,8 @@ final class RemoteFileSSHSession: @unchecked Sendable {
     }
 
     private func makeControlLocations() throws -> (directory: URL, socket: URL) {
-        let templateURL = temporaryDirectory.appendingPathComponent(
-            "\(Self.privateDirectoryPrefix)XXXXXXXX",
-            isDirectory: true
-        )
-        var template = Array(templateURL.path.utf8CString)
-        let didCreateDirectory = template.withUnsafeMutableBufferPointer {
-            buffer in
-            guard let baseAddress = buffer.baseAddress else { return false }
-            return Darwin.mkdtemp(baseAddress) != nil
-        }
-        guard didCreateDirectory else {
-            throw RemoteFileError.connectionSessionUnavailable
-        }
-        let directoryPath = template.withUnsafeBufferPointer { buffer in
-            String(cString: buffer.baseAddress!)
-        }
-        let directory = URL(
-            fileURLWithPath: directoryPath,
-            isDirectory: true
-        )
-        let socket = directory.appendingPathComponent(Self.controlSocketName)
-
-        // OpenSSH's mux listener first binds a sibling path using the
-        // `.XXXXXXXXXXXXXXXX` suffix from mux.c, then renames it to the final
-        // ControlPath. Both that suffix and the terminating NUL must fit
-        // within Darwin's sockaddr_un.sun_path.
-        guard
-            socket.path.utf8.count
-                <= Self.maximumControlSocketPathByteCount
-        else {
-            try? fileManager.removeItem(at: directory)
-            throw RemoteFileError.connectionSessionUnavailable
-        }
-        return (directory, socket)
+        do { return try SSHMaster.makeControlFolder(in: temporaryDirectory, fileManager: fileManager) }
+        catch { throw RemoteFileError.connectionSessionUnavailable }
     }
 
     private var mergedEnvironment: [String: String] {

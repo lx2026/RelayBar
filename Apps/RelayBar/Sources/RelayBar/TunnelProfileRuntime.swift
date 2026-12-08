@@ -31,8 +31,6 @@ final class TunnelProfileRuntime {
     private let masterErrorOutputLimit = 16 * 1_024
     /// A forwarded Unix socket's path, which ssh binds as given.
     private let localSocketPathLimit = 103
-    /// The control socket's path, which OpenSSH first binds with a 17-byte temporary suffix: the file session's limit.
-    private let controlSocketPathLimit = RemoteFileSSHSession.maximumControlSocketPathByteCount
     private let work = EffectScope()
     // Reaping stays admitted until every cancelled child has actually exited.
     private let reapers = EffectScope()
@@ -182,7 +180,7 @@ final class TunnelProfileRuntime {
 
         let controlLocations: (directory: URL, socket: URL)
         do {
-            controlLocations = try makeControlLocations(for: id)
+            controlLocations = try makeControlLocations()
         } catch {
             scheduleRetry(for: id, message: error.localizedDescription)
             return
@@ -246,30 +244,16 @@ final class TunnelProfileRuntime {
     }
 
     private func masterArguments(tunnel: Tunnel, controlSocket: URL) -> [String] {
-        var arguments = [
-            "-N",
-            "-T",
-            "-M",
-            "-S", controlSocket.path,
-            "-o", "ControlPersist=no",
-            "-o", "ClearAllForwardings=yes",
-            "-o", "BatchMode=yes",
-            "-o", "ConnectTimeout=10",
-            "-o", "ExitOnForwardFailure=yes",
-            "-o", "ServerAliveInterval=30",
-            "-o", "ServerAliveCountMax=3",
+        var options = [
             "-o", "StreamLocalBindMask=\(tunnel.streamLocalSettings.bindMaskArgument)",
             // RelayBar removes only sockets whose inode it recorded after creation.
             "-o", "StreamLocalBindUnlink=no"
         ]
-
         if tunnel.hasReverseSOCKS, let policy = tunnel.reverseSOCKSPolicy {
-            arguments.append(contentsOf: ["-o", "PermitRemoteOpen=\(policy.sshValue)"])
+            options.append(contentsOf: ["-o", "PermitRemoteOpen=\(policy.sshValue)"])
         }
-
-        arguments.append(contentsOf: tunnel.additionalArguments)
-        arguments.append(tunnel.sshHost)
-        return arguments
+        return SSHMaster.arguments(controlSocket: controlSocket, options: options,
+                                   additionalArguments: tunnel.additionalArguments, host: tunnel.sshHost)
     }
 
     private func waitForControlSocket(
@@ -817,35 +801,30 @@ final class TunnelProfileRuntime {
         cleanupControlDirectory(for: id)
     }
 
-    private func makeControlLocations(
-        for id: UUID
-    ) throws -> (directory: URL, socket: URL) {
-        let profile = id.uuidString.replacingOccurrences(of: "-", with: "").prefix(6)
-        let launch = UUID().uuidString.replacingOccurrences(of: "-", with: "").prefix(6)
-        let directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("RelayBar-SSH-\(profile)\(launch)", isDirectory: true)
-        if FileManager.default.fileExists(atPath: directory.path) {
-            try FileManager.default.removeItem(at: directory)
-        }
-        try FileManager.default.createDirectory(
-            at: directory,
-            withIntermediateDirectories: false,
-            attributes: [.posixPermissions: 0o700]
-        )
-        let socket = directory.appendingPathComponent("control")
-        guard socket.path.utf8.count <= controlSocketPathLimit else {
-            try? FileManager.default.removeItem(at: directory)
+    /// A fresh private folder for the master's control socket, made as the remote-file session makes its own.
+    private func makeControlLocations() throws -> (directory: URL, socket: URL) {
+        do {
+            return try SSHMaster.makeControlFolder(in: FileManager.default.temporaryDirectory)
+        } catch SSHMaster.ControlFolderError.pathTooLong {
             throw TunnelStoreError.controlPathTooLong
+        } catch SSHMaster.ControlFolderError.unavailable(let code, let path) {
+            // Worded as FileManager words a folder it could not make, as the tunnel reported it before.
+            let kind: CocoaError.Code = switch code {
+            case EACCES, EPERM: .fileWriteNoPermission
+            case ENOSPC: .fileWriteOutOfSpace
+            case EROFS: .fileWriteVolumeReadOnly
+            default: .fileWriteUnknown
+            }
+            throw CocoaError(kind, userInfo: [NSFilePathErrorKey: path,
+                                              NSUnderlyingErrorKey: POSIXError(POSIXErrorCode(rawValue: code) ?? .EIO)])
         }
-        return (directory, socket)
     }
 
     private func cleanupControlDirectory(for id: UUID) {
         controlSocketURL = nil
         guard let directory = controlDirectory else { return }
         controlDirectory = nil
-        guard directory.lastPathComponent.hasPrefix("RelayBar-SSH-") else { return }
-        try? FileManager.default.removeItem(at: directory)
+        SSHMaster.removeControlFolder(directory)
     }
 
     private func preflightLocalSockets(for tunnel: Tunnel) -> String? {
