@@ -10,7 +10,7 @@
 - Options that execute commands, choose arbitrary config files, or write logs are blocked.
 - The host catalog reads at most 1 MiB from `~/.ssh/config` and exposes at most 256 concrete `Host` aliases. Wildcard, character-pattern, and negated aliases are ignored; RelayBar does not modify the config.
 - SSH uses batch mode; password prompts are unsupported.
-- Private control sockets live in short, random app-owned directories that are atomically created with `0700` permissions below the user's private macOS temporary directory. Their Unix-socket path check reserves OpenSSH's temporary bind suffix and Darwin's terminating NUL. Control output is bounded and operations time out.
+- Private control sockets, a forwarding profile's and the remote file service's alike, live in short, random app-owned directories that `mkdtemp(3)` creates atomically with `0700` permissions below the user's private macOS temporary directory; no existing path is removed to make one. Their Unix-socket path check reserves OpenSSH's temporary bind suffix and Darwin's terminating NUL. Control output is bounded and operations time out.
 - The remote file service's master clears forwarding declarations, has no forwards of its own, uses `ControlPersist=no`, and accepts channels only through the exact socket path RelayBar passes to its SFTP children. It does not discover, reuse, or alter user-managed multiplexing or forwarding-profile runtime state.
 - Host-key verification and authentication occur when that master is established. Multiplexed SFTP children reuse the authenticated transport while retaining the existing path, output, staging, size, and cancellation bounds.
 - Normal SSH configuration, known hosts, identity files, and the user's SSH agent remain available.
