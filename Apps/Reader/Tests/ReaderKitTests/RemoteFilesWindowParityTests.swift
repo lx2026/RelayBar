@@ -372,6 +372,81 @@ extension RemoteFilesWindowParityTests {
   }
 }
 
+extension RemoteFilesWindowParityTests {
+  /// Item 9: a copy says its percentage and bytes, as the Remote Files window did; a fetch reports the same.
+  func testCopiesAndFetchesSayTheirPercentageAndBytes() async throws {
+    XCTAssertEqual(FileTransfer.describe(512, of: 1_024), "50% · 512 bytes of 1 KB")
+    XCTAssertEqual(FileTransfer.describe(1_024, of: 1_024), "99% · 1 KB of 1 KB", "Held at 99 until the copy ends")
+    XCTAssertEqual(FileTransfer.describe(4_096, of: nil), "4 KB", "A folder has no total")
+    XCTAssertEqual(FileTransfer.describe(0, of: 0), "Zero KB of Zero KB")
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent("Parity.\(UUID())")
+    addTeardownBlock { try? FileManager.default.removeItem(at: root) }
+    let reports = Reports()
+    let size = Int64(3 << 20)
+    let host = HostFixture(list: { _, path, _, _ in
+      HostListing(id: UUID(), entries: [HostEntry(name: "notes.md", path: path + "/notes.md", directory: false, size: size, modified: "fixture")])
+    }, fetch: { _, name, _, directory, progress in
+      progress(size / 4)
+      let file = directory.appendingPathComponent(name)
+      try Data(count: Int(size)).write(to: file)
+      return file
+    })
+    let client = RelayRemoteClient(host: host, cacheRoot: root, progress: { id, message in reports.add(id, message) })
+    addTeardownBlock { await client.shutdown() }
+    let photo = try await client.list(source: source, path: "/docs").photos[0]
+    _ = try await client.resolve(photo)
+    XCTAssertEqual(reports.all.first?.1, "25% · 786 KB of 3.1 MB")
+    XCTAssertNil(reports.all.last?.1, "The line goes when the fetch ends")
+  }
+
+  /// Item 9: a video being fetched from a host can be cancelled; the poster offers Play original again.
+  func testAVideoBeingFetchedCanBeCancelled() async throws {
+    let gate = KeyedGate(failure: "The fetch did not start", timeout: CancellationError())
+    let client = RelayRemoteClient(host: HostFixture(list: { _, path, _, _ in
+      HostListing(id: UUID(), entries: [HostEntry(name: "take.mov", path: path + "/take.mov", directory: false, size: 4_096, modified: "fixture")])
+    }))
+    let library = FixtureRemoteLibrary(loader: { try await client.list(source: $0, path: $1) })
+    let composition = ReaderComposition.fixture(library: library, files: HeldFiles(gate: gate))
+    let store = LibraryStore(defaults: UserDefaults(suiteName: "Parity.\(UUID())")!, previews: composition)
+    let container = try catalog()
+    addTeardownBlock { await gate.releaseAll(); await store.shutdown(); await client.shutdown(); _ = container }
+    await store.start(modelContext: container.mainContext)
+    await store.openRemote(source, path: "/videos")
+    store.clearFileFilters()
+    let take = try XCTUnwrap(store.visiblePhotos.first { $0.name == "take.mov" })
+    store.showFile(take)
+    store.previews.preparePlayback(take, downloadOriginal: true)
+    try await gate.waitFor()
+    XCTAssertTrue(store.playback.isPreparing)
+    store.cancelVideoFetch()
+    XCTAssertFalse(store.playback.isPreparing)
+    XCTAssertNil(store.playback.failure, "Cancelling is not a failure")
+    XCTAssertNil(store.playback.player)
+  }
+}
+
+/// A host whose originals are held until the test lets them go, or the fetch is cancelled.
+private struct HeldFiles: RemoteFileReading {
+  let gate: KeyedGate
+  func resolve(_ photo: PhotoItem, includeCompanions: Bool, allowVideo: Bool, priority: Int) async throws -> PhotoItem {
+    await gate.wait()
+    try Task.checkCancellation()
+    throw HostError("Released")
+  }
+  func documentStats(source: HostSource, root: String, paths: [String]) async throws -> [HostEntry] { [] }
+  func cachedMedia(_ photo: PhotoItem) async -> PhotoItem? { nil }
+  func companionText(_ photo: PhotoItem) async -> [HostCompanionText] { [] }
+  func pin(_ photo: PhotoItem?) async {}
+}
+
+/// Progress lines reported while fetching, in order.
+private final class Reports: @unchecked Sendable {
+  private let lock = NSLock()
+  private var items: [(String, String?)] = []
+  func add(_ id: String, _ message: String?) { lock.lock(); items.append((id, message)); lock.unlock() }
+  var all: [(String, String?)] { lock.lock(); defer { lock.unlock() }; return items }
+}
+
 private actor RowHost {
   let source = HostSource(id: String(repeating: "e", count: 64), name: "Rows")
   private(set) var deletions: [[String]] = []

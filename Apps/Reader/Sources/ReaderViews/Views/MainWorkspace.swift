@@ -583,7 +583,14 @@ struct VideoStage: View {
               .buttonStyle(FilledButtonStyle()).padding(20).help("Download original for playback")
           }
       } else {
-        ProgressView(previews.transfers.messages[photo.id] ?? "Loading video…").controlSize(.small)
+        VStack(spacing: 10) {
+          ProgressView("Loading video…").controlSize(.small)
+          FetchProgressLine(transfers: previews.transfers, id: photo.id)
+          // A video fetched from a host can be stopped, as in the Remote Files window (Task 109).
+          if photo.remote != nil, let store {
+            Button("Cancel", action: store.cancelVideoFetch).buttonStyle(FilledButtonStyle(prominent: false))
+          }
+        }
       }
     }.frame(maxWidth: .infinity, maxHeight: .infinity)
       .onChange(of: previews.playbackSettingsID(for: photo)) { _, _ in
@@ -643,7 +650,7 @@ struct LoadedImageView: View {
       } else {
         VStack(spacing: 8) {
           ProgressView().controlSize(.small)
-          if let message = previews.transfers.messages[photo.id] { Text(message).font(.caption).foregroundStyle(ReaderPalette.muted) }
+          if let message = previews.transfers.messages[photo.id] { Text(message).font(.caption.monospacedDigit()).foregroundStyle(ReaderPalette.muted) }
         }.frame(maxWidth: .infinity, maxHeight: .infinity)
       }
     }

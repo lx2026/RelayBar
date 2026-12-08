@@ -21,7 +21,7 @@ final class TransferSnapshotTests: XCTestCase {
                               phase: .failed("Permission denied")), nil),
       ("undo", nil, "Deleting 2 files…"),
     ]
-    let expected = ["uploading": "Uploading report.pdf 1.4 MB of 3.2 MB", "downloading": "Downloading photos 48 MB",
+    let expected = ["uploading": "Uploading report.pdf 43% · 1.4 MB of 3.2 MB", "downloading": "Downloading photos 48 MB",
                     "failed": "Couldn’t upload report.pdf · Permission denied"]
     for (name, transfer, notice) in cases {
       store.transfer = transfer

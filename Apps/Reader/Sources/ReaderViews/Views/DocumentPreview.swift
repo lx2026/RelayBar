@@ -45,7 +45,11 @@ struct DocumentPreview: View {
         .accessibilityHidden(!showingSelection)
         .overlay {
           if !showingSelection, renderer.error == nil {
-            ProgressView().accessibilityLabel("Loading document")
+            VStack(spacing: 8) {
+              ProgressView().accessibilityLabel("Loading document")
+              // A large document fetched from a host says how far it has got (Task 109).
+              FetchProgressLine(transfers: store.previews.transfers, id: photo.id)
+            }
           }
         }
         .padding(.top, card ? 4 : 0)
@@ -120,6 +124,17 @@ private struct CommentsOnPage: ViewModifier {
         .clipped()
       }
       .onChange(of: comments.draft == nil) { _, closed in if closed { comments.returnFocusToDocument() } }
+  }
+}
+
+/// How far an original being fetched from a host has got: "n% · x of y", or nothing.
+struct FetchProgressLine: View {
+  @ObservedObject var transfers: RemoteTransferState
+  let id: String
+  var body: some View {
+    if let message = transfers.messages[id] {
+      Text(message).font(.caption.monospacedDigit()).foregroundStyle(ReaderPalette.muted)
+    }
   }
 }
 

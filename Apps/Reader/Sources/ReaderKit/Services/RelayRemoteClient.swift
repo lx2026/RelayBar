@@ -305,11 +305,11 @@ public actor RelayRemoteClient: RemoteAssetServing {
     let directory = cacheRoot.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
     do {
-      let report = progress, id = photo.id, total = ByteCountFormatter.string(fromByteCount: entry.size, countStyle: .file)
+      let report = progress, id = photo.id, total = entry.size
       defer { report(id, nil) }
       let fetched = try await listed(photo, entry: entry) { host, listingID in
         try await host.fetch(listingID: listingID, name: entry.name, path: entry.path, into: directory) { done in
-          report(id, "Downloading \(ByteCountFormatter.string(fromByteCount: done, countStyle: .file)) / \(total)")
+          report(id, FileTransfer.describe(done, of: total))
         }
       }
       // The file is the requested name in the folder given, and nothing else.

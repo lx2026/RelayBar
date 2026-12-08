@@ -1935,6 +1935,13 @@ public final class LibraryStore: ObservableObject {
     _ = try? presentation.task { [self] in await deleteSelection() }
   }
 
+  /// Cancel on a video being fetched from a host: the copy stops and the poster offers Play original again, as the
+  /// Remote Files window's Cancel did (Task 109).
+  public func cancelVideoFetch() {
+    guard playback.isPreparing, selectedPhoto?.remote != nil else { return }
+    previews.clearPlayback()
+  }
+
   // MARK: A row's actions
 
   /// A row in the tree acts on itself from its right-click menu and its accessibility actions, as a row of the Remote

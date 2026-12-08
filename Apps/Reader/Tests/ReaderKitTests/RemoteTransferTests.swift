@@ -139,7 +139,7 @@ final class RemoteTransferTests: XCTestCase {
     store.uploadFile()
     try await gate.waitFor()
     try await waitUntil { store.transfer?.progress.completed == 512 }
-    XCTAssertEqual(store.transfer?.bytes, "512 bytes of 1 KB")
+    XCTAssertEqual(store.transfer?.bytes, "50% · 512 bytes of 1 KB", "A percentage and the bytes, as in the Remote Files window (Task 109)")
     XCTAssertFalse(store.canUpload, "One transfer at a time")
     store.cancelTransfer()
     XCTAssertEqual(store.transfer?.title, "Canceling slow.bin")
