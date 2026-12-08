@@ -133,12 +133,13 @@ public struct LibraryScanStatus: Equatable, Sendable {
   func install(_ batch: LibraryScanBatch) {
     for path in batch.gone {
       let prefix = path + "/"
-      for folder in Array(folders.keys) where folder.isSamePath(path) || folder.hasPathPrefix(prefix) {
+      // Folders on this Mac: by byte or else by character (`isSameFolder`).
+      for folder in Array(folders.keys) where folder.isSameFolder(path, onThisMac: true) || folder.hasFolderPrefix(prefix, onThisMac: true) {
         quickFolders[folder] = nil
         fileCount -= folders.removeValue(forKey: folder)?.files.count ?? 0
       }
-      skipped = skipped.filter { !$0.isSamePath(path) && !$0.hasPathPrefix(prefix) }
-      unreadable = unreadable.filter { !$0.isSamePath(path) && !$0.hasPathPrefix(prefix) }
+      skipped = skipped.filter { !$0.isSameFolder(path, onThisMac: true) && !$0.hasFolderPrefix(prefix, onThisMac: true) }
+      unreadable = unreadable.filter { !$0.isSameFolder(path, onThisMac: true) && !$0.hasFolderPrefix(prefix, onThisMac: true) }
     }
     for folder in batch.folders {
       fileCount += folder.files.count - (folders[folder.path]?.files.count ?? 0)

@@ -542,7 +542,7 @@ public final class LibraryStore: ObservableObject {
     let items = displayed(deletionHidden.isEmpty ? files : files.filter { !isHiddenForDeletion($0) })
     if filter == .archive { return items }
     let base = selectedFolderPath, prefix = base.isEmpty || base == "/" ? "" : base + "/"
-    let recursive = includesSubfolders
+    let recursive = includesSubfolders, local = !isRemote
     let depth = base.pathParts().count
     let revealed = revealedFolder == base
     let skipped = subfolderSkips(below: base)
@@ -550,8 +550,8 @@ public final class LibraryStore: ObservableObject {
     func folderShown(_ folder: String) -> Bool {
       if let known = folders[folder.pathKey] { return known }
       let value: Bool
-      if folder.isSamePath(base) { value = true }
-      else if !recursive || !(prefix.isEmpty || folder.hasPathPrefix(prefix)) { value = false }
+      if folder.isSameFolder(base, onThisMac: local) { value = true }
+      else if !recursive || !(prefix.isEmpty || folder.hasFolderPrefix(prefix, onThisMac: local)) { value = false }
       else {
         // Below the folder on show: no hidden part unless revealed one level down, and nothing the scan skipped.
         let parts = folder.pathParts().dropFirst(depth)
@@ -572,7 +572,7 @@ public final class LibraryStore: ObservableObject {
     let result = items.filter { photo in
       guard folderShown(photo.folderRelativePath) else { return false }
       // A hidden file is shown only where its own folder's hidden items are revealed.
-      return !photo.name.hasPrefix(".") || (revealed && photo.folderRelativePath.isSamePath(base))
+      return !photo.name.hasPrefix(".") || (revealed && photo.folderRelativePath.isSameFolder(base, onThisMac: local))
     }
     return alreadySorted ? result : Self.newestFirst(result)
   }
@@ -582,7 +582,7 @@ public final class LibraryStore: ObservableObject {
   private func subfolderSkips(below base: String) -> Set<String> {
     guard !isRemote, localIncludesSubfolders, scanIndex.rootID == activeRootID else { return [] }
     let prefix = base.isEmpty ? "" : base + "/"
-    return scanIndex.skipped.filter { base.isEmpty || $0.hasPathPrefix(prefix) }
+    return scanIndex.skipped.filter { base.isEmpty || $0.hasFolderPrefix(prefix, onThisMac: true) }
   }
   /// `FileScanner.newestFirst`, with each file's time read once rather than per comparison.
   static func newestFirst(_ items: [PhotoItem]) -> [PhotoItem] {
@@ -596,7 +596,7 @@ public final class LibraryStore: ObservableObject {
   private var folderPhotos: [PhotoItem] {
     PhotoQuery.visiblePhotos(in: listedPhotos, folderRelativePath: selectedFolderPath,
                              filter: filter, favorites: favorites, includeSubfolders: includesSubfolders,
-                             fileType: fileTypeFilter, includeCompanions: showsSidecarFiles)
+                             fileType: fileTypeFilter, includeCompanions: showsSidecarFiles, onThisMac: !isRemote)
   }
   public var selectedPhoto: PhotoItem? {
     guard let selectionID else { return nil }
@@ -781,7 +781,7 @@ public final class LibraryStore: ObservableObject {
     if search.isActive { return searchResultSet.kinds }
     if let kindCountsCache { return kindCountsCache }
     let scope = PhotoQuery.visiblePhotos(in: listedPhotos, folderRelativePath: selectedFolderPath, filter: filter,
-      favorites: favorites, includeSubfolders: includesSubfolders, includeCompanions: showsSidecarFiles)
+      favorites: favorites, includeSubfolders: includesSubfolders, includeCompanions: showsSidecarFiles, onThisMac: !isRemote)
     var counts: [FileTypeFilter: Int] = [:]
     for photo in scope {
       for kind in FileTypeFilter.allCases where kind.includes(photo.format) { counts[kind, default: 0] += 1 }
@@ -1372,7 +1372,7 @@ public final class LibraryStore: ObservableObject {
     if let folderFileCountCache { return folderFileCountCache }
     let count = PhotoQuery.visiblePhotos(in: listedPhotos, folderRelativePath: selectedFolderPath,
       filter: filter == .archive ? .archive : .all, favorites: [], includeSubfolders: includesSubfolders,
-      includeCompanions: showsSidecarFiles).count
+      includeCompanions: showsSidecarFiles, onThisMac: !isRemote).count
     folderFileCountCache = count
     return count
   }
@@ -2586,11 +2586,11 @@ public final class LibraryStore: ObservableObject {
     if let oldFileCount {
       folderFileCountCache = oldFileCount + PhotoQuery.visiblePhotos(in: delta, folderRelativePath: selectedFolderPath,
         filter: filter == .archive ? .archive : .all, favorites: [], includeSubfolders: includesSubfolders,
-        includeCompanions: showsSidecarFiles).count
+        includeCompanions: showsSidecarFiles, onThisMac: !isRemote).count
     }
     if var counts = oldCounts {
       let additions = PhotoQuery.visiblePhotos(in: delta, folderRelativePath: selectedFolderPath, filter: filter,
-        favorites: favorites, includeSubfolders: includesSubfolders, includeCompanions: showsSidecarFiles)
+        favorites: favorites, includeSubfolders: includesSubfolders, includeCompanions: showsSidecarFiles, onThisMac: !isRemote)
       for photo in additions {
         for kind in FileTypeFilter.allCases where kind.includes(photo.format) { counts[kind, default: 0] += 1 }
       }
@@ -3142,7 +3142,9 @@ public final class LibraryStore: ObservableObject {
     var replaced = Set<String>(), added: [PhotoItem] = []
     for path in batch.gone {
       let prefix = path + "/"
-      for folder in scanIndex.listedFolders where folder.isSamePath(path) || folder.hasPathPrefix(prefix) { replaced.insert(folder) }
+      for folder in scanIndex.listedFolders where folder.isSameFolder(path, onThisMac: true) || folder.hasFolderPrefix(prefix, onThisMac: true) {
+        replaced.insert(folder)
+      }
     }
     scanIndex.install(batch)
     for folder in batch.folders where tree?.results[folder.path] == nil {
