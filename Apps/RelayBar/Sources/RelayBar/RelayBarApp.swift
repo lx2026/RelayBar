@@ -5,8 +5,8 @@ import HouseStyle
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// RelayBar's entry point. `--check-remote-files` runs the headless check and never starts the app; any other
-/// arguments start it as before.
+/// RelayBar's entry point. `--check-remote-files` runs the headless check and never starts the app;
+/// `--check-interface` starts a copy of the app and drives it. Any other arguments start the app as before.
 @main
 @MainActor
 enum RelayBarMain {
@@ -14,6 +14,12 @@ enum RelayBarMain {
         let arguments = CommandLine.arguments
         if arguments.count > 1, arguments[1] == RemoteFilesCheck.flag {
             RemoteFilesCheck.runAndExit(Array(arguments.dropFirst(2)))
+        }
+        if arguments.count > 1, arguments[1] == InterfaceCheck.flag {
+            InterfaceCheck.runAndExit(Array(arguments.dropFirst(2)))
+        }
+        if arguments.count > 1, arguments[1] == InterfaceCheckDriver.flag {
+            InterfaceCheckDriver.configure(Array(arguments.dropFirst(2)), identifier: Bundle.main.bundleIdentifier)
         }
         RelayBarApp.main()
     }
@@ -86,6 +92,12 @@ final class RelayBarAppDelegate: NSObject, NSApplicationDelegate {
             return
         }
         #endif
+        if InterfaceCheckDriver.configuration != nil {
+            // The check's copy: the same app, with no update check and no login item change.
+            self.init(composition: RelayBarComposition(preferencesURL: url, makeUpdates: { _ in UnavailableUpdateService() },
+                                                       loginService: InterfaceCheckLoginItems(), readerStorage: storage))
+            return
+        }
         self.init(composition: RelayBarComposition(preferencesURL: url, readerStorage: storage))
     }
 
@@ -101,6 +113,7 @@ final class RelayBarAppDelegate: NSObject, NSApplicationDelegate {
         startup = Task {
             await composition.start()
             configureDebugPreviewIfNeeded()
+            InterfaceCheckDriver.startIfConfigured(composition)
         }
     }
 

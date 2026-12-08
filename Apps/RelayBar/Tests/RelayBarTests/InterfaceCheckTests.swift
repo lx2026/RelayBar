@@ -1,0 +1,134 @@
+import AppKit
+import ReaderKit
+import XCTest
+@testable import RelayBar
+
+/// The parts of `RelayBar --check-interface` that work without a screen: its arguments, the idle gate's rule, when it
+/// refuses, and how its copy is kept apart from the person's data. The rows themselves need the screen and run only in
+/// the check.
+final class InterfaceCheckTests: XCTestCase {
+    func testArgumentsAreReadAndAnythingElseIsRefused() {
+        XCTAssertEqual(InterfaceCheck.Options.parse([]), InterfaceCheck.Options())
+        XCTAssertEqual(InterfaceCheck.Options.parse(["--now"]), InterfaceCheck.Options(now: true))
+        XCTAssertEqual(InterfaceCheck.Options.parse(["--pictures", "out", "--now"]),
+                       InterfaceCheck.Options(now: true, pictures: "out"))
+        XCTAssertNil(InterfaceCheck.Options.parse(["--pictures"]))
+        XCTAssertNil(InterfaceCheck.Options.parse(["--pictures", "--now"]))
+        XCTAssertNil(InterfaceCheck.Options.parse(["--later"]))
+    }
+
+    /// A run starts after five minutes without keyboard or pointer use, and any fall in the idle count is a person.
+    func testTheGateWaitsFiveMinutesAndStopsAtAnyUse() {
+        XCTAssertFalse(InterfaceCheck.Gate.mayStart(idle: 0))
+        XCTAssertFalse(InterfaceCheck.Gate.mayStart(idle: 299.9))
+        XCTAssertTrue(InterfaceCheck.Gate.mayStart(idle: 300))
+        XCTAssertFalse(InterfaceCheck.Gate.personReturned(previous: 300, current: 300.25))
+        XCTAssertFalse(InterfaceCheck.Gate.personReturned(previous: 300, current: 300))
+        XCTAssertTrue(InterfaceCheck.Gate.personReturned(previous: 320, current: 0.01))
+        XCTAssertTrue(InterfaceCheck.Gate.personReturned(previous: 320, current: 319.9))
+        XCTAssertNotNil(InterfaceCheck.idleSeconds(), "the HID system's idle count is readable without permission")
+    }
+
+    func testALockedScreenOrAnAsleepDisplayIsRefused() {
+        XCTAssertNil(InterfaceCheck.ScreenState(locked: false, displayAsleep: false).refusal)
+        XCTAssertEqual(InterfaceCheck.ScreenState(locked: true, displayAsleep: false).refusal, "the screen is locked")
+        XCTAssertEqual(InterfaceCheck.ScreenState(locked: false, displayAsleep: true).refusal, "the display is asleep")
+    }
+
+    /// The copy gets its own identifier, so its preferences domain, caches and saved state are its own, and its own
+    /// home and temporary folder, so its files and the reader's session folder are too.
+    func testTheCopyHasItsOwnIdentifierHomeAndTemporaryFolder() throws {
+        let folder = try temporaryFolder()
+        let app = folder.appendingPathComponent("RelayBar.app", isDirectory: true)
+        try FileManager.default.createDirectory(at: app.appendingPathComponent("Contents"), withIntermediateDirectories: true)
+        let info: [String: Any] = ["CFBundleIdentifier": "com.lx2026.RelayBar", "CFBundleVersion": "41"]
+        try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0)
+            .write(to: app.appendingPathComponent("Contents/Info.plist"))
+
+        XCTAssertEqual(try InterfaceCheck.Copy.renameBundle(app), "com.lx2026.RelayBar.interface-check")
+        XCTAssertEqual(try InterfaceCheck.Copy.renameBundle(app), "com.lx2026.RelayBar.interface-check", "never twice")
+        let written = try XCTUnwrap(NSDictionary(contentsOf: app.appendingPathComponent("Contents/Info.plist")))
+        XCTAssertEqual(written["CFBundleVersion"] as? String, "41", "nothing else changes")
+
+        let copy = InterfaceCheck.Copy(folder: folder, app: app, identifier: "com.lx2026.RelayBar.interface-check")
+        let environment = copy.environment(["HOME": "/Users/someone", "TMPDIR": "/var/folders/x/T/", "PATH": "/usr/bin"])
+        XCTAssertEqual(environment["HOME"], copy.home.path)
+        XCTAssertEqual(environment["CFFIXED_USER_HOME"], copy.home.path)
+        XCTAssertEqual(environment["TMPDIR"], copy.temporary.path + "/")
+        XCTAssertEqual(environment["PATH"], "/usr/bin")
+        XCTAssertTrue(copy.home.path.hasPrefix(folder.path) && copy.temporary.path.hasPrefix(folder.path))
+    }
+
+    /// The reader clears its session folder when the app starts; it is found through `TMPDIR`, which the copy has
+    /// pointed at its own folder.
+    func testTheReaderSessionFolderFollowsTheTemporaryFolder() {
+        let temporary = ProcessInfo.processInfo.environment["TMPDIR"] ?? NSTemporaryDirectory()
+        XCTAssertEqual(RemoteSessionStorage.root.deletingLastPathComponent().standardizedFileURL.path,
+                       URL(fileURLWithPath: temporary, isDirectory: true).standardizedFileURL.path)
+    }
+
+    func testTheLibraryHoldsEachKindOfFile() throws {
+        let library = try temporaryFolder().appendingPathComponent("library")
+        try InterfaceCheck.writeLibrary(at: library)
+        let names = try FileManager.default.subpathsOfDirectory(atPath: library.path).sorted()
+        XCTAssertEqual(names, ["Folder", "Folder/inside.md", "Notes.md", "data.json", "picture.png", "plain.txt"])
+        let notes = try String(contentsOf: library.appendingPathComponent(InterfaceCheck.LibraryNames.document), encoding: .utf8)
+        XCTAssertGreaterThanOrEqual(notes.components(separatedBy: InterfaceCheck.LibraryNames.word).count - 1, 2,
+                                    "Find Next has a second match to move to")
+        XCTAssertNotNil(NSImage(contentsOf: library.appendingPathComponent("picture.png")))
+        XCTAssertNoThrow(try JSONSerialization.jsonObject(with: Data(contentsOf: library.appendingPathComponent("data.json"))))
+    }
+
+    /// Removing the copy's preferences removes only a domain that ends in the check's suffix, and leaves no file.
+    /// The domains are written and read by the `defaults` tool, another process, as the copy is.
+    func testOnlyTheCopysPreferencesAreRemoved() throws {
+        let copy = "com.lx2026.RelayBar.tests-\(UUID().uuidString)\(InterfaceCheck.identifierSuffix)"
+        let other = "com.lx2026.RelayBar.tests-\(UUID().uuidString)"
+        let preferences = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Preferences")
+        addTeardownBlock {
+            // Removing the file drops the domain; `defaults delete` would leave an empty file behind.
+            try? FileManager.default.removeItem(at: preferences.appendingPathComponent("\(other).plist"))
+        }
+        for domain in [copy, other] { try Self.defaults("write", domain, "kept", "value") }
+        InterfaceCheck.Copy.removeDefaults(copy)
+        InterfaceCheck.Copy.removeDefaults(other)
+        XCTAssertNil(try Self.defaults("read", copy, "kept"))
+        XCTAssertEqual(try Self.defaults("read", other, "kept"), "value")
+        Thread.sleep(forTimeInterval: 2)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: preferences.appendingPathComponent("\(copy).plist").path),
+                       "no emptied file comes back")
+    }
+
+    /// Runs the `defaults` tool; its output, or nil when it failed.
+    @discardableResult
+    private static func defaults(_ arguments: String...) throws -> String? {
+        let process = Process(), output = Pipe()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/defaults")
+        process.arguments = arguments
+        process.standardOutput = output
+        process.standardError = FileHandle.nullDevice
+        try process.run()
+        let data = output.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        guard process.terminationStatus == 0 else { return nil }
+        return String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// A press matches an item by its key and its modifiers, whatever else AppKit keeps in the mask.
+    @MainActor
+    func testAPressMatchesTheItemWithItsKeyAndModifiers() {
+        let item = NSMenuItem(title: "Search Library…", action: nil, keyEquivalent: "f")
+        item.keyEquivalentModifierMask = [.command, .shift, .numericPad]
+        XCTAssertFalse(InterfaceCheckDriver.matches(item, .init("⌘F", "f", 3)))
+        item.keyEquivalentModifierMask = [.command, .shift]
+        XCTAssertTrue(InterfaceCheckDriver.matches(item, .init("⇧⌘F", "f", 3, [.command, .shift])))
+        XCTAssertFalse(InterfaceCheckDriver.matches(item, .init("⌃⌘F", "f", 3, [.command, .control])))
+    }
+
+    private func temporaryFolder() throws -> URL {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("interface-check-tests-\(UUID())")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: folder) }
+        return folder
+    }
+}

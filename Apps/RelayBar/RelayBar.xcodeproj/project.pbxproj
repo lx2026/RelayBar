@@ -33,6 +33,8 @@
 		4000000000000000000000A1 /* ReaderWindow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3000000000000000000000A1 /* ReaderWindow.swift */; };
 		4000000000000000000000A2 /* MainMenu.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3000000000000000000000A2 /* MainMenu.swift */; };
 		4000000000000000000000A7 /* RemoteFilesCheck.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3000000000000000000000A7 /* RemoteFilesCheck.swift */; };
+		4000000000000000000000B1 /* InterfaceCheck.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3000000000000000000000B1 /* InterfaceCheck.swift */; };
+		4000000000000000000000B2 /* InterfaceCheckDriver.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3000000000000000000000B2 /* InterfaceCheckDriver.swift */; };
 		4000000000000000000000A3 /* ReaderKit in Frameworks */ = {isa = PBXBuildFile; productRef = 70000000000000000000000B /* ReaderKit */; };
 		4000000000000000000000A4 /* ReaderViews in Frameworks */ = {isa = PBXBuildFile; productRef = 70000000000000000000000C /* ReaderViews */; };
 		400000000000000000000045 /* RemoteFileProtocol in Frameworks */ = {isa = PBXBuildFile; productRef = 700000000000000000000005 /* RemoteFileProtocol */; };
@@ -78,6 +80,8 @@
 		3000000000000000000000A1 /* ReaderWindow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReaderWindow.swift; sourceTree = "<group>"; };
 		3000000000000000000000A2 /* MainMenu.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MainMenu.swift; sourceTree = "<group>"; };
 		3000000000000000000000A7 /* RemoteFilesCheck.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteFilesCheck.swift; sourceTree = "<group>"; };
+		3000000000000000000000B1 /* InterfaceCheck.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InterfaceCheck.swift; sourceTree = "<group>"; };
+		3000000000000000000000B2 /* InterfaceCheckDriver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InterfaceCheckDriver.swift; sourceTree = "<group>"; };
 		300000000000000000000035 /* RelayBarComposition.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RelayBarComposition.swift; sourceTree = "<group>"; };
 		300000000000000000000036 /* RelayPreferences.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RelayPreferences.swift; sourceTree = "<group>"; };
 		30000000000000000000003A /* RelayPlugins.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RelayPlugins.swift; sourceTree = "<group>"; };
@@ -146,6 +150,8 @@
 				300000000000000000000032 /* ReaderRemoteHelper.swift */,
 				300000000000000000000099 /* ReaderRemoteReview.swift */,
 				3000000000000000000000A7 /* RemoteFilesCheck.swift */,
+				3000000000000000000000B1 /* InterfaceCheck.swift */,
+				3000000000000000000000B2 /* InterfaceCheckDriver.swift */,
 				3000000000000000000000A1 /* ReaderWindow.swift */,
 				3000000000000000000000A2 /* MainMenu.swift */,
 		300000000000000000000035 /* RelayBarComposition.swift */,
@@ -312,6 +318,8 @@
 				400000000000000000000032 /* ReaderRemoteHelper.swift in Sources */,
 				400000000000000000000099 /* ReaderRemoteReview.swift in Sources */,
 				4000000000000000000000A7 /* RemoteFilesCheck.swift in Sources */,
+				4000000000000000000000B1 /* InterfaceCheck.swift in Sources */,
+				4000000000000000000000B2 /* InterfaceCheckDriver.swift in Sources */,
 				4000000000000000000000A1 /* ReaderWindow.swift in Sources */,
 				4000000000000000000000A2 /* MainMenu.swift in Sources */,
 		400000000000000000000035 /* RelayBarComposition.swift in Sources */,

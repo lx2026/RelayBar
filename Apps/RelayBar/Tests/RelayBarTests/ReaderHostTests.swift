@@ -159,6 +159,8 @@ final class ReaderHostTests: XCTestCase {
 #endif
         tops.append("Window")
         XCTAssertEqual(menu.items.map(\.title), tops)
+        XCTAssertEqual(RelayBarMainMenu.expectedTitles, tops + ["Help"],
+                       "--check-interface expects the menu bar the app installs, and a Help menu it lacks")
         XCTAssertTrue(menu.items.last?.submenu === installed.windows, "the Window menu lists the app's windows")
 
         func item(_ top: String, _ title: String) -> NSMenuItem? {

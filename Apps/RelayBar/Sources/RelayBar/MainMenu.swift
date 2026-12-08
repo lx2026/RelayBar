@@ -8,6 +8,12 @@ import ReaderViews
 /// reader window becomes key, so the reader's key equivalents work and nothing else can stand in for the menu.
 @MainActor
 final class RelayBarMainMenu: NSObject {
+    /// The menu bar's titles in order, as `--check-interface` expects them.
+    #if DEBUG
+    static let expectedTitles = ["RelayBar", "File", "Edit", "View", "Media", "Verification", "Window", "Help"]
+    #else
+    static let expectedTitles = ["RelayBar", "File", "Edit", "View", "Media", "Window", "Help"]
+    #endif
     let menu = NSMenu(title: "Main Menu")
     let windows = NSMenu(title: "Window")
     private let about: @MainActor () -> Void
