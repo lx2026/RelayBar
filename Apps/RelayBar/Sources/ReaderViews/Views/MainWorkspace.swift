@@ -170,6 +170,8 @@ private struct FileRow: View {
       KindChip(text: photo.kindChip)
       if photo.format == .markdown || photo.format == .html {
         SourceSwitch(store: store, renderer: store.documentRenderer).padding(.leading, 12)
+      } else {
+        StructuredSourceSwitch(store: store, previews: store.previews, photo: photo)
       }
       switch photo.format.viewer {
       case .page:
@@ -376,7 +378,19 @@ private struct AnchorView: NSViewRepresentable {
   func updateNSView(_ view: NSView, context: Context) { anchor.view = view }
 }
 
-/// Rendered or Source, for Markdown and HTML.
+/// Rendered or Source for a notebook or a table, while Notebook Preview or Table Preview renders it.
+private struct StructuredSourceSwitch: View {
+  @ObservedObject var store: LibraryStore
+  @ObservedObject var previews: ReaderComposition
+  let photo: PhotoItem
+  var body: some View {
+    if previews.rendersStructured(photo) {
+      SourceSwitch(store: store, renderer: store.documentRenderer).padding(.leading, 12)
+    }
+  }
+}
+
+/// Rendered or Source, for Markdown, HTML, and a rendered notebook or table.
 private struct SourceSwitch: View {
   @ObservedObject var store: LibraryStore
   @ObservedObject var renderer: DocumentRenderer

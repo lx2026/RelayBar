@@ -166,6 +166,25 @@ final class ViewerPictureTests: XCTestCase {
         try await record("\(file.picture)-\(suffix)")
       }
     }
+    // With Notebook Preview and Table Preview off, each reads as text as it did before Task 116.
+    try await store.previews.setPlugin(ReaderPlugins.notebook, enabled: false)
+    try await store.previews.setPlugin(ReaderPlugins.table, enabled: false)
+    for (suffix, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
+      window.appearance = NSAppearance(named: appearance)
+      for file in Self.files where ["notebook", "table"].contains(file.picture) {
+        let photo = try XCTUnwrap(store.visiblePhotos.first { $0.name == file.name })
+        store.showFile(store.visiblePhotos.first { $0.name == "Notes.md" }!)
+        try await settle()
+        store.showFile(photo)
+        let renderer = store.documentRenderer
+        try await waitUntil(seconds: 10, failing: "\(file.name) is drawn as text") {
+          renderer.isShowing(path: store.documentPath(photo), location: store.documentLocation)
+            && renderer.displayedDocument?.kind == .text
+        }
+        try await settle()
+        try await record("\(file.picture)-off-\(suffix)")
+      }
+    }
   }
 }
 

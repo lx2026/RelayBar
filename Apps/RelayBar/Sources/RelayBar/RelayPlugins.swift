@@ -33,8 +33,10 @@ enum RelayPlugins {
     /// The reader's plugins, with their features where the reader's subtree is mounted.
     static let promptSearch = mountedInReader(ReaderPlugins.promptSearch)
     static let comments = mountedInReader(ReaderPlugins.comments)
+    static let notebook = mountedInReader(ReaderPlugins.notebook)
+    static let table = mountedInReader(ReaderPlugins.table)
 
-    static let all = [recovery, services, paperAppearance, PreviewPlugins.moreImages, promptSearch, comments]
+    static let all = [recovery, services, paperAppearance, PreviewPlugins.moreImages, notebook, table, promptSearch, comments]
 
     private static func mountedInReader(_ plugin: PluginDescriptor) -> PluginDescriptor {
         PluginDescriptor(id: plugin.id, title: plugin.title, summary: plugin.summary, symbol: plugin.symbol,

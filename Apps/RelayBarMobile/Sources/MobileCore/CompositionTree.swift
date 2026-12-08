@@ -146,14 +146,8 @@ struct FileFeature: Feature {
   }
 }
 
-let notebookPlugin = PluginDescriptor(
-  id: "notebook-preview", title: "Notebook Preview",
-  summary: "Read notebook cells and saved output.", symbol: "book", isOnByDefault: true,
-  features: ["preview.notebook"], realmRelativeFeatures: ["preview.notebook"])
-let tablePlugin = PluginDescriptor(
-  id: "table-preview", title: "Table Preview", summary: "Read delimited files as tables.",
-  symbol: "tablecells", isOnByDefault: true, features: ["preview.table"],
-  realmRelativeFeatures: ["preview.table"])
+let notebookPlugin = PreviewPlugins.notebook
+let tablePlugin = PreviewPlugins.table
 package let scriptsPlugin = PluginDescriptor(
   id: "html-scripts", title: "HTML Scripts", summary: "Run scripts in HTML files.",
   symbol: "chevron.left.forwardslash.chevron.right", isOnByDefault: true,

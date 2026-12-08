@@ -101,7 +101,7 @@ struct DocumentPreview: View {
     .onChange(of: store.remoteFolders?.reviewLibrary) { _, _ in show() }
     .onChange(of: photo.id) { _, _ in show() }
     .onChange(of: store.previews.settingsID(for: photo)) { _, _ in
-      if store.previews.enabledKinds.contains(ReaderComposition.kind(for: photo)),
+      if store.previews.enabledKinds.contains(store.previews.kind(for: photo)),
          photo.remote == nil || store.previews.link.isConnected { show() }
     }
     .onChange(of: store.documentRevision) { _, _ in

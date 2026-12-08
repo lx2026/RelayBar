@@ -96,6 +96,8 @@ import WebKit
   private let parser = DocumentParser()
   private let client: (any RemoteAssetServing)?
   public private(set) var documentLimit = DocumentResources.documentLimit
+  /// A notebook or a table on show is rendered as one (Notebook Preview, Table Preview); otherwise it is text.
+  public private(set) var structured = false
   private var work = EffectScope()
   private var retirement: Task<Void, Never>?
   private var active = false
@@ -193,9 +195,10 @@ import WebKit
     error = message
   }
   public func show(path: String, location: DocumentLocation, recordHistory: Bool = true,
-                   maximumBytes: Int = DocumentResources.documentLimit) {
+                   maximumBytes: Int = DocumentResources.documentLimit, structured: Bool = false) {
     error = nil
-    let changedLimit = documentLimit != maximumBytes || !active
+    let changedLimit = documentLimit != maximumBytes || !active || self.structured != structured
+    self.structured = structured
     active = true
     documentLimit = min(DocumentResources.documentLimit, max(1, maximumBytes))
     let settling = retirement
@@ -350,7 +353,7 @@ import WebKit
       let data = try await source.data(at: path, limit: documentLimit)
       guard !data.isEmpty else { throw HostError("File is empty. Retry after saving.") }
       let page = try await self.parser.page(data, extension: (path as NSString).pathExtension, referenceToken: source.host, source: showsSource,
-                                            paper: .current, positions: true)
+                                            paper: .current, positions: true, structured: structured)
       guard generation == token, !Task.isCancelled else { return }
       hasPageOutline = page.hasOutline
       prepared = (source.host, path, Data(page.html.utf8))
@@ -359,8 +362,9 @@ import WebKit
       var url = URLComponents(); url.scheme = "reader-document"; url.host = source.host; url.path = "/" + path
       guard let navigation = webView.load(URLRequest(url: url.url!)) else { throw HostError("Preview could not open. Retry.") }
       pendingPage = (navigation, location, path)
+      // A notebook or a table shows its content in another shape than the file's text, as formatted JSON does.
       pendingDocument = DisplayedDocument(location: location, path: path, data: data, showsSource: showsSource, positioned: page.positioned,
-                                          formattedJSON: page.formattedJSON)
+                                          formattedJSON: page.formattedJSON || page.structured)
     } catch {
       guard generation == token, !Task.isCancelled else { return }
       self.error = (error as NSError).domain == NSCocoaErrorDomain && (error as NSError).code == CocoaError.fileReadNoSuchFile.rawValue

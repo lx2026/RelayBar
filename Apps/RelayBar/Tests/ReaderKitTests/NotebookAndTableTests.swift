@@ -1,0 +1,164 @@
+import AppKit
+import CompositionFixtures
+import DocumentReview
+import PreviewSupport
+import SwiftData
+import WebKit
+import XCTest
+@testable import ReaderKit
+
+/// RelayBar shows a notebook and a CSV or TSV table rendered, as the mobile app does, through Notebook Preview and
+/// Table Preview; with a plugin off, or a file over the limit, the file reads as text as before (Task 116).
+@MainActor
+final class NotebookAndTableTests: XCTestCase {
+  private func openLibrary(_ files: [String: Data]) async throws -> LibraryStore {
+    let temporary = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let root = temporary.appendingPathComponent("Tables")
+    addTeardownBlock { try? FileManager.default.removeItem(at: temporary) }
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    for (name, data) in files { try data.write(to: root.appendingPathComponent(name)) }
+    let model = try ModelContainer(for: LibraryRootRecord.self, FavoriteRecord.self,
+      configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+    addTeardownBlock { withExtendedLifetime(model) {} }
+    let id = UUID()
+    let bookmark = try root.bookmarkData(options: .withSecurityScope, includingResourceValuesForKeys: nil, relativeTo: nil)
+    model.mainContext.insert(LibraryRootRecord(id: id, displayName: root.lastPathComponent, bookmarkData: bookmark))
+    try model.mainContext.save()
+    let suite = "ReaderTables.\(UUID())"
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+    addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+    let store = LibraryStore(defaults: defaults, previews: ReaderComposition().startingWith(subfolders: false))
+    await store.start(modelContext: model.mainContext)
+    addTeardownBlock { await store.shutdown() }
+    await store.openRecent(id)
+    return store
+  }
+
+  private static let csv = Data("name,count\nalpha,1\n\"beta, two\",2\n".utf8)
+
+  /// Shows `name` in the page viewer and answers `script` once the page is drawn.
+  private func show(_ name: String, in store: LibraryStore, answering script: String) async throws -> Any? {
+    let photo = try XCTUnwrap(store.visiblePhotos.first { $0.name == name })
+    let renderer = store.documentRenderer
+    let window = QuietWindow(size: NSSize(width: 700, height: 500), styleMask: [.titled])
+    window.contentView = renderer.webView
+    defer { window.contentView = nil }
+    store.showFile(photo)
+    store.previews.showDocument(photo, path: store.documentPath(photo), location: try XCTUnwrap(store.documentLocation))
+    let path = store.documentPath(photo), location = store.documentLocation
+    try await waitUntil(seconds: 10, failing: "\(name) is drawn") { renderer.isShowing(path: path, location: location) }
+    return try await renderer.webView.evaluateJavaScript(script)
+  }
+
+  func testEachFileGoesToItsFormatWhileItsPluginIsOn() async throws {
+    let store = try await openLibrary([
+      "Rows.csv": Self.csv, "Rows.tsv": Data("a\tb\n1\t2\n".utf8),
+      "Cells.ipynb": Data(##"{"cells":[{"cell_type":"markdown","source":"# Heading"}]}"##.utf8),
+      "Big.csv": Data(("a,b\n" + String(repeating: "1,2\n", count: StructuredPreview.limit / 4 + 1)).utf8),
+      "Notes.txt": Data("plain".utf8)
+    ])
+    let previews = store.previews
+    func kind(_ name: String) throws -> String {
+      let photo = try XCTUnwrap(store.visiblePhotos.first { $0.name == name })
+      return previews.kind(for: photo)
+    }
+    XCTAssertEqual(try kind("Rows.csv"), "table")
+    XCTAssertEqual(try kind("Rows.tsv"), "table")
+    XCTAssertEqual(try kind("Cells.ipynb"), "notebook")
+    XCTAssertEqual(try kind("Big.csv"), "text", "over 2 MiB a table reads as text, as before")
+    XCTAssertEqual(try kind("Notes.txt"), "text")
+    XCTAssertTrue(previews.enabledKinds.isSuperset(of: ["notebook", "table"]))
+
+    try await previews.setPlugin(ReaderPlugins.table, enabled: false)
+    XCTAssertEqual(try kind("Rows.csv"), "text", "with Table Preview off a table reads as text")
+    XCTAssertEqual(try kind("Cells.ipynb"), "notebook")
+    try await previews.setPlugin(ReaderPlugins.notebook, enabled: false)
+    XCTAssertEqual(try kind("Cells.ipynb"), "file", "with Notebook Preview off a notebook reads as text")
+    XCTAssertFalse(previews.enabledKinds.contains("notebook") || previews.enabledKinds.contains("table"))
+  }
+
+  func testATableAndANotebookShowRenderedAndAsTextWithThePluginOff() async throws {
+    let notebook = #"""
+      {"cells": [{"cell_type": "markdown", "source": ["# Tide table"]},
+       {"cell_type": "code", "source": "max([1, 3])", "outputs": [{"output_type": "execute_result", "data": {"text/plain": "3"}}]}],
+       "metadata": {"language_info": {"name": "python"}}}
+      """#
+    let store = try await openLibrary(["Rows.csv": Self.csv, "Cells.ipynb": Data(notebook.utf8)])
+    let cells = try await show("Rows.csv", in: store,
+      answering: "Array.from(document.querySelectorAll('th, td')).map(c => c.textContent).join('|')") as? String
+    XCTAssertEqual(cells, "name|count|alpha|1|beta, two|2")
+    XCTAssertEqual(store.documentRenderer.displayedDocument?.kind, .html, "a comment finds its passage by its words")
+    let book = try await show("Cells.ipynb", in: store,
+      answering: "[document.querySelector('h1')?.textContent, document.querySelectorAll('pre').length > 0, document.body.innerText.includes('3')].join('|')") as? String
+    XCTAssertEqual(book, "Tide table|true|true")
+
+    // Source shows the file's own text, and Rendered the table again.
+    store.setShowsDocumentSource(true)
+    let renderer = store.documentRenderer
+    try await waitUntil(seconds: 10, failing: "the source is drawn") { renderer.displayedDocument?.kind == .text }
+    store.setShowsDocumentSource(false)
+    try await waitUntil(seconds: 10, failing: "the notebook is drawn again") { renderer.displayedDocument?.kind == .html }
+
+    try await store.previews.setPlugin(ReaderPlugins.table, enabled: false)
+    let text = try await show("Rows.csv", in: store, answering: "document.querySelector('article pre')?.textContent") as? String
+    XCTAssertEqual(text, String(decoding: Self.csv, as: UTF8.self), "with the plugin off the file reads as text")
+    XCTAssertEqual(renderer.displayedDocument?.kind, .text)
+  }
+
+  func testFindCountsAndStepsInARenderedTable() async throws {
+    let store = try await openLibrary(["Rows.csv": Data("word,other\nneedle,x\nhay,needle\nneedle,needle\n".utf8)])
+    _ = try await show("Rows.csv", in: store, answering: "1")
+    let find = store.documentRenderer.find
+    find.open()
+    find.setQuery("needle")
+    try await waitUntil(seconds: 10, failing: "find counts the cells") { find.count == 4 }
+    try await waitUntil(seconds: 5, failing: "find is at the first") { find.position == 1 }
+    find.step(1)
+    try await waitUntil(seconds: 5, failing: "find steps") { find.position == 2 }
+    XCTAssertEqual(find.status, "2 of 4")
+  }
+
+  /// A comment on a cell of a rendered table is saved beside the file and found again when the table is reopened,
+  /// placed by its words as on any rendered page.
+  func testACommentOnARenderedTableIsSavedAndFoundAgain() async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent("ReaderTableComments-\(UUID())")
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    addTeardownBlock { try? FileManager.default.removeItem(at: root) }
+    try Self.csv.write(to: root.appendingPathComponent("rows.csv"))
+    func open() async throws -> (ReaderComposition, DocumentComments, QuietWindow) {
+      let preferences = FileManager.default.temporaryDirectory.appendingPathComponent("ReaderTablePrefs-\(UUID())")
+      addTeardownBlock { try? FileManager.default.removeItem(at: preferences) }
+      let composition = ReaderComposition(preferencesURL: preferences.appendingPathComponent("preferences.json"))
+      try await composition.start()
+      let renderer = composition.documentRenderer, comments = composition.comments
+      comments.featureChanged()
+      let window = QuietWindow(size: NSSize(width: 900, height: 700), styleMask: [.titled])
+      window.contentView = renderer.webView
+      renderer.show(path: "rows.csv", location: .local(root), maximumBytes: StructuredPreview.limit, structured: true)
+      comments.setTarget(.init(root: root, rootID: nil, path: "rows.csv"))
+      try await waitUntil(seconds: 10, failing: "the table is ready for comments") { comments.isAvailable }
+      return (composition, comments, window)
+    }
+    var (composition, comments, window) = try await open()
+    XCTAssertEqual(composition.documentRenderer.displayedDocument?.kind, .html)
+    let found = try await composition.documentRenderer.webView.callAsyncJavaScript("""
+      const cell = Array.from(document.querySelectorAll('td')).find(c => c.textContent === 'beta, two');
+      const r = document.createRange(); r.selectNodeContents(cell);
+      const s = getSelection(); s.removeAllRanges(); s.addRange(r); return true;
+      """, arguments: [:], in: nil, contentWorld: .page) as? Bool
+    XCTAssertEqual(found, true)
+    try await waitUntil(seconds: 10, failing: "the selection is reported") { comments.selection?.quote.exact == "beta, two" }
+    comments.beginAdding()
+    let didSave = await comments.saveDraft("Two names in one cell.")
+    XCTAssertTrue(didSave)
+    let saved = try Data(contentsOf: root.appendingPathComponent(CommentsFile.path(for: "rows.csv")))
+    XCTAssertTrue(String(decoding: saved, as: UTF8.self).contains("Two names in one cell."))
+    comments.setTarget(nil); composition.documentRenderer.stop(); await composition.documentRenderer.finishStopping()
+    window.contentView = nil; await composition.stop()
+
+    (composition, comments, window) = try await open()
+    try await waitUntil(seconds: 10, failing: "the comment is found again") { comments.entries.first?.placement == .found }
+    comments.setTarget(nil); composition.documentRenderer.stop(); await composition.documentRenderer.finishStopping()
+    window.contentView = nil; await composition.stop()
+  }
+}

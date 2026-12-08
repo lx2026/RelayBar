@@ -453,6 +453,34 @@ final class DocumentPreviewTests: XCTestCase {
     await features.stop()
   }
 
+  /// A notebook and a table from a host go through the same session and limits as other documents, and render as
+  /// they do from this Mac (Task 116).
+  @MainActor func testANotebookAndATableFromAHostRender() async throws {
+    QuietWindow.prepareTestProcess()
+    let root = try root(), fixture = DocumentBrokerFixture(root: root)
+    await fixture.put("rows.tsv", Data("city\tcount\nHarbour\t3\n".utf8))
+    await fixture.put("cells.ipynb", Data(###"{"cells":[{"cell_type":"markdown","source":["## From the host"]}]}"###.utf8))
+    let features = ReaderComposition(link: ReaderRemoteLink(host: fixture.host))
+    _ = try await features.client.catalog()
+    let source = HostSource(id: String(repeating: "d", count: 64), name: "Documents")
+    let listing = try await features.client.list(source: source, path: "/project")
+    let table = try XCTUnwrap(listing.files.first { $0.name == "rows.tsv" })
+    let notebook = try XCTUnwrap(listing.files.first { $0.name == "cells.ipynb" })
+    XCTAssertEqual(features.kind(for: table), "table")
+    XCTAssertEqual(features.kind(for: notebook), "notebook")
+    let renderer = features.documentRenderer
+    let window = QuietWindow(size: NSSize(width: 900, height: 700), styleMask: [.titled])
+    window.contentView = renderer.webView
+    defer { window.contentView = nil }
+    features.showDocument(table, path: "rows.tsv", location: .remote(source, "/project"))
+    try await waitFor(renderer, "Array.from(document.querySelectorAll('th, td')).map(c => c.textContent).join('|') === 'city|count|Harbour|3'")
+    features.showDocument(notebook, path: "cells.ipynb", location: .remote(source, "/project"))
+    try await waitFor(renderer, "document.querySelector('h2')?.textContent === 'From the host'")
+    let fetched = await fixture.fetches
+    XCTAssertTrue(fetched.contains("rows.tsv") && fetched.contains("cells.ipynb"), "\(fetched)")
+    await features.stop()
+  }
+
   @MainActor func testLocalWatcherUpdatesOnlyExpandedBranchesAndPreservesMissingSelection() async throws {
     let root = try root()
     try FileManager.default.createDirectory(at: root.appendingPathComponent("Nested"), withIntermediateDirectories: true)

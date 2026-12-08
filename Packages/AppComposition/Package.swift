@@ -20,7 +20,7 @@ let package = Package(
         .package(url: "https://github.com/mgriebling/SwiftMath.git", exact: "1.7.3")
     ],
     targets: [
-        .target(name: "DocumentReview", dependencies: ["MarkdownRendering"]),
+        .target(name: "DocumentReview", dependencies: ["MarkdownRendering", "Composition"]),
         .testTarget(name: "DocumentReviewTests", dependencies: ["DocumentReview", "MarkdownRendering"]),
         .target(name: "Composition"),
         .target(name: "CompositionUI", dependencies: ["Composition", "HouseStyle"]),

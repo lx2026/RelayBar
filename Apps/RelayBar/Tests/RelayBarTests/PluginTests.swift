@@ -7,6 +7,7 @@ import Foundation
 import HouseStyle
 import Network
 import os
+import PreviewSupport
 import XCTest
 @testable import RelayBar
 
@@ -691,9 +692,16 @@ final class PluginTests: XCTestCase {
 
     /// RelayBar's plugins and the reader's are one list with one stored choice each; a choice stored for a plugin
     /// outside the catalog is ignored.
-    func testOneCatalogOfSixPluginsWithOneStoredChoiceEach() async throws {
-        let ids = ["recovery", "services", "paper", "more-images", "prompt-search", "comments"]
+    func testOneCatalogOfEightPluginsWithOneStoredChoiceEach() async throws {
+        let ids = ["recovery", "services", "paper", "more-images", "notebook-preview", "table-preview", "prompt-search", "comments"]
         XCTAssertEqual(RelayPlugins.all.map(\.id), ids)
+        // Notebook Preview and Table Preview are the mobile app's, by one definition, with the reader's feature ids.
+        for (plugin, shared, feature) in [(RelayPlugins.notebook, PreviewPlugins.notebook, "preview.notebook"),
+                                          (RelayPlugins.table, PreviewPlugins.table, "preview.table")] {
+            XCTAssertEqual([plugin.id, plugin.title, plugin.summary, plugin.symbol], [shared.id, shared.title, shared.summary, shared.symbol])
+            XCTAssertTrue(plugin.isOnByDefault)
+            XCTAssertEqual(plugin.features, ["reader/\(feature)", "reader/remote/\(feature)"])
+        }
         XCTAssertEqual(RelayPlugins.promptSearch.features, ["reader/prompt-search", "reader/remote/prompt-search"])
         XCTAssertEqual(RelayPlugins.comments.features, ["reader/comments", "reader/remote/comments"])
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("RelayPluginCatalog-\(UUID())")
@@ -724,6 +732,8 @@ final class PluginTests: XCTestCase {
         XCTAssertFalse(reopened.isPluginEnabled(RelayPlugins.comments))
         XCTAssertFalse(reopened.isPluginEnabled(RelayPlugins.paperAppearance))
         XCTAssertTrue(reopened.isPluginEnabled(RelayPlugins.promptSearch))
+        // A document written before the two plugins existed loads unchanged, and they are on.
+        XCTAssertTrue(reopened.isPluginEnabled(RelayPlugins.notebook) && reopened.isPluginEnabled(RelayPlugins.table))
         await reopened.stop()
     }
 

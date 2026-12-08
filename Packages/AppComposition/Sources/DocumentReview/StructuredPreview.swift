@@ -2,13 +2,16 @@ import Composition
 import Foundation
 import MarkdownRendering
 
-enum StructuredPreview {
-  static let limit = 2 << 20
+/// A notebook's cells and saved output, and a CSV or TSV file as a table, as pages of HTML under the shared reading
+/// design. Both apps render the two kinds with these, each in its own page viewer.
+public enum StructuredPreview {
+  /// The largest notebook or table rendered; a larger one is refused, or on the Mac read as text.
+  public static let limit = 2 << 20
   private static func bounded(_ data: Data) throws {
     guard data.count <= limit else { throw CompositionError("This preview exceeds 2 MiB.") }
   }
 
-  static func table(_ data: Data, delimiter: Character) throws -> String {
+  public static func table(_ data: Data, delimiter: Character) throws -> String {
     try bounded(data)
     guard var text = String(data: data, encoding: .utf8) else {
       throw CompositionError("Expected UTF-8 text.")
@@ -63,7 +66,7 @@ enum StructuredPreview {
       + body + "</table></div></article>"
   }
 
-  static func notebook(_ data: Data) throws -> String {
+  public static func notebook(_ data: Data) throws -> String {
     try bounded(data)
     guard let book = try JSONSerialization.jsonObject(with: data) as? [String: Any],
       let cells = book["cells"] as? [[String: Any]], cells.count <= 2048

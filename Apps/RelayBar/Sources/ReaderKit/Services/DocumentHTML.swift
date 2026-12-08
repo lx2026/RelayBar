@@ -2,15 +2,16 @@ import PreviewSupport
 import RemoteFileProtocol
 import Foundation
 import HouseStyle
+import DocumentReview
 import MarkdownRendering
 
 actor DocumentParser {
   /// `paper` is read on the main actor by the caller; the standard form resolves system colours.
   func page(_ data: Data, extension ext: String, referenceToken: String, source: Bool = false, paper: DocumentPaper,
-            positions: Bool = false) throws -> DocumentHTML.Page {
+            positions: Bool = false, structured: Bool = false) throws -> DocumentHTML.Page {
     try Task.checkCancellation()
     let page = try DocumentHTML.preparedPage(data, extension: ext, referenceToken: referenceToken, source: source, paper: paper,
-                                             positions: positions)
+                                             positions: positions, structured: structured)
     // A cancelled render returns an empty page, which must not be shown as the document.
     try Task.checkCancellation()
     return page
@@ -28,6 +29,8 @@ public enum DocumentHTML {
     var positioned: String? = nil
     /// True when a JSON file shows pretty-printed rather than as its own text.
     var formattedJSON = false
+    /// True when a notebook or a table shows rendered rather than as its own text.
+    var structured = false
   }
   /// `referenceToken` is carried by the page's Copy links so the renderer can tell them from links a document wrote.
   public static func markdown(_ source: String, referenceToken: String, paper: DocumentPaper) -> String {
@@ -51,9 +54,17 @@ public enum DocumentHTML {
     try preparedPage(data, extension: ext, referenceToken: referenceToken, source: asSource, paper: paper).html
   }
   fileprivate static func preparedPage(_ data: Data, extension ext: String, referenceToken: String, source asSource: Bool,
-                                       paper: DocumentPaper, positions: Bool = false) throws -> Page {
+                                       paper: DocumentPaper, positions: Bool = false, structured: Bool = false) throws -> Page {
     guard data.count <= DocumentResources.documentLimit else { throw HostError("Document exceeds 10 MiB.") }
     guard !data.contains(0), let source = String(data: data, encoding: .utf8) else { throw HostError("No text preview.") }
+    // The same pages as the mobile app's, under the reader's palette so the paper is the column's.
+    if structured, !asSource, PreviewFileTypes.notebook.contains(ext.lowercased()) {
+      return Page(html: try StructuredPreview.notebook(data) + "<style>\(palette(paper))</style>", structured: true)
+    }
+    if structured, !asSource, PreviewFileTypes.table.contains(ext.lowercased()) {
+      let table = try StructuredPreview.table(data, delimiter: ext.lowercased() == "tsv" ? "\t" : ",")
+      return Page(html: table + "<style>\(palette(paper))</style>", structured: true)
+    }
     if !asSource, PreviewFileTypes.markdown.contains(ext.lowercased()) {
       return renderedMarkdown(source, referenceToken: referenceToken, paper: paper, positions: positions)
     }
