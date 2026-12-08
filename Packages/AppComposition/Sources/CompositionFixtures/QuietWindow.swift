@@ -1,5 +1,6 @@
 #if os(macOS)
 import AppKit
+import HouseStyle
 
 /// The window RelayBar's and the shared package's tests make. It never appears: every frame it is given is moved far
 /// outside every screen, it is never key or main, and a request to order it in puts it behind everything, still off
@@ -25,11 +26,13 @@ open class QuietWindow: NSWindow {
         Self.quieten(self)
     }
 
-    /// The test process may use AppKit, but may not become the active app or show a window.
+    /// The test process may use AppKit, but may not become the active app or show a window. Its pictures are taken
+    /// with motion off (`Motion.setting`), so none catches a fade half done; a test of motion turns it back on.
     public static func prepareTestProcess() {
         guard !prepared else { return }
         prepared = true
         NSApplication.shared.setActivationPolicy(.prohibited)
+        Motion.setting = .off
     }
 
     /// A frame far outside every screen: one already there is kept, any other is moved there whole.

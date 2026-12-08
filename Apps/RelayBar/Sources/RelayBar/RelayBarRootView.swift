@@ -12,6 +12,7 @@ struct RelayBarRootView: View {
     private enum Screen {
         case list
         case editor(Tunnel?)
+        var isList: Bool { if case .list = self { true } else { false } }
     }
 
     init(
@@ -35,6 +36,7 @@ struct RelayBarRootView: View {
                     onRemoteFiles: onRemoteFiles,
                     onSettings: onSettings
                 )
+                .transition(.opacity)
             case .editor(let tunnel):
                 TunnelEditorView(
                     tunnel: tunnel,
@@ -49,8 +51,11 @@ struct RelayBarRootView: View {
                         screen = .list
                     }
                 )
+                .transition(.opacity)
             }
         }
+        // The list gives way to the editor, and back, with a short cross-fade (Task 119).
+        .animation(Motion.fade(Motion.state), value: screen.isList)
         .frame(width: RelayBarPopoverLayout.width, height: RelayBarPopoverLayout.height)
         .foregroundStyle(HouseColor.ink)
         .background(HouseColor.paper)
@@ -754,6 +759,8 @@ private struct TunnelStatusGlyph: View {
                     .foregroundStyle(HouseColor.failure)
             }
         }
+        .transition(.opacity)
+        .animation(Motion.fade(Motion.state), value: phase)
         .frame(width: RelayBarPopoverLayout.statusColumnWidth, height: RelayBarPopoverLayout.statusColumnWidth)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(statusName)
@@ -770,10 +777,9 @@ private struct TunnelStatusGlyph: View {
     }
 }
 
-/// An open ring that turns while the tunnel connects; still under Reduce Motion.
+/// An open ring that turns while the tunnel connects; still under Reduce Motion (`Motion.reducesMotion`).
 private struct ProgressArc: View {
     let color: Color
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var isTurning = false
 
     var body: some View {
@@ -788,8 +794,10 @@ private struct ProgressArc: View {
                 value: isTurning
             )
             .frame(width: 10, height: 10)
-            .onAppear { isTurning = !reduceMotion }
-            .onChange(of: reduceMotion) { _, reduced in isTurning = !reduced }
+            .onAppear { isTurning = !Motion.reducesMotion }
+            .onReceive(NotificationCenter.default.publisher(for: Motion.didChangeNotification)) { _ in
+                isTurning = !Motion.reducesMotion
+            }
     }
 }
 

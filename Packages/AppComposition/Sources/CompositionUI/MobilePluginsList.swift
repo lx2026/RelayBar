@@ -136,7 +136,6 @@ struct PluginSwitch: View {
     @ObservedObject var composer: PluginComposer
     let plugin: PluginDescriptor
     let status: String?
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let on = composer.isEnabled(plugin)
@@ -154,7 +153,7 @@ struct PluginSwitch: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: on)
+        .animation(Motion.movement(Motion.state), value: on)
         .accessibilityRepresentation {
             let source = composer.effectiveState(for: plugin, in: nil).source.label
             Toggle([plugin.title, source, status].compactMap { $0 }.joined(separator: ", "), isOn: binding)

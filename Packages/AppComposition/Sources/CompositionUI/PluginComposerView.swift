@@ -7,7 +7,6 @@ import SwiftUI
 /// The Plugins window: the plugin switches, the live feature map and an inspector for the selected feature.
 public struct PluginComposerView: View {
     @ObservedObject private var composer: PluginComposer
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// Shows a composer.
     public init(composer: PluginComposer) {
@@ -20,7 +19,7 @@ public struct PluginComposerView: View {
                 .frame(width: 248)
                 .background(HouseColor.panel)
             HouseDivider()
-            FeatureMap(composer: composer, animation: reduceMotion ? nil : .easeInOut(duration: 0.2))
+            FeatureMap(composer: composer, animation: Motion.movement(Motion.space))
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(HouseColor.paper)
             HouseDivider()
@@ -223,7 +222,7 @@ private struct MapCanvas: View {
             }
         }
         .frame(width: layout.size.width, height: layout.size.height, alignment: .topLeading)
-        .animation(animation, value: composer.selection)
+        .animation(Motion.fade(Motion.state), value: composer.selection)
         .animation(animation, value: layout)
     }
 

@@ -130,7 +130,6 @@ private struct MobileFeatureMap: View {
     @ObservedObject var composer: PluginComposer
     let graph: FeatureGraph
     let realmTitle: (String) -> String
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.pixelLength) private var pixelLength
     @ScaledMetric(relativeTo: .footnote) private var unit: CGFloat = 1
 
@@ -179,7 +178,7 @@ private struct MobileFeatureMap: View {
             }
             .onReceive(composer.$selection) { if let id = $0 { reader.scrollTo(id) } }
         }
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.15), value: composer.selection)
+        .animation(Motion.fade(Motion.state), value: composer.selection)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 

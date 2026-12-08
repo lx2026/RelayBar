@@ -20,6 +20,8 @@ enum RelayBarMain {
         }
         if arguments.count > 1, arguments[1] == InterfaceCheckDriver.flag {
             InterfaceCheckDriver.configure(Array(arguments.dropFirst(2)), identifier: Bundle.main.bundleIdentifier)
+            // The check's pictures are taken with motion off, so none catches a fade half done (Task 119).
+            Motion.setting = .off
         }
         RelayBarApp.main()
     }
