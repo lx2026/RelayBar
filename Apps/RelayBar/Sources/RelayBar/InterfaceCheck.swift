@@ -134,7 +134,9 @@ enum InterfaceCheck {
         let started = Date(), idleAtStart = idleSeconds() ?? 0
         say("started: idle \(Int(idleAtStart)) s, screen unlocked, display awake")
 
-        let work = FileManager.default.temporaryDirectory
+        // Resolved (/private/var, not /var), so the copy's home and the folders under it read the same way to the
+        // copy and to the reader, which shows a folder in the home as ~.
+        let work = FileManager.default.temporaryDirectory.resolvingSymlinksInPath()
             .appendingPathComponent("relaybar-interface-check-\(UUID().uuidString)", isDirectory: true)
         let pictures = options.pictures.map { URL(fileURLWithPath: $0, isDirectory: true) }
             ?? FileManager.default.temporaryDirectory.appendingPathComponent(
@@ -238,7 +240,8 @@ enum InterfaceCheck {
         let identifier: String
         var home: URL { folder.appendingPathComponent("home", isDirectory: true) }
         var temporary: URL { folder.appendingPathComponent("tmp", isDirectory: true) }
-        var library: URL { folder.appendingPathComponent("library", isDirectory: true) }
+        /// Inside the copy's home, as a person's folders are, so the folder header shows it as `~/library`.
+        var library: URL { home.appendingPathComponent("library", isDirectory: true) }
         var executable: URL { app.appendingPathComponent("Contents/MacOS/RelayBar") }
 
         static func make(from bundle: URL, in folder: URL) throws -> Copy {

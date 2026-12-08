@@ -328,7 +328,18 @@ final class InterfaceCheckDriver: NSObject {
     private func activeRow(_ point: String, _ name: String, window: NSWindow? = nil) async {
         let window = window ?? readerWindow
         let start = Date()
-        let active = await wait(5) { self.isFrontmost && window?.isKeyWindow == true }
+        var times: [String: Double] = [:]
+        let active = await wait(5) {
+            let elapsed = Date().timeIntervalSince(start)
+            if NSApp.isActive, times["active"] == nil { times["active"] = elapsed }
+            if self.isFrontmost, times["frontmost"] == nil { times["frontmost"] = elapsed }
+            if window?.isKeyWindow == true, times["key"] == nil { times["key"] = elapsed }
+            return self.isFrontmost && window?.isKeyWindow == true
+        }
+        if !active {
+            log("\(point) \(name): first seen \(times.map { "\($0.key) \(String(format: "%.2f", $0.value)) s" }.sorted()); "
+                + "frontmost \(NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "none")")
+        }
         report(point, name, active, "active: \(NSApp.isActive), frontmost: \(isFrontmost ? "RelayBar" : "another app"), "
                + "key window: \(describe(NSApp.keyWindow)), after \(String(format: "%.1f", Date().timeIntervalSince(start))) s")
     }
@@ -393,8 +404,17 @@ final class InterfaceCheckDriver: NSObject {
                 Self.folderOpened(store, folder: folder, expanded: outline.isItemExpanded(item))
             }
             await press(Press("⌘[", "[", 33), at: point, expect: "the folder opened before \(folder)",
-                        named: "⌘[ goes back to the folder before") {
+                        named: "⌘[ goes back to the folder before", prepare: {
+                self.log("\(point) ⌘[: back steps \(store.backSteps), reading \(store.isReadingFolder), folder "
+                    + "\"\(store.selectedFolderPath)\", scanning \(store.isScanning), subfolders \(store.isScanningSubfolders)")
+            }) {
                 Self.wentBack(store, to: "")
+            }
+            // A Back that left the folder for the start page is taken back, so the stages after this one still run.
+            if store.activeRootID == nil || store.showsStartPage {
+                log("\(point) ⌘[ left the folder; it is opened again for the stages after")
+                await store.openRoot(configuration.library)
+                _ = await wait(10) { store.photos.contains { $0.name == InterfaceCheck.LibraryNames.document } }
             }
         } else {
             report(point, "⌘↓ opens the folder row", false, "the tree does not list \(folder)")
@@ -690,11 +710,13 @@ final class InterfaceCheckDriver: NSObject {
             if menu === built { return "RelayBar's own" }
             return "another menu \"\(menu.title)\" with \(menu.numberOfItems) items"
         }
-        let passed = services != nil && built != nil && services === built && NSApp.servicesMenu === built
+        // What a person sees: the item opens RelayBar's own menu and AppKit has filled it. `servicesMenu` is printed
+        // too; in the running app it reads back as another, empty menu even right after RelayBar's was set.
+        let passed = services != nil && built != nil && services === built && (built?.numberOfItems ?? 0) > 0
         report(point, "Services in the app menu", passed,
                services == nil ? "the app menu holds \((app?.items.map(\.title) ?? []).filter { !$0.isEmpty }.joined(separator: ", "))"
-               : "the Services item shows \(name(services)); the app's services menu is \(name(NSApp.servicesMenu)); "
-               + "RelayBar's own has \(built?.numberOfItems ?? 0) items")
+               : "the Services item shows \(name(services)); RelayBar's own has \(built?.numberOfItems ?? 0) items; "
+               + "the app's servicesMenu reads \(name(NSApp.servicesMenu)) (\(NSApp.className))")
     }
 
     /// The rows that need a document on show: find, library search, refresh, comments, the viewer and export.

@@ -60,6 +60,10 @@ final class MainMenuKeeper: NSObject, NSMenuDelegate {
     private var replaced: (main: NSMenu?, services: NSMenu?, help: NSMenu?)?
     private var observations: [NSKeyValueObservation] = []
     private var itemObservers: [NSObjectProtocol] = []
+    /// What `servicesMenu` read back after RelayBar's was last set. In the running app it reads back as another, empty
+    /// menu while AppKit fills RelayBar's; setting it again would only announce another change, so it is set again
+    /// only when something else has changed it since.
+    private var servicesReadBack: NSMenu?
 
     init(app: NSApplication = .shared) { self.app = app }
 
@@ -68,6 +72,7 @@ final class MainMenuKeeper: NSObject, NSMenuDelegate {
             stopObserving()
             if kept?.appMenu.delegate === self { kept?.appMenu.delegate = nil }
             kept = nil
+            servicesReadBack = nil
             if let replaced {
                 app.mainMenu = replaced.main
                 app.servicesMenu = replaced.services
@@ -120,7 +125,10 @@ final class MainMenuKeeper: NSObject, NSMenuDelegate {
         if kept.servicesItem.submenu !== kept.services { kept.servicesItem.submenu = kept.services }
         if app.mainMenu !== kept.menu { app.mainMenu = kept.menu }
         if app.windowsMenu !== kept.windows { app.windowsMenu = kept.windows }
-        if app.servicesMenu !== kept.services { app.servicesMenu = kept.services }
+        if app.servicesMenu !== kept.services, app.servicesMenu !== servicesReadBack || servicesReadBack == nil {
+            app.servicesMenu = kept.services
+            servicesReadBack = app.servicesMenu
+        }
         if app.helpMenu !== kept.help { app.helpMenu = kept.help }
     }
 

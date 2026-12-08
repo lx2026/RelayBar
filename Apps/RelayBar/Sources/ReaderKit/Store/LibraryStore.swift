@@ -2751,6 +2751,8 @@ public final class LibraryStore: ObservableObject {
   public var canGoBack: Bool { !isClosing && !isFileOperation && activeRootID != nil && !startPageCoversLibrary }
   /// Back's help: while a folder is being read Back cancels it, as the Remote Files window's did.
   public var backHelp: String { isReadingFolder ? "Cancel opening this folder" : "Go back" }
+  /// How many folders Back would step through before the start page; the interface check logs it.
+  public var backSteps: Int { backHistory.count }
 
   /// Back, or ⌘[: the folder opened before this one in the window, or from the first one, the start page. While a
   /// folder is being read it cancels that instead (Task 109).
