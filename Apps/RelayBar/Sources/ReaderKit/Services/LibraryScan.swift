@@ -1,4 +1,5 @@
 import Combine
+import DocumentReview
 import Foundation
 import os
 import PreviewSupport
@@ -132,12 +133,12 @@ public struct LibraryScanStatus: Equatable, Sendable {
   func install(_ batch: LibraryScanBatch) {
     for path in batch.gone {
       let prefix = path + "/"
-      for folder in Array(folders.keys) where folder == path || folder.hasPrefix(prefix) {
+      for folder in Array(folders.keys) where folder.isSamePath(path) || folder.hasPathPrefix(prefix) {
         quickFolders[folder] = nil
         fileCount -= folders.removeValue(forKey: folder)?.files.count ?? 0
       }
-      skipped = skipped.filter { $0 != path && !$0.hasPrefix(prefix) }
-      unreadable = unreadable.filter { $0 != path && !$0.hasPrefix(prefix) }
+      skipped = skipped.filter { !$0.isSamePath(path) && !$0.hasPathPrefix(prefix) }
+      unreadable = unreadable.filter { !$0.isSamePath(path) && !$0.hasPathPrefix(prefix) }
     }
     for folder in batch.folders {
       fileCount += folder.files.count - (folders[folder.path]?.files.count ?? 0)

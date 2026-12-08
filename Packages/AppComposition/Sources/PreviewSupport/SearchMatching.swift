@@ -131,10 +131,12 @@ extension SearchMatching {
 
     /// A host listing carries absolute paths. Strip its already-folded root before ranking.
     public func below(foldedPrefix: String) -> Self {
-      guard !foldedPrefix.isEmpty, path.hasPrefix(foldedPrefix) else { return self }
-      let relative = String(path.dropFirst(foldedPrefix.count))
+      // Cut by byte: a mark straight after the root's last "/" joins it as one character and stays with the name.
+      guard !foldedPrefix.isEmpty, path.utf8.starts(with: foldedPrefix.utf8) else { return self }
+      let relative = String(decoding: path.utf8.dropFirst(foldedPrefix.utf8.count), as: UTF8.self)
+      // Where the cut splits a character, the emphasis falls back to the folded letters.
       return Self(name: name, path: relative, mask: mask, nameMarks: nameMarks,
-                  pathMarks: pathMarks?.dropping(foldedPrefix.count))
+                  pathMarks: path.hasPrefix(foldedPrefix) ? pathMarks?.dropping(foldedPrefix.count) : nil)
     }
     private init(name: String, path: String, mask: UInt64, nameMarks: EmphasisMap?, pathMarks: EmphasisMap?) {
       self.nameMarks = nameMarks; self.pathMarks = pathMarks

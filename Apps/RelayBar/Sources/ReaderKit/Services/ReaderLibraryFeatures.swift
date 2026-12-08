@@ -1,4 +1,5 @@
 import Combine
+import DocumentReview
 import Composition
 import Foundation
 import SwiftData
@@ -113,7 +114,7 @@ final class ReaderCatalogFeature {
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         return paths.filter { path in
-            guard !path.isEmpty, !path.hasPrefix("/"), !path.split(separator: "/").contains("..") else { return false }
+            guard !path.isEmpty, !path.hasPathPrefix("/"), !path.pathParts().contains("..") else { return false }
             var directory: ObjCBool = false
             return FileManager.default.fileExists(atPath: url.appendingPathComponent(path).path, isDirectory: &directory)
                 && !directory.boolValue

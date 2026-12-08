@@ -1,4 +1,5 @@
 import Foundation
+import DocumentReview
 
 public enum PhotoQuery {
   public static func visiblePhotos(
@@ -15,13 +16,13 @@ public enum PhotoQuery {
     return photos.filter { photo in
       let inFolder: Bool
       if !includeSubfolders && filter != .archive {
-        inFolder = photo.folderRelativePath == folderRelativePath
+        inFolder = photo.folderRelativePath.isSamePath(folderRelativePath)
       } else if folderRelativePath.isEmpty || folderRelativePath == "/" {
         inFolder = true
       } else {
         inFolder =
-          photo.folderRelativePath == folderRelativePath
-          || photo.folderRelativePath.hasPrefix(prefix)
+          photo.folderRelativePath.isSamePath(folderRelativePath)
+          || photo.folderRelativePath.hasPathPrefix(prefix)
       }
       let favorite = checksFavorites && favorites.contains(photo.favoriteID)
       let passesFavorite = (filter != .favorites || favorite) && (filter != .notFavorited || !favorite)

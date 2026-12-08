@@ -1,4 +1,5 @@
 import RemoteFileProtocol
+import DocumentReview
 import Foundation
 import PreviewSupport
 
@@ -154,10 +155,10 @@ extension LibraryStore {
       let foldedPrefix = SearchMatching.fold(prefix)
       typealias Order = (Int, Int, Int, Double, String)
       var fileCutoff: Order?, folderCutoff: Order?
-      var seen = Set<String>()
+      var seen = Set<PathKey>()
       func add(_ path: String, name: String, prepared: SearchMatching.Candidate, rank: Int?, folder: Bool, time: Double) {
         if query != nil && rank == nil { return }
-        guard !path.isEmpty, seen.insert(path).inserted else { return }
+        guard !path.isEmpty, seen.insert(path.pathKey).inserted else { return }
         let full = prefix + path
         let visited = history[full] ?? Int.max
         if query == nil {
@@ -188,7 +189,7 @@ extension LibraryStore {
       }
       if available {
         let indexed = cache.flatMap { $0.index.notice == nil ? $0.paths : nil }
-        var allowedFolders: [String: Bool] = [:]
+        var allowedFolders: [PathKey: Bool] = [:]
         for list in files.lists {
           for (index, photo) in list.enumerated() {
             if index.isMultiple(of: 256) { try Task.checkCancellation() }
@@ -196,14 +197,14 @@ extension LibraryStore {
             let rank = query.flatMap(prepared.quickRank)
             if query != nil && rank == nil { continue }
             guard photo.archiveID == nil, photo.companionOwnerID == nil, photo.rootID == files.rootID,
-                  !photo.name.hasPrefix("."), photo.relativePath.hasPrefix(prefix) else { continue }
-            let path = prefix.isEmpty ? photo.relativePath : String(photo.relativePath.dropFirst(prefix.count))
+                  !photo.name.hasPrefix("."), photo.relativePath.hasPathPrefix(prefix) else { continue }
+            let path = prefix.isEmpty ? photo.relativePath : photo.relativePath.droppingPathPrefix(prefix)
             if query == nil && history[photo.relativePath] == nil { continue }
             let folder = photo.folderRelativePath
-            if allowedFolders[folder] == nil {
-              allowedFolders[folder] = FileListSearch.folder(folder, root: files.root, prefix: prefix, skipped: files.skipped) != nil
+            if allowedFolders[folder.pathKey] == nil {
+              allowedFolders[folder.pathKey] = FileListSearch.folder(folder, root: files.root, prefix: prefix, skipped: files.skipped) != nil
             }
-            guard allowedFolders[folder] == true else { continue }
+            guard allowedFolders[folder.pathKey] == true else { continue }
             if let indexed, !indexed.contains(path), !relisted.contains(folder) { continue }
             add(path, name: photo.name, prepared: prepared, rank: rank, folder: false,
                 time: ChangeTracking.modificationDate(of: photo)?.timeIntervalSince1970 ?? -.infinity)
@@ -221,12 +222,12 @@ extension LibraryStore {
         }
         if let query {
           let listed = remoteNodes.map { $0.values.map(\.quickName) } ?? Array(preparedFolders.values)
-          for item in listed + localChildren where item.path.hasPrefix(prefix) {
+          for item in listed + localChildren where item.path.hasPathPrefix(prefix) {
             let full = item.path
-            let path = prefix.isEmpty ? full : String(full.dropFirst(prefix.count))
+            let path = prefix.isEmpty ? full : full.droppingPathPrefix(prefix)
             let prepared = item.prepared.below(foldedPrefix: foldedPrefix)
             guard let rank = prepared.quickRank(query), !files.skipped.contains(path),
-                  !path.split(separator: "/").contains(where: { $0.hasPrefix(".") || SkippedFolders.contains($0) }) else { continue }
+                  !path.pathParts().contains(where: { $0.hasPrefix(".") || SkippedFolders.contains($0) }) else { continue }
             add(path, name: item.name, prepared: prepared, rank: rank, folder: true, time: 0)
           }
         }

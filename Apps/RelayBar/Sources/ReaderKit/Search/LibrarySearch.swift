@@ -1,4 +1,5 @@
 import Foundation
+import DocumentReview
 import PreviewSupport
 
 /// A local file list or a host walk supplies the library column's search results.
@@ -622,15 +623,15 @@ import PreviewSupport
   nonisolated static func folder(_ folder: String, root: String, prefix: String, skipped: Set<String>) -> String? {
     var relative = folder
     if !root.isEmpty {
-      if folder == root { relative = "" }
-      else if folder.hasPrefix(prefix) { relative = String(folder.dropFirst(prefix.count)) }
+      if folder.isSamePath(root) { relative = "" }
+      else if folder.hasPathPrefix(prefix) { relative = folder.droppingPathPrefix(prefix) }
       else { return nil }
     }
     guard !relative.isEmpty else { return "" }
     var ancestor = ""
-    for part in relative.split(separator: "/") {
+    for part in relative.pathParts() {
       if part.hasPrefix(".") || SkippedFolders.contains(part) { return nil }
-      ancestor = ancestor.isEmpty ? String(part) : ancestor + "/" + part
+      ancestor = ancestor.isEmpty ? part : ancestor + "/" + part
       if skipped.contains(ancestor) { return nil }
     }
     return relative

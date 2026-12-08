@@ -54,7 +54,7 @@ import Foundation
   }
   deinit { for flight in flights.values { flight.task.cancel() } }
 
-  public static func normalize(_ path: String) -> String { "/" + path.split(separator: "/").joined(separator: "/") }
+  public static func normalize(_ path: String) -> String { "/" + path.pathParts().joined(separator: "/") }
   public static func contains(_ path: String, in root: String) -> Bool {
     path.isSamePath(root) || path.isPath(inside: root)
   }

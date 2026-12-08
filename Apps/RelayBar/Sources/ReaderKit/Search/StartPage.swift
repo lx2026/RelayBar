@@ -1,4 +1,5 @@
 import RemoteFileProtocol
+import DocumentReview
 import Foundation
 import PreviewSupport
 
@@ -74,8 +75,8 @@ public enum StartPage {
     var position = 0
     for library in libraries {
       var taken = 0
-      for path in library.files where path.hasPrefix(library.prefix) {
-        let relative = String(path.dropFirst(library.prefix.count))
+      for path in library.files where path.hasPathPrefix(library.prefix) {
+        let relative = path.droppingPathPrefix(library.prefix)
         guard !relative.isEmpty else { continue }
         if query == nil && taken == filesPerFolder { break }
         position += 1

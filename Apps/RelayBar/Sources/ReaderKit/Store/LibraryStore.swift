@@ -543,24 +543,24 @@ public final class LibraryStore: ObservableObject {
     if filter == .archive { return items }
     let base = selectedFolderPath, prefix = base.isEmpty || base == "/" ? "" : base + "/"
     let recursive = includesSubfolders
-    let depth = base.split(separator: "/").count
+    let depth = base.pathParts().count
     let revealed = revealedFolder == base
     let skipped = subfolderSkips(below: base)
     var folders: [String: Bool] = [:]
     func folderShown(_ folder: String) -> Bool {
       if let known = folders[folder] { return known }
       let value: Bool
-      if folder == base { value = true }
-      else if !recursive || !(prefix.isEmpty || folder.hasPrefix(prefix)) { value = false }
+      if folder.isSamePath(base) { value = true }
+      else if !recursive || !(prefix.isEmpty || folder.hasPathPrefix(prefix)) { value = false }
       else {
         // Below the folder on show: no hidden part unless revealed one level down, and nothing the scan skipped.
-        let parts = folder.split(separator: "/").dropFirst(depth)
+        let parts = folder.pathParts().dropFirst(depth)
         var shown = !parts.enumerated().contains { index, name in name.hasPrefix(".") && !(index == 0 && revealed) }
         if shown, !skipped.isEmpty {
           var current = Substring(folder)
           while current.utf8.count > base.utf8.count {
             if skipped.contains(String(current)) { shown = false; break }
-            guard let slash = current.lastIndex(of: "/") else { break }
+            guard let slash = current.utf8.lastIndex(of: UInt8(ascii: "/")) else { break }
             current = current[..<slash]
           }
         }
@@ -572,7 +572,7 @@ public final class LibraryStore: ObservableObject {
     let result = items.filter { photo in
       guard folderShown(photo.folderRelativePath) else { return false }
       // A hidden file is shown only where its own folder's hidden items are revealed.
-      return !photo.name.hasPrefix(".") || (revealed && photo.folderRelativePath == base)
+      return !photo.name.hasPrefix(".") || (revealed && photo.folderRelativePath.isSamePath(base))
     }
     return alreadySorted ? result : Self.newestFirst(result)
   }
@@ -582,7 +582,7 @@ public final class LibraryStore: ObservableObject {
   private func subfolderSkips(below base: String) -> Set<String> {
     guard !isRemote, localIncludesSubfolders, scanIndex.rootID == activeRootID else { return [] }
     let prefix = base.isEmpty ? "" : base + "/"
-    return scanIndex.skipped.filter { base.isEmpty || $0.hasPrefix(prefix) }
+    return scanIndex.skipped.filter { base.isEmpty || $0.hasPathPrefix(prefix) }
   }
   /// `FileScanner.newestFirst`, with each file's time read once rather than per comparison.
   static func newestFirst(_ items: [PhotoItem]) -> [PhotoItem] {
@@ -1001,7 +1001,7 @@ public final class LibraryStore: ObservableObject {
     guard !isClosing, showsRemoteFolders else { return }
     showsOpenChooser = false
     startPageCoversLibrary = false
-    let path = "/" + path.split(separator: "/").joined(separator: "/")
+    let path = "/" + path.pathParts().joined(separator: "/")
     let previousID = preserveSelection ? selectionID : nil
     let previousBatch = preserveSelection ? batchSelection.ids : []
     let token = endScan()
@@ -1477,8 +1477,8 @@ public final class LibraryStore: ObservableObject {
         // List the intervening folders so their child rows exist in the outline.
         if missing != nil {
           var ancestor = tree.rootPath
-          for part in folder.dropFirst(ancestor.count).split(separator: "/").dropLast() {
-            ancestor = (ancestor as NSString).appendingPathComponent(String(part))
+          for part in folder.droppingPathPrefix(ancestor).pathParts().dropLast() {
+            ancestor = (ancestor as NSString).appendingPathComponent(part)
             guard resultToken == token, scanGeneration == generation else { return }
             _ = try? await tree.load(ancestor)
           }
@@ -1488,7 +1488,7 @@ public final class LibraryStore: ObservableObject {
         tree.reveal(folder)
         // The folder and the folders above it, so the tree can show the file; the tree's own limit is left room.
         var path = "", paths = [""]
-        for part in folder.split(separator: "/") { path = path.isEmpty ? String(part) : path + "/" + part; paths.append(path) }
+        for part in folder.pathParts() { path = path.isEmpty ? part : path + "/" + part; paths.append(path) }
         for path in paths where tree.results[path] == nil && tree.results.count < 60 { _ = try? await tree.load(path) }
         if let listed = tree.results[folder]?.files.first(where: { $0.id == id }) { item = displayed(listed) }
       }
@@ -2458,7 +2458,7 @@ public final class LibraryStore: ObservableObject {
     scanAttempts = []; wholeScanRootID = rootID
     // A folder on show the walk from the root would not enter is a start of its own.
     let folder = selectedFolderPath
-    let reachable = folder.split(separator: "/").allSatisfy { !$0.hasPrefix(".") && !SkippedFolders.contains($0) }
+    let reachable = folder.pathParts().allSatisfy { !$0.hasPrefix(".") && !SkippedFolders.contains($0) }
     startLocalScan(rootURL: rootURL, rootID: rootID, starts: reachable ? [""] : ["", folder], scanning: scanning)
   }
 
@@ -3142,7 +3142,7 @@ public final class LibraryStore: ObservableObject {
     var replaced = Set<String>(), added: [PhotoItem] = []
     for path in batch.gone {
       let prefix = path + "/"
-      for folder in scanIndex.listedFolders where folder == path || folder.hasPrefix(prefix) { replaced.insert(folder) }
+      for folder in scanIndex.listedFolders where folder.isSamePath(path) || folder.hasPathPrefix(prefix) { replaced.insert(folder) }
     }
     scanIndex.install(batch)
     for folder in batch.folders where tree?.results[folder.path] == nil {
