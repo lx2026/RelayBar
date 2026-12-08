@@ -70,6 +70,26 @@ final class RemoteTests: XCTestCase {
     let archived = try await archive([record(id, folder: "one"), record(UUID(), folder: "two")]).archivedAssets(source: source, root: "/photos")
     XCTAssertEqual(archived.count, 2, "The same original archived twice is two records")
   }
+  /// A page that loads `x.png` and a file whose name is a combining mark and then `x.png`: the statistics reply holds both,
+  /// each under its own name. Cut by character, both became `x.png` and the reply trapped the app on a repeated key.
+  func testStatisticsKeepAFileWhoseNameStartsWithACombiningMarkApart() async throws {
+    let marked = "\u{0301}x.png"
+    let stats = RelayRemoteClient(host: HostFixture(stats: { _, paths in
+      paths.map { HostEntry(name: String($0.split(separator: "/").last ?? ""), path: $0, directory: false, size: 4, modified: "1", fingerprint: "f") }
+    }))
+    let resources = DocumentResources(location: .remote(source, "/photos"), client: stats)
+    for name in ["x.png", marked] { do { _ = try await resources.data(at: name) } catch {} }
+    _ = try await resources.refresh()
+    XCTAssertEqual(LibraryStore.documentPath(remote: "/photos/\(marked)", root: "/photos").unicodeScalars.map(\.value), marked.unicodeScalars.map(\.value))
+    XCTAssertEqual(LibraryStore.documentPath(remote: "/\(marked)", root: "/").unicodeScalars.map(\.value), marked.unicodeScalars.map(\.value))
+    XCTAssertEqual(LibraryStore.documentPath(remote: "/photos/a/b.md", root: "/photos"), "a/b.md")
+    // A reply in the other Unicode spelling of what was asked is not the file asked about.
+    let spelled = RelayRemoteClient(host: HostFixture(stats: { _, _ in
+      [HostEntry(name: "cafe\u{0301}.md", path: "/photos/cafe\u{0301}.md", directory: false, size: 4, modified: "1")]
+    }))
+    do { _ = try await spelled.documentStats(source: source, root: "/photos", paths: ["/photos/caf\u{00E9}.md"]); XCTFail("Accepted another spelling") }
+    catch { XCTAssertEqual(error.localizedDescription, "Invalid resource response.") }
+  }
   func testListingGroupsArbitraryCompanionsWithoutDownloads() async throws {
     let client = client(["name1.png", "name1.prompt.json", "name1.xyz.json", "name1.qqq.txt", "name10.txt"].map { entry($0) })
     let photo = try await client.list(source: source, path: "/photos").photos[0]

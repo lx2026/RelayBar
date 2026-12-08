@@ -25,6 +25,10 @@ extension String {
     return !rest.isEmpty && !rest.split(separator: UInt8(ascii: "/")).contains { $0.elementsEqual(".".utf8) || $0.elementsEqual("..".utf8) }
   }
 
+  /// What follows `prefix` in this path, cut by byte: a combining mark straight after the prefix's last "/" stays with
+  /// the name it begins. Cutting by character would take the mark away with the "/" and name another file.
+  public func droppingPathPrefix(_ prefix: String) -> String { String(decoding: utf8.dropFirst(prefix.utf8.count), as: UTF8.self) }
+
   /// This path as a dictionary or set key that keeps two Unicode spellings of one name apart.
   public var pathKey: PathKey { PathKey(self) }
 }

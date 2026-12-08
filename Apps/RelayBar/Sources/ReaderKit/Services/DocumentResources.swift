@@ -137,7 +137,8 @@ public actor DocumentResources {
         let batch = Array(requested[start..<min(start + PreviewLimits.requests, requested.count)])
         entries += try await client.documentStats(source: source, root: root, paths: batch)
       }
-      stamps = Dictionary(uniqueKeysWithValues: entries.map { (String($0.path.dropFirst(prefix.count)), $0.fingerprint ?? "") })
+      // Cut by byte and filled one by one: a name that starts with a combining mark keeps it, and no reply can trap on a repeated key.
+      for entry in entries { stamps[entry.path.droppingPathPrefix(prefix)] = entry.fingerprint ?? "" }
     }
     guard generation == token else { return (false, nil) }
     var changed = false

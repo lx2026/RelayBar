@@ -209,8 +209,9 @@ public actor RelayRemoteClient: RemoteAssetServing {
     }
     let entries = try await call { try await $0.documentStats(sourceID: source.id, root: root, paths: paths) }
     // At most one entry for each path asked about; callers key the reply by path.
-    guard Set(entries.map(\.path)).count == entries.count,
-          entries.allSatisfy({ paths.contains($0.path) && !$0.directory }) else { throw HostError("Invalid resource response.") }
+    let asked = Set(paths.map(\.pathKey))
+    guard Set(entries.map(\.path.pathKey)).count == entries.count,
+          entries.allSatisfy({ asked.contains($0.path.pathKey) && !$0.directory }) else { throw HostError("Invalid resource response.") }
     return entries
   }
   static func remoteURL(source: String, path: String) -> URL {

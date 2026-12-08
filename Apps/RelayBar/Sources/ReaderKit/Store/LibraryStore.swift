@@ -1,3 +1,4 @@
+import DocumentReview
 import PreviewSupport
 import RemoteFileProtocol
 import AssetGrouping
@@ -1298,8 +1299,11 @@ public final class LibraryStore: ObservableObject {
   public func documentPath(_ photo: PhotoItem) -> String {
     if photo.archiveID != nil { return photo.name }
     guard isRemote else { return photo.relativePath }
-    let root = remoteFolders?.rootPath ?? remotePath
-    return root == "/" ? String(photo.relativePath.dropFirst()) : String(photo.relativePath.dropFirst(root.count + 1))
+    return Self.documentPath(remote: photo.relativePath, root: remoteFolders?.rootPath ?? remotePath)
+  }
+  /// A remote file's path below `root`, cut by byte so a name that starts with a combining mark stays that name.
+  nonisolated static func documentPath(remote path: String, root: String) -> String {
+    path.droppingPathPrefix(root == "/" ? "/" : root + "/")
   }
   public func setViewMode(_ mode: ReaderViewMode) {
     guard !isFileOperation, mode != viewMode else { return }

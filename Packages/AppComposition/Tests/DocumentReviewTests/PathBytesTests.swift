@@ -74,4 +74,11 @@ final class PathBytesTests: XCTestCase {
     }
     XCTAssertGreaterThan(compared, 3_000)
   }
+  func testCuttingARootOffKeepsALeadingCombiningMark() {
+    XCTAssertEqual("/r/\(mark)x.png".droppingPathPrefix("/r/").unicodeScalars.map(\.value), "\(mark)x.png".unicodeScalars.map(\.value))
+    XCTAssertEqual("/\(mark)x.png".droppingPathPrefix("/").unicodeScalars.map(\.value), "\(mark)x.png".unicodeScalars.map(\.value))
+    XCTAssertEqual("/r/x.png".droppingPathPrefix("/r/"), "x.png")
+    // The character cut this replaces took the mark with the "/" and named another file.
+    XCTAssertEqual(String("/r/\(mark)x.png".dropFirst("/r/".count)), "x.png")
+  }
 }
