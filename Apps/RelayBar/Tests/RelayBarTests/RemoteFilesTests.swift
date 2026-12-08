@@ -408,6 +408,11 @@ final class RemoteServerCatalogTests: XCTestCase {
         XCTAssertEqual(locations.first?.path, "/srv/project-10")
         XCTAssertEqual(Set(locations.map(\.key)).count, locations.count)
         XCTAssertFalse(locations.contains { $0.path == "/srv/project-0" })
+        // Each keeps when it was last opened, newest first, for the start page to order with this Mac's folders.
+        let opened = reloaded.recentLocationOpenedDates()
+        XCTAssertEqual(opened.count, 16)
+        let dates = locations.compactMap { opened[$0.id] }
+        XCTAssertEqual(dates, dates.sorted(by: >))
     }
 
     func testRemovingSavedHostAlsoDropsMatchingLocations() throws {

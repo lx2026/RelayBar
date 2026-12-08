@@ -138,31 +138,39 @@ struct QuickOpenPalette: View {
   }
 }
 
-/// One row of the palette and of the start page: the glyph, the name with its matched letters emphasised and the
-/// detail at the trailing edge; the selected row is filled with the accent and drawn in white.
+/// One row of the palette and of the start page: the glyph, the name with its matched letters emphasised, then on the
+/// same line where it is (its host, then its path) in the secondary colour. The selected row is filled with the accent
+/// and drawn in white; an unavailable folder is dimmed. VoiceOver reads the name and the place.
 struct QuickOpenRowView: View {
   let row: QuickOpenRow
   let query: String
   let selected: Bool
-  /// A folder heading on the start page: its name in semibold.
-  var heading = false
   let action: () -> Void
 
   var body: some View {
     Button(action: action) {
       HStack(spacing: 8) {
         Image(systemName: row.symbol).frame(width: 18)
-        Text(marked(title: true)).fontWeight(heading ? .semibold : nil).lineLimit(1).layoutPriority(1)
-        Spacer(minLength: 2)
-        if !row.detail.isEmpty {
-          Text(marked(title: false)).font(.caption).lineLimit(1).truncationMode(.middle)
+        Text(marked(title: true)).lineLimit(1).layoutPriority(2)
+        if let host = row.host {
+          Text(host).font(.caption2.weight(.medium)).lineLimit(1)
+            .padding(.horizontal, 5).padding(.vertical, 1)
+            .background(selected ? Color.white.opacity(0.2) : ReaderPalette.fill, in: RoundedRectangle(cornerRadius: 4))
+            .foregroundStyle(selected ? Color.white : ReaderPalette.muted).layoutPriority(1)
+        }
+        if !row.place.isEmpty {
+          Text(AttributedString(row.lead) + marked(title: false)).font(.caption).lineLimit(1).truncationMode(.middle)
             .foregroundStyle(selected ? Color.white : ReaderPalette.muted)
         }
-      }.padding(.leading, row.indented ? 34 : 8).padding(.trailing, 8).frame(height: 29).contentShape(Rectangle())
+        Spacer(minLength: 0)
+      }
+      .opacity(row.unavailable && !selected ? 0.5 : 1)
+      .padding(.horizontal, 8).frame(height: 29).contentShape(Rectangle())
     }
     .buttonStyle(.plain)
     .foregroundStyle(selected ? Color.white : ReaderPalette.ink)
     .background(selected ? Color(nsColor: .selectedContentBackgroundColor) : .clear, in: RoundedRectangle(cornerRadius: 5))
+    .accessibilityLabel(row.spokenLabel)
     .accessibilityAddTraits(selected ? .isSelected : [])
   }
 

@@ -4,7 +4,7 @@ import PreviewSupport
 
 /// One recent folder as the start page lists it, with the files last read in it.
 public struct StartLibrary: Sendable {
-  /// The folder's row: its name, `host · path` or its abbreviated path, and how it opens.
+  /// The folder's row: its name, its host and path or its abbreviated path, and how it opens.
   public let row: QuickOpenRow
   public let library: QuickOpenRow.Library
   /// Its key in Task 094's recent files.
@@ -14,6 +14,10 @@ public struct StartLibrary: Sendable {
   let files: [String]
   /// What a remembered path starts with: nothing for a local folder, the root and a slash for a remote one.
   let prefix: String
+  /// When the folder was last opened; nil when it is not known.
+  var opened: Date?
+
+  var isRemote: Bool { if case .remote = library { true } else { false } }
 }
 
 /// What the start page lists for the text in its field.
@@ -26,6 +30,8 @@ public struct StartPageContent: Sendable {
 public enum StartPage {
   public static let folders = 4
   public static let filesPerFolder = 2
+  /// Recent Files with an empty field: two files from each folder, newest folder first, up to eight.
+  public static let files = folders * filesPerFolder
   public static let hosts = 6
 
   /// Add Path…'s Open: a host and an absolute path.
@@ -33,58 +39,96 @@ public enum StartPage {
     host != nil && RemoteFileRules.validPath(path)
   }
 
-  /// With an empty field, four folders (all when `expanded`) with their two files last read, and six hosts. With
-  /// text, Task 094's rule over every remembered file, folder name and host name; a folder that does not match is
-  /// kept as the heading of its matching files.
+  /// Recent folders newest first, this Mac's and the hosts' in one list: the folder last on show first, then by when
+  /// each was last opened (a folder with no time keeps its place after those with one), and unavailable folders last.
+  static func ordered(_ libraries: [StartLibrary], last: String?) -> [StartLibrary] {
+    libraries.enumerated().sorted { a, b in
+      func key(_ item: (offset: Int, element: StartLibrary)) -> (Int, Int, Double, Int) {
+        (item.element.row.unavailable ? 1 : 0, item.element.key == last ? 0 : 1,
+         -(item.element.opened?.timeIntervalSince1970 ?? -.infinity), item.offset)
+      }
+      return key(a) < key(b)
+    }.map(\.element)
+  }
+
+  /// The folders shown before Show All Recent Folders…: the first four, with the newest folder of the other kind in
+  /// the last place when the four are all on this Mac or all on hosts and the other kind exists.
+  static func firstShown(_ libraries: [StartLibrary]) -> [StartLibrary] {
+    var shown = Array(libraries.prefix(folders))
+    if shown.count == folders, Set(shown.map(\.isRemote)).count == 1,
+       let other = libraries.dropFirst(folders).first(where: { $0.isRemote != shown[0].isRemote }) {
+      shown[folders - 1] = other
+    }
+    return shown
+  }
+
+  /// With an empty field: Recent Files (two from each folder, up to eight), four Recent Folders (all when `expanded`)
+  /// and six Recent Hosts with their count of recent paths. With text: every remembered file, folder and host that
+  /// matches by Task 094's rule, best first within each section, and letters-in-order matches only while fewer than
+  /// five names contain the text.
   public static func content(_ typed: String, libraries: [StartLibrary], hosts: [HostSource],
                              expanded: Bool) -> StartPageContent {
     typealias Row = QuickOpenRow
     let query = SearchMatching.Query(typed)
-    var result = StartPageContent()
-    var shown = 0
+    var files: [Row] = []
+    var position = 0
     for library in libraries {
-      if query == nil && !expanded && shown == folders { break }
-      var files: [Row] = []
-      for (index, path) in library.files.enumerated() where path.hasPrefix(library.prefix) {
+      var taken = 0
+      for path in library.files where path.hasPrefix(library.prefix) {
         let relative = String(path.dropFirst(library.prefix.count))
         guard !relative.isEmpty else { continue }
+        if query == nil && taken == filesPerFolder { break }
+        position += 1
         let name = (relative as NSString).lastPathComponent
         let prepared = SearchMatching.Candidate(name: name, path: relative)
         let rank = query.flatMap(prepared.quickRank)
         if query != nil && rank == nil { continue }
-        var row = Row(id: library.row.id + "\n" + path, title: name, detail: (relative as NSString).deletingLastPathComponent,
-                      section: "Recent Folders", symbol: PhotoFormat.browsing(pathExtension: (name as NSString).pathExtension).symbol,
+        let folder = (relative as NSString).deletingLastPathComponent
+        let root = library.row.detail
+        var row = Row(id: library.row.id + "\n" + path, title: name, detail: folder, section: "Recent Files",
+                      symbol: PhotoFormat.browsing(pathExtension: (name as NSString).pathExtension).symbol,
                       destination: .recentFile(library.library, path), prepared: prepared, tier: rank ?? 0)
-        row.indented = true
-        row.recent = index
+        row.host = library.row.host
+        row.lead = folder.isEmpty ? root : root == "/" ? root : root + "/"
+        row.recent = position
         files.append(row)
+        taken += 1
       }
+    }
+    if query == nil { files = Array(files.prefix(Self.files)) } else { files.sort(by: Row.order) }
+
+    var folderRows: [Row] = []
+    for (order, library) in (query != nil || expanded ? libraries : firstShown(libraries)).enumerated() {
       let rank = query.flatMap { library.row.prepared?.quickRank($0) }
-      if query == nil { files = Array(files.prefix(filesPerFolder)) }
-      else {
-        guard rank != nil || !files.isEmpty else { continue }
-        files.sort(by: Row.order)
-      }
-      var folder = library.row
-      folder.tier = rank ?? 0
-      result.rows.append(folder)
-      result.rows += files
-      shown += 1
+      if query != nil && rank == nil { continue }
+      var row = library.row
+      row.section = "Recent Folders"
+      row.tier = rank ?? 0
+      row.recent = order
+      folderRows.append(row)
     }
+    if query != nil { folderRows.sort(by: Row.order) }
     if query == nil && libraries.count > folders {
-      result.rows.append(Row(id: "toggle-folders", title: expanded ? "Show Less" : "Show All Recent Folders…",
-                             detail: "", section: "Recent Folders", symbol: "", destination: .toggleRecentFolders))
+      folderRows.append(Row(id: "toggle-folders", title: expanded ? "Show Less" : "Show All Recent Folders…",
+                            detail: "", section: "Recent Folders", symbol: "", destination: .toggleRecentFolders))
     }
+
     var hostRows: [Row] = []
     for source in hosts {
       let prepared = SearchMatching.Candidate(name: source.name, path: source.name)
       let rank = query.flatMap(prepared.quickRank)
       if query != nil && rank == nil { continue }
-      hostRows.append(Row(id: "host:" + source.id, title: source.name, detail: "", section: "Recent Hosts",
-                          symbol: "server.rack", destination: .host(source), prepared: prepared, tier: rank ?? 0))
+      var row = Row(id: "host:" + source.id, title: source.name, detail: "", section: "Recent Hosts",
+                    symbol: "server.rack", destination: .host(source), prepared: prepared, tier: rank ?? 0)
+      let paths = libraries.count { if case .remote(let location) = $0.library { location.source.id == source.id } else { false } }
+      row.lead = paths == 0 ? "" : paths == 1 ? "1 recent path" : "\(paths) recent paths"
+      hostRows.append(row)
       if hostRows.count == Self.hosts { break }
     }
-    result.rows += hostRows
+
+    var result = StartPageContent()
+    result.rows = files + folderRows + hostRows
+    if query != nil { result.rows = SearchMatching.quickMatches(result.rows, rank: \.tier) }
     result.firstSelection = (result.rows.first { if case .recentFile = $0.destination { true } else { false } } ?? result.rows.first)?.id
     return result
   }
@@ -164,36 +208,35 @@ extension LibraryStore {
   /// Whether the start page shows its title, Recent Hosts and Add Path….
   public var startPageShowsRemote: Bool { showsRemoteFolders }
 
-  /// The recent folders on this Mac and the remote folders RelayBar's catalog offers, in the palette's order, with
-  /// the folder last on show first. Local files are checked on disk here, once each time the page asks.
-  public func startLibraries() -> [StartLibrary] {
+  /// The recent folders on this Mac and the remote folders RelayBar's catalog offers in the start page's order (see
+  /// `StartPage.ordered`), each with the files last read in it when `files` is true. Local files are checked on disk
+  /// here, once each time the page asks.
+  public func startLibraries(files: Bool = true) -> [StartLibrary] {
     let preferences = previews.preferences.store
     let recent = preferences.isLoaded ? preferences.value.recentFiles : [:]
     let catalog = previews.library.catalog
     var libraries = recentFolders.map { folder -> StartLibrary in
       let key = folder.id.uuidString
-      let files = folder.available ? catalog?.existingFiles(folder.id, paths: recent[key] ?? []) ?? [] : []
+      let remembered = files && folder.available ? catalog?.existingFiles(folder.id, paths: recent[key] ?? []) ?? [] : []
       let detail = folder.available ? ((folder.path ?? folder.parentPath) as NSString).abbreviatingWithTildeInPath
                                     : "Unavailable · locate folder"
-      let row = QuickOpenRow(id: "recent:" + key, title: folder.name, detail: detail, section: "Recent Folders",
+      var row = QuickOpenRow(id: "recent:" + key, title: folder.name, detail: detail, section: "Recent Folders",
         symbol: folder.available ? "folder" : "folder.badge.questionmark", destination: .recent(folder.id), prepared: folder.searchName)
-      return StartLibrary(row: row, library: .local(folder.id), key: key, files: files, prefix: "")
+      row.unavailable = !folder.available
+      return StartLibrary(row: row, library: .local(folder.id), key: key, files: remembered, prefix: "", opened: folder.opened)
     }
     if startPageShowsRemote {
       for (location, name, prepared) in quickLocations {
         let root = RemoteFolderIndex.normalize(location.path)
         let key = Self.remoteRecentKey(location)
-        let row = QuickOpenRow(id: "remote:" + location.id, title: name, detail: location.source.name + " · " + location.path,
+        var row = QuickOpenRow(id: "remote:" + location.id, title: name, detail: location.path,
           section: "Recent Folders", symbol: "folder", destination: .remote(location), prepared: prepared)
-        libraries.append(StartLibrary(row: row, library: .remote(location), key: key, files: recent[key] ?? [],
-                                      prefix: root == "/" ? "/" : root + "/"))
+        row.host = location.source.name
+        libraries.append(StartLibrary(row: row, library: .remote(location), key: key, files: files ? recent[key] ?? [] : [],
+                                      prefix: root == "/" ? "/" : root + "/", opened: remoteOpened[location.id]))
       }
     }
-    if let last = preferences.isLoaded ? preferences.value.lastLibrary : nil,
-       let index = libraries.firstIndex(where: { $0.key == last }), index > 0 {
-      libraries.insert(libraries.remove(at: index), at: 0)
-    }
-    return libraries
+    return StartPage.ordered(libraries, last: preferences.isLoaded ? preferences.value.lastLibrary : nil)
   }
 
   /// Add Path…: the home folder of a saved host.

@@ -86,7 +86,7 @@ import XCTest
     }
     store.leaveForStartPage()
     await store.refreshRemoteLocations()
-    func folders() -> [String] { content(store, expanded: true).rows.filter { !$0.indented && $0.section == "Recent Folders" }.map(\.title) }
+    func folders() -> [String] { content(store, expanded: true).rows.filter { $0.section == "Recent Folders" && $0.id != "toggle-folders" }.map(\.title) }
     XCTAssertEqual(Set(folders()), ["reports", "nightly", "logs", notes.lastPathComponent])
 
     let row = try XCTUnwrap(content(store).rows.first { $0.title == "nightly" })
@@ -137,28 +137,113 @@ import XCTest
     XCTAssertEqual(StartPageView.sections(firstRun, folderStatus: true).map(\.id), ["Recent Folders"])
     let (linked, _, _) = try await fixture()
     XCTAssertTrue(StartPageView(store: linked).canAddPath)
-    XCTAssertEqual(StartPageView.sections(content(linked), folderStatus: false).map(\.id), ["Recent Folders", "Recent Hosts"])
+    XCTAssertEqual(StartPageView.sections(content(linked), folderStatus: false).map(\.id), ["Recent Files", "Recent Folders", "Recent Hosts"])
   }
 
   func testOrderLimitsMatchingAndSections() async throws {
-    let (store, _, _) = try await fixture()
+    let (store, _, notes) = try await fixture()
     let rest = content(store)
-    XCTAssertEqual(rest.rows.map(\.title), ["nightly", "summary.md", "eval-report.html", "Notes", "journal.md", "todo.md", "reports", "weekly.html", "prompts", "Show All Recent Folders…", "gpu-box", "staging"])
-    XCTAssertEqual(rest.rows[1].detail, "Dec/03")
-    XCTAssertEqual(rest.rows[4].detail, "Drafts")
-    XCTAssertEqual(rest.firstSelection, rest.rows[1].id)
+    XCTAssertEqual(rest.rows.map(\.title), ["summary.md", "eval-report.html", "journal.md", "todo.md", "weekly.html",
+      "nightly", "Notes", "reports", "prompts", "Show All Recent Folders…", "gpu-box", "staging"])
+    XCTAssertEqual(rest.rows.map(\.section), Array(repeating: "Recent Files", count: 5) + Array(repeating: "Recent Folders", count: 5)
+      + ["Recent Hosts", "Recent Hosts"])
+    // Each row says where it is after its name: a host before its path, the folder a file is in.
+    XCTAssertEqual(rest.rows[0].host, "gpu-box")
+    XCTAssertEqual(rest.rows[0].place, Self.root + "/Dec/03")
+    XCTAssertEqual(rest.rows[0].detail, "Dec/03", "only the part below the folder is matched")
+    XCTAssertEqual(rest.rows[2].place, (notes.path as NSString).abbreviatingWithTildeInPath + "/Drafts")
+    XCTAssertEqual(rest.rows[3].place, (notes.path as NSString).abbreviatingWithTildeInPath)
+    XCTAssertNil(rest.rows[2].host)
+    XCTAssertEqual(rest.rows[5].host, "gpu-box")
+    XCTAssertEqual(rest.rows[5].place, Self.root)
+    XCTAssertEqual(rest.rows[10].place, "2 recent paths")
+    XCTAssertEqual(rest.rows[0].spokenLabel, "summary.md, gpu-box, /runs/nightly/Dec/03")
+    XCTAssertEqual(rest.rows[10].spokenLabel, "gpu-box, 2 recent paths")
+    XCTAssertEqual(rest.firstSelection, rest.rows[0].id)
     XCTAssertTrue(content(store, expanded: true).rows.contains { $0.title == "Show Less" })
     XCTAssertTrue(content(store, expanded: true).rows.contains { $0.title == "logs" })
     XCTAssertFalse(content(store, "gone").rows.contains { $0.title == "gone.md" })
+    // No file hangs under a folder: a folder is listed only when its own name matches.
     let match = content(store, "fcst")
-    XCTAssertEqual(match.rows.map(\.title), ["nightly", "archived-forecast.md"])
+    XCTAssertEqual(match.rows.map(\.title), ["archived-forecast.md"])
     XCTAssertEqual(match.rows.last?.prepared?.emphasis(try XCTUnwrap(SearchMatching.Query("fcst")), inName: true), [9, 13, 15, 16])
-    XCTAssertEqual(content(store, "earlier").rows.map(\.title), ["Notes", "earlier.md"])
+    XCTAssertEqual(content(store, "earlier").rows.map(\.title), ["earlier.md"])
     XCTAssertEqual(content(store, "prmpts").rows.map(\.title), ["prompts"])
     XCTAssertEqual(content(store, "stg").rows.map(\.section), ["Recent Hosts"])
     XCTAssertTrue(content(store, "zzqq").rows.isEmpty)
     let hosts = (0..<9).map { HostSource(id: String($0), name: "Host \($0)") }
     XCTAssertEqual(StartPage.content("", libraries: [], hosts: hosts, expanded: false).rows.map(\.title), hosts.prefix(6).map(\.name))
+  }
+
+  private static func library(_ name: String, files: [String] = [], opened: Double?, host: HostSource? = nil,
+                              unavailable: Bool = false) -> StartLibrary {
+    if let host {
+      let location = HostLocation(id: name, source: host, path: "/srv/" + name)
+      var row = QuickOpenRow(id: "remote:" + name, title: name, detail: location.path, section: "Recent Folders",
+                             symbol: "folder", destination: .remote(location), prepared: .init(name: name, path: name))
+      row.host = host.name
+      return StartLibrary(row: row, library: .remote(location), key: name, files: files.map { location.path + "/" + $0 },
+                          prefix: location.path + "/", opened: opened.map(Date.init(timeIntervalSince1970:)))
+    }
+    let id = UUID()
+    var row = QuickOpenRow(id: "recent:" + name, title: name, detail: "~/" + name, section: "Recent Folders",
+                           symbol: "folder", destination: .recent(id), prepared: .init(name: name, path: name))
+    row.unavailable = unavailable
+    return StartLibrary(row: row, library: .local(id), key: name, files: files, prefix: "",
+                        opened: opened.map(Date.init(timeIntervalSince1970:)))
+  }
+
+  /// Folders on this Mac and on hosts are one list, newest first, the folder last on show first and unavailable
+  /// folders last; the four shown first include both kinds when both exist.
+  func testFoldersAreOneListNewestFirstWithBothKindsShown() {
+    let host = Self.nightly
+    let libraries = [Self.library("A", opened: 4), Self.library("B", opened: 3), Self.library("Gone", opened: 10, unavailable: true),
+                     Self.library("C", opened: 2), Self.library("E", opened: 1), Self.library("R1", opened: 5, host: host),
+                     Self.library("R2", opened: nil, host: host), Self.library("R3", opened: 0.5, host: host)]
+    func titles(_ list: [StartLibrary]) -> [String] { list.map(\.row.title) }
+    XCTAssertEqual(titles(StartPage.ordered(libraries, last: nil)), ["R1", "A", "B", "C", "E", "R3", "R2", "Gone"])
+    XCTAssertEqual(titles(StartPage.ordered(libraries, last: "C")), ["C", "R1", "A", "B", "E", "R3", "R2", "Gone"])
+    XCTAssertEqual(titles(StartPage.ordered(libraries, last: "Gone")).last, "Gone", "an unavailable folder stays last")
+    let locals = StartPage.ordered(libraries.filter { !["R1"].contains($0.row.title) }, last: nil)
+    XCTAssertEqual(titles(StartPage.firstShown(locals)), ["A", "B", "C", "R3"], "the newest host folder takes the fourth place")
+    XCTAssertEqual(titles(StartPage.firstShown(StartPage.ordered(libraries, last: nil))), ["R1", "A", "B", "C"])
+    XCTAssertEqual(titles(StartPage.firstShown(locals.filter { !$0.isRemote })), ["A", "B", "C", "E"])
+    let page = StartPage.content("", libraries: locals, hosts: [host], expanded: false)
+    XCTAssertEqual(page.rows.filter { $0.section == "Recent Folders" }.map(\.title), ["A", "B", "C", "R3", "Show All Recent Folders…"])
+    XCTAssertEqual(page.rows.last?.place, "2 recent paths")
+    XCTAssertEqual(StartPage.content("", libraries: [Self.library("R1", opened: 1, host: host)], hosts: [host], expanded: false)
+      .rows.last?.place, "1 recent path")
+    XCTAssertEqual(StartPage.content("", libraries: [], hosts: [host], expanded: false).rows.last?.place, "")
+  }
+
+  /// Recent Files lists two from each folder, newest folder first, up to eight, with the folder each is in.
+  func testRecentFilesComeFromEveryFolderNewestFirst() {
+    let host = Self.staging
+    let libraries = [Self.library("A", files: ["a1.md", "x/a2.md", "a3.md"], opened: 9),
+                     Self.library("R", files: ["r1.md"], opened: 8, host: host)]
+      + (1...4).map { Self.library("L\($0)", files: ["l\($0)-1.md", "l\($0)-2.md"], opened: Double(8 - $0)) }
+    let files = StartPage.content("", libraries: libraries, hosts: [], expanded: false).rows.filter { $0.section == "Recent Files" }
+    XCTAssertEqual(files.map(\.title), ["a1.md", "a2.md", "r1.md", "l1-1.md", "l1-2.md", "l2-1.md", "l2-2.md", "l3-1.md"])
+    XCTAssertEqual(files.map(\.place).prefix(3), ["~/A", "~/A/x", "/srv/R"])
+    XCTAssertEqual(files[2].host, "staging")
+  }
+
+  /// Typing "note": a name that contains it comes first, and a name with its letters only scattered through it is
+  /// listed only while fewer than five names contain the text.
+  func testTypingPutsNamesThatContainTheTextFirst() {
+    let downloads = Self.library("Downloads", files: ["Insurance quote estimate.pdf", "comment-test/notes.md", "RenewalNotice.pdf"], opened: 2)
+    var page = StartPage.content("note", libraries: [downloads], hosts: [], expanded: false)
+    XCTAssertEqual(page.rows.map(\.title), ["notes.md", "Insurance quote estimate.pdf", "RenewalNotice.pdf"])
+    XCTAssertEqual(page.firstSelection, page.rows[0].id)
+    let more = Self.library("Papers", files: ["footnote.md", "Notebook.md", "keynote.key", "my notes.txt"], opened: 1)
+    page = StartPage.content("note", libraries: [downloads, more], hosts: [], expanded: false)
+    XCTAssertEqual(page.rows.map(\.title), ["notes.md", "Notebook.md", "my notes.txt", "footnote.md", "keynote.key"])
+    let folders = ["notes", "Notebooks", "keynotes", "footnotes", "Night owl theme"].map { Self.library($0, opened: 1) }
+    page = StartPage.content("note", libraries: [downloads] + folders, hosts: [], expanded: false)
+    XCTAssertEqual(page.rows.map(\.title), ["notes.md", "notes", "Notebooks", "keynotes", "footnotes"],
+                   "five names contain it across files and folders, so no letters-in-order match is listed")
+    page = StartPage.content("note", libraries: [downloads, folders[4]], hosts: [], expanded: false)
+    XCTAssertEqual(page.rows.map(\.title).last, "Night owl theme", "with fewer than five, it is listed after them")
   }
 
   func testFileOpensInsideItsLibraryAndVanishedFileShowsMissing() async throws {
@@ -180,7 +265,7 @@ import XCTest
     XCTAssertEqual(store.viewMode, .inspect)
     XCTAssertFalse(store.selectionMissing)
     store.leaveForStartPage()
-    XCTAssertEqual(content(store).rows.first?.title, "Notes")
+    XCTAssertEqual(content(store).rows.first { $0.section == "Recent Folders" }?.title, "Notes")
     try FileManager.default.removeItem(at: notes.appendingPathComponent("Drafts/journal.md"))
     await store.openQuickRow(local)?.value
     try await waitUntil { store.selectionMissing }
@@ -199,7 +284,7 @@ import XCTest
     await store.setShowsRemoteFolders(false)
     XCTAssertFalse(store.startPageShowsRemote)
     XCTAssertTrue(store.startHosts.isEmpty)
-    XCTAssertEqual(content(store).rows.map(\.title), ["Notes", "journal.md", "todo.md"])
+    XCTAssertEqual(content(store).rows.map(\.title), ["journal.md", "todo.md", "Notes"])
     await store.setShowsRemoteFolders(true)
     await store.refreshRemoteLocations()
     XCTAssertFalse(StartPage.canAddPath(nil, "/srv"))
@@ -289,6 +374,173 @@ import XCTest
     try await waitUntil { pathField.stringValue == "/runs/" }
     try await waitUntil { Self.press(pathField, #selector(NSResponder.moveDown(_:))) }
     try await record(sheet, panel, "add-path")
+  }
+
+  /// The mounted start page's field and the keys it passes to the page.
+  private struct Keys {
+    let field: NSTextField
+    let delegate: ReaderSearchField.Coordinator
+    let editor: NSTextView
+    @MainActor init(_ page: NSView) throws {
+      field = try XCTUnwrap(page.firstView(NSTextField.self) { $0.identifier == TypingGuard.quickOpenIdentifier })
+      delegate = try XCTUnwrap(field.delegate as? ReaderSearchField.Coordinator)
+      editor = try XCTUnwrap(field.currentEditor() as? NSTextView)
+    }
+    @MainActor func press(_ selector: Selector, times: Int = 1) {
+      for _ in 0..<times { XCTAssertTrue(delegate.control(field, textView: editor, doCommandBy: selector)) }
+    }
+    @MainActor func type(_ text: String) async throws {
+      editor.insertText(text, replacementRange: NSRange(location: 0, length: (editor.string as NSString).length))
+      try await waitUntil { delegate.config.value == text }
+    }
+  }
+
+  /// With the keyboard alone: ↓ moves through files, then folders, then hosts; ↩ on a host opens Add Path… for it and
+  /// ↩ on a folder opens it.
+  func testKeyboardMovesThroughFilesFoldersAndHosts() async throws {
+    let (store, catalog, _) = try await fixture()
+    let (window, page) = host(ReaderRootView(store: store, modelContainer: catalog), size: NSSize(width: 960, height: 640))
+    try await waitUntil { TypingGuard.field(for: window.firstResponder) == .quickOpen }
+    let keys = try Keys(page)
+    let rows = content(store).rows
+    let files = rows.filter { $0.section == "Recent Files" }.count
+    keys.press(#selector(NSResponder.moveDown(_:)), times: rows.count)
+    keys.press(#selector(NSResponder.insertNewline(_:)))
+    try await waitUntil { window.attachedSheet != nil }
+    let sheet = try XCTUnwrap(window.attachedSheet)
+    let path = try await Self.pathField(try XCTUnwrap(sheet.contentView))
+    try await waitUntil { path.stringValue == "/runs/" }
+    XCTAssertTrue(Self.press(path, #selector(NSResponder.insertNewline(_:))))
+    try await waitUntil { store.remoteFolders?.rootPath == "/runs" && window.attachedSheet == nil }
+    XCTAssertEqual(store.remoteSource, Self.staging, "Add Path… opened for the last host, the last row")
+    store.leaveForStartPage()
+    try await waitUntil { TypingGuard.field(for: window.firstResponder) == .quickOpen }
+    let again = try Keys(page)
+    let now = content(store).rows
+    let folder = try XCTUnwrap(now.first { $0.section == "Recent Folders" })
+    XCTAssertEqual(now.filter { $0.section == "Recent Files" }.count, files)
+    again.press(#selector(NSResponder.moveDown(_:)), times: files)
+    again.press(#selector(NSResponder.insertNewline(_:)))
+    guard case .remote(let location) = folder.destination else { return XCTFail("a host folder is listed first") }
+    try await waitUntil { store.remoteFolders?.rootPath == RemoteFolderIndex.normalize(location.path) && !store.isReadingFolder }
+  }
+
+  /// Pictures of the start page for Task 111 when READER_SNAPSHOT_DIR is set: many recents (with an unavailable folder
+  /// and hosts) as opened, all shown, typing with matches and with none; a few; none; each at the smallest window and a
+  /// large one. The bar's place is checked in every picture of one size; the field's too.
+  func testStartPagePictures() async throws {
+    let parent = URL(fileURLWithPath: "/private/tmp", isDirectory: true).appendingPathComponent("Reader-\(UUID().uuidString.prefix(8))", isDirectory: true)
+    addTeardownBlock { try? FileManager.default.removeItem(at: parent) }
+    let names = ["Old Archive", "Invoices", "Photos 2026", "Drafts", "Reports", "Field Notes"]
+    let files = ["Field Notes": ["notes.md", "trip/route.md", "Insurance quote estimate.pdf"], "Reports": ["q3/summary.md", "RenewalNotice.pdf"],
+                 "Drafts": ["chapter-2.md"], "Photos 2026": ["harbor.jpg"], "Invoices": ["march.pdf"], "Old Archive": []]
+    for name in names {
+      for file in files[name] ?? [] {
+        let url = parent.appendingPathComponent(name).appendingPathComponent(file)
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("# Text".utf8).write(to: url)
+      }
+      try FileManager.default.createDirectory(at: parent.appendingPathComponent(name), withIntermediateDirectories: true)
+    }
+    let gpu = Self.nightly, staging = Self.staging, build = HostSource(id: String(repeating: "e", count: 64), name: "build-01")
+    let places = [(gpu, "/runs/nightly", 60.0), (gpu, "/data/models", 30), (staging, "/srv/reports", -3_600), (staging, "/srv/prompts", -7_200)]
+    let library = FixtureRemoteLibrary(readCatalog: {
+      let locations = places.map { HostLocation(id: $0.1, source: $0.0, path: $0.1) }
+      return HostCatalog(sources: [gpu, staging, build], removableSources: [], locations: locations,
+                         opened: Dictionary(uniqueKeysWithValues: places.map { ($0.1, Date().addingTimeInterval($0.2)) }))
+    })
+    let (store, catalog) = try await openSearchStore(self, parent.appendingPathComponent(names[0]), composition: .fixture(library: library))
+    try FileManager.default.removeItem(at: parent.appendingPathComponent(names[0]))
+    for name in names.dropFirst() { await store.openRoot(parent.appendingPathComponent(name)) }
+    try await waitUntil { !store.isReadingFolder }
+    try store.previews.preferences.store.update { value in
+      for folder in store.recentFolders { value.recentFiles[folder.id.uuidString] = files[folder.name] ?? [] }
+      value.recentFiles[RelayRemoteClient.rootID(gpu.id).uuidString + ":/runs/nightly"] = ["/runs/nightly/Dec/03/eval-report.html"]
+      value.recentFiles[RelayRemoteClient.rootID(staging.id).uuidString + ":/srv/reports"] = ["/srv/reports/weekly.html"]
+    }
+    store.leaveForStartPage()
+    await store.refreshRemoteLocations()
+    XCTAssertFalse(content(store).rows.contains { $0.title == "Old Archive" }, "not among the four shown first")
+    XCTAssertEqual(content(store, expanded: true).rows.last { $0.section == "Recent Folders" && $0.id != "toggle-folders" }?.title,
+                   "Old Archive", "the unavailable folder is last")
+
+    let sizes = [("960x640", NSSize(width: 960, height: 640)), ("1600x1000", NSSize(width: 1_600, height: 1_000))]
+    let (window, page) = host(ReaderRootView(store: store, modelContainer: catalog), size: sizes[0].1)
+    try await waitUntil { TypingGuard.field(for: window.firstResponder) == .quickOpen }
+    let keys = try Keys(page)
+    for (label, size) in sizes {
+      window.setContentSize(size)
+      var bars: [Int] = [], fields: [CGFloat] = []
+      func shoot(_ name: String) async throws {
+        try await Task.sleep(for: .milliseconds(150))
+        page.layoutSubtreeIfNeeded()
+        bars.append(try XCTUnwrap(Self.barTop(page)))
+        fields.append(keys.field.convert(keys.field.bounds, to: page).minY)
+        try await record(page, window, "\(name)-\(label)", prefix: "start-111")
+      }
+      try await shoot("many")
+      let rows = content(store).rows
+      let toggle = try XCTUnwrap(rows.firstIndex { $0.id == "toggle-folders" })
+      keys.press(#selector(NSResponder.moveDown(_:)), times: toggle)
+      keys.press(#selector(NSResponder.insertNewline(_:)))
+      try await shoot("show-all")
+      keys.press(#selector(NSResponder.insertNewline(_:)))
+      try await keys.type("note")
+      try await shoot("typing-note")
+      try await keys.type("zzqq")
+      try await shoot("no-matches")
+      keys.press(#selector(NSResponder.cancelOperation(_:)))
+      try await waitUntil { keys.field.stringValue.isEmpty }
+      XCTAssertEqual(Set(bars).count, 1, "the bar stays where it is at \(label): \(bars)")
+      XCTAssertEqual(Set(fields).count, 1, "the field stays where it is at \(label): \(fields)")
+    }
+
+    // The palette over a folder.
+    await store.openRoot(parent.appendingPathComponent("Field Notes"))
+    try await waitUntil { !store.isReadingFolder && store.activeRootID != nil }
+    store.presentOpenChooser()
+    for (label, size) in sizes {
+      window.setContentSize(size)
+      try await Task.sleep(for: .milliseconds(300))
+      try await record(page, window, "palette-\(label)", prefix: "start-111")
+    }
+  }
+
+  /// A few recents, and none, at both sizes.
+  func testStartPagePicturesWithFewAndNone() async throws {
+    let gpu = Self.nightly
+    let library = FixtureRemoteLibrary(readCatalog: {
+      HostCatalog(sources: [gpu], removableSources: [], locations: [HostLocation(id: "n", source: gpu, path: "/runs/nightly")],
+                  opened: ["n": Date().addingTimeInterval(-60)])
+    })
+    let root = try makeSearchLibrary(self, ["Notes/todo.md": "# Tasks"]).appendingPathComponent("Notes", isDirectory: true)
+    let (few, fewCatalog) = try await openSearchStore(self, root, composition: .fixture(library: library))
+    try few.previews.preferences.store.update { $0.recentFiles[try XCTUnwrap(few.activeRootID).uuidString] = ["todo.md"] }
+    few.leaveForStartPage()
+    await few.refreshRemoteLocations()
+    XCTAssertEqual(content(few).rows.map(\.title), ["todo.md", "Notes", "nightly", "gpu-box"])
+    let none = makeRemoteStore()
+    addTeardownBlock { await none.shutdown() }
+    let noneCatalog = try ModelContainer(for: ReaderCatalogStore.schema, configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+    await none.start(modelContext: noneCatalog.mainContext)
+    await none.refreshRemoteLocations()
+    XCTAssertTrue(content(none).rows.isEmpty)
+    for (name, store, catalog) in [("few", few, fewCatalog), ("none", none, noneCatalog)] {
+      for (label, size) in [("960x640", NSSize(width: 960, height: 640)), ("1600x1000", NSSize(width: 1_600, height: 1_000))] {
+        let (window, page) = host(ReaderRootView(store: store, modelContainer: catalog), size: size)
+        try await waitUntil { TypingGuard.field(for: window.firstResponder) == .quickOpen }
+        try await record(page, window, "\(name)-\(label)", prefix: "start-111")
+        window.orderOut(nil)
+      }
+    }
+  }
+
+  /// The height of the line above the bar, read from the page's pixels at its leading edge, outside the column.
+  private static func barTop(_ page: NSView) -> Int? {
+    guard let bitmap = page.bitmapImageRepForCachingDisplay(in: page.bounds) else { return nil }
+    page.cacheDisplay(in: page.bounds, to: bitmap)
+    let paper = bitmap.colorAt(x: 4, y: 4)
+    return (8..<bitmap.pixelsHigh).first { bitmap.colorAt(x: 4, y: $0) != paper }
   }
 
   private static let sheetHeight = 470.0
@@ -484,7 +736,7 @@ import XCTest
     try await record(page, window, "catalog-error")
   }
 
-  private func record(_ view: NSView, _ window: NSWindow, _ name: String) async throws {
+  private func record(_ view: NSView, _ window: NSWindow, _ name: String, prefix: String = "reader-098") async throws {
     guard let path = ProcessInfo.processInfo.environment["READER_SNAPSHOT_DIR"] else { return }
     let directory = URL(fileURLWithPath: path)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -495,7 +747,7 @@ import XCTest
       let bitmap = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
       view.cacheDisplay(in: view.bounds, to: bitmap)
       try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
-        .write(to: directory.appendingPathComponent("reader-098-\(name)-\(label).png"))
+        .write(to: directory.appendingPathComponent("\(prefix)-\(name)-\(label).png"))
       XCTAssertFalse(window.isKeyWindow)
       XCTAssertLessThan(window.frame.maxX, -50_000)
     }

@@ -27,14 +27,17 @@ public struct RecentFolder: Identifiable, Sendable {
   public let available: Bool
   /// The folder's own path, when its location resolves.
   public let path: String?
+  /// When it was last opened.
+  public let opened: Date?
   let searchName: SearchMatching.Candidate
 
-  init(id: UUID, name: String, parentPath: String, available: Bool, path: String? = nil) {
+  init(id: UUID, name: String, parentPath: String, available: Bool, path: String? = nil, opened: Date? = nil) {
     self.id = id
     self.name = name
     self.parentPath = parentPath
     self.available = available
     self.path = path
+    self.opened = opened
     searchName = .init(name: name, path: name)
   }
 }
@@ -123,6 +126,8 @@ public final class LibraryStore: ObservableObject {
     }
   }
   private(set) var quickLocations: [(HostLocation, String, SearchMatching.Candidate)] = []
+  /// When RelayBar last opened each of `remoteLocations`, by its id.
+  private(set) var remoteOpened: [String: Date] = [:]
   /// The hosts RelayBar's catalog lists, in its order.
   @Published public private(set) var remoteHosts: [HostSource] = []
   /// Each request puts the focus in the start page's field.
@@ -819,6 +824,7 @@ public final class LibraryStore: ObservableObject {
         let feature = try await previews.connectLibrary()
         let catalog = try await feature.catalog()
         guard !isClosing, !Task.isCancelled, showsRemoteFolders, feature.isActive else { return }
+        remoteOpened = catalog.opened
         remoteLocations = catalog.locations
         remoteHosts = catalog.sources
         removableHosts = Set(catalog.removableSources)

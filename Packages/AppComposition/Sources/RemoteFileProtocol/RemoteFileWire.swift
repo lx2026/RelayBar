@@ -70,13 +70,15 @@ public enum HostSessionFailure: String, Codable, Sendable {
 }
 /// The hosts RelayBar knows and the folders it remembers.
 public struct HostCatalog: Sendable {
-  public init(sources: [HostSource], removableSources: [String], locations: [HostLocation]) {
-    self.sources = sources; self.removableSources = removableSources; self.locations = locations
+  public init(sources: [HostSource], removableSources: [String], locations: [HostLocation], opened: [String: Date] = [:]) {
+    self.sources = sources; self.removableSources = removableSources; self.locations = locations; self.opened = opened
   }
   public var sources: [HostSource]
   /// The catalog's hosts that are saved in RelayBar, so the reader can offer Remove Saved Host….
   public var removableSources: [String]
   public var locations: [HostLocation]
+  /// When each of `locations` was last opened, by its id; a folder remembered before RelayBar kept the time has none.
+  public var opened: [String: Date]
 }
 /// One folder as RelayBar listed it. Later calls name the listing to say which entries they mean.
 public struct HostListing: Sendable {

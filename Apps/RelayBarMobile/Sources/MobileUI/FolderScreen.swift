@@ -95,6 +95,8 @@ struct HistoryLine: View {
   let extendedImages: Bool
   let order: FolderOrder
   var missing: String?
+  /// The host's home folder, so the folder a file is in reads as on the Mac start page.
+  var home: String? = nil
   let open: () -> Void
   @State private var changed = false
   @State private var image: CGImage?
@@ -105,7 +107,8 @@ struct HistoryLine: View {
       subtitle: missing.map { "Turn on " + $0 }
         ?? (imageFile(visit.path, extended: extendedImages)
           ? imageCaption(visit.path, position: facts[visit.path]?.position ?? position)
-          : (visit.path as NSString).lastPathComponent
+          : (visit.path as NSString).lastPathComponent + " · "
+            + displayPath((visit.path as NSString).deletingLastPathComponent, home: home)
             + (changed ? " · changed since you read it" : "")),
       changed: changed, image: limit == 0 ? nil : facts[visit.path]?.image ?? image, action: open
     )

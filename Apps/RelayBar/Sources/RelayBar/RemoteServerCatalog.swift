@@ -130,11 +130,14 @@ final class RemoteServerCatalog {
         let id: UUID
         let server: Record
         let path: String
+        /// When the folder was last opened; records written before this was kept have none.
+        var openedAt: Date?
 
-        init(location: RemoteLocation) {
+        init(location: RemoteLocation, openedAt: Date? = nil) {
             id = location.id
             server = Record(server: location.server)
             path = RemotePath.normalized(location.path)
+            self.openedAt = openedAt
         }
 
         func location(server canonicalServer: RemoteServer? = nil) -> RemoteLocation {
@@ -229,6 +232,12 @@ final class RemoteServerCatalog {
         }
     }
 
+    /// When each recent folder was last opened, by its id, for the reader's start page to order them with this Mac's.
+    func recentLocationOpenedDates() -> [UUID: Date] {
+        Dictionary(recentLocationRecords.compactMap { record in record.openedAt.map { (record.id, $0) } },
+                   uniquingKeysWith: { first, _ in first })
+    }
+
     func add(name: String, sshHost: String) throws -> RemoteServer {
         let normalizedHost = sshHost.trimmingCharacters(in: .whitespacesAndNewlines)
         guard
@@ -320,7 +329,7 @@ final class RemoteServerCatalog {
             server: server,
             path: normalizedPath
         )
-        recentLocationRecords.insert(LocationRecord(location: location), at: 0)
+        recentLocationRecords.insert(LocationRecord(location: location, openedAt: Date()), at: 0)
         if recentLocationRecords.count > Self.recentLocationLimit {
             recentLocationRecords.removeLast(
                 recentLocationRecords.count - Self.recentLocationLimit

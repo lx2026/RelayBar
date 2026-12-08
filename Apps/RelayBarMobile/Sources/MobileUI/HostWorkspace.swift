@@ -447,7 +447,8 @@ struct HostWorkspace: View, WorkspaceViews {
       visit: visit, files: files.value, reader: readerPort.value, limit: thumbnailLimit, extendedImages: profiles.value.enabled(PreviewPlugins.moreImages, host: profile.id),
       order: profiles.value.folderOrder?[profile.id] ?? .modified,
       missing: profiles.value.missingPlugin(
-        kind: visit.pageKind ?? "document", path: visit.path, host: profile.id)?.title
+        kind: visit.pageKind ?? "document", path: visit.path, host: profile.id)?.title,
+      home: homePath
     ) {
       go = false
       push(.recent(visit))

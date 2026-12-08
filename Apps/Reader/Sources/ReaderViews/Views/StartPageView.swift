@@ -3,8 +3,9 @@ import RemoteFileProtocol
 import ReaderKit
 import SwiftUI
 
-/// Shown in place of a folder whenever none is on show: the field, Recent Folders with the files last read in each,
-/// Recent Hosts and the ways to open a folder. Rows use the palette's row; the field is the palette's kind.
+/// Shown in place of a folder whenever none is on show: the field at the top of the column, then Recent Files, Recent
+/// Folders and Recent Hosts in a list that scrolls under it, and a bar at the bottom of the window with Add Path…,
+/// Open Folder… and the key hints. Rows use the palette's row; the field is the palette's kind.
 struct StartPageView: View {
   @ObservedObject var store: LibraryStore
   @State private var query = ""
@@ -14,6 +15,10 @@ struct StartPageView: View {
   @State private var addPath: AddPathChoice?
   @State private var removal: HostSource?
   @State private var clearingRecents = false
+
+  /// The column the field, the list and the bar's contents share; it fits the smallest window (960 points wide).
+  static let column: CGFloat = 600
+  static let barHeight: CGFloat = 52
 
   private struct Revision: Equatable {
     var recent: [UUID]
@@ -34,21 +39,20 @@ struct StartPageView: View {
 
   var body: some View {
     let content = content
-    ScrollViewReader { proxy in
-      ScrollView {
-        VStack(alignment: .leading, spacing: 2) {
-          if showsRemote {
-            Text("Remote Files").font(.system(size: 28, weight: .bold)).padding(.leading, 10).padding(.bottom, 14)
-          }
-          field
-          rows(content)
-          actions.padding(.top, 16)
+    VStack(spacing: 0) {
+      field.frame(width: Self.column).padding(.top, 48).padding(.bottom, 4)
+      ScrollViewReader { proxy in
+        ScrollView {
+          VStack(alignment: .leading, spacing: 2) { rows(content) }
+            .frame(width: Self.column, alignment: .leading).padding(.bottom, 16)
+            .frame(maxWidth: .infinity)
+            .overlayScroller()
         }
-        .frame(width: 600).padding(.top, 56).padding(.bottom, 32)
-        .frame(maxWidth: .infinity)
+        .onChange(of: selection) { _, id in if let id { proxy.scrollTo(id) } }
       }
-      .overlayScroller()
-      .onChange(of: selection) { _, id in if let id { proxy.scrollTo(id) } }
+      .frame(maxHeight: .infinity)
+      Divider()
+      actions.frame(width: Self.column).frame(maxWidth: .infinity).frame(height: Self.barHeight)
     }
     .background(ReaderPalette.paper)
     .task(id: revision) {
@@ -90,7 +94,7 @@ struct StartPageView: View {
   }
 
   static func sections(_ content: StartPageContent, folderStatus: Bool) -> [Section] {
-    ["Recent Folders", "Recent Hosts"].compactMap { title in
+    ["Recent Files", "Recent Folders", "Recent Hosts"].compactMap { title in
       let rows = content.rows.filter { $0.section == title }
       let hasStatus = folderStatus && title == "Recent Folders"
       guard !rows.isEmpty || hasStatus else { return nil }
@@ -103,8 +107,7 @@ struct StartPageView: View {
 
   @ViewBuilder private func rows(_ content: StartPageContent) -> some View {
     ForEach(Self.sections(content, folderStatus: statusLines)) { section in
-      SectionLabel(section.id).padding(.horizontal, 10)
-        .padding(.top, section.id == "Recent Folders" ? 18 : 14).padding(.bottom, 4)
+      SectionLabel(section.id).padding(.horizontal, 10).padding(.top, 14).padding(.bottom, 4)
       ForEach(section.rows) { row in
         if case .toggleRecentFolders = row.destination {
           Button(row.title) { open(row) }
@@ -119,14 +122,14 @@ struct StartPageView: View {
       if section.hasStatus { status }
     }
     if !query.isEmpty {
-      if content.rows.isEmpty { Text("No matches").foregroundStyle(ReaderPalette.muted).padding(.horizontal, 10).padding(.top, 8) }
+      if content.rows.isEmpty { Text("No matches").foregroundStyle(ReaderPalette.muted).padding(.horizontal, 10).padding(.top, 14) }
       Text("Open a folder to find files in every folder.").font(.caption).foregroundStyle(ReaderPalette.muted)
         .padding(.horizontal, 10).padding(.top, 14)
     }
   }
 
   private func rowView(_ row: QuickOpenRow) -> some View {
-    QuickOpenRowView(row: row, query: query, selected: row.id == selection, heading: !row.indented && row.section == "Recent Folders") {
+    QuickOpenRowView(row: row, query: query, selected: row.id == selection) {
       open(row)
     }
     .disabled(!enabled(row))

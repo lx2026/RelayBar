@@ -94,6 +94,19 @@ extension SearchMatching {
     Candidate(name: name, path: path).quickRank(query)
   }
 
+  /// The first of the two letters-in-order ranks `quickRank` adds.
+  public static let lettersInOrder = 4
+  /// How many names that contain the typed text make letters-in-order matches unwanted.
+  public static let enoughContaining = 5
+
+  /// The quick pickers' list for what was typed: matches whose rank says a name holds only the typed letters in order
+  /// are kept only while fewer than `enoughContaining` names contain the text. Everything else keeps its place.
+  public static func quickMatches<Item>(_ items: [Item], rank: (Item) -> Int) -> [Item] {
+    let containing = items.count { rank($0) <= Tier.contains.rawValue }
+    guard containing >= enoughContaining else { return items }
+    return items.filter { !(lettersInOrder...lettersInOrder + 1).contains(rank($0)) }
+  }
+
   private static func mask(_ value: String) -> UInt64 {
     value.utf8.reduce(0) { $0 | (UInt64(1) << ($1 & 63)) }
   }

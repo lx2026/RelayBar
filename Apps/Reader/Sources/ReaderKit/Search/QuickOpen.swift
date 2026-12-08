@@ -14,16 +14,29 @@ public struct QuickOpenRow: Identifiable, Sendable {
   }
   public let id: String
   public let title: String
+  /// The part of the row's place that typing matches: a file's folder below its library, or a folder's path.
   public let detail: String
-  public let section: String
+  public internal(set) var section: String
   public let symbol: String
   public let destination: Destination
   public internal(set) var prepared: SearchMatching.Candidate?
   public internal(set) var tier = 0
-  /// A file under its folder on the start page.
-  public internal(set) var indented = false
   var recent = Int.max
   var time = -Double.infinity
+  /// The host the row's place is on, shown before the rest of it.
+  public internal(set) var host: String?
+  /// The start of the row's place that typing does not match, shown before `detail`: a file's library, or a host's
+  /// count of recent paths.
+  public internal(set) var lead = ""
+  /// A recent folder that cannot be found, shown dimmed.
+  public internal(set) var unavailable = false
+
+  /// Where the row's file or folder is, as shown after its name.
+  public var place: String { lead + detail }
+  /// What VoiceOver reads for the row: its name, then its host and place.
+  public var spokenLabel: String {
+    ([title, host, place.isEmpty ? nil : place] as [String?]).compactMap { $0 }.joined(separator: ", ")
+  }
 
   static func order(_ a: Self, _ b: Self) -> Bool {
     SearchMatching.order(tier: a.tier, recent: a.recent, title: a.title, modified: a.time, path: a.id) <
@@ -124,8 +137,7 @@ extension LibraryStore {
     let relisted = cache.flatMap { remoteFolders?.listed(since: $0.time) } ?? []
     let recent = recentLibraryKey.flatMap { previews.preferences.store.value.recentFiles[$0] } ?? []
     let history = Dictionary(recent.enumerated().map { ($1, $0) }, uniquingKeysWith: min)
-    let locations = showsRemoteFolders ? quickLocations : []
-    let folders = recentFolders
+    let recentLibraries = startLibraries(files: false).map(\.row)
     let remote = remoteFolders
     let remoteNodes = remote?.nodes
     let localChildren = localFolders?.results.values.flatMap { $0.rootFolder.children.map(\.quickName) } ?? []
@@ -215,19 +227,14 @@ extension LibraryStore {
           }
         }
       }
-      for folder in folders {
-        let rank = query.flatMap(folder.searchName.quickRank)
+      // The start page's folder rows in its order: newest first, this Mac's and hosts' together, unavailable last.
+      for (order, var row) in recentLibraries.enumerated() {
+        let rank = query.flatMap { row.prepared?.quickRank($0) }
         if query != nil && rank == nil { continue }
-        libraries.append(Row(id: "recent:" + folder.id.uuidString, title: folder.name,
-          detail: folder.available ? (folder.parentPath as NSString).abbreviatingWithTildeInPath : "Unavailable · locate folder",
-          section: query == nil ? "Folders" : "Libraries", symbol: folder.available ? "folder" : "folder.badge.questionmark",
-          destination: .recent(folder.id), prepared: folder.searchName, tier: rank ?? 0))
-      }
-      for (location, name, prepared) in locations {
-        let rank = query.flatMap(prepared.quickRank)
-        if query != nil && rank == nil { continue }
-        libraries.append(Row(id: "remote:" + location.id, title: name, detail: location.source.name + " · " + location.path,
-          section: query == nil ? "Folders" : "Libraries", symbol: "network", destination: .remote(location), prepared: prepared, tier: rank ?? 0))
+        row.section = query == nil ? "Folders" : "Libraries"
+        row.tier = rank ?? 0
+        row.recent = order
+        libraries.append(row)
       }
       if query != nil { libraries.sort(by: Row.order) }
       var rows = Array(fileRows.sorted(by: Row.order).prefix(query == nil ? 10 : 50))
@@ -235,8 +242,9 @@ extension LibraryStore {
       rows += libraries.prefix(50)
       if query == nil {
         rows.append(Row(id: "choose", title: "Choose Folder…", detail: "", section: "Actions", symbol: "folder.badge.plus", destination: .choose))
+        return rows
       }
-      return rows
+      return SearchMatching.quickMatches(rows, rank: \.tier)
     }
   }
 

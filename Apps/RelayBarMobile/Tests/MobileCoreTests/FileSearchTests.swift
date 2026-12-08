@@ -224,6 +224,21 @@ func checkingProgressDoesNotRetryAnInterruptedWalk(_ interruption: SFTPError) as
   #expect(hits("cafe", (1...35).map { "cafe-\($0)" }).count == 30)
 }
 
+/// Typing "note" lists a name with the letters only scattered through it while fewer than five names contain the text,
+/// after those that do; with five, it is left out. The Mac start page and palette follow the same rule.
+@Test func lettersInOrderGiveWayToNamesThatContainTheText() {
+  func hits(_ names: [String]) -> [String] {
+    let candidates = names.map { name in
+      NameMatcher.Candidate(path: "/" + name, relative: name, rootLabel: nil, entry: .init(name: name, directory: false))
+    }
+    return NameMatcher.matches("note", candidates: candidates, foldedTitles: [:]).map(\.id)
+  }
+  let few = ["Insurance quote estimate.pdf", "notes.md"]
+  #expect(hits(few) == ["/notes.md", "/Insurance quote estimate.pdf"])
+  #expect(hits(few + ["footnote.md", "Notebook.md", "keynote.key", "my notes.txt"]).count == 5)
+  #expect(!hits(few + ["footnote.md", "Notebook.md", "keynote.key", "my notes.txt"]).contains("/Insurance quote estimate.pdf"))
+}
+
 /// The shared search rule's cases, which the Mac reader's library search runs too.
 @Test func sharedSearchRuleCases() {
   for sample in SearchRuleFixture.allCases {

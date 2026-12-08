@@ -28,7 +28,7 @@ struct IndexedName: Codable, Sendable {
 }
 
 /// File Search's ranking on the shared rule (`SearchMatching`): its tier, then a visited page's title, then the
-/// shorter path.
+/// shorter path. Letters-in-order matches are listed only while fewer than five names contain the text.
 enum NameMatcher {
   struct Candidate {
     let path: String
@@ -89,7 +89,8 @@ enum NameMatcher {
         best = Dictionary(uniqueKeysWithValues: top.map { ($0.key, $0.value) })
       }
     }
-    return best.values.sorted { $0.rank < $1.rank }.prefix(30).map(\.hit)
+    let ranked = best.values.sorted { $0.rank < $1.rank }
+    return SearchMatching.quickMatches(ranked, rank: \.rank.0).prefix(30).map(\.hit)
   }
 }
 

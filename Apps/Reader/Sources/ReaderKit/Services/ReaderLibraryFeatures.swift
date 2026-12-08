@@ -132,7 +132,7 @@ final class ReaderCatalogFeature {
             let available = url.map { FileManager.default.isReadableFile(atPath: $0.path) } ?? false
             return RecentFolder(id: record.id, name: record.displayName,
                                 parentPath: url?.deletingLastPathComponent().path ?? "Location unavailable", available: available,
-                                path: url?.path)
+                                path: url?.path, opened: record.lastOpenedAt)
         }.prefix(8).map { $0 }
     }
 }
