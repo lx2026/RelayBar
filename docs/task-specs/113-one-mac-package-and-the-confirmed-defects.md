@@ -44,7 +44,7 @@ Excluded: anything a later task changes on purpose (Tasks 114 to 116); `docs/scr
 
 Every other item changes speed or nothing. The mobile app gets both fixes in this task.
 
-Found by a review after the build and still open: for a remote file directly in the opened folder whose name starts with a combining mark, RelayBar's broker still compares paths by character, so comments, document statistics, archive and delete refuse it where the mobile app now accepts it. Work item 8 closes it.
+Found by a review after the build and still open: for a remote file directly in the opened folder whose name starts with a combining mark, RelayBar's broker still compares paths by character, so comments, document statistics, archive and delete refuse it where the mobile app now accepts it. Work item 8 closed it in RelayBar and found a hole in the listing parser: a host could list a name of `../` followed by a combining mark and the delete check would have passed it. Work item 9 does the same for the mobile app and the transport.
 
 ## Work
 
@@ -66,6 +66,7 @@ Each numbered item is one or more commits, and `./scripts/test.sh all` passes af
 6. **Test helpers, no assertion removed.** One OpenSSH fixture in `RelayTransport` that both transport and mobile tests use, with the termination-handler wait; the reader's tests use the shared quiet window where the pictures come out identical; one `waitUntil` per kind with each call's own time limit; lock boxes become the system lock.
 7. **Code nothing calls.** Checked again at that commit, after Tasks 109 to 112: the `ReaderRemotePreviews-v1` purge, `RemoteFolderIndex.Node.count`, `RemoteFileEntry.id`, `RemoteLocation.key`; then whatever of the upload phases, `startHosts`, `ReaderShutdown.request(reply:)`, `treeFiles`, `folderChoices`, the selection counts, `RemoteFolderIndex.rows` and `RemoteScanSnapshot.photos` those tasks did not take into use. Code only tests call moves to test support with its assertions; an assertion goes only when the thing it asserts is gone, and each is listed in the verification record.
 8. **The broker compares remote paths by byte**, as the reader and the mobile app do: the comments, document statistics, archive and delete checks in `RemoteFileBroker.swift` and `RemoteFileRules.validPath`. No check may accept a path it refused before except a name that starts with a combining mark inside the opened folder; two Unicode spellings of one root no longer count as equal. Tests for each check, with a name that starts with a combining mark, a root in the other Unicode form, `.`, `..`, an empty part and a trailing slash.
+9. **The same in the mobile app and the transport**, found while building item 8: `SFTPClient` in RelayTransport refuses a name that contains "/" by character, which misses a "/" followed by a combining mark, the hole item 8 closed in RelayBar's listing parser; the mobile file search filters its hits by a character prefix; and `AssetCompanionNames.groups`, shared by both apps, groups two names that differ only in Unicode spelling. Each compares by byte, with tests that fail before, and no check accepts what it refused except a name that starts with a combining mark.
 
 ## Acceptance
 
