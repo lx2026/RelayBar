@@ -1,3 +1,4 @@
+import DocumentReview
 import PreviewSupport
 import Combine
 import CompositionFixtures
@@ -213,7 +214,7 @@ func checkingProgressDoesNotRetryAnInterruptedWalk(_ interruption: SFTPError) as
         entry: .init(name: (path as NSString).lastPathComponent, directory: false))
     }
     return NameMatcher.matches(
-      query, candidates: candidates, foldedTitles: ["/read/café.md": "Memo", "/x": "Café society"].mapValues(SearchMatching.fold)
+      query, candidates: candidates, foldedTitles: [PathKey("/read/café.md"): "Memo", PathKey("/x"): "Café society"].mapValues(SearchMatching.fold)
     ).map(\.id)
   }
   #expect(

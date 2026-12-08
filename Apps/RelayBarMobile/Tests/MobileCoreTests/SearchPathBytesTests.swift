@@ -121,6 +121,37 @@ private func file(_ name: String) -> FolderListing {
   #expect(same(grouped[2].companions, ["\(mark)z.jpg.json"]))
 }
 
+/// Two folders whose names differ only in Unicode spelling are two folders on the host (Task 113, item 10). The index
+/// keyed them by character, so one folder's names and text stood for both and a hit could open the other folder.
+@Test func twoFoldersSpelledDifferentlyAreIndexedSearchedAndSavedApart() async throws {
+  let store = URL.temporaryDirectory.appending(path: UUID().uuidString)
+  defer { try? FileManager.default.removeItem(at: store) }
+  let precomposed = "/home/caf\u{e9}", combining = "/home/cafe\u{301}"
+  let files = ByteFiles(
+    folders: [("/home", ["caf\u{e9}/", "cafe\u{301}/"]), (precomposed, ["a.md"]), (combining, ["a.md"])],
+    bodies: [(precomposed + "/a.md", "composedword"), (combining + "/a.md", "combiningword")])
+  let profile = Profile(host: "test.invalid", account: "reader")
+  func index() -> NameIndex {
+    NameIndex(files: files, directory: store, profile: profile, fingerprint: "pin", home: "/home", pins: [])
+  }
+  let first = index()
+  await first.prepare(deferred: false)
+  let both = [precomposed + "/a.md", combining + "/a.md"]
+  #expect(Set(try await search(first, "a.md").map(PathKey.init)) == Set(both.map(PathKey.init)))
+  let folders = Set(try await search(first, "cafe").map(PathKey.init))
+  #expect(folders.isSuperset(of: [precomposed, combining].map(PathKey.init)), "each folder is its own hit")
+  #expect(same(try await search(first, "composedword"), [precomposed + "/a.md"]), "each document's own text")
+  #expect(same(try await search(first, "combiningword"), [combining + "/a.md"]), "each document's own text")
+  await first.stop()
+
+  // What was saved reads back with both folders and both texts, before any walk.
+  let second = index()
+  await second.prepare(deferred: true)
+  let saved = await second.results("a.md", visits: [], since: nil)
+  #expect(Set(try #require(saved).1.map(\.id).map(PathKey.init)) == Set(both.map(PathKey.init)))
+  await second.stop()
+}
+
 #if os(macOS)
   import OpenSSHTestServer
 

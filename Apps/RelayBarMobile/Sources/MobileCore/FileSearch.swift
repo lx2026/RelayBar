@@ -42,16 +42,19 @@ enum NameMatcher {
     }
   }
 
-  static func matches(_ query: String, candidates: some Sequence<Candidate>, foldedTitles: [String: String], recency: [String: Int] = [:], bodies: [String: IndexedBody] = [:])
+  /// Titles, recency, document text and hits are keyed by a path's bytes: two folders whose names differ only in
+  /// Unicode spelling are two places on the host and each keeps its own hit.
+  static func matches(_ query: String, candidates: some Sequence<Candidate>, foldedTitles: [PathKey: String], recency: [PathKey: Int] = [:], bodies: [PathKey: IndexedBody] = [:])
     -> [NameHit]
   {
     guard let query = SearchMatching.Query(query) else { return [] }
     typealias Rank = (Int, Int, Int, Double, String)
-    var best: [String: (rank: Rank, hit: NameHit)] = [:]
+    var best: [PathKey: (rank: Rank, hit: NameHit)] = [:]
     var cutoff: Rank?
     for item in candidates {
       if Task.isCancelled { return [] }
-      let title = foldedTitles[item.path]
+      let key = item.path.pathKey
+      let title = foldedTitles[key]
       let prepared = item.prepared
       var nameTier = prepared.literalTier(query)?.rawValue
       var missing: [String] = []
@@ -62,23 +65,23 @@ enum NameMatcher {
       }
       var found: SearchTextMatch.Found?
       if nameTier == nil {
-        if let body = bodies[item.path], body.stamp == item.entry.stamp {
+        if let body = bodies[key], body.stamp == item.entry.stamp {
           if title == nil { missing = SearchMatching.missingWords(query, in: [prepared.name, prepared.path]) }
           found = SearchTextMatch.snippet(words: missing, text: body.text, folded: body.folded, ascii: body.ascii, normalized: true)
         }
         nameTier = prepared.quickRank(query)
       }
       guard let tier = nameTier ?? (found == nil ? nil : 6) else { continue }
-      let rank = SearchMatching.order(tier: tier, recent: recency[item.path] ?? (title == nil ? .max : 0),
+      let rank = SearchMatching.order(tier: tier, recent: recency[key] ?? (title == nil ? .max : 0),
                                       title: item.entry.name, modified: Double(item.entry.modified ?? 0), path: item.path)
       if let cutoff, cutoff < rank { continue }
-      if let previous = best[item.path], previous.rank <= rank { continue }
+      if let previous = best[key], previous.rank <= rank { continue }
       let parent = (item.relative as NSString).deletingLastPathComponent
       let subtitle = [
         item.rootLabel, parent.isEmpty ? (item.rootLabel == nil ? "." : nil) : parent,
       ]
       .compactMap { $0 }.joined(separator: " · ")
-      best[item.path] = (
+      best[key] = (
         rank,
         NameHit(place: .init(path: item.path, directory: item.entry.directory), subtitle: found?.snippet ?? subtitle,
                 words: found == nil ? [] : query.words, line: found?.line ?? 0, prepared: prepared)
@@ -113,15 +116,52 @@ struct IndexedBody: Codable, Sendable {
 }
 
 package actor NameIndex {
+  /// One place's names, saved as a cache. Folders are keyed by their bytes in memory and saved as a list, so two
+  /// folders whose names differ only in Unicode spelling stay apart (a JSON object's keys would be joined on reading).
+  /// A cache saved in the earlier shape, an object keyed by path, does not decode and the place is walked again.
   private struct Tree: Codable {
     var textVersion: Int? = 1
-    var folders: [String: [IndexedName]] = [:]
+    var folders: [PathKey: [IndexedName]] = [:]
     var pending: [String]
     var files = 0
     var directories = 0
     var limited = false
     var refreshing = false
     var finished: Date?
+    init(pending: [String]) { self.pending = pending }
+    private struct Folder: Codable {
+      let path: String
+      let names: [IndexedName]
+    }
+    private enum CodingKeys: CodingKey { case textVersion, folderList, pending, files, directories, limited, refreshing, finished }
+    init(from decoder: Decoder) throws {
+      let values = try decoder.container(keyedBy: CodingKeys.self)
+      textVersion = try values.decodeIfPresent(Int.self, forKey: .textVersion)
+      for folder in try values.decode([Folder].self, forKey: .folderList) { folders[folder.path.pathKey] = folder.names }
+      pending = try values.decode([String].self, forKey: .pending)
+      files = try values.decode(Int.self, forKey: .files)
+      directories = try values.decode(Int.self, forKey: .directories)
+      limited = try values.decode(Bool.self, forKey: .limited)
+      refreshing = try values.decode(Bool.self, forKey: .refreshing)
+      finished = try values.decodeIfPresent(Date.self, forKey: .finished)
+    }
+    func encode(to encoder: Encoder) throws {
+      var values = encoder.container(keyedBy: CodingKeys.self)
+      try values.encodeIfPresent(textVersion, forKey: .textVersion)
+      try values.encode(folders.map { Folder(path: String(decoding: $0.key.bytes, as: UTF8.self), names: $0.value) }, forKey: .folderList)
+      try values.encode(pending, forKey: .pending)
+      try values.encode(files, forKey: .files)
+      try values.encode(directories, forKey: .directories)
+      try values.encode(limited, forKey: .limited)
+      try values.encode(refreshing, forKey: .refreshing)
+      try values.encodeIfPresent(finished, forKey: .finished)
+    }
+  }
+  /// A document's text as saved: a list, for the same reason. A cache in the earlier shape, a dictionary keyed by path,
+  /// does not decode and the text is read again.
+  private struct SavedBody: Codable {
+    let path: String
+    let body: IndexedBody
   }
 
   package static let limitNotice = "Limit reached. Pin a deeper folder to search it."
@@ -135,30 +175,30 @@ package actor NameIndex {
   private let identity: String
   private let fileLimit: Int
   private let folderLimit: Int
-  private var bodies: [String: IndexedBody] = [:]
+  private var bodies: [PathKey: IndexedBody] = [:]
   private var textPending = true
   private var textLimited = false
   private let documentLimit: Int
   private let byteLimit: Int
-  private var trees: [String: Tree] = [:]
-  private var candidates: [String: [String: [NameMatcher.Candidate]]] = [:]
+  private var trees: [PathKey: Tree] = [:]
+  private var candidates: [PathKey: [PathKey: [NameMatcher.Candidate]]] = [:]
 
   private func prepareNames(_ entries: [IndexedName], root: String, folder: String) {
-    let label = roots.count == 1 ? nil : (root == home ? "Home" : (root as NSString).lastPathComponent)
-    candidates[root, default: [:]][folder] = entries.map { entry in
+    let label = roots.count == 1 ? nil : (root.isSamePath(home) ? "Home" : (root as NSString).lastPathComponent)
+    candidates[root.pathKey, default: [:]][folder.pathKey] = entries.map { entry in
       let path = (folder as NSString).appendingPathComponent(entry.name)
       return .init(path: path, relative: String(decoding: path.utf8.dropFirst(root.isSamePath("/") ? 1 : root.utf8.count + 1), as: UTF8.self),
                    rootLabel: label, entry: entry)
     }
   }
 
-  private var checkedRoots = Set<String>()
+  private var checkedRoots = Set<PathKey>()
   private var walking: Task<Void, Never>?
   private var requested = false
   private var stopped = false
   private var traffic = 0
   private var revision = 0
-  private var dirty: Set<String> = []
+  private var dirty: Set<PathKey> = []
   private var checkpoint = ContinuousClock.now
 
   init(
@@ -170,7 +210,8 @@ package actor NameIndex {
     self.directory = directory.appending(path: profile.id.uuidString)
     identity = Self.hash(profile.account + "\u{0}" + fingerprint)
     self.home = home
-    roots = ([home] + pins.filter { $0 != home }).filter { !ReaderReservedNames.isReserved(path: $0) }
+    var seen = Set<PathKey>()
+    roots = ([home] + pins).filter { seen.insert($0.pathKey).inserted && !ReaderReservedNames.isReserved(path: $0) }
     self.fileLimit = fileLimit
     self.folderLimit = folderLimit
     self.documentLimit = documentLimit
@@ -217,8 +258,8 @@ package actor NameIndex {
       var tree =
         (try? JSONDecoder().decode(Tree.self, from: Data(contentsOf: url))) ?? Tree(pending: [root])
       if let data = try? Data(contentsOf: url.appendingPathExtension("text")),
-         let saved = try? PropertyListDecoder().decode([String: IndexedBody].self, from: data) {
-        bodies.merge(saved) { first, _ in first }
+         let saved = try? PropertyListDecoder().decode([SavedBody].self, from: data) {
+        for item in saved where bodies[item.path.pathKey] == nil { bodies[item.path.pathKey] = item.body }
       }
       if tree.textVersion == nil || tree.finished.map({ now.timeIntervalSince($0) >= 900 }) == true {
         tree.textVersion = 1
@@ -227,15 +268,15 @@ package actor NameIndex {
         tree.finished = nil
         tree.limited = false
       }
-      trees[root] = tree
-      for (folder, entries) in tree.folders { prepareNames(entries, root: root, folder: folder) }
+      trees[root.pathKey] = tree
+      for (folder, entries) in tree.folders { prepareNames(entries, root: root, folder: String(decoding: folder.bytes, as: UTF8.self)) }
     }
     if !deferred { start() }
   }
 
   private func start() {
     requested = true
-    guard !stopped, walking == nil, textPending || roots.contains(where: { trees[$0]?.pending.isEmpty == false })
+    guard !stopped, walking == nil, textPending || roots.contains(where: { trees[$0.pathKey]?.pending.isEmpty == false })
     else { return }
     revision += 1
     walking = Task(priority: .background) { await walk() }
@@ -249,8 +290,8 @@ package actor NameIndex {
   }
 
   private func save() {
-    for root in dirty {
-      if let tree = trees[root] {
+    for root in roots where dirty.contains(root.pathKey) {
+      if let tree = trees[root.pathKey] {
         try? JSONEncoder().encode(tree).write(to: url(root), options: .atomic)
       }
     }
@@ -279,14 +320,14 @@ package actor NameIndex {
       + " lastFailure=\(lastFailure ?? "none")"
   }
   private func canList(_ root: String) async throws -> Bool {
-    if root == home || checkedRoots.contains(root) { return true }
+    if root.isSamePath(home) || checkedRoots.contains(root.pathKey) { return true }
     // A pinned folder can itself be a link, even when its parent is outside every place.
     guard try await files.resolve(root).isSamePath(root) else {
-      trees[root] = Tree(pending: [])
+      trees[root.pathKey] = Tree(pending: [])
       finishFolder(root)
       return false
     }
-    checkedRoots.insert(root)
+    checkedRoots.insert(root.pathKey)
     return true
   }
 
@@ -310,7 +351,7 @@ package actor NameIndex {
       // because each small folder costs several round trips.
       var batch: [(root: String, folder: String)] = []
       do { try await yieldToPages() } catch { return }
-      for root in roots where batch.count < 4 && trees[root]?.pending.isEmpty == false {
+      for root in roots where batch.count < 4 && trees[root.pathKey]?.pending.isEmpty == false {
         do {
           guard try await canList(root) else { continue }
         } catch {
@@ -319,11 +360,11 @@ package actor NameIndex {
             return
           }
           // A place that cannot be resolved is left out; the others are still walked.
-          trees[root] = Tree(pending: [])
+          trees[root.pathKey] = Tree(pending: [])
           finishFolder(root)
           continue
         }
-        for folder in trees[root]?.pending.prefix(4 - batch.count) ?? [] {
+        for folder in trees[root.pathKey]?.pending.prefix(4 - batch.count) ?? [] {
           batch.append((root, folder))
         }
       }
@@ -352,7 +393,7 @@ package actor NameIndex {
       for (index, result) in listings {
         let (root, folder) = batch[index]
         // A foreground listing can supersede either a successful walk request or a failed one.
-        guard trees[root]?.pending.contains(folder) == true else { continue }
+        guard trees[root.pathKey]?.pending.contains(where: { $0.isSamePath(folder) }) == true else { continue }
         switch result {
         case .success(let listing):
           apply(listing, folder: folder, root: root)
@@ -374,29 +415,30 @@ package actor NameIndex {
   /// Choose once across overlapping places so the file and byte limits apply to the host.
   private func indexBodies() async {
     textPending = false
-    var candidates: [String: FileStamp] = [:]
+    var candidates: [PathKey: FileStamp] = [:]
     for tree in trees.values {
       for (folder, names) in tree.folders {
         for entry in names {
           guard let stamp = entry.stamp, let size = stamp.size, stamp.modified != nil,
                 size <= PreviewLimits.companionBytes else { continue }
-          candidates[(folder as NSString).appendingPathComponent(entry.name)] = stamp
+          let folder = String(decoding: folder.bytes, as: UTF8.self)
+          candidates[(folder as NSString).appendingPathComponent(entry.name).pathKey] = stamp
         }
       }
     }
     let order = candidates.keys.sorted {
       let a = candidates[$0]?.modified ?? 0, b = candidates[$1]?.modified ?? 0
-      return a == b ? $0 < $1 : a > b
+      return a == b ? $0.bytes.lexicographicallyPrecedes($1.bytes) : a > b
     }
     var remaining = byteLimit
-    var selected: [String: FileStamp] = [:]
+    var selected: [PathKey: FileStamp] = [:]
     var pending: [String] = []
-    for path in order {
-      guard let stamp = candidates[path], let size = stamp.size, size <= remaining,
+    for key in order {
+      guard let stamp = candidates[key], let size = stamp.size, size <= remaining,
             selected.count < documentLimit else { continue }
-      selected[path] = stamp
+      selected[key] = stamp
       remaining -= Int(size)
-      if bodies[path]?.stamp != stamp { pending.append(path) }
+      if bodies[key]?.stamp != stamp { pending.append(String(decoding: key.bytes, as: UTF8.self)) }
     }
     textLimited = selected.count < candidates.count
     let oldCount = bodies.count
@@ -404,22 +446,23 @@ package actor NameIndex {
     guard !pending.isEmpty || bodies.count != oldCount else { return }
     defer {
       // Store each path under the deepest owning place. Unpinning deletes that place's cache.
-      var groups: [String: [String: IndexedBody]] = [:]
-      let deepest = roots.sorted { $0.count > $1.count }
-      for (path, body) in bodies {
+      var groups: [PathKey: [SavedBody]] = [:]
+      let deepest = roots.sorted { $0.utf8.count > $1.utf8.count }
+      for (key, body) in bodies {
+        let path = String(decoding: key.bytes, as: UTF8.self)
         if let root = deepest.first(where: { path.isPath(inside: $0) }) {
-          groups[root, default: [:]][path] = body
+          groups[root.pathKey, default: []].append(SavedBody(path: path, body: body))
         }
       }
       for root in roots {
-        try? PropertyListEncoder().encode(groups[root] ?? [:]).write(to: url(root).appendingPathExtension("text"), options: .atomic)
+        try? PropertyListEncoder().encode(groups[root.pathKey] ?? []).write(to: url(root).appendingPathExtension("text"), options: .atomic)
       }
     }
     for start in stride(from: 0, to: pending.count, by: 4) {
       guard !Task.isCancelled, !textPending else { return }
       await withTaskGroup(of: (String, IndexedBody?).self) { group in
         for path in pending[start..<min(start + 4, pending.count)] {
-          guard let stamp = selected[path] else { continue }
+          guard let stamp = selected[path.pathKey] else { continue }
           group.addTask { [files] in
             do {
               try await self.yieldToPages()
@@ -433,7 +476,7 @@ package actor NameIndex {
             } catch { return (path, nil) }
           }
         }
-        for await (path, body) in group { bodies[path] = body }
+        for await (path, body) in group { bodies[path.pathKey] = body }
       }
       revision += 1
     }
@@ -447,36 +490,36 @@ package actor NameIndex {
       guard atRoot || folder.isPath(inside: root) else { continue }
       let prefix = root.isSamePath("/") ? "/" : root + "/"
       let components = atRoot ? [] : String(decoding: folder.utf8.dropFirst(prefix.utf8.count), as: UTF8.self).pathParts()
-      guard components.count < (root == home ? 2 : 12),
+      guard components.count < (root.isSamePath(home) ? 2 : 12),
         components.allSatisfy({ !$0.hasPrefix(".") && !SkippedFolders.contains($0) })
       else { continue }
       guard (try? await canList(root)) == true, !stopped else { continue }
       // A directly opened folder may precede the walk. Resolve it before adopting its
       // ancestors so navigation through a symlink cannot extend the walk outside a place.
-      if !atRoot && trees[root]?.folders[folder] == nil
-        && trees[root]?.pending.contains(folder) != true
+      if !atRoot && trees[root.pathKey]?.folders[folder.pathKey] == nil
+        && trees[root.pathKey]?.pending.contains(where: { $0.isSamePath(folder) }) != true
       {
         guard (try? await files.resolve(folder))?.isSamePath(folder) == true, !stopped,
-          var tree = trees.removeValue(forKey: root)
+          var tree = trees.removeValue(forKey: root.pathKey)
         else { continue }
         var parent = root
         for component in components {
           let name = String(component)
-          if tree.folders[parent]?.contains(where: { $0.directory && $0.name == name }) != true {
+          if tree.folders[parent.pathKey]?.contains(where: { $0.directory && $0.name.isSamePath(name) }) != true {
             guard tree.directories < folderLimit else {
               tree.limited = true
               break
             }
-            tree.folders[parent, default: []].append(.init(name: name, directory: true))
+            tree.folders[parent.pathKey, default: []].append(.init(name: name, directory: true))
             tree.directories += 1
-            prepareNames(tree.folders[parent] ?? [], root: root, folder: parent)
+            prepareNames(tree.folders[parent.pathKey] ?? [], root: root, folder: parent)
           }
           parent = (parent as NSString).appendingPathComponent(name)
-          if tree.folders[parent] == nil && !tree.pending.contains(parent) {
+          if tree.folders[parent.pathKey] == nil && !tree.pending.contains(where: { $0.isSamePath(parent) }) {
             tree.pending.append(parent)
           }
         }
-        trees[root] = tree
+        trees[root.pathKey] = tree
         guard parent.isSamePath(folder) else {
           finishFolder(root)
           continue
@@ -488,17 +531,18 @@ package actor NameIndex {
   }
 
   private func apply(_ listing: FolderListing, folder: String, root: String) {
-    guard var tree = trees.removeValue(forKey: root) else { return }
-    let old = tree.folders.removeValue(forKey: folder) ?? []
+    guard var tree = trees.removeValue(forKey: root.pathKey) else { return }
+    let old = tree.folders.removeValue(forKey: folder.pathKey) ?? []
     tree.files -= old.filter { !$0.directory }.count
     tree.directories -= old.filter(\.directory).count
-    tree.pending.removeAll { $0 == folder }
+    tree.pending.removeAll { $0.isSamePath(folder) }
     let depth = folder.pathParts().count - root.pathParts().count + 1
     let rows = listing.rows.filter {
       !$0.name.hasPrefix(".") && !($0.stamp.directory && ($0.symbolicLink || SkippedFolders.contains($0.name)))
     }
-    let known = Set(old.filter(\.directory).map(\.name))
-    let retained = known.intersection(rows.lazy.filter { $0.stamp.directory }.map(\.name))
+    // Names by their bytes: two folders whose names differ only in Unicode spelling are two folders.
+    let known = Set(old.filter(\.directory).map(\.name.pathKey))
+    let retained = known.intersection(rows.lazy.filter { $0.stamp.directory }.map(\.name.pathKey))
     let removed = known.subtracting(retained)
     if !removed.isEmpty {
       let prefix = folder == "/" ? "/" : folder + "/"
@@ -506,11 +550,11 @@ package actor NameIndex {
         guard path.hasPathPrefix(prefix),
           let child = path.utf8.dropFirst(prefix.utf8.count).split(separator: UInt8(ascii: "/"), maxSplits: 1).first
         else { return false }
-        return removed.contains(String(decoding: child, as: UTF8.self))
+        return removed.contains(PathKey(String(decoding: child, as: UTF8.self)))
       }
       tree.pending.removeAll(where: inRemovedFolder)
-      for key in tree.folders.keys.filter(inRemovedFolder) {
-        candidates[root]?[key] = nil
+      for key in tree.folders.keys.filter({ inRemovedFolder(String(decoding: $0.bytes, as: UTF8.self)) }) {
+        candidates[root.pathKey]?[key] = nil
         for entry in tree.folders.removeValue(forKey: key) ?? [] {
           if entry.directory { tree.directories -= 1 } else { tree.files -= 1 }
         }
@@ -521,7 +565,7 @@ package actor NameIndex {
     var entries: [IndexedName] = []
     tree.limited = tree.limited || listing.truncated
     for row in rows {
-      if row.stamp.directory, !retained.contains(row.name) {
+      if row.stamp.directory, !retained.contains(row.name.pathKey) {
         guard tree.directories < folderLimit else {
           tree.limited = true
           continue
@@ -540,8 +584,8 @@ package actor NameIndex {
     }
     for entry in entries where entry.directory {
       let child = (folder as NSString).appendingPathComponent(entry.name)
-      if depth < (root == home ? 2 : 12) {
-        if tree.refreshing || (!known.contains(entry.name) && tree.folders[child] == nil) {
+      if depth < (root.isSamePath(home) ? 2 : 12) {
+        if tree.refreshing || (!known.contains(entry.name.pathKey) && tree.folders[child.pathKey] == nil) {
           tree.pending.append(child)
         }
       } else {
@@ -549,24 +593,25 @@ package actor NameIndex {
       }
     }
     if tree.refreshing {  // A page can refresh a folder already in the queue.
-      var seen = Set<String>()
-      tree.pending = tree.pending.filter { seen.insert($0).inserted }
+      var seen = Set<PathKey>()
+      tree.pending = tree.pending.filter { seen.insert($0.pathKey).inserted }
     }
     prepareNames(entries, root: root, folder: folder)
-    tree.folders[folder] = entries
-    trees[root] = tree
+    tree.folders[folder.pathKey] = entries
+    trees[root.pathKey] = tree
     finishFolder(root)
   }
 
   private func finishFolder(_ root: String) {
-    if trees[root]?.pending.isEmpty == true {
-      trees[root]?.refreshing = false
-      if trees[root]?.finished == nil { trees[root]?.finished = Date() }
+    let key = root.pathKey
+    if trees[key]?.pending.isEmpty == true {
+      trees[key]?.refreshing = false
+      if trees[key]?.finished == nil { trees[key]?.finished = Date() }
     } else {
-      trees[root]?.finished = nil
+      trees[key]?.finished = nil
     }
     textPending = true
-    dirty.insert(root)
+    dirty.insert(key)
     revision += 1
     if checkpoint.duration(to: .now) >= .seconds(2) { save() }
   }
@@ -584,25 +629,25 @@ package actor NameIndex {
       : textLimited ? Self.textLimitNotice(bodies.count)
         : trees.values.contains(where: \.limited) ? Self.limitNotice : nil
     let current = revision
-    let hits = await Self.match(query, visits: visits.filter { $0.profile == profileID }, groups: roots.flatMap { candidates[$0]?.values.map { $0 } ?? [] }, bodies: bodies)
+    let hits = await Self.match(query, visits: visits.filter { $0.profile == profileID }, groups: roots.flatMap { candidates[$0.pathKey]?.values.map { $0 } ?? [] }, bodies: bodies)
     return (current, hits, status)
   }
 
   @concurrent private static func match(
-    _ query: String, visits: [Visit], groups: [[NameMatcher.Candidate]], bodies: [String: IndexedBody]
+    _ query: String, visits: [Visit], groups: [[NameMatcher.Candidate]], bodies: [PathKey: IndexedBody]
   ) async -> [NameHit] {
     let ordered = visits.filter { !ReaderReservedNames.isReserved(path: $0.path) }.sorted { $0.date > $1.date }
     if SearchMatching.Query(query) == nil {
-      var seen = Set<String>()
-      return ordered.filter { seen.insert($0.path).inserted }.prefix(10).map {
+      var seen = Set<PathKey>()
+      return ordered.filter { seen.insert($0.path.pathKey).inserted }.prefix(10).map {
         NameHit(place: Place(path: $0.path, directory: false), subtitle: ($0.path as NSString).deletingLastPathComponent)
       }
     }
     return NameMatcher.matches(
       query, candidates: groups.joined(),
       foldedTitles: Dictionary(
-        visits.map { ($0.path, $0.$title) }, uniquingKeysWith: { first, _ in first }),
-      recency: Dictionary(ordered.enumerated().map { ($1.path, $0) }, uniquingKeysWith: min), bodies: bodies)
+        visits.map { ($0.path.pathKey, $0.$title) }, uniquingKeysWith: { first, _ in first }),
+      recency: Dictionary(ordered.enumerated().map { ($1.path.pathKey, $0) }, uniquingKeysWith: min), bodies: bodies)
   }
 }
 
