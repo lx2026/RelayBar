@@ -1799,6 +1799,9 @@ public final class LibraryStore: ObservableObject {
     let completed = result.removed.count
     showNotice("\(completed) \(action == "delete" ? "deleted" : action == "restore" ? "restored" : "archived")"
       + (operationProgress < targets.count ? " · \(targets.count - operationProgress) not processed" : ""))
+    if action == "delete", completed > 0 {
+      announce(completed == 1 && targets.count == 1 ? "Deleted \(targets[0].name)." : "Deleted \(completed) files.")
+    }
     reportFailures(result.failures, "\(completed) \(action == "delete" ? "deleted" : "processed"); \(result.failures.count) failed.")
   }
 
@@ -1932,6 +1935,43 @@ public final class LibraryStore: ObservableObject {
     _ = try? presentation.task { [self] in await deleteSelection() }
   }
 
+  // MARK: A row's actions
+
+  /// A row in the tree acts on itself from its right-click menu and its accessibility actions, as a row of the Remote
+  /// Files window did: it is shown first, then the action runs on it (Task 109).
+  private var canActOnRow: Bool {
+    !isClosing && !isFileOperation && !isExporting && !showsOpenChooser && !rootUnavailable && !isScanning
+      && (!isRemote || hasRemoteAuthority)
+  }
+  public func canExport(_ photo: PhotoItem) -> Bool {
+    canActOnRow && previews.files.canExport && photo.companionOwnerID == nil && (!isRemote || previews.files.canRemoteTransfer)
+  }
+  public func canDelete(_ photo: PhotoItem) -> Bool {
+    canActOnRow && photo.companionOwnerID == nil && AssetCompanionNames.isPrimary(photo.name)
+      && (isRemote ? previews.files.canRemoteDelete : previews.files.canTrash)
+  }
+  /// Export Exact Copy… on a row.
+  public func exportFile(_ photo: PhotoItem) {
+    guard canExport(photo) else { return }
+    showFile(photo)
+    exportSelected()
+  }
+  /// Move to Trash or Delete on a row.
+  public func deleteFile(_ photo: PhotoItem) {
+    guard canDelete(photo) else { return }
+    showFile(photo)
+    deleteSelected()
+  }
+  /// Whether a file has nothing to show in the reader, so opening it offers Export Exact Copy… instead.
+  public func hasNoPreview(_ photo: PhotoItem) -> Bool { photo.format == .file || exceedsViewingLimit(photo) }
+
+  /// VoiceOver hears what a delete did, as it did in the Remote Files window. Tests replace it.
+  public var announce: @MainActor (String) -> Void = { message in
+    guard let window = NSApp?.mainWindow ?? NSApp?.keyWindow else { return }
+    NSAccessibility.post(element: window, notification: .announcementRequested,
+                         userInfo: [.announcement: message, .priority: NSAccessibilityPriorityLevel.high.rawValue])
+  }
+
   // MARK: Remote Delete with Undo
 
   /// Remote items deleted but not yet sent to the host: one set for one library, sent when its wait ends.
@@ -1949,6 +1989,12 @@ public final class LibraryStore: ObservableObject {
   /// How long a remote Delete waits with Undo before it reaches the host. Tests shorten it or replace the clock.
   var remoteDeletionDelay: Duration = .seconds(5)
   var deletionClock: @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
+  /// Edit ▸ Undo, ⌘Z, takes back a remote Delete while its notice with Undo is up (Task 109).
+  public var canUndoPendingDeletion: Bool {
+    guard !isClosing, let pending = pendingDeletion, let id = pending.noticeID else { return false }
+    return notice?.id == id
+  }
+  public var undoPendingDeletionTitle: String { "Undo Delete \(pendingDeletion?.items.count ?? 0) Assets" }
   /// The items a remote Delete is waiting to send, in the order they were deleted.
   public var pendingDeletionItems: [PhotoItem] { pendingDeletion?.items ?? [] }
   private func isHiddenForDeletion(_ photo: PhotoItem) -> Bool {
@@ -2013,6 +2059,7 @@ public final class LibraryStore: ObservableObject {
   public func undoPendingDeletion() {
     guard let pending = pendingDeletion else { return }
     cancelPendingDeletion()
+    announce("Deletion undone. No files were deleted.")
     if let first = pending.items.first(where: { item in visiblePhotos.contains { $0.id == item.id } }),
        viewMode == .inspect, !isSelecting {
       preview(first)
@@ -2055,6 +2102,7 @@ public final class LibraryStore: ObservableObject {
     let message = "Moved \(result.successes.count) to Trash"
       + (result.unprocessed.isEmpty ? "" : " · \(result.unprocessed.count) not processed")
     showNotice(message, action: result.successes.isEmpty ? nil : "Undo")
+    if !result.successes.isEmpty { announce(message) }
     reportFailures(result.failures, "\(result.successes.count) moved; \(result.failures.count) could not be moved.")
   }
 

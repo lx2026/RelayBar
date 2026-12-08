@@ -138,6 +138,7 @@ public final class ReaderMenus: NSObject, NSMenuItemValidation, NSMenuDelegate {
     case .undo:
       // While a comment is being typed, Command-Z undoes the typing and never the last Trash.
       if comments.editorHasFocus { item.title = "Undo Typing"; return true }
+      if store.canUndoPendingDeletion { item.title = store.undoPendingDeletionTitle; return true }
       item.title = store.undoTitle
       return store.canUndoTrash
     case .redo:
@@ -200,7 +201,9 @@ public final class ReaderMenus: NSObject, NSMenuItemValidation, NSMenuDelegate {
       store.presentOpenChooser()
     case .openFolder: store.showsOpenChooser = false; store.presentOpenPanel()
     case .undo:
-      if comments.editorHasFocus { NSApp.sendAction(Selector(("undo:")), to: nil, from: sender) } else { store.undoTrash() }
+      if comments.editorHasFocus { NSApp.sendAction(Selector(("undo:")), to: nil, from: sender) }
+      else if store.canUndoPendingDeletion { store.undoPendingDeletion() }
+      else { store.undoTrash() }
     case .redo: NSApp.sendAction(Selector(("redo:")), to: nil, from: sender)
     case .addComment: comments.beginAdding()
     case .find: store.revealFind()

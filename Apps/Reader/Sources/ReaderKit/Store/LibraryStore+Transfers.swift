@@ -138,9 +138,15 @@ extension LibraryStore {
     let folder = selectedFolderPath.isEmpty ? remotePath : selectedFolderPath
     return RemoteFolderIndex.contains(folder, in: tree.rootPath) ? folder : nil
   }
-  private var canTransfer: Bool {
-    !isClosing && isRemote && hasRemoteAuthority && previews.files.canRemoteTransfer && transferFolder != nil
+  private var canTransfer: Bool { canTransferNow && transferFolder != nil }
+  private var canTransferNow: Bool {
+    !isClosing && isRemote && hasRemoteAuthority && previews.files.canRemoteTransfer
       && !isScanning && !isFileOperation && !isExporting && filter != .archive && !showsOpenChooser
+  }
+  /// Download Folder… on a folder row of the tree, which need not be the folder on show (Task 109).
+  public func canDownloadFolder(at folder: String) -> Bool {
+    guard canTransferNow, let tree = remoteFolders else { return false }
+    return folder != "/" && RemoteFolderIndex.contains(folder, in: tree.rootPath)
   }
   /// Upload…, for the remote folder on show. Absent for a folder on this Mac.
   public var canUpload: Bool { canTransfer }
@@ -209,9 +215,9 @@ extension LibraryStore {
   }
 
   /// Download Folder…: the folder on show, copied whole to a place chosen on this Mac.
-  public func downloadFolder() {
-    guard canDownloadFolder, let source = remoteSource, let folder = transferFolder,
-          let feature = previews.files.remoteTransfers else { return }
+  public func downloadFolder(_ chosen: String? = nil) {
+    guard chosen.map(canDownloadFolder(at:)) ?? canDownloadFolder, let source = remoteSource,
+          let folder = chosen ?? transferFolder, let feature = previews.files.remoteTransfers else { return }
     let name = (folder as NSString).lastPathComponent
     guard let destination = panels.chooseFolderDownload(name) else { return }
     download(FileTransfer(kind: .download, name: name, progress: RemoteTransferProgress(completed: 0, total: nil)),

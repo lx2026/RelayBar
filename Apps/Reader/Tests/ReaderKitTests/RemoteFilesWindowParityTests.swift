@@ -254,6 +254,139 @@ extension RemoteFilesWindowParityTests {
   }
 }
 
+extension RemoteFilesWindowParityTests {
+  /// A host folder `/photos` with a document, a file the reader cannot show and the folder `sub`; deletes and
+  /// downloads are recorded.
+  private func rowStore(_ host: RowHost) async throws -> LibraryStore {
+    let client = RelayRemoteClient(host: HostFixture(list: { _, path, _, _ in await host.list(path) }))
+    let actions = FixtureRemoteActions(deletion: { photos, _ in await host.deleted(photos.map(\.name)); return [] })
+    let transfers = FixtureRemoteTransfers(downloading: { _, path, directory, destination, _ in
+      await host.downloaded(path + (directory ? "/" : ""))
+      if directory { try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: true) }
+      else { try Data("copy".utf8).write(to: destination) }
+    })
+    let store = makeRemoteStore(defaults: UserDefaults(suiteName: "Parity.\(UUID())")!,
+                                remoteFolderLoader: { try await client.list(source: $0, path: $1) },
+                                actions: actions, transfers: transfers)
+    let container = try catalog()
+    addTeardownBlock { await store.shutdown(); await client.shutdown(); _ = container }
+    await store.start(modelContext: container.mainContext)
+    await store.openRemote(host.source, path: "/photos")
+    store.deletionClock = { _ in try await Task.sleep(for: .seconds(60)) }
+    return store
+  }
+  private func node(_ store: LibraryStore, _ name: String) throws -> FileTree.Coordinator.Node {
+    let file = try XCTUnwrap(store.visiblePhotos.first { $0.name == name })
+    let node = FileTree.Coordinator.Node(path: file.relativePath, name: name)
+    node.file = file
+    return node
+  }
+
+  /// Item 5: a row's right-click menu and its accessibility actions offer Open, Export Exact Copy… or Download
+  /// Folder…, and Delete, each acting on that row; a delete is announced.
+  func testARowOffersOpenExportOrDownloadAndDeleteAsMenuAndAccessibilityActions() async throws {
+    let host = RowHost()
+    let store = try await rowStore(host)
+    var heard: [String] = []
+    store.announce = { heard.append($0) }
+    let tree = FileTree.Coordinator(store)
+    let notes = try node(store, "notes.md"), folder = FileTree.Coordinator.Node(path: "/photos/sub", name: "sub")
+    XCTAssertEqual(tree.rowActions(notes).map(\.title), ["Open", "Export Exact Copy…", "Delete"])
+    XCTAssertEqual(tree.rowActions(notes).map(\.enabled), [true, true, true])
+    XCTAssertEqual(tree.rowActions(folder).map(\.title), ["Open", "Download Folder…"])
+    XCTAssertEqual(tree.rowActions(folder).map(\.enabled), [true, true])
+    // The same actions are the row's accessibility actions.
+    let outline = FileOutline()
+    let cell = try XCTUnwrap(tree.outlineView(outline, viewFor: nil, item: notes))
+    XCTAssertEqual(cell.accessibilityCustomActions()?.map(\.name), ["Open", "Export Exact Copy…", "Delete"])
+    // Download Folder… on a folder row copies that folder, not the one on show.
+    let destination = FileManager.default.temporaryDirectory.appendingPathComponent("Parity.\(UUID())")
+    addTeardownBlock { try? FileManager.default.removeItem(at: destination) }
+    store.panels = ReaderPanels(chooseUploadFile: { nil }, confirmUploadReplacement: { _ in false },
+                                chooseFolderDownload: { _ in destination }, chooseExportFile: { _ in nil },
+                                chooseExportFolder: { _ in nil }, confirmExportReplacement: { _ in false })
+    tree.rowActions(folder)[1].run()
+    try await waitUntil { store.transfer == nil && !store.isFileOperation && store.notice?.message == "Downloaded sub" }
+    let downloads = await host.downloads
+    XCTAssertEqual(downloads, ["/photos/sub/"])
+    // Delete on a row shows it, then deletes it with Undo; when it reaches the host VoiceOver hears it.
+    XCTAssertFalse(tree.rowActions(try node(store, "data.bin"))[2].enabled, "Only documents and media are deleted, as before")
+    let other = try node(store, "notes.md")
+    store.remoteDeletionDelay = .milliseconds(1)
+    store.deletionClock = { _ in }
+    tree.rowActions(other)[2].run()
+    try await waitUntil { !heard.isEmpty }
+    XCTAssertEqual(heard, ["Deleted notes.md."])
+    let deleted = await host.deletions
+    XCTAssertEqual(deleted, [["notes.md"]])
+  }
+
+  /// Item 6: ⌘↓ in the tree opens the selected row; a file with nothing to show offers Export Exact Copy….
+  func testCommandDownOpensTheRowAndAFileWithNoPreviewOffersExport() async throws {
+    let host = RowHost()
+    let store = try await rowStore(host)
+    let outline = FileOutline()
+    var opened = 0
+    outline.onOpen = { opened += 1 }
+    let down = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0,
+      windowNumber: 0, context: nil, characters: "\u{F701}", charactersIgnoringModifiers: "\u{F701}", isARepeat: false, keyCode: 125))
+    outline.keyDown(with: down)
+    XCTAssertEqual(opened, 1)
+    let plain = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+      windowNumber: 0, context: nil, characters: "\u{F701}", charactersIgnoringModifiers: "\u{F701}", isARepeat: false, keyCode: 125))
+    outline.keyDown(with: plain)
+    XCTAssertEqual(opened, 1, "↓ alone moves, as before")
+    let binary = try XCTUnwrap(store.visiblePhotos.first { $0.name == "data.bin" })
+    XCTAssertTrue(store.hasNoPreview(binary))
+    XCTAssertFalse(store.hasNoPreview(try XCTUnwrap(store.visiblePhotos.first { $0.name == "notes.md" })))
+    var asked: [String] = []
+    store.panels = ReaderPanels(chooseUploadFile: { nil }, confirmUploadReplacement: { _ in false },
+                                chooseFolderDownload: { _ in nil }, chooseExportFile: { asked.append($0.name); return nil },
+                                chooseExportFolder: { _ in nil }, confirmExportReplacement: { _ in false })
+    store.exportFile(binary)
+    XCTAssertEqual(asked, ["data.bin"])
+    XCTAssertEqual(store.selectedPhoto?.name, "data.bin")
+  }
+
+  /// Item 7: ⌘Z takes back a remote Delete while its Undo notice is up, and VoiceOver hears it.
+  func testCommandZUndoesARemoteDeleteWhileItsNoticeIsUp() async throws {
+    let host = RowHost()
+    let store = try await rowStore(host)
+    var heard: [String] = []
+    store.announce = { heard.append($0) }
+    let menus = ReaderMenus(store: store)
+    let edit = try XCTUnwrap(menus.menus().first { $0.title == "Edit" }?.submenu)
+    let undo = try XCTUnwrap(edit.items.first { $0.keyEquivalent == "z" && $0.keyEquivalentModifierMask == .command })
+    XCTAssertFalse(menus.validateMenuItem(undo), "Nothing to undo on a host")
+    store.deleteFile(try XCTUnwrap(store.visiblePhotos.first { $0.name == "notes.md" }))
+    XCTAssertEqual(store.notice?.message, "Deleting notes.md…")
+    XCTAssertTrue(menus.validateMenuItem(undo))
+    XCTAssertEqual(undo.title, "Undo Delete 1 Assets")
+    menus.performCommand(undo)
+    XCTAssertTrue(store.pendingDeletionItems.isEmpty)
+    XCTAssertTrue(store.visiblePhotos.contains { $0.name == "notes.md" })
+    XCTAssertEqual(heard, ["Deletion undone. No files were deleted."])
+    XCTAssertFalse(menus.validateMenuItem(undo))
+    let deleted = await host.deletions
+    XCTAssertEqual(deleted, [])
+  }
+}
+
+private actor RowHost {
+  let source = HostSource(id: String(repeating: "e", count: 64), name: "Rows")
+  private(set) var deletions: [[String]] = []
+  private(set) var downloads: [String] = []
+  func list(_ root: String) -> HostListing {
+    let files = root == "/photos" ? ["notes.md": Int64(7), "data.bin": 9] : [:]
+    let folders = root == "/photos" ? ["sub"] : []
+    return HostListing(id: UUID(), entries: files.sorted { $0.key < $1.key }.map {
+      HostEntry(name: $0.key, path: root + "/" + $0.key, directory: false, size: $0.value, modified: "fixture")
+    } + folders.map { HostEntry(name: $0, path: root + "/" + $0, directory: true, size: 0, modified: "fixture") })
+  }
+  func deleted(_ names: [String]) { deletions.append(names) }
+  func downloaded(_ path: String) { downloads.append(path) }
+}
+
 /// The listings a fixture host was asked for, in order.
 private actor Listings {
   private(set) var paths: [String] = []
