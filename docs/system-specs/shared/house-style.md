@@ -2,6 +2,8 @@
 
 RelayBar and the reader draw from one palette, `HousePalette` in the `HouseStyle` module of `Packages/AppComposition` ([Task 069](../../task-specs/069-shared-paper-palette.md)). Its token values are written nowhere else. The system accent colour is not a token; both apps keep using it for selections, plugin marks, RelayBar's group actions and its Quick Add card.
 
+How things move between states, with the same single definition for both apps, is in [Motion](motion.md).
+
 ## Tokens and forms
 
 Each token has two forms. **Paper** is the reader's warm palette, light and dark. **Standard** uses the matching macOS semantic colour. UIKit uses the measured light and dark sRGB values of the macOS 27 standard appearance as inputs to the same mixing and contrast calculations.

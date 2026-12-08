@@ -19,6 +19,7 @@ Concise specifications for the behavior currently implemented: RelayBar, one mac
 
 - [Composition and previews](shared/composition.md)
 - [House style](shared/house-style.md)
+- [Motion](shared/motion.md)
 - [Data and state](shared/data-and-state.md)
 - [Security boundaries](shared/security-boundaries.md)
 

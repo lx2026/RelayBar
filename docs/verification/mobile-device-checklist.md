@@ -80,6 +80,10 @@ Use a service reachable on the VPN, one bound only to host loopback and one requ
 | Exercise | Pass criterion | State |
 | --- | --- | --- |
 | Read on iPad, open a service beside the document, drag the divider, then restore the scene. | Both selections and the divider position return. The host badge counts only open services. | Not yet run |
+| On iPad, step through a folder of Markdown files and images with Next and from the sidebar, on a quick connection and on a throttled one (Task 119). | A quick load shows no spinner and no empty page: the file before stays until the next fades in over it. A load slower than 0.3 s fades the file before out and shows "Opening document…" or the spinner. Nothing slides, bounces or shimmers. | Not yet run |
+| Open a long Markdown file read halfway before, on iPhone and on iPad (Task 119). | The page appears at the reading position; its top is never shown first. | Not yet run |
+| Open a folder of images in list and grid; open the find bar; tap a refused link; open Go to and search on iPad (Task 119). | Thumbnails and the image fade in as they arrive; the find bar slides down; the notice, Go to and search fade in rising a little and fade out. | Not yet run |
+| Turn on Reduce Motion in Settings ▸ Accessibility ▸ Motion and repeat the three rows above (Task 119). | Fades stay. Nothing slides, rises or scrolls by itself; an outline jump moves at once. | Not yet run |
 | Play the sample MP4 and seek repeatedly. Repeat with a large video on a throttled connection. | A new seek starts ahead of ongoing reads. Sustained slow streaming offers download and local playback. | Not yet run |
 | Select an AirPlay receiver from the native video controls and switch back. | Check picture, audio and seek on the receiver and on return to the device. | Not yet run |
 | Save or share a video, background during the download and cancel through the system. | Granted continued processing reports progress and honors cancellation. Without a grant the download stops in the background. | Not yet run |

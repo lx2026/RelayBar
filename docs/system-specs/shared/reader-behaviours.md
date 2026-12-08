@@ -25,6 +25,8 @@ Proof is `Unproven` unless the state was observed in the installed RelayBar 2.0.
 
 [Task 110](../../task-specs/110-closing-the-file-window-keeps-the-reader.md) changed what closing the file window does: it hides the window and the reader keeps running until RelayBar quits. Rows 1.5, 1.6, 3.7, 8.4, 9.12, 12.3, 12.6, 13.18, 15.6, 19.10 and 20.4 were brought up to date from source on 2026-12-08; 8.4 and 9.12 moved from Different to Same and 20.4 from Same to Chosen. The interface check has rows for them (close during an export and see it finish; close and reopen and see Source still chosen; close, reopen and undo a Trash with ⌘Z; closing the window leaves no Dock icon), which have not been run yet, so the rows stay Unproven.
 
+[Task 119](../../task-specs/119-what-loads-or-changes-moves-smoothly.md) made what loads or changes move instead of cutting ([Motion](motion.md)). Rows 5.2, 7.25, 8.1 and 8.22 became Chosen, and rows 4.22 and 11.15 say what moves now; their proof is unchanged.
+
 [Task 109](../../task-specs/109-the-file-window-does-what-the-remote-files-window-did.md) brought the Remote Files window's behaviours into the file window. Rows 2.7, 3.31, 8.17, 13.6, 13.14, 15.1, 15.6 and 36 rows of area 20 were brought up to date from source on 2026-12-08: the nine Missing rows of area 20 moved to Same or Chosen, as did the Different rows the task's Work items cover, and rows that differ only in the reader's words or keys moved to Chosen with Task 109 as the reason, as its Delivery Boundary says. Rows 20.13, 20.14 and 20.18 stay Different: a click or Return on a host row opens Add Path… on the start page, where the Remote Files window expanded the host. Rows 20.50 (⌘[ from a file back to the list) and 20.51 (← and → also stop at files with no preview) are outside the Work items and stay Different too. The interface check has rows for what can be shown on the check's own folder (Remote Files…'s hint, the Plugins window's minimise button, the folder header's path, a file row's date, size and actions, ⌘↓, ⌘[ and Reveal in Finder after an export) and names the rest, which need a host, as unproven. None has been run, so the rows stay Unproven.
 
 ## Counts
@@ -35,10 +37,10 @@ Proof is `Unproven` unless the state was observed in the installed RelayBar 2.0.
 | 2 Windows | 10 | 6 | 2 | 0 | 2 | 0 | 1 | 9 |
 | 3 Menu bar | 32 | 2 | 29 | 1 | 0 | 0 | 29 | 3 |
 | 4 Start page and Open Quickly | 37 | 19 | 1 | 0 | 17 | 0 | 1 | 36 |
-| 5 Sidebar and folders | 27 | 23 | 1 | 0 | 3 | 0 | 1 | 26 |
+| 5 Sidebar and folders | 27 | 22 | 1 | 0 | 4 | 0 | 1 | 26 |
 | 6 Contact sheet | 40 | 37 | 3 | 0 | 0 | 0 | 3 | 37 |
-| 7 Viewer: images and video | 36 | 30 | 2 | 0 | 4 | 0 | 2 | 34 |
-| 8 Documents: Markdown, HTML, JSON, text and others | 31 | 26 | 1 | 0 | 4 | 0 | 1 | 30 |
+| 7 Viewer: images and video | 36 | 29 | 2 | 0 | 5 | 0 | 2 | 34 |
+| 8 Documents: Markdown, HTML, JSON, text and others | 31 | 24 | 1 | 0 | 6 | 0 | 1 | 30 |
 | 9 Find in a document | 14 | 11 | 3 | 0 | 0 | 0 | 3 | 11 |
 | 10 Library search | 19 | 17 | 1 | 0 | 1 | 0 | 1 | 18 |
 | 11 Comments | 29 | 20 | 3 | 0 | 6 | 0 | 3 | 26 |
@@ -51,7 +53,7 @@ Proof is `Unproven` unless the state was observed in the installed RelayBar 2.0.
 | 18 Alerts, errors and progress | 19 | 11 | 0 | 0 | 8 | 0 | 0 | 19 |
 | 19 Links between the two apps | 11 | 1 | 1 | 0 | 9 | 0 | 1 | 10 |
 | 20 The earlier Remote Files window | 68 | 19 | 14 | 0 | 35 | 0 | 4 | 64 |
-| Total | 474 | 284 | 68 | 1 | 121 | 0 | 55 | 419 |
+| Total | 474 | 280 | 68 | 1 | 125 | 0 | 55 | 419 |
 
 ## 1. App, launch, reopen and quit
 
@@ -150,7 +152,7 @@ The reader’s menus existed whenever its window was open. In RelayBar they exis
 | 4.19 | "Browse in RelayBar…" link button | Asks RelayBar to show its remote browsing (area 19) | Chosen | [Task 099](../../task-specs/archive/099-reader-inside-relaybar.md): The button is gone; the browsing it led to is the reader itself | Unproven |
 | 4.20 | Hints "↑ ↓ Navigate" and "↩ Open" | Text "↑ ↓ Navigate" and "↩ Open" at the trailing end of the action row | Chosen | [Task 111](../../task-specs/111-the-start-page-leads-with-the-field.md): The hints are at the trailing end of the bar at the bottom of the window, which does not move with the list | Unproven |
 | 4.21 | Remote catalog loads when remote shown; RelayBar-installed check on activation | Remote catalog locations are (re)loaded when remote becomes shown; RelayBar-installed check repeats on app activation | Chosen | [Task 099](../../task-specs/archive/099-reader-inside-relaybar.md): The catalog loads as before; there is no installed check | Unproven |
-| 4.22 | Open Quickly palette: ⌘O, Dock click, the root row's Open… | Dimmed backdrop and a 560-point panel: focused field "Open a file or folder", rows by section, footer "↑ ↓ Navigate  ↩ Open  esc Close" | Different | ⌘O is lost after the popover closes with the window open; Dock click and the root row work as before | Seen failing 2026-12-07 (menu replaced) |
+| 4.22 | Open Quickly palette: ⌘O, Dock click, the root row's Open… | Dimmed backdrop and a 560-point panel: focused field "Open a file or folder", rows by section, footer "↑ ↓ Navigate  ↩ Open  esc Close" | Different | ⌘O is lost after the popover closes with the window open; Dock click and the root row work as before Since [Task 119](../../task-specs/119-what-loads-or-changes-moves-smoothly.md) the backdrop fades in and the panel fades in rising 6 points. | Seen failing 2026-12-07 (menu replaced) |
 | 4.23 | Empty field: Recent files, Folders, Actions "Choose Folder…" and "Browse in RelayBar…" | Sections: Recent files (up to 10 in this library), Folders (recent local folders and remote locations), Actions "Choose Folder…" and "Browse in RelayBar…" | Chosen | [Task 099](../../task-specs/archive/099-reader-inside-relaybar.md): One action fewer in the palette | Unproven |
 | 4.24 | Typing: Files, Folders, Libraries (≤50 each), ranking | Files (≤50), Folders (≤50, including the host index), Libraries (≤50); ranked by match tier, recency, name, date; "No matches" when none | Chosen | [Task 111](../../task-specs/111-the-start-page-leads-with-the-field.md): Letters-in-order matches are listed only while fewer than five names contain the text; libraries in the start page's order within a tier | Unproven |
 | 4.25 | ↑ ↓, Return (waits for results), Escape | Moves the selection; Return opens the selected row (the first result once it arrives, if the typed text is not applied yet); Escape closes and returns focus | Same | — | Unproven |
@@ -172,7 +174,7 @@ The reader’s menus existed whenever its window was open. In RelayBar they exis
 | id | What a person does | What happens | State | What differs today, or the task that chose it | Proof |
 |---|---|---|---|---|---|
 | 5.1 | Look at the library column's top row | Room for the traffic lights, the Files/Icons switch, then the sidebar button at the trailing end; draggable empty area | Same | — | Unproven |
-| 5.2 | Click the sidebar button (tooltip Hide/Show folders) | Hides or shows the library column; the state is remembered | Same | The divider width saved by the separate reader app is not read (2.4) | Unproven |
+| 5.2 | Click the sidebar button (tooltip Hide/Show folders) | Hides or shows the library column; the state is remembered | Chosen | [Task 119](../../task-specs/119-what-loads-or-changes-moves-smoothly.md): the column slides in or out over 0.24 s, at once with Reduce Motion. The divider width saved by the separate reader app is not read (2.4) | Unproven |
 | 5.3 | Click "Files" in the switch | Switches to Files mode (one file in the reader) | Same | — | Unproven |
 | 5.4 | Click "Icons" in the switch | Switches to Icons mode (contact sheet) | Same | — | Unproven |
 | 5.5 | Narrow the column | Segment labels drop to icons only before the switch would truncate | Same | — | Unproven |
@@ -272,7 +274,7 @@ The reader’s menus existed whenever its window was open. In RelayBar they exis
 | 7.22 | More ▸ Original | Downloads and shows the full-resolution original instead of the preview | Same | — | Unproven |
 | 7.23 | More ▸ Full Screen | Toggles the full-screen viewer (focus mode) | Same | — | Unproven |
 | 7.24 | More ▸ Open in Default App | Opens the file in its default macOS app (local) | Same | — | Unproven |
-| 7.25 | Wait for an image to load | Small spinner with the transfer message (remote) until the image arrives | Same | — | Unproven |
+| 7.25 | Wait for an image to load | Small spinner with the transfer message (remote) until the image arrives | Chosen | [Task 119](../../task-specs/119-what-loads-or-changes-moves-smoothly.md): the image before stays on show until the next is decoded, then the new one fades in over it and the stage changes size with it; the spinner shows only if the image takes longer than 0.3 s | Unproven |
 | 7.26 | An image fails | "Can’t display this image" with the reason; "Reveal in Finder" (local) or "Retry" (remote: reconnects and reloads) | Chosen | [Task 099](../../task-specs/archive/099-reader-inside-relaybar.md), [Task 100](../../task-specs/100-one-file-window.md): Different wording in the over-limit message; no new button on an image | Unproven |
 | 7.27 | The image preview closes (plugin off, connection lost) | Image is replaced by the failure message ("Preview disabled." or the link message) | Chosen | [Task 099](../../task-specs/archive/099-reader-inside-relaybar.md): New wording on a lost connection | Unproven |
 | 7.28 | The selected file is gone | "File missing" with "Retry" (refresh) | Same | — | Unproven |
@@ -289,7 +291,7 @@ The reader’s menus existed whenever its window was open. In RelayBar they exis
 
 | id | What a person does | What happens | State | What differs today, or the task that chose it | Proof |
 |---|---|---|---|---|---|
-| 8.1 | Show a document; spinner "Loading document" until the page commits | One web view in the reader column; the previous page is hidden and a centred spinner ("Loading document") shows until the new page commits | Same | — | Unproven |
+| 8.1 | Show a document; spinner "Loading document" until the page commits | One web view in the reader column; the previous page is hidden and a centred spinner ("Loading document") shows until the new page commits | Chosen | [Task 119](../../task-specs/119-what-loads-or-changes-moves-smoothly.md): the page before stays on show, as a picture, until the next has been drawn, then the new page fades in over it; only after 0.3 s does the page before fade out and the spinner fade in, so a quick load shows no spinner | Unproven |
 | 8.2 | Markdown rendered (GFM, code, math, tables, 680 pt column, heading ids) | Shared Markdown renderer: GFM, Obsidian compatibility, code highlighting, math, tables; on paper in a 680-point column; headings get ids | Same | — | Unproven |
 | 8.3 | Code block "Copy" link | Copies the block's text to the clipboard; link shows a done state for 1.2 s | Same | — | Unproven |
 | 8.4 | Rendered/Source switch; "choice holds for the app's life" | Source shows the Markdown or HTML file's own text monospaced and wrapped on the paper; the choice holds for the app's life | Same | — | Unproven |
@@ -310,7 +312,7 @@ The reader’s menus existed whenever its window was open. In RelayBar they exis
 | 8.19 | More ▸ Back / Forward | Moves through the documents shown (up to 256), restoring each one's scroll position | Same | — | Unproven |
 | 8.20 | Document refreshes on change; remote polled every 3 s while the app is active | Local: reloads on folder change keeping scroll; remote: polled every 3 s while the app is active | Different | A remote document is not re-rendered while the app is not active; a click in the window activates it; local documents are unaffected | Seen failing 2026-12-07 (not active) |
 | 8.21 | Mini spinner beside the kind chip while reloading | Mini spinner while the shown page reloads | Same | — | Unproven |
-| 8.22 | "On this page" outline rail (≥2 headings, Show Details on, wide column) | Lists the rendered Markdown’s h2/h3 headings; the section being read is marked with an accent line and semibold; under it the file’s library path and modified time | Same | — | Unproven |
+| 8.22 | "On this page" outline rail (≥2 headings, Show Details on, wide column) | Lists the rendered Markdown’s h2/h3 headings; the section being read is marked with an accent line and semibold; under it the file’s library path and modified time | Chosen | [Task 119](../../task-specs/119-what-loads-or-changes-moves-smoothly.md): the rail keeps its headings while the next page loads and fades to the new ones, so it does not blink between files; it slides in or out with Show Details | Unproven |
 | 8.23 | Click a heading in the outline | Scrolls the page so the heading is 16 points from the top; it stays marked until the reader scrolls again | Same | — | Unproven |
 | 8.24 | Details rail for HTML and text after Show Details | Shown only after Show Details; Markdown uses the outline instead | Same | — | Unproven |
 | 8.25 | Page context menu with "Add Comment" first | WebKit’s menu with the reader’s items at the top (Add Comment, see area 11) | Same | — | Unproven |
@@ -382,7 +384,7 @@ The reader’s menus existed whenever its window was open. In RelayBar they exis
 | 11.12 | "Cancel" button | Closes without saving | Same | — | Unproven |
 | 11.13 | Save failure: red message | Red message under the field (for example the unreadable message or the error) | Same | — | Unproven |
 | 11.14 | Focus returns to document | Keyboard focus returns to the document | Same | — | Unproven |
-| 11.15 | Marked passages amber, resolved not marked | Open comments' passages are highlighted amber with an underline (chosen one stronger) using CSS highlights; resolved ones are not marked. After Save the selection is cleared and the new mark shows in the chosen tint, then settles. A passage is found where it was recorded; one reworded, removed or no longer told apart from its twins reads "Passage changed" and no other occurrence is marked | Chosen | [Task 112](../../task-specs/112-a-comment-marks-the-words-selected.md): a fainter tint without an underline, the selection kept after Save, and a guess at another occurrence | Unproven |
+| 11.15 | Marked passages amber, resolved not marked | Open comments' passages are highlighted amber with an underline (chosen one stronger) using CSS highlights; resolved ones are not marked. After Save the selection is cleared and the new mark shows in the chosen tint, then settles. A passage is found where it was recorded; one reworded, removed or no longer told apart from its twins reads "Passage changed" and no other occurrence is marked | Chosen | [Task 112](../../task-specs/112-a-comment-marks-the-words-selected.md): a fainter tint without an underline, the selection kept after Save, and a guess at another occurrence [Task 119](../../task-specs/119-what-loads-or-changes-moves-smoothly.md): the chosen tint after Save fades in and out. | Unproven |
 | 11.16 | Click a marked passage opens the list at it | Opens the comments list at that comment | Same | — | Unproven |
 | 11.17 | Comments button in the top row, count | Toggles the comments list popover; tooltip "Comments" | Same | — | Unproven |
 | 11.18 | Comments list (360 pt, "Copy All", open, "Resolved (N)") | 360-point popover: "Comments" with Copy All; open comments (quote, body, time · Edited · line, "Passage changed", replies); "No open comments"; "Resolved (N)" disclosure | Same | — | Unproven |

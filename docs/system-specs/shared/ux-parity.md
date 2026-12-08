@@ -57,6 +57,8 @@ Read across for current behaviour in RelayBar and the mobile app. The last colum
 | Image details | Prompt, negative prompt, settings, camera; on a host the helper supplies text and EXIF | Same | [Image details], [Reader metadata], [Mobile reader] | Same | Use the shared labels and field order. |
 | Graph in the Prompt field | Suppresses object-shaped prompt text; the helper forwards raw metadata | Suppresses node graphs for display and prompt search | [Helper], [Reader metadata], [Mobile reader], [Observers], [Screen] | Same | Keep workflow graphs out of the prompt. |
 | Companion text budget | 32 files, 2 MiB each, 256,000 characters total | Same limits | [Preview policy], [Helper], [Reader metadata], [Mobile reader] | Same | Clip decoded text to the remaining budget. |
+| Motion between states | One definition: 0.12 s for a small change, 0.18 s for content, 0.24 s for a part that takes space, 0.3 s before a spinner; arriving eases out, leaving eases in; Reduce Motion keeps fades and drops movement; one switch turns motion off for tests and the interface check | The same definition, timings and Reduce Motion reading | [Motion], [Content swap] | Same | Tune the numbers in `Motion` only. Since Task 119 both apps fade thumbnails in, slide the find bar, fade notices, Go to or Open Quickly in rising a little, and scroll the page smoothly to a heading or a find match out of view. |
+| A file replacing another | The file before stays until the next is drawn, then the next fades in over it; after 0.3 s the file before fades out and the spinner fades in; the top row changes at once; a Markdown page's outline does not blink | On iPad the same hold and fade for documents and images, with the top row arriving with the content; a Markdown page appears at its reading position, never its top first, on iPhone and iPad | [Content swap], [Reader renderer], [Mobile workspace], [Screen] | Different on purpose | The mobile reader's top row carries the title read from the file, so it cannot change before the file is read; iPhone opens each file with a navigation push, which keeps the system's motion. |
 
 ### Websites and connections
 
@@ -124,6 +126,8 @@ The search cases in [Search fixtures] cover the rank tiers, every word, diacriti
 [Preview policy]: ../../../Packages/AppComposition/Sources/PreviewSupport/PreviewPolicy.swift
 [Website name policy]: ../../../Packages/AppComposition/Sources/PreviewSupport/WebsiteName.swift
 [Document paper]: ../../../Packages/AppComposition/Sources/HouseStyle/DocumentPaper.swift
+[Motion]: ../../../Packages/AppComposition/Sources/HouseStyle/Motion.swift
+[Content swap]: ../../../Packages/AppComposition/Sources/HouseStyle/ContentSwap.swift
 [Structured reader]: ../../../Apps/RelayBarMobile/Sources/MobileCore/StructuredPreview.swift
 [Paper appearance]: ../../../Packages/AppComposition/Sources/HouseStyle/PaperAppearance.swift
 [Folder listing]: ../../../Packages/AppComposition/Sources/PreviewSupport/FolderListing.swift
