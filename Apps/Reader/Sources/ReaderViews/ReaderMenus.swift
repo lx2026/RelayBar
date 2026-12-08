@@ -11,7 +11,7 @@ public final class ReaderMenus: NSObject, NSMenuItemValidation, NSMenuDelegate {
     case undo, redo, addComment
     case find, findNext, findPrevious, searchLibrary
     case previous, next, pin, contactSheet, openViewer, fullScreen, play, archive, delete, export
-    case parentFolder, refresh, upload, downloadFolder
+    case parentFolder, refresh, upload, downloadFolder, addPath, back
 #if DEBUG
     case bundledVerification, lightAppearance, darkAppearance, systemAppearance
     case minimumWindow, defaultWindow
@@ -31,10 +31,10 @@ public final class ReaderMenus: NSObject, NSMenuItemValidation, NSMenuDelegate {
   public func menus() -> [NSMenuItem] {
     var menus = [
       top("File", [item(.openQuickly, "Open Quickly…", "o"), item(.openFolder, "Open Folder…", "o", [.command, .shift]),
-                   .separator(), item(.upload, "Upload…"), item(.downloadFolder, "Download Folder…"),
+                   item(.addPath, "Add Path…"), .separator(), item(.upload, "Upload…"), item(.downloadFolder, "Download Folder…"),
                    .separator(), standard("Close", #selector(NSWindow.performClose(_:)), "w")]),
       top("Edit", editItems(), delegate: self),
-      top("View", [item(.parentFolder, "Parent Folder", "\u{F700}"),
+      top("View", [item(.back, "Back", "["), item(.parentFolder, "Parent Folder", "\u{F700}"),
                    item(.refresh, "Refresh Folder", "r")]),
       top("Media", mediaItems())
     ]
@@ -119,7 +119,7 @@ public final class ReaderMenus: NSObject, NSMenuItemValidation, NSMenuDelegate {
     let enabled = validateShown(command, item)
     guard store.startPageCoversLibrary else { return enabled }
     switch command {
-    case .openQuickly, .openFolder, .redo: return enabled
+    case .openQuickly, .openFolder, .addPath, .redo: return enabled
     case .parentFolder, .upload, .downloadFolder: item.isHidden = true; return false
 #if DEBUG
     case .bundledVerification, .lightAppearance, .darkAppearance, .systemAppearance,
@@ -170,6 +170,10 @@ public final class ReaderMenus: NSObject, NSMenuItemValidation, NSMenuDelegate {
       item.isHidden = !store.isRemote
       return store.isRemote && store.remotePath != "/" && !store.isFileOperation
     case .refresh: return store.canRefresh
+    case .addPath:
+      item.isHidden = !store.showsRemoteFolders
+      return store.canAddPath && store.addPathRequest == nil
+    case .back: return store.canGoBack
     case .upload:
       item.isHidden = !store.isRemote
       return store.canUpload
@@ -217,6 +221,8 @@ public final class ReaderMenus: NSObject, NSMenuItemValidation, NSMenuDelegate {
     case .refresh: store.refresh()
     case .upload: store.uploadFile()
     case .downloadFolder: store.downloadFolder()
+    case .addPath: store.showsOpenChooser = false; store.presentAddPath()
+    case .back: store.goBack()
 #if DEBUG
     case .bundledVerification:
       guard let source = Bundle.main.resourceURL?.appendingPathComponent("VerificationLibrary"),

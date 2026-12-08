@@ -130,13 +130,12 @@ import XCTest
     let store = makeRemoteStore()
     addTeardownBlock { await store.shutdown() }
     await store.refreshRemoteLocations()
-    let page = StartPageView(store: store)
     let firstRun = content(store)
     XCTAssertTrue(StartPageView.sections(firstRun, folderStatus: false).isEmpty)
-    XCTAssertTrue(page.canAddPath, "With no host yet, Add Path… still offers Add SSH Host")
+    XCTAssertTrue(store.canAddPath, "With no host yet, Add Path… still offers Add SSH Host")
     XCTAssertEqual(StartPageView.sections(firstRun, folderStatus: true).map(\.id), ["Recent Folders"])
     let (linked, _, _) = try await fixture()
-    XCTAssertTrue(StartPageView(store: linked).canAddPath)
+    XCTAssertTrue(linked.canAddPath)
     XCTAssertEqual(StartPageView.sections(content(linked), folderStatus: false).map(\.id), ["Recent Files", "Recent Folders", "Recent Hosts"])
   }
 
@@ -417,11 +416,14 @@ import XCTest
     try await waitUntil { TypingGuard.field(for: window.firstResponder) == .quickOpen }
     let again = try Keys(page)
     let now = content(store).rows
-    let folder = try XCTUnwrap(now.first { $0.section == "Recent Folders" })
+    // The folder Add Path… opened is now the last one on show; ↩ on the first folder of a host opens it.
+    let index = try XCTUnwrap(now.firstIndex { row in
+      if row.section == "Recent Folders", case .remote = row.destination { return true } else { return false }
+    })
     XCTAssertEqual(now.filter { $0.section == "Recent Files" }.count, files)
-    again.press(#selector(NSResponder.moveDown(_:)), times: files)
+    again.press(#selector(NSResponder.moveDown(_:)), times: index)
     again.press(#selector(NSResponder.insertNewline(_:)))
-    guard case .remote(let location) = folder.destination else { return XCTFail("a host folder is listed first") }
+    guard case .remote(let location) = now[index].destination else { return XCTFail("a host folder") }
     try await waitUntil { store.remoteFolders?.rootPath == RemoteFolderIndex.normalize(location.path) && !store.isReadingFolder }
   }
 

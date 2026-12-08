@@ -244,6 +244,18 @@ extension LibraryStore {
     try await previews.connectLibrary().home(source)
   }
 
+  /// Add Path… opens while the catalog answers, with no hosts too: its Add Host… adds the first.
+  public var canAddPath: Bool { !isClosing && showsRemoteFolders && remoteCatalogError == nil }
+
+  /// Add Path…, from the start page, File ▸ Add Path… or the folder's menu: the same sheet over whatever is on show,
+  /// which stays until a path opens (Task 109). `host` is chosen first.
+  public func presentAddPath(host: HostSource? = nil) {
+    guard canAddPath, addPathRequest == nil else { return }
+    addPathRequest = AddPathRequest(host: host)
+    // With a folder on show the catalog may not have been read yet; the sheet's host list follows it.
+    if remoteHosts.isEmpty { _ = try? presentation.task { [self] in await refreshRemoteLocations() } }
+  }
+
   /// Add Path…: the names of the folders in `path` on a host, as the reader's own listing of it calls folders.
   public func hostFolders(_ source: HostSource, path: String) async throws -> [String] {
     try await previews.connectLibrary().folders(source, path: path)
@@ -285,4 +297,11 @@ extension LibraryStore {
     guard let key = recentLibraryKey, preferences.isLoaded, preferences.value.lastLibrary != key else { return }
     try? preferences.update { $0.lastLibrary = key }
   }
+}
+
+/// Add Path…'s sheet as asked for: the host it shows first, if any.
+public struct AddPathRequest: Identifiable, Equatable {
+  public let id = UUID()
+  public let host: HostSource?
+  public init(host: HostSource?) { self.host = host }
 }

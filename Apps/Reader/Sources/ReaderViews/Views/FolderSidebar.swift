@@ -14,6 +14,7 @@ struct LibraryColumn: View {
         Color.clear.frame(width: ReaderMetrics.windowControlsWidth - ReaderMetrics.inset + 6)
         ModeSwitch(store: store)
         Spacer(minLength: 6)
+        if hasLibrary || store.isReadingFolder { BackButton(store: store) }
         SidebarButton(store: store)
       }
       .padding(.leading, ReaderMetrics.inset).padding(.trailing, 10)
@@ -288,6 +289,9 @@ struct FileTree: NSViewRepresentable {
         }
       }
       add("Refresh", key: "r", enabled: store.canRefresh) { [weak self] in self?.store.refresh() }
+      if store.showsRemoteFolders {
+        add("Add Path…", key: "", enabled: store.canAddPath) { [weak self] in self?.store.presentAddPath() }
+      }
       if store.isRemote {
         menu.addItem(.separator())
         add("Upload…", key: "", enabled: store.canUpload) { [weak self] in self?.store.uploadFile() }

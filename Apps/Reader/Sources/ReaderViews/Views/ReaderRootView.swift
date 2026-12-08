@@ -64,6 +64,10 @@ public struct ReaderRootView: View {
       Button("OK") { store.errorMessage = nil }
     } message: { Text(store.errorMessage ?? "") }
     .overlay(alignment: .top) { if store.showsOpenChooser && !store.showsStartPage { QuickOpenPalette(store: store) } }
+    // Add Path… over the start page or a folder on show; the folder stays until a path opens (Task 109).
+    .sheet(item: $store.addPathRequest) { request in
+      AddPathSheet(store: store, hosts: store.remoteHosts, host: request.host?.id ?? store.remoteHosts.first?.id)
+    }
     .sheet(isPresented: Binding(get: { !store.fileActionFailures.isEmpty }, set: {
       if !$0 { store.fileActionFailures = [] }
     })) {
@@ -268,6 +272,19 @@ struct SidebarButton: View {
       .buttonStyle(IconButtonStyle())
       .accessibilityLabel(shows ? "Hide folders" : "Show folders")
       .help(shows ? "Hide folders" : "Show folders")
+  }
+}
+
+/// Back, beside the folders button: the folder opened before this one, or the start page; while a folder is being read
+/// it cancels that, as the Remote Files window's Back did (Task 109).
+struct BackButton: View {
+  @ObservedObject var store: LibraryStore
+  var body: some View {
+    Button(action: store.goBack) { Image(systemName: "chevron.left") }
+      .buttonStyle(IconButtonStyle())
+      .disabled(!store.canGoBack)
+      .accessibilityLabel("Back")
+      .help("\(store.backHelp) (⌘[)")
   }
 }
 

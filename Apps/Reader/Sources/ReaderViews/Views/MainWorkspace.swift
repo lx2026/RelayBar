@@ -124,6 +124,7 @@ struct LeadingRowControls: View {
       HStack(spacing: 6) {
         if leading == .windowControls { Color.clear.frame(width: ReaderMetrics.windowControlsWidth - ReaderMetrics.inset - 6) }
         SidebarButton(store: store)
+        if store.activeRootID != nil { BackButton(store: store) }
         ModeSwitch(store: store)
       }
       .padding(.trailing, 18)

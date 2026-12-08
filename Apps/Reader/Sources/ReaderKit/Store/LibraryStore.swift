@@ -106,6 +106,8 @@ public final class LibraryStore: ObservableObject {
   @Published public private(set) var remotePath = ""
   @Published public private(set) var remoteError: String?
   @Published public var showsOpenChooser = false
+  /// Add Path…'s sheet, over the start page or a folder on show (Task 109).
+  @Published public var addPathRequest: AddPathRequest?
   @Published public private(set) var showsRemoteFolders: Bool
   @Published public private(set) var localIncludesSubfolders: Bool { didSet { scopeChanged() } }
   @Published public private(set) var remoteIncludesSubfolders = false { didSet { scopeChanged() } }
@@ -277,7 +279,17 @@ public final class LibraryStore: ObservableObject {
   /// Where the local scan stops; tests lower it.
   var scanLimits = LibraryScanLimits.standard
   /// The last library and folder whose listing was on show in full, for Cancel while reading.
-  private var shownLocation: ShownLocation? { didSet { if shownLocation != nil { rememberShownLibrary() } } }
+  private var shownLocation: ShownLocation? {
+    didSet {
+      if shownLocation != nil { rememberShownLibrary() }
+      recordBack(from: oldValue)
+    }
+  }
+  /// The folders opened in this window before the one on show, within the library on show, for Back (Task 109).
+  private var backHistory: [ShownLocation] = []
+  private var backLibrary: String?
+  /// The folder Back is going to; reaching it is not a new step.
+  private var backTarget: ShownLocation?
   private enum ShownLocation: Equatable { case local(UUID, String), remote(HostSource, String) }
   /// Lookups over `photos`, rebuilt the first time they are needed after `photos` changes.
   private var photoIndexCache: (byID: [PhotoItem.ID: Int], byFolder: [String: [Int]])?
@@ -885,13 +897,64 @@ public final class LibraryStore: ObservableObject {
     await openQuickLibrary(HostLocation(id: "", source: source, path: path))
   }
 
+  /// Add Path…'s Open, as the Remote Files window opened a typed path (Task 109). The host is asked first and nothing
+  /// on show changes until it answers: a folder opens as a library; a path naming a file opens its folder with that
+  /// file on show. When neither answers, the reason is returned for the sheet, which stays open with what was typed.
+  /// The listing asked for here is the one the library shows, so the folder is not listed twice.
+  public func addPath(_ source: HostSource, path: String) async -> String? {
+    guard !isClosing, RemoteFileRules.validSource(source), RemoteFileRules.validPath(path) else { return nil }
+    let path = RemoteFolderIndex.normalize(path)
+    do {
+      let feature = try await previews.connectLibrary()
+      let folder = try feature.makeIndex(source: source, path: path)
+      do {
+        _ = try await folder.load(path)
+        try Task.checkCancellation()
+        return await openPrepared(HostLocation(id: "", source: source, path: path), tree: folder, file: nil)
+      } catch let failure as HostError where failure.sessionFailure == nil && failure.resolvedFolder != nil {
+        // A link to a folder: the library opens at the folder it names, as Open Recent does.
+        folder.stop()
+        await openQuickLibrary(HostLocation(id: "", source: source, path: path))
+        return remoteError
+      } catch let failure as HostError where failure.sessionFailure == nil && path != "/" {
+        folder.stop()
+        // Not a folder: perhaps a file in one.
+        let parent = (path as NSString).deletingLastPathComponent
+        let enclosing = try feature.makeIndex(source: source, path: parent)
+        let listing: ScanResult
+        do { listing = try await enclosing.load(enclosing.rootPath) } catch { enclosing.stop(); throw failure }
+        let name = (path as NSString).lastPathComponent
+        guard let file = listing.files.first(where: { $0.name == name }) else { enclosing.stop(); throw failure }
+        try Task.checkCancellation()
+        return await openPrepared(HostLocation(id: "", source: source, path: enclosing.rootPath), tree: enclosing,
+                                  file: file.relativePath)
+      } catch { folder.stop(); throw error }
+    } catch is CancellationError {
+      return nil
+    } catch {
+      return error.localizedDescription
+    }
+  }
+
+  /// Opens a location whose listing the sheet has already had, then shows `file` in it.
+  private func openPrepared(_ location: HostLocation, tree: RemoteFolderIndex, file: String?) async -> String? {
+    guard !isClosing, !isFileOperation else { tree.stop(); return nil }
+    await openRemote(location.source, path: location.path, focus: [], preserveSelection: false, browseFolder: false,
+                     resolveSelectedFolder: true, newRoot: true, prepared: tree)
+    if remoteFolders !== tree { tree.stop() }
+    if let error = remoteError { return error }
+    if let file { await openRecentFile(.remote(location), path: file, opening: false) }
+    return nil
+  }
+
   func openQuickLibrary(_ location: HostLocation) async {
     await openRemote(location.source, path: location.path, focus: [], preserveSelection: false,
                      browseFolder: false, resolveSelectedFolder: true, newRoot: true)
   }
 
   private func openRemote(_ source: HostSource, path: String, focus: [String], preserveSelection: Bool,
-                          browseFolder: Bool, resolveSelectedFolder: Bool, newRoot: Bool = false) async {
+                          browseFolder: Bool, resolveSelectedFolder: Bool, newRoot: Bool = false,
+                          prepared: RemoteFolderIndex? = nil) async {
     guard !isClosing, !isFileOperation, showsRemoteFolders, RemoteFileRules.validSource(source), RemoteFileRules.validPath(path) else { return }
     let feature: ReaderRemoteLibraryFeature
     do { feature = try await previews.connectLibrary() }
@@ -912,12 +975,17 @@ public final class LibraryStore: ObservableObject {
     if scanIndex.rootID != nil { scanIndex.reset(rootID: nil); libraryScan = LibraryScanStatus(); wholeScanRootID = nil }
     clearSelection()
     remoteSource = source; remotePath = path; remoteError = nil
+    // A location opened anew, not a folder chosen in it, starts Back again, as the Remote Files window did.
+    if newRoot { backLibrary = nil }
     if (newRoot && remoteFolders?.rootPath != path) || remoteFolders?.source != source || !(remoteFolders.map { feature.owns($0) && (RemoteFolderIndex.contains(path, in: $0.rootPath) || RemoteFolderIndex.contains($0.rootPath, in: path)) } ?? false) {
       cancelPendingDeletion()
       remoteFolders?.stop()
       let tree: RemoteFolderIndex
-      do { tree = try feature.makeIndex(source: source, path: path) }
-      catch { remoteError = error.localizedDescription; return }
+      if let prepared, prepared.source == source, prepared.rootPath == path { tree = prepared }
+      else {
+        do { tree = try feature.makeIndex(source: source, path: path) }
+        catch { remoteError = error.localizedDescription; return }
+      }
       endSearchForNewLibrary()
       remoteFolders = tree
       remoteTreeSubscription = tree.objectWillChange.sink { [weak self] _ in
@@ -2573,6 +2641,37 @@ public final class LibraryStore: ObservableObject {
     closeLibrary()
     presentOpenChooser()
   }
+  // MARK: Back
+
+  /// Back is offered whenever a folder is on show or being read.
+  public var canGoBack: Bool { !isClosing && !isFileOperation && activeRootID != nil && !startPageCoversLibrary }
+  /// Back's help: while a folder is being read Back cancels it, as the Remote Files window's did.
+  public var backHelp: String { isReadingFolder ? "Cancel opening this folder" : "Go back" }
+
+  /// Back, or ⌘[: the folder opened before this one in the window, or from the first one, the start page. While a
+  /// folder is being read it cancels that instead (Task 109).
+  public func goBack() {
+    guard canGoBack else { return }
+    if isReadingFolder { cancelReading(); return }
+    guard let previous = backHistory.popLast() else { showStartPage(); return }
+    backTarget = previous
+    switch previous {
+    case .local(_, let folder), .remote(_, let folder): selectFolder(folder)
+    }
+  }
+
+  private func recordBack(from previous: ShownLocation?) {
+    guard let shown = shownLocation else { backHistory = []; backLibrary = nil; backTarget = nil; return }
+    // A host's folders are one library for Back, so Parent Folder above where it opened is a step too.
+    let library = activeRootID?.uuidString
+    if library != backLibrary { backHistory = []; backLibrary = library; backTarget = nil; return }
+    if shown == backTarget { backTarget = nil; return }
+    backTarget = nil
+    guard let previous, previous != shown else { return }
+    backHistory.append(previous)
+    if backHistory.count > 100 { backHistory.removeFirst() }
+  }
+
   /// Leaves the folder being read or failing for the library and folder shown before it, or the start page.
   private func returnToShownBefore() {
     let reading: ShownLocation? = remoteSource.map { .remote($0, selectedFolderPath) }

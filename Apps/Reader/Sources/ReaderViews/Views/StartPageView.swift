@@ -12,7 +12,6 @@ struct StartPageView: View {
   @State private var libraries: [StartLibrary] = []
   @State private var expanded = false
   @State private var selection: String?
-  @State private var addPath: AddPathChoice?
   @State private var removal: HostSource?
   @State private var clearingRecents = false
 
@@ -64,9 +63,6 @@ struct StartPageView: View {
     }
     .onChange(of: query) { _, _ in selectFirst() }
     .onChange(of: expanded) { _, _ in if !content.rows.contains(where: { $0.id == selection }) { selectFirst() } }
-    .sheet(item: $addPath) { choice in
-      AddPathSheet(store: store, hosts: store.remoteHosts, host: choice.host?.id ?? store.remoteHosts.first?.id)
-    }
     // Removing a saved host asks first; the host's folders go from Recent with it.
     .confirmationDialog("Remove this saved host?", isPresented: Binding(get: { removal != nil }, set: { if !$0 { removal = nil } }),
                         presenting: removal) { source in
@@ -102,9 +98,6 @@ struct StartPageView: View {
     }
   }
 
-  /// Add Path… opens while the catalog answers, with no hosts too: its Add Host… adds the first.
-  var canAddPath: Bool { store.remoteCatalogError == nil }
-
   @ViewBuilder private func rows(_ content: StartPageContent) -> some View {
     ForEach(Self.sections(content, folderStatus: statusLines)) { section in
       SectionLabel(section.id).padding(.horizontal, 10).padding(.top, 14).padding(.bottom, 4)
@@ -136,7 +129,7 @@ struct StartPageView: View {
     .contextMenu {
       RecentsMenu(row: row, store: store, clearing: $clearingRecents)
       if case .host(let source) = row.destination {
-        Button("Add Path…") { addPath = AddPathChoice(host: source) }.disabled(store.isFileOperation)
+        Button("Add Path…") { store.presentAddPath(host: source) }.disabled(store.isFileOperation)
         if store.removableHosts.contains(source.id) {
           Divider()
           Button("Remove Saved Host…", role: .destructive) { removal = source }.disabled(store.isFileOperation)
@@ -164,8 +157,8 @@ struct StartPageView: View {
   private var actions: some View {
     HStack(spacing: 10) {
       if showsRemote {
-        Button("Add Path…") { addPath = AddPathChoice(host: nil) }.buttonStyle(FilledButtonStyle())
-          .disabled(!canAddPath)
+        Button("Add Path…") { store.presentAddPath() }.buttonStyle(FilledButtonStyle())
+          .disabled(!store.canAddPath)
       }
       Button("Open Folder…", action: store.presentOpenPanel).buttonStyle(FilledButtonStyle(prominent: false))
         .disabled(!store.canOpenLocalFolder)
@@ -192,7 +185,7 @@ struct StartPageView: View {
   private func open(_ row: QuickOpenRow) {
     guard enabled(row) else { return }
     if case .toggleRecentFolders = row.destination { expanded.toggle(); return }
-    if case .host(let source) = row.destination { addPath = AddPathChoice(host: source); return }
+    if case .host(let source) = row.destination { store.presentAddPath(host: source); return }
     store.openQuickRow(row)
   }
   private func command(_ selector: Selector) -> Bool {
@@ -206,11 +199,6 @@ struct StartPageView: View {
     }
     return true
   }
-}
-
-private struct AddPathChoice: Identifiable {
-  let host: HostSource?
-  var id: String { host?.id ?? "" }
 }
 
 /// Remove from Recents on a recent folder, from the reader's recents or RelayBar's history of remote folders; a
@@ -261,6 +249,10 @@ struct AddPathSheet: View {
   /// The folder chosen by click or ↑ ↓ for the text in the field.
   @State private var chosen: String?
   @State private var addingHost = false
+  /// While Open waits for the host; the sheet stays, as the Remote Files window's did, until the path opens.
+  @State private var opening: Task<Void, Never>?
+  /// Why the last Open failed, shown in the sheet with the host and path kept as typed.
+  @State private var openFailure: String?
   @Environment(\.dismiss) private var dismiss
 
   struct ListingKey: Hashable { var host: String; var folder: String; var attempt: Int }
@@ -286,7 +278,7 @@ struct AddPathSheet: View {
   private var selection: String? { list.flatMap { StartPage.pathSelection($0, chosen: chosen) } }
   private var target: String { StartPage.pathToOpen(path, selected: selection) }
   /// Open is enabled only for a host and an absolute path.
-  var canOpen: Bool { StartPage.canAddPath(source, target) && !store.isFileOperation }
+  var canOpen: Bool { StartPage.canAddPath(source, target) && !store.isFileOperation && opening == nil }
 
   var body: some View {
     VStack(alignment: .leading, spacing: 17) {
@@ -323,17 +315,26 @@ struct AddPathSheet: View {
           Text("Enter an absolute path beginning with /").font(.caption2).foregroundStyle(ReaderPalette.muted)
         }
       }
+      if let openFailure {
+        Label(openFailure, systemImage: "exclamationmark.circle.fill")
+          .font(.caption).foregroundStyle(ReaderPalette.red).fixedSize(horizontal: false, vertical: true)
+      }
       HStack {
         Spacer()
-        Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
-        Button("Open", action: open).buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction).disabled(!canOpen)
+        Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction).disabled(opening != nil)
+        Button(action: open) {
+          if opening != nil { ProgressView().controlSize(.small) } else { Text("Open") }
+        }
+        .buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction).disabled(!canOpen)
       }
     }
     .padding(20).frame(width: 430)
+    .interactiveDismissDisabled(opening != nil)
     .foregroundStyle(ReaderPalette.ink).background(ReaderPalette.paper)
     .task(id: HomeKey(host: host, attempt: homeAttempt)) { await askHome() }
     .task(id: listingKey) { await askFolders() }
     .onChange(of: path) { _, _ in chosen = nil }
+    .onDisappear { opening?.cancel() }
     .sheet(isPresented: $addingHost) { AddSSHHostSheet(store: store) { host = $0.id } }
   }
 
@@ -448,11 +449,18 @@ struct AddPathSheet: View {
     return true
   }
 
+  /// Open asks the host and waits with a spinner; the sheet closes once the path opens, and otherwise stays with the
+  /// reason.
   private func open() {
     guard canOpen, let source else { return }
     let target = target
-    dismiss()
-    Task { await store.openRemotePath(source, path: target) }
+    openFailure = nil
+    opening = Task {
+      let failure = await store.addPath(source, path: target)
+      guard !Task.isCancelled else { return }
+      opening = nil
+      if let failure { openFailure = failure } else { dismiss() }
+    }
   }
 }
 
