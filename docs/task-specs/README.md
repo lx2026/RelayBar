@@ -33,6 +33,10 @@ Completion does not authorize a commit, push, release, or deployment. Follow [`A
 
 - [Task 105 — Choosing a folder on a host by browsing](105-choose-a-host-folder-by-browsing.md) — implemented; installed as RelayBar 2.0.0 (41) on 2026-12-07; pointer use in the installed app open; Add Path… lists the folders of the host's home folder, narrows them as a name is typed and still opens a typed path; see the [verification record](../verification/105-choose-a-host-folder-by-browsing.md)
 
+- [Task 107 — The installed app checks its own interface](107-the-app-checks-its-own-interface.md) — proposed; menu shortcuts do not arrive in the file window of RelayBar 2.0.0 (41); a check run from the bundle drives the real interface and proves each row, and the shortcuts are fixed
+
+- [Task 108 — Nothing the separate reader did is lost](108-nothing-the-separate-reader-did-is-lost.md) — proposed; a list of everything the separate reader app did at its last build, each row proven in the installed app, and a fix for every row that differs
+
 - [Task 100 — One file window](100-one-file-window.md) — installed and tested on a live host without a click as RelayBar 2.0.0 (40) on 2026-12-06; what only the window shows is the owner's to see; the reader takes over upload, unlimited download and hosts without Python 3, and the Remote Files window is removed; see the [verification record](../verification/100-one-file-window.md)
 
 - [Task 102 — JSON colour and saved-host removal on mobile](102-mobile-json-colour-and-host-removal.md) — implemented; device install open; the mobile JSON page and Remove Saved Host follow the reader's
