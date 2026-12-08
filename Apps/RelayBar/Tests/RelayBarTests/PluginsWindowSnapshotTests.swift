@@ -18,6 +18,13 @@ final class PluginsWindowSnapshotTests: XCTestCase {
         QuietWindow.prepareTestProcess()
         // Render as on a trackpad Mac: overlay scrollers, so no legacy scroller corner is drawn.
         var arguments = UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)
+        // The argument domain is the whole test process's: put the one setting back afterwards.
+        let shownScrollBars = arguments["AppleShowScrollBars"] as? String
+        addTeardownBlock {
+            var restored = UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)
+            restored["AppleShowScrollBars"] = shownScrollBars
+            UserDefaults.standard.setVolatileDomain(restored, forName: UserDefaults.argumentDomain)
+        }
         arguments["AppleShowScrollBars"] = "WhenScrolling"
         UserDefaults.standard.setVolatileDomain(arguments, forName: UserDefaults.argumentDomain)
 

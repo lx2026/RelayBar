@@ -91,20 +91,20 @@ The search cases in [Search fixtures] cover the rank tiers, every word, diacriti
 [Relay labels]: ../../../Apps/RelayBar/Sources/RelayBar/ServiceLabels.swift
 [Tunnel list]: ../../../Apps/RelayBar/Sources/RelayBar/RelayBarRootView.swift
 [Relay plugins]: ../../../Apps/RelayBar/Sources/RelayBar/RelayPlugins.swift
-[Scanner]: ../../../Apps/Reader/Sources/ReaderKit/Services/FileScanner.swift
-[Sidebar]: ../../../Apps/Reader/Sources/ReaderViews/Views/FolderSidebar.swift
-[Photo format]: ../../../Apps/Reader/Sources/ReaderKit/Models/PhotoItem.swift
-[Reader formats]: ../../../Apps/Reader/Sources/ReaderKit/Services/ReaderComposition.swift
-[Reader page]: ../../../Apps/Reader/Sources/ReaderKit/Services/DocumentHTML.swift
-[Reader renderer]: ../../../Apps/Reader/Sources/ReaderKit/Services/DocumentRenderer.swift
-[Reader resources]: ../../../Apps/Reader/Sources/ReaderKit/Services/DocumentResources.swift
-[Reader pairs]: ../../../Apps/Reader/Sources/ReaderKit/Services/AssetPairing.swift
-[Reader metadata]: ../../../Apps/Reader/Sources/ReaderKit/Services/ImageMetadataReader.swift
-[Reader sidecars]: ../../../Apps/Reader/Sources/ReaderKit/Services/SidecarReader.swift
-[Remote client]: ../../../Apps/Reader/Sources/ReaderKit/Services/RelayRemoteClient.swift
+[Scanner]: ../../../Apps/RelayBar/Sources/ReaderKit/Services/FileScanner.swift
+[Sidebar]: ../../../Apps/RelayBar/Sources/ReaderViews/Views/FolderSidebar.swift
+[Photo format]: ../../../Apps/RelayBar/Sources/ReaderKit/Models/PhotoItem.swift
+[Reader formats]: ../../../Apps/RelayBar/Sources/ReaderKit/Services/ReaderComposition.swift
+[Reader page]: ../../../Apps/RelayBar/Sources/ReaderKit/Services/DocumentHTML.swift
+[Reader renderer]: ../../../Apps/RelayBar/Sources/ReaderKit/Services/DocumentRenderer.swift
+[Reader resources]: ../../../Apps/RelayBar/Sources/ReaderKit/Services/DocumentResources.swift
+[Reader pairs]: ../../../Apps/RelayBar/Sources/ReaderKit/Services/AssetPairing.swift
+[Reader metadata]: ../../../Apps/RelayBar/Sources/ReaderKit/Services/ImageMetadataReader.swift
+[Reader sidecars]: ../../../Apps/RelayBar/Sources/ReaderKit/Services/SidecarReader.swift
+[Remote client]: ../../../Apps/RelayBar/Sources/ReaderKit/Services/RelayRemoteClient.swift
 [Reserved names]: ../../../Packages/AppComposition/Sources/DocumentReview/ReaderReservedNames.swift
-[Archive service]: ../../../Apps/Reader/Sources/ReaderKit/Services/ArchiveService.swift
-[Reader comments]: ../../../Apps/Reader/Sources/ReaderKit/Comments/DocumentComments.swift
+[Archive service]: ../../../Apps/RelayBar/Sources/ReaderKit/Services/ArchiveService.swift
+[Reader comments]: ../../../Apps/RelayBar/Sources/ReaderKit/Comments/DocumentComments.swift
 [Folder]: ../../../Apps/RelayBarMobile/Sources/MobileUI/FolderScreen.swift
 [Screen]: ../../../Apps/RelayBarMobile/Sources/MobileUI/ReaderScreen.swift
 [Mobile reader]: ../../../Apps/RelayBarMobile/Sources/MobileCore/Reader.swift
@@ -115,7 +115,7 @@ The search cases in [Search fixtures] cover the rank tiers, every word, diacriti
 [Website browser]: ../../../Apps/RelayBarMobile/Sources/MobileUI/ServiceBrowser.swift
 [Grouping]: ../../../Packages/AppComposition/Sources/AssetGrouping/AssetCompanionNames.swift
 [Grouping fixtures]: ../../../Packages/AppComposition/Sources/CompositionFixtures/CompanionGroupingFixtures.swift
-[Mac grouping test]: ../../../Apps/Reader/Tests/ReaderKitTests/AssetTests.swift
+[Mac grouping test]: ../../../Apps/RelayBar/Tests/ReaderKitTests/AssetTests.swift
 [Mobile grouping test]: ../../../Apps/RelayBarMobile/Tests/MobileCoreTests/RemainingReadersTests.swift
 [Mac Markdown test]: ../../../Packages/AppComposition/Tests/MarkdownRenderingTests/ReferenceOutputTests.swift
 [Mobile Markdown test]: ../../../Apps/RelayBarMobile/Tests/MobileCoreTests/MobileTests.swift
@@ -134,24 +134,24 @@ The search cases in [Search fixtures] cover the rank tiers, every word, diacriti
 [Connection failures]: ../../../Packages/AppComposition/Sources/PreviewSupport/ConnectionFailure.swift
 [Browsing fixtures]: ../../../Packages/AppComposition/Sources/CompositionFixtures/BrowsingFixtures.swift
 [Search rule]: ../../../Packages/AppComposition/Sources/PreviewSupport/SearchMatching.swift
-[Start page]: ../../../Apps/Reader/Sources/ReaderKit/Search/StartPage.swift
-[Quick Open]: ../../../Apps/Reader/Sources/ReaderKit/Search/QuickOpen.swift
+[Start page]: ../../../Apps/RelayBar/Sources/ReaderKit/Search/StartPage.swift
+[Quick Open]: ../../../Apps/RelayBar/Sources/ReaderKit/Search/QuickOpen.swift
 [Search fixtures]: ../../../Packages/AppComposition/Sources/CompositionFixtures/SearchRuleFixtures.swift
-[Reader search]: ../../../Apps/Reader/Sources/ReaderKit/Search/LibrarySearch.swift
-[Reader text]: ../../../Apps/Reader/Sources/ReaderKit/Search/DocumentTextSource.swift
+[Reader search]: ../../../Apps/RelayBar/Sources/ReaderKit/Search/LibrarySearch.swift
+[Reader text]: ../../../Apps/RelayBar/Sources/ReaderKit/Search/DocumentTextSource.swift
 [Mobile search]: ../../../Apps/RelayBarMobile/Sources/MobileCore/FileSearch.swift
-[Mac search test]: ../../../Apps/Reader/Tests/ReaderKitTests/LibrarySearchEngineTests.swift
+[Mac search test]: ../../../Apps/RelayBar/Tests/ReaderKitTests/LibrarySearchEngineTests.swift
 [Mobile search test]: ../../../Apps/RelayBarMobile/Tests/MobileCoreTests/FileSearchTests.swift
 [Mac browsing test]: ../../../Apps/RelayBar/Tests/RelayBarTests/ReaderRemoteHelperTests.swift
 
-[Reader find]: ../../../Apps/Reader/Sources/ReaderKit/Search/DocumentFind.swift
+[Reader find]: ../../../Apps/RelayBar/Sources/ReaderKit/Search/DocumentFind.swift
 [Mobile find]: ../../../Apps/RelayBarMobile/Sources/MobileCore/ReaderFind.swift
 [Mobile comments]: ../../../Apps/RelayBarMobile/Sources/MobileCore/ReaderComments.swift
-[Reader delete]: ../../../Apps/Reader/Sources/ReaderKit/Store/LibraryStore.swift
-[Reader library store]: ../../../Apps/Reader/Sources/ReaderKit/Store/LibraryStore.swift
-[Reader transfers]: ../../../Apps/Reader/Sources/ReaderKit/Store/LibraryStore+Transfers.swift
+[Reader delete]: ../../../Apps/RelayBar/Sources/ReaderKit/Store/LibraryStore.swift
+[Reader library store]: ../../../Apps/RelayBar/Sources/ReaderKit/Store/LibraryStore.swift
+[Reader transfers]: ../../../Apps/RelayBar/Sources/ReaderKit/Store/LibraryStore+Transfers.swift
 [Broker]: ../../../Apps/RelayBar/Sources/RelayBar/RemoteFileBroker.swift
-[Start page view]: ../../../Apps/Reader/Sources/ReaderViews/Views/StartPageView.swift
+[Start page view]: ../../../Apps/RelayBar/Sources/ReaderViews/Views/StartPageView.swift
 [Shared JSON]: ../../../Packages/AppComposition/Sources/MarkdownRendering/CodeHighlighter.swift
 [Shared JSON page]: ../../../Packages/AppComposition/Sources/MarkdownRendering/MarkdownRenderer.swift
 [Mobile workspace]: ../../../Apps/RelayBarMobile/Sources/MobileUI/HostWorkspace.swift

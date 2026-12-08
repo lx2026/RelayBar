@@ -14,7 +14,7 @@ import XCTest
 /// edits to the file on disk.
 ///
 /// The whole measurement takes a few minutes and prints a report, so it runs only when asked:
-/// `READER_COMMENT_ACCURACY=1 swift test --package-path Apps/Reader --filter CommentAccuracyTests`
+/// `READER_COMMENT_ACCURACY=1 swift test --package-path Apps/RelayBar --filter CommentAccuracyTests`
 /// (`READER_COMMENT_ACCURACY_REPORT=<file>` also writes the report there). It asserts that no usable selection is
 /// missed in any document or view, and the outcome of each edit to the file on disk. A few selections of each kind
 /// that was once missed run every time (`testEachKindOfFormerMissIsMarkedWhereItWasSelected`).

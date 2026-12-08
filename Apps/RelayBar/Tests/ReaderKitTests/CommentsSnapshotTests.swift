@@ -18,6 +18,13 @@ final class CommentsSnapshotTests: XCTestCase {
     let directory = URL(fileURLWithPath: path, isDirectory: true)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     var arguments = UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)
+    // The argument domain is the whole test process's: put the one setting back afterwards.
+    let shownScrollBars = arguments["AppleShowScrollBars"] as? String
+    addTeardownBlock {
+      var restored = UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)
+      restored["AppleShowScrollBars"] = shownScrollBars
+      UserDefaults.standard.setVolatileDomain(restored, forName: UserDefaults.argumentDomain)
+    }
     arguments["AppleShowScrollBars"] = "WhenScrolling"
     UserDefaults.standard.setVolatileDomain(arguments, forName: UserDefaults.argumentDomain)
 

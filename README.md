@@ -115,8 +115,7 @@ After explicit distribution approval, `scripts/notarize-release.sh` notarizes Re
 
 ## Source layout
 
-- `Apps/RelayBar`: the app, SSH/SFTP operations, the remote-file broker, the reader's window and the Xcode project.
-- `Apps/Reader`: the reader's libraries, `ReaderKit` (folders, media, documents, search and comments) and `ReaderViews`, linked into RelayBar.
+- `Apps/RelayBar`: one Swift package and the Xcode project: the app, SSH/SFTP operations, the remote-file broker and the reader's window, and the reader's libraries `ReaderKit` (folders, media, documents, search and comments) and `ReaderViews`, each target with its own compiler settings.
 - `Packages/AppComposition`: composition kernel, plugin UI, the remote-file protocol, preview contracts, grouping, Markdown rendering and the shared palette.
 - `Apps/RelayBarMobile` and `Packages/RelayTransport`: the iPhone and iPad app and its SSH transport.
 - `scripts/`: tests, builds and distribution tools. `docs/`: static website, specifications and verification.

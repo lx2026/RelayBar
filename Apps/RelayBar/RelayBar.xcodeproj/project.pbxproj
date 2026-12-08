@@ -245,7 +245,7 @@
 			mainGroup = 120000000000000000000000;
 			packageReferences = (
 				800000000000000000000005 /* AppComposition */,
-				800000000000000000000006 /* Reader */,
+				800000000000000000000006 /* RelayBar */,
 				800000000000000000000004 /* XCRemoteSwiftPackageReference "Sparkle" */,
 			);
 			productRefGroup = 130000000000000000000000 /* Products */;
@@ -338,7 +338,7 @@
 
 /* Begin XCLocalSwiftPackageReference section */
 		800000000000000000000005 /* AppComposition */ = {isa = XCLocalSwiftPackageReference; relativePath = ../../Packages/AppComposition; };
-		800000000000000000000006 /* Reader */ = {isa = XCLocalSwiftPackageReference; relativePath = ../Reader; };
+		800000000000000000000006 /* RelayBar */ = {isa = XCLocalSwiftPackageReference; relativePath = .; };
 /* End XCLocalSwiftPackageReference section */
 
 /* Begin XCRemoteSwiftPackageReference section */

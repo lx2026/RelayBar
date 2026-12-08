@@ -179,7 +179,7 @@ private struct FakeConnection: HostConnection {
     for name in ["ordinary", "extended"] {
       let data = try Data(
         contentsOf: apps.appending(
-          path: "Reader/Tests/ReaderKitTests/Fixtures/markdown/" + name + ".md"))
+          path: "RelayBar/Tests/ReaderKitTests/Fixtures/markdown/" + name + ".md"))
       let doc = try await Format.markdown.render(
         path: name + ".md",
         file: .init(

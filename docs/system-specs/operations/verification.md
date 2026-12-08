@@ -13,6 +13,11 @@
   the reader's session. The shared Markdown compatibility pass and renderer
   limits are tested in `./scripts/test.sh shared`. Tests never read
   or change the real login-item registration and never start Sparkle.
+- `./scripts/test.sh relaybar` runs both test targets of RelayBar's package,
+  `RelayBarTests` and the reader's `ReaderKitTests`, in one process; a test
+  that changes shared state (the house palette, standard defaults, the
+  activation policy) restores it. `./scripts/test.sh reader` runs
+  `ReaderKitTests` alone.
 - Build the Xcode app target with complete Swift strict-concurrency checking and warnings treated as errors.
 - Run `plutil -lint` against the application property list.
 - Run `git diff --check` before committing.
