@@ -150,3 +150,97 @@ That is 30 places. `ViewerChoiceTests` will need its counts raised only if PDF a
 - `./scripts/test.sh parity`: 50 ledger rows, 0 to fix, 36/36 shared fixture cases.
 - `git diff --check` is clean.
 - The mobile app builds for the iOS SDK without signing: `xcodebuild … -sdk iphoneos CODE_SIGNING_ALLOWED=NO build` gives BUILD SUCCEEDED.
+
+## Review of items 1 to 3
+
+A review read the change `0a408b1..907845b` from source and ran nothing. Each finding was then checked with a test on the code under review, before any fix, on branch `fix/item-116-review`. Everything ran off screen, with the reader's hidden windows and the in-process host fixture. Nothing was installed or notarized, and the build number was not raised.
+
+### Commits
+
+| Commit | What |
+|---|---|
+| `0177903` | A, B and E: a table or notebook is read with the limit of the kind it falls back to, and renders only when its bytes are within 2 MiB and the shared page accepts them |
+| `376f890` | D: switching either plugin leaves any other open file alone and shows an open table or notebook again |
+| `5149e72` | F: a double click on a notebook that renders offers no export |
+| `a2dba5d` | G: tests that the kind's switch in Settings decides first |
+| this record | The records, pictures, and C left open |
+
+### The fix
+
+A, B, D, E and G come from one cause. Item 2 made a notebook and a table kinds of their own, with a 2 MiB limit, chosen from the plugin and the listed size. Now each file keeps the kind it had before item 2: a table is text and a notebook another file. That kind's format serves it, with that kind's limit. The composition asks the renderer to try the file rendered while its plugin is on and its kind is on (`mayRenderStructured`). The parser renders it only when the bytes it read are at most `StructuredPreview.limit` and `StructuredPreview` accepts them. Otherwise it gives the same text page as before item 2, with no error. The page records whether the file rendered (`DisplayedDocument.rendersStructured`), and the Rendered/Source switch is shown only then, in Source too. The plugins' nodes `preview.notebook` and `preview.table` stay in the tree for the Plugins window, and in the remote realm they wait for a session as the formats do. The mobile app is unchanged.
+
+### Findings
+
+- **A. A file the page refuses showed an error. Held.** Before the fix all five test files failed with the reader's error: 200,000 cells in 400 KB ("This table exceeds 100,000 cells."), the field `"5" screen` and a non-CSV file named `.csv` ("Invalid quoted table cell."), a version 3 notebook and one of 2,100 cells ("Expected a notebook with at most 2,048 cells."). Now each reads as its own text, byte for byte, with no error and no Rendered/Source switch, and a valid table renders. Test: `NotebookAndTableTests.testAFileTheRenderedPageRefusesReadsAsTextWithNoError`.
+- **B. A file over 2 MiB under a smaller listed size showed an error. Held.**
+  - Locally, before the fix: "File exceeds the preview limit."
+  - From the host fixture: the refresh poll failed with "File missing or exceeds the preview limit.", and the renderer kept the 2 MiB limit.
+  - Now the local file, and the host file that grows under a page on show (read again by `refresh()`, the poll's call), read as text with no error, and Retry reads it again. A host file listed small that had grown before it was opened also reads as text.
+  - Tests: `NotebookAndTableTests.testATableThatGrewPastTheRenderedLimitReadsAsText` and `DocumentPreviewTests.testAHostTableThatGrowsPastTheRenderedLimitReadsAsText`. The host fixture gained `replace`, which changes a file's fingerprint as a write does.
+- **E. Stale limit. Held.** After a host table was opened, the renderer's limit was 2 MiB, and `exceedsViewingLimit` was true for a 5 MiB host text file. Now the limit is the text limit. Test: `RemoteTransferTests.testTheViewingLimitAfterATableIsTheTextLimit`.
+- **D. Switching Table Preview reloaded the text viewer. Held for Table Preview.** Before the fix, switching it replaced the text format: an open text file was loaded again (`finishedLoads` 1 → 2) and came back at the top (scroll 600 → 0). Notebook Preview never touched the text format, so that half of the finding did not apply; the test covers both plugins. Now the text format does not change, and a notebook's or table's own preview identity carries its plugin's state. An open text file keeps its load and its place. An open table goes to text and back as the file view shows it again. Test: `NotebookAndTableTests.testSwitchingEitherPluginLeavesAnOpenTextFileAlone`.
+- **F. A double click on a notebook that renders offered Export Exact Copy…. Held.** `hasNoPreview` was true for every `.ipynb`. Now it is false for a notebook on show that rendered. Whether a notebook renders is known only once its bytes are read, so the double click waits until the page is drawn or has failed, at most 10 seconds. A notebook that reads as text, or one with Notebook Preview off, offers the export as before. Test: `NotebookAndTableTests.testADoubleClickOnANotebookOffersAnExportOnlyWhenItReadsAsText`. The test asks only for the decision: exporting a file of this Mac opens a real save panel, which a test must not do.
+- **G. Kinds switched off in Settings. Held.** With "Text files" off a CSV still had an enabled kind ("table"), and with "Other files" off a notebook ("notebook"). Now a table renders only while "Text files" is on and a notebook only while "Other files" is on; with that kind off the file has no preview, as before. Test: `NotebookAndTableTests.testATableNeedsTextFilesAndANotebookNeedsOtherFiles`.
+- **C. Comments. Held. Left open, with no code changed, as the brief says when the shared mechanism cannot reach the outcome.** Checked with a throwaway test on the code under review, not committed:
+  - A comment made in text view on `alpha,1`, across two cells, recorded line 2. In the rendered table it read "Passage changed".
+  - A new comment on the last `0` of a column of zeros in the rendered table recorded no line ("Line unknown"); text view gives its line.
+  - With the plugin off, and in Source, the page is the file's own text as before, so existing comments are found with their lines there. That rests on the page kind being `.text` in both, which the tests check, not on a separate comment run.
+
+  How Markdown does it: the renderer marks each block with the source lines it came from (`data-sourcepos`, with `positions`). For a passage on the page, that gives the block's lines, and `narrow` finds the passage's letters within them. A comment's recorded line is the hint that chooses between repeats. Markdown does not find, in Rendered, a quote made in Source whose text is not on the rendered page (`**bold**`, a link's address): that comment reads "Passage changed" in Rendered and is found in Source. That is the same case as an old table comment across cells. The mobile app treats a rendered table or notebook as an HTML page for comments (`CommentPageKind.html`): a line comes only from words that occur once in the file. It has always rendered these files, so no comment there regressed.
+
+  The options:
+  1. **Row and cell positions in `StructuredPreview`, shared.** Each table row and notebook cell is marked with its file lines, as Markdown blocks are, and the reader maps them through the same `.markdown(positioned:)` path. Both apps would then give a new comment on a rendered repeated value or across cells its exact line, with nothing new on screen. Old comments across cells, or in a notebook's JSON (`"print(1)\n",`), would still read "Passage changed" in Rendered and be found in Source.
+  2. **Option 1, plus opening a table or notebook in Source when it has an open comment made in text view that the rendered page cannot hold.** Nothing would read "Passage changed". The person would see such a file open as text, with the switch on Source, where today's switch would read Rendered.
+  3. **Option 1, plus a looser match for tables only.** A comment made in Source is found in a rendered row by its letters and digits, within its recorded lines. Old table comments would be marked across cells. A notebook's JSON escapes cannot be matched this way, so old notebook comments would still read "Passage changed".
+  4. **Open tables and notebooks in Source by default, rendered on request.** No existing comment changes, but a table or notebook would no longer open rendered.
+
+  Each of 2 to 4 changes what a person sees or how a mark is found, so the choice is the owner's.
+
+### Tests whose assertions changed, and why
+
+- `NotebookAndTableTests.testEachFileGoesToItsFormatWhileItsPluginIsOn` asserted the kinds `table` and `notebook`. Renamed `testEachFileKeepsItsKindAndIsTriedRenderedWhileItsPluginIsOn`, it asserts `text` and `file` and whether each file is tried rendered. That is what findings A and B change. Its other assertions are kept.
+- `DocumentPreviewTests.testANotebookAndATableFromAHostRender` asserted the same two kinds. It now asserts `text`, `file` and `mayRenderStructured`; the rendering checks are unchanged.
+- `PreviewPluginTests` had two assertions changed in `907845b` to expect a `table` descriptor while Table Preview is on. They are back to their form before item 2: every text extension goes to `text`, and the registry holds only the reader's six formats. The check that the extensions go to `text` with the plugin off is kept.
+
+### Pictures
+
+Taken with `ViewerPictureTests` (`READER_SNAPSHOT_DIR`), which now also pictures `Quoted.csv`, a table with the field `"5" screen`. Looked at:
+- the refused table, light and dark: it reads as its own text, with no switch and no error;
+- the valid table, dark: Rendered/Source;
+- the notebook, light: Rendered/Source.
+
+![A table the page refuses, light](assets/116-viewer/review-mac-table-refused-light.png)
+
+![A table the page refuses, dark](assets/116-viewer/review-mac-table-refused-dark.png)
+
+![A table, light](assets/116-viewer/review-mac-table-light.png)
+
+![A table, dark](assets/116-viewer/review-mac-table-dark.png)
+
+![A notebook, light](assets/116-viewer/review-mac-notebook-light.png)
+
+![A notebook, dark](assets/116-viewer/review-mac-notebook-dark.png)
+
+### Read and found clean, not run
+
+- **Untrusted content.** `StructuredPreview` escapes every cell, cell source and output text. It emits no script and no remote reference; images are inline `data:` PNG or JPEG. The page loads under the same scheme handler and content policy as a Markdown page.
+- **The 27 viewer switch sites.** The 16 on the Mac and 11 on mobile each switch over `ReaderViewer` with no `default`, as `ViewerChoiceTests` counts.
+- **Plugin defaults for old preference files.** A preference document with no entry for the two plugins starts them at their default, on.
+- **Find.** The rendered table and notebook answer the shared find contract as any WebKit page does.
+
+### What stays open
+
+- C, above: the owner's choice among the options.
+- Everything under item 2's Unproven list still holds: a real notebook and CSV in the installed app, and from a real host.
+- An incident while testing: a first version of the F test ran Export Exact Copy… on a file of this Mac. That path opens a real save panel (`NSSavePanel.runModal`), which the test's panel hooks do not cover. The test process waited in that panel for about 20 minutes until it was stopped, and the panel may have been on screen. The test now asks only for the decision.
+
+### Checks
+
+- `./scripts/test.sh all`, warnings as errors, passes:
+  - RelayTransport: 48 tests.
+  - AppComposition: 176 tests, 4 skipped as opt-in.
+  - RelayBar: 871 tests, 53 skipped as opt-in.
+  - The mobile app: 99 tests, and the WebKit check.
+- `./scripts/test.sh parity`: 50 ledger rows, 0 to fix, 36/36 shared fixture cases.
+- `git diff --check` is clean.
+- No source the mobile app compiles changed, so it was not built for the iOS SDK this time.
