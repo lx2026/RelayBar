@@ -15,7 +15,9 @@ final class ViewerPictureTests: XCTestCase {
   /// The files pictured, in the order they are shown, and the names their pictures take.
   static let files: [(name: String, picture: String)] = [
     ("Notes.md", "markdown"), ("Page.html", "html"), ("Readme.txt", "text"), ("Study.png", "image"),
-    ("Clip.mp4", "video"), ("Cells.ipynb", "notebook"), ("Rows.csv", "table")
+    ("Clip.mp4", "video"), ("Cells.ipynb", "notebook"), ("Rows.csv", "table"),
+    // A table the shared page refuses, which reads as text as before Task 116 (review of Task 116, finding A).
+    ("Quoted.csv", "table-refused")
   ]
 
   /// Made-up files of each kind in a new folder.
@@ -33,6 +35,7 @@ final class ViewerPictureTests: XCTestCase {
     try Data(Self.notebook.utf8).write(to: root.appendingPathComponent("Cells.ipynb"))
     try Data("name,count,note\nalpha,1,\"first, with a comma\"\nbeta,2,second\ngamma,3,third\n".utf8)
       .write(to: root.appendingPathComponent("Rows.csv"))
+    try Data("size,label\n\"5\" screen,small\n\"7\" screen,large\n".utf8).write(to: root.appendingPathComponent("Quoted.csv"))
     try Self.writeVideo(to: root.appendingPathComponent("Clip.mp4"))
     for (index, file) in files.enumerated() {
       try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSince1970: 1_700_000_000 + Double(index))],
