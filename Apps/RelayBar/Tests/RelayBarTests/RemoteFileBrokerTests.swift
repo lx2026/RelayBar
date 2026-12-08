@@ -17,6 +17,10 @@ import XCTest
     private func message(_ call: () async throws -> some Any) async -> String? {
         do { _ = try await call(); return nil } catch { return error.localizedDescription }
     }
+    /// The typed reason a refusal carries, which is what the reader decides a retry by.
+    private func reason(_ call: () async throws -> some Any) async -> HostError.Reason? {
+        do { _ = try await call(); return nil } catch { return (error as? HostError)?.reason }
+    }
     private func assertRefused(_ note: String = "", _ call: () async throws -> some Any,
                                file: StaticString = #filePath, line: UInt = #line) async {
         if await message(call) == nil { XCTFail("Served: \(note)", file: file, line: line) }
@@ -164,6 +168,8 @@ import XCTest
         targets[0].path = "/elsewhere/no.jpg"
         let stale = await message { try await session.delete(sourceID: source.id, root: "/photos", targets: targets) }
         XCTAssertEqual(stale, "Refresh this remote folder before deleting.")
+        let staleReason = await reason { try await session.delete(sourceID: source.id, root: "/photos", targets: targets) }
+        XCTAssertEqual(staleReason, .staleDelete)
         await assertRefused { try await session.delete(sourceID: source.id, root: "/photos", targets: [targets[1], targets[1]]) }
         XCTAssertEqual(service.batches.count, 1)
     }

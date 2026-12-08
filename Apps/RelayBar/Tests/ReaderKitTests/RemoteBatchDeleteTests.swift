@@ -40,7 +40,7 @@ private actor RetainedDeleteFixture {
     return HostListing(id: id, entries: [HostEntry(name: "a.png", path: path + "/a.png", directory: false, size: 12, modified: "same", fingerprint: "same")])
   }
   private func delete(_ targets: [HostDeleteTarget]) throws -> [HostDeleteOutcome] {
-    guard targets.allSatisfy({ retained.contains($0.listingID) }) else { throw HostError("Refresh this remote folder before deleting.") }
+    guard targets.allSatisfy({ retained.contains($0.listingID) }) else { throw HostError("Refresh this remote folder before deleting.", reason: .staleDelete) }
     invocations += 1
     return targets.map { HostDeleteOutcome(path: $0.path) }
   }

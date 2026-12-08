@@ -451,7 +451,7 @@ public actor RelayRemoteClient: RemoteAssetServing {
         }
         let outcomes: [HostDeleteOutcome]
         do { outcomes = try await send(chunk) }
-        catch let error as HostError where error.message == "Refresh this remote folder before deleting." {
+        catch let error as HostError where error.reason == .staleDelete {
           // The broker rejected the entire request before starting; renew each expired directory once.
           var current: [PhotoItem] = []
           if chunk.first?.archiveID != nil { current = try await archivedAssets(source: source, root: batchRoot) }

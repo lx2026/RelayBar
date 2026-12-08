@@ -185,11 +185,26 @@ public struct HostAssetResult: Codable, Sendable {
   public init() {}
 }
 public struct HostError: LocalizedError, Sendable {
+  /// Why RelayBar refused a call, for the refusals the reader answers with a retry or a question. The reader decides by
+  /// this, never by `message`, which is only what a person reads.
+  public enum Reason: Sendable {
+    /// The listing a delete named is gone: the whole request was refused before anything was deleted.
+    case staleDelete
+    /// The listing a fetch, preview, archive or download named is gone.
+    case staleDownload
+    /// The folder an upload names has not been listed lately.
+    case staleUpload
+    /// A remote item already has the uploaded file's name and replacing was not agreed.
+    case uploadConflict
+    /// RelayBar is running all the work it takes at once.
+    case busy
+  }
   public let message: String
+  public let reason: Reason?
   public let sessionFailure: HostSessionFailure?
   public let resolvedFolder: String?
-  public init(_ message: String, sessionFailure: HostSessionFailure? = nil, resolvedFolder: String? = nil) {
-    self.message = message; self.sessionFailure = sessionFailure; self.resolvedFolder = resolvedFolder
+  public init(_ message: String, reason: Reason? = nil, sessionFailure: HostSessionFailure? = nil, resolvedFolder: String? = nil) {
+    self.message = message; self.reason = reason; self.sessionFailure = sessionFailure; self.resolvedFolder = resolvedFolder
   }
   public var errorDescription: String? { message }
 }

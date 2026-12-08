@@ -355,7 +355,10 @@ private final class ByteHost: RemoteFileServing, @unchecked Sendable {
             do {
                 _ = try await delete(root, listed, path)
                 XCTFail("Deleted \(path.debugDescription) under \(root.debugDescription)")
-            } catch { XCTAssertEqual(error.localizedDescription, "Refresh this remote folder before deleting.") }
+            } catch {
+                XCTAssertEqual(error.localizedDescription, "Refresh this remote folder before deleting.")
+                XCTAssertEqual((error as? HostError)?.reason, .staleDelete, "The reader resends by this reason, not by the words")
+            }
         }
         XCTAssertTrue(exists("docsx/keep.txt"), "a file in a sibling folder that shares the prefix is left")
         XCTAssertTrue(exists("\(decomposed)/keep.txt"), "a file under the other spelling of the root is left")

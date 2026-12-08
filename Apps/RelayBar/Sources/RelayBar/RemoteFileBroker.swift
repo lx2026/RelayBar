@@ -397,7 +397,7 @@ final class RemoteFileBroker {
                 guard let listing = broker.listings[target.listingID], listing.sourceID == sourceID,
                       let entry = listing.entries.first(where: { $0.path.isSamePath(target.path) && !$0.directory }),
                       AssetCompanionNames.isPrimary(entry.name), entry.path.isPath(inside: root) else {
-                    throw HostError(RemoteFileBroker.staleDelete)
+                    throw HostError(RemoteFileBroker.staleDelete, reason: .staleDelete)
                 }
                 var asset = HostAssetInput(action: "delete", root: root)
                 asset.members = [entry] + (broker.groups(target.listingID)?[entry.path] ?? [])
@@ -538,7 +538,7 @@ final class RemoteFileBroker {
             guard let listing = listings[target.listingID], listing.sourceID == sourceID, let sftp = listing.sftp,
                   let entry = listing.entries.first(where: { $0.path.isSamePath(target.path) }),
                   entry.path.isPath(inside: root) else {
-                throw HostError(Self.staleDelete)
+                throw HostError(Self.staleDelete, reason: .staleDelete)
             }
             guard target.recordID == nil else { throw HostError("Invalid deletion selection.") }
             if entry.directory {
