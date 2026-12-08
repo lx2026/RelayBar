@@ -754,7 +754,9 @@ ended: 120 s, idle 1048 s at the end; pictures in .build/interface-check/fix-rou
 exit 1
 ```
 
-SECOND_RUN_PLACEHOLDER
+### The second run: not run on screen
+
+The bundle was rebuilt at commit 37b710c, with the held letters, the Services judgement, the library in the copy's home and the Back log, and its check was started through the idle gate. Every attempt from 09:24 to 10:02 that day was refused with exit 3, `refused: the screen is locked`, so nothing of this round's last changes has been seen on screen.
 
 ### Tests
 
