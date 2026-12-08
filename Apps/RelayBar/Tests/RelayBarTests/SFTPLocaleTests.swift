@@ -6,7 +6,7 @@ import XCTest
 /// byte of a name outside ASCII as an octal escape, so the sftp child is given a UTF-8 character type of its own.
 final class SFTPLocaleTests: XCTestCase {
     func testOnlyAnEnvironmentWithoutAUTF8CharacterTypeIsChanged() throws {
-        let dock = ["PATH": "/usr/bin:/bin", "HOME": "/Users/someone", "SSH_AUTH_SOCK": "/tmp/agent"]
+        let dock = ["PATH": "/usr/bin:/bin", "HOME": "/var/empty", "SSH_AUTH_SOCK": "/tmp/agent"]
         let given = try XCTUnwrap(SFTPRemoteFileService.sftpEnvironment(dock))
         XCTAssertEqual(given["LC_CTYPE"], "C.UTF-8")
         XCTAssertEqual(given.filter { $0.key != "LC_CTYPE" }, dock, "nothing else is set or taken away")
