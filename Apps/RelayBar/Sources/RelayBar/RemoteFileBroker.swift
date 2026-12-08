@@ -116,6 +116,8 @@ final class RemoteFileBroker {
             await serviceRetirement?.value
             guard !stopped else { throw HostError(Self.closing, sessionFailure: .unavailable) }
             try Task.checkCancellation()
+            // Other calls may have started while this one waited: the limit of four is the caller's check, made again.
+            guard activeWork < 4 else { throw HostError(Self.busy, reason: .busy) }
             // Another call may have made this host's service while this one waited.
             if let service = services[sourceID] { return service }
         }

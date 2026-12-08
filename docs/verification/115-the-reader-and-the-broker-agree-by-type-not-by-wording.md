@@ -71,6 +71,17 @@ The spec's Evidence came from reading the code, with nothing run. Before each ch
 | Mobile app for the iOS SDK | Not built: the only shared file changed is `RemoteFileProtocol/RemoteFileWire.swift`, which is macOS-only and which the mobile package does not link |
 | Production lines | +199, −195 (the spec expected 60 to 120 fewer: the two master callers lost 87 lines and `SSHMaster` added 63, and the typed reasons, the ninth host's wait, the tunnel's error wording and the moved type with its comments added about as much as items 1 and 4 removed) |
 
+## Review after the build
+
+A second reading of the nine commits, with nothing run, looked for an action reaching another file, a retry newly sent or newly stopped, and a tunnel started differently. It found none: every thrown stale or conflict sentence carries its reason and no other sentence does; nothing between the broker and the reader rebuilds a `HostError`; the two removed re-checks compared values that no host can influence; both argument lists are in the old order; nothing depends on the tunnel's old folder or socket name. It also noted that a host's helper can no longer cause a relisting and a resent delete by printing the stale sentence, which the text compare allowed.
+
+Two things it did find, both fixed after it:
+
+- The limit of four calls at once was checked before the wait for the retired services and not after, so a fifth could start in a narrow window. `service(_:)` now makes the check again after the wait.
+- `reader.md` still described the ninth host as refused when idle.
+
+Left as they are: the wait for the retired services cannot be cancelled (they are forced out after two seconds); and when the tunnel cannot make its control folder, its message names the folder's pattern, `RelayBar-SSH.XXXXXXXX`, where it used to name the folder.
+
 ## Open
 
 - The installed RelayBar: `--check-remote-files` against a live host, and the interface check. Not run here.

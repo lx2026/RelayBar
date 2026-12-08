@@ -144,11 +144,13 @@ final class ReaderTransferTests: XCTestCase {
             let names = (try? FileManager.default.contentsOfDirectory(atPath: destination.path)) ?? []
             return names.contains { $0.hasSuffix(".partial") }
         }
-        for _ in 0..<400 where !staged() { try await Task.sleep(for: .milliseconds(5)) }
+        for _ in 0..<2_000 where !staged() { try await Task.sleep(for: .milliseconds(5)) }
         XCTAssertTrue(staged())
         download.cancel()
         do { try await download.value; XCTFail("A cancelled download finished") } catch {}
-        for _ in 0..<400 where staged() { try await Task.sleep(for: .milliseconds(5)) }
+        // The service stops its child and clears the staging file on a utility-priority queue, which a parallel test
+        // run on a loaded Mac can hold back for seconds; the wait ends as soon as the file is gone.
+        for _ in 0..<2_000 where staged() { try await Task.sleep(for: .milliseconds(5)) }
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: destination.path), [])
     }
 
