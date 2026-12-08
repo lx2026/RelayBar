@@ -54,6 +54,16 @@ struct PadSelection: Codable, Equatable {
       beside = nil
     }
   }
+  /// Go to with a file's path: its folder, unless that is already on show, then the file, so Back returns to the
+  /// folder (Task 117).
+  mutating func open(_ opening: PathOpening, file: Route) {
+    switch opening {
+    case .folder(let path): select(.folder(path), beside: false)
+    case .file(let folder, _):
+      if primary != .folder(folder) { select(.folder(folder), beside: false) }
+      select(file, beside: false)
+    }
+  }
   mutating func resize(_ value: Double) { fraction = min(0.72, max(0.28, value)) }
 }
 
@@ -305,11 +315,13 @@ struct PadStart: View {
   @State var pictures: [ServiceAddress: CGImage] = [:]
   var query = ""
   var hits: [NameHit] = []
+  var galleryMessage: String?
   var body: some View {
     PageScroll {
       GoPage(
         workspace: workspace, fromHome: false, hosts: workspace.profiles.value.hosts,
-        states: workspace.states.values, canvas: AnyView(sections), query: query, hits: hits
+        states: workspace.states.values, canvas: AnyView(sections), galleryMessage: galleryMessage,
+        query: query, hits: hits
       )
       .padding(.horizontal, 36).padding(.top, 48)
     }

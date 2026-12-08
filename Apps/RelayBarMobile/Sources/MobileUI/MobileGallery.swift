@@ -12,7 +12,8 @@
   import UniformTypeIdentifiers
 
   public enum MobileGallery {
-    @MainActor public static func write(to output: URL) async throws {
+    /// `only` names the screens to write; empty writes them all.
+    @MainActor public static func write(to output: URL, only: Set<String> = []) async throws {
       QuietWindow.prepareTestProcess()
       let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
       defer { try? FileManager.default.removeItem(at: root) }
@@ -24,7 +25,7 @@
       }
       let profile = try await demo.install(in: core)
       do {
-        try await render(core, demo, profile, output)
+        try await render(core, demo, profile, output, only: only)
         await core.runtime.shutdown()
       } catch {
         await core.runtime.shutdown()
@@ -34,7 +35,8 @@
       try await removeTestStore(profile.id)
     }
     @MainActor private static func render(
-      _ core: MobileComposition, _ demo: DemoHost, _ profile: Profile, _ output: URL
+      _ core: MobileComposition, _ demo: DemoHost, _ profile: Profile, _ output: URL,
+      only: Set<String> = []
     ) async throws {
       core.runtime.service(Demand.self)?.show(profile.id, in: UUID())
       await core.runtime.settled()
@@ -70,6 +72,7 @@
       let table = try await live.open(DemoHost.folder + "/metrics.csv")
       let html = try await live.open(DemoHost.folder + "/eval.html")
       let json = try await live.open(DemoHost.folder + "/metrics.json")
+      let video = try await live.open(DemoHost.folder + "/walkthrough.mp4")
       try prefs.update { $0 = data }
       var facts: [String: RowFacts] = [:]
       for directory in [
@@ -103,13 +106,15 @@
         history: data.history, actions: nil, open: { _ in }, rows: try demo.list(DemoHost.folder))
       func reader(
         _ doc: ReadDocument, page: CGImage? = nil, headings: [String] = [], internet: Bool? = nil,
-        review: ReaderComments = ReaderComments(), find: ReaderFind = ReaderFind()
+        review: ReaderComments = ReaderComments(), find: ReaderFind = ReaderFind(),
+        notice: String? = nil, fetched: Int64? = nil
       ) -> ReaderScreen {
         ReaderScreen(
           path: doc.path, profile: profile, core: core, profiles: prefs,
           reader: workspace.readerPort,
           scriptPort: core.runtime.port(HTMLScripts.self, realm: profile.realm),
           files: workspace.files, galleryHeadings: headings, galleryInternet: internet,
+          galleryNotice: notice, galleryFetched: fetched,
           galleryImage: doc.isImage ? image : page, document: doc, comments: review, find: find)
       }
       func chrome(_ view: some View, path: String, back: Bool = true, state: HostState = .connected)
@@ -426,6 +431,42 @@
           files: workspace.files, reader: live, limit: 2 << 20, history: data.history, actions: nil,
           open: { _ in }, rows: try demo.list(DemoHost.folder + "/samples"))
         variants.append(("HiddenItems", chrome(hidden, path: "samples")))
+        // Task 117: what Task 109 gave RelayBar's file window, on iPhone and iPad.
+        let failedPath = DemoHost.folder + "/notes"
+        let failedReason = "No such file or folder."
+        let refused = "Wiki Link Not Opened: “Layout exemplars”"
+        let fetchedBytes = Int64(video.file.stamp.size ?? 0) * 2 / 5
+        let missingPath = "~/runs/poster-study/notes/missing.md"
+        for pad in [false, true] {
+          let prefix = pad ? "Pad" : ""
+          let failedFolder = FolderScreen(
+            workspace: workspace, path: failedPath, homePath: demo.home(), files: workspace.files,
+            reader: live, limit: 2 << 20, history: data.history, actions: nil, open: { _ in }, rows: [],
+            failure: failedReason)
+          let notice = reader(study, page: pad ? article : phoneArticle, headings: outline, notice: refused)
+          let fetching = reader(video, fetched: fetchedBytes)
+          let goFailed = GoPage(
+            workspace: workspace, fromHome: !pad, hosts: galleryHosts, states: states,
+            galleryMessage: failedReason, query: missingPath)
+          let pages: [(String, AnyView, String)] = [
+            ("FolderFailed", AnyView(failedFolder), displayPath(failedPath, home: demo.home())),
+            ("LinkNotice", AnyView(notice.environment(\.padReader, pad)), study.title),
+            ("VideoDownload", AnyView(fetching.environment(\.padReader, pad)), video.title),
+            ("GoFailed", pad ? AnyView(PadStart(workspace: workspace, query: missingPath, galleryMessage: failedReason)) : AnyView(goFailed), ""),
+          ]
+          for (name, page, location) in pages {
+            if pad {
+              let route: Route? = name == "FolderFailed" ? .folder(failedPath) : name == "GoFailed" ? nil : .document(name == "VideoDownload" ? video.path : study.path)
+              variants.append((prefix + name, AnyView(
+                PadWorkspace(
+                  workspace: workspace, selection: .constant(PadSelection(primary: route)),
+                  pick: { _, _ in }, service: { _, _ in }
+                ) { page } secondary: { EmptyView() })))
+            } else {
+              variants.append((name, name == "GoFailed" ? page : chrome(page, path: location)))
+            }
+          }
+        }
         for name in [
           "PadStart", "PadFind", "PadRecent", "PadLetters", "PadFolder", "PadFolderList", "PadReader", "PadOutline",
           "PadSplit", "PadImages", "PadImage", "PadJSON",
@@ -515,7 +556,7 @@
         ].contains(name) {
           variants.append((name + "-xxxLarge", AnyView(view.dynamicTypeSize(.xxxLarge))))
         }
-        for (name, view) in variants {
+        for (name, view) in variants where only.isEmpty || only.contains(name) {
           let pad = name.hasPrefix("Pad")
           let width = pad ? 1376 : 390
           let height = pad ? 1032 : 844
@@ -532,7 +573,8 @@
           renderer.scale = 1
           let file = output.appending(path: name + (scheme == .dark ? "-dark.png" : "-light.png"))
           let pixels: CGImage?
-          let folderScreen = name.contains("Folder") || name.hasPrefix("Delete")
+          let folderScreen = name.contains("Folder") || name.hasPrefix("Delete") || name.hasSuffix("Failed")
+            || name.hasSuffix("VideoDownload")
           if folderScreen || pad || name.contains("Comment") || name == "HiddenItems"
             || ["Plugins", "PadPlugins", "PluginDetail", "Settings", "LogFollow"].contains(name)
           {

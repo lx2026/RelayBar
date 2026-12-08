@@ -26,6 +26,10 @@ Use physical devices and disposable accounts. For each row record the device, OS
 | Preview an HTML file with a script, a remote image and a link to the gated service. | Scripts run in an isolated store without service credentials. The remote image loads only after permission for this host. Another host still requires permission. | Not yet run |
 | Play a remote video, seek beyond read-ahead, then try AirPlay with a compatible receiver. | Playback resumes at the requested position, range requests serve the seek and the selected receiver plays the media. | Not yet run |
 | Clear cached files for one of two hosts in Settings. Disconnect both. | Only the second host’s saved copies remain readable. | Not yet run |
+| Tap a wiki link, a link to a missing file, a link to a file beside the page, a heading link and an HTTPS link in Markdown and in HTML, on iPhone and iPad, with VoiceOver on for one of them (Task 117). | The refused links show RelayBar's notice for seven seconds and VoiceOver reads it; the file opens in the reader, the heading scrolls into view and the HTTPS link opens in the system browser. | Not yet run |
+| Download a slow video with “Streaming is slow. Download and play”, then Cancel; repeat and let it finish (Task 117). | “Loading video…” shows a rising percentage and bytes; Cancel stops it with no error and offers the download again; a finished download plays. | Not yet run |
+| Pin a folder, remove it on the host, open it from Places, then try Retry, Unpin and Dismiss on iPhone and iPad (Task 117). | “Remote folder unavailable” shows the reason; Retry lists the folder once it is back; Unpin removes the place and goes back; Dismiss goes back to the page shown before. | Not yet run |
+| In Open Location enter the path of a file, then a path that does not exist (Task 117). | The file opens over its folder and Back shows the folder; the missing path leaves Open Location up with the text and “No such file or folder.”. | Not yet run |
 
 ## Web routes and gate
 

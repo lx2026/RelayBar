@@ -29,6 +29,7 @@ enum HeadingTracking {
     let blocks: [String]
     @Binding var headings: [OutlineHeading]
     @Binding var jump: Int?
+    var onLink: (ReaderLink) -> Void = { _ in }
     var track: (Int?, Double) -> Void = { _, _ in }
     let save: (ReadingPosition, String?) -> Void
 
@@ -95,11 +96,17 @@ enum HeadingTracking {
       func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async
         -> WKNavigationActionPolicy
       {
-        if action.navigationType == .linkActivated, let url = action.request.url,
-          let index = MarkdownRenderer.copiedBlockIndex(from: url, referenceToken: parent.token),
-          parent.blocks.indices.contains(index)
-        {
-          UIPasteboard.general.string = parent.blocks[index]
+        if action.navigationType == .linkActivated, let url = action.request.url {
+          let link = ReaderLink.classify(url, page: mainURL, token: parent.token)
+          switch link {
+          case .copy(let index):
+            if parent.blocks.indices.contains(index) { UIPasteboard.general.string = parent.blocks[index] }
+          case .anchor(let fragment):
+            _ = try? await webView.callAsyncJavaScript(
+              ReaderLink.scrollScript, arguments: ["fragment": fragment], in: nil, contentWorld: .defaultClient)
+          default: parent.onLink(link)
+          }
+          return .cancel
         }
         return action.request.url == mainURL && action.navigationType == .other
           && action.targetFrame?.isMainFrame == true ? .allow : .cancel

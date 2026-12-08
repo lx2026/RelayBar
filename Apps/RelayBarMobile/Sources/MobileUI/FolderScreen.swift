@@ -148,6 +148,9 @@ struct FolderScreen: View {
   let actions: Registry<FileAction>?
   let open: (Route) -> Void
   @State var rows: [FileRow] = []
+  /// Why the folder did not open; Retry, Unpin for a pinned folder, and Dismiss sit beside it (Task 117).
+  @State var failure: String?
+  @State private var attempt = 0
   @State private var deletion: RemovalTarget?
   private var order: FolderOrder {
     workspace.profiles.value.folderOrder?[workspace.profile.id] ?? .modified
@@ -238,14 +241,22 @@ struct FolderScreen: View {
         target: $deletion, completed: { id in rows.removeAll { $0.id == id } },
         failure: { message = $0 })
     )
-    .background(HouseColor.paper).task(id: "\(files.generation)-\(reader?.extendedImages ?? true)") {
+    .background(HouseColor.paper).task(id: "\(files.generation)-\(reader?.extendedImages ?? true)-\(attempt)") {
       do {
         if !snapshot, let service = files.value {
           #if os(iOS)
             let offset = workspace.folderMemory.offsets[path]
           #endif
-          let listing = try await service.listing(path)
+          let listing: MobileCore.FolderListing
+          do { listing = try await service.listing(path) } catch {
+            try Task.checkCancellation()
+            rows = []
+            message = ""
+            failure = HostFileReason.describe(error)
+            return
+          }
           try Task.checkCancellation()
+          failure = nil
           rows = groupedRows(listing.rows, extendedImages: reader?.extendedImages ?? true)
           message = listing.notice
           #if os(iOS)
@@ -327,15 +338,45 @@ struct FolderScreen: View {
           ScrollView(.horizontal) { breadcrumbs }.scrollIndicators(.hidden)
             .defaultScrollAnchor(.trailing)
         }
-      } else {
+      } else if failure == nil {
         Text(
           "\(listing.shown.filter { !$0.stamp.directory }.count) files · \(listing.shown.filter { $0.stamp.directory }.count) folders"
         ).secondaryText()
       }
     }
   }
+  static let unpin = "Unpin"
+  /// Beside a folder that failed: Retry, Unpin when it is one of the host's Places (the folders the app remembers;
+  /// it keeps no recent folders to remove), and Dismiss back to what was shown before.
+  static func failureActions(pinned: Bool) -> [String] {
+    [RemoteFolderFailure.retry] + (pinned ? [unpin] : []) + [RemoteFolderFailure.dismiss]
+  }
+  private var failed: some View {
+    let pinned = workspace.canPin && workspace.pinned.contains { $0.path == path }
+    return VStack(alignment: .leading, spacing: 10) {
+      Glyph("network").font(.title2).foregroundStyle(HouseColor.muted)
+      Text(RemoteFolderFailure.title).mobileFont(20, .semibold)
+      if let failure { Text(failure).secondaryText().textSelection(.enabled) }
+      HStack(spacing: 10) {
+        ForEach(Self.failureActions(pinned: pinned), id: \.self) { title in
+          FailureButton(title: title, prominent: title == RemoteFolderFailure.retry) {
+            switch title {
+            case RemoteFolderFailure.retry:
+              failure = nil
+              attempt += 1
+            case Self.unpin:
+              workspace.togglePin(.init(path: path, directory: true))
+              workspace.back()
+            default: workspace.back()
+            }
+          }
+        }
+      }.padding(.top, 6)
+    }.padding(.vertical, 28).frame(maxWidth: .infinity, alignment: .leading)
+  }
   private var contents: some View {
     VStack(alignment: .leading, spacing: 0) {
+      if failure != nil { failed }
       if pad, let visit = history.first, (visit.path as NSString).deletingLastPathComponent == path
       {
         ContinueLine(visit: visit) { open(.recent(visit)) }
@@ -447,6 +488,19 @@ struct FolderScreen: View {
           failure: { message = $0 })
       }
     }
+  }
+}
+
+private struct FailureButton: View {
+  let title: String
+  var prominent = false
+  let action: () -> Void
+  var body: some View {
+    Button(action: action) {
+      Text(title).mobileFont(16, .semibold).lineLimit(1).padding(.horizontal, 18).frame(minHeight: 44)
+        .foregroundStyle(prominent ? HouseColor.buttonText : HouseColor.ink)
+        .background(prominent ? HouseColor.button : HouseColor.fill, in: Capsule())
+    }.buttonStyle(.plain)
   }
 }
 

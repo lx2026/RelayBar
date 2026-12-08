@@ -2,6 +2,7 @@ import PreviewSupport
 import Composition
 import HouseStyle
 import ImageIO
+import MarkdownRendering
 import MobileCore
 import SwiftUI
 import UniformTypeIdentifiers
@@ -51,6 +52,8 @@ struct ReaderScreen: View {
   @Environment(\.renderingGallery) var snapshot
   @Environment(\.splitReader) private var split
   var openFolder: (String) -> Void = { _ in }
+  /// Opens a file a link in the page points to.
+  var openDocument: (String) -> Void = { _ in }
   var orderedPaths: [String] = []
   @State private var currentHeading: Int?
   @State private var progress = 0.0
@@ -58,6 +61,9 @@ struct ReaderScreen: View {
   var galleryOutline = false
   var galleryHeadings: [String] = []
   var galleryInternet: Bool?
+  /// A link's notice or a video download's progress, for the screen gallery.
+  var galleryNotice: String?
+  var galleryFetched: Int64?
   @State private var preview: HTMLPreview?
   @State private var local: URL?
   @State private var playbackURL: URL?
@@ -76,6 +82,12 @@ struct ReaderScreen: View {
   @State private var headings: [OutlineHeading] = []
   @State private var jump: Int?
   @State private var error = ""
+  /// A short notice for a link the reader did not open; it goes after seven seconds, as in RelayBar.
+  @State private var notice: String?
+  @State private var noticeTimer: Task<Void, Never>?
+  /// Bytes of a video downloaded so far, while it is being downloaded.
+  @State private var fetched: Int64?
+  @Environment(\.openURL) private var openURL
 
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
@@ -322,6 +334,7 @@ struct ReaderScreen: View {
                     path: path, html: doc.source, files: files.value, scripts: scripts,
                     internet: allowed, host: profile.host, comments: comments)
                   page.find = find
+                  page.onLink = follow
                   page.onReady = { web in await comments.attach(web, document: doc, literal: false, files: files.value?.reviewFiles) }
                   try await page.load()
                   try Task.checkCancellation()
@@ -334,11 +347,24 @@ struct ReaderScreen: View {
             if let files = files.value,
               let media = try? MediaSource(path: path, stamp: doc.file.stamp, files: files)
             {
-              VideoReader(loader: VideoLoader(media), local: playbackURL) {
+              VideoReader(
+                loader: VideoLoader(media), local: playbackURL,
+                fetching: fetched.map { TransferProgress.describe($0, of: media.size) },
+                cancel: { preparing?.cancel() }
+              ) {
                 prepare(doc, share: nil)
               }
             } else {
               Text("Waiting for video…")
+            }
+          #else
+            if let galleryFetched {
+              VStack {
+                HouseColor.stage
+                VideoFetchStrip(
+                  progress: TransferProgress.describe(galleryFetched, of: Int64(doc.file.stamp.size ?? 0)),
+                  cancel: {})
+              }
             }
           #endif
         } else if doc.isImage {
@@ -355,7 +381,7 @@ struct ReaderScreen: View {
                     }
                   }, html: html, id: doc.id, path: path, files: files.value, position: doc.position,
                   token: doc.token, blocks: doc.codeBlocks,
-                  headings: $headings, jump: $jump,
+                  headings: $headings, jump: $jump, onLink: follow,
                   track: {
                     currentHeading = $0
                     progress = $1
@@ -408,6 +434,15 @@ struct ReaderScreen: View {
     }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).background(
       HouseColor.paper
     )
+    .overlay(alignment: .bottom) {
+      if let notice = notice ?? galleryNotice {
+        Text(notice).mobileFont(15).multilineTextAlignment(.center)
+          .padding(.horizontal, 16).padding(.vertical, 12).card(14)
+          .frame(maxWidth: 560).padding(16)
+          .accessibilityAddTraits(.isStaticText)
+          .onTapGesture { self.notice = nil }
+      }
+    }
     .onChange(of: files.generation) { comments.disconnect() }
     .task(id: phase) {
       guard !snapshot, phase == .active else { return }
@@ -476,6 +511,7 @@ struct ReaderScreen: View {
       .sheet(isPresented: $sharing) { if let local { ActivitySheet(file: local) } }
       .onDisappear {
         preparing?.cancel()
+        noticeTimer?.cancel()
         if let local { try? FileManager.default.removeItem(at: local.deletingLastPathComponent()) }
       }
     #endif
@@ -556,8 +592,11 @@ struct ReaderScreen: View {
             if doc.isVideo {
               guard let files = files.value else { throw URLError(.notConnectedToInternet) }
               let source = try MediaSource(path: path, stamp: doc.file.stamp, files: files)
+              fetched = 0
+              defer { fetched = nil }
               result = try await DownloadTracker.shared.download(
-                source, core: core, profile: profile.id)
+                source, core: core, profile: profile.id
+              ) { fetched = $0 }
             } else {
               let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
               try FileManager.default.createDirectory(
@@ -576,6 +615,36 @@ struct ReaderScreen: View {
       }
     }
   #endif
+  /// A tapped link, as RelayBar's reader takes it (Task 117). Copy and a jump within the page are done by the page.
+  func follow(_ link: ReaderLink) {
+    switch link {
+    case .copy, .anchor: return
+    case .external(let url): openURL(url)
+    case .refused(let message): show(message)
+    case .file(let target):
+      Task {
+        let result: ReaderLink =
+          if let service = files.value { await ReaderLink.open(target, from: path, files: service) }
+          else { ReaderLink.refused(ReaderLinkNotice.missing((target as NSString).lastPathComponent)) }
+        switch result {
+        case .file(let opened): openDocument(opened)
+        case .refused(let message): show(message)
+        default: break
+        }
+      }
+    }
+  }
+  private func show(_ message: String) {
+    noticeTimer?.cancel()
+    notice = message
+    #if os(iOS)
+      UIAccessibility.post(notification: .announcement, argument: message)
+    #endif
+    noticeTimer = Task {
+      try? await Task.sleep(for: .seconds(7))
+      if !Task.isCancelled { notice = nil }
+    }
+  }
   func save(_ position: ReadingPosition, _ excerpt: String?) {
     guard
       let index = profiles.value.history.firstIndex(where: {

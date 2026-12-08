@@ -124,8 +124,10 @@
         }
       }
     }
-    func download(_ source: MediaSource, core: MobileComposition, profile: UUID) async throws -> URL
-    {
+    func download(
+      _ source: MediaSource, core: MobileComposition, profile: UUID,
+      progress: @escaping @MainActor (Int64) -> Void = { _ in }
+    ) async throws -> URL {
       let scene = UUID()
       let id = prefix + scene.uuidString
       let job = Job()
@@ -160,15 +162,11 @@
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
         do {
           let url = directory.appending(path: name)
-          try Data().write(to: url)
-          let handle = try FileHandle(forWritingTo: url)
-          defer { try? handle.close() }
-          while job.done < source.size {
-            let data = try await source.read(offset: job.done, length: 1 << 20, interactive: false)
-            try handle.write(contentsOf: data)
-            job.done += Int64(data.count)
+          try await MediaDownload.copy(source, to: url) { done in
+            job.done = done
             job.system?.progress.totalUnitCount = source.size
-            job.system?.progress.completedUnitCount = job.done
+            job.system?.progress.completedUnitCount = done
+            progress(done)
           }
           return url
         } catch {
@@ -194,11 +192,16 @@
   struct VideoReader: View {
     @StateObject var loader: VideoLoader
     let local: URL?
+    /// The percentage and bytes while the video is being downloaded, as RelayBar shows them.
+    var fetching: String?
+    var cancel: () -> Void = {}
     let download: () -> Void
     var body: some View {
       VStack {
         VideoPlayer(player: loader.player)
-        if loader.offerDownload, local == nil {
+        if let fetching {
+          VideoFetchStrip(progress: fetching, cancel: cancel)
+        } else if loader.offerDownload, local == nil {
           Button("Streaming is slow. Download and play", action: download)
         }
       }.task { await loader.prepare() }
@@ -211,3 +214,23 @@
     }
   }
 #endif
+
+import HouseStyle
+import PreviewSupport
+import SwiftUI
+
+/// While a video is downloaded for playback on the device: "Loading video…", the percentage and bytes, and Cancel,
+/// in RelayBar's words (Task 117).
+struct VideoFetchStrip: View {
+  let progress: String
+  let cancel: () -> Void
+  var body: some View {
+    VStack(spacing: 8) {
+      ProgressView(TransferProgress.loadingVideo).mobileFont(15)
+      Text(progress).secondaryText().monospacedDigit()
+      Button(action: cancel) { Text("Cancel").mobileFont(15, .semibold).mobileControlTarget() }
+        .foregroundStyle(MobileAccent.link)
+    }.frame(maxWidth: .infinity).padding(.vertical, 10)
+      .accessibilityElement(children: .contain)
+  }
+}

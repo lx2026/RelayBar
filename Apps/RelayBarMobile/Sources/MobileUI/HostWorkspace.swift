@@ -337,7 +337,7 @@ struct HostWorkspace: View, WorkspaceViews {
       stack.append(route)
     }
   }
-  private func back() {
+  func back() {
     if usesPadLayout {
       if pad.previous.isEmpty { pad.primary = nil } else { pad.back() }
     } else if !stack.isEmpty {
@@ -578,7 +578,8 @@ struct HostWorkspace: View, WorkspaceViews {
       ReaderScreen(
         path: path, profile: profile, core: core, profiles: profiles, reader: readerPort,
         scriptPort: core.runtime.port(HTMLScripts.self, realm: profile.realm),
-        files: files, openFolder: { push(.folder($0)) }, orderedPaths: siblingPaths
+        files: files, openFolder: { push(.folder($0)) },
+        openDocument: { push(fresh(.document($0))) }, orderedPaths: siblingPaths
       ).id(path))
   }
   var relativeFolder: String? {
@@ -603,8 +604,30 @@ struct HostWorkspace: View, WorkspaceViews {
     }
     navigate(only)
   }
+  /// Opens a file over the folder it is in, so the folder is what Back returns to (Task 117).
+  func open(_ opening: PathOpening) {
+    searchingReader = false
+    searchFocus = 0
+    switch opening {
+    case .folder(let path): push(.folder(path))
+    case .file(_, let path):
+      if usesPadLayout {
+        pad.open(opening, file: fresh(.document(path)))
+      } else {
+        stack = Self.stack(stack, opening: opening, file: fresh(.document(path)))
+      }
+    }
+  }
+  /// The phone's pages after Go to opens a path: its folder, unless that is already on show, then the file.
+  static func stack(_ stack: [Route], opening: PathOpening, file: Route) -> [Route] {
+    switch opening {
+    case .folder(let path): return stack + [.folder(path)]
+    case .file(let folder, _): return stack + (stack.last == .folder(folder) ? [] : [.folder(folder)]) + [file]
+    }
+  }
   func navigate(_ target: Location) {
-    go = false
+    // A path keeps Go to open with what was typed until it opens, and shows why it did not (Task 117).
+    if case .path = target {} else { go = false }
     matches = []
     Task {
       do {
@@ -642,7 +665,9 @@ struct HostWorkspace: View, WorkspaceViews {
             }
             path = (parent as NSString).appendingPathComponent(value)
           }
-          push(try await remote.stat(path).directory ? .folder(path) : fresh(.document(path)))
+          let opening = try await PathOpening.open(path, files: remote)
+          go = false
+          open(opening)
         }
         message = ""
       } catch { message = error.localizedDescription }
@@ -665,6 +690,9 @@ struct GoPage: View {
   var canvas: AnyView?
   var heading: AnyView?
   var folderPath: String?
+  /// Why a path did not open, for the screen gallery.
+  var galleryMessage: String?
+  private var reason: String { galleryMessage ?? workspace.message }
   private struct Request: Equatable {
     let query: String
     let generation: Int
@@ -790,7 +818,10 @@ struct GoPage: View {
                       query = match.input
                     } else {
                       workspace.go = false
-                      workspace.push(workspace.fresh(.document(match.place.path)))
+                      workspace.open(
+                        .file(
+                          folder: (match.place.path as NSString).deletingLastPathComponent,
+                          path: match.place.path))
                     }
                   }
                   if match.place.directory == true, workspace.canPin {
@@ -799,7 +830,7 @@ struct GoPage: View {
                 }
               }
             }
-            if !workspace.message.isEmpty { Text(workspace.message).secondaryText() }
+            if !reason.isEmpty { Text(reason).secondaryText().accessibilityAddTraits(.isStaticText) }
             if !matches.isEmpty {
               Text("Choose a match").secondaryText()
               ForEach(matches.indices, id: \.self) { index in
@@ -1030,6 +1061,7 @@ struct GoPage: View {
         }
       }
       if let searchStatus { Text(searchStatus).secondaryText() }
+      if !reason.isEmpty { Text(reason).secondaryText() }
       Text("Type a name, a path such as ~/notes or a port such as :8888.").secondaryText()
     }.frame(maxWidth: 760, alignment: .leading)
   }

@@ -8,6 +8,8 @@ import WebKit
   package let web: WKWebView
   package let handler: DocumentSchemeHandler
   package var onReady: ((WKWebView) async -> Void)?
+  /// A tapped link the page does not keep to itself (Task 117).
+  package var onLink: ((ReaderLink) -> Void)?
   package weak var find: ReaderFind?
   private let demoProxy: SOCKSProxy?
   private let host: String?
@@ -103,7 +105,19 @@ import WebKit
   package func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async
     -> WKNavigationActionPolicy
   {
-    action.targetFrame?.isMainFrame == true && action.request.url == handler.scheme.mainURL
+    if action.navigationType == .linkActivated, action.targetFrame?.isMainFrame == true,
+      let url = action.request.url
+    {
+      let link = ReaderLink.classify(url, page: handler.scheme.mainURL, token: "")
+      if case .anchor(let fragment) = link {
+        _ = try? await webView.callAsyncJavaScript(
+          ReaderLink.scrollScript, arguments: ["fragment": fragment], in: nil, contentWorld: .defaultClient)
+      } else {
+        onLink?(link)
+      }
+      return .cancel
+    }
+    return action.targetFrame?.isMainFrame == true && action.request.url == handler.scheme.mainURL
       ? .allow : .cancel
   }
 }
