@@ -81,13 +81,13 @@ private actor Listing {
   func add(_ entry: DirectoryEntry, parent: String, client: SFTPClient) async throws {
     guard let name = String(data: entry.filename, encoding: .utf8), !name.isEmpty,
       ![".", ".."].contains(name),
-      !name.contains("/"), name.rangeOfCharacter(from: .controlCharacters) == nil
+      !name.containsPathByte("/"), name.rangeOfCharacter(from: .controlCharacters) == nil
     else { return }
     guard rows.count < PreviewLimits.entries else { throw CompositionError("This folder exceeds 10,000 entries.") }
     try await NameIndex.walker?.yieldToPages()
     var stamp = entry.attributes.stamp
     if let mode = entry.attributes.permissions, mode & 0o170000 == 0o120000 {
-      var path = Data((parent.hasSuffix("/") ? parent : parent + "/").utf8)
+      var path = Data((parent.utf8.last == UInt8(ascii: "/") ? parent : parent + "/").utf8)
       path.append(entry.filename)
       if let target = try? await client.stat(path) { stamp = target.stamp }
     }

@@ -157,9 +157,9 @@ public struct CommentsFile: Equatable, Sendable {
 
   /// Where the comments on `documentPath` (relative to the library, "/"-separated) are kept, relative to the library.
   public static func path(for documentPath: String) -> String {
-    let parts = documentPath.split(separator: "/", omittingEmptySubsequences: true)
-    let name = parts.last.map(String.init) ?? documentPath
-    return (parts.dropLast().map(String.init) + [folder, subfolder, name + ".json"]).joined(separator: "/")
+    let parts = documentPath.pathParts()
+    let name = parts.last ?? documentPath
+    return (parts.dropLast() + [folder, subfolder, name + ".json"]).joined(separator: "/")
   }
 
   /// Applies one change to the comments as they are now.

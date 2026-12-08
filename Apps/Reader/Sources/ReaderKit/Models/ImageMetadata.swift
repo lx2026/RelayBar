@@ -1,4 +1,3 @@
-import RemoteFileProtocol
 import Foundation
 import PreviewSupport
 
@@ -12,7 +11,6 @@ public struct ImageMetadata: Hashable, Sendable {
   public var capture: [MetadataRow]
   public var embedded: [MetadataRow]
   public var sidecarText: String?
-  public var companions: [HostCompanionText] = []
 
   public init(
     prompt: String? = nil,

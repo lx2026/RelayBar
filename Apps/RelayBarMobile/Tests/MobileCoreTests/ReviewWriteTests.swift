@@ -143,4 +143,24 @@ private struct FixtureSigner: SSHSigner {
   #expect(try Data(contentsOf: other.appending(path: "report.md.json")) == kept)
   await session.suspend()
 }
+
+/// A document whose name starts with a combining mark keeps its comments beside it, and a reserved folder followed by
+/// such a name is still refused: the path is split on the byte "/".
+@Test @MainActor func reviewPathsSplitOnTheSlashByte() async throws {
+  let peer = try OpenSSHFixture()
+  defer { peer.cleanup() }
+  try await peer.start()
+  var configuration = SessionConfiguration(host: "127.0.0.1", port: peer.port, username: NSUserName()) { _ in true }
+  configuration.signer = FixtureSigner(key: SigningKey(peer.signingKey))
+  let session = SSHSession(configuration)
+  _ = try await session.resume()
+  let client = try await session.sftp()
+  let mark = "\u{301}"
+  let folder = try await client.realpath(peer.folder.path)
+  let review = try SFTPReview(client: client, document: folder + "/\(mark)report.md")
+  #expect(review.target == folder + "/.relaybar/comments/\(mark)report.md.json")
+  #expect(review.folder == folder + "/.relaybar/comments")
+  #expect(throws: SFTPError.invalidPath) { try SFTPReview(client: client, document: folder + "/.relaybar/\(mark)report.md") }
+  await session.suspend()
+}
 #endif

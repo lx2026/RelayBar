@@ -11,9 +11,9 @@ struct SFTPReview: Sendable {
   let target: String
 
   init(client: SFTPClient, document: String) throws {
-    let components = document.split(separator: "/", omittingEmptySubsequences: false)
+    let components = document.pathParts(omittingEmpty: false)
     guard components.count >= 2, components.first == "", components.dropFirst().allSatisfy({
-      !$0.isEmpty && $0 != "." && $0 != ".." && !ReaderReservedNames.isReserved(String($0))
+      !$0.isEmpty && $0 != "." && $0 != ".." && !ReaderReservedNames.isReserved($0)
     }), document.rangeOfCharacter(from: .controlCharacters) == nil else { throw SFTPError.invalidPath }
     self.client = client
     self.document = document

@@ -202,22 +202,22 @@ package struct AssetFolder: Sendable {
     self.files = files
   }
   package func read(relative: String) async throws -> Data {
-    guard !relative.hasPrefix("/"), !relative.contains("\\"), !relative.isEmpty,
+    guard !relative.hasPathPrefix("/"), !relative.containsPathByte("\\"), !relative.isEmpty,
       relative.rangeOfCharacter(from: .controlCharacters) == nil
     else { throw CompositionError("Invalid asset path.") }
     let folder = try await files.resolve((document as NSString).deletingLastPathComponent)
-    var parts = folder.split(separator: "/").map(String.init)
-    for part in relative.split(separator: "/") {
+    var parts = folder.pathParts()
+    for part in relative.pathParts() {
       switch part {
       case ".": continue
       case "..":
         guard !parts.isEmpty else { throw CompositionError("Asset is outside the host root.") }
         parts.removeLast()
-      default: parts.append(String(part))
+      default: parts.append(part)
       }
     }
     let target = try await files.resolve("/" + parts.joined(separator: "/"))
-    guard !ReaderReservedNames.isReserved(path: relative), !ReaderReservedNames.isReserved(path: target), target.hasPrefix("/"), !target.split(separator: "/").contains("..") else {
+    guard !ReaderReservedNames.isReserved(path: relative), !ReaderReservedNames.isReserved(path: target), target.hasPathPrefix("/"), !target.pathParts().contains("..") else {
       throw CompositionError("Invalid asset path.")
     }
     return try await files.read(target, limit: Int(Format.image.descriptor.maximumBytes))

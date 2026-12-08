@@ -7,7 +7,7 @@ public enum PaperAppearance {
     public static let plugin = PluginDescriptor(
         id: "paper",
         title: "Paper Appearance",
-        summary: "Uses warm paper colours in this app. Turn it off for standard macOS colours.",
+        summary: "Uses warm paper colours in this app. Turn it off for standard system colours.",
         symbol: "paintpalette",
         isOnByDefault: true,
         features: []

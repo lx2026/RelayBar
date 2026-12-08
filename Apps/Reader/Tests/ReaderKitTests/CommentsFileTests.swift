@@ -23,6 +23,8 @@ final class CommentsFileTests: XCTestCase {
   func testTheFileLivesInTheReservedFolderBesideTheDocument() {
     XCTAssertEqual(CommentsFile.path(for: "notes/report.md"), "notes/.relaybar/comments/report.md.json")
     XCTAssertEqual(CommentsFile.path(for: "report.md"), ".relaybar/comments/report.md.json")
+    // A name that starts with a combining mark keeps its own part: the path is split on the byte "/".
+    XCTAssertEqual(CommentsFile.path(for: "notes/\u{301}report.md"), "notes/.relaybar/comments/\u{301}report.md.json")
     XCTAssertTrue(ReaderReservedNames.isReserved(".relaybar"))
     XCTAssertFalse(ReaderReservedNames.isReserved(".relaybars"))
     XCTAssertTrue(ReaderReservedNames.isReserved(".RelayBar"))

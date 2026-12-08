@@ -167,6 +167,21 @@ import XCTest
         await assertRefused { try await session.delete(sourceID: source.id, root: "/photos", targets: [targets[1], targets[1]]) }
         XCTAssertEqual(service.batches.count, 1)
     }
+    /// A kept listing's companions are worked out on first use and kept, not worked out again for every file.
+    func testAListingsCompanionsAreWorkedOutOnce() async throws {
+        let (broker, _, _, service) = try fixture()
+        defer { broker.stop() }
+        service.assetCount = 3
+        let session = broker.openSession { _ in }
+        let source = try XCTUnwrap(session.catalog().sources.first)
+        let listing = try await list(session, source: source, path: "/photos")
+        for entry in listing.entries where entry.name.hasSuffix(".jpg") {
+            _ = try await session.delete(sourceID: source.id, root: "/photos",
+                                         targets: [HostDeleteTarget(listingID: listing.id, path: entry.path)])
+        }
+        XCTAssertEqual(service.batches.map { $0.map(\.members.count) }, [[4], [4], [4]])
+        XCTAssertEqual(broker.groupingsMade, 1)
+    }
     func testDisposableLoopbackReadOnlyTransfer() async throws {
         guard let fixture = ProcessInfo.processInfo.environment["READER_SFTP_PROOF_DIR"] else {
             throw XCTSkip("Set READER_SFTP_PROOF_DIR to the disposable loopback fixture.")

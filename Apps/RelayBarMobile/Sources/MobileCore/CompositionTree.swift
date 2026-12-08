@@ -15,14 +15,6 @@ package enum Files: ServiceKey { package typealias Value = any RemoteFiles }
 package enum Readers: ServiceKey { package typealias Value = Reader }
 enum Formats: ServiceKey { typealias Value = FilePreviewRegistry<ReadRequest, ReadDocument> }
 package enum PaperSurface: ServiceKey { package typealias Value = HouseForm }
-struct PaperFeature: Feature {
-  @Offer(PaperSurface.self) var surface
-  func run(_ context: FeatureContext) async throws {
-    HousePalette.apply(.paper)
-    surface.set(.paper)
-    try context.effect("Paper appearance", cancel: { HousePalette.apply(.standard) }) {}
-  }
-}
 package enum Demand: ServiceKey { package typealias Value = SceneDemand }
 package enum Pages: ServiceKey { package typealias Value = Registry<PageKind> }
 package enum Sections: ServiceKey { package typealias Value = Registry<HomeSection> }
@@ -375,7 +367,8 @@ struct ReaderFeature: Feature {
     let policy = policy
     try runtime.set {
       if choices.plugins.isEnabled(PaperAppearance.plugin) {
-        FeatureNode("paper-appearance") { PaperFeature() }
+        // The palette itself is applied once, above, before the first window; this offers the form to the shell.
+        FeatureNode("paper-appearance") { Provide(PaperSurface.self, HouseForm.paper) }
       }
       FeatureNode("profiles") { Provide(Profiles.self, preferences) }
       FeatureNode("trust") { Provide(Trust.self, pins) }
@@ -494,11 +487,12 @@ extension MobileComposition {
   /// choices, its saved password, pinned host key and website data, its cached files and its search index.
   /// Files on the host do not change.
   package func removeHost(_ id: UUID) async throws {
-    guard preferences.value.hosts.contains(where: { $0.id == id }) else { return }
+    guard let profile = preferences.value.hosts.first(where: { $0.id == id }) else { return }
     try forgetPassword(id.uuidString)
     try preferences.update { $0.forget(host: id) }
     attempts[id] = nil
     await runtime.settled()
+    runtime.forgetPorts(realm: profile.realm)
     try pins.update { $0[id.uuidString] = nil }
     try await cache.clear(id)
     NameIndex.prune(directory: searchDirectory, choices: preferences.value)

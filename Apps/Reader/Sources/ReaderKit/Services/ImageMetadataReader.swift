@@ -17,20 +17,18 @@ public enum ImageMetadataReader {
         var result: ImageMetadata
         if let local = await remoteClient.cachedMedia(photo) {
           result = await readEmbedded(photo: local, videoMetadata: videoMetadata)
-          result.companions = await remoteClient.companionText(photo)
-          result.sidecarText = result.companions.first { $0.name == photo.sidecar?.url.lastPathComponent }?.text
+          result.sidecarText = await remoteSidecarText(photo, remoteClient)
         } else { result = ImageMetadata(identity: identityRows(for: photo, properties: [:])) }
         result.identity.append(MetadataRow(label: "Source", value: remote.source.name))
         return result
       }
       var result: ImageMetadata
       if remote.limitedHost {
-        // No helper to read it on the host: the original fetched for showing is read here, with its companions.
+        // No helper to read it on the host: the original fetched for showing is read here, with the companion shown.
         do {
           let local = try await remoteClient.resolve(photo, includeCompanions: false, allowVideo: false)
           result = await readEmbedded(photo: local, videoMetadata: videoMetadata)
-          result.companions = await remoteClient.companionText(photo)
-          result.sidecarText = result.companions.first { $0.name == photo.sidecar?.url.lastPathComponent }?.text
+          result.sidecarText = await remoteSidecarText(photo, remoteClient)
         } catch {
           result = ImageMetadata(identity: identityRows(for: photo, properties: [:]))
           result.identity.append(MetadataRow(label: "Preview", value: error.localizedDescription))
@@ -53,7 +51,6 @@ public enum ImageMetadataReader {
         result.capture = ai.capture
         result.prompt = ai.prompt; result.negativePrompt = ai.negativePrompt; result.aiGeneration = ai.rows
         result.sidecarText = preview.sidecar
-        result.companions = preview.companions ?? []
       } catch {
         result = ImageMetadata(identity: identityRows(for: photo, properties: [:]))
         result.identity.append(MetadataRow(label: "Preview", value: error.localizedDescription))
@@ -63,17 +60,33 @@ public enum ImageMetadataReader {
       return result
     }
     var result = await readEmbedded(photo: photo, videoMetadata: videoMetadata)
-    result.companions = await Task.detached(priority: .userInitiated) {
-      var remaining = PreviewLimits.companionCharacters, texts: [HostCompanionText] = []
-      for file in photo.companions.prefix(PreviewLimits.companions) {
-        guard remaining > 0 else { break }
-        let text = PreviewLimits.companionText(SidecarReader.read(file), remaining: &remaining)
-        texts.append(HostCompanionText(name: file.url.lastPathComponent, text: text))
-      }
-      return texts
-    }.value
-    result.sidecarText = result.companions.first { $0.name == photo.sidecar?.url.lastPathComponent }?.text
+    if let shown = shownCompanion(photo)?.companions.first {
+      result.sidecarText = await Task.detached(priority: .userInitiated) {
+        var remaining = PreviewLimits.companionCharacters
+        return PreviewLimits.companionText(SidecarReader.read(shown), remaining: &remaining)
+      }.value
+    }
     return result
+  }
+
+  /// The photo with only the companion the details rail shows: its sidecar, when it is among the first
+  /// `PreviewLimits.companions` companions. The other companions are not read for the rail.
+  static func shownCompanion(_ photo: PhotoItem) -> PhotoItem? {
+    guard let name = photo.sidecar?.url.lastPathComponent,
+          let file = photo.companions.prefix(PreviewLimits.companions).first(where: { $0.url.lastPathComponent == name })
+    else { return nil }
+    var shown = photo
+    shown.companions = [file]
+    if let remote = photo.remote {
+      guard let entry = remote.companions.prefix(PreviewLimits.companions).first(where: { $0.name == name }) else { return nil }
+      shown.remote?.companions = [entry]
+    }
+    return shown
+  }
+
+  private static func remoteSidecarText(_ photo: PhotoItem, _ client: any RemoteFileReading) async -> String? {
+    guard let shown = shownCompanion(photo) else { return nil }
+    return await client.companionText(shown).first?.text
   }
 
   private static func readEmbedded(photo: PhotoItem, videoMetadata: VideoMetadataReader) async -> ImageMetadata {

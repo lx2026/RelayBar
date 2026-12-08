@@ -101,6 +101,7 @@ private func jsonFile(_ text: String) -> CachedFile {
 
   #expect(forgotten == [profile.id.uuidString])
   #expect(core.runtime.status(profile.realm) == nil)
+  #expect(core.runtime.port(Readers.self, realm: profile.realm) !== readers, "the removed host's ports are let go")
   #expect(prefs.value.hosts == [other] && prefs.value.lastHost == nil)
   #expect(pins.value.keys.sorted() == [other.id.uuidString])
   for name in ["preferences.json", "trust.json"] {

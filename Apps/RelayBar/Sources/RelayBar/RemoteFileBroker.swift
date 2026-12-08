@@ -37,7 +37,11 @@ final class RemoteFileBroker {
         /// For a listing made over SFTP alone, on a host with no Python 3: each entry as `ls -la` printed it, which
         /// is what the SFTP checks before a copy or a delete compare against.
         var sftp: [String: RemoteFileEntry]? = nil
+        /// Each media file's companions, worked out from `entries` when first asked for and kept with the listing.
+        var groups: [String: [HostEntry]]? = nil
     }
+    /// How many times a listing's companions were worked out; a listing's grouping is made once.
+    private(set) var groupingsMade = 0
 
     init(catalog: RemoteServerCatalog = .appDefault(),
          tunnels: @escaping () -> [Tunnel] = { [] },
@@ -174,10 +178,21 @@ final class RemoteFileBroker {
     }
 
     /// The listed primary file `name` at `path`, followed by its companions, as the helper is given them.
-    private func members(_ listing: Listing?, name: String, path: String) throws -> [HostEntry] {
-        guard let listing, let entry = listing.entries.first(where: { !$0.directory && $0.name == name && $0.path == path }),
+    private func members(_ listingID: UUID, name: String, path: String) throws -> [HostEntry] {
+        guard let listing = listings[listingID],
+              let entry = listing.entries.first(where: { !$0.directory && $0.name == name && $0.path == path }),
               AssetCompanionNames.isPrimary(entry.name) else { throw HostError(Self.staleDownload) }
-        return [entry] + Self.companions(for: entry, entries: listing.entries)
+        return [entry] + (groups(listingID)?[entry.path] ?? [])
+    }
+
+    /// The companions of each media file in a kept listing, worked out once and kept with it.
+    private func groups(_ listingID: UUID) -> [String: [HostEntry]]? {
+        guard let listing = listings[listingID] else { return nil }
+        if let groups = listing.groups { return groups }
+        let groups = Self.companionGroups(listing.entries)
+        groupingsMade += 1
+        listings[listingID]?.groups = groups
+        return groups
     }
 
     private func openLibrary(_ sourceID: String, _ path: String, _ session: UUID) -> UUID {
@@ -334,7 +349,7 @@ final class RemoteFileBroker {
             guard let listing else { throw HostError(RemoteFileBroker.staleDownload) }
             guard listing.sftp == nil else { throw HostError(ReaderRemoteHelper.missingPython) }
             var input = HostAssetInput(action: "preview", root: listing.path)
-            input.members = try broker.members(listing, name: name, path: path)
+            input.members = try broker.members(listingID, name: name, path: path)
             guard AssetCompanionNames.isMedia(name) else { throw HostError(RemoteFileBroker.staleDownload) }
             input.pixels = pixels; input.fingerprint = fingerprint
             return try await broker.helper(self, listing.sourceID, input)
@@ -350,7 +365,7 @@ final class RemoteFileBroker {
             input.recordID = recordID
             switch change {
             case .archive:
-                input.members = try broker.members(listing, name: name, path: path)
+                input.members = try broker.members(listingID, name: name, path: path)
                 guard path.hasPrefix(root == "/" ? "/" : root + "/") else { throw HostError("Asset is outside this folder.") }
             case .restore:
                 guard recordID != nil else { throw HostError("Choose an archived asset.") }
@@ -378,7 +393,6 @@ final class RemoteFileBroker {
                 return try await broker.sftpDelete(self, sourceID, server, root, targets)
             }
             var batch: [HostAssetInput] = []
-            var groups: [UUID: [String: [HostEntry]]] = [:]
             for target in targets {
                 guard let listing = broker.listings[target.listingID], listing.sourceID == sourceID,
                       let entry = listing.entries.first(where: { $0.path == target.path && !$0.directory }),
@@ -386,8 +400,7 @@ final class RemoteFileBroker {
                     throw HostError(RemoteFileBroker.staleDelete)
                 }
                 var asset = HostAssetInput(action: "delete", root: root)
-                if groups[target.listingID] == nil { groups[target.listingID] = RemoteFileBroker.companionGroups(listing.entries) }
-                asset.members = [entry] + (groups[target.listingID]?[entry.path] ?? [])
+                asset.members = [entry] + (broker.groups(target.listingID)?[entry.path] ?? [])
                 asset.recordID = target.recordID
                 batch.append(asset)
             }
@@ -516,13 +529,12 @@ final class RemoteFileBroker {
     // MARK: Hosts without Python 3
 
     /// Delete on a host with no Python 3: each regular file of an item's group is checked with an SFTP stat against
-    /// what `ls -la` printed, then removed with `sftp rm`. A folder, or an item whose check fails, is reported on its
-    /// own and left.
+    /// what `ls -la` printed, then removed with `sftp rm`; a file with no companions has only the delete's own check.
+    /// A folder, or an item whose check fails, is reported on its own and left.
     private func sftpDelete(_ session: Session, _ sourceID: String, _ server: RemoteServer, _ root: String,
                             _ targets: [HostDeleteTarget]) async throws -> [HostDeleteOutcome] {
         struct Item { let path: String; var members: [RemoteFileEntry] = []; var refusal: String? }
         var items: [Item] = []
-        var groups: [UUID: [String: [HostEntry]]] = [:]
         for target in targets {
             guard let listing = listings[target.listingID], listing.sourceID == sourceID, let sftp = listing.sftp,
                   let entry = listing.entries.first(where: { $0.path == target.path }),
@@ -534,8 +546,7 @@ final class RemoteFileBroker {
                 items.append(Item(path: entry.path, refusal: "The folder was not deleted. Only listed regular files can be deleted."))
                 continue
             }
-            if groups[target.listingID] == nil { groups[target.listingID] = Self.companionGroups(listing.entries) }
-            let members = ([entry] + (groups[target.listingID]?[entry.path] ?? [])).map { sftp[$0.path] }
+            let members = ([entry] + (groups(target.listingID)?[entry.path] ?? [])).map { sftp[$0.path] }
             if members.contains(where: { $0?.kind != .file }) {
                 items.append(Item(path: entry.path, refusal: Self.staleDelete))
             } else { items.append(Item(path: entry.path, members: members.compactMap { $0 })) }
@@ -547,9 +558,12 @@ final class RemoteFileBroker {
                 if let refusal = item.refusal { outcomes.append(HostDeleteOutcome(path: item.path, error: refusal)); continue }
                 var deleted: [String] = []
                 do {
-                    // The whole group is checked before any of it is removed.
-                    for member in item.members {
-                        try await Self.sftpUnchanged(service, server, member, changed: RemoteFileError.deleteTargetChanged)
+                    // The whole group is checked before any of it is removed. A file on its own is checked once,
+                    // by the delete itself.
+                    if item.members.count > 1 {
+                        for member in item.members {
+                            try await Self.sftpUnchanged(service, server, member, changed: RemoteFileError.deleteTargetChanged)
+                        }
                     }
                     for member in item.members {
                         try await service.delete(server: server, entry: member)

@@ -16,7 +16,7 @@ package actor DocumentScheme {
     var components = URLComponents()
     components.scheme = "relay-document"
     components.host = UUID().uuidString.lowercased()
-    components.path = path.hasPrefix("/") ? path : "/" + path
+    components.path = path.hasPathPrefix("/") ? path : "/" + path
     mainURL = components.url!
   }
   package func response(for url: URL, html: String, files: (any RemoteFiles)?) async throws -> (
@@ -51,15 +51,15 @@ package actor DocumentScheme {
   private func asset(at path: String, files: any RemoteFiles) async throws -> Data {
     if let data = assets[path] { return data }
     let directory = (mainURL.path(percentEncoded: false) as NSString).deletingLastPathComponent
-    guard !path.split(separator: "/").contains(".."), !path.contains("\\"),
-      path.hasPrefix(directory == "/" ? "/" : directory + "/")
+    guard !path.pathParts().contains(".."), !path.containsPathByte("\\"),
+      path.hasPathPrefix(directory == "/" ? "/" : directory + "/")
     else { throw URLError(.noPermissionsToReadFile) }
     guard requested.contains(path) || requested.count < PreviewLimits.requests
     else { throw URLError(.dataLengthExceedsMaximum) }
     requested.insert(path)
     let root = try await files.resolve(directory)
     let target = try await files.resolve(path)
-    guard !ReaderReservedNames.isReserved(path: path), !ReaderReservedNames.isReserved(path: target), target.hasPrefix(root == "/" ? "/" : root + "/") else { throw URLError(.noPermissionsToReadFile) }
+    guard !ReaderReservedNames.isReserved(path: path), !ReaderReservedNames.isReserved(path: target), target.hasPathPrefix(root == "/" ? "/" : root + "/") else { throw URLError(.noPermissionsToReadFile) }
     let limit = min(PreviewLimits.asset, PreviewLimits.page - totalBytes)
     let data = try await files.read(target, limit: limit)
     // Another request for this path may have finished during the read.

@@ -113,7 +113,7 @@ final class NoPythonHostTests: XCTestCase {
         XCTAssertEqual(shown?.width, 64)
         let details = await ImageMetadataReader.read(photo: image, remoteClient: fixture.client, remotePreview: fixture.client)
         XCTAssertTrue(details.identity.contains(MetadataRow(label: "Dimensions", value: "64 × 48")))
-        XCTAssertEqual(details.companions.map(\.name), ["a.json"])
+        XCTAssertEqual(details.sidecarText?.contains("harbour at dusk"), true, "the details show the sidecar, a.json")
         XCTAssertFalse(details.identity.contains { $0.label == "Preview" })
         do {
             _ = try await fixture.client.preview(image, pixels: 512)
@@ -171,6 +171,8 @@ final class NoPythonHostTests: XCTestCase {
         }
         let actions = await fixture.host.takeActions()
         XCTAssertEqual(actions.filter { $0.hasPrefix("rm") }, ["rm /docs/a.png", "rm /docs/a.json"])
+        // A group is checked whole before any of it goes, and each delete checks its file again.
+        XCTAssertEqual(actions.filter { $0.hasPrefix("stat") }, ["stat /docs/a.png", "stat /docs/a.json", "stat /docs/a.png", "stat /docs/a.json"])
         XCTAssertFalse(actions.contains { $0.hasPrefix("helper") })
 
         // A folder is refused on its own; the file beside it in the same batch is deleted.
@@ -182,6 +184,9 @@ final class NoPythonHostTests: XCTestCase {
         XCTAssertNil(outcomes[1].error)
         XCTAssertTrue(FileManager.default.fileExists(atPath: fixture.folder.appendingPathComponent("docs/sub/inside.txt").path))
         XCTAssertFalse(FileManager.default.fileExists(atPath: fixture.folder.appendingPathComponent("docs/notes.md").path))
+        // A file with no companions is checked once, by its delete.
+        let single = await fixture.host.takeActions()
+        XCTAssertEqual(single.filter { $0.hasPrefix("stat") }, ["stat /docs/notes.md"])
     }
 
     func testAHelperFailureThatIsNotMissingPythonStaysAnError() async throws {

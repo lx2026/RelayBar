@@ -29,7 +29,10 @@ final class TunnelProfileRuntime {
     private let processTerminationGracePeriod: TimeInterval
     private let controlOutputLimit = 64 * 1_024
     private let masterErrorOutputLimit = 16 * 1_024
+    /// A forwarded Unix socket's path, which ssh binds as given.
     private let localSocketPathLimit = 103
+    /// The control socket's path, which OpenSSH first binds with a 17-byte temporary suffix: the file session's limit.
+    private let controlSocketPathLimit = RemoteFileSSHSession.maximumControlSocketPathByteCount
     private let work = EffectScope()
     // Reaping stays admitted until every cancelled child has actually exited.
     private let reapers = EffectScope()
@@ -830,7 +833,7 @@ final class TunnelProfileRuntime {
             attributes: [.posixPermissions: 0o700]
         )
         let socket = directory.appendingPathComponent("control")
-        guard socket.path.utf8.count <= localSocketPathLimit else {
+        guard socket.path.utf8.count <= controlSocketPathLimit else {
             try? FileManager.default.removeItem(at: directory)
             throw TunnelStoreError.controlPathTooLong
         }

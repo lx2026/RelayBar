@@ -1,5 +1,6 @@
 import Foundation
 import CompositionFixtures
+import RemoteFileProtocol
 import SwiftData
 import XCTest
 @testable import ReaderKit
@@ -64,8 +65,9 @@ final class AssetTests: XCTestCase {
     let id = UUID()
     let photo = try XCTUnwrap(FileScanner.scan(rootURL: root, rootID: id).photos.first)
     let metadata = await ImageMetadataReader.read(photo: photo)
-    XCTAssertEqual(Set(metadata.companions.map(\.name)), Set(names.dropFirst()))
-    XCTAssertEqual(metadata.companions.first { $0.name == "name1.qqq.txt" }?.text, "image-data")
+    // The group holds every companion; the details rail shows the sidecar's text and reads no other companion.
+    XCTAssertEqual(Set(photo.companions.map(\.url.lastPathComponent)), Set(names.dropFirst()))
+    XCTAssertEqual(metadata.sidecarText, SidecarReader.read(try XCTUnwrap(photo.sidecar)))
     try ArchiveService.archive(photo, root: root)
     let archived = try XCTUnwrap(FileScanner.scan(rootURL: root, rootID: id).photos.first)
     XCTAssertEqual(archived.exportMembers.count, 5)
@@ -420,4 +422,39 @@ final class AssetTests: XCTestCase {
     XCTAssertNotNil(store.visiblePhotos.first?.sidecar)
     await store.shutdown()
   }
+
+  /// On a host without a helper the details rail asks for the one companion it shows, not the whole group.
+  func testDetailsRailReadsOnlyTheShownCompanionFromAHostWithoutAHelper() async throws {
+    let names = ["a.txt", "a.json", "b.json"]
+    var photo = PhotoItem(id: "/photos/a.png", rootID: UUID(), url: URL(fileURLWithPath: "/fixture/photos/a.png"),
+                          relativePath: "/photos/a.png", folderRelativePath: "/photos", name: "a.png", format: .png, fileSize: 10,
+                          createdAt: nil, modifiedAt: nil, fileIdentifier: nil,
+                          companions: names.map { AssetFile(url: URL(fileURLWithPath: "/fixture/photos/" + $0), relativePath: "/photos/" + $0,
+                                                           size: 2, modifiedAt: nil, identifier: nil) })
+    var remote = RemoteAssetReference(source: HostSource(id: String(repeating: "a", count: 64), name: "Companion fixture"),
+      listingID: UUID(), entry: HostEntry(name: "a.png", path: "/photos/a.png", directory: false, size: 10, modified: "1"),
+      companions: names.map { HostEntry(name: $0, path: "/photos/" + $0, directory: false, size: 2, modified: "1") })
+    remote.limitedHost = true
+    photo.remote = remote
+    let files = CompanionReads(local: photo)
+    let metadata = await ImageMetadataReader.read(photo: photo, remoteClient: files)
+    XCTAssertEqual(metadata.sidecarText, "text of a.json")
+    let requests = await files.requests
+    XCTAssertEqual(requests, [["a.json"]])
+  }
+}
+
+private actor CompanionReads: RemoteFileReading {
+  let local: PhotoItem
+  private(set) var requests: [[String]] = []
+  init(local: PhotoItem) { self.local = local }
+  func resolve(_ photo: PhotoItem, includeCompanions: Bool, allowVideo: Bool, priority: Int) async throws -> PhotoItem { local }
+  func documentStats(source: HostSource, root: String, paths: [String]) async throws -> [HostEntry] { [] }
+  func cachedMedia(_ photo: PhotoItem) async -> PhotoItem? { nil }
+  func companionText(_ photo: PhotoItem) async -> [HostCompanionText] {
+    let names = photo.remote?.companions.map(\.name) ?? []
+    requests.append(names)
+    return names.map { HostCompanionText(name: $0, text: "text of " + $0) }
+  }
+  func pin(_ photo: PhotoItem?) async {}
 }

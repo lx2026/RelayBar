@@ -10,7 +10,7 @@ public struct RemoteAssetReference: Hashable, Sendable {
   public let source: HostSource
   public let listingID: UUID
   public let entry: HostEntry
-  public let companions: [HostEntry]
+  public internal(set) var companions: [HostEntry]
   public var sidecar: HostEntry? { companions.first { ($0.name as NSString).pathExtension.lowercased() == "json" } }
   public var archiveRoot: String? = nil
   public var recordID: UUID? = nil

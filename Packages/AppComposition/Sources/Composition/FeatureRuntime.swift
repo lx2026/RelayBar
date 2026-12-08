@@ -224,6 +224,12 @@ public final class FeatureRuntime: ObservableObject {
         return port
     }
 
+    /// Lets go of the ports kept for `realm`, when its isolating node is gone for good. Whoever still holds one keeps it;
+    /// it no longer follows the slot, and asking for the port again makes a new one.
+    public func forgetPorts(realm: String) {
+        ports = ports.filter { $0.key.realm != realm }
+    }
+
     // MARK: Slots
 
     func publish(owner: String?, generation: UInt64, key: ObjectIdentifier, name: String, value: Any) {
