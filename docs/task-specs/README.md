@@ -37,6 +37,10 @@ Completion does not authorize a commit, push, release, or deployment. Follow [`A
 
 - [Task 108 — Nothing the separate reader did is lost](108-nothing-the-separate-reader-did-is-lost.md) — proposed; a list of everything the separate reader app did at its last build, each row proven in the installed app, and a fix for every row that differs
 
+- [Task 109 — The file window does what the Remote Files window did](109-the-file-window-does-what-the-remote-files-window-did.md) — proposed; the comparison for Task 108 found nine things the earlier Remote Files window did that the file window does not, and more that lost a step; the owner's choices of 2026-12-08 are in it.
+
+- [Task 110 — Closing the file window keeps the reader](110-closing-the-file-window-keeps-the-reader.md) — proposed; chosen by the owner on 2026-12-08: closing hides the window and the reader keeps its folder, view choices, undo history and running work until RelayBar quits.
+
 - [Task 100 — One file window](100-one-file-window.md) — installed and tested on a live host without a click as RelayBar 2.0.0 (40) on 2026-12-06; what only the window shows is the owner's to see; the reader takes over upload, unlimited download and hosts without Python 3, and the Remote Files window is removed; see the [verification record](../verification/100-one-file-window.md)
 
 - [Task 102 — JSON colour and saved-host removal on mobile](102-mobile-json-colour-and-host-removal.md) — implemented; device install open; the mobile JSON page and Remove Saved Host follow the reader's
