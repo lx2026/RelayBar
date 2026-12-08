@@ -71,12 +71,13 @@ separate app, in its own process; see Reader window below.
 - **Remote Files…** in the list's footer opens the reader on its start page
   ([Reader](reader.md#start-page)), closes the popover and brings RelayBar
   forward over the app in front, with the file window key. Its help reads "Open a folder on a
-  saved SSH server" and its accessibility hint "Opens the RelayBar window".
+  saved SSH server" and its accessibility hint "Opens the Remote Files window".
 - Settings has a Plugins row whose button opens or focuses the Plugins window described in [Composition](../shared/composition.md).
 - The gear button in the list header, or Command-comma while the popover is
   open, opens the **RelayBar Settings** window, or focuses it when it is already
   open, and brings RelayBar forward over the app in front. The Plugins window
-  does the same. The window is titled and closable, not
+  does the same; it can be minimised, and when the reader is not running it
+  starts it with its window closed, so the reader's plugins are on the map. The window is titled and closable, not
   resizable, 480 points wide and always exactly as tall as its content: it
   grows and shrinks, keeping its title bar in place, when a Launch at Login
   note or an update status line appears, and it never
