@@ -25,6 +25,8 @@ private struct PeerOptions: Sendable {
     var onForward: (@Sendable (Channel) -> Void)?
     var shortReplies = true
     var entryCount = 1
+    /// The names a listing returns, in place of `entryCount` copies of one placeholder name.
+    var listedNames: [[UInt8]]?
     var onRead: @Sendable (UInt64, Int) -> Void = { _, _ in }
     var onListPage: @Sendable (Int) -> Void = { _ in }
     var onPath: @Sendable (UInt8, [UInt8]) -> Void = { _, _ in }
@@ -169,13 +171,13 @@ private final class SFTPPeer: ChannelInboundHandler {
                 }
             case 12:
                 options.onListPage(listed)
-                let count = min(100, options.entryCount - listed)
+                let count = min(100, (options.listedNames?.count ?? options.entryCount) - listed)
                 if count == 0 { payload = status(id, 1); break }
                 payload.writeInteger(UInt8(104))
                 payload.writeInteger(id)
                 payload.writeInteger(UInt32(count))
-                for _ in 0..<count {
-                    payload.putString([255])
+                for offset in 0..<count {
+                    payload.putString(options.listedNames?[listed + offset] ?? [255])
                     payload.putString([])
                     payload.writeInteger(UInt32(0))
                 }
@@ -314,6 +316,35 @@ private func scriptedServer(_ options: PeerOptions = .init(), onProbe: @escaping
         #expect(delivered.withLock { $0 } == result.count)
         #expect(result.truncated == (limit < 10_001))
     }
+    await session.suspend()
+}
+
+/// A hostile host controls every name it lists. Each is checked on its bytes: a "/" followed by a combining mark is one
+/// Swift character but still the byte "/", so `../` plus a mark, or `a/` plus a mark and `b`, would leave the folder once
+/// joined to it. A name that only starts with a combining mark is an ordinary name.
+@Test func aListedNameIsCheckedOnItsBytes() async throws {
+    let mark = Array("\u{301}".utf8)
+    let accepted: [[UInt8]] = [mark + Array("x.md".utf8), Array(".".utf8) + mark, Array("..".utf8) + mark,
+                               Array("e".utf8) + mark + Array(".md".utf8), Array("\u{e9}.md".utf8)]
+    let refused: [[UInt8]] = [Array("../".utf8) + mark, Array("a/".utf8) + mark + Array("b".utf8),
+                              Array("/".utf8) + mark, Array(".".utf8), Array("..".utf8), [], Array("a\u{7}".utf8),
+                              Array(repeating: UInt8(ascii: "a"), count: 4097)]
+    for name in refused { #expect(!SFTPClient.acceptsListedName(name), "\(name)") }
+    for name in accepted { #expect(SFTPClient.acceptsListedName(name), "\(name)") }
+    // The character check this replaces passed the first two refused names.
+    #expect(!String(decoding: Array("../".utf8) + mark, as: UTF8.self).contains("/"))
+    #expect(!String(decoding: Array("a/".utf8) + mark + Array("b".utf8), as: UTF8.self).contains("/"))
+
+    let server = try await scriptedServer(.init(listedNames: refused + accepted))
+    defer { server.close(promise: nil) }
+    let port = UInt16(try #require(server.localAddress?.port))
+    let session = SSHSession(.init(host: "127.0.0.1", port: port, username: "test") { _ in true })
+    _ = try await session.resume()
+    let client = try await session.sftp()
+    let names = OSAllocatedUnfairLock(initialState: [[UInt8]]())
+    let result = try await client.list("/") { entry in names.withLock { $0.append(Array(entry.filename)) } }
+    #expect(result.count == accepted.count)
+    #expect(names.withLock { $0 } == accepted, "Only the names that stay in the folder are delivered, each spelling as sent")
     await session.suspend()
 }
 

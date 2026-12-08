@@ -340,9 +340,10 @@ package func groupedRows(_ rows: [FileRow], extendedImages: Bool = true) -> [Fil
   let names = rows.filter { !$0.stamp.directory }.map(\.name)
   let groups = AssetCompanionNames.groups(
     media: names.filter { AssetCompanionNames.isMedia($0, extendedImages: extendedImages) }, files: names)
-  let companions = Set(groups.values.flatMap { $0 })
+  // By byte: a file whose name is another Unicode spelling of a companion is its own file and stays in the list.
+  let companions = Set(groups.values.flatMap { $0 }.map(\.pathKey))
   return rows.compactMap { row in
-    guard row.stamp.directory || !companions.contains(row.name) else { return nil }
+    guard row.stamp.directory || !companions.contains(row.name.pathKey) else { return nil }
     var owner = row
     owner.companions = groups[row.name] ?? []
     return owner

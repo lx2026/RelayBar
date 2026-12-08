@@ -13,6 +13,8 @@ Branch `refactor/one-mac-package`, made from `5641ba5`, 2026-12-08. Everything b
 | `504b1b8`, `42eea0d` | 5. AppComposition at macOS 14, then the macOS 13 colour tracking removed |
 | `9d1f8c8` | 6. Test helpers |
 | `5ac7910` | 7. Code nothing calls |
+| `917cf42` | 8. The broker compares remote paths by byte |
+| the commit that adds section 9 | 9. The mobile app and the transport compare names and paths by byte |
 | this record | — |
 
 ## 1. Defects
@@ -101,6 +103,61 @@ Each test was run with the old checks put back (only the additive helper kept) a
 With the change the live run passed 9 of 9 (`test_exit_code` 0). `./scripts/test.sh all` (warnings are errors) passed: RelayTransport 47; AppComposition Markdown 59 (2 skipped), DocumentReview 13, CompositionTests 90 (2); RelayBarTests 412 (35); ReaderKitTests 401 (13); RelayBarMobile 6 and 84. `./scripts/test.sh parity`: 46 rows, 0 to fix. `git diff --check` clean. Nothing was installed or run on screen; the installed app's `--check-remote-files` with such a name is not done here.
 
 The mobile app already splits and compares these paths by byte (`SFTPReview`, `DocumentScheme`, the reader's asset folder) and needs no change for this item. Seen there and not changed, as outside this item: `SFTPClient`'s directory reading in RelayTransport refuses a name with `/` through `String.contains`, which misses a `/` before a combining mark; and the mobile `FileSearch` filters by `hasPrefix`.
+
+## 9. The mobile app and the transport compare names and paths by byte
+
+Branch `fix/mobile-paths-by-byte`, made from `0c9a2b8`. RelayBar already behaves this way after item 8; the one shared change below (companion grouping) also reaches RelayBar's delete and archive. The mobile app uses DocumentReview's `isSamePath`, `isPath(inside:)`, `hasPathPrefix`, `pathParts` and `PathKey`. RelayTransport sits below AppComposition and cannot import them, so its check is a byte test of its own; AssetGrouping does not depend on DocumentReview, so it compares `utf8` directly rather than add that dependency.
+
+| Check | Before (by character) | Now (by byte) |
+| --- | --- | --- |
+| A listed name, `SFTPClient.list` (transport, used by the mobile app only) | `String.contains("/")`, which misses a `/` followed by a combining mark, so a host could list `../`+mark or `a/`+mark+`b`; `.` and `..` by `!=` | `acceptsListedName`: no `/` byte, not the bytes `.` or `..`, not empty, at most 4,096 bytes, no control character (unchanged) |
+| A browsed folder joining a place, `NameIndex.observed` | `folder == root \|\| folder.hasPrefix(root + "/")`: refused a folder whose name starts with a mark directly in the place; took a folder in another spelling of the place's path; its parts split by character | `isSamePath` or `isPath(inside:)`, parts by byte; a part that starts with `.` is still refused as before |
+| The folder resolving to itself, and the rebuilt path matching it, in `observed` | `==` | `isSamePath` |
+| A pinned place resolving to itself, `canList` | `==`: a place that is a link to another spelling of its path was listed | `isSamePath` |
+| A document resolving to itself before its text is read, `indexBodies` | `==`: a document that is a link to another spelling was read | `isSamePath` |
+| Which place's cache keeps a document's text | `hasPrefix(root + "/")` | `isPath(inside:)` |
+| Depth of a folder below its place, `apply` | `split(separator: "/")` by character, which under-counts a `/`+mark | `pathParts()` |
+| Subtrees of a folder the host no longer lists, `apply` | `hasPrefix` and a character split | `hasPathPrefix` and a byte split |
+| A hit's path relative to its place, `prepareNames` | cut by the root's character count, which ate a leading mark | cut by its byte count |
+| Companion grouping, `AssetCompanionNames.groups` (both apps; RelayBar's delete and archive take a picture's group as its members) | `Set<String>` and `String` keys: a sidecar in another spelling of the picture's name was its companion, and two pictures whose names differ only in spelling shared one group, so deleting one deleted the other's sidecar | names still matched as characters, then the match must be the owner's own bytes; an owner with another spelling among the owners gets no companions; `validArchiveMembers` follows |
+| A row hidden as a companion in the mobile folder list, `groupedRows` | `Set<String>`: a file in another spelling of a companion was hidden | `PathKey` |
+
+No check takes anything it refused before except a name that starts with a combining mark inside the place: every new condition is the old one and a byte condition, or splits at more places than before. The few that refuse more than the character check did, beyond another spelling: a browsed folder spelled as its place plus a trailing `/` no longer joins the place (it never names a folder of its own); a `/`+mark part now counts toward the depth limit.
+
+Looked at and left:
+
+| Where | Why |
+| --- | --- |
+| `TransportAdapter.swift:82-84`, the mobile listing | Already a byte check for `/` (item 1); `[".", ".."].contains(name)` is equal by byte, since nothing else is canonically equal to `.` or `..`. |
+| `SFTPClient.swift` `realpath`, `home`, `remove`; `SFTPPacket.swift:86` `pathPacket`; `SFTPFileFingerprint` | Bytes already: the first byte is `/`, the fingerprint's path is `Data` compared with `==`. |
+| `Reader.swift:205-220` `AssetFolder`, `DocumentScheme.swift:54-62`, `SFTPReview.swift:14` | By byte since item 1. `case "."`/`case ".."` and `contains("..")` on a byte-split part are equal by byte for the same reason as above. |
+| `HostPaths.swift:70` `ReaderLink.open` | The character cut only shapes the notice's text; what opens is the link's own path through `stat` and `resolve`, and the reserved-name checks are by part. |
+| `HostPaths.swift:58`, a link to the page itself | `==` on paths decides only whether a link is a jump within the page. |
+| `Places.swift:80-93` completion, `HostWorkspace.swift` input parsing, `Registries.swift:119-179`, `Stores.swift:264` | The person's own typing, not names from the host; `Stores.swift:264` is a host name. |
+| `FileSearch.swift:173` `pins.filter { $0 != home }`; `FileSearch.swift:465` `$0.name == name`; the index's `[String: …]` keys (`trees`, `tree.folders`, `candidates`, `bodies`) and `pending.contains(folder)` | Two folders whose names differ only in spelling share one entry in the index, so a hit may name the wrong one of two folders that look the same; both are inside the place, nothing is written or deleted from a hit, and the cache on disk is `[String: …]` JSON. Keying the index by bytes changes its stored format; left for its own change. |
+| `MobileUI` (`FolderScreen.swift:16-17`, `PadWorkspace.swift:218,277`, the `path ==` matches for pins, history and visits) | Shape what is shown or which saved reading position is used; nothing is read, written or deleted on their say. Another builder is changing these views. |
+| `ServiceAddress.swift`, `ServiceApproval.swift`, `GateRequest.swift`, `SOCKSProxy.swift`, `GateRegistry.swift`, `Configuration.swift` | Web addresses and host names, not remote file paths. |
+| `AssetCompanionNames.groups`'s `lastPathComponent.hasPrefix(".")` and the sort by `base == owner` | A hidden-name rule kept as both apps' listings apply it; the sort only orders a group. |
+
+The mobile app has no `find` or `grep` parser: File Search walks SFTP listings. Comments file locations are by byte since item 1.
+
+Each test was run with the old code put back and failed, then passed with the change:
+
+| Test | Without the change |
+| --- | --- |
+| `RelayTransportTests.aListedNameIsCheckedOnItsBytes`: an in-process SFTP server lists `../`+mark, `a/`+mark+`b`, `/`+mark, `.`, `..`, an empty name, a control character and a 4,097-byte name (all dropped) and a name starting with a mark, `.`+mark, `..`+mark and both spellings of `é.md` (each delivered as sent) | failed, 2 issues: the first two refused names were delivered |
+| `CompositionTests.PreviewPolicyTests.testCompanionsGroupByTheOwnersOwnBytes` | failed, 3 issues |
+| `RelayBarTests.BrokerPathBytesTests.testHelperDeleteTakesOnlyTheCompanionsSpelledAsThePicture`: the delete sent to the helper for `é.jpg` holds its own sidecar and not `e`+mark`.jpg.json`; a picture whose name starts with a mark takes its sidecar | failed: the other spelling's sidecar was in the delete |
+| `MobileCoreTests.aFolderOpenedInAPlaceIsTakenIntoItsSearchByItsBytes`: a folder starting with a mark directly in the place is searched; the other spelling of a place, `..` with and without a mark after its `/`, `..`+mark as a folder and the sibling `/notesx` are not | failed, 2 issues: the mark folder was not searched, the other spelling's file was |
+| `MobileCoreTests.aPlaceOrADocumentThatResolvesToTheOtherSpellingIsNotRead` | failed, 2 issues: both were read |
+| `MobileCoreTests.aFileSpelledAsAnotherFormOfACompanionStaysInTheList` | failed: the other spelling's sidecar was hidden as a companion |
+| `MobileCoreTests.aMarkNameIsListedSearchedOpenedAndDeletedAndAFileOutsideIsLeftOnDisk`, real OpenSSH on 127.0.0.1: a file starting with a mark is listed, found by File Search, opened and deleted; a folder starting with a mark is walked; `docsx/keep.md` beside the place is never found and stays on disk | passed before too: it shows the case working end to end and the file outside left alone, not a fault |
+
+The first `./scripts/test.sh all` hung for 16 minutes in `ReaderKitTests.FolderOpeningTests.testReadingFolderOffersCancelOnlyAfterItHasLasted`, which this item does not touch: a sample showed the test body on a cooperative thread drawing its view (`cacheDisplay`, `FolderOpeningTests.swift:638`) while the main thread was blocked in `XCTWaiter`, so the drawing never returned. Two other test runs from other branches were going at the same time. The process was stopped and the whole run repeated; the cause is not fixed here and is open.
+
+The repeated `./scripts/test.sh all` (warnings are errors) passed: RelayTransport 48; AppComposition Markdown 59 (2 skipped), DocumentReview 13, CompositionTests 91 (2); RelayBarTests 413 (35); ReaderKitTests 401 (13); RelayBarMobile 6 and 88; WebViewCheck. `./scripts/test.sh parity`: 46 rows, 0 to fix, 36 of 36 shared fixture cases. The mobile app built for the iOS SDK (`generic/platform=iOS`, Debug, `CODE_SIGNING_ALLOWED=NO`). `git diff --check` clean. Nothing was installed, notarized or run on screen; no build number changed. Not exercised: the mobile app on a device or simulator, and a real host listing a name with `/` before a combining mark (no file system can hold one; the in-process SFTP server stands in for the host).
+
+The shared companion fixtures (`CompanionGroupingFixtures`) gained no two-spelling case: the reader's scanner runs them against files on this Mac, whose file system cannot hold both spellings in one folder.
 
 ## Counts
 

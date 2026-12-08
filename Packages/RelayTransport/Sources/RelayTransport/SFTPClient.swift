@@ -231,9 +231,8 @@ public actor SFTPClient {
                     let name = try packet.field()
                     _ = try packet.field()
                     let attributes = try FileAttributes(&packet)
+                    guard Self.acceptsListedName(name) else { continue }
                     let display = String(decoding: name, as: UTF8.self)
-                    guard !name.isEmpty, name.count <= 4096, !display.contains("/"),
-                          display != ".", display != "..", display.rangeOfCharacter(from: .controlCharacters) == nil else { continue }
                     try Task.checkCancellation()
                     guard including(display) else { continue }
                     guard delivered < limit else {
@@ -251,6 +250,15 @@ public actor SFTPClient {
         }
         try await close(handle)
         return (delivered, truncated)
+    }
+
+    /// A name a directory listing may deliver: not empty, at most 4,096 bytes, no "/" byte, not "." or "..", no control
+    /// character. Checked on the bytes the host sent: as a Swift character a "/" followed by a combining mark is not "/",
+    /// so a host could otherwise list `../` plus a mark as one name and the joined path would leave the folder.
+    static func acceptsListedName(_ name: [UInt8]) -> Bool {
+        guard !name.isEmpty, name.count <= 4096, !name.contains(UInt8(ascii: "/")),
+              !name.elementsEqual(".".utf8), !name.elementsEqual("..".utf8) else { return false }
+        return String(decoding: name, as: UTF8.self).rangeOfCharacter(from: .controlCharacters) == nil
     }
 
     fileprivate func reserve(priority: ReadPriority) async throws {

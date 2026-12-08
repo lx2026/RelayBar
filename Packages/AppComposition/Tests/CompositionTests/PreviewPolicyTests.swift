@@ -33,6 +33,27 @@ final class PreviewPolicyTests: XCTestCase {
         XCTAssertFalse(AssetCompanionNames.validArchiveMembers(["a.jpg", "other/a.webp"]))
     }
 
+    /// Two Unicode spellings of one name are two files on the host. A group, and what is deleted or archived with it,
+    /// takes only its owner's own spelling; a name that starts with a combining mark groups as any other.
+    func testCompanionsGroupByTheOwnersOwnBytes() {
+        let composed = "/d/\u{e9}.png", decomposed = "/d/e\u{301}.png"
+        XCTAssertEqual(composed, decomposed, "Swift compares these as one name")
+        // Only the composed image is listed: its sidecar groups; the decomposed spelling's sidecar is another file.
+        var groups = AssetCompanionNames.groups(media: [composed], files: [composed + ".json", decomposed + ".json", "/d/\u{e9}.txt", "/d/e\u{301}.txt"])
+        XCTAssertEqual(groups.count, 1)
+        XCTAssertTrue(groups[composed]?.elementsEqual([composed + ".json", "/d/\u{e9}.txt"]) { $0.utf8.elementsEqual($1.utf8) } == true)
+        // Both spellings listed: neither owner takes either sidecar, so deleting one never deletes the other's.
+        groups = AssetCompanionNames.groups(media: [composed, decomposed], files: [composed, decomposed, composed + ".json", decomposed + ".json"])
+        XCTAssertTrue(groups.isEmpty)
+        // A name that starts with a combining mark.
+        let marked = "/d/\u{301}x.png"
+        groups = AssetCompanionNames.groups(media: [marked], files: [marked + ".json", "/d/\u{301}x.txt"])
+        XCTAssertEqual(groups[marked], [marked + ".json", "/d/\u{301}x.txt"])
+        // An archive whose companion is spelled differently from its owner is not valid.
+        XCTAssertFalse(AssetCompanionNames.validArchiveMembers([composed, decomposed + ".json"]))
+        XCTAssertTrue(AssetCompanionNames.validArchiveMembers([composed, composed + ".json"]))
+    }
+
     func testCompanionLimitCountsUnicodeScalarsLikeTheRemoteHelper() {
         var remaining = 2
         XCTAssertEqual(PreviewLimits.companionText("e\u{301}!", remaining: &remaining), "e\u{301}")

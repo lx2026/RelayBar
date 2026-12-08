@@ -36,18 +36,29 @@ public enum AssetCompanionNames {
     groups(media: media, files: files, excluding: isPrimary)
   }
 
+  /// Names are matched as before, as Swift characters, and a match must then be the owner's own bytes: two Unicode
+  /// spellings of one name are two files on the host. An owner whose name has another spelling among the owners is
+  /// ambiguous and gets no companions, so a group, and anything deleted or archived with it, never takes a file that
+  /// belongs to the other spelling. (A byte compare here rather than DocumentReview's `isSamePath`, which this target
+  /// does not depend on.)
   private static func groups(media: [String], files: [String], excluding primary: (String) -> Bool) -> [String: [String]] {
+    func sameBytes(_ a: String, _ b: String) -> Bool { a.utf8.elementsEqual(b.utf8) }
     let owners = media.filter(isMedia)
-    let exact = Set(owners)
+    let exact = Dictionary(grouping: owners) { $0 }
     let stems = Dictionary(grouping: owners) { ($0 as NSString).deletingPathExtension }
     var result: [String: [String]] = [:]
-    for file in files where !primary(file) && !exact.contains(file) && !(file as NSString).lastPathComponent.hasPrefix(".") {
+    for file in files where !primary(file) && exact[file] == nil && !(file as NSString).lastPathComponent.hasPrefix(".") {
       var prefix = file
       while !(prefix as NSString).pathExtension.isEmpty {
         prefix = (prefix as NSString).deletingPathExtension
-        if exact.contains(prefix) { result[prefix, default: []].append(file); break }
+        if let same = exact[prefix] {
+          if same.allSatisfy({ sameBytes($0, prefix) }) { result[same[0], default: []].append(file) }
+          break
+        }
         if let owners = stems[prefix] {
-          if owners.count == 1 { result[owners[0], default: []].append(file) }
+          if owners.count == 1, sameBytes((owners[0] as NSString).deletingPathExtension, prefix) {
+            result[owners[0], default: []].append(file)
+          }
           break
         }
       }

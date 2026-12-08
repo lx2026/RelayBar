@@ -48,6 +48,11 @@
   recovery after submission, and automatic retry are absent. Only an
   acknowledged result is called deleted; server rejection, pre-submission
   failure, and an unknown post-submission outcome remain distinct.
+  The companions deleted or archived with a picture are grouped by the
+  picture's own bytes (`AssetCompanionNames`, shared with the mobile app): a
+  sidecar spelled in another Unicode form of the picture's name is another
+  file and stays out, and two pictures whose names differ only in spelling
+  both get no companions.
 - Cancellation, failure and app quit clean up owned temporary content; closing the reader window ends nothing, so its content stays until the work that owns it ends or RelayBar quits.
 - Markdown accepts UTF-8 without NULs. HTML-looking spans, including multi-line tags and tags in link labels, are escaped before parsing so raw tags stay literal and never execute; Obsidian embeds never load. Both readers pass ordinary Markdown images through (`images: .passthrough`), so an image loads as the document view's content policy allows: in RelayBar from the document's library and over HTTP or HTTPS, in the mobile app only from the document's host or as data. Mermaid never executes. The rendered page is static HTML with no script.
 - The reader's document view gives each library its own custom-scheme host and serves a request only from the library whose host it names, so a page still on show while another library loads cannot read that library's files.
@@ -94,6 +99,8 @@ RelayBar has no entitlements. It reads nothing the reader kept when it was a sep
 ## Mobile document comments
 
 The mobile reader derives the sole writable document sidecar from the displayed file’s absolute path. For a document named `report.md` it targets `.relaybar/comments/report.md.json` beside that document. The API takes a document and one change by comment ID. It rejects traversal, reserved path components, a noncanonical document or a nonregular document. Each metadata directory must resolve to itself and pass LSTAT as a directory. The target must be absent or a regular, readable version 1 file of at most 1 MiB. The reader’s page receives quote anchors only. The handler checks the content world, main frame, web view and document URL. Document resources cannot read through reserved paths.
+
+The mobile app takes names and paths from the host on their bytes, as RelayBar does. The transport's directory listing (`SFTPClient.list`) drops a name that holds the byte `/` anywhere, is `.` or `..`, is empty, longer than 4,096 bytes or holds a control character, so a host cannot list `../` followed by a combining mark, which is one Swift character and not a `/`. File Search takes a folder a browse listing shows into a place only when its path is the place's own bytes or begins with them and a `/` with no `.` or `..` part, and lists a pinned place or reads a document for its text only when the host resolves it to the same bytes; a place or file that resolves to another Unicode spelling of its path is left out.
 
 A save runs on a single authenticated SFTP subsystem. New directories request mode 0700. The writer exclusively creates a random sibling with mode 0600, writes and optionally syncs it, closes it and rechecks the directories and destination size, modification time and bytes. A detected conflict gets one reread and reapplication. Failed replacement leaves the old target in place and attempts guarded cleanup of the temporary file. Plain SFTP v3 has no atomic compare-and-swap or directory-handle-relative rename. A concurrent change after the final check can still win or be overwritten, and an adversarial directory swap during a path operation can defeat the preceding check. A lost connection can leave a temporary file. The client runs no remote commands.
 

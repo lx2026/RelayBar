@@ -147,7 +147,7 @@ package actor NameIndex {
     let label = roots.count == 1 ? nil : (root == home ? "Home" : (root as NSString).lastPathComponent)
     candidates[root, default: [:]][folder] = entries.map { entry in
       let path = (folder as NSString).appendingPathComponent(entry.name)
-      return .init(path: path, relative: String(path.dropFirst(root == "/" ? 1 : root.count + 1)),
+      return .init(path: path, relative: String(decoding: path.utf8.dropFirst(root.isSamePath("/") ? 1 : root.utf8.count + 1), as: UTF8.self),
                    rootLabel: label, entry: entry)
     }
   }
@@ -281,7 +281,7 @@ package actor NameIndex {
   private func canList(_ root: String) async throws -> Bool {
     if root == home || checkedRoots.contains(root) { return true }
     // A pinned folder can itself be a link, even when its parent is outside every place.
-    guard try await files.resolve(root) == root else {
+    guard try await files.resolve(root).isSamePath(root) else {
       trees[root] = Tree(pending: [])
       finishFolder(root)
       return false
@@ -407,7 +407,7 @@ package actor NameIndex {
       var groups: [String: [String: IndexedBody]] = [:]
       let deepest = roots.sorted { $0.count > $1.count }
       for (path, body) in bodies {
-        if let root = deepest.first(where: { path.hasPrefix($0 == "/" ? "/" : $0 + "/") }) {
+        if let root = deepest.first(where: { path.isPath(inside: $0) }) {
           groups[root, default: [:]][path] = body
         }
       }
@@ -423,7 +423,7 @@ package actor NameIndex {
           group.addTask { [files] in
             do {
               try await self.yieldToPages()
-              guard try await files.resolve(path) == path else { return (path, nil) }
+              guard try await files.resolve(path).isSamePath(path) else { return (path, nil) }
               let data = try await Self.$walker.withValue(self) {
                 try await files.read(path, limit: PreviewLimits.companionBytes)
               }
@@ -442,19 +442,21 @@ package actor NameIndex {
   func observed(_ listing: FolderListing, folder: String) async {
     guard !stopped else { return }
     for root in roots {
-      let prefix = root == "/" ? "/" : root + "/"
-      guard folder == root || folder.hasPrefix(prefix) else { continue }
-      let components = folder == root ? [] : folder.dropFirst(prefix.count).split(separator: "/")
+      // By byte: a "/" before a combining mark is still a "/", and a root in another Unicode spelling is another folder.
+      let atRoot = folder.isSamePath(root)
+      guard atRoot || folder.isPath(inside: root) else { continue }
+      let prefix = root.isSamePath("/") ? "/" : root + "/"
+      let components = atRoot ? [] : String(decoding: folder.utf8.dropFirst(prefix.utf8.count), as: UTF8.self).pathParts()
       guard components.count < (root == home ? 2 : 12),
         components.allSatisfy({ !$0.hasPrefix(".") && !SkippedFolders.contains($0) })
       else { continue }
       guard (try? await canList(root)) == true, !stopped else { continue }
       // A directly opened folder may precede the walk. Resolve it before adopting its
       // ancestors so navigation through a symlink cannot extend the walk outside a place.
-      if folder != root && trees[root]?.folders[folder] == nil
+      if !atRoot && trees[root]?.folders[folder] == nil
         && trees[root]?.pending.contains(folder) != true
       {
-        guard (try? await files.resolve(folder)) == folder, !stopped,
+        guard (try? await files.resolve(folder))?.isSamePath(folder) == true, !stopped,
           var tree = trees.removeValue(forKey: root)
         else { continue }
         var parent = root
@@ -475,7 +477,7 @@ package actor NameIndex {
           }
         }
         trees[root] = tree
-        guard parent == folder else {
+        guard parent.isSamePath(folder) else {
           finishFolder(root)
           continue
         }
@@ -491,7 +493,7 @@ package actor NameIndex {
     tree.files -= old.filter { !$0.directory }.count
     tree.directories -= old.filter(\.directory).count
     tree.pending.removeAll { $0 == folder }
-    let depth = folder.split(separator: "/").count - root.split(separator: "/").count + 1
+    let depth = folder.pathParts().count - root.pathParts().count + 1
     let rows = listing.rows.filter {
       !$0.name.hasPrefix(".") && !($0.stamp.directory && ($0.symbolicLink || SkippedFolders.contains($0.name)))
     }
@@ -501,10 +503,10 @@ package actor NameIndex {
     if !removed.isEmpty {
       let prefix = folder == "/" ? "/" : folder + "/"
       func inRemovedFolder(_ path: String) -> Bool {
-        guard path.hasPrefix(prefix),
-          let child = path.dropFirst(prefix.count).split(separator: "/", maxSplits: 1).first
+        guard path.hasPathPrefix(prefix),
+          let child = path.utf8.dropFirst(prefix.utf8.count).split(separator: UInt8(ascii: "/"), maxSplits: 1).first
         else { return false }
-        return removed.contains(String(child))
+        return removed.contains(String(decoding: child, as: UTF8.self))
       }
       tree.pending.removeAll(where: inRemovedFolder)
       for key in tree.folders.keys.filter(inRemovedFolder) {

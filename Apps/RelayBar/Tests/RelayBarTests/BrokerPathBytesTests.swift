@@ -133,6 +133,23 @@ import XCTest
                        ["/a/b/\(mark)x.jpg", "/a/b/sub/\(mark)y.jpg", "/\(mark)root.jpg"])
     }
 
+    /// What is deleted with a picture is its companions by the picture's own bytes: a sidecar spelled as the other
+    /// Unicode form of its name is another file and stays out of the delete.
+    func testHelperDeleteTakesOnlyTheCompanionsSpelledAsThePicture() async throws {
+        let f = try fixture()
+        f.host.folders.append(("/g", ["\u{e9}.jpg", "\u{e9}.jpg.json", "e\u{301}.jpg.json", "\(mark)z.jpg", "\(mark)z.jpg.json"]))
+        for name in ["\u{e9}.jpg", "\(mark)z.jpg"] {
+            let listing = try await f.session.list(sourceID: f.source.id, path: "/g", openLibrary: false, recheck: false)
+            let refused = await refusal {
+                try await f.session.delete(sourceID: f.source.id, root: "/g", targets: [HostDeleteTarget(listingID: listing.id, path: "/g/" + name)])
+            }
+            XCTAssertNil(refused)
+        }
+        let members = f.host.inputs.filter { $0.action == "deleteBatch" }.compactMap { $0.batch?.first?.members.map { Array($0.path.utf8) } }
+        XCTAssertEqual(members, [["/g/\u{e9}.jpg", "/g/\u{e9}.jpg.json"].map { Array($0.utf8) },
+                                 ["/g/\(mark)z.jpg", "/g/\(mark)z.jpg.json"].map { Array($0.utf8) }])
+    }
+
     // MARK: Comments
 
     func testCommentsTakeAMarkNameInTheLibraryAndRefuseEveryPathOutsideIt() async throws {
