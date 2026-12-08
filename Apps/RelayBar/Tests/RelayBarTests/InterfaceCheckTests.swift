@@ -137,6 +137,84 @@ final class InterfaceCheckTests: XCTestCase {
         XCTAssertNotNil(back, "⌘Z's command undid the Trash made before the window closed")
     }
 
+    /// The Task 109 rows' judgements, on the file window's own tree and store driven off screen: each fails before its
+    /// step and passes after it. ⌘↓ goes to the tree's own key handling and ⌘[ to the menu's command, not to the screen.
+    @MainActor
+    func testTheRemoteFilesWindowRowsJudgeWhatTheFileWindowShows() async throws {
+        let library = try temporaryFolder().appendingPathComponent("library")
+        try InterfaceCheck.writeLibrary(at: library)
+        let fixture = try HostFixture()
+        addTeardownBlock { await fixture.close() }
+        await fixture.app.start()
+        await fixture.app.openReaderNow()
+        let session = try XCTUnwrap(fixture.app.reader)
+        let store = session.store
+        await store.start(modelContext: session.container.mainContext)
+        await store.openRoot(library)
+        let listed = await eventually { store.photos.first { $0.name == InterfaceCheck.LibraryNames.document } }
+        let document = try XCTUnwrap(listed)
+        let window = try XCTUnwrap(fixture.app.readerWindow.window)
+
+        let path = try XCTUnwrap(store.shownFolderPath)
+        XCTAssertNil(InterfaceCheckDriver.headerShowsPath(["library", "4 items"], path: path))
+        XCTAssertNotNil(InterfaceCheckDriver.headerShowsPath(["library", "Path \(path)"], path: path))
+        XCTAssertNil(InterfaceCheckDriver.headerShowsPath(["Path "], path: ""), "no folder, no path")
+
+        let found = await eventually { InterfaceCheckDriver.treeRow(named: document.name, in: window) }
+        let cell = try XCTUnwrap(found?.2, "the tree lists the document")
+        let bare = NSTableCellView()
+        bare.setAccessibilityLabel(document.name)
+        XCTAssertNil(InterfaceCheckDriver.treeGivesDetail(bare, detail: LibraryStore.treeDetail(document)))
+        XCTAssertNil(InterfaceCheckDriver.rowOffers(bare, delete: store.deleteTitle))
+        XCTAssertNotNil(InterfaceCheckDriver.treeGivesDetail(cell, detail: LibraryStore.treeDetail(document)),
+                        "the row reads \(cell.accessibilityLabel() ?? "nothing")")
+        XCTAssertEqual(InterfaceCheckDriver.rowOffers(cell, delete: store.deleteTitle),
+                       "Open, Export Exact Copy…, Move to Trash")
+
+        let folder = "Folder"
+        let row = try XCTUnwrap(InterfaceCheckDriver.treeRow(named: folder, in: window))
+        let (outline, index) = (row.0, row.1)
+        let item = try XCTUnwrap(outline.item(atRow: index))
+        outline.collapseItem(item)
+        outline.selectRowIndexes(IndexSet(integer: index), byExtendingSelection: false)
+        // The folder counts as shown once its listing is in, as the Back history records it.
+        _ = await eventually { store.visiblePhotos.contains { $0.name == "inside.md" } ? true : nil }
+        XCTAssertNil(InterfaceCheckDriver.folderOpened(store, folder: folder, expanded: outline.isItemExpanded(item)),
+                     "selected, not yet opened")
+        let down = try XCTUnwrap(NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0, windowNumber: window.windowNumber,
+            context: nil, characters: String(UnicodeScalar(UInt16(NSDownArrowFunctionKey))!),
+            charactersIgnoringModifiers: String(UnicodeScalar(UInt16(NSDownArrowFunctionKey))!), isARepeat: false,
+            keyCode: 125))
+        outline.keyDown(with: down)
+        XCTAssertNotNil(InterfaceCheckDriver.folderOpened(store, folder: folder, expanded: outline.isItemExpanded(item)),
+                        "⌘↓ expanded and showed the folder")
+
+        XCTAssertNil(InterfaceCheckDriver.wentBack(store, to: ""))
+        let back = NSMenuItem()
+        back.tag = ReaderMenus.Command.back.rawValue
+        session.menus.performCommand(back)
+        let returned = await eventually { InterfaceCheckDriver.wentBack(store, to: "") }
+        XCTAssertNotNil(returned, "⌘[ went back to the folder's top")
+
+        let destination = library.deletingLastPathComponent().appendingPathComponent("exported-\(document.name)")
+        XCTAssertNil(InterfaceCheckDriver.revealOffered(store, file: destination))
+        await store.export(document, to: ExportDestination(chosen: destination))
+        XCTAssertNotNil(InterfaceCheckDriver.revealOffered(store, file: destination), "the notice offers Reveal in Finder")
+        XCTAssertNil(InterfaceCheckDriver.revealOffered(store, file: library), "only for the copy made")
+
+        XCTAssertNil(InterfaceCheckDriver.pluginsMinimisable(nil))
+        let plain = NSWindow(contentRect: .zero, styleMask: [.titled, .closable], backing: .buffered, defer: true)
+        XCTAssertNil(InterfaceCheckDriver.pluginsMinimisable(plain))
+        fixture.app.showPlugins()
+        XCTAssertNotNil(InterfaceCheckDriver.pluginsMinimisable(fixture.app.pluginsWindow?.window))
+        fixture.app.pluginsWindow?.window.close()
+
+        XCTAssertNil(InterfaceCheckDriver.remoteFilesHint([]))
+        XCTAssertNil(InterfaceCheckDriver.remoteFilesHint(["Open Folder…"]))
+        XCTAssertNotNil(InterfaceCheckDriver.remoteFilesHint([RelayBarPopoverLayout.remoteFilesHelp]))
+    }
+
     @MainActor
     private func eventually<T>(_ value: () -> T?) async -> T? {
         for _ in 0..<500 {

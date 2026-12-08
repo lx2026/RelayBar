@@ -93,6 +93,7 @@ final class InterfaceCheckDriver: NSObject {
         await pointRows("settings", document: store?.selectedPhoto != nil)
         await leftAndReturned()
         await pointRows("returned", document: store?.selectedPhoto != nil)
+        await remoteFilesWindowRows()
         await closeRow()
         await closedRows()
         await finish()
@@ -127,6 +128,13 @@ final class InterfaceCheckDriver: NSObject {
             skip("opened", "status item shows the popover", statusItemMissing + Self.unreachable)
         }
         var clicked = false
+        if let shown, let root = shown.contentView {
+            let help = Self.accessibilityElements(root).filter { ($0.accessibilityLabel?() ?? nil) == "Remote Files…" }
+                .compactMap { $0.accessibilityHelp?() ?? nil }
+            let hint = Self.remoteFilesHint(help)
+            report("opened", "Remote Files… has its hint", hint != nil,
+                   hint ?? "its help reads \(help.isEmpty ? "nothing" : help.joined(separator: "; "))")
+        }
         if let shown, let frame = elementFrame(labelled: "Remote Files…", in: shown) {
             click(at: NSPoint(x: frame.midX, y: frame.midY), in: shown)
             clicked = await wait(8) { self.readerWindow?.isVisible == true }
@@ -229,6 +237,9 @@ final class InterfaceCheckDriver: NSObject {
         await leave()
         composition.showPlugins()
         await activeRow("settings", "Plugins…: RelayBar active, Plugins key", window: composition.pluginsWindow?.window)
+        let minimisable = Self.pluginsMinimisable(composition.pluginsWindow?.window)
+        report("settings", "Plugins can be minimised", minimisable != nil,
+               minimisable ?? "no enabled yellow button on \(describe(composition.pluginsWindow?.window))")
         menuBarRow("settings", "menu bar with Plugins key")
 
         composition.showSettings()
@@ -289,6 +300,143 @@ final class InterfaceCheckDriver: NSObject {
         // it still start from a closed window.
         if let window = readerWindow, window.isVisible { window.performClose(nil) }
         _ = await wait(3) { !self.composition.readerWindowOpen }
+    }
+
+    // MARK: What the Remote Files window did (Task 109)
+
+    /// The Remote Files window's behaviours the file window took over, on the check's own folder on this Mac: the
+    /// folder's path in its header, a file's date and size in the tree, a row's actions, ⌘↓ on a folder row and ⌘[
+    /// back to the folder before. Those that need a host are named as unproven: the check's copy has none.
+    private func remoteFilesWindowRows() async {
+        let point = "files"
+        guard let store, let window = readerWindow else {
+            report(point, "the file window is open", false, "the reader is not open"); return
+        }
+        let mode = store.viewMode
+        store.setViewMode(.contactSheet)
+        let path = store.shownFolderPath ?? ""
+        var header: String?
+        _ = await wait(3) { header = Self.headerShowsPath(Self.accessibilityTexts(in: window), path: path); return header != nil }
+        report(point, "the folder header shows the folder's path", header != nil,
+               header ?? "the header does not show \(path.isEmpty ? "a path" : path)")
+        store.setViewMode(mode)
+        _ = await wait(3) { self.treeRow(named: InterfaceCheck.LibraryNames.document) != nil }
+
+        if let document = store.photos.first(where: { $0.name == InterfaceCheck.LibraryNames.document }),
+           let (_, _, cell) = treeRow(named: document.name) {
+            let detail = Self.treeGivesDetail(cell, detail: LibraryStore.treeDetail(document))
+            report(point, "a file row gives its date and size", detail != nil,
+                   detail ?? "the row reads \(cell.accessibilityLabel() ?? "nothing")")
+            let offers = Self.rowOffers(cell, delete: store.deleteTitle)
+            report(point, "a file row offers Open, Export, Move to Trash", offers != nil,
+                   offers ?? "its actions: \(Self.actionNames(cell).joined(separator: ", "))")
+        } else {
+            report(point, "a file row gives its date and size", false, "the tree does not list the document")
+        }
+
+        let folder = "Folder"
+        if let (outline, row, _) = treeRow(named: folder), let item = outline.item(atRow: row) {
+            let down = String(UnicodeScalar(UInt16(NSDownArrowFunctionKey))!)
+            await press(Press("⌘↓", down, 125), at: point, expect: "\(folder) expanded and shown",
+                        named: "⌘↓ opens the folder row", ownKey: "ReaderFileTree", prepare: {
+                outline.collapseItem(item)
+                outline.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+                window.makeFirstResponder(outline)
+                // The folder counts as shown once its listing is in, as the Back history records it.
+                _ = await self.wait(3) { store.visiblePhotos.contains { $0.name == "inside.md" } }
+            }) {
+                Self.folderOpened(store, folder: folder, expanded: outline.isItemExpanded(item))
+            }
+            await press(Press("⌘[", "[", 33), at: point, expect: "the folder opened before \(folder)",
+                        named: "⌘[ goes back to the folder before") {
+                Self.wentBack(store, to: "")
+            }
+        } else {
+            report(point, "⌘↓ opens the folder row", false, "the tree does not list \(folder)")
+        }
+        if store.selectedPhoto?.name != InterfaceCheck.LibraryNames.document,
+           let document = store.photos.first(where: { $0.name == InterfaceCheck.LibraryNames.document }) {
+            store.selectFile(document)
+            store.inspect(document)
+        }
+        await makeReaderKey()
+
+        let host = "unproven: needs a host, and the check's copy has none; the tests cover it off screen"
+        skip(point, "Add Path… opens a file's folder or keeps the error", host)
+        skip(point, "Add Path… over a folder on a host", host)
+        skip(point, "Back cancels a folder being opened", host)
+        skip(point, "⌘Z undoes a delete on a host", host)
+        skip(point, "Download Folder… on a host folder row", host)
+        skip(point, "percentage and bytes, video fetch Cancel", host)
+        skip(point, "failed folder: Remove from Recents, Dismiss", host)
+        skip(point, "host row expands with → and ←; the note", host)
+        skip(point, "a refused link shows its notice", "unproven: it needs a click on a link inside the web view, which "
+             + "draws in its own process; the tests cover it off screen")
+        skip(point, "double-click a file with no preview", "unproven: the check's folder has no such file; the tests "
+             + "cover it off screen")
+    }
+
+    private func treeRow(named name: String) -> (NSOutlineView, Int, NSView)? { Self.treeRow(named: name, in: readerWindow) }
+
+    /// The tree's row for a file or folder with this name, with its outline and cell.
+    static func treeRow(named name: String, in window: NSWindow?) -> (NSOutlineView, Int, NSView)? {
+        guard let outline = views(in: window?.contentView)
+            .first(where: { $0.identifier?.rawValue == "ReaderFileTree" }) as? NSOutlineView else { return nil }
+        for row in 0..<outline.numberOfRows {
+            guard let cell = outline.view(atColumn: 0, row: row, makeIfNecessary: true) else { continue }
+            let label = cell.accessibilityLabel() ?? ""
+            if label == name || label.hasPrefix(name + ", ") { return (outline, row, cell) }
+        }
+        return nil
+    }
+
+    /// The Task 109 rows' judgements; the tests run them off screen. Each says what it saw, or nil when the row fails.
+    static func headerShowsPath(_ texts: [String], path: String) -> String? {
+        guard !path.isEmpty, texts.contains(where: { $0 == path || $0 == "Path \(path)" }) else { return nil }
+        return "the header shows \(path)"
+    }
+
+    /// The row reads out the date and size; whether they are drawn beside the name depends on the column's width.
+    static func treeGivesDetail(_ cell: NSView, detail: String) -> String? {
+        guard (cell.accessibilityLabel() ?? "").hasSuffix(", " + detail) else { return nil }
+        let drawn = views(in: cell).contains { ($0 as? NSTextField)?.stringValue == detail && !$0.isHiddenOrHasHiddenAncestor }
+        return "it reads \(detail); " + (drawn ? "drawn beside the name"
+            : "not drawn: the column is \(Int(cell.bounds.width)) points wide, too narrow beside the name")
+    }
+
+    static func actionNames(_ cell: NSView) -> [String] {
+        (cell.accessibilityCustomActions() ?? []).map(\.name)
+    }
+
+    static func rowOffers(_ cell: NSView, delete: String) -> String? {
+        let names = actionNames(cell)
+        return names == ["Open", "Export Exact Copy…", delete] ? names.joined(separator: ", ") : nil
+    }
+
+    static func folderOpened(_ store: LibraryStore, folder: String, expanded: Bool) -> String? {
+        store.selectedFolderPath == folder && expanded && !store.showsStartPage ? "\(folder) is expanded and shown" : nil
+    }
+
+    static func wentBack(_ store: LibraryStore, to folder: String) -> String? {
+        !store.showsStartPage && store.activeRootID != nil && store.selectedFolderPath == folder
+            ? "\(folder.isEmpty ? "the folder's top" : folder) is shown again" : nil
+    }
+
+    static func revealOffered(_ store: LibraryStore, file: URL) -> String? {
+        guard let notice = store.notice, notice.actionTitle == ReaderNotice.revealTitle,
+              notice.reveal?.standardizedFileURL == file.standardizedFileURL else { return nil }
+        return "\(notice.message) with \(ReaderNotice.revealTitle)"
+    }
+
+    static func pluginsMinimisable(_ window: NSWindow?) -> String? {
+        guard let window, window.styleMask.contains(.miniaturizable),
+              window.standardWindowButton(.miniaturizeButton)?.isEnabled == true else { return nil }
+        return "its yellow button is enabled"
+    }
+
+    static func remoteFilesHint(_ help: [String]) -> String? {
+        let words = [RelayBarPopoverLayout.remoteFilesHelp, RelayBarPopoverLayout.remoteFilesHint]
+        return help.contains(where: words.contains) ? "it reads \(help.filter(words.contains).joined(separator: "; "))" : nil
     }
 
     // MARK: Closed (Task 110)
@@ -358,6 +506,11 @@ final class InterfaceCheckDriver: NSObject {
             report("export", "its notice is there when the window comes back", shown,
                    shown ? "the window shows \(store.notice?.message ?? "the notice")" : "no notice; the store holds "
                    + "\(store.notice?.message ?? "none")")
+            let reveal = Self.revealOffered(store, file: destination)
+            let button = Self.accessibilityTexts(in: readerWindow ?? NSWindow()).contains(ReaderNotice.revealTitle)
+            report("export", "its notice offers Reveal in Finder", reveal != nil && button,
+                   reveal.map { $0 + (button ? "" : ", but the window does not draw the button") }
+                   ?? "the notice holds \(store.notice?.actionTitle ?? "no action")")
         }
     }
 
@@ -598,7 +751,7 @@ final class InterfaceCheckDriver: NSObject {
         if seen, let reached {
             detail = "\(effect() ?? expect); the menu sent \(reached.title)"
         } else if seen, let ownedBy {
-            detail = "\(effect() ?? expect); \(ownedBy) took the key before the menu, as it keeps its own undo"
+            detail = "\(effect() ?? expect); \(ownedBy) took the key before the menu, as it handles that key itself"
         } else if item == nil {
             detail = "no item has \(press.label); the menu bar held \(menuTitles()); key window: \(describe(NSApp.keyWindow))"
         } else if reached == nil {
