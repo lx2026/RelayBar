@@ -1,6 +1,6 @@
 # Task 106 verification
 
-RelayBar no longer renames what the earlier two-app beta wrote, and no longer carries the earlier reader's data over at launch ([Task 106](../task-specs/106-remove-migration.md)). What RelayBar 40 itself wrote keeps opening as it did; the parts of the read path that its data still needs were kept, and are listed under Kept for RelayBar 40's data.
+RelayBar no longer renames what the earlier two-app beta wrote, and no longer carries the earlier reader's data over at launch ([Task 106](../task-specs/archive/106-remove-migration.md)). What RelayBar 40 itself wrote keeps opening as it did; the parts of the read path that its data still needs were kept, and are listed under Kept for RelayBar 40's data.
 
 ## Acceptance
 
@@ -9,7 +9,7 @@ RelayBar no longer renames what the earlier two-app beta wrote, and no longer ca
 | A search of sources, tests and resources for the earlier app's name finds nothing, and the names check passes with no exceptions in code. | `ProductNameTests` passes. Its records are unchanged; its one entry outside records is `kept = ["frame-comments"]`, the comments `format` still read (below). A search outside the records finds that format and the ordinary word "Frame rate" only. | Met, with the one kept format |
 | Comments, archive and the split view work on new and existing RelayBar data on this Mac and on a host with and without Python 3; a folder that holds comments only under the earlier name shows no comments and is left untouched. | `CommentsFileTests`, `ReservedFolderTests`, `ReviewAidsTests`, `CommentsSnapshotTests`, `ReaderRemoteHelperTests`, `NoPythonHostTests`, the mobile `ReviewWriteTests` and the loopback run. Comments under another folder name are neither read nor changed, also when a comment is then saved: `testCommentsUnderAnotherFolderNameAreNeitherReadNorChanged` (this Mac), `testCommentsUnderAnotherFolderNameOnAHostAreNeitherReadNorChanged` (the helper), `commentsUnderAnotherFolderNameAreNeitherReadNorChangedOverSFTP` (mobile). A comments file in the earlier `format` inside `.relaybar/comments/` is read and saved over: `testAFileInTheEarlierFormatIsReadAndTheNextChangeWritesTheCurrentOne`, `testACommentsFileInTheEarlierFormatIsReadAndSavedOver`. | Met |
 | The full suites pass with warnings as errors, with the opt-in suites, the live host and the loopback check; the mobile app builds for the simulator and for a device. | See Commands. | Met |
-| The installed app starts with the owner's existing recent folders, favourites and settings unchanged. | `RelayBar40DataTests` opens a preference document and a catalog in the form RelayBar 40 writes and finds every value and row, the recent folder listed and available; opening the document changes no byte of it, and a save keeps every key. `CatalogUpgradeTests` and `CatalogRelocationTests` stay. The installed app is open below. | Tests met; installed app open |
+| The installed app starts with the owner's existing recent folders, favourites and settings unchanged. | `RelayBar40DataTests` opens a preference document and a catalog in the form RelayBar 40 writes and finds every value and row, the recent folder listed and available; opening the document changes no byte of it, and a save keeps every key. `CatalogUpgradeTests` and `CatalogRelocationTests` stay. The installed app is under Installed app. | Met |
 
 ## Kept for RelayBar 40's data
 
@@ -66,4 +66,18 @@ Run on this commit's tree with `READER_HELPER_PYTHON` set to a Python 3.12 with 
 
 ## Installed app
 
-Open. To be done after review: notarize and install RelayBar 41, run `--check-remote-files` from `/Applications`, and check that it starts with the owner's recent folders, favourites, settings, plugin choices and saved hosts as RelayBar 40 left them.
+On 2026-12-07 at 23:12 RelayBar 2.0.0 (41) replaced build 40 in `/Applications` ([the install and its check](105-choose-a-host-folder-by-browsing.md#installed-app)). `--check-remote-files` from the installed copy passed its eight steps against a live host.
+
+**The owner's data.** Counts and SHA-256 hashes were taken before the install and again with build 41 running, and every one is the same:
+
+| What | Before and after |
+|---|---|
+| The reader's preference document | The same bytes |
+| RelayBar's preference document, which holds the plugin choices | The same bytes |
+| Catalog | 11 folders, 4 favourites, 2 opened marks, 4,405 folder baselines |
+| Saved tunnels | 9, unchanged |
+| Saved hosts for remote files | 1, unchanged |
+| Recent hosts and recent remote folders | 2 and 3, unchanged |
+| Recent folders the owner hid | 3, unchanged |
+
+The signed app has no entitlements, and the log of its start holds no error from RelayBar's own subsystem. The done key the carry-over wrote is still in the defaults domain; nothing reads it.

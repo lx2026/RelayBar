@@ -1,6 +1,6 @@
 # Task 105 — Choosing a folder on a host by browsing
 
-Status: Implemented; install open
+Status: Implemented; installed as RelayBar 2.0.0 (41) on 2026-12-07; pointer use in the installed app open
 
 ## Outcome
 

@@ -84,7 +84,7 @@ What is plainly weaker:
 - Local folders are read with the person's own rights. The reader still opens only what a person chooses, but nothing outside its code enforces that. macOS still asks before RelayBar first reads Documents, Desktop, Downloads, removable volumes and network volumes, with the reasons in RelayBar's Info.plist.
 - Local library roots are still kept as security-scoped bookmarks, which no longer restrict anything; they only keep a folder found after it moves.
 
-RelayBar has no entitlements. It reads nothing the reader kept when it was a separate app: not that app's containers, its app group or its preferences ([Task 106](../../task-specs/106-remove-migration.md)).
+RelayBar has no entitlements. It reads nothing the reader kept when it was a separate app: not that app's containers, its app group or its preferences ([Task 106](../../task-specs/archive/106-remove-migration.md)).
 
 ## The remote files check
 

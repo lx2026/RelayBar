@@ -1,6 +1,6 @@
 # Task 106 — Removing the migration from the earlier beta
 
-Status: Implemented; install open
+Status: Complete; installed as RelayBar 2.0.0 (41) on 2026-12-07
 
 ## Outcome
 

@@ -1,6 +1,6 @@
 # Task 103 — RelayBar's names on disk
 
-Status: Complete as built (RelayBar 2.0.0 (40), 2026-12-06): RelayBar's own names on disk stay; the renaming of earlier names was removed by [Task 106](../106-remove-migration.md)
+Status: Complete as built (RelayBar 2.0.0 (40), 2026-12-06): RelayBar's own names on disk stay; the renaming of earlier names was removed by [Task 106](106-remove-migration.md)
 
 ## Outcome
 
