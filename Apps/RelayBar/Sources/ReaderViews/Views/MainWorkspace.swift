@@ -285,7 +285,7 @@ struct MoreActions: View {
 }
 
 /// The file itself: documents in the reading view, images and video centred with the details rail.
-private struct FileView: View {
+struct FileView: View {
   @ObservedObject var store: LibraryStore
   let photo: PhotoItem
   private var showsRail: Bool { store.showsInfo && !store.isFocusMode && !store.selectionMissing }
@@ -353,9 +353,7 @@ private struct FileView: View {
     // `cacheDisplay` leaves a page out; WebKit pictures it in a few milliseconds.
     // PDFKit draws its pages into tiled layers, which `cacheDisplay` leaves out too; the part on show is drawn as
     // PDFKit prints it.
-    if old == .pdf, let pages = Self.pdfView(in: root), let document = pages.documentView,
-       let image = NSImage(data: document.dataWithPDF(inside: document.visibleRect)) {
-      let frame = pages.convert(pages.bounds, to: root)
+    if old == .pdf, let (image, frame) = Self.pdfPages(in: root) {
       picture.lockFocusFlipped(true)
       image.draw(in: frame.offsetBy(dx: -rect.minX, dy: -rect.minY), from: .zero, operation: .sourceOver,
                  fraction: 1, respectFlipped: true, hints: nil)
@@ -384,6 +382,13 @@ private struct FileView: View {
 
   private static func pdfView(in view: NSView) -> ReaderPDFView? {
     (view as? ReaderPDFView) ?? view.subviews.lazy.compactMap(pdfView).first
+  }
+
+  /// The PDF's pages as they are on screen and where they are in `root`; nil when no pages are on show, as behind a
+  /// message for a locked or damaged file, so the picture is of what was on screen.
+  static func pdfPages(in root: NSView) -> (NSImage, NSRect)? {
+    guard let pages = pdfView(in: root), pages.onShow, let image = pages.picture() else { return nil }
+    return (image, pages.convert(pages.bounds, to: root))
   }
 
   private func release(_ id: Int) {

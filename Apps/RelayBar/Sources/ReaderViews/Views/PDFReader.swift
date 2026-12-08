@@ -42,7 +42,7 @@ struct PDFReader: View {
                              width: geometry.size.width)
         HStack(alignment: .top, spacing: 0) {
           ZStack {
-            PDFPages(model: model, store: store)
+            PDFPages(model: model, store: store, onShow: live)
               .opacity(live ? 1 : 0)
               .allowsHitTesting(live)
               .accessibilityHidden(!live)
@@ -252,6 +252,8 @@ enum PDFRail { case none, details, outline }
 /// link is followed only as a link in a host's page is (`PDFLinkPolicy`).
 final class ReaderPDFView: PDFView {
   let links = PDFLinkPolicy()
+  /// False while the pages are hidden behind a message or a picture, so nothing pictures them as on screen.
+  var onShow = true
   var refuse: (String) -> Void {
     get { links.refuse }
     set { links.refuse = newValue }
@@ -299,12 +301,14 @@ final class PDFLinkPolicy: NSObject, PDFViewDelegate {
 private struct PDFPages: NSViewRepresentable {
   @ObservedObject var model: PDFReaderModel
   let store: LibraryStore
+  let onShow: Bool
   func makeNSView(context: Context) -> ReaderPDFView {
     let view = model.view
     view.refuse = { [weak store] message in store?.refuseLink(message) }
     return view
   }
   func updateNSView(_ view: ReaderPDFView, context: Context) {
+    view.onShow = onShow
     // Read while drawing the body, so a change of appearance or of Paper Appearance draws the paper again.
     _ = ReaderPalette.paper
     view.backgroundColor = HousePalette.paper.nsColor

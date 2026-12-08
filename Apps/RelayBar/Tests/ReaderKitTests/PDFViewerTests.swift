@@ -255,6 +255,30 @@ final class PDFViewerTests: XCTestCase {
     XCTAssertFalse(store.showsInfo, "Hide Details hides both")
   }
 
+  /// The picture held while the viewer changes is of what was on screen: behind the message for a PDF that can no
+  /// longer be read, the pages of the PDF before are not drawn into it.
+  func testTheHeldPictureOfAPDFIsOfWhatWasOnScreen() async throws {
+    QuietWindow.prepareTestProcess()
+    let (store, catalog) = try await openLibrary(["Report.pdf": PDFFixtures.make()])
+    let host = NSHostingView(rootView: ReaderRootView(store: store, modelContainer: catalog))
+    let window = QuietWindow(size: NSSize(width: 1100, height: 680), styleMask: [.titled, .fullSizeContentView])
+    window.contentView = host
+    window.orderInOffscreen()
+    defer { window.orderOut(nil); window.contentView = nil }
+    let report = try photo("Report.pdf", in: store)
+    store.showFile(report)
+    try await waitUntil(seconds: 10, failing: "the PDF is shown") { self.pdfView(in: host)?.document != nil }
+    host.layoutSubtreeIfNeeded()
+    XCTAssertNotNil(FileView.pdfPages(in: host), "readable pages are pictured")
+    try Data("%PDF-1.4 damaged".utf8).write(to: report.url)
+    try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSince1970: 1_800_000_000)], ofItemAtPath: report.url.path)
+    store.refresh()
+    try await waitUntil(seconds: 10, failing: "the damaged PDF's pages are not pictured behind its message") {
+      host.layoutSubtreeIfNeeded()
+      return FileView.pdfPages(in: host) == nil
+    }
+  }
+
   func testAHostPDFOf11MiBOpensAndOneOver100MiBIsRefusedUnread() async throws {
     QuietWindow.prepareTestProcess()
     let root = FileManager.default.temporaryDirectory.appendingPathComponent("ReaderPDFHost-\(UUID())")
