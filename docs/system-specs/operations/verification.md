@@ -178,7 +178,7 @@ check that nothing names the reader's earlier separate app:
   environment variable, or in a lowercase identifier fails it;
 - one allowlist, `ProductNameTests.ProductName.records`, holds the records left
   as written: task specs, verification records, the earlier app's own records
-  under `Apps/Reader/docs` and the scripts that drew its mock, the changelog's
+  under `history/reader/docs` and the scripts that drew its mock (`history/reader/Scripts`), the changelog's
   released sections, the release guide's dated history, and the check's own
   file. Nothing in code, tests, resources or system specs is excepted: what the
   earlier app wrote on disks, on hosts and in defaults, and its identifiers,

@@ -21,8 +21,8 @@ final class ProductNameTests: XCTestCase {
             // the release guide's dated history.
             .folder("docs/task-specs/"),
             .folder("docs/verification/"),
-            .folder("Apps/Reader/docs/"),
-            .folder("Apps/Reader/Scripts/"),
+            .folder("history/reader/docs/"),
+            .folder("history/reader/Scripts/"),
             .from("CHANGELOG.md", "\n## ["),
             .from("docs/system-specs/operations/build-and-release.md", "\n## Release and installation history"),
             // This check, which has to spell the name it looks for.

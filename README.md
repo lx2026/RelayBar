@@ -120,7 +120,7 @@ After explicit distribution approval, `scripts/notarize-release.sh` notarizes Re
 - `Apps/RelayBarMobile` and `Packages/RelayTransport`: the iPhone and iPad app and its SSH transport.
 - `scripts/`: tests, builds and distribution tools. `docs/`: static website, specifications and verification.
 
-RelayBar's Sparkle feed and Homebrew cask are its own. Start with the [system specs](docs/system-specs/README.md) and [adding a feature](docs/system-specs/shared/adding-a-feature.md). Dependency versions are pinned; required notices and font licenses ship in the app bundle. Design and verification records of the reader from when it was a separate app are under [Apps/Reader/docs](Apps/Reader/docs/README.md).
+RelayBar's Sparkle feed and Homebrew cask are its own. Start with the [system specs](docs/system-specs/README.md) and [adding a feature](docs/system-specs/shared/adding-a-feature.md). Dependency versions are pinned; required notices and font licenses ship in the app bundle. Design and verification records of the reader from when it was a separate app are under [history/reader/docs](history/reader/docs/README.md), outside the published `docs/` folder.
 
 ## iPhone and iPad
 
