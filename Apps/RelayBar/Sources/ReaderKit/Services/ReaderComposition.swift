@@ -556,9 +556,12 @@ public final class ReaderComposition: ObservableObject {
     }
 
     /// Changes whenever the feature serving this file's preview is replaced, so the view reloads.
+    /// A notebook or a table also changes when its plugin is switched, so it goes between rendered and text; switching
+    /// a plugin leaves any other file as it is.
     public func settingsID(for photo: PhotoItem) -> String {
         let kind = self.kind(for: photo)
-        return identity(photo, feature: "preview.\(kind)", kind: kind)
+        let rendering = structuredPlugin(for: photo).map { ":\(settings.plugins.isEnabled($0))" } ?? ""
+        return identity(photo, feature: "preview.\(kind)", kind: kind) + rendering
     }
 
     public func playbackSettingsID(for photo: PhotoItem) -> String {

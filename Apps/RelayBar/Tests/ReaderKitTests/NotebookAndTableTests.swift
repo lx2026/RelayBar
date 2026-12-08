@@ -237,4 +237,70 @@ final class NotebookAndTableTests: XCTestCase {
     XCTAssertEqual(store.documentRenderer.displayedDocument?.rendersStructured, false)
     XCTAssertEqual(store.documentRenderer.documentLimit, PreviewLimits.document, "a table is read up to the text limit")
   }
+
+  /// Finding D: switching Table Preview or Notebook Preview leaves an open text file alone, and changes an open table
+  /// or notebook between rendered and text.
+  func testSwitchingEitherPluginLeavesAnOpenTextFileAlone() async throws {
+    let store = try await openLibrary([
+      "Log.txt": Data((1...400).map { "line \($0)" }.joined(separator: "\n").utf8),
+      "Rows.csv": Self.csv,
+      "Cells.ipynb": Data(##"{"cells":[{"cell_type":"markdown","source":"# Heading"}]}"##.utf8)
+    ])
+    let previews = store.previews, renderer = store.documentRenderer
+    let log = try photo("Log.txt", in: store), rows = try photo("Rows.csv", in: store), cells = try photo("Cells.ipynb", in: store)
+    let window = QuietWindow(size: NSSize(width: 700, height: 500), styleMask: [.titled])
+    window.contentView = renderer.webView
+    defer { window.contentView = nil }
+    store.showFile(log)
+    let path = store.documentPath(log), location = try XCTUnwrap(store.documentLocation)
+    previews.showDocument(log, path: path, location: location)
+    try await waitUntil(seconds: 10, failing: "the log is drawn") { renderer.isShowing(path: path, location: location) }
+    _ = try await renderer.webView.evaluateJavaScript("window.scrollTo(0, 600); 1")
+    let loads = renderer.finishedLoads
+    var shownID = previews.settingsID(for: log)
+    /// What the file view does when the format serving the file on show changes: it shows the file again.
+    func viewFollows() {
+      let id = previews.settingsID(for: log)
+      if id != shownID, previews.enabledKinds.contains(previews.kind(for: log)) {
+        shownID = id
+        previews.showDocument(log, path: path, location: location)
+      }
+    }
+    let ids = (rows: previews.settingsID(for: rows), cells: previews.settingsID(for: cells))
+    try await previews.setPlugin(ReaderPlugins.table, enabled: false)
+    viewFollows()
+    XCTAssertNotEqual(previews.settingsID(for: rows), ids.rows, "an open table goes to text")
+    XCTAssertEqual(previews.settingsID(for: cells), ids.cells)
+    try await previews.setPlugin(ReaderPlugins.notebook, enabled: false)
+    viewFollows()
+    XCTAssertNotEqual(previews.settingsID(for: cells), ids.cells, "an open notebook goes to text")
+    try await previews.setPlugin(ReaderPlugins.table, enabled: true)
+    viewFollows()
+    try await previews.setPlugin(ReaderPlugins.notebook, enabled: true)
+    viewFollows()
+    XCTAssertEqual(previews.settingsID(for: rows), ids.rows)
+    XCTAssertEqual(previews.settingsID(for: cells), ids.cells)
+    try await Task.sleep(for: .milliseconds(300))
+    XCTAssertEqual(renderer.finishedLoads, loads, "the text file was not loaded again")
+    let scrolled = try await renderer.webView.evaluateJavaScript("window.scrollY") as? Double
+    XCTAssertEqual(scrolled ?? 0, 600, accuracy: 1, "the text file keeps its place")
+
+    // An open table goes to text when Table Preview is switched off and back when it is on, as the file view shows
+    // it again on the change.
+    store.showFile(rows)
+    let rowsPath = store.documentPath(rows)
+    previews.showDocument(rows, path: rowsPath, location: location)
+    try await waitUntil(seconds: 10, failing: "the table is drawn") {
+      renderer.isShowing(path: rowsPath, location: location) && renderer.displayedDocument?.kind == .html
+    }
+    for (enabled, kind) in [(false, CommentPageKind.text), (true, .html)] {
+      let before = previews.settingsID(for: rows)
+      try await previews.setPlugin(ReaderPlugins.table, enabled: enabled)
+      XCTAssertNotEqual(previews.settingsID(for: rows), before)
+      previews.showDocument(rows, path: rowsPath, location: location)
+      try await waitUntil(seconds: 10, failing: "the table is drawn as \(kind)") {
+        renderer.displayedDocument?.path == rowsPath && renderer.displayedDocument?.kind == kind
+      }
+    }
+  }
 }
