@@ -26,23 +26,11 @@ struct AppShell {
     var terminate: @MainActor () -> Void
 
     static var live: AppShell {
-        var replaced: NSMenu?
+        let keeper = MainMenuKeeper()
         return AppShell(
             setActivationPolicy: { NSApplication.shared.setActivationPolicy($0) },
-            activate: { NSApplication.shared.activate() },
-            installMenu: { menu in
-                let app = NSApplication.shared
-                if let menu {
-                    if app.mainMenu !== menu.menu {
-                        if replaced == nil { replaced = app.mainMenu }
-                        app.mainMenu = menu.menu
-                    }
-                    if app.windowsMenu !== menu.windows { app.windowsMenu = menu.windows }
-                } else if let previous = replaced {
-                    replaced = nil
-                    app.mainMenu = previous
-                }
-            },
+            activate: { NSApplication.shared.activateOverOtherApps() },
+            installMenu: { keeper.keep($0) },
             makeWindow: { NSWindow(contentRect: $0, styleMask: $1, backing: .buffered, defer: false) },
             frameAutosaveName: "RelayBar Reader",
             confirmQuit: {
@@ -54,6 +42,86 @@ struct AppShell {
                 return alert.runModal() == .alertFirstButtonReturn
             },
             terminate: { NSApplication.shared.terminate(nil) })
+    }
+}
+
+/// Keeps RelayBar's menu bar as the app's main menu while the file window is open. SwiftUI owns the app's menu
+/// through its `MenuBarExtra` scene: it sets its own main menu again when the popover closes, rewrites the items of
+/// whatever menu is the main menu when the app is shown again after Hide, and sets its own Services menu. Whatever
+/// changes them, RelayBar's menus, items, Window, Services and Help menus are put back at once, so the reader's menus
+/// and their keys are always in the menu bar. With nil the menus the app had before come back and nothing is kept.
+@MainActor
+final class MainMenuKeeper {
+    private let app: NSApplication
+    private var kept: RelayBarMainMenu?
+    /// The main, Services and Help menus the app had before RelayBar's.
+    private var replaced: (main: NSMenu?, services: NSMenu?, help: NSMenu?)?
+    private var observations: [NSKeyValueObservation] = []
+    private var itemObservers: [NSObjectProtocol] = []
+
+    init(app: NSApplication = .shared) { self.app = app }
+
+    func keep(_ menu: RelayBarMainMenu?) {
+        guard let menu else {
+            stopObserving()
+            kept = nil
+            if let replaced {
+                app.mainMenu = replaced.main
+                app.servicesMenu = replaced.services
+                app.helpMenu = replaced.help
+            }
+            replaced = nil
+            return
+        }
+        if kept == nil { replaced = (app.mainMenu, app.servicesMenu, app.helpMenu) }
+        if kept !== menu { stopObserving() }
+        kept = menu
+        restore()
+        guard observations.isEmpty else { return }
+        observations = [
+            app.observe(\.mainMenu) { [weak self] _, _ in self?.scheduleRestore() },
+            app.observe(\.windowsMenu) { [weak self] _, _ in self?.scheduleRestore() },
+            app.observe(\.servicesMenu) { [weak self] _, _ in self?.scheduleRestore() },
+            app.observe(\.helpMenu) { [weak self] _, _ in self?.scheduleRestore() }
+        ]
+        itemObservers = [NSMenu.didAddItemNotification, NSMenu.didRemoveItemNotification].map { name in
+            NotificationCenter.default.addObserver(forName: name, object: menu.menu, queue: nil) { [weak self] _ in
+                self?.scheduleRestore()
+            }
+        }
+    }
+
+    /// After the change has finished, so the code that made it never sees its menu swapped mid-call.
+    private nonisolated func scheduleRestore() {
+        Task { @MainActor in self.restore() }
+    }
+
+    private func restore() {
+        guard let kept else { return }
+        if !kept.menu.items.elementsEqual(kept.tops, by: ===) { kept.menu.items = kept.tops }
+        if app.mainMenu !== kept.menu { app.mainMenu = kept.menu }
+        if app.windowsMenu !== kept.windows { app.windowsMenu = kept.windows }
+        if app.servicesMenu !== kept.services { app.servicesMenu = kept.services }
+        if app.helpMenu !== kept.help { app.helpMenu = kept.help }
+    }
+
+    private func stopObserving() {
+        observations = []
+        for observer in itemObservers { NotificationCenter.default.removeObserver(observer) }
+        itemObservers = []
+    }
+}
+
+extension NSApplication {
+    /// Comes forward over the app in front, as the separate reader app did. A window shown from the popover was asked
+    /// for by the person, but the click on the status item does not give the app the system's leave to come forward,
+    /// so `activate()` alone leaves the window behind the app in front with the keyboard there. The deprecated
+    /// `activate(ignoringOtherApps:)` is called through its selector.
+    func activateOverOtherApps() {
+        let selector = NSSelectorFromString("activateIgnoringOtherApps:")
+        guard responds(to: selector) else { activate(); return }
+        typealias Activate = @convention(c) (AnyObject, Selector, Bool) -> Void
+        unsafeBitCast(method(for: selector), to: Activate.self)(self, selector, true)
     }
 }
 
@@ -125,8 +193,6 @@ final class ReaderWindowController: NSObject, NSWindowDelegate {
     private(set) var window: NSWindow?
     /// Called once the window has closed, by any means.
     var onClose: (() -> Void)?
-    /// Called each time the window becomes key.
-    var onBecomeKey: (() -> Void)?
 
     /// Where the line for each showing goes: the system log under RelayBar's identifier. A test replaces it.
     var log: (String) -> Void = { line in ReaderWindowController.logger.notice("\(line, privacy: .public)") }
@@ -170,8 +236,6 @@ final class ReaderWindowController: NSObject, NSWindowDelegate {
     }
 
     func close() { window?.close() }
-
-    func windowDidBecomeKey(_ notification: Notification) { onBecomeKey?() }
 
     func windowWillClose(_ notification: Notification) {
         guard let window, notification.object as? NSWindow === window else { return }

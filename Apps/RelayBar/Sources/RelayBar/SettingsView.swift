@@ -583,7 +583,7 @@ final class RelaySettingsWindowController: NSObject, NSWindowDelegate {
         composition.login?.refresh()
         composition.updates.refresh()
         window.makeKeyAndOrderFront(nil)
-        NSApplication.shared.activate()
+        NSApplication.shared.activateOverOtherApps()
     }
 
     func close() {

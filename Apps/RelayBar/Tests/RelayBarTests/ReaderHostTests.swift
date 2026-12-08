@@ -157,11 +157,14 @@ final class ReaderHostTests: XCTestCase {
 #if DEBUG
         tops.append("Verification")
 #endif
-        tops.append("Window")
+        tops += ["Window", "Help"]
         XCTAssertEqual(menu.items.map(\.title), tops)
-        XCTAssertEqual(RelayBarMainMenu.expectedTitles, tops + ["Help"],
-                       "--check-interface expects the menu bar the app installs, and a Help menu it lacks")
-        XCTAssertTrue(menu.items.last?.submenu === installed.windows, "the Window menu lists the app's windows")
+        XCTAssertEqual(RelayBarMainMenu.expectedTitles, tops, "--check-interface expects the menu bar the app installs")
+        XCTAssertTrue(menu.items.first { $0.title == "Window" }?.submenu === installed.windows,
+                      "the Window menu lists the app's windows")
+        XCTAssertTrue(menu.items.last?.submenu === installed.help, "the Help menu is the one AppKit gives its search")
+        XCTAssertTrue(menu.items.first?.submenu?.items.first { $0.title == "Services" }?.submenu === installed.services,
+                      "the app menu holds Services")
 
         func item(_ top: String, _ title: String) -> NSMenuItem? {
             let submenu = menu.items.first { $0.title == top }?.submenu
@@ -206,10 +209,48 @@ final class ReaderHostTests: XCTestCase {
         // Settings… and Plugins… open RelayBar's own windows; here windows are recorded, not shown.
         XCTAssertEqual(item("RelayBar", "Settings…")?.target as? RelayBarMainMenu, installed)
         XCTAssertEqual(item("RelayBar", "Plugins…")?.action, #selector(RelayBarMainMenu.showPlugins(_:)))
+    }
 
-        // A window becoming key installs the menu again, in case anything replaced it.
-        fixture.app.readerWindow.windowDidBecomeKey(Notification(name: NSWindow.didBecomeKeyNotification))
-        XCTAssertTrue(fixture.shell.menus.last ?? nil === installed)
+    /// SwiftUI sets its own main menu when the popover closes. Whatever sets another one while the reader is open,
+    /// RelayBar's comes back; once the reader has closed, the earlier menu returns and nothing is kept. Whether this
+    /// holds in the running app is shown by `--check-interface`, not here.
+    func testTheKeeperPutsRelayBarsMenuBackWhateverReplacesIt() async throws {
+        let fixture = try HostFixture()
+        addTeardownBlock { await fixture.close() }
+        await fixture.app.start()
+        await fixture.app.openReaderNow()
+        let installed = try XCTUnwrap(fixture.shell.menus.last ?? nil)
+        let app = NSApplication.shared, original = (app.mainMenu, app.servicesMenu, app.helpMenu)
+        let earlier = NSMenu(title: "Earlier"), earlierHelp = NSMenu(title: "Help")
+        addTeardownBlock { @MainActor in
+            app.mainMenu = original.0; app.servicesMenu = original.1; app.helpMenu = original.2
+        }
+        app.mainMenu = earlier
+        app.helpMenu = earlierHelp
+        let keeper = MainMenuKeeper(app: app)
+        keeper.keep(installed)
+        XCTAssertTrue(app.mainMenu === installed.menu && app.windowsMenu === installed.windows)
+        XCTAssertTrue(app.servicesMenu === installed.services && app.helpMenu === installed.help,
+                      "AppKit fills RelayBar's Services menu and gives its Help menu the search field")
+        for _ in 1...3 {
+            app.mainMenu = NSMenu(title: "Another")
+            let back = await waitUntil(seconds: 2) { app.mainMenu === installed.menu }
+            XCTAssertTrue(back, "RelayBar's menu came back")
+        }
+        // SwiftUI also rewrites the items of the menu that is the main menu, and sets its own Services menu.
+        let tops = installed.menu.items.map(\.title)
+        installed.menu.items = ["RelayBar", "View", "Window", "Help"].map { NSMenuItem(title: $0, action: nil, keyEquivalent: "") }
+        app.servicesMenu = NSMenu(title: "Services")
+        let rebuilt = await waitUntil(seconds: 2) {
+            installed.menu.items.map(\.title) == tops && app.servicesMenu === installed.services
+        }
+        XCTAssertTrue(rebuilt, "RelayBar's items and Services menu came back")
+        keeper.keep(nil)
+        XCTAssertTrue(app.mainMenu === earlier && app.helpMenu === earlierHelp, "the menu the app had before comes back")
+        let other = NSMenu(title: "Another")
+        app.mainMenu = other
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertTrue(app.mainMenu === other, "nothing is kept once the reader has closed")
     }
 
     func testQuitFromTheMenuAsksOnceOnlyWhileATunnelRuns() async throws {

@@ -41,10 +41,12 @@ struct RelayBarApp: App {
 
 private struct RelayBarMenuContent: View {
     @ObservedObject var composition: RelayBarComposition
+    @Environment(\.dismiss) private var dismiss
     var body: some View {
         Group {
             if let store = composition.store, composition.login != nil {
-                RelayBarRootView(onRemoteFiles: composition.remoteFiles, onSettings: composition.showSettings,
+                // Remote Files… closes the popover as the file window comes forward.
+                RelayBarRootView(onRemoteFiles: { composition.remoteFiles(); dismiss() }, onSettings: composition.showSettings,
                     serviceLabels: composition.serviceLabels?.labels ?? [:]).environmentObject(store)
             } else {
                 VStack(spacing: 12) {

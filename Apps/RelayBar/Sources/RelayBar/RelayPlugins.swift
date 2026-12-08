@@ -65,7 +65,7 @@ final class RelayPluginsWindowController {
 
     func show() {
         window.makeKeyAndOrderFront(nil)
-        NSApplication.shared.activate()
+        NSApplication.shared.activateOverOtherApps()
     }
 
     func close() {

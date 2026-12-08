@@ -118,7 +118,7 @@ protocol UpdateInstallPrompting {
 @MainActor
 struct SystemUpdateInstallPrompt: UpdateInstallPrompting {
     func decision(activeTunnelCount: Int) -> UpdateInstallDecision {
-        NSApplication.shared.activate()
+        NSApplication.shared.activateOverOtherApps()
         let alert = NSAlert()
         alert.alertStyle = .warning
         alert.messageText = "RelayBar Update Is Ready"
@@ -406,7 +406,7 @@ private final class SparkleUpdateService: NSObject, UpdateServicing, SPUUpdaterD
         }
         checkCompletion = completion
         checkResult = nil
-        NSApplication.shared.activate()
+        NSApplication.shared.activateOverOtherApps()
         controller.checkForUpdates(nil)
     }
 

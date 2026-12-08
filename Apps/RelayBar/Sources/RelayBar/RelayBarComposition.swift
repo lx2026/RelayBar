@@ -222,10 +222,6 @@ final class RelayBarComposition: ObservableObject {
         }
         runtime.$statuses.sink { [weak self] statuses in self?.statusesChanged(statuses) }.store(in: &observations)
         readerWindow.onClose = { [weak self] in self?.closeReader() }
-        readerWindow.onBecomeKey = { [weak self] in
-            guard let self, let mainMenu else { return }
-            environment.shell.installMenu(mainMenu)
-        }
         // Paper Appearance is drawn by the shell, not run as a feature: the saved choice applies before the first
         // window, and each later choice applies at once. This is the one place in the app that applies it.
         let saved = preferences.peek()?.plugins ?? preferences.value.plugins
@@ -361,7 +357,11 @@ final class RelayBarComposition: ObservableObject {
         do { session = try ReaderSession(mount: mount, storage: environment.readerStorage, settings: readerSettings, connector: readerConnector) }
         catch { errorMessage = error.localizedDescription; return }
         reader = session
-        session.menus.broughtForward = { [weak self] in self?.readerWindow.logShown(asked: .menu) }
+        // Open Quickly… chosen while another of RelayBar's windows is key brings the file window forward in an active app.
+        session.menus.broughtForward = { [weak self] in
+            self?.readerWindow.logShown(asked: .menu)
+            self?.environment.shell.activate()
+        }
         let menu = RelayBarMainMenu(reader: session.menus, about: {
             NSApplication.shared.orderFrontStandardAboutPanel(nil)
         }, settings: { [weak self] in self?.showSettings() }, plugins: { [weak self] in self?.showPlugins() },
