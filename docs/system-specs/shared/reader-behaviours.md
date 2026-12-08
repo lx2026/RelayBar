@@ -37,7 +37,7 @@ Proof is `Unproven` unless the state was observed in the installed RelayBar 2.0.
 | 8 Documents: Markdown, HTML, JSON, text and others | 31 | 26 | 2 | 0 | 3 | 0 | 1 | 30 |
 | 9 Find in a document | 14 | 10 | 4 | 0 | 0 | 0 | 3 | 11 |
 | 10 Library search | 19 | 17 | 1 | 0 | 1 | 0 | 1 | 18 |
-| 11 Comments | 29 | 23 | 3 | 0 | 3 | 0 | 3 | 26 |
+| 11 Comments | 29 | 20 | 3 | 0 | 6 | 0 | 3 | 26 |
 | 12 Selection and file actions | 21 | 16 | 1 | 0 | 4 | 0 | 1 | 20 |
 | 13 Remote folders | 22 | 13 | 3 | 0 | 6 | 0 | 2 | 20 |
 | 14 Settings | 11 | 2 | 0 | 0 | 9 | 0 | 0 | 11 |
@@ -47,7 +47,7 @@ Proof is `Unproven` unless the state was observed in the installed RelayBar 2.0.
 | 18 Alerts, errors and progress | 19 | 11 | 0 | 0 | 8 | 0 | 0 | 19 |
 | 19 Links between the two apps | 11 | 1 | 1 | 0 | 9 | 0 | 1 | 10 |
 | 20 The earlier Remote Files window | 68 | 5 | 36 | 9 | 18 | 0 | 4 | 64 |
-| Total | 474 | 276 | 94 | 10 | 94 | 0 | 55 | 419 |
+| Total | 474 | 273 | 94 | 10 | 97 | 0 | 55 | 419 |
 
 ## 1. App, launch, reopen and quit
 
@@ -364,9 +364,9 @@ The reader’s menus existed whenever its window was open. In RelayBar they exis
 
 | id | What a person does | What happens | State | What differs today, or the task that chose it | Proof |
 |---|---|---|---|---|---|
-| 11.1 | Select text: "Comment" capsule; "Selection too long to comment" | A "Comment" capsule button appears above the selection (below it near the top of the view); tooltip "Add a comment to the selected passage (⌥⌘M)" | Same | — | Unproven |
+| 11.1 | Select text: "Comment" capsule; "Selection too long to comment" | A "Comment" capsule button appears in the margin beside the selection's first line, or below the selection in a page too narrow for a margin; it never covers the selection or the line above; tooltip "Add a comment to the selected passage (⌥⌘M)" | Chosen | [Task 112](../../task-specs/112-a-comment-marks-the-words-selected.md): the separate reader app put it above the selection, over the line before | Unproven |
 | 11.2 | Over 2,000 characters: disabled | Button reads "Selection too long to comment", disabled; tooltip "A passage can be at most 2,000 characters." | Same | — | Unproven |
-| 11.3 | Click "Comment": editor popover | Popover anchored to the passage: "Comment", the quote, a focused multi-line field, counter "⌘↩ to save" (or "N of 10,000" near the limit), Cancel and Save | Same | — | Unproven |
+| 11.3 | Click "Comment": editor popover | A small card in the same place as the button: the quote on one line, a focused field that grows from two lines to eight, "N of 10,000" near the limit, Cancel and Save. The passage shows its mark in place of the selection; a click on the page puts the card away and its text comes back with Comment on the same passage until Cancel or Save | Chosen | [Task 112](../../task-specs/112-a-comment-marks-the-words-selected.md): the separate reader app showed a popover over the text around the passage and lost the text on a click elsewhere | Unproven |
 | 11.4 | Edit ▸ Add Comment (⌥⌘M) | Same as 11.3 | Different | Key lost as in 9.1; the right-click item and the capsule still work | Seen failing 2026-12-07 (menu replaced) |
 | 11.5 | Right-click ▸ "Add Comment" | Same as 11.3; "Selection Too Long to Comment" disabled when too long | Same | — | Unproven |
 | 11.6 | Return in field: new line | Inserts a new line (does not save) | Same | — | Unproven |
@@ -378,7 +378,7 @@ The reader’s menus existed whenever its window was open. In RelayBar they exis
 | 11.12 | "Cancel" button | Closes without saving | Same | — | Unproven |
 | 11.13 | Save failure: red message | Red message under the field (for example the unreadable message or the error) | Same | — | Unproven |
 | 11.14 | Focus returns to document | Keyboard focus returns to the document | Same | — | Unproven |
-| 11.15 | Marked passages amber, resolved not marked | Open comments' passages are highlighted amber (chosen one stronger) using CSS highlights; resolved ones are not marked | Same | — | Unproven |
+| 11.15 | Marked passages amber, resolved not marked | Open comments' passages are highlighted amber with an underline (chosen one stronger) using CSS highlights; resolved ones are not marked. After Save the selection is cleared and the new mark shows in the chosen tint, then settles. A passage is found where it was recorded; one reworded, removed or no longer told apart from its twins reads "Passage changed" and no other occurrence is marked | Chosen | [Task 112](../../task-specs/112-a-comment-marks-the-words-selected.md): a fainter tint without an underline, the selection kept after Save, and a guess at another occurrence | Unproven |
 | 11.16 | Click a marked passage opens the list at it | Opens the comments list at that comment | Same | — | Unproven |
 | 11.17 | Comments button in the top row, count | Toggles the comments list popover; tooltip "Comments" | Same | — | Unproven |
 | 11.18 | Comments list (360 pt, "Copy All", open, "Resolved (N)") | 360-point popover: "Comments" with Copy All; open comments (quote, body, time · Edited · line, "Passage changed", replies); "No open comments"; "Resolved (N)" disclosure | Same | — | Unproven |
