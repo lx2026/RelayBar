@@ -273,9 +273,6 @@ extension LibraryStore {
     try await previews.connectLibrary().folders(source, path: path)
   }
 
-  /// The catalog hosts available to the start page.
-  public var startHosts: [HostSource] { startPageShowsRemote ? remoteHosts : [] }
-
   /// Opens a remembered file's folder as a library, then shows the file in Files mode by the route a search result
   /// takes. When the file has gone, the folder stays open and the reader says the file is missing.
   /// With `opening` false the folder is already open, kept behind the start page, and only the file is shown.

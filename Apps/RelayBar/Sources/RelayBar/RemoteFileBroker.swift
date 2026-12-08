@@ -625,10 +625,7 @@ final class RemoteFileBroker {
         }
         return entries
     }
-    nonisolated static func companions(for entry: HostEntry, entries: [HostEntry]) -> [HostEntry] {
-        companionGroups(entries)[entry.path] ?? []
-    }
-    nonisolated private static func companionGroups(_ entries: [HostEntry]) -> [String: [HostEntry]] {
+    nonisolated static func companionGroups(_ entries: [HostEntry]) -> [String: [HostEntry]] {
         let files = entries.filter { !$0.directory }
         let byPath = Dictionary(files.map { ($0.path, $0) }, uniquingKeysWith: { first, _ in first })
         let media = files.filter { AssetCompanionNames.isMedia($0.path) }.map(\.path)

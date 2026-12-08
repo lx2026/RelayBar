@@ -9,22 +9,15 @@ import Foundation
   public struct Node: Sendable {
     public let path: String
     let quickName: QuickName
-    init(path: String, children: [String] = [], isLoaded: Bool = false, count: Int = 0, prepared: QuickName? = nil) {
+    init(path: String, children: [String] = [], isLoaded: Bool = false, prepared: QuickName? = nil) {
       self.path = path
       self.children = children
       self.isLoaded = isLoaded
-      self.count = count
       quickName = prepared ?? QuickName(path)
     }
     public var children: [String] = []
     public var isLoaded = false
-    public var count = 0
     public var error: String?
-  }
-  public struct Row: Identifiable {
-    public var id: String { node.path }
-    public let node: Node
-    public let depth: Int
   }
   public nonisolated static let maximumFolders = 512
   public nonisolated static let maximumAssets = 20_000
@@ -63,17 +56,6 @@ import Foundation
   public static func normalize(_ path: String) -> String { "/" + path.split(separator: "/").joined(separator: "/") }
   public static func contains(_ path: String, in root: String) -> Bool {
     path == root || path.hasPrefix(root == "/" ? "/" : root + "/")
-  }
-  public var rows: [Row] {
-    var result: [Row] = [], stack: [(String, Int)] = [(rootPath, 0)]
-    while let (path, depth) = stack.popLast() {
-      guard let node = nodes[path] else { continue }
-      result.append(Row(node: node, depth: depth))
-      if expanded.contains(path) {
-        stack.append(contentsOf: node.children.reversed().map { ($0, depth + 1) })
-      }
-    }
-    return result
   }
   public func setExpanded(_ path: String, _ value: Bool) {
     if value { expanded.insert(path) } else { expanded.remove(path) }
@@ -207,7 +189,7 @@ import Foundation
     }
     if path == rootPath { reviewLibrary = result.reviewLibrary }
     limitedHost = result.limitedHost
-    nodes[path] = Node(path: path, children: children, isLoaded: true, count: result.photos.count, prepared: result.rootFolder.quickName)
+    nodes[path] = Node(path: path, children: children, isLoaded: true, prepared: result.rootFolder.quickName)
     for child in result.rootFolder.children where nodes[child.relativePath] == nil {
       nodes[child.relativePath] = Node(path: child.relativePath, prepared: child.quickName)
     }

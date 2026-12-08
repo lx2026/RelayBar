@@ -503,7 +503,7 @@ final class ReaderHostTests: XCTestCase {
         let window = try XCTUnwrap(fixture.app.readerWindow.window)
         await session.store.start(modelContext: session.container.mainContext)
         await session.store.refreshRemoteLocations()
-        let hosts = await waitUntil(seconds: 5) { session.store.startHosts.count == 2 }
+        let hosts = await waitUntil(seconds: 5) { session.store.startPageShowsRemote && session.store.remoteHosts.count == 2 }
         XCTAssertTrue(hosts)
         let content = try XCTUnwrap(window.contentView)
         for (label, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {

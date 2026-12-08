@@ -651,10 +651,6 @@ public final class LibraryStore: ObservableObject {
       && (viewMode == .contactSheet || !selectionMissing)
   }
   public var canDelete: Bool { canMutateSelection && (isRemote ? previews.files.canRemoteDelete : previews.files.canTrash) }
-  private func uniqueMembers(_ items: [PhotoItem]) -> [AssetFile] {
-    Array(Dictionary(items.flatMap(\.exportMembers).map { ($0.relativePath, $0) }, uniquingKeysWith: { first, _ in first }).values)
-  }
-  public var selectedByteCount: Int64 { uniqueMembers(selectedGridPhotos).reduce(0) { $0 + $1.size } }
   public var canArchive: Bool { canMutateSelection && (isRemote ? previews.files.canRemoteArchive && !isLimitedHost : previews.files.canArchive) }
   public var deleteTitle: String { isRemote ? "Delete" : "Move to Trash" }
   public var groupedActionHelp: String? {
@@ -669,7 +665,6 @@ public final class LibraryStore: ObservableObject {
   public var deleteHelp: String { groupedActionHelp ?? (isRemote ? "Delete selected items and companion files permanently (⌫)" : "Move selected items and companion files to Trash (⌫)") }
   private var favoritePhotos: [PhotoItem] { viewMode == .inspect || isSelecting ? visibleSelectedPhoto.map { [$0] } ?? [] : actionPhotos }
   public var allActionPhotosFavorite: Bool { !favoritePhotos.isEmpty && favoritePhotos.allSatisfy(isFavorite) }
-  public var selectedMemberCount: Int { uniqueMembers(actionPhotos).count }
   public var exportHelp: String {
     selectedPhoto?.companionOwnerID == nil ? "Export (⇧⌘E)" : "Select the image or video to export it with its companion files."
   }
@@ -691,10 +686,6 @@ public final class LibraryStore: ObservableObject {
         NSWorkspace.shared.open(file.url)
       } catch { if !isClosing { errorMessage = error.localizedDescription } }
     }
-  }
-  /// The files the tree lists in a folder: companions are folded into their owner unless Show Sidecar Files is on.
-  public func treeFiles(in path: String) -> [PhotoItem] {
-    fileListing(in: path).shown
   }
   public func fileListing(in path: String) -> (shown: [PhotoItem], hidden: Int) {
     let all = files(in: path)
@@ -817,12 +808,6 @@ public final class LibraryStore: ObservableObject {
       return selectedFolderPath == root && root == "/" ? rootName : (selectedFolderPath as NSString).lastPathComponent
     }
     return selectedFolderPath.isEmpty ? rootName : (selectedFolderPath as NSString).lastPathComponent
-  }
-  public var folderChoices: [FolderNode] {
-    func flatten(_ node: FolderNode) -> [FolderNode] { node.children.flatMap { [$0] + flatten($0) } }
-    guard let rootFolder else { return [] }
-    let choices = flatten(rootFolder)
-    return choices.contains { $0.photoCount < rootFolder.photoCount } ? choices : []
   }
 
   public func start(modelContext: ModelContext) async {

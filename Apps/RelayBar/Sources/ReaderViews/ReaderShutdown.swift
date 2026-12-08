@@ -13,7 +13,8 @@ public final class ReaderShutdown {
 
   private let store: LibraryStore
   private let deadline: Duration
-  private var task: Task<Void, Never>?
+  /// The shutdown once started. Internal, as is `start()`, for the tests that stand in for a termination reply.
+  var task: Task<Void, Never>?
   /// The step the shutdown is on, for the log line written at the deadline.
   public private(set) var waitingOn = "cancel work"
   private let log = Logger(subsystem: "com.lx2026.RelayBar", category: "quit")
@@ -29,18 +30,7 @@ public final class ReaderShutdown {
     await task?.value
   }
 
-  /// For a caller that cannot wait: `reply` runs once, when `run()` would return. A second request is ignored.
-  public func request(reply: @escaping @MainActor () -> Void) {
-    guard task == nil else { return }
-    let task = start()
-    self.task = task
-    Task { @MainActor in
-      await task.value
-      reply()
-    }
-  }
-
-  private func start() -> Task<Void, Never> {
+  func start() -> Task<Void, Never> {
     log.info("Reader shutdown requested")
     let store = store, limit = deadline
     return Task { @MainActor [self] in

@@ -67,12 +67,9 @@ struct RemoteLocation: Identifiable, Hashable, Sendable {
     let server: RemoteServer
     let path: String
 
-    var key: Key {
-        Key(connection: server.connectionIdentity, path: RemotePath.normalized(path))
-    }
 }
 
-struct RemoteFileEntry: Identifiable, Hashable, Sendable {
+struct RemoteFileEntry: Hashable, Sendable {
     enum Kind: Hashable, Sendable {
         case directory
         case file
@@ -85,7 +82,6 @@ struct RemoteFileEntry: Identifiable, Hashable, Sendable {
     let size: Int64?
     let modificationText: String
 
-    var id: String { path }
     var isDirectory: Bool { kind == .directory }
 
 }
