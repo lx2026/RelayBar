@@ -212,6 +212,12 @@ final class SearchViewTests: XCTestCase {
     split.setPosition(minimum, ofDividerAt: 0)
     try await view.settle()
     XCTAssertEqual(split.subviews[0].bounds.width, minimum, accuracy: 1)
+    // The column's top row, with Back in it, fits the narrowest column: nothing below it is pushed past an edge.
+    let column = split.subviews[0]
+    let search = try XCTUnwrap(view.host.firstView(NSTextField.self) { $0.identifier == TypingGuard.searchFieldIdentifier })
+    let controlsFrame = try XCTUnwrap(search.superview).convert(try XCTUnwrap(search.superview).bounds, to: column)
+    XCTAssertGreaterThanOrEqual(controlsFrame.minX, 8)
+    XCTAssertLessThanOrEqual(controlsFrame.maxX, column.bounds.width - 8)
     let photo = try XCTUnwrap(view.store.files(in: "").first)
     view.store.showFile(photo)
     view.store.revealFind()

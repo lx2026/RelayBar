@@ -5,7 +5,8 @@ import SwiftUI
 /// The library and reader columns. A native splitter gives the resize cursor and remembers the library's width.
 struct ColumnSplitView<First: View, Second: View>: NSViewControllerRepresentable {
   static var autosaveName: String { "Reader.Workspace.Sidebar.v2" }
-  static var minimumFirst: CGFloat { 200 }
+  /// Wide enough for the top row with the window controls, the Files/Icons switch, Back and the folders button.
+  static var minimumFirst: CGFloat { 224 }
   static var maximumFirst: CGFloat { 420 }
   static var defaultFirst: CGFloat { 260 }
   let showsFirst: Bool
