@@ -546,9 +546,9 @@ public final class LibraryStore: ObservableObject {
     let depth = base.pathParts().count
     let revealed = revealedFolder == base
     let skipped = subfolderSkips(below: base)
-    var folders: [String: Bool] = [:]
+    var folders: [PathKey: Bool] = [:]
     func folderShown(_ folder: String) -> Bool {
-      if let known = folders[folder] { return known }
+      if let known = folders[folder.pathKey] { return known }
       let value: Bool
       if folder.isSamePath(base) { value = true }
       else if !recursive || !(prefix.isEmpty || folder.hasPathPrefix(prefix)) { value = false }
@@ -566,7 +566,7 @@ public final class LibraryStore: ObservableObject {
         }
         value = shown
       }
-      folders[folder] = value
+      folders[folder.pathKey] = value
       return value
     }
     let result = items.filter { photo in
