@@ -270,10 +270,55 @@ final class InterfaceCheckTests: XCTestCase {
         XCTAssertFalse(InterfaceCheckDriver.matches(item, .init("⌃⌘F", "f", 3, [.command, .control])))
     }
 
+    /// A copy that crashes or ends before its last stage fails the run, and the line names the stages that did not
+    /// run; a whole run passes on its own status.
+    func testACopyThatEndsEarlyFailsTheRunAndNamesTheStagesThatDidNotRun() {
+        func row(_ stage: String) -> String { "\(stage.padding(toLength: 9, withPad: " ", startingAt: 0)) a row   passed  seen" }
+        let upToSettings = ["started: idle 302 s"] + ["opened", "folder", "popover", "settings"].map(row)
+        let crashed = InterfaceCheck.judge(output: upToSettings.joined(separator: "\n"), crashed: true, status: 5)
+        XCTAssertEqual(crashed.exit, .failed)
+        XCTAssertEqual(crashed.lines, ["failed: the copy crashed (signal 5) after the stage settings; these stages did "
+                                       + "not run: returned, files, closed, source, trash, export"])
+        let ended = InterfaceCheck.judge(output: upToSettings.joined(separator: "\n"), crashed: false, status: 0)
+        XCTAssertEqual(ended.exit, .failed, "an exit without the summary is not a whole run")
+        XCTAssertTrue(ended.lines.first?.contains("without its summary") == true)
+        let whole = (InterfaceCheck.stages.map(row) + ["passed: 140 rows"]).joined(separator: "\n")
+        XCTAssertEqual(InterfaceCheck.judge(output: whole, crashed: false, status: 0).exit, .passed)
+        XCTAssertEqual(InterfaceCheck.judge(output: whole, crashed: false, status: 1).exit, .failed)
+        let short = (InterfaceCheck.stages.filter { $0 != "trash" }.map(row) + ["failed: 1 of 120 rows"])
+        let skipped = InterfaceCheck.judge(output: short.joined(separator: "\n"), crashed: false, status: 1)
+        XCTAssertEqual(skipped.lines, ["failed: these stages did not run: trash"])
+    }
+
+    /// A key row presses once its item can be enabled, and reports the item's state as it was at the press, not as it
+    /// is seconds later.
+    @MainActor
+    func testAKeyRowWaitsForItsItemAndReportsItsStateAtThePress() async {
+        let target = Validated()
+        let menu = NSMenu(title: "File")
+        let item = NSMenuItem(title: "Open Folder…", action: #selector(Validated.act(_:)), keyEquivalent: "o")
+        item.target = target
+        menu.addItem(item)
+        XCTAssertFalse(InterfaceCheckDriver.enabledNow(item), "still starting")
+        let notYet = await InterfaceCheckDriver.readyToPress(item, within: 0.2)
+        XCTAssertFalse(notYet, "the row says the item was disabled when the key went")
+        Task { @MainActor in try? await Task.sleep(for: .milliseconds(150)); target.enabled = true }
+        target.enabled = false
+        let ready = await InterfaceCheckDriver.readyToPress(item, within: 3)
+        XCTAssertTrue(ready, "the row waits until the item can be enabled, then presses")
+    }
+
     private func temporaryFolder() throws -> URL {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("interface-check-tests-\(UUID())")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         addTeardownBlock { try? FileManager.default.removeItem(at: folder) }
         return folder
     }
+}
+
+@MainActor
+private final class Validated: NSObject, NSMenuItemValidation {
+    var enabled = false
+    @objc func act(_ sender: Any?) {}
+    func validateMenuItem(_ menuItem: NSMenuItem) -> Bool { enabled }
 }

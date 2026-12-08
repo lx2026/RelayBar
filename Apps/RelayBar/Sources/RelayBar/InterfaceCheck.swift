@@ -21,6 +21,31 @@ enum InterfaceCheck {
         case passed = 0, failed = 1, refused = 3, interrupted = 4, usage = 64
     }
 
+    /// The driver's stages, in the order it runs them; each row line starts with its stage.
+    static let stages = ["opened", "folder", "popover", "settings", "returned", "files", "closed", "source", "trash",
+                         "export"]
+
+    /// The run's result from what the copy printed and how it ended. A copy that crashed, ended before its summary,
+    /// or skipped a stage fails the run, and the lines name the stages that did not run.
+    static func judge(output: String, crashed: Bool, status: Int32) -> (exit: Exit, lines: [String]) {
+        let printed = output.split(separator: "\n").map(String.init)
+        let seen = Set(printed.compactMap { $0.split(separator: " ", maxSplits: 1).first.map(String.init) })
+        let ran = stages.filter(seen.contains)
+        let missing = stages.filter { !seen.contains($0) }
+        let summary = printed.contains { $0.hasPrefix("passed: ") || $0.hasPrefix("failed: ") }
+        let after = ran.last.map { "after the stage \($0)" } ?? "before its first stage"
+        let notRun = "these stages did not run: \(missing.joined(separator: ", "))"
+        if crashed {
+            return (.failed, ["failed: the copy crashed (signal \(status)) \(after); \(notRun)"])
+        }
+        if !summary {
+            return (.failed, ["failed: the copy ended (status \(status)) \(after) without its summary"
+                              + (missing.isEmpty ? "" : "; \(notRun)")])
+        }
+        if !missing.isEmpty { return (.failed, ["failed: \(notRun)"]) }
+        return (status == 0 ? .passed : .failed, [])
+    }
+
     struct Options: Equatable {
         var now = false
         var pictures: String?
@@ -136,9 +161,10 @@ enum InterfaceCheck {
         let log = pictures.appendingPathComponent("copy.log")
         FileManager.default.createFile(atPath: log.path, contents: nil)
         process.standardError = (try? FileHandle(forWritingTo: log)) ?? FileHandle.nullDevice
+        let printed = Printed()
         output.fileHandleForReading.readabilityHandler = { handle in
             let data = handle.availableData
-            if !data.isEmpty { FileHandle.standardOutput.write(data) }
+            if !data.isEmpty { FileHandle.standardOutput.write(data); printed.append(data) }
         }
         do { try process.run() } catch {
             say("failed: could not start the copy: \(error.localizedDescription)")
@@ -170,11 +196,24 @@ enum InterfaceCheck {
         }
         process.waitUntilExit()
         output.fileHandleForReading.readabilityHandler = nil
-        if let rest = try? output.fileHandleForReading.readToEnd(), !rest.isEmpty { FileHandle.standardOutput.write(rest) }
+        if let rest = try? output.fileHandleForReading.readToEnd(), !rest.isEmpty {
+            FileHandle.standardOutput.write(rest); printed.append(rest)
+        }
         if let outcome { return outcome }
+        let verdict = judge(output: printed.text, crashed: process.terminationReason == .uncaughtSignal,
+                            status: process.terminationStatus)
+        for line in verdict.lines { say(line) }
         say("ended: \(Int(Date().timeIntervalSince(started))) s, idle \(Int(idleSeconds() ?? 0)) s at the end; "
             + "pictures in \(pictures.path)")
-        return process.terminationReason == .exit && process.terminationStatus == 0 ? .passed : .failed
+        return verdict.exit
+    }
+
+    /// What the copy printed, gathered from the pipe's own queue.
+    private final class Printed: @unchecked Sendable {
+        private let lock = NSLock()
+        private var data = Data()
+        func append(_ more: Data) { lock.withLock { data.append(more) } }
+        var text: String { lock.withLock { String(decoding: data, as: UTF8.self) } }
     }
 
     /// Asks the copy to close its windows and quit; one that has not gone after two seconds is ended.

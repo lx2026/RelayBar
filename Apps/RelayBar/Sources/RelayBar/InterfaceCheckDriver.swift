@@ -51,6 +51,10 @@ final class InterfaceCheckDriver: NSObject {
         + "bar is drawn by the system, whose click reaches the app another way"
     private var sent: [NSMenuItem] = []
     private var termination: DispatchSourceSignal?
+    /// The file window is entering or leaving full screen; a key pressed meanwhile meets a window in motion.
+    private var fullScreenChanging = false
+    /// How many times the file window has finished entering full screen.
+    private var fullScreenEntries = 0
 
     private init(composition: RelayBarComposition, configuration: Configuration) {
         self.composition = composition
@@ -80,6 +84,10 @@ final class InterfaceCheckDriver: NSObject {
         traceClicks()
         NotificationCenter.default.addObserver(self, selector: #selector(menuSent(_:)),
                                                name: NSMenu.willSendActionNotification, object: nil)
+        for name in [NSWindow.willEnterFullScreenNotification, NSWindow.didEnterFullScreenNotification,
+                     NSWindow.willExitFullScreenNotification, NSWindow.didExitFullScreenNotification] {
+            NotificationCenter.default.addObserver(self, selector: #selector(fullScreenChanged(_:)), name: name, object: nil)
+        }
         swiftUIMenu = NSApp.mainMenu
         log("main menu before the reader: \(menuTitles())")
         // Nothing is activated here: the app starts in the background, as it does when a person clicks its status
@@ -97,6 +105,33 @@ final class InterfaceCheckDriver: NSObject {
         await closeRow()
         await closedRows()
         await finish()
+    }
+
+    @objc private func fullScreenChanged(_ notification: Notification) {
+        guard let window = notification.object as? NSWindow, window === readerWindow else { return }
+        switch notification.name {
+        case NSWindow.willEnterFullScreenNotification, NSWindow.willExitFullScreenNotification: fullScreenChanging = true
+        case NSWindow.didEnterFullScreenNotification: fullScreenChanging = false; fullScreenEntries += 1
+        default: fullScreenChanging = false
+        }
+        log("full screen: \(notification.name.rawValue)")
+    }
+
+    private var isFullScreen: Bool { readerWindow?.styleMask.contains(.fullScreen) == true }
+
+    /// Waits, bounded, until the file window is no longer entering or leaving full screen.
+    private func settleFullScreen() async {
+        if !(await wait(8) { !self.fullScreenChanging }) { log("full screen: still changing after 8 s") }
+    }
+
+    /// Leaves full screen and waits until the window has finished leaving it. True when it is no longer full screen.
+    @discardableResult
+    private func leaveFullScreen() async -> Bool {
+        await settleFullScreen()
+        if isFullScreen { readerWindow?.toggleFullScreen(nil) }
+        let left = await wait(8) { !self.isFullScreen && !self.fullScreenChanging }
+        try? await Task.sleep(for: .milliseconds(300))
+        return left
     }
 
     /// Every action a menu sent, with its item: proof that a key reached the menu bar's command.
@@ -156,6 +191,13 @@ final class InterfaceCheckDriver: NSObject {
             skip("opened", "the popover closes after Remote Files…", "unproven: the popover could not be shown")
         }
         await activeRow("opened", "Remote Files… makes RelayBar active, window key")
+        // Open Folder… as soon as the window is key, before the reader's library has started: the folder panel needs
+        // no catalog, so it shows.
+        await press(Press("⇧⌘O", "o", 31, [.command, .shift]), at: "opened", expect: "a folder panel",
+                    named: "⇧⌘O at once after the window opened", waitsForEnabled: false,
+                    restore: { await self.dismissPanel() }) {
+            self.panel() is NSOpenPanel ? "a folder panel is shown" : nil
+        }
         // The person clicks in the file window. A posted click carries no permission to come forward, so the app is
         // brought forward as the window server does for a real click.
         if let window = readerWindow {
@@ -256,18 +298,21 @@ final class InterfaceCheckDriver: NSObject {
         await makeReaderKey()
     }
 
-    /// Another app comes forward, then RelayBar is opened again as the Dock or Finder asks: a reopen event to itself.
+    /// Another app comes forward, then RelayBar is opened again as the Dock or Finder asks. `open` on the copy's own
+    /// bundle sends the reopen event from another process, so the copy takes it on its main thread as it takes the
+    /// Dock's; an event an app sends to itself is handled on the sending thread. The bundle is the copy's, under its
+    /// own identifier, so the installed RelayBar is never asked.
     private func leftAndReturned() async {
         await leave()
-        let target = NSAppleEventDescriptor(processIdentifier: getpid())
-        let event = NSAppleEventDescriptor.appleEvent(withEventClass: AEEventClass(kCoreEventClass),
-                                                      eventID: AEEventID(kAEReopenApplication), targetDescriptor: target,
-                                                      returnID: AEReturnID(kAutoGenerateReturnID),
-                                                      transactionID: AETransactionID(kAnyTransactionID))
-        // Sent from another thread, so the main thread is free to take it as it takes the Dock's.
+        let open = Process()
+        open.executableURL = URL(fileURLWithPath: "/usr/bin/open")
+        open.arguments = [Bundle.main.bundleURL.path]
         let started = Date()
-        Task.detached { _ = try? event.sendEvent(options: [.noReply], timeout: 5) }
-        log("reopen event sent in \(String(format: "%.2f", Date().timeIntervalSince(started))) s")
+        do { try open.run() } catch { log("reopen: open did not start: \(error.localizedDescription)") }
+        _ = await wait(5) { !open.isRunning }
+        log("reopen: open on \(Bundle.main.bundleIdentifier ?? "the copy") ended with "
+            + "\(open.isRunning ? "nothing yet" : "\(open.terminationStatus)") after "
+            + "\(String(format: "%.2f", Date().timeIntervalSince(started))) s")
         await activeRow("returned", "opening RelayBar again: active, window key")
         store?.showsOpenChooser = false
         await makeReaderKey()
@@ -568,12 +613,13 @@ final class InterfaceCheckDriver: NSObject {
     // MARK: Rows at a point
 
     /// The main menu AppKit holds is the one RelayBar installed, with the reader's menus.
-    private func menuBarRow(_ point: String, _ name: String = "menu bar holds the reader's menus") {
+    private func menuBarRow(_ point: String, _ name: String = "menu bar holds the reader's menus",
+                            also: (holds: Bool, says: String)? = nil) {
         let titles = NSApp.mainMenu?.items.map { $0.title.isEmpty ? "(untitled)" : $0.title } ?? []
         let own = NSApp.mainMenu != nil && NSApp.mainMenu === composition.mainMenu?.menu
-        report(point, name, own && titles == RelayBarMainMenu.expectedTitles,
+        report(point, name, own && titles == RelayBarMainMenu.expectedTitles && also?.holds != false,
                "\(own ? "RelayBar's menu" : "another menu"): \(titles.joined(separator: ", ")); key window: "
-               + "\(describe(NSApp.keyWindow)); active: \(NSApp.isActive)")
+               + "\(describe(NSApp.keyWindow)); active: \(NSApp.isActive)" + (also.map { "; \($0.says)" } ?? ""))
     }
 
     private func pointRows(_ point: String, document: Bool) async {
@@ -622,11 +668,7 @@ final class InterfaceCheckDriver: NSObject {
         report(point, "Help menu is the app's help menu", help != nil && NSApp.helpMenu === help,
                help == nil ? "no Help menu; the menu bar held \(menuTitles())"
                : "Help menu present; the app's help menu: \(NSApp.helpMenu === help ? "this one" : "another or none")")
-        let app = NSApp.mainMenu?.items.first?.submenu
-        let services = app?.items.first { $0.title == "Services" }?.submenu
-        report(point, "Services in the app menu", services != nil && NSApp.servicesMenu === services,
-               services == nil ? "the app menu holds \((app?.items.map(\.title) ?? []).filter { !$0.isEmpty }.joined(separator: ", "))"
-               : "Services present; the app's services menu: \(NSApp.servicesMenu === services ? "this one" : "another or none")")
+        servicesRow(point)
         byItem(point, Press("⌥⌘H", "h", 4, [.command, .option]), "it hides the person's other apps")
         byItem(point, Press("⌘Q", "q", 12), "the spec checks Quit by its item")
         byItem(point, Press("⌘X", "x", 7), "it writes the person's pasteboard")
@@ -636,12 +678,32 @@ final class InterfaceCheckDriver: NSObject {
         byItem(point, Press("⌘↑", "\u{F700}", 126), "it is for remote folders and hidden for a local one")
     }
 
+    /// RelayBar ▸ Services is the menu AppKit fills: the item's submenu and the app's services menu are both the one
+    /// RelayBar built. The app menu is updated first, as it is when a person opens it.
+    private func servicesRow(_ point: String) {
+        let app = NSApp.mainMenu?.items.first?.submenu
+        app?.update()
+        let services = app?.items.first { $0.title == "Services" }?.submenu
+        let built = composition.mainMenu?.services
+        func name(_ menu: NSMenu?) -> String {
+            guard let menu else { return "none" }
+            if menu === built { return "RelayBar's own" }
+            return "another menu \"\(menu.title)\" with \(menu.numberOfItems) items"
+        }
+        let passed = services != nil && built != nil && services === built && NSApp.servicesMenu === built
+        report(point, "Services in the app menu", passed,
+               services == nil ? "the app menu holds \((app?.items.map(\.title) ?? []).filter { !$0.isEmpty }.joined(separator: ", "))"
+               : "the Services item shows \(name(services)); the app's services menu is \(name(NSApp.servicesMenu)); "
+               + "RelayBar's own has \(built?.numberOfItems ?? 0) items")
+    }
+
     /// The rows that need a document on show: find, library search, refresh, comments, the viewer and export.
     private func documentRows(_ point: String) async {
         let word = InterfaceCheck.LibraryNames.word
         await press(Press("⌘F", "f", 3), at: point, expect: "the find field has the focus") {
             self.focused() == TypingGuard.findFieldIdentifier.rawValue ? "the find field has the focus" : nil
         }
+        await settleFullScreen()
         if focused() == TypingGuard.findFieldIdentifier.rawValue {
             type(word)
             _ = await wait(3) { self.findCount()?.hasPrefix("1 of") == true }
@@ -677,19 +739,55 @@ final class InterfaceCheckDriver: NSObject {
             self.treeNames().contains(added) ? "the file tree lists \(added)" : nil
         }
         await commentRows(point)
+        var entries = 0
         await press(Press("⌃⌘F", "f", 3, [.command, .control]), at: point, expect: "the viewer is full screen",
+                    within: 8,
+                    prepare: { await self.leaveFullScreen(); entries = self.fullScreenEntries },
                     restore: {
-                        if self.readerWindow?.styleMask.contains(.fullScreen) == true { self.readerWindow?.toggleFullScreen(nil) }
-                        _ = await self.wait(5) { self.readerWindow?.styleMask.contains(.fullScreen) == false }
-                        try? await Task.sleep(for: .seconds(1))
+                        let left = await self.leaveFullScreen()
                         await self.makeReaderKey()
-                        self.menuBarRow(point, "menu bar after full screen and back")
+                        self.menuBarRow(point, "menu bar after full screen and back",
+                                        also: (left && !self.isFullScreen, "full screen: \(self.isFullScreen)"))
                     }) {
-            self.readerWindow?.styleMask.contains(.fullScreen) == true ? "the file window is full screen" : nil
+            // Passed once the window has finished entering full screen, so leaving it is not asked mid-animation.
+            self.fullScreenEntries > entries && self.isFullScreen && !self.fullScreenChanging
+                ? "the file window is full screen" : nil
         }
+        await viewerFindRow(point)
         await press(Press("⇧⌘E", "e", 14, [.command, .shift]), at: point, expect: "an export panel",
                     restore: { await self.dismissPanel() }) {
             self.panel().map { _ in "an export panel is shown" }
+        }
+    }
+
+    /// In the full-screen viewer, ⌘F leaves full screen and gives the find field the focus; letters typed at once, while
+    /// the window is still leaving, all reach the field.
+    private func viewerFindRow(_ point: String) async {
+        let word = InterfaceCheck.LibraryNames.word
+        guard let store else { return }
+        await press(Press("⌘F", "f", 3), at: point, expect: "the find field holds \(word)",
+                    named: "⌘F in the viewer, then typing at once", within: 8,
+                    prepare: {
+                        await self.leaveFullScreen()
+                        let entries = self.fullScreenEntries
+                        store.toggleFullScreen()
+                        _ = await self.wait(8) { self.fullScreenEntries > entries && !self.fullScreenChanging }
+                        try? await Task.sleep(for: .milliseconds(300))
+                    },
+                    after: { self.type(word) },
+                    restore: {
+                        await self.settleFullScreen()
+                        if self.focused() == TypingGuard.findFieldIdentifier.rawValue { self.key(53) }
+                        _ = await self.wait(2) { self.findCount() == nil }
+                        await self.leaveFullScreen()
+                        await self.makeReaderKey()
+                    }) {
+            guard !self.fullScreenChanging, self.focused() == TypingGuard.findFieldIdentifier.rawValue,
+                  let editor = self.editor() else { return nil }
+            return editor.string == word ? "the find field holds \(word), full screen: \(self.isFullScreen)" : nil
+        }
+        if let editor = editor(), focused() == TypingGuard.findFieldIdentifier.rawValue, editor.string != word {
+            log("\(point) viewer find: the field holds \"\(editor.string)\"")
         }
     }
 
@@ -735,16 +833,25 @@ final class InterfaceCheckDriver: NSObject {
     /// the window should show. The line says what the menu bar held when the key did not arrive.
     /// `ownKey` names a view that takes the key itself before the menu, as the comment editor does with its own undo;
     /// the row then passes on the effect when that view has the focus.
+    /// The key is pressed once its item can be enabled (`waitsForEnabled`, bounded), and the line reports the item's
+    /// state as it was at the press. `after` runs right after the key is posted, as a person types on at once.
     private func press(_ press: Press, at point: String, expect: String, named: String? = nil, ownKey: String? = nil,
-                       prepare: () async -> Void = {}, restore: () async -> Void = {},
+                       waitsForEnabled: Bool = true, within: Double = 4,
+                       prepare: () async -> Void = {}, after: () -> Void = {}, restore: () async -> Void = {},
                        effect: @escaping () -> String?) async {
+        await settleFullScreen()
         await prepare()
         let item = menuItem(press)
         let name = named ?? "\(press.label) \(item?.title ?? "")"
+        var enabledAtPress = false
+        if let item {
+            enabledAtPress = waitsForEnabled ? await Self.readyToPress(item, within: 5) : Self.enabledNow(item)
+        }
         let key = readerWindow?.isKeyWindow == true
         sent.removeAll()
         self.key(press.code, press.modifiers)
-        let seen = await wait(4) { effect() != nil }
+        after()
+        let seen = await wait(within) { effect() != nil }
         let reached = sent.first { Self.matches($0, press) }
         let ownedBy = ownKey.flatMap { focused() == $0 ? $0 : nil }
         let detail: String
@@ -755,10 +862,9 @@ final class InterfaceCheckDriver: NSObject {
         } else if item == nil {
             detail = "no item has \(press.label); the menu bar held \(menuTitles()); key window: \(describe(NSApp.keyWindow))"
         } else if reached == nil {
-            item?.menu?.update()
-            detail = "the menu bar holds \(item?.title ?? "") (enabled: \(item?.isEnabled == true)) but the menu sent "
+            detail = "the menu bar holds \(item?.title ?? "") (enabled when pressed: \(enabledAtPress)) but the menu sent "
                 + "nothing; the window \(seen ? "showed" : "did not show") \(expect); file window key: \(key); "
-                + "first responder: \(describe(NSApp.keyWindow?.firstResponder))"
+                + "full screen: \(isFullScreen); first responder: \(describe(NSApp.keyWindow?.firstResponder))"
         } else {
             detail = "the menu sent \(reached?.title ?? "") but the window did not show: \(expect); first responder: "
                 + "\(describe(NSApp.keyWindow?.firstResponder))"
@@ -773,11 +879,35 @@ final class InterfaceCheckDriver: NSObject {
             let state = "policy \(NSApp.activationPolicy().rawValue), active \(NSApp.isActive), "
                 + "open chooser \(store?.showsOpenChooser == true)"
             let found = "item \(item?.title ?? "none") in \(item?.menu?.title ?? "none"), target \(target), "
-                + "action \(action), enabled \(item?.isEnabled == true)"
+                + "action \(action), enabled when pressed \(enabledAtPress)"
             log("\(point) \(press.label): \(state), \(found), menu sent \(sent.map(\.title)), responders \(chain)")
         }
         report(point, name, passed, detail)
         await restore()
+    }
+
+    /// Waits, bounded, until the item can be pressed: its menu updated as before a key is matched, the item enabled.
+    /// Returns the item's state when the wait ended, which is the state the key is pressed in.
+    static func readyToPress(_ item: NSMenuItem, within seconds: Double) async -> Bool {
+        let end = Date().addingTimeInterval(seconds)
+        while true {
+            let enabled = enabledNow(item)
+            if enabled || Date() > end { return enabled }
+            try? await Task.sleep(for: .milliseconds(50))
+        }
+    }
+
+    /// The item's state now, asked of whatever would receive its action, as AppKit asks before it sends one; the
+    /// menu is updated too, so what it draws agrees.
+    static func enabledNow(_ item: NSMenuItem) -> Bool {
+        item.menu?.update()
+        guard item.menu?.autoenablesItems != false, let action = item.action else { return item.isEnabled }
+        guard let receiver = NSApplication.shared.target(forAction: action, to: item.target, from: item) as AnyObject? else {
+            return false
+        }
+        if let validating = receiver as? NSMenuItemValidation { return validating.validateMenuItem(item) }
+        if let validating = receiver as? NSUserInterfaceValidations { return validating.validateUserInterfaceItem(item) }
+        return true
     }
 
     /// Items a press would carry outside the check: present with their key in the menu bar AppKit holds. Whether
