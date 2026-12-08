@@ -1,5 +1,6 @@
 import PreviewSupport
 import Composition
+import DocumentReview
 import HouseStyle
 import MobileCore
 import SwiftUI
@@ -215,7 +216,7 @@ struct PadWorkspace<Primary: View, Secondary: View>: View {
         $0.directory == true && !($0.path as NSString).lastPathComponent.hasPrefix(".")
       }.map(\.path)
     if let path = selection.markedFolder,
-      !paths.contains(where: { path == $0 || path.hasPrefix($0 == "/" ? "/" : $0 + "/") })
+      !paths.contains(where: { path.isSamePath($0) || path.hasPathPrefix($0 == "/" ? "/" : $0 + "/") })
     {
       return paths + [path]
     }
@@ -274,9 +275,9 @@ private struct PlaceRow: View {
   let pick: (String) -> Void
   var body: some View {
     // The deepest place that holds the page owns the mark, so a pinned subfolder wins over Home.
-    let owner = roots.filter {
-      selected == $0 || selected?.hasPrefix($0 == "/" ? "/" : $0 + "/") == true
-    }.max { $0.count < $1.count }
+    let owner = roots.filter { root in
+      selected.map { $0.isSamePath(root) || $0.hasPathPrefix(root == "/" ? "/" : root + "/") } == true
+    }.max { $0.utf8.count < $1.utf8.count }
     Button {
       pick(path)
     } label: {

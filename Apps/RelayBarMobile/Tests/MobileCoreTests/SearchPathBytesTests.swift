@@ -4,6 +4,7 @@ import RelayTransport
 import Testing
 
 @testable import MobileCore
+@testable import MobileUI
 
 // File Search and the folder list compare host paths by byte, as RelayBar does (Task 113, item 9). A "/" followed by a
 // combining mark is one Swift character, so a name that starts with a mark was cut off from its folder; and two Unicode
@@ -150,6 +151,12 @@ private func file(_ name: String) -> FolderListing {
   let saved = await second.results("a.md", visits: [], since: nil)
   #expect(Set(try #require(saved).1.map(\.id).map(PathKey.init)) == Set(both.map(PathKey.init)))
   await second.stop()
+}
+
+@Test func aFolderShownUnderHomeKeepsANameThatStartsWithAMark() {
+  #expect(displayPath("/home/\(mark)notes", home: "/home").isSamePath("~/\(mark)notes"))
+  #expect(displayPath("/home", home: "/home").isSamePath("~"))
+  #expect(displayPath("/homex/notes", home: "/home").isSamePath("/homex/notes"))
 }
 
 #if os(macOS)

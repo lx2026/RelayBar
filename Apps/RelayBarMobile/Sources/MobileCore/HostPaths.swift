@@ -67,7 +67,7 @@ package enum ReaderLink: Equatable, Sendable {
   package static func open(_ path: String, from page: String, files: any RemoteFiles) async -> Self {
     let folder = (page as NSString).deletingLastPathComponent
     let prefix = folder == "/" ? "/" : folder + "/"
-    let refused = Self.refused(ReaderLinkNotice.missing(path.hasPrefix(prefix) ? String(path.dropFirst(prefix.count)) : path))
+    let refused = Self.refused(ReaderLinkNotice.missing(path.hasPathPrefix(prefix) ? path.droppingPathPrefix(prefix) : path))
     guard !ReaderReservedNames.isReserved(path: path),
       let stamp = try? await files.stat(path), !stamp.directory,
       let target = try? await files.resolve(path), !ReaderReservedNames.isReserved(path: target)

@@ -1,5 +1,6 @@
 import PreviewSupport
 import Composition
+import DocumentReview
 import HouseStyle
 import ImageIO
 import MobileCore
@@ -12,9 +13,9 @@ func imageFile(_ path: String, extended: Bool = true) -> Bool {
 
 func displayPath(_ path: String, home: String?) -> String {
   guard let home else { return path }
-  if path == home { return "~" }
+  if path.isSamePath(home) { return "~" }
   let prefix = home.hasSuffix("/") ? home : home + "/"
-  return path.hasPrefix(prefix) ? "~/" + path.dropFirst(prefix.count) : path
+  return path.hasPathPrefix(prefix) ? "~/" + path.droppingPathPrefix(prefix) : path
 }
 
 private enum FileKind: Int {
