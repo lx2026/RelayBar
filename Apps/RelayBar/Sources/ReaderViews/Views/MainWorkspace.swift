@@ -594,15 +594,21 @@ private struct MediaStage: View {
           WorkspaceMessage(symbol: "doc.badge.ellipsis", title: "File missing", detail: "") {
             Button("Retry", action: store.refresh).buttonStyle(FilledButtonStyle())
           }
-        } else if photo.format.isVideo {
-          VideoStage(photo: photo, playback: store.playback, store: store)
         } else {
-          GeometryReader { geometry in
-            let shown = store.originalPreview ?? photo
-            LoadedImageView(photo: shown, maxPixelSize: ContactSheetMetrics.previewPixels(
-              width: geometry.size.width, height: geometry.size.height, scale: displayScale), alignment: .top,
-              onLoad: { size in Motion.withMovement(Motion.space) { loadedSize = (shown.contentID, size) } })
-              .frame(width: geometry.size.width, height: geometry.size.height, alignment: .top)
+          switch photo.format.viewer {
+          case .video:
+            VideoStage(photo: photo, playback: store.playback, store: store)
+          case .image:
+            GeometryReader { geometry in
+              let shown = store.originalPreview ?? photo
+              LoadedImageView(photo: shown, maxPixelSize: ContactSheetMetrics.previewPixels(
+                width: geometry.size.width, height: geometry.size.height, scale: displayScale), alignment: .top,
+                onLoad: { size in Motion.withMovement(Motion.space) { loadedSize = (shown.contentID, size) } })
+                .frame(width: geometry.size.width, height: geometry.size.height, alignment: .top)
+            }
+          case .page:
+            // A page is shown by `DocumentReader`, never on the stage.
+            EmptyView()
           }
         }
       }

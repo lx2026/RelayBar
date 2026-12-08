@@ -13,8 +13,16 @@ public enum PhotoFormat: String, Codable, CaseIterable, Sendable {
   case text = "Text"
   case file = "File"
 
-  public var isVideo: Bool { self == .mp4 || self == .mov || self == .m4v }
-  public var isImage: Bool { self == .jpeg || self == .png || self == .additionalImage }
+  /// The viewer that shows a file of this format: decided here, and switched over wherever the reader differs by it.
+  public var viewer: ReaderViewer {
+    switch self {
+    case .jpeg, .png, .additionalImage: .image
+    case .mp4, .mov, .m4v: .video
+    case .markdown, .html, .text, .file: .page
+    }
+  }
+  public var isVideo: Bool { viewer == .video }
+  public var isImage: Bool { viewer == .image }
   public var isMedia: Bool { isImage || isVideo }
   public var isDocument: Bool { !isMedia }
   public var symbol: String { isVideo ? "play.rectangle" : isImage ? "photo" : self == .html ? "globe" : self == .file ? "doc" : "doc.text" }

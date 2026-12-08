@@ -26,7 +26,7 @@ struct DetailsRail: View {
             prompt: store.metadata.prompt, negativePrompt: store.metadata.negativePrompt)
         }
         if !store.metadata.capture.isEmpty {
-          RailHeader(title: photo.format.isVideo ? "Video" : "Capture")
+          RailHeader(title: { switch photo.format.viewer { case .video: "Video"; case .image, .page: "Capture" } }())
           ValueGrid(rows: store.metadata.capture)
         }
         let companions = store.companionItems(of: photo)

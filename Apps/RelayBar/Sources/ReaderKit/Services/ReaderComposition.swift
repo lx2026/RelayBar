@@ -406,9 +406,12 @@ public final class ReaderComposition: ObservableObject {
     }
 
     public static func kind(for photo: PhotoItem) -> String {
-        if photo.format.isImage { return "image" }
-        if photo.format.isVideo { return "video" }
-        switch photo.format { case .markdown: return "markdown"; case .html: return "html"; case .text: return "text"; default: return "file" }
+        switch photo.format.viewer {
+        case .image: return "image"
+        case .video: return "video"
+        case .page:
+            switch photo.format { case .markdown: return "markdown"; case .html: return "html"; case .text: return "text"; default: return "file" }
+        }
     }
 
     // MARK: Lifecycle

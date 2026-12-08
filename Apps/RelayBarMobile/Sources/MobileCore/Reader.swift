@@ -62,6 +62,9 @@ package struct DocumentPreview: Codable, Equatable, Sendable {
 package struct ReadDocument: Identifiable, Sendable {
   package let id = UUID()
   package let path: String
+  /// The format it was read as, which decides its viewer.
+  package let format: Format
+  package var viewer: ReaderViewer { format.viewer }
   package let file: CachedFile
   package var wordCount = 0
   package var source = ""
@@ -78,7 +81,6 @@ package struct ReadDocument: Identifiable, Sendable {
   }
   package var imagePrompt: String? { imageDetails.prompt }
   package var isHTML = false
-  package var isVideo = false
   package var isImage = false
   package var changed = false
   package var position = ReadingPosition()
@@ -94,8 +96,16 @@ package struct ReadDocument: Identifiable, Sendable {
   "<style>" + MarkdownRenderer.stylesheet + DocumentPaper(form: form).palette + "</style>" + body
 }
 
-package enum Format: String, CaseIterable {
+package enum Format: String, CaseIterable, Sendable {
   case markdown, text, json, image, html, video, notebook, table
+  /// The viewer that shows a file of this format: decided here, and switched over wherever the reader differs by it.
+  package var viewer: ReaderViewer {
+    switch self {
+    case .image: .image
+    case .video: .video
+    case .markdown, .text, .json, .html, .notebook, .table: .page
+    }
+  }
   package static func isDocument(_ name: String) -> Bool {
     let ext = (name as NSString).pathExtension.lowercased()
     return markdown.descriptor.extensions.contains(ext) || text.descriptor.extensions.contains(ext)
@@ -130,11 +140,8 @@ package enum Format: String, CaseIterable {
   ) async throws
     -> ReadDocument
   {
-    var doc = ReadDocument(path: path, file: file, title: (path as NSString).lastPathComponent)
-    if self == .video {
-      doc.isVideo = true
-      return doc
-    }
+    var doc = ReadDocument(path: path, format: self, file: file, title: (path as NSString).lastPathComponent)
+    if self == .video { return doc }
     if self == .image {
       guard let source = CGImageSourceCreateWithData(file.data as CFData, nil),
         let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [String: Any]

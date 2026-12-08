@@ -220,7 +220,8 @@ struct ReaderScreen: View {
                 label: "Open beside reader", symbol: "rectangle.split.2x1", circle: false,
                 action: controls.split)
             }
-            if !doc.isVideo && !doc.isImage && files.value?.reviewFiles != nil {
+            let takesComments = switch doc.viewer { case .page: true; case .image, .video: false }
+            if takesComments && files.value?.reviewFiles != nil {
               Button {
                 comments.listed = true
               } label: {
@@ -241,11 +242,13 @@ struct ReaderScreen: View {
             }
             #if os(iOS)
               Menu {
-                if !doc.isImage && !doc.isVideo {
+                switch doc.viewer {
+                case .page:
                   Button("Find in Document") {
                     find.presented = true
                     findFocused = true
                   }.keyboardShortcut("f")
+                case .image, .video: EmptyView()
                 }
                 if let marks, clearedMarks != marks {
                   Button("Clear search highlights") {
@@ -272,7 +275,8 @@ struct ReaderScreen: View {
             }
           }.padding(.leading, pad ? 12 : 22).padding(.trailing, 14)
         }
-        if find.presented && !doc.isImage && !doc.isVideo {
+        let findsText = switch doc.viewer { case .page: true; case .image, .video: false }
+        if find.presented && findsText {
           HStack(spacing: 4) {
             HStack(spacing: 6) {
               Glyph("magnifyingglass").foregroundStyle(HouseColor.muted)
@@ -302,51 +306,8 @@ struct ReaderScreen: View {
         if doc.changed {
           Text("Changed since you read it").secondaryText().padding(.horizontal, 20)
         }
-        if doc.isHTML && !source {
-          let allowed =
-            galleryInternet ?? profiles.value.hosts.first { $0.id == profile.id }?
-            .allowsInternetResources ?? false
-          let scripts = scriptPort.value == true
-          Button(
-            allowed
-              ? "Internet resources allowed · Turn off" : "Allow internet resources for this host"
-          ) {
-            do {
-              try profiles.update { value in
-                if let i = value.hosts.firstIndex(where: { $0.id == profile.id }) {
-                  value.hosts[i].allowsInternetResources = !allowed
-                }
-              }
-            } catch { self.error = error.localizedDescription }
-          }.secondaryText().padding(10)
-          if let galleryImage {
-            Image(decorative: galleryImage, scale: 1).resizable()
-          } else {
-            ZStack {
-              if let preview {
-                ServiceWebView(web: preview.web).id(ObjectIdentifier(preview))
-              } else {
-                ProgressView()
-              }
-            }.frame(maxWidth: .infinity, maxHeight: .infinity)
-              .id(files.generation).task(id: [allowed, scripts, files.value != nil]) {
-                preview?.web.stopLoading()
-                preview = nil
-                do {
-                  let page = try await HTMLPreview(
-                    path: path, html: doc.source, files: files.value, scripts: scripts,
-                    internet: allowed, host: profile.host, comments: comments)
-                  page.find = find
-                  page.onLink = follow
-                  page.onReady = { web in await comments.attach(web, document: doc, literal: false, files: files.value?.reviewFiles) }
-                  try await page.load()
-                  try Task.checkCancellation()
-                  preview = page
-                  contentSwap.ready()
-                } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
-              }
-          }
-        } else if doc.isVideo {
+        switch doc.viewer {
+        case .video:
           #if os(iOS)
             if let files = files.value,
               let media = try? MediaSource(path: path, stamp: doc.file.stamp, files: files)
@@ -371,60 +332,106 @@ struct ReaderScreen: View {
               }
             }
           #endif
-        } else if doc.isImage {
+        case .image:
           ImagePage(doc: doc, image: galleryImage)
-        } else if let html = doc.html, !source {
-          GeometryReader { geo in
-            HStack(alignment: .top, spacing: 0) {
-              #if os(iOS)
-                MarkdownView(
-                  find: find, comments: comments, onReady: { web in
-                    await comments.attach(web, document: doc, literal: false, files: files.value?.reviewFiles)
-                    if let marks, marks != clearedMarks, !(await find.mark(words: marks.words, line: marks.line, document: doc, in: web, literal: false)) {
-                      source = true
-                    }
-                  }, html: html, id: doc.id, path: path, files: files.value, position: doc.position,
-                  token: doc.token, blocks: doc.codeBlocks,
-                  headings: $headings, jump: $jump, onLink: follow,
-                  track: {
-                    currentHeading = $0
-                    progress = $1
-                  }, onShown: { contentSwap.ready() }, save: save).id(files.generation)
-              #else
-                if let galleryImage {
-                  Image(decorative: galleryImage, scale: 1).resizable().frame(
-                    maxWidth: .infinity, maxHeight: .infinity)
+        case .page:
+          if doc.isHTML && !source {
+            let allowed =
+              galleryInternet ?? profiles.value.hosts.first { $0.id == profile.id }?
+              .allowsInternetResources ?? false
+            let scripts = scriptPort.value == true
+            Button(
+              allowed
+                ? "Internet resources allowed · Turn off" : "Allow internet resources for this host"
+            ) {
+              do {
+                try profiles.update { value in
+                  if let i = value.hosts.firstIndex(where: { $0.id == profile.id }) {
+                    value.hosts[i].allowsInternetResources = !allowed
+                  }
                 }
-              #endif
-              if pad, !focused, geo.size.width >= 1000, !entries.isEmpty, !galleryOutline {
-                Divider()
-                outlineView(doc).frame(width: 288)
-              }
-            }.overlay(alignment: .topTrailing) {
-              if pad && galleryOutline {
-                outlineView(doc).frame(width: 310, height: 620).background(
-                  HouseColor.card, in: RoundedRectangle(cornerRadius: 14)
-                ).shadow(radius: 6).padding(12)
+              } catch { self.error = error.localizedDescription }
+            }.secondaryText().padding(10)
+            if let galleryImage {
+              Image(decorative: galleryImage, scale: 1).resizable()
+            } else {
+              ZStack {
+                if let preview {
+                  ServiceWebView(web: preview.web).id(ObjectIdentifier(preview))
+                } else {
+                  ProgressView()
+                }
+              }.frame(maxWidth: .infinity, maxHeight: .infinity)
+                .id(files.generation).task(id: [allowed, scripts, files.value != nil]) {
+                  preview?.web.stopLoading()
+                  preview = nil
+                  do {
+                    let page = try await HTMLPreview(
+                      path: path, html: doc.source, files: files.value, scripts: scripts,
+                      internet: allowed, host: profile.host, comments: comments)
+                    page.find = find
+                    page.onLink = follow
+                    page.onReady = { web in await comments.attach(web, document: doc, literal: false, files: files.value?.reviewFiles) }
+                    try await page.load()
+                    try Task.checkCancellation()
+                    preview = page
+                    contentSwap.ready()
+                  } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
+                }
+            }
+          } else if let html = doc.html, !source {
+            GeometryReader { geo in
+              HStack(alignment: .top, spacing: 0) {
+                #if os(iOS)
+                  MarkdownView(
+                    find: find, comments: comments, onReady: { web in
+                      await comments.attach(web, document: doc, literal: false, files: files.value?.reviewFiles)
+                      if let marks, marks != clearedMarks, !(await find.mark(words: marks.words, line: marks.line, document: doc, in: web, literal: false)) {
+                        source = true
+                      }
+                    }, html: html, id: doc.id, path: path, files: files.value, position: doc.position,
+                    token: doc.token, blocks: doc.codeBlocks,
+                    headings: $headings, jump: $jump, onLink: follow,
+                    track: {
+                      currentHeading = $0
+                      progress = $1
+                    }, onShown: { contentSwap.ready() }, save: save).id(files.generation)
+                #else
+                  if let galleryImage {
+                    Image(decorative: galleryImage, scale: 1).resizable().frame(
+                      maxWidth: .infinity, maxHeight: .infinity)
+                  }
+                #endif
+                if pad, !focused, geo.size.width >= 1000, !entries.isEmpty, !galleryOutline {
+                  Divider()
+                  outlineView(doc).frame(width: 288)
+                }
+              }.overlay(alignment: .topTrailing) {
+                if pad && galleryOutline {
+                  outlineView(doc).frame(width: 310, height: 620).background(
+                    HouseColor.card, in: RoundedRectangle(cornerRadius: 14)
+                  ).shadow(radius: 6).padding(12)
+                }
               }
             }
+          } else {
+            #if os(iOS)
+              let form: HouseForm = profiles.value.enabled(PaperAppearance.plugin, host: profile.id)
+                ? .paper : .standard
+              let html = plainTextPage(doc.source, form: form)
+              MarkdownView(
+                find: find, comments: comments, literal: true, onReady: { web in
+                  await comments.attach(web, document: doc, literal: true, files: files.value?.reviewFiles)
+                  if let marks, marks != clearedMarks { _ = await find.mark(words: marks.words, line: marks.line, document: doc, in: web, literal: true) }
+                }, html: html, id: doc.id, path: path, files: nil, position: doc.position,
+                token: "", blocks: [], headings: .constant([]), jump: .constant(nil), onShown: { contentSwap.ready() }
+              ) { position, excerpt in
+                if doc.html == nil { save(position, excerpt) }
+              }.id(files.generation)
+            #else
+              Text(doc.source).font(.body.monospaced())
+            #endif
           }
-        } else {
-          #if os(iOS)
-            let form: HouseForm = profiles.value.enabled(PaperAppearance.plugin, host: profile.id)
-              ? .paper : .standard
-            let html = plainTextPage(doc.source, form: form)
-            MarkdownView(
-              find: find, comments: comments, literal: true, onReady: { web in
-                await comments.attach(web, document: doc, literal: true, files: files.value?.reviewFiles)
-                if let marks, marks != clearedMarks { _ = await find.mark(words: marks.words, line: marks.line, document: doc, in: web, literal: true) }
-              }, html: html, id: doc.id, path: path, files: nil, position: doc.position,
-              token: "", blocks: [], headings: .constant([]), jump: .constant(nil), onShown: { contentSwap.ready() }
-            ) { position, excerpt in
-              if doc.html == nil { save(position, excerpt) }
-            }.id(files.generation)
-          #else
-            Text(doc.source).font(.body.monospaced())
-          #endif
         }
         if files.value == nil {
           Text("Saved copy from \(doc.file.date.formatted(.relative(presentation: .named)))")
@@ -453,7 +460,13 @@ struct ReaderScreen: View {
     }
     .onChange(of: files.generation) { comments.disconnect() }
     // What needs no page drawn is ready once it is read: a video, a failure, and the screen gallery's pictures.
-    .onChange(of: document?.id) { if let document, document.isVideo { contentSwap.ready() } }
+    .onChange(of: document?.id) {
+      guard let document else { return }
+      switch document.viewer {
+      case .video: contentSwap.ready()
+      case .page, .image: break
+      }
+    }
     .onChange(of: error) { if !error.isEmpty { contentSwap.ready() } }
     .onAppear { if snapshot || galleryImage != nil { contentSwap.ready() } }
     .task(id: phase) {
@@ -601,7 +614,8 @@ struct ReaderScreen: View {
         do {
           if local == nil {
             let result: URL
-            if doc.isVideo {
+            switch doc.viewer {
+            case .video:
               guard let files = files.value else { throw URLError(.notConnectedToInternet) }
               let source = try MediaSource(path: path, stamp: doc.file.stamp, files: files)
               fetched = 0
@@ -609,7 +623,7 @@ struct ReaderScreen: View {
               result = try await DownloadTracker.shared.download(
                 source, core: core, profile: profile.id
               ) { fetched = $0 }
-            } else {
+            case .page, .image:
               let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
               try FileManager.default.createDirectory(
                 at: folder, withIntermediateDirectories: false)

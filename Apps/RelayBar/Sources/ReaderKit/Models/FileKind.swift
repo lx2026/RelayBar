@@ -1,3 +1,4 @@
+import PreviewSupport
 import Foundation
 
 /// A subfolder shown as a tile in Icons mode.
@@ -26,13 +27,16 @@ extension PhotoItem {
 
   /// The kind in words, as the details rail's last line gives it.
   public var kindDescription: String {
-    if format.isImage { return "\(kindChip) image" }
-    if format.isVideo { return "\(kindChip) video" }
-    switch format {
-    case .markdown: return "Markdown document"
-    case .html: return "HTML document"
-    case .text: return "\(kindChip) text"
-    default: return "\(kindChip) file"
+    switch format.viewer {
+    case .image: return "\(kindChip) image"
+    case .video: return "\(kindChip) video"
+    case .page:
+      switch format {
+      case .markdown: return "Markdown document"
+      case .html: return "HTML document"
+      case .text: return "\(kindChip) text"
+      default: return "\(kindChip) file"
+      }
     }
   }
 }
