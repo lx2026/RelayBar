@@ -41,6 +41,10 @@ Completion does not authorize a commit, push, release, or deployment. Follow [`A
 
 - [Task 110 — Closing the file window keeps the reader](110-closing-the-file-window-keeps-the-reader.md) — proposed; chosen by the owner on 2026-12-08: closing hides the window and the reader keeps its folder, view choices, undo history and running work until RelayBar quits.
 
+- [Task 111 — The start page leads with the field](111-the-start-page-leads-with-the-field.md) — proposed; the layout the owner saw as a mock on 2026-12-08: the field first, Recent Files as its own section, where a folder lives beside its name, a bar at the bottom that stays put.
+
+- [Task 112 — A comment marks the words selected](112-a-comment-marks-the-words-selected.md) — proposed; the owner reported marks on the wrong text; measure first, record a passage by where it was as well as by its words, and keep the button and the editor off the text.
+
 - [Task 100 — One file window](100-one-file-window.md) — installed and tested on a live host without a click as RelayBar 2.0.0 (40) on 2026-12-06; what only the window shows is the owner's to see; the reader takes over upload, unlimited download and hosts without Python 3, and the Remote Files window is removed; see the [verification record](../verification/100-one-file-window.md)
 
 - [Task 102 — JSON colour and saved-host removal on mobile](102-mobile-json-colour-and-host-removal.md) — implemented; device install open; the mobile JSON page and Remove Saved Host follow the reader's
