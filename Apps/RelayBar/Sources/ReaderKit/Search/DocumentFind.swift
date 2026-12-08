@@ -18,6 +18,8 @@ import WebKit
   }
 
   private weak var web: WKWebView?
+  /// The page on show as the find bar's viewer (`FindableViewer`).
+  private let viewer: WebPageFind
   private var page: DisplayedDocument?
   var revealSource: ((DisplayedDocument) -> Void)?
   private var lastSourceRequest: UUID?
@@ -25,7 +27,7 @@ import WebKit
   private var target: (location: DocumentLocation?, path: String, marks: SearchMarks?, reveal: UUID?)?
   private var marking: Task<Void, Never>?
 
-  init(web: WKWebView) { self.web = web }
+  init(web: WKWebView) { self.web = web; viewer = WebPageFind(web: web) }
 
   public func open() {
     isOpen = true
@@ -74,13 +76,13 @@ import WebKit
     marking?.cancel()
     target = nil
     // A suspended renderer can still display its last committed page.
-    web?.evaluateJavaScript("window.CSS?.highlights?.delete('reader-library-hit')",
-                            in: nil, in: .defaultClient) { _ in }
+    viewer.clearLibraryMarks()
   }
 
   private func applyLibraryMarks() {
     marking?.cancel()
-    guard let web, let page else { return }
+    guard let page else { return }
+    let viewer = viewer
     let marks = target?.location == page.location && target?.path == page.path ? target?.marks : nil
     let reveal = marks == nil ? nil : target?.reveal
     marking = Task {
@@ -93,11 +95,10 @@ import WebKit
         }.value
       }
       guard !Task.isCancelled, self.page?.id == page.id else { return }
-      let result = try? await web.callAsyncJavaScript("return window.readerFind?.library(words, hint, literal, scroll)",
-        arguments: ["words": marks?.words ?? [], "hint": hint, "literal": page.kind == .text, "scroll": reveal != nil],
-        in: nil, contentWorld: .defaultClient)
+      let result = await viewer.markLibrary(words: marks?.words ?? [], line: hint, literal: page.kind == .text,
+                                            scroll: reveal != nil)
       if !Task.isCancelled, self.page?.id == page.id, let reveal, lastSourceRequest != reveal,
-         case .markdown = page.kind, result as? Int == 0 {
+         case .markdown = page.kind, result == 0 {
         lastSourceRequest = reveal
         revealSource?(page)
       }
@@ -108,12 +109,11 @@ import WebKit
     guard let web, let page else { return }
     request += 1
     let token = request
-    let script = step == nil ? "return window.readerFind?.query(text, literal)" : "return window.readerFind?.step(delta)"
-    let arguments: [String: Any] = step.map { ["delta": $0] } ?? ["text": query, "literal": page.kind == .text]
-    web.callAsyncJavaScript(script, arguments: arguments, in: nil, in: .defaultClient) { [weak self] result in
-      guard let self, self.page?.id == page.id, self.request == token,
-            case .success(let reply) = result, let values = reply as? [Int], values.count == 2 else { return }
-      if values[0] < 0 {
+    let answer: @MainActor (FindReply) -> Void = { [weak self] reply in
+      guard let self, self.page?.id == page.id, self.request == token else { return }
+      switch reply {
+      case .uncounted:
+        // A page the script cannot search: WebKit's own find says whether there is a match.
         let config = WKFindConfiguration()
         config.backwards = (step ?? 1) < 0
         config.wraps = true
@@ -121,10 +121,12 @@ import WebKit
           guard let self, self.request == token, self.page?.id == page.id else { return }
           self.count = result.matchFound || self.query.isEmpty ? nil : 0
         }
-      } else {
-        self.count = values[0]
-        self.position = values[1]
+      case .tally(let tally):
+        self.count = tally.count
+        self.position = tally.position
+      case .none: break
       }
     }
+    if let step { viewer.step(step, reply: answer) } else { viewer.find(query, literal: page.kind == .text, reply: answer) }
   }
 }

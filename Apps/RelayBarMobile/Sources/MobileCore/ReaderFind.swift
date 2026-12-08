@@ -11,6 +11,8 @@ import WebKit
   @Published package private(set) var count = 0
   @Published package private(set) var position = 0
   private weak var web: WKWebView?
+  /// The page on show as the find bar's viewer (`FindableViewer`).
+  private var viewer: (any FindableViewer)?
   private var literal = false
   private var revision = 0
 
@@ -28,6 +30,7 @@ import WebKit
 
   package func attach(_ view: WKWebView, literal: Bool) {
     web = view
+    viewer = WebPageFind(web: view)
     self.literal = literal
     applyQuery()
   }
@@ -35,7 +38,8 @@ import WebKit
   private func applyQuery() {
     position = 0
     count = 0
-    run("return window.readerFind.query(text, literal)", ["text": query, "literal": literal])
+    revision += 1
+    viewer?.find(query, literal: literal, reply: answer(revision))
   }
 
   package func mark(words: [String], line: Int, document: ReadDocument, in view: WKWebView, literal: Bool) async -> Bool {
@@ -46,19 +50,18 @@ import WebKit
       }.value
     }
     guard web === view, !Task.isCancelled else { return true }
-    let result = try? await view.callAsyncJavaScript("return window.readerFind.library(words, hint, literal, scroll)",
-      arguments: ["words": words, "hint": hint, "literal": literal, "scroll": !words.isEmpty],
-      in: nil, contentWorld: .defaultClient)
-    return (result as? Int ?? 0) > 0
+    let result = await WebPageFind(web: view).markLibrary(words: words, line: hint, literal: literal, scroll: !words.isEmpty)
+    return (result ?? 0) > 0
   }
 
   package func clearMarks() {
-    web?.evaluateJavaScript("CSS.highlights.delete('reader-library-hit')", in: nil, in: .defaultClient) { _ in }
+    viewer?.clearLibraryMarks()
   }
 
   package func step(_ delta: Int) {
     guard count > 0 else { return }
-    run("return window.readerFind.step(delta)", ["delta": delta])
+    revision += 1
+    viewer?.step(delta, reply: answer(revision))
   }
 
   package func close() {
@@ -66,15 +69,12 @@ import WebKit
     query = ""
   }
 
-  private func run(_ script: String, _ arguments: [String: Any]) {
-    revision += 1
-    let token = revision
-    web?.callAsyncJavaScript(script, arguments: arguments, in: nil, in: .defaultClient) { [weak self] result in
-      guard let self, revision == token, case .success(let reply) = result,
-            let pair = reply as? [Int], pair.count == 2, (0...5000).contains(pair[0]),
-            (0...pair[0]).contains(pair[1]) else { return }
-      count = pair[0]
-      position = pair[1]
+  /// Takes a reply while it is the latest asked for; a page the script cannot search leaves the count as it is.
+  private func answer(_ token: Int) -> @MainActor (FindReply) -> Void {
+    { [weak self] reply in
+      guard let self, revision == token, case .tally(let tally) = reply else { return }
+      count = tally.count
+      position = tally.position
     }
   }
 }
