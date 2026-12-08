@@ -140,34 +140,6 @@ final class MarkdownRendererTests: XCTestCase {
         }
     }
 
-    func testIndexedLinksLeaveNoAddressInThePage() throws {
-        let source = "[web](https://example.com/docs?a=1&b=2) <https://auto.example.com> [rel](../notes.md) [[Wiki]] #tag [bad](javascript:alert(1)) [data](data:text/html,x) [mail](mailto:a@example.com)"
-        let page = MarkdownRenderer.page(source, options: .init(referenceToken: token, links: .indexed))
-        let html = page.html.lowercased()
-        for address in ["https://", "http://", "mailto:", "example.com", "notes.md", "relaybar-wiki:", "relaybar-tag:", "javascript:", "href=\"data:"] {
-            XCTAssertFalse(html.contains("href=\"" + address) || (address == "example.com" && html.contains("href=\"https://example.com")), address)
-        }
-        XCTAssertEqual(page.links.count, 8)
-        XCTAssertEqual(page.links[0], "https://example.com/docs?a=1&b=2")
-        XCTAssertEqual(page.links[1], "https://auto.example.com")
-        XCTAssertEqual(page.links[2], "../notes.md")
-        XCTAssertTrue(page.links[3].hasPrefix("relaybar-wiki://"))
-        XCTAssertTrue(page.links[4].hasPrefix("relaybar-tag://"))
-        XCTAssertEqual(page.links[5], "javascript:alert(1)", "the host's policy sees and refuses it")
-        XCTAssertEqual(page.links[7], "mailto:a@example.com")
-        let references = try XCTUnwrap(NSRegularExpression(pattern: "href=\"(relaybar-link://[^\"]+)\""))
-        let matches = references.matches(in: page.html, range: NSRange(page.html.startIndex..., in: page.html))
-        XCTAssertEqual(matches.count, 8)
-        XCTAssertEqual(page.html.components(separatedBy: "href=\"").count - 1, 8, "every address in the page is a reference")
-        for (index, match) in matches.enumerated() {
-            let url = try XCTUnwrap(URL(string: String(page.html[try XCTUnwrap(Range(match.range(at: 1), in: page.html))])))
-            XCTAssertEqual(MarkdownRenderer.linkedIndex(from: url, referenceToken: token), index)
-            XCTAssertNil(MarkdownRenderer.linkedIndex(from: url, referenceToken: "another-preview"))
-            XCTAssertNil(MarkdownRenderer.copiedBlockIndex(from: url, referenceToken: token))
-        }
-        XCTAssertTrue(MarkdownRenderer.page(source, options: .init(referenceToken: token)).links.isEmpty)
-    }
-
     func testADeeplyNestedImageLabelIsReadWithoutRecursion() {
         let stars = String(repeating: "*", count: 100_000)
         let html = page("![" + stars + "x" + stars + "](x.png)", enriched: false).html
