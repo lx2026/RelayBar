@@ -1,6 +1,7 @@
 import AppKit
 import Combine
 import Composition
+import DocumentReview
 import HouseStyle
 import PreviewSupport
 import SwiftData
@@ -25,6 +26,8 @@ public struct ReaderPreviewContent {
     public var image: CGImage?
     public var document: DocumentRenderer?
     public var playback: PlaybackController?
+    /// A PDF read whole and opened by the shared reader (Task 118).
+    public var pdf: PDFReading?
 }
 
 @MainActor
@@ -38,6 +41,8 @@ public struct ReaderPreviewRequest {
     var downloadOriginal = true
     /// A notebook or a table whose plugin is on: the renderer shows it rendered if its bytes allow, else as text.
     var structured = false
+    /// A PDF's first page as a picture for a tile, at `pixels`, rather than the PDF itself.
+    var firstPage = false
 }
 
 // MARK: - Preview features, written once and mounted in both worlds
@@ -106,6 +111,54 @@ struct DocumentPreviewFormat: Feature {
             renderer.show(path: path, location: location, maximumBytes: limit, structured: request.structured)
             return PreviewResource(ReaderPreviewContent(document: renderer), stop: { renderer.stop() },
                                    dispose: { await renderer.finishStopping(); lease?.release() })
+        }
+    }
+}
+
+/// A PDF, read whole and opened by the shared reader, which takes away its untrusted actions and names a lock: from this
+/// Mac under the folder's access, from a host through the session's download of originals and its disk cache, the path
+/// Open in Default App takes, never the document path. For a tile, the first page of a PDF on this Mac (Task 118).
+struct PDFPreviewFormat: Feature {
+    let descriptor: PreviewDescriptor
+    @Need(ReaderServices.Previews.self) var previews
+    @Need(ReaderServices.LocalAccess.self) var access
+    @Need(ReaderServices.MediaSource.self) var source
+
+    /// Opens on any thread; the reader is handed to the main actor once, and used only there after.
+    private struct Opened: @unchecked Sendable { let reading: PDFReading?; let image: CGImage? }
+
+    func run(_ context: FeatureContext) async throws {
+        let remote = source.isRemote, session = source.session, access = access
+        try previews.register(descriptor, in: context) { request in
+            try context.checkActive()
+            let photo = request.photo
+            guard photo.format == .pdf, (photo.remote != nil) == remote else { throw CompositionError("Preview location changed.") }
+            if request.firstPage, remote { throw CompositionError("Preview unavailable for this file.") }
+            let url: URL
+            let lease: ReaderLocalAccessLease?
+            if remote {
+                guard let session else { throw CompositionError("Preview location changed.") }
+                url = try await session.resolve(photo, allowVideo: false).url
+                lease = nil
+            } else {
+                url = photo.url
+                lease = try access.acquire([photo.url], rootID: photo.rootID)
+            }
+            defer { lease?.release() }
+            try context.checkActive()
+            let firstPage = request.firstPage, pixels = request.pixels
+            let opened = try await Task.detached(priority: .userInitiated) { () throws -> Opened in
+                if firstPage { return Opened(reading: nil, image: PDFReading.firstPage(url: url, maxPixels: pixels)) }
+                // Read whole, so the file is not held open or mapped while it is on show.
+                let data = try Data(contentsOf: url)
+                return Opened(reading: try PDFReading(data: data), image: nil)
+            }.value
+            try Task.checkCancellation()
+            if firstPage {
+                guard let image = opened.image else { throw CompositionError("Preview unavailable for this file.") }
+                return PreviewResource(ReaderPreviewContent(image: image))
+            }
+            return PreviewResource(ReaderPreviewContent(pdf: opened.reading))
         }
     }
 }
@@ -260,6 +313,7 @@ public final class ReaderComposition: ObservableObject {
         .init(id: "markdown", title: "Markdown", extensions: PreviewFileTypes.markdown, maximumBytes: Int64(PreviewLimits.document)),
         .init(id: "html", title: "HTML", extensions: PreviewFileTypes.html, maximumBytes: Int64(PreviewLimits.document)),
         .init(id: "text", title: "Text files", extensions: PhotoFormat.textExtensions, maximumBytes: Int64(PreviewLimits.document)),
+        .init(id: "pdf", title: "PDF", extensions: PreviewFileTypes.pdf, maximumBytes: Int64(PreviewLimits.pdf)),
         .init(id: "file", title: "Other files", extensions: ["*"], maximumBytes: Int64(PreviewLimits.document))
     ]
 
@@ -341,6 +395,8 @@ public final class ReaderComposition: ObservableObject {
             let current = document.descriptor(base, extendedImages: extendedImages)
             if base.id == "image" || base.id == "video" {
                 nodes.append(FeatureNode("preview.\(base.id)") { MediaPreviewFormat(descriptor: current) })
+            } else if base.id == "pdf" {
+                nodes.append(FeatureNode("preview.pdf") { PDFPreviewFormat(descriptor: current) })
             } else {
                 nodes.append(FeatureNode("preview.\(base.id)") { DocumentPreviewFormat(descriptor: current) })
             }
@@ -437,8 +493,13 @@ public final class ReaderComposition: ObservableObject {
         case .video: return "video"
         case .page:
             switch photo.format { case .markdown: return "markdown"; case .html: return "html"; case .text: return "text"; default: return "file" }
+        // With PDF off in Settings, a PDF is another file, as it was before it had a viewer.
+        case .pdf: return enabledKinds.contains("pdf") ? "pdf" : "file"
         }
     }
+
+    /// True when a PDF is shown in the PDF viewer: PDF is on in Settings. Off, it is another file, as before Task 118.
+    public func showsPDF(_ photo: PhotoItem) -> Bool { photo.format == .pdf && kind(for: photo) == "pdf" }
 
     /// The plugin that may render the file, Notebook Preview or Table Preview, whether on or off; nil for any other file.
     func structuredPlugin(for photo: PhotoItem) -> PluginDescriptor? {
@@ -575,8 +636,19 @@ public final class ReaderComposition: ObservableObject {
         try await start()
         if photo.remote != nil, !remoteAvailable { throw CompositionError(link.message) }
         let previews = photo.remote == nil ? registry : remoteRegistry
+        // A PDF's tile is its first page, read by the PDF format.
         return try await previews.open(filename: photo.name, bytes: photo.fileSize,
-            request: ReaderPreviewRequest(photo: photo, pixels: pixels, priority: priority, cacheImage: cacheImage))
+            request: ReaderPreviewRequest(photo: photo, pixels: pixels, priority: priority, cacheImage: cacheImage,
+                                          firstPage: photo.format == .pdf))
+    }
+
+    /// Opens a PDF for the PDF viewer.
+    public func pdf(_ photo: PhotoItem) async throws -> PreviewSession<ReaderPreviewContent> {
+        guard !closing else { throw CancellationError() }
+        try await start()
+        if photo.remote != nil, !remoteAvailable { try await link.connect() }
+        return try await (photo.remote == nil ? registry : remoteRegistry).open(kind: "pdf", bytes: photo.fileSize,
+            request: ReaderPreviewRequest(photo: photo))
     }
 
     public func showDocument(_ photo: PhotoItem, path: String, location: DocumentLocation) {

@@ -1,4 +1,5 @@
 import AppKit
+import CoreText
 import Foundation
 import IOKit
 
@@ -344,6 +345,26 @@ enum InterfaceCheck {
         } }
         guard let png = rep.representation(using: .png, properties: [:]) else { throw CocoaError(.fileWriteUnknown) }
         try png.write(to: library.appendingPathComponent("picture.png"))
+        try writePDF(to: library.appendingPathComponent(LibraryNames.pdf))
+    }
+
+    /// A two-page PDF holding `LibraryNames.pdfWord` twice, dated before the other files so it is listed last.
+    static func writePDF(to url: URL) throws {
+        let data = NSMutableData()
+        var box = CGRect(x: 0, y: 0, width: 612, height: 792)
+        guard let consumer = CGDataConsumer(data: data as CFMutableData),
+              let context = CGContext(consumer: consumer, mediaBox: &box, nil) else { throw CocoaError(.fileWriteUnknown) }
+        let font = CTFontCreateWithName("Helvetica" as CFString, 18, nil)
+        for line in ["The harbour chart for the interface check.", "A second harbour on the second page."] {
+            context.beginPDFPage(nil)
+            let text = CFAttributedStringCreate(nil, line as CFString, [kCTFontAttributeName: font] as CFDictionary)!
+            context.textPosition = CGPoint(x: 72, y: 720)
+            CTLineDraw(CTLineCreateWithAttributedString(text), context)
+            context.endPDFPage()
+        }
+        context.closePDF()
+        try (data as Data).write(to: url)
+        try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSince1970: 1_000_000_000)], ofItemAtPath: url.path)
     }
 
     enum LibraryNames {
@@ -352,6 +373,9 @@ enum InterfaceCheck {
         static let trashed = "picture.png"
         /// The word the find rows look for, three times in the document's text and once in a list.
         static let word = "relay"
+        /// A PDF, and the word its find row looks for, twice in its text (Task 118).
+        static let pdf = "chart.pdf"
+        static let pdfWord = "harbour"
     }
 
     @discardableResult

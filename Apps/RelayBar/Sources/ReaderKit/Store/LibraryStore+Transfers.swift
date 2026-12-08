@@ -336,6 +336,9 @@ extension LibraryStore {
     switch photo.format.viewer {
     case .video: return photo.fileSize > Int64(PreviewLimits.video)
     case .page: return photo.fileSize > Int64(documentRenderer.documentLimit)
+    case .pdf:
+      guard previews.showsPDF(photo) else { return photo.fileSize > Int64(documentRenderer.documentLimit) }
+      return photo.fileSize > (previews.maximumBytes("pdf") ?? Int64(PreviewLimits.pdf))
     case .image: return false
     }
   }

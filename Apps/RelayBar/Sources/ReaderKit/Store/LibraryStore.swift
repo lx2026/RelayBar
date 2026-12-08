@@ -64,6 +64,8 @@ public final class LibraryStore: ObservableObject {
     if photo.format == .markdown { return showsDocumentOutline }
     switch photo.format.viewer {
     case .page: return showsDocumentInfo
+    // A PDF's details are its outline in "On this page", as a Markdown file's are; off, it is another file.
+    case .pdf: return previews.showsPDF(photo) ? showsDocumentOutline : showsDocumentInfo
     case .image, .video: return showsMediaInfo
     }
   }
@@ -71,6 +73,8 @@ public final class LibraryStore: ObservableObject {
     if selectedPhoto?.format == .markdown { showsDocumentOutline.toggle(); return }
     switch selectedPhoto?.format.viewer {
     case .page: showsDocumentInfo.toggle()
+    case .pdf:
+      if let photo = selectedPhoto, previews.showsPDF(photo) { showsDocumentOutline.toggle() } else { showsDocumentInfo.toggle() }
     case .image, .video, nil: enqueuePreference { $0.showsMediaInfo.toggle() }
     }
   }
@@ -1707,7 +1711,7 @@ public final class LibraryStore: ObservableObject {
   /// gives it the focus once it exists.
   public var showsSearchableDocument: Bool {
     let findsText = switch selectedPhoto?.format.viewer {
-    case .page: true
+    case .page, .pdf: true
     case .image, .video, nil: false
     }
     return viewMode == .inspect && findsText && !selectionMissing &&
@@ -1887,7 +1891,7 @@ public final class LibraryStore: ObservableObject {
     let recheck: HostSource? = isLimitedHost ? remoteSource : nil
     let library = previews.remoteLibrary.feature
     let refreshesPage = switch selectedPhoto?.format.viewer {
-    case .page: true
+    case .page, .pdf: true
     case .image, .video, nil: false
     }
     if refreshesPage, canRefresh, filter != .archive {
@@ -2041,6 +2045,8 @@ public final class LibraryStore: ObservableObject {
   /// another file, as before Task 116.
   public func hasNoPreview(_ photo: PhotoItem) -> Bool {
     if exceedsViewingLimit(photo) { return true }
+    // A PDF has its pages while PDF is on in Settings; off, it is another file with nothing to show, as before.
+    if photo.format == .pdf { return !previews.showsPDF(photo) }
     guard photo.format == .file else { return false }
     guard let shown = documentRenderer.displayedDocument, let location = documentLocation else { return true }
     return !(shown.rendersStructured && shown.path == documentPath(photo) && shown.location == location)

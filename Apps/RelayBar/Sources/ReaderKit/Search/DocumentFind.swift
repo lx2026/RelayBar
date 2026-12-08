@@ -21,6 +21,9 @@ import WebKit
   /// The page on show as the find bar's viewer (`FindableViewer`).
   private let viewer: WebPageFind
   private var page: DisplayedDocument?
+  /// A viewer other than the page while it is on show, such as a PDF (Task 118), with a mark of which one it is; the
+  /// find bar drives it through the same contract, with the same field, keys and wording.
+  private var other: (viewer: any FindableViewer, id: UUID)?
   var revealSource: ((DisplayedDocument) -> Void)?
   private var lastSourceRequest: UUID?
   private var request = 0
@@ -65,6 +68,17 @@ import WebKit
     }
   }
 
+  /// Hands the find bar to `viewer`, or back to the page with nil. A query in the open bar is found again in it.
+  public func show(viewer: (any FindableViewer)?) {
+    guard viewer !== other?.viewer else { return }
+    marking?.cancel()
+    request += 1
+    other = viewer.map { ($0, UUID()) }
+    count = nil
+    position = 0
+    if viewer != nil, isOpen, !query.isEmpty { perform(step: nil) }
+  }
+
   /// The target includes the library as well as the path. A result can arrive before WebKit commits that file.
   public func mark(_ marks: SearchMarks?, path: String, location: DocumentLocation?, reveal: UUID? = nil) {
     guard target?.marks != marks || target?.path != path || target?.location != location || target?.reveal != reveal else { return }
@@ -106,6 +120,17 @@ import WebKit
   }
 
   private func perform(step: Int?) {
+    if let other {
+      request += 1
+      let token = request, id = other.id
+      let answer: @MainActor (FindReply) -> Void = { [weak self] reply in
+        guard let self, self.other?.id == id, self.request == token, case .tally(let tally) = reply else { return }
+        self.count = tally.count
+        self.position = tally.position
+      }
+      if let step { other.viewer.step(step, reply: answer) } else { other.viewer.find(query, literal: false, reply: answer) }
+      return
+    }
     guard let web, let page else { return }
     request += 1
     let token = request

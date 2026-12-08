@@ -12,6 +12,7 @@ public enum PhotoFormat: String, Codable, CaseIterable, Sendable {
   case html = "HTML"
   case text = "Text"
   case file = "File"
+  case pdf = "PDF"
 
   /// The viewer that shows a file of this format: decided here, and switched over wherever the reader differs by it.
   public var viewer: ReaderViewer {
@@ -19,12 +20,16 @@ public enum PhotoFormat: String, Codable, CaseIterable, Sendable {
     case .jpeg, .png, .additionalImage: .image
     case .mp4, .mov, .m4v: .video
     case .markdown, .html, .text, .file: .page
+    case .pdf: .pdf
     }
   }
   public var isVideo: Bool { viewer == .video }
   public var isImage: Bool { viewer == .image }
   public var isMedia: Bool { isImage || isVideo }
-  public var symbol: String { isVideo ? "play.rectangle" : isImage ? "photo" : self == .html ? "globe" : self == .file ? "doc" : "doc.text" }
+  public var symbol: String {
+    isVideo ? "play.rectangle" : isImage ? "photo" : self == .html ? "globe" : self == .file ? "doc"
+      : self == .pdf ? "doc.richtext" : "doc.text"
+  }
 
   public init?(pathExtension: String) {
     let ext = pathExtension.lowercased()
@@ -38,8 +43,10 @@ public enum PhotoFormat: String, Codable, CaseIterable, Sendable {
 
   public static let textExtensions = PreviewFileTypes.text.union(PreviewFileTypes.json).union(PreviewFileTypes.table)
 
+  /// A file that is not media: a PDF is its own format, as a listed file beside the media, never paired with them.
   public static func browsing(pathExtension: String) -> Self {
     if let format = Self(pathExtension: pathExtension) { return format }
+    if PreviewFileTypes.pdf.contains(pathExtension.lowercased()) { return .pdf }
     return textExtensions.contains(pathExtension.lowercased()) ? .text : .file
   }
 }
@@ -189,7 +196,8 @@ public enum FileTypeFilter: String, CaseIterable, Identifiable, Sendable {
     case .images: format.isImage
     case .videos: format.isVideo
     case .documents: format == .markdown || format == .html || format == .text
-    case .other: format == .file
+    // A PDF was another file before it had a viewer of its own, and it stays with them.
+    case .other: format == .file || format == .pdf
     }
   }
 }

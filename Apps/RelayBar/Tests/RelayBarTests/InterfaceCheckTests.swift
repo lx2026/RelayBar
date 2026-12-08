@@ -1,6 +1,7 @@
 import AppKit
 import ReaderKit
 import ReaderViews
+import PDFKit
 import XCTest
 @testable import RelayBar
 
@@ -72,7 +73,10 @@ final class InterfaceCheckTests: XCTestCase {
         let library = try temporaryFolder().appendingPathComponent("library")
         try InterfaceCheck.writeLibrary(at: library)
         let names = try FileManager.default.subpathsOfDirectory(atPath: library.path).sorted()
-        XCTAssertEqual(names, ["Folder", "Folder/inside.md", "Notes.md", "data.json", "picture.png", "plain.txt"])
+        XCTAssertEqual(names, ["Folder", "Folder/inside.md", "Notes.md", "chart.pdf", "data.json", "picture.png", "plain.txt"])
+        let chart = try XCTUnwrap(PDFDocument(url: library.appendingPathComponent(InterfaceCheck.LibraryNames.pdf)))
+        XCTAssertEqual(chart.findString(InterfaceCheck.LibraryNames.pdfWord, withOptions: .caseInsensitive).count, 2,
+                       "find in the PDF has two matches")
         let notes = try String(contentsOf: library.appendingPathComponent(InterfaceCheck.LibraryNames.document), encoding: .utf8)
         XCTAssertGreaterThanOrEqual(notes.components(separatedBy: InterfaceCheck.LibraryNames.word).count - 1, 2,
                                     "Find Next has a second match to move to")

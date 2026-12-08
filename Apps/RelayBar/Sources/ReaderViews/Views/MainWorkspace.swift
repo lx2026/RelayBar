@@ -176,11 +176,20 @@ private struct FileRow: View {
       switch photo.format.viewer {
       case .page:
         DocumentProgress(renderer: store.documentRenderer, path: store.documentPath(photo), location: store.documentLocation)
+      // A PDF in its viewer has no page progress or comments; with PDF off it is another file, as before.
+      case .pdf:
+        if !store.previews.showsPDF(photo) {
+          DocumentProgress(renderer: store.documentRenderer, path: store.documentPath(photo), location: store.documentLocation)
+        }
       case .image, .video: EmptyView()
       }
       Spacer(minLength: 12)
       switch photo.format.viewer {
       case .page: CommentsButton(comments: store.previews.comments, documentPath: store.documentPath(photo))
+      case .pdf:
+        if !store.previews.showsPDF(photo) {
+          CommentsButton(comments: store.previews.comments, documentPath: store.documentPath(photo))
+        }
       case .image, .video: EmptyView()
       }
       if store.isSelecting {
@@ -264,6 +273,7 @@ struct MoreActions: View {
     if store.viewMode == .inspect, let photo = store.selectedPhoto {
       switch photo.format.viewer {
       case .page: DocumentHistoryItems(renderer: store.documentRenderer)
+      case .pdf: if !store.previews.showsPDF(photo) { DocumentHistoryItems(renderer: store.documentRenderer) }
       case .image, .video: EmptyView()
       }
     }
@@ -289,24 +299,29 @@ private struct FileView: View {
   /// A view filling the file's place, for the window and the area to picture.
   @State private var anchor = ViewAnchor()
   private var shown: PhotoItem {
-    guard let current, Self.place(current) != Self.place(photo) else { return photo }
+    guard let current, place(current) != place(photo) else { return photo }
     return current
   }
-  /// Where a file is shown: the page viewer or the stage. A change of place is what the held picture covers.
-  private enum Place { case reader, stage }
-  private static func place(_ photo: PhotoItem) -> Place {
+  /// Where a file is shown: the page viewer, the stage or the PDF viewer. A change of place is what the held picture
+  /// covers.
+  private enum Place { case reader, stage, pdf }
+  private func place(_ photo: PhotoItem) -> Place {
     switch photo.format.viewer {
     case .page: .reader
     case .image, .video: .stage
+    // With PDF off in Settings, a PDF is another file in the page viewer, as before Task 118.
+    case .pdf: store.previews.showsPDF(photo) ? .pdf : .reader
     }
   }
   var body: some View {
     ZStack {
-      switch Self.place(shown) {
+      switch place(shown) {
       case .reader:
         DocumentReader(store: store, renderer: store.documentRenderer, photo: shown, showsRail: showsRail)
       case .stage:
         MediaStage(photo: shown, store: store, showsRail: showsRail)
+      case .pdf:
+        PDFReader(store: store, photo: shown, showsRail: showsRail)
       }
       if let held {
         Image(nsImage: held.image).resizable().frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -321,9 +336,9 @@ private struct FileView: View {
     .onAppear { current = photo; store.noteDisplayed(photo) }
     .onChange(of: photo.contentID) { _, _ in store.noteDisplayed(photo) }
     .onChange(of: photo.id) { _, _ in
-      guard let before = current, Self.place(before) != Self.place(photo), Motion.fade(Motion.content) != nil,
-            let place = anchor.view, let root = place.window?.contentView else { current = photo; return }
-      Task { await hold(from: Self.place(before) == .reader, area: place.convert(place.bounds, to: root), in: root, before: before) }
+      guard let before = current, place(before) != place(photo), Motion.fade(Motion.content) != nil,
+            let area = anchor.view, let root = area.window?.contentView else { current = photo; return }
+      Task { await hold(from: place(before) == .reader, area: area.convert(area.bounds, to: root), in: root, before: before) }
     }
   }
 
@@ -427,7 +442,7 @@ private struct SourceSwitch: View {
 
 /// A document filling the column; Markdown read rendered gets its "On this page" outline beside the article
 /// when there is room for both.
-private struct DocumentReader: View {
+struct DocumentReader: View {
   @ObservedObject var store: LibraryStore
   @ObservedObject var renderer: DocumentRenderer
   let photo: PhotoItem
@@ -448,7 +463,8 @@ private struct DocumentReader: View {
           if railShown {
             let headings = renderer.outline.isEmpty || swap.isHolding ? heldOutline : renderer.outline
             let visible = !headings.isEmpty && swap.phase != .waiting
-            OutlineRail(renderer: renderer, headings: headings, location: "\(store.rootName) / \(store.documentPath(photo))",
+            OutlineRail(rows: headings.map { OutlineRow(title: $0.title, nested: $0.level == 3) },
+                        active: renderer.activeHeading, choose: renderer.scrollToHeading, location: "\(store.rootName) / \(store.documentPath(photo))",
                         changed: ChangeTracking.modificationDate(of: photo).map(ReaderFormat.relative.string(from:)))
               .opacity(visible ? 1 : 0)
               .allowsHitTesting(visible && !swap.isHolding)
@@ -478,11 +494,18 @@ private struct DocumentReader: View {
   }
 }
 
-/// "On this page": the Markdown file's second- and third-level headings, the one being read marked, then where
-/// the file is and when it changed.
-private struct OutlineRail: View {
-  @ObservedObject var renderer: DocumentRenderer
-  let headings: [DocumentHeading]
+/// A row of "On this page": a heading of a Markdown file or an entry of a PDF's outline, nested one step or not.
+struct OutlineRow: Equatable {
+  let title: String
+  let nested: Bool
+}
+
+/// "On this page": the Markdown file's second- and third-level headings, or a PDF's outline, the one being read
+/// marked, then where the file is and when it changed.
+struct OutlineRail: View {
+  let rows: [OutlineRow]
+  let active: Int?
+  let choose: (Int) -> Void
   let location: String
   let changed: String?
   var body: some View {
@@ -490,13 +513,13 @@ private struct OutlineRail: View {
       VStack(alignment: .leading, spacing: 0) {
         Text("On this page").font(.system(size: 11, weight: .semibold)).foregroundStyle(ReaderPalette.muted)
           .frame(height: 20).padding(.bottom, 6)
-        ForEach(Array(headings.enumerated()), id: \.offset) { index, heading in
-          let isOn = renderer.activeHeading == index
-          Button { renderer.scrollToHeading(index) } label: {
+        ForEach(Array(rows.enumerated()), id: \.offset) { index, heading in
+          let isOn = active == index
+          Button { choose(index) } label: {
             Text(heading.title).font(.system(size: 12.5, weight: isOn ? .semibold : .regular))
               .foregroundStyle(isOn ? ReaderPalette.ink : ReaderPalette.muted)
               .lineLimit(1).truncationMode(.tail)
-              .padding(.leading, heading.level == 3 ? 22 : 10)
+              .padding(.leading, heading.nested ? 22 : 10)
               .frame(maxWidth: .infinity, minHeight: 26, alignment: .leading)
               .overlay(alignment: .leading) {
                 Rectangle().fill(isOn ? Color(nsColor: .controlAccentColor) : ReaderPalette.line).frame(width: 2)
@@ -636,8 +659,8 @@ private struct MediaStage: View {
                 onLoad: { size in Motion.withMovement(Motion.space) { loadedSize = (shown.contentID, size) } })
                 .frame(width: geometry.size.width, height: geometry.size.height, alignment: .top)
             }
-          case .page:
-            // A page is shown by `DocumentReader`, never on the stage.
+          case .page, .pdf:
+            // A page is shown by `DocumentReader` and a PDF by `PDFReader`, never on the stage.
             EmptyView()
           }
         }

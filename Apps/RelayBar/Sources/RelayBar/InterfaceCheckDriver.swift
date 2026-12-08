@@ -94,7 +94,7 @@ final class InterfaceCheckDriver: NSObject {
         // item while another app is in front.
         await openedFromPopover()
         await pointRows("opened", document: false)
-        if await openFolder() { await pointRows("folder", document: true) }
+        if await openFolder() { await pointRows("folder", document: true); await pdfRow("folder") }
         await popoverShownAndClosed()
         await pointRows("popover", document: store?.selectedPhoto != nil)
         await settingsAndPluginsShown()
@@ -780,6 +780,25 @@ final class InterfaceCheckDriver: NSObject {
                     restore: { await self.dismissPanel() }) {
             self.panel().map { _ in "an export panel is shown" }
         }
+    }
+
+    /// A PDF shows its pages in the PDF viewer, and the find bar counts its matches (Task 118). The document shown
+    /// before is shown again after.
+    private func pdfRow(_ point: String) async {
+        let name = "a PDF shows its pages and find counts in it"
+        guard let store, let pdf = store.photos.first(where: { $0.name == InterfaceCheck.LibraryNames.pdf }) else {
+            report(point, name, false, "\(InterfaceCheck.LibraryNames.pdf) is not listed")
+            return
+        }
+        let before = store.selectedPhoto
+        store.showFile(pdf)
+        let find = store.documentRenderer.find
+        find.open()
+        find.setQuery(InterfaceCheck.LibraryNames.pdfWord)
+        let counted = await wait(10) { find.count == 2 }
+        report(point, name, counted, counted ? "the find bar shows \(find.status)" : "count: \(find.count.map(String.init) ?? "none")")
+        find.close()
+        if let before { store.showFile(before) }
     }
 
     /// In the full-screen viewer, ⌘F leaves full screen and gives the find field the focus; letters typed at once, while

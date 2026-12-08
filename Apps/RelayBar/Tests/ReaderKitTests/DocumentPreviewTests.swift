@@ -611,7 +611,7 @@ private actor HandoverFixture {
   }
 }
 
-private actor DocumentBrokerFixture {
+actor DocumentBrokerFixture {
   let root: URL
   var fetches: [String] = []
   var statBatches: [[String]] = []

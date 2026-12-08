@@ -220,7 +220,8 @@ public actor RelayRemoteClient: RemoteAssetServing {
   }
   private func key(_ photo: PhotoItem, _ entry: HostEntry) -> String {
     let version = switch photo.format.viewer {
-    case .page: entry.fingerprint ?? entry.modified
+    // A PDF is keyed as a page is, as it was when it was another file, so its cached original outlives a refresh.
+    case .page, .pdf: entry.fingerprint ?? entry.modified
     case .image, .video: photo.remote!.listingID.uuidString
     }
     return "\(photo.id)|\(version)|\(entry.path)"

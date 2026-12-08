@@ -1,0 +1,266 @@
+import AppKit
+import CompositionFixtures
+import DocumentReview
+import MarkdownRendering
+import PDFKit
+import PreviewSupport
+import RemoteFileProtocol
+import SwiftData
+import SwiftUI
+import WebKit
+import XCTest
+@testable import ReaderViews
+@testable import ReaderKit
+
+/// A PDF in RelayBar's reader (Task 118): its own format and viewer, its pages and outline through the shared reader,
+/// the find bar stepping through its matches, a host's PDF through the download of originals up to 100 MiB, a lock and
+/// a damaged file said plainly, its text in file search and its first page as a tile on this Mac, and links that go
+/// no further than a host page's links do. Everything runs in hidden windows.
+@MainActor
+final class PDFViewerTests: XCTestCase {
+  private func openLibrary(_ files: [String: Data]) async throws -> (LibraryStore, ModelContainer) {
+    let temporary = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let root = temporary.appendingPathComponent("Harbour")
+    addTeardownBlock { try? FileManager.default.removeItem(at: temporary) }
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    for (index, (name, data)) in files.sorted(by: { $0.key < $1.key }).enumerated() {
+      let url = root.appendingPathComponent(name)
+      try data.write(to: url)
+      try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSince1970: 1_700_000_000 + Double(index))],
+                                            ofItemAtPath: url.path)
+    }
+    let model = try ModelContainer(for: LibraryRootRecord.self, FavoriteRecord.self,
+      configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+    addTeardownBlock { withExtendedLifetime(model) {} }
+    let id = UUID()
+    let bookmark = try root.bookmarkData(options: .withSecurityScope, includingResourceValuesForKeys: nil, relativeTo: nil)
+    model.mainContext.insert(LibraryRootRecord(id: id, displayName: root.lastPathComponent, bookmarkData: bookmark))
+    try model.mainContext.save()
+    let suite = "ReaderPDF.\(UUID())"
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+    addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+    let store = LibraryStore(defaults: defaults, previews: ReaderComposition().startingWith(subfolders: false))
+    await store.start(modelContext: model.mainContext)
+    addTeardownBlock { await store.shutdown() }
+    await store.openRecent(id)
+    return (store, model)
+  }
+
+  private func photo(_ name: String, in store: LibraryStore) throws -> PhotoItem {
+    try XCTUnwrap(store.visiblePhotos.first { $0.name == name }, "no \(name) among \(store.visiblePhotos.map(\.name))")
+  }
+
+  func testAPDFIsAFormatOfItsOwnAndStaysAmongTheOtherFiles() async throws {
+    XCTAssertEqual(PhotoFormat.browsing(pathExtension: "PDF"), .pdf)
+    XCTAssertNil(PhotoFormat(pathExtension: "pdf"), "a PDF is never paired with companions as media are")
+    XCTAssertEqual(PhotoFormat.pdf.viewer, .pdf)
+    XCTAssertEqual(PhotoFormat.pdf.symbol, "doc.richtext")
+    XCTAssertTrue(FileTypeFilter.other.includes(.pdf))
+    XCTAssertFalse(FileTypeFilter.documents.includes(.pdf))
+    let (store, _) = try await openLibrary(["Report.pdf": PDFFixtures.make(), "Report.json": Data("{}".utf8)])
+    let pdf = try photo("Report.pdf", in: store)
+    XCTAssertNotNil(store.visiblePhotos.first { $0.name == "Report.json" }, "the JSON beside it is still its own file")
+    XCTAssertEqual(pdf.format, .pdf)
+    XCTAssertEqual(pdf.kindChip, "PDF")
+    XCTAssertEqual(pdf.kindDescription, "PDF file")
+    XCTAssertEqual(store.previews.kind(for: pdf), "pdf")
+    XCTAssertTrue(store.previews.showsPDF(pdf))
+    XCTAssertFalse(store.hasNoPreview(pdf))
+    XCTAssertTrue(ReaderComposition.descriptors.contains { $0.id == "pdf" && $0.title == "PDF" && $0.maximumBytes == 100 << 20 })
+    // With PDF off in Settings, a PDF is another file, as it was before it had a viewer.
+    try await store.previews.setEnabled("pdf", false)
+    XCTAssertEqual(store.previews.kind(for: pdf), "file")
+    XCTAssertFalse(store.previews.showsPDF(pdf))
+    XCTAssertTrue(store.hasNoPreview(pdf))
+  }
+
+  func testALocalPDFOpensWithItsPagesAndOutline() async throws {
+    let (store, _) = try await openLibrary(["Report.pdf": PDFFixtures.make()])
+    let session = try await store.previews.pdf(try photo("Report.pdf", in: store))
+    let reading = try XCTUnwrap(session.content.pdf)
+    XCTAssertEqual(reading.pageCount, 3)
+    XCTAssertEqual(reading.outline.map(\.title), ["Harbour report", "Tides", "Weather"])
+    await session.close()
+  }
+
+  func testALockedOrDamagedPDFSaysWhy() async throws {
+    let (store, _) = try await openLibrary(["Locked.pdf": PDFFixtures.make(password: "fixture-secret"),
+                                            "Broken.pdf": Data("%PDF-1.4 broken".utf8)])
+    do { _ = try await store.previews.pdf(try photo("Locked.pdf", in: store)); XCTFail("a locked PDF opened") }
+    catch { XCTAssertEqual(error.localizedDescription, "This PDF is protected by a password.") }
+    do { _ = try await store.previews.pdf(try photo("Broken.pdf", in: store)); XCTFail("a damaged PDF opened") }
+    catch { XCTAssertEqual(error.localizedDescription, "The file may be damaged or unavailable.") }
+  }
+
+  func testAPDFOverItsLimitIsRefusedBeforeItIsRead() async throws {
+    let (store, _) = try await openLibrary(["Chart.pdf": PDFFixtures.large(2 << 20)])
+    try await store.previews.setMaximumBytes("pdf", 1 << 20)
+    do { _ = try await store.previews.pdf(try photo("Chart.pdf", in: store)); XCTFail("a PDF over the limit opened") }
+    catch { XCTAssertEqual(error.localizedDescription, "This file exceeds the PDF preview limit.") }
+  }
+
+  /// The find bar's own controller, with its own wording, steps through a PDF's matches once the PDF is on show.
+  func testTheFindBarStepsThroughAPDFsMatches() async throws {
+    QuietWindow.prepareTestProcess()
+    let (store, catalog) = try await openLibrary(["Report.pdf": PDFFixtures.make(), "Notes.md": Data("# Notes\n\nharbour\n".utf8)])
+    let host = NSHostingView(rootView: ReaderRootView(store: store, modelContainer: catalog))
+    let window = QuietWindow(size: NSSize(width: 1100, height: 680), styleMask: [.titled, .fullSizeContentView])
+    window.contentView = host
+    window.orderInOffscreen()
+    defer { window.orderOut(nil); window.contentView = nil }
+    store.showFile(try photo("Report.pdf", in: store))
+    let find = store.documentRenderer.find
+    find.open()
+    find.setQuery("harbour")
+    try await waitUntil(seconds: 10, failing: "the PDF's matches are counted") { find.count == 5 }
+    XCTAssertEqual(find.status, "1 of 5")
+    find.step(1)
+    XCTAssertEqual(find.status, "2 of 5")
+    find.step(-1); find.step(-1)
+    XCTAssertEqual(find.status, "5 of 5", "stepping back from the first wraps")
+    let view = try XCTUnwrap(pdfView(in: host))
+    XCTAssertEqual(view.highlightedSelections?.count, 5, "every match is marked")
+    XCTAssertEqual(view.document?.index(for: try XCTUnwrap(view.currentSelection?.pages.first)), 2, "the last is on the third page")
+    // Back on a page, the bar drives the page again, with the query kept.
+    store.showFile(try photo("Notes.md", in: store))
+    try await waitUntil(seconds: 10, failing: "the page's match is counted") { find.count == 1 }
+  }
+
+  func testAHostPDFOf11MiBOpensAndOneOver100MiBIsRefusedUnread() async throws {
+    QuietWindow.prepareTestProcess()
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent("ReaderPDFHost-\(UUID())")
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    addTeardownBlock { try? FileManager.default.removeItem(at: root) }
+    let fixture = DocumentBrokerFixture(root: root)
+    let big = PDFFixtures.large(11 << 20)
+    XCTAssertGreaterThan(big.count, 11 << 20)
+    await fixture.put("Chart.pdf", big)
+    await fixture.put("Atlas.pdf", Data(count: (100 << 20) + 1))
+    let features = ReaderComposition(link: ReaderRemoteLink(host: fixture.host))
+    _ = try await features.client.catalog()
+    let source = HostSource(id: String(repeating: "d", count: 64), name: "Documents")
+    let listing = try await features.client.list(source: source, path: "/project")
+    let chart = try XCTUnwrap(listing.files.first { $0.name == "Chart.pdf" })
+    let atlas = try XCTUnwrap(listing.files.first { $0.name == "Atlas.pdf" })
+    XCTAssertEqual(chart.format, .pdf)
+    XCTAssertFalse(ReaderDocumentTextFeature.reads(chart), "a host's PDF is not read for search")
+    let session = try await features.pdf(chart)
+    XCTAssertEqual(session.content.pdf?.pageCount, 1)
+    XCTAssertTrue(session.content.pdf?.text(page: 0).contains("A large harbour chart") == true)
+    await session.close()
+    do { _ = try await features.pdf(atlas); XCTFail("a PDF over 100 MiB opened") }
+    catch { XCTAssertEqual(error.localizedDescription, "This file exceeds the PDF preview limit.") }
+    let fetched = await fixture.fetches
+    XCTAssertEqual(fetched, ["Chart.pdf"], "the PDF over the limit is never fetched")
+    // A tile of a host's PDF is not its first page: that would fetch the whole file.
+    do { _ = try await features.image(chart, pixels: 256); XCTFail("a host PDF's first page was made") } catch {}
+    await features.stop()
+  }
+
+  func testSearchReadsAPDFsTextOnThisMacAndItsFirstPageMakesItsTile() async throws {
+    let (store, _) = try await openLibrary(["Report.pdf": PDFFixtures.make()])
+    let pdf = try photo("Report.pdf", in: store)
+    XCTAssertTrue(ReaderDocumentTextFeature.reads(pdf))
+    let text = try XCTUnwrap(try ReaderDocumentTextFeature.text(pdf)).text
+    XCTAssertTrue(text.contains("Boats returned to the harbour each evening."))
+    let session = try await store.previews.image(pdf, pixels: 256)
+    XCTAssertEqual(session.content.image?.height, 256)
+    await session.close()
+    try await store.previews.setEnabled("pdf", false)
+    do { _ = try await store.previews.image(pdf, pixels: 256); XCTFail("a first page with PDF off") } catch {}
+  }
+
+  func testAPDFsLinksGoNoFurtherThanAHostPagesLinks() {
+    let view = ReaderPDFView(frame: .zero)
+    var refused: [String] = []
+    view.refuse = { refused.append($0) }
+    XCTAssertTrue(view.delegate === view.links)
+    view.links.pdfViewWillClick(onLink: view, with: URL(fileURLWithPath: "/etc/hosts"))
+    view.links.pdfViewWillClick(onLink: view, with: URL(string: "ftp://example.com/file")!)
+    XCTAssertEqual(refused, [ReaderLinkNotice.refused(URL(fileURLWithPath: "/etc/hosts")),
+                             "Link Not Opened: RelayBar only opens absolute HTTP, HTTPS, and email links."])
+    XCTAssertFalse(view.acceptsDraggedFiles)
+  }
+
+  func testAPreferenceDocumentFromTheBuildBeforeLoadsWithPDFOn() throws {
+    let url = FileManager.default.temporaryDirectory.appendingPathComponent("prefs-\(UUID()).json")
+    addTeardownBlock { try? FileManager.default.removeItem(at: url) }
+    let display = String(decoding: try JSONEncoder().encode(ReaderPreferenceValues()), as: UTF8.self)
+    let document = #"{"recentFiles":{},"display":\#(display),"previews":{"text":{"enabled":false,"maximumBytes":1048576}},"importedDocumentLayouts":true}"#
+    try Data(#"{"version":1,"preferences":\#(document)}"#.utf8).write(to: url)
+    let settings = ReaderSettings(url: url)
+    try settings.load()
+    XCTAssertFalse(settings.isEnabled("text"))
+    XCTAssertEqual(settings.maximumBytes("text"), 1 << 20)
+    XCTAssertTrue(settings.isEnabled("pdf"))
+    XCTAssertEqual(settings.maximumBytes("pdf"), 100 << 20)
+  }
+
+  private func pdfView(in view: NSView) -> ReaderPDFView? {
+    (view as? ReaderPDFView) ?? view.subviews.lazy.compactMap(pdfView).first
+  }
+
+  // MARK: Pictures
+
+  /// Pictures of a PDF in the reader's window, light and dark: several pages with the outline, find with a match
+  /// marked, a locked PDF, one over the limit, and the full-screen viewer with find. Opted in with
+  /// `READER_SNAPSHOT_DIR`; drawn in a hidden window.
+  func testPictureAPDF() async throws {
+    guard let path = ProcessInfo.processInfo.environment["READER_SNAPSHOT_DIR"], !path.isEmpty else {
+      throw XCTSkip("Set READER_SNAPSHOT_DIR to picture a PDF.")
+    }
+    QuietWindow.prepareTestProcess()
+    let directory = URL(fileURLWithPath: path, isDirectory: true).appendingPathComponent("pdf")
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    let (store, catalog) = try await openLibrary(["Report.pdf": PDFFixtures.make(), "Locked.pdf": PDFFixtures.make(password: "fixture-secret"),
+                                                  "Chart.pdf": PDFFixtures.large(2 << 20)])
+    try await store.previews.setMaximumBytes("pdf", 1 << 20)
+    let host = NSHostingView(rootView: ReaderRootView(store: store, modelContainer: catalog))
+    let window = QuietWindow(size: NSSize(width: 1400, height: 760), styleMask: [.titled, .fullSizeContentView])
+    window.contentView = host
+    window.orderInOffscreen()
+    defer { window.orderOut(nil); window.contentView = nil }
+    func settle() async throws {
+      for _ in 0..<12 { host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(60)) }
+    }
+    func record(_ name: String) throws {
+      host.layoutSubtreeIfNeeded()
+      host.displayIfNeeded()
+      let bitmap = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+      host.cacheDisplay(in: host.bounds, to: bitmap)
+      try XCTUnwrap(bitmap.representation(using: .png, properties: [:])).write(to: directory.appendingPathComponent("\(name).png"))
+    }
+    let find = store.documentRenderer.find
+    for (suffix, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
+      window.appearance = NSAppearance(named: appearance)
+      store.showFile(try photo("Report.pdf", in: store))
+      try await waitUntil(seconds: 10, failing: "the PDF is shown") { self.pdfView(in: host)?.document != nil }
+      try await settle()
+      try record("pages-outline-\(suffix)")
+      find.open()
+      find.setQuery("tides")
+      try await waitUntil(seconds: 10, failing: "find counts") { find.count == 2 }
+      find.step(1)
+      try await settle()
+      try record("find-\(suffix)")
+      find.close()
+      store.showFile(try photo("Locked.pdf", in: store))
+      try await settle()
+      try record("locked-\(suffix)")
+      store.showFile(try photo("Chart.pdf", in: store))
+      try await settle()
+      try record("over-limit-\(suffix)")
+    }
+    // The full-screen viewer, as it lays out when the window is full screen, with find working.
+    window.appearance = NSAppearance(named: .aqua)
+    store.showFile(try photo("Report.pdf", in: store))
+    store.beginFocusMode(watching: window)
+    NotificationCenter.default.post(name: NSWindow.didEnterFullScreenNotification, object: window)
+    find.open()
+    find.setQuery("weather")
+    try await waitUntil(seconds: 10, failing: "find counts in full screen") { find.count == 2 }
+    try await settle()
+    try record("full-screen-find-light")
+    store.fullScreenDidChange(false)
+  }
+}

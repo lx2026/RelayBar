@@ -8,7 +8,7 @@ public enum ImageMetadataReader {
                           remotePreview: (any RemotePreviewServing)? = nil,
                           videoMetadata: VideoMetadataReader = VideoMetadataReader()) async -> ImageMetadata {
     switch photo.format.viewer {
-    case .page:
+    case .page, .pdf:
       return ImageMetadata(identity: [MetadataRow(label: "Type", value: photo.format.rawValue),
         MetadataRow(label: "File size", value: ByteCountFormatter.string(fromByteCount: photo.fileSize, countStyle: .file))])
     case .image, .video: break

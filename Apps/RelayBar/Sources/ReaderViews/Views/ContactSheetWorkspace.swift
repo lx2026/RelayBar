@@ -720,11 +720,15 @@ struct NativeContactSheet: NSViewRepresentable {
     let settingsID = previews.settingsID(for: photo)
     let drawsPage = switch photo.format.viewer {
     case .page: true
+    // A PDF on this Mac shows its first page; with PDF off it is another file, drawn as a page, as before.
+    case .pdf: !previews.showsPDF(photo)
     case .image, .video: false
     }
+    // A PDF on a host shows the PDF glyph: its first page would need the whole file (Task 118).
+    let pdfGlyph = photo.format == .pdf && photo.remote != nil && !drawsPage
     if renderedPhoto == photo, renderedCompanion == companion, previewSettingsID == settingsID,
        card.favorite == favorite, card.changed == changed, card.selecting == selecting, card.active == active,
-       drawsPage || max(loadedPixels, requestedPixels) >= pixelSize { return }
+       drawsPage || pdfGlyph || max(loadedPixels, requestedPixels) >= pixelSize { return }
     renderedPhoto = photo
     renderedCompanion = companion
     card.favorite = favorite
@@ -744,7 +748,7 @@ struct NativeContactSheet: NSViewRepresentable {
       previewSettingsID = settingsID
       loadedPixels = 0
       card.picture = nil
-      card.chip = photo.format.isVideo ? .duration(nil) : nil
+      card.chip = photo.format.isVideo ? .duration(nil) : photo.format == .pdf ? .kind(photo.kindChip) : nil
     }
     if drawsPage {
       cancelLoad()
@@ -754,6 +758,12 @@ struct NativeContactSheet: NSViewRepresentable {
       return
     }
     card.kind = .media
+    if pdfGlyph {
+      cancelLoad()
+      card.picture = nil
+      card.placeholder = photo.format.symbol
+      return
+    }
     guard loadedPixels < pixelSize, requestedPixels < pixelSize else { return }
     task?.cancel()
     requestedPixels = pixelSize
@@ -774,7 +784,8 @@ struct NativeContactSheet: NSViewRepresentable {
       card.picture = session?.content.image.map { NSImage(cgImage: $0, size: .zero) }
       // A host with no Python 3 makes no thumbnails: its tiles show the file's kind, not a failed preview.
       if card.picture == nil {
-        card.placeholder = photo.format.isVideo ? (photo.remote?.limitedHost == true ? "film" : "play.slash") : "photo"
+        card.placeholder = photo.format.isVideo ? (photo.remote?.limitedHost == true ? "film" : "play.slash")
+          : photo.format == .pdf ? photo.format.symbol : "photo"
       }
       if photo.format.isVideo {
         let info = try? await previews.media.videoInfo(photo)

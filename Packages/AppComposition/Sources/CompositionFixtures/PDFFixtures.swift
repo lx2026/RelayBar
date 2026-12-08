@@ -76,6 +76,33 @@ public enum PDFFixtures {
     return data as Data
   }
 
+  /// A one-page PDF of at least `bytes`: a picture of noise, which does not compress, under a line of text.
+  public static func large(_ bytes: Int) -> Data {
+    let side = Int((Double(bytes) / 3).squareRoot().rounded(.up)) + 16
+    var state: UInt64 = 0x9E37_79B9_7F4A_7C15
+    var pixels = [UInt8](repeating: 0, count: side * side * 3)
+    for index in pixels.indices {
+      state = state &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
+      pixels[index] = UInt8(truncatingIfNeeded: state >> 33)
+    }
+    let provider = CGDataProvider(data: Data(pixels) as CFData)!
+    let image = CGImage(width: side, height: side, bitsPerComponent: 8, bitsPerPixel: 24, bytesPerRow: side * 3,
+                        space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGBitmapInfo(rawValue: 0),
+                        provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent)!
+    let data = NSMutableData()
+    var box = CGRect(x: 0, y: 0, width: 612, height: 792)
+    let context = CGContext(consumer: CGDataConsumer(data: data as CFMutableData)!, mediaBox: &box, nil)!
+    context.beginPDFPage(nil)
+    context.draw(image, in: CGRect(x: 72, y: 72, width: 468, height: 468))
+    let font = CTFontCreateWithName("Helvetica" as CFString, 18, nil)
+    let text = CFAttributedStringCreate(nil, "A large harbour chart" as CFString, [kCTFontAttributeName: font] as CFDictionary)!
+    context.textPosition = CGPoint(x: 72, y: 720)
+    CTLineDraw(CTLineCreateWithAttributedString(text), context)
+    context.endPDFPage()
+    context.closePDF()
+    return data as Data
+  }
+
   /// A PDF of `count` pages, each naming its number, with no outline.
   public static func pages(_ count: Int) -> Data {
     make((1...max(1, count)).map { Page(["Page \($0)", "", "Line on page \($0)."]) }, outline: [])

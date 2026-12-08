@@ -37,6 +37,7 @@ extension PhotoItem {
       case .text: return "\(kindChip) text"
       default: return "\(kindChip) file"
       }
+    case .pdf: return "\(kindChip) file"
     }
   }
 }
