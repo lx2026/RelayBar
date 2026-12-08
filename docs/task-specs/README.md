@@ -51,6 +51,10 @@ Completion does not authorize a commit, push, release, or deployment. Follow [`A
 
 - [Task 115 — The reader and the broker agree by type, not by wording](115-the-reader-and-the-broker-agree-by-type-not-by-wording.md) — proposed, awaiting the owner on its cut; third reorganisation task: most of the plan's seam rewrite did not hold up when read against the code, so this replaces five message compares with typed reasons, lets a ninth host open when idle, and shares the SSH master's options.
 
+- [Task 116 — One viewer choice per file, and notebooks and tables on the Mac](116-one-viewer-choice-and-notebooks-and-tables-on-the-mac.md) — proposed, awaiting the owner on its cut; fourth reorganisation task: one place per app decides which viewer shows a file, RelayBar renders notebooks and tables as the mobile app does, and the find bar drives any viewer.
+
+- [Task 118 — A PDF opens in the reader](118-a-pdf-opens-in-the-reader.md) — proposed; asked for by the owner on 2026-12-08: a PDF shows in RelayBar and on iPhone and iPad with find and its outline. Built on Task 116.
+
 - [Task 119 — What loads or changes on screen moves smoothly](119-what-loads-or-changes-moves-smoothly.md) — proposed; asked for by the owner on 2026-12-08: one set of timings in RelayBar and the mobile app, a file replaces another by a cross-fade with no spinner on a quick load, and parts of the window slide or fade instead of cutting. Built after Task 113.
 
 - [Task 100 — One file window](100-one-file-window.md) — installed and tested on a live host without a click as RelayBar 2.0.0 (40) on 2026-12-06; what only the window shows is the owner's to see; the reader takes over upload, unlimited download and hosts without Python 3, and the Remote Files window is removed; see the [verification record](../verification/100-one-file-window.md)
