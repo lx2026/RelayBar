@@ -1060,7 +1060,9 @@ final class SFTPRemoteFileService: RemoteFileServing, @unchecked Sendable {
                             arguments: arguments,
                             inputPipe: inputPipe,
                             outputURL: outputURL,
-                            errorURL: errorURL
+                            errorURL: errorURL,
+                            // The helper's names come from the host as JSON; sftp prints them itself.
+                            environment: readerHelper ? nil : Self.sftpEnvironment(ProcessInfo.processInfo.environment)
                         )
                         inputPipe.fileHandleForReading.closeFile()
                         processBox.beginWaiting(
@@ -1109,14 +1111,32 @@ final class SFTPRemoteFileService: RemoteFileServing, @unchecked Sendable {
         }
     }
 
+    /// The environment for `sftp`, or nil to pass RelayBar's own unchanged. Without a UTF-8 character type, which a
+    /// RelayBar opened from the Dock or Finder does not have, OpenSSH's `sftp` prints every byte of a name outside
+    /// ASCII as an octal escape (`caf\303\251.md`), and a backslash in a name is printed as itself, so the escapes
+    /// cannot be told apart from the name. `C.UTF-8` gives it one: the system `sftp` honours it, and if `ssh` passes
+    /// it on to the host (`SendEnv LC_*`), it names a locale most hosts have, where the bare `UTF-8` does not. Only the
+    /// character type is set; an `LC_ALL` that names another one would override it, so that one is left out.
+    static func sftpEnvironment(_ inherited: [String: String]) -> [String: String]? {
+        let current = ["LC_ALL", "LC_CTYPE", "LANG"].lazy.compactMap { inherited[$0] }.first { !$0.isEmpty } ?? ""
+        let folded = current.lowercased()
+        guard !folded.contains("utf-8"), !folded.contains("utf8") else { return nil }
+        var environment = inherited
+        environment["LC_ALL"] = nil
+        environment["LC_CTYPE"] = "C.UTF-8"
+        return environment
+    }
+
     /// Kept internal so descriptor-zero inheritance has deterministic
-    /// coverage without changing the test process's standard input asynchronously.
+    /// coverage without changing the test process's standard input asynchronously. `environment` replaces the
+    /// inherited one when given.
     static func spawnProcess(
         executableURL: URL,
         arguments: [String],
         inputPipe: Pipe,
         outputURL: URL,
-        errorURL: URL
+        errorURL: URL,
+        environment: [String: String]? = nil
     ) throws -> pid_t {
         var actions: posix_spawn_file_actions_t?
         let actionsResult = posix_spawn_file_actions_init(&actions)
@@ -1227,17 +1247,35 @@ final class SFTPRemoteFileService: RemoteFileServing, @unchecked Sendable {
         }
         argumentPointers.append(nil)
 
+        var environmentPointers: [UnsafeMutablePointer<CChar>?] = []
+        defer {
+            for environmentPointer in environmentPointers {
+                free(environmentPointer)
+            }
+        }
+        if let environment {
+            for (name, value) in environment.sorted(by: { $0.key < $1.key }) {
+                guard let environmentPointer = strdup(name + "=" + value) else {
+                    throw POSIXError(.ENOMEM)
+                }
+                environmentPointers.append(environmentPointer)
+            }
+            environmentPointers.append(nil)
+        }
+
         var processIdentifier: pid_t = 0
         let spawnResult = executableURL.path.withCString { executablePath in
             argumentPointers.withUnsafeMutableBufferPointer { buffer in
-                posix_spawn(
-                    &processIdentifier,
-                    executablePath,
-                    &actions,
-                    &attributes,
-                    buffer.baseAddress!,
-                    environ
-                )
+                environmentPointers.withUnsafeMutableBufferPointer { variables in
+                    posix_spawn(
+                        &processIdentifier,
+                        executablePath,
+                        &actions,
+                        &attributes,
+                        buffer.baseAddress!,
+                        environment == nil ? environ : variables.baseAddress!
+                    )
+                }
             }
         }
         guard spawnResult == 0 else {

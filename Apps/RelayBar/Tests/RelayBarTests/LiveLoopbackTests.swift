@@ -105,6 +105,49 @@ final class LiveLoopbackTests: XCTestCase {
         await client.shutdown()
     }
 
+    /// RelayBar opened from the Dock has no LANG or LC_*. Without Python the folder is listed by sftp, which then
+    /// escaped every byte outside ASCII; with the helper the names come from the host as JSON. Either way the names
+    /// listed are the names on disk.
+    func testLiveListingWithoutALocaleKeepsNamesInEveryScript() async throws {
+        let root = try workFolder()
+        let names = ["caf\u{e9}.md", "\u{6587}\u{66f8}.md", "\u{1F600}.md", "\u{301}x.md", "with space.md", "back\\slash.md"]
+        // open(2) with the bytes as given: Foundation's file URLs would decompose a precomposed name.
+        for name in names {
+            let descriptor = open(root.path + "/" + name, O_CREAT | O_WRONLY | O_EXCL, 0o644)
+            XCTAssertGreaterThanOrEqual(descriptor, 0, name)
+            close(descriptor)
+        }
+        var onDisk = Set<[UInt8]>()
+        let directory = try XCTUnwrap(opendir(root.path))
+        while let entry = readdir(directory) {
+            let name = withUnsafeBytes(of: entry.pointee.d_name) { Array($0.prefix(Int(entry.pointee.d_namlen))) }
+            if name != Array(".".utf8), name != Array("..".utf8) { onDisk.insert(name) }
+        }
+        closedir(directory)
+        XCTAssertEqual(onDisk, Set(names.map { Array($0.utf8) }), "the folder holds the names as given")
+        let saved = ProcessInfo.processInfo.environment.filter { $0.key == "LANG" || $0.key.hasPrefix("LC_") }
+        for name in saved.keys { unsetenv(name) }
+        defer { for (name, value) in saved { setenv(name, value, 1) } }
+        XCTAssertNotNil(SFTPRemoteFileService.sftpEnvironment(ProcessInfo.processInfo.environment), "the test runs with no locale")
+        for helper in ["ssh-no-python-fixture", "ssh-fixture"] {
+            let service = SFTPRemoteFileService(executableURL: try executable("sftp-fixture"),
+                sshExecutableURL: try executable(helper), sessionTemporaryDirectory: URL(fileURLWithPath: try fixtureDirectory))
+            let suite = "ReaderLocale-\(UUID())", defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+            defer { defaults.removePersistentDomain(forName: suite) }
+            let catalog = RemoteServerCatalog(defaults: defaults, sshConfigURL: URL(fileURLWithPath: "/nonexistent"))
+            let server = try catalog.add(name: "Loopback", sshHost: "127.0.0.1")
+            let broker = RemoteFileBroker(catalog: catalog, tunnels: { [] }, makeService: { service })
+            let source = broker.source(server)
+            let session = broker.openSession { _ in }
+            let client = RelayRemoteClient(host: session, cacheRoot: root.appendingPathComponent("cache-\(helper)"))
+            let listed = try await client.openReviewLibrary(source: source, path: root.path)
+            XCTAssertEqual(listed.limitedHost, helper == "ssh-no-python-fixture")
+            XCTAssertEqual(Set(listed.files.map { Array($0.name.utf8) }), onDisk, helper)
+            await client.shutdown()
+            session.close(); broker.stop(); service.shutdown()
+        }
+    }
+
     func testLiveReaderSearchAndCommentConflictInDisposableLibrary() async throws {
         let root = try workFolder(), server = try server()
         let nested = root.appendingPathComponent("one/two/three")
