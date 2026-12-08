@@ -1,5 +1,6 @@
 import importlib.util
 import io
+import re
 import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
@@ -27,7 +28,16 @@ class ParityLedgerTests(unittest.TestCase):
         self.assertEqual(malformed, [])
         self.assertGreater(len(rows), 30)
         self.assertIn("Ledger rows to fix: 0", out)
-        self.assertEqual({row["Status"] for row in rows} - {"Same", "Different on purpose"}, set())
+        # AGENTS.md: a row may rest at Mobile only, RelayBar only or To fix only while a task that closes it is active,
+        # so such a row must link an active task spec (one directly in docs/task-specs/, not archived).
+        for row in rows:
+            if row["Status"] in {"Same", "Different on purpose"}:
+                continue
+            self.assertIn(row["Status"], {"Mobile only", "RelayBar only", "To fix"}, row["Behaviour"])
+            tasks = re.findall(r"\]\((\.\./\.\./task-specs/[^)/]+\.md)\)", row["Direction"])
+            self.assertTrue(tasks, f"{row['Behaviour']}: {row['Status']} names no active task")
+            for task in tasks:
+                self.assertTrue((parity.LEDGER.parent / task).resolve().is_file(), f"{row['Behaviour']}: {task}")
 
     def test_a_row_to_fix_is_counted(self):
         text = HEADER + "| Order | Newest | Oldest | [x] | To fix | Match. |\n| Size | 1 | 1 | [x] | Same | Keep. |\n"
