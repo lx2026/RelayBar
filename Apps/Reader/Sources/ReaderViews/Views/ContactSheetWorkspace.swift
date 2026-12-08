@@ -40,8 +40,13 @@ private struct IconsRow: View {
       LeadingRowControls(store: store, leading: leading)
       Text(store.isSearching ? "Search Results" : store.shownFolderName).font(.system(size: 13, weight: .semibold))
         .lineLimit(1).truncationMode(.middle).padding(.trailing, 2)
-      // Only the optional labels need alternate layouts. Keep one slider and one set of actions.
+        .help(store.isSearching ? "" : store.shownFolderPath ?? "")
+      // Only the optional labels need alternate layouts. Keep one slider and one set of actions. The folder's path
+      // comes first when there is room (Task 109).
       ViewThatFits(in: .horizontal) {
+        if let path = store.isSearching ? nil : store.shownFolderPath {
+          HStack(spacing: 6) { folderPath(path); itemCount; KindChips(store: store) }.fixedSize()
+        }
         HStack(spacing: 6) { itemCount; KindChips(store: store) }.fixedSize()
         itemCount
         Color.clear.frame(width: 0, height: 1)
@@ -69,6 +74,11 @@ private struct IconsRow: View {
     .padding(.trailing, ReaderMetrics.readerTrailing)
     .frame(height: ReaderMetrics.topRowHeight)
     .background(WindowDragArea())
+  }
+
+  private func folderPath(_ path: String) -> some View {
+    Text(path).font(.system(size: 12, design: .monospaced)).foregroundStyle(ReaderPalette.muted)
+      .lineLimit(1).fixedSize().padding(.trailing, 6).accessibilityLabel("Path \(path)")
   }
 
   private var itemCount: some View {

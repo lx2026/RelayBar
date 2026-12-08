@@ -439,6 +439,35 @@ private struct HeldFiles: RemoteFileReading {
   func pin(_ photo: PhotoItem?) async {}
 }
 
+extension RemoteFilesWindowParityTests {
+  /// Item 11: a file's date and size beside its name when the tree is wide enough, and the folder's path in the
+  /// header.
+  func testTheTreeShowsDateAndSizeWhenWideAndTheHeaderShowsThePath() async throws {
+    let host = RowHost()
+    let store = try await rowStore(host)
+    let notes = try XCTUnwrap(store.visiblePhotos.first { $0.name == "notes.md" })
+    XCTAssertEqual(LibraryStore.treeDetail(notes), "7 bytes", "A host that gives no date shows the size alone")
+    let dated = PhotoItem(id: "d", rootID: UUID(), url: URL(fileURLWithPath: "/fixture/a.md"), relativePath: "a.md",
+                          folderRelativePath: "", name: "a.md", format: .markdown, fileSize: 2_048, createdAt: nil,
+                          modifiedAt: Date(timeIntervalSince1970: 1_780_000_000), fileIdentifier: nil)
+    let date = Date(timeIntervalSince1970: 1_780_000_000).formatted(.dateTime.month(.abbreviated).day().year().hour().minute())
+    XCTAssertEqual(LibraryStore.treeDetail(dated), "\(date) · 2 KB")
+    let cell = TreeCell(frame: NSRect(x: 0, y: 0, width: 200, height: 26))
+    cell.configure(name: "a.md", symbol: "doc.text", symbolDescription: "Markdown", isRoot: false, favorite: false,
+                   changed: false, detail: LibraryStore.treeDetail(dated))
+    cell.layoutSubtreeIfNeeded(); cell.layout()
+    XCTAssertFalse(cell.showsDetail, "A narrow column keeps the room for the name")
+    cell.setFrameSize(NSSize(width: 420, height: 26))
+    cell.layout()
+    XCTAssertTrue(cell.showsDetail)
+    // The folder header's path: the folder on the host.
+    XCTAssertEqual(store.shownFolderPath, "/photos")
+    store.selectFolder("/photos/sub")
+    try await waitUntil { store.selectedFolderPath == "/photos/sub" && !store.isReadingFolder }
+    XCTAssertEqual(store.shownFolderPath, "/photos/sub")
+  }
+}
+
 /// Progress lines reported while fetching, in order.
 private final class Reports: @unchecked Sendable {
   private let lock = NSLock()

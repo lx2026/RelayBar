@@ -270,13 +270,15 @@ struct FileTree: NSViewRepresentable {
       let symbol = error != nil ? "exclamationmark.circle" : node.file?.format.symbol ?? "folder"
       cell.configure(name: node.name, symbol: symbol, symbolDescription: error != nil ? "Retry" : node.file?.format.rawValue ?? "Folder",
                      isRoot: node.isRoot, favorite: node.file.map(store.isFavorite) ?? false,
-                     changed: node.file.map(store.isChanged) ?? false)
+                     changed: node.file.map(store.isChanged) ?? false,
+                     detail: node.file.map(LibraryStore.treeDetail))
       if node.isRoot {
         cell.showActions(menu: libraryMenu(), scanning: store.isScanning || store.isScanningSubfolders)
       }
       let companion = node.file.flatMap(store.companionDescription)
       cell.toolTip = error ?? (node.path + (companion.map { "\n" + $0 } ?? ""))
-      cell.setAccessibilityLabel(node.name + (companion.map { ", " + $0 } ?? ""))
+      cell.setAccessibilityLabel(node.name + (companion.map { ", " + $0 } ?? "")
+                                 + (node.file.map { ", " + LibraryStore.treeDetail($0) } ?? ""))
       cell.setAccessibilityCustomActions(rowActions(node).filter(\.enabled).map { action in
         NSAccessibilityCustomAction(name: action.title) { action.run(); return true }
       })
@@ -448,13 +450,17 @@ private final class TreeRowView: NSTableRowView {
   override var interiorBackgroundStyle: NSView.BackgroundStyle { isSelected ? .emphasized : .normal }
 }
 
-private final class TreeCell: NSTableCellView {
+final class TreeCell: NSTableCellView {
   static let identifier = NSUserInterfaceItemIdentifier("ReaderTreeCell")
   private let icon = NSImageView()
   private let label = NSTextField(labelWithString: "")
   private let pin = NSImageView()
   private let changedDot = ChangedDot()
   private let actions = LibraryActionsButton()
+  /// A file's date and size, shown only when the row has room beside the name (Task 109).
+  private let detail = NSTextField(labelWithString: "")
+  /// The narrowest a row keeps for the name before the date and size are left out.
+  static let nameRoom: CGFloat = 140
   private let spinner = NSProgressIndicator()
   private var isRoot = false
   private var isFavorite = false
@@ -474,13 +480,18 @@ private final class TreeCell: NSTableCellView {
     spinner.isDisplayedWhenStopped = false
     actions.setAccessibilityLabel("Library actions")
     actions.toolTip = "Open, Refresh"
-    for view in [icon, label, pin, changedDot, actions, spinner] as [NSView] { addSubview(view) }
+    detail.font = .monospacedDigitSystemFont(ofSize: 11, weight: .regular)
+    detail.lineBreakMode = .byClipping
+    detail.alignment = .right
+    for view in [icon, label, pin, changedDot, actions, spinner, detail] as [NSView] { addSubview(view) }
     textField = label
     imageView = icon
   }
   required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
-  func configure(name: String, symbol: String, symbolDescription: String, isRoot: Bool, favorite: Bool, changed: Bool) {
+  func configure(name: String, symbol: String, symbolDescription: String, isRoot: Bool, favorite: Bool, changed: Bool,
+                 detail text: String? = nil) {
     label.stringValue = name
+    detail.stringValue = text ?? ""
     icon.image = NSImage(systemSymbolName: symbol, accessibilityDescription: symbolDescription)
     self.isRoot = isRoot
     isFavorite = favorite
@@ -507,6 +518,7 @@ private final class TreeCell: NSTableCellView {
     icon.contentTintColor = selected ? .white : ReaderColors.muted
     pin.contentTintColor = selected ? .white : ReaderColors.amber
     changedDot.color = selected ? .white : .controlAccentColor
+    detail.textColor = selected ? .white : ReaderColors.muted
     actions.contentTintColor = selected ? .white : ReaderColors.muted
   }
   override func layout() {
@@ -529,8 +541,17 @@ private final class TreeCell: NSTableCellView {
       trailing -= 15
     }
     let x: CGFloat = 22
+    let width = detail.stringValue.isEmpty ? 0 : ceil(detail.intrinsicContentSize.width)
+    // The date and size show only when the name keeps its room beside them.
+    detail.isHidden = width == 0 || trailing - x - width - 10 < Self.nameRoom
+    if !detail.isHidden {
+      detail.frame = NSRect(x: trailing - width, y: (height - 15) / 2, width: width, height: 15)
+      trailing -= width + 10
+    }
     label.frame = NSRect(x: x, y: (height - 17) / 2, width: max(0, trailing - x), height: 17)
   }
+  /// Whether the date and size are on show, for the tests.
+  var showsDetail: Bool { !detail.isHidden }
 }
 
 /// The 6-point dot on a file changed since it was last opened.

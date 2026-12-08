@@ -792,6 +792,23 @@ public final class LibraryStore: ObservableObject {
   private var kindCountsCache: [FileTypeFilter: Int]?
   private var folderFileCountCache: Int?
   /// The name of the folder on show.
+  /// The path of the folder on show, for the folder header, as the Remote Files window showed it (Task 109): the path
+  /// on the host, or the folder on this Mac with the home folder as ~.
+  public var shownFolderPath: String? {
+    guard filter != .archive, activeRootID != nil, !rootUnavailable else { return nil }
+    if isRemote { return selectedFolderPath.isEmpty ? remotePath : selectedFolderPath }
+    guard let rootURL else { return nil }
+    let url = selectedFolderPath.isEmpty ? rootURL : rootURL.appendingPathComponent(selectedFolderPath)
+    return (url.path as NSString).abbreviatingWithTildeInPath
+  }
+  /// A file's modified date and size, beside its name in the tree when the column is wide enough, as the Remote Files
+  /// window listed them (Task 109).
+  public static func treeDetail(_ photo: PhotoItem) -> String {
+    let size = ByteCountFormatter.string(fromByteCount: photo.fileSize, countStyle: .file)
+    guard let modified = photo.modifiedAt else { return size }
+    let date = modified.formatted(.dateTime.month(.abbreviated).day().year().hour().minute())
+    return "\(date) · \(size)"
+  }
   public var shownFolderName: String {
     if filter == .archive { return "Archive" }
     if isRemote {
