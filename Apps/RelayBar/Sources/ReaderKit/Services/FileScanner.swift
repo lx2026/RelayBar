@@ -175,8 +175,7 @@ public enum FileScanner {
   private static func relativePath(for fileURL: URL, below rootURL: URL) -> String {
     let rootPath = rootURL.path.hasSuffix("/") ? rootURL.path : rootURL.path + "/"
     let filePath = fileURL.standardizedFileURL.path
-    guard filePath.hasPrefix(rootPath) else { return fileURL.lastPathComponent }
-    return String(filePath.dropFirst(rootPath.count))
+    return filePath.localPathRemainder(after: rootPath) ?? fileURL.lastPathComponent
   }
 }
 
@@ -198,7 +197,7 @@ enum FolderTreeBuilder {
 
     for folder in folderDates.keys {
       var node = root, components: [String] = []
-      for part in folder.split(separator: "/").map(String.init) {
+      for part in folder.pathParts() {
         components.append(part)
         if node.children[part] == nil { node.children[part] = MutableNode(name: part, relativePath: components.joined(separator: "/")) }
         node = node.children[part]!

@@ -93,6 +93,10 @@ import Foundation
       return value
     } catch { if !stopped { revision += 1; errors[path] = error.localizedDescription }; throw error }
   }
+  /// A changed path's place below the folder, "" for the folder itself, nil outside it.
+  nonisolated static func relative(_ path: String, root rootPath: String) -> String? {
+    path == rootPath ? "" : path.localPathRemainder(after: rootPath + "/")
+  }
   private func changed(_ paths: [String]) async {
     guard !stopped else { return }
     onFilesChanged?()
@@ -100,8 +104,7 @@ import Foundation
     let affected = Set(paths.compactMap { path -> String? in
       let event = URL(fileURLWithPath: path)
       let path = event.deletingLastPathComponent().resolvingSymlinksInPath().appendingPathComponent(event.lastPathComponent).path
-      guard path == rootPath || path.hasPrefix(rootPath + "/") else { return nil }
-      return path == rootPath ? "" : String(path.dropFirst(rootPath.count + 1))
+      return Self.relative(path, root: rootPath)
     })
     onPathsChanged?(affected, paths.contains(""))
     let targets = results.keys.filter { folder in

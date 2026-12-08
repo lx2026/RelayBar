@@ -73,7 +73,7 @@ final class ReaderFeatureWork {
                 try Task.checkCancellation()
                 try await priority?.waitForDocument()
                 guard photo.rootID == id, photo.remote == nil,
-                      photo.fileMembers.allSatisfy({ $0.url.standardizedFileURL.path.hasPrefix(prefix) }) else {
+                      photo.fileMembers.allSatisfy({ $0.url.standardizedFileURL.path.localPathRemainder(after: prefix) != nil }) else {
                     values.append(nil)
                     continue
                 }

@@ -56,7 +56,7 @@ enum AssetPaths {
     guard !parts.isEmpty, parts.allSatisfy({ !$0.isEmpty && !$0.elementsEqual(".".utf8) && !$0.elementsEqual("..".utf8) }),
           !relativePath.utf8.contains(0) else { throw AssetError("Invalid relative asset path.") }
     let result = root.resolvingSymlinksInPath().appendingPathComponent(relativePath).standardizedFileURL
-    guard result.resolvingSymlinksInPath().path.hasPrefix(root.resolvingSymlinksInPath().path + "/"),
+    guard result.resolvingSymlinksInPath().path.localPathRemainder(after: root.resolvingSymlinksInPath().path + "/") != nil,
           result == result.resolvingSymlinksInPath().standardizedFileURL else {
       throw AssetError("Asset path crosses a symbolic link or leaves its folder.")
     }

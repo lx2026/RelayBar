@@ -143,7 +143,7 @@ final class ReaderLocalAccessFeature {
         return ReaderLocalAccessLease { for root in borrowed.values { root.release() } }
     }
     private static func contains(_ path: String, in root: String) -> Bool {
-        path == root || path.hasPrefix(root == "/" ? "/" : root + "/")
+        path == root || path.localPathRemainder(after: root == "/" ? "/" : root + "/") != nil
     }
     func stop() {
         closed = true; closeRoot()

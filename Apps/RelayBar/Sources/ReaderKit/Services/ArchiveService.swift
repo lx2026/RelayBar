@@ -103,7 +103,7 @@ public enum ArchiveService {
             name: (original as NSString).lastPathComponent, format: format, fileSize: media.size,
             createdAt: record.createdAt, modifiedAt: media.modifiedAt, fileIdentifier: media.identifier,
             companions: Array(files.dropFirst()), archiveID: record.id, archiveManifest: manifest))
-          if files.contains(where: { !$0.url.path.hasPrefix(folder.path + "/") }) {
+          if files.contains(where: { $0.url.path.localPathRemainder(after: folder.path + "/") == nil }) {
             warnings.append("Interrupted archive: \(original). Select it in Archive and choose Restore to finish recovery.")
           }
         } catch { warnings.append("Archive recovery needed at \(folder.path): \(error.localizedDescription)") }
@@ -145,7 +145,7 @@ public enum ArchiveService {
     guard isManaged(archive) else { throw AssetError("Archive is unavailable.") }
     let folder = archive.appendingPathComponent(id.uuidString)
     let (_, files, _) = try read(folder, root: root)
-    let pending = files.filter { $0.url.path.hasPrefix(folder.path + "/") }
+    let pending = files.filter { $0.url.path.localPathRemainder(after: folder.path + "/") != nil }
     var destinations: [URL: URL] = [:]
     for member in pending {
       let destination = try AssetPaths.below(root, relativePath: member.relativePath)
