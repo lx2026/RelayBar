@@ -1,0 +1,208 @@
+import CoreGraphics
+import Foundation
+import PDFKit
+
+/// One row of a PDF's outline: its title, its depth from 1, and the place it goes to.
+public struct PDFOutlineEntry: Equatable, Sendable {
+  public let title: String
+  public let level: Int
+  /// The page it goes to, from 0.
+  public let page: Int
+  /// The point on that page, in the page's own space; nil for the top of the page.
+  public let point: CGPoint?
+  public init(title: String, level: Int, page: Int, point: CGPoint?) {
+    self.title = title; self.level = level; self.page = page; self.point = point
+  }
+}
+
+/// Why a PDF cannot be shown. A locked PDF is named; anything else reads as a damaged file, in the words the reader
+/// already uses for an image it cannot show.
+public enum PDFReadingFailure: Error, Equatable, LocalizedError, Sendable {
+  case locked
+  case damaged
+  public var errorDescription: String? {
+    switch self {
+    case .locked: "This PDF is protected by a password."
+    case .damaged: "The file may be damaged or unavailable."
+    }
+  }
+}
+
+/// A PDF read for RelayBar's reader and the mobile reader, on PDFKit, the same on both platforms: its pages, outline,
+/// a page's text, the first page as a picture, and find. A PDF from a host is untrusted, so opening one takes away
+/// every action but a jump within the document and a web link (which each app asks about before following), and
+/// makes form fields read-only. Not tied to a thread: one instance is used from one thread at a time.
+public final class PDFReading {
+  /// At most this many outline rows are read, and no deeper than `outlineDepth`.
+  public static let outlineLimit = 2_000
+  public static let outlineDepth = 6
+  public let document: PDFDocument
+  public let outline: [PDFOutlineEntry]
+  public var pageCount: Int { document.pageCount }
+
+  /// Every match of the last query, in reading order, and the current one from 1 (0 with none).
+  public private(set) var matches: [PDFSelection] = []
+  public private(set) var position = 0
+  public var current: PDFSelection? { position > 0 && position <= matches.count ? matches[position - 1] : nil }
+
+  public convenience init(url: URL) throws {
+    guard let document = PDFDocument(url: url) else { throw PDFReadingFailure.damaged }
+    try self.init(document)
+  }
+
+  public convenience init(data: Data) throws {
+    guard let document = PDFDocument(data: data) else { throw PDFReadingFailure.damaged }
+    try self.init(document)
+  }
+
+  private init(_ document: PDFDocument) throws {
+    if document.isLocked { throw PDFReadingFailure.locked }
+    guard document.pageCount > 0 else { throw PDFReadingFailure.damaged }
+    Self.neutralize(document)
+    self.document = document
+    outline = Self.entries(document)
+  }
+
+  /// The text of page `index` (from 0), or "" for a page with none or out of range.
+  public func text(page index: Int) -> String {
+    guard index >= 0, index < document.pageCount else { return "" }
+    return document.page(at: index)?.string ?? ""
+  }
+
+  /// The first page drawn on white, its longer side at most `maxPixels`.
+  public func firstPage(maxPixels: Int) -> CGImage? {
+    guard let page = document.page(at: 0) else { return nil }
+    return Self.picture(page, maxPixels: maxPixels)
+  }
+
+  // MARK: Find
+
+  /// Finds `query` from the top, ignoring case and accents as the page find does; the first match is current.
+  public func find(_ query: String) -> FindTally {
+    matches = query.isEmpty ? [] : Array(document.findString(query, withOptions: [.caseInsensitive, .diacriticInsensitive])
+      .prefix(FindTally.limit))
+    position = matches.isEmpty ? 0 : 1
+    return tally
+  }
+
+  /// Moves to the next (`1`) or previous (`-1`) match, wrapping.
+  public func step(_ delta: Int) -> FindTally {
+    guard !matches.isEmpty else { return tally }
+    position = ((position - 1 + (delta < 0 ? -1 : 1)) % matches.count + matches.count) % matches.count + 1
+    return tally
+  }
+
+  public func clearFind() { matches = []; position = 0 }
+
+  public var tally: FindTally { FindTally(count: matches.count, position: position) }
+
+  // MARK: Reading without a view
+
+  /// Up to `maximumCharacters` of a PDF's text, page by page, for file search; nil when it cannot be read or is locked.
+  public static func searchText(url: URL, maximumCharacters: Int) -> String? {
+    guard let document = PDFDocument(url: url), !document.isLocked else { return nil }
+    var text = "", remaining = maximumCharacters
+    for index in 0..<document.pageCount where remaining > 0 {
+      guard let page = document.page(at: index)?.string, !page.isEmpty else { continue }
+      let part = String(page.prefix(remaining))
+      text += (text.isEmpty ? "" : "\n") + part
+      remaining -= part.count
+    }
+    return text
+  }
+
+  /// The first page of the PDF at `url` drawn on white, for a tile; nil when it cannot be read or is locked.
+  public static func firstPage(url: URL, maxPixels: Int) -> CGImage? {
+    guard let document = PDFDocument(url: url), !document.isLocked, let page = document.page(at: 0) else { return nil }
+    return picture(page, maxPixels: maxPixels)
+  }
+
+  static func picture(_ page: PDFPage, maxPixels: Int) -> CGImage? {
+    let bounds = page.bounds(for: .cropBox)
+    let rotated = page.rotation % 180 != 0
+    let size = rotated ? CGSize(width: bounds.height, height: bounds.width) : bounds.size
+    guard size.width > 0, size.height > 0, maxPixels > 0 else { return nil }
+    let scale = CGFloat(maxPixels) / max(size.width, size.height)
+    let width = max(1, Int((size.width * scale).rounded())), height = max(1, Int((size.height * scale).rounded()))
+    guard let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+                                  space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+    context.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 1))
+    context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+    context.scaleBy(x: CGFloat(width) / size.width, y: CGFloat(height) / size.height)
+    page.draw(with: .cropBox, to: context)
+    return context.makeImage()
+  }
+
+  // MARK: Untrusted content
+
+  /// Leaves a link within the document and a web link, which each app asks about before following; turns a link to
+  /// another file into a plain link the app refuses or asks about; drops every other action (named actions other than
+  /// moving between pages, form resets, launching, scripts); and makes every form field read-only.
+  static func neutralize(_ document: PDFDocument) {
+    let moves: Set<PDFActionNamedName> = [.nextPage, .previousPage, .firstPage, .lastPage, .goBack, .goForward]
+    for index in 0..<document.pageCount {
+      guard let page = document.page(at: index) else { continue }
+      for annotation in page.annotations {
+        if annotation.type == PDFAnnotationSubtype.widget.rawValue.replacingOccurrences(of: "/", with: "") {
+          annotation.isReadOnly = true
+        }
+        guard let action = annotation.action else { continue }
+        switch action {
+        case is PDFActionGoTo, is PDFActionURL: break
+        case let remote as PDFActionRemoteGoTo: annotation.action = PDFActionURL(url: remote.url)
+        case let named as PDFActionNamed where moves.contains(named.name): break
+        default: annotation.action = nil
+        }
+      }
+    }
+  }
+
+  static func entries(_ document: PDFDocument) -> [PDFOutlineEntry] {
+    guard let root = document.outlineRoot else { return [] }
+    var result: [PDFOutlineEntry] = []
+    func walk(_ node: PDFOutline, level: Int) {
+      for index in 0..<node.numberOfChildren {
+        guard result.count < outlineLimit, let child = node.child(at: index) else { return }
+        let destination = child.destination ?? (child.action as? PDFActionGoTo)?.destination
+        if let destination, let page = destination.page {
+          let pageIndex = document.index(for: page)
+          let title = (child.label ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+          if pageIndex >= 0, pageIndex < document.pageCount, !title.isEmpty {
+            let point = destination.point
+            let usable = point.x.isFinite && point.y.isFinite && point.y != kPDFDestinationUnspecifiedValue
+            result.append(PDFOutlineEntry(title: title, level: level, page: pageIndex, point: usable ? point : nil))
+          }
+        }
+        if level < outlineDepth { walk(child, level: level + 1) }
+      }
+    }
+    walk(root, level: 1)
+    return result
+  }
+}
+
+/// A PDF as the find bar's viewer (`FindableViewer`): the query and steps are answered by `PDFReading`, and `show`
+/// tells the view to mark every match and bring the current one into view. A PDF cannot carry a library search's marks.
+@MainActor public final class PDFFind: FindableViewer {
+  public let reading: PDFReading
+  /// Called with the current match (nil with none) and every match, whenever they change.
+  public var show: (@MainActor (PDFSelection?, [PDFSelection]) -> Void)?
+  public init(reading: PDFReading) { self.reading = reading }
+
+  public func find(_ query: String, literal: Bool, reply: @escaping @MainActor (FindReply) -> Void) {
+    let tally = reading.find(query)
+    show?(reading.current, reading.matches)
+    reply(.tally(tally))
+  }
+
+  public func step(_ delta: Int, reply: @escaping @MainActor (FindReply) -> Void) {
+    let tally = reading.step(delta)
+    show?(reading.current, reading.matches)
+    reply(.tally(tally))
+  }
+
+  public func markLibrary(words: [String], line: Int, literal: Bool, scroll: Bool) async -> Int? { -1 }
+
+  public func clearLibraryMarks() {}
+}

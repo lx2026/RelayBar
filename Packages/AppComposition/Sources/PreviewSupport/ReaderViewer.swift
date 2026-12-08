@@ -8,4 +8,6 @@ public enum ReaderViewer: String, CaseIterable, Sendable {
     case image
     /// A video in the player.
     case video
+    /// A PDF in PDFKit's view: its pages, its outline and its own find.
+    case pdf
 }

@@ -12,6 +12,7 @@ public enum PreviewFileTypes {
         "rb", "rs", "sh", "sql", "swift", "text", "toml", "ts", "tsx", "txt", "xml", "yaml", "yml"
     ]
     public static let video: Set<String> = ["mp4", "mov", "m4v"]
+    public static let pdf: Set<String> = ["pdf"]
     public static let coreImages: Set<String> = ["jpg", "jpeg", "png"]
     public static let additionalImages: Set<String> = ["bmp", "gif", "heic", "heif", "tif", "tiff", "webp"]
     private static let allImages = coreImages.union(additionalImages)
@@ -28,6 +29,8 @@ public enum PreviewLimits {
     public static let page = 64 << 20
     public static let requests = 128
     public static let original = 100 << 20
+    /// The largest PDF either reader shows, from this Mac or from a host: it is read whole, as an original is.
+    public static let pdf = 100 << 20
     /// The largest video played from a host: it is fetched whole for the player.
     public static let video = 512 << 20
     /// The largest original of `name` the viewer fetches from a host: a video's limit or the one for originals.

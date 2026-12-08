@@ -21,7 +21,7 @@ let package = Package(
     ],
     targets: [
         .target(name: "DocumentReview", dependencies: ["MarkdownRendering", "Composition"]),
-        .testTarget(name: "DocumentReviewTests", dependencies: ["DocumentReview", "MarkdownRendering"]),
+        .testTarget(name: "DocumentReviewTests", dependencies: ["DocumentReview", "MarkdownRendering", "CompositionFixtures"]),
         .target(name: "Composition"),
         .target(name: "CompositionUI", dependencies: ["Composition", "HouseStyle"]),
         .target(name: "HouseStyle", dependencies: ["Composition"]),
