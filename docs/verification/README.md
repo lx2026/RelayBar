@@ -43,4 +43,4 @@ Task verification reports record automated, visual, manual, security, and live-s
 - [Task 104 — Testing the installed app without a click](104-installed-check-without-clicks.md)
 - [Task 105 — Choosing a folder on a host by browsing](105-choose-a-host-folder-by-browsing.md)
 - [Task 106 — Removing the migration from the earlier beta](106-remove-migration.md)
-- [Task 107 — The App Checks Its Own Interface](107-the-app-checks-its-own-interface.md)
+- [Task 107 — The app checks its own interface](107-the-app-checks-its-own-interface.md)

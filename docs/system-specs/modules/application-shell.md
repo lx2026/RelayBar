@@ -69,12 +69,14 @@ separate app, in its own process; see Reader window below.
   "RelayBar, 2 tunnels active, 1 failed", and is carried by the image's
   accessibility description, which is what the menu bar reads.
 - **Remote Files…** in the list's footer opens the reader on its start page
-  ([Reader](reader.md#start-page)). Its help reads "Open a folder on a
+  ([Reader](reader.md#start-page)), closes the popover and brings RelayBar
+  forward over the app in front, with the file window key. Its help reads "Open a folder on a
   saved SSH server" and its accessibility hint "Opens the RelayBar window".
 - Settings has a Plugins row whose button opens or focuses the Plugins window described in [Composition](../shared/composition.md).
 - The gear button in the list header, or Command-comma while the popover is
   open, opens the **RelayBar Settings** window, or focuses it when it is already
-  open, and activates the app. The window is titled and closable, not
+  open, and brings RelayBar forward over the app in front. The Plugins window
+  does the same. The window is titled and closable, not
   resizable, 480 points wide and always exactly as tall as its content: it
   grows and shrinks, keeping its title bar in place, when a Launch at Login
   note or an update status line appears, and it never
@@ -142,7 +144,7 @@ separate app, in its own process; see Reader window below.
   starting, retrying or running asks once: "Quit RelayBar?", "Running tunnels
   will stop.", Cancel and Quit. The popover's Quit and quitting at logout do
   not ask.
-- The executable's entry point (`RelayBarMain`) looks at its first argument before anything else: `--check-remote-files` runs the headless remote files check ([Build and release](../operations/build-and-release.md#commands)) and exits without starting the app; any other arguments start RelayBar as before.
+- The executable's entry point (`RelayBarMain`) looks at its first argument before anything else: `--check-remote-files` runs the headless remote files check and `--check-interface` the interface check ([Build and release](../operations/build-and-release.md#commands)); neither starts the app in its own process. The check's copy is started with `--interface-check-driver`, which only a bundle whose identifier ends in `.interface-check` accepts; it starts the app as usual with no update service and no login item change, and drives it. Any other arguments start RelayBar as before.
 - Only Debug builds recognize the explicit preview-window launch mode. Release builds always enable normal configuration
   persistence, regardless of preview-looking arguments or
   the containing folder's name.
@@ -162,16 +164,25 @@ is key.
   again (the Dock icon, Finder, Spotlight or Launchpad) shows the file window:
   an open reader comes forward with its chooser (the start field, or Quick
   Open over a folder); a closed one opens on its start page by the same path
-  as the popover's Remote Files… (`RelayBarComposition.reopen()`).
+  as the popover's Remote Files… (`RelayBarComposition.reopen()`). Each way of
+  showing the file window, Open Quickly… included, brings RelayBar forward
+  over the app in front (`activate(ignoringOtherApps:)`, as the separate
+  reader app did), so the keyboard goes to the window.
 - Each time the file window is asked for, the system log gets one line under
   RelayBar's identifier, category `file-window`: `shown asked=popover`
   (Remote Files…), `shown asked=reopen` (opening RelayBar again) or
   `shown asked=menu` (Open Quickly…). It names no path and no host.
 - While it is open RelayBar has a menu bar, built with AppKit
-  (`RelayBarMainMenu`) and installed as the app's main menu when the reader
-  opens and whenever its window becomes key; the app's previous menu returns
-  when it closes. The app menu has About RelayBar, Settings… (Command-comma),
-  Plugins…, Hide, Hide Others, Show All and Quit RelayBar (Command-Q). File,
+  (`RelayBarMainMenu`), installed as the app's main menu when the reader
+  opens and kept there while it is open. SwiftUI treats the app's menu as its
+  own: it sets its own main menu again when the popover closes, rewrites the
+  items of whatever menu is the main menu when the app is shown again after
+  Hide, and sets its own Services menu. `MainMenuKeeper` watches the app's
+  main, Window, Services and Help menus and the menu bar's own items, and puts
+  RelayBar's back after any such change. The app's previous menu returns when the reader
+  closes. The app menu has About RelayBar, Settings… (Command-comma),
+  Plugins…, Services (the app's `servicesMenu`, which AppKit fills), Hide,
+  Hide Others, Show All and Quit RelayBar (Command-Q). File,
   Edit, View and Media are the reader's (`ReaderMenus`): Open Quickly…
   (Command-O), Open Folder… (Shift-Command-O), Close (Command-W, which closes
   the window and leaves RelayBar running); Undo (or Undo and Redo Typing
@@ -180,8 +191,10 @@ is key.
   Find Next, Find Previous, Search Library…); Parent Folder (Command-Up Arrow,
   remote folders) and Refresh Folder (Command-R); and the Media commands. Each
   item's title, state and visibility follow the reader whenever AppKit
-  validates it. The Window menu is the standard one. Debug builds add the
-  reader's Verification menu. Settings… and Plugins… open RelayBar's own
+  validates it. View also shows Enter Full Screen, which AppKit adds itself.
+  The Window menu is the standard one. The Help menu is the app's `helpMenu`,
+  so AppKit gives it the search field that finds menu items. Debug builds add
+  the reader's Verification menu. Settings… and Plugins… open RelayBar's own
   windows.
 - RelayBar is not sandboxed. Its Info.plist gives the reason macOS shows before
   it first reads Documents, Desktop, Downloads, removable volumes or network

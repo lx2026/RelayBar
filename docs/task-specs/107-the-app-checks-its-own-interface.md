@@ -1,6 +1,6 @@
 # Task 107 — The installed app checks its own interface
 
-Status: Proposed
+Status: In progress — the check and the fix are built; the fix has not yet been run on screen (see the [verification record](../verification/107-the-app-checks-its-own-interface.md))
 
 ## Outcome
 

@@ -94,6 +94,60 @@
   the rows to fix. `scripts/tests/test_parity.py` checks that shape and that
   the ledger has nothing to fix.
 
+## The running interface
+
+A claim about a key, a menu, a click or what a window shows is proven only by a
+row of `RelayBar --check-interface` run against the built or installed bundle,
+or by the owner. A test in a window that is never shown, or one that reads that
+a menu item has its key, does not prove it. A report says "unproven" for any
+such claim no row has shown.
+
+`--check-interface` ([Build and release](build-and-release.md#commands)) waits
+for five minutes without keyboard or pointer use, then starts a copy of the
+bundle under the identifier `com.lx2026.RelayBar.interface-check`, signed ad
+hoc, with `HOME`, `CFFIXED_USER_HOME` and `TMPDIR` pointing into a new folder
+and a library it writes there. The separate identifier is what keeps the copy
+off the person's preferences: a fixed home moves files but not
+`UserDefaults`, which macOS keeps under the bundle identifier. The copy uses no
+update service and changes no login item. Its driver posts key and pointer
+events to the copy's own queue, so they take the path a person's events take
+from `NSApplication.sendEvent` on. A key event is made by the system from the
+key code and modifiers, as a keyboard's is, so its characters follow the
+current layout; a menu matches a shifted shortcut only on such an event. The
+status item is clicked with a posted click first, then with one sent straight
+through the app, and only then with the button's own click, which fails the
+row; the copy's log says what each did. On macOS 27 none of the three shows
+the popover: the menu bar is drawn by the system and its click reaches the app
+through the status item's scene, not as an event. The rows that need the
+popover are then printed as `skipped` with that reason, count as unproven,
+and Remote Files… and Settings are asked for through the calls their buttons
+make. What SwiftUI does when the popover closes is done directly instead: the
+main menu it gave the app is set again, and the menu rows that follow must
+find RelayBar's. The driver asks for no Accessibility
+or Screen Recording permission, and it finds SwiftUI's controls through the
+copy's own accessibility tree. Rows are judged by the main menu AppKit holds, the first
+responder, the windows that are key and visible, and what the views show; a
+key passes only when the menu reported sending its item's action and the window
+showed the result. The points are: after the status item and Remote Files…
+opened the window, with a folder open, after the popover was opened and closed
+three times, after Settings (from the popover) and Plugins were asked for while
+another app was in front, and after another app came forward and RelayBar was
+opened again by a reopen event. Hide Others, Quit, Cut, Copy, Paste and Paste
+and Match Style are checked by their items, not pressed, because pressing them
+would reach the person's other apps or pasteboard; the line says whether each
+is enabled, which rightly depends on the focus. Undo and Redo while a comment
+is typed are taken by the comment editor, which keeps its own undo, before the
+menu; those rows pass on the effect with the editor focused and say so. The
+menu rows also require the Help menu as the app's `helpMenu` and Services in
+the app menu as its `servicesMenu`. It refuses to start behind
+a locked screen or with the display asleep, and stops with `interrupted` (exit
+4) the moment the idle count falls. Exit 0 means no row failed; the last line
+counts the rows skipped as unproven.
+
+`InterfaceCheckTests` cover what needs no screen: the arguments, the idle
+rule, the refusals, the copy's identifier, home and temporary folder, the
+generated library, and that only the copy's preferences domain is removed.
+
 ## Product name
 
 RelayBar is one app with the reader inside it. `ProductNameTests` is the one
