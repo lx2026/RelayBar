@@ -216,7 +216,10 @@ check that nothing names the reader's earlier separate app:
 
 `python3 scripts/verify-live-loopback.py` creates a disposable OpenSSH server on
 127.0.0.1:2222, an HTTP target on port 8765, and isolated keys/configuration/known
-hosts. Ports 2222, 8765 and 9876 must be free. Run it as an ordinary macOS user;
+hosts. The same server on port 2223 stands in for a host whose bash has no
+`C.UTF-8` locale: it accepts `LANG` and `LC_*`, records the locale each session is
+given, and prints bash's `setlocale` warning; its client configuration sends them as
+macOS's `ssh_config` does. Ports 2222, 2223, 8765 and 9876 must be free. Run it as an ordinary macOS user;
 it does not modify system SSH settings or the user's SSH files. It removes the
 fixture and stops both servers, retaining logs under `.build/live-loopback-*`.
 Pass `--output <new-directory>` to choose the evidence directory.

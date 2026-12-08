@@ -55,11 +55,12 @@ def configure(directory):
         subprocess.run(["/usr/bin/ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", str(key)],
                        check=True, stdout=subprocess.DEVNULL)
     kind, public, *_ = host.with_suffix(".pub").read_text().split()
-    write(directory / "known_hosts", f"[127.0.0.1]:2222 {kind} {public}\n")
+    write(directory / "known_hosts", f"[127.0.0.1]:2222 {kind} {public}\n[127.0.0.1]:2223 {kind} {public}\n")
     user = pwd.getpwuid(os.getuid()).pw_name
     # StrictModes only concerns this disposable daemon's generated authorized-key
     # file below a mode-0700 directory in /private/tmp. System sshd is untouched.
     write(directory / "sshd_config", f"""Port 2222
+Port 2223
 ListenAddress 127.0.0.1
 HostKey {host}
 PidFile {directory}/sshd.pid
@@ -77,7 +78,26 @@ PermitTunnel no
 X11Forwarding no
 Subsystem sftp internal-sftp
 LogLevel VERBOSE
+AcceptEnv LANG LC_*
+# Port 2223 stands in for a host whose shell is bash and that has no C.UTF-8 locale: every session's command goes
+# through locale-shell, which records the locale it was given and prints bash's warning for it. sshd discards a
+# subsystem's standard error, so sftp-locale-fixture asks for sftp-server as a command, whose standard error is
+# passed on, to stand in for a server that does not discard it; sftp-locale-subsystem-fixture asks for the subsystem.
+Match LocalPort 2223
+  ForceCommand {directory}/locale-shell
 """)
+    # What bash prints at start on such a host, then the session's own command: sftp-server for the sftp subsystem.
+    write(directory / "locale-shell", f"""#!/bin/sh
+printf '%s\\n' "LC_ALL=${{LC_ALL-}} LC_CTYPE=${{LC_CTYPE-}} LANG=${{LANG-}}" >> {directory}/locale-host-env
+for name in LC_ALL LC_CTYPE LANG; do
+  eval value=\\${{$name-}}
+  [ -n "$value" ] && printf 'bash: warning: setlocale: %s: cannot change locale (%s): No such file or directory\\n' "$name" "$value" >&2
+done
+case "${{SSH_ORIGINAL_COMMAND-}}" in
+  ""|internal-sftp|sftp|{directory}/sftp-server-command) exec /usr/libexec/sftp-server ;;
+  *) exec /bin/sh -c "$SSH_ORIGINAL_COMMAND" ;;
+esac
+""", 0o755)
     write(directory / "client_config", f"""Host 127.0.0.1
   User {user}
   Port 2222
@@ -89,10 +109,17 @@ LogLevel VERBOSE
   GlobalKnownHostsFile /dev/null
   ConnectTimeout 5
 """)
+    # As macOS's /etc/ssh/ssh_config does, which the fixtures' -F leaves unread.
+    write(directory / "client_config_locale", (directory / "client_config").read_text().replace("Port 2222", "Port 2223")
+          + "  SendEnv LANG LC_*\n")
     config = shlex.quote(str(directory / "client_config"))
     for name, binary, options in [("ssh-fixture", "ssh", ""), ("sftp-fixture", "sftp", ""),
                                   ("sftp-slow-fixture", "sftp", "-l 1024 ")]:
         write(directory / name, f'#!/bin/sh\nexec /usr/bin/{binary} -F {config} {options}"$@"\n', 0o700)
+    locale = shlex.quote(str(directory / "client_config_locale"))
+    command = shlex.quote(str(directory / "sftp-server-command"))
+    write(directory / "sftp-locale-fixture", f'#!/bin/sh\nexec /usr/bin/sftp -F {locale} -s {command} "$@"\n', 0o700)
+    write(directory / "sftp-locale-subsystem-fixture", f'#!/bin/sh\nexec /usr/bin/sftp -F {locale} "$@"\n', 0o700)
     # Pause only the cancellation fixture's real host walk, with its channel watcher running.
     probe = directory / "search-probe"
     probe.mkdir()
@@ -124,6 +151,15 @@ if args and args[-1].startswith('python3 -c '):
     args[-1] = 'PATH=/var/empty ' + args[-1]
 os.execv('/usr/bin/ssh', ['ssh', '-F', str(root / 'client_config'), *args])
 """, 0o700)
+    write(directory / "ssh-locale-no-python-fixture", """#!/usr/bin/env python3
+import os, sys
+from pathlib import Path
+root = Path(__file__).parent
+args = sys.argv[1:]
+if args and args[-1].startswith('python3 -c '):
+    args[-1] = 'PATH=/var/empty ' + args[-1]
+os.execv('/usr/bin/ssh', ['ssh', '-F', str(root / 'client_config_locale'), *args])
+""", 0o700)
     write(directory / "ssh-receipt-fixture", "#!/usr/bin/env python3\n" + RECEIPT_PROXY, 0o700)
     subprocess.run(["/usr/sbin/sshd", "-t", "-f", str(directory / "sshd_config")], check=True)
 
@@ -145,7 +181,7 @@ def main():
     args = parser.parse_args()
     if sys.platform != "darwin" or os.geteuid() == 0:
         parser.error("Run as an ordinary macOS user with Xcode installed.")
-    for port in (2222, 8765, 9876):
+    for port in (2222, 2223, 8765, 9876):
         with socket.socket() as candidate:
             # Match sshd and the HTTP fixture when an earlier run has connections in TIME_WAIT.
             candidate.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)

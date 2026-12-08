@@ -148,6 +148,99 @@ final class LiveLoopbackTests: XCTestCase {
         }
     }
 
+    /// Review of item 10: the sftp child's `LC_CTYPE=C.UTF-8` reaches the host (`SendEnv LC_*`, as in macOS's
+    /// ssh_config), through the control master, and a host whose bash has no such locale warns on standard error. Port
+    /// 2223 of the fixture is that host, with its sftp-server run as a command so the warning comes back (OpenSSH's
+    /// sshd discards a subsystem's standard error; see the next test). The names are still listed in every script, and
+    /// a missing path and a delete of a missing file are reported as on the plain host, which receives no locale.
+    func testLiveHostShellLocaleWarningLeavesListingAndFailuresAsBefore() async throws {
+        let root = try workFolder()
+        let names = ["caf\u{e9}.md", "cafe\u{301}x.md", "\u{304C}\u{304F}.md", "\u{304B}\u{3099}x.md", "\u{6587}\u{66f8}.md",
+                     "\u{1F600}.md", "\u{301}x.md", "with space.md"]
+        for name in names {
+            let descriptor = open(root.path + "/" + name, O_CREAT | O_WRONLY | O_EXCL, 0o644)
+            XCTAssertGreaterThanOrEqual(descriptor, 0, name)
+            close(descriptor)
+        }
+        let saved = ProcessInfo.processInfo.environment.filter { $0.key == "LANG" || $0.key.hasPrefix("LC_") }
+        for name in saved.keys { unsetenv(name) }
+        defer { for (name, value) in saved { setenv(name, value, 1) } }
+        let hostEnvironment = URL(fileURLWithPath: try fixtureDirectory).appendingPathComponent("locale-host-env")
+        try? FileManager.default.removeItem(at: hostEnvironment)
+
+        var outcomes: [String: [String]] = [:]
+        for (sftp, ssh) in [("sftp-fixture", "ssh-no-python-fixture"), ("sftp-locale-fixture", "ssh-locale-no-python-fixture")] {
+            let service = SFTPRemoteFileService(executableURL: try executable(sftp),
+                sshExecutableURL: try executable(ssh), sessionTemporaryDirectory: URL(fileURLWithPath: try fixtureDirectory))
+            let suite = "ReaderLocaleWarning-\(UUID())", defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+            defer { defaults.removePersistentDomain(forName: suite) }
+            let catalog = RemoteServerCatalog(defaults: defaults, sshConfigURL: URL(fileURLWithPath: "/nonexistent"))
+            let server = try catalog.add(name: "Loopback", sshHost: "127.0.0.1")
+            let broker = RemoteFileBroker(catalog: catalog, tunnels: { [] }, makeService: { service })
+            let source = broker.source(server)
+            let session = broker.openSession { _ in }
+            let client = RelayRemoteClient(host: session, cacheRoot: root.appendingPathComponent("cache-\(sftp)"))
+            let listed = try await client.openReviewLibrary(source: source, path: root.path)
+            XCTAssertTrue(listed.limitedHost, sftp)
+            XCTAssertEqual(Set(listed.files.map { Array($0.name.utf8) }), Set(names.map { Array($0.utf8) }), sftp)
+            var outcome: [String] = []
+            do { _ = try await service.loadPath(server: server, path: root.path + "/gone.md"); outcome.append("listed") }
+            catch { outcome.append(String(describing: error)) }
+            let doomed = root.appendingPathComponent("doomed-\(sftp).md")
+            try Data("x".utf8).write(to: doomed)
+            guard case .file(let entry) = try await service.loadPath(server: server, path: doomed.path) else {
+                return XCTFail("Not a file")
+            }
+            try FileManager.default.removeItem(at: doomed)
+            do { try await service.delete(server: server, entry: entry); outcome.append("deleted") }
+            catch { outcome.append(String(describing: error)) }
+            outcomes[sftp] = outcome
+            await client.shutdown()
+            session.close(); broker.stop(); service.shutdown()
+        }
+        XCTAssertEqual(outcomes["sftp-locale-fixture"], outcomes["sftp-fixture"])
+        XCTAssertEqual(outcomes["sftp-fixture"]?.first, String(describing: RemoteFileError.commandFailed("The remote path wasn’t found.")))
+        // The host side saw the character type the sftp child was given: the command line cannot stop SendEnv.
+        let seen = try String(contentsOf: hostEnvironment, encoding: .utf8)
+        XCTAssertTrue(seen.contains("LC_CTYPE=C.UTF-8"), seen)
+
+        // And its warning comes back on sftp's standard error, where the service removes it and nothing else.
+        let printed = try sftpErrors("sftp-locale-fixture", listing: root.path + "/gone.md")
+        XCTAssertTrue(printed.contains("bash: warning: setlocale: LC_CTYPE: cannot change locale (C.UTF-8): No such file or directory"), printed)
+        let read = SFTPRemoteFileService.withoutLocaleWarnings(printed)
+        XCTAssertFalse(read.contains("setlocale"), read)
+        XCTAssertEqual(read.split(whereSeparator: \.isNewline).count, printed.split(whereSeparator: \.isNewline).count - 1, read)
+    }
+
+    /// What a real OpenSSH host does with that warning: the host side is given `LC_CTYPE=C.UTF-8` and its shell
+    /// prints the warning, but sshd discards a subsystem's standard error, so `sftp` never shows it.
+    func testLiveOpenSSHDiscardsTheHostShellsWarningForTheSFTPSubsystem() throws {
+        let hostEnvironment = URL(fileURLWithPath: try fixtureDirectory).appendingPathComponent("locale-host-env")
+        try? FileManager.default.removeItem(at: hostEnvironment)
+        let printed = try sftpErrors("sftp-locale-subsystem-fixture", listing: try workFolder().path + "/gone.md")
+        XCTAssertTrue(try String(contentsOf: hostEnvironment, encoding: .utf8).contains("LC_CTYPE=C.UTF-8"))
+        XCTAssertTrue(printed.contains("not found"), printed)
+        XCTAssertFalse(printed.contains("setlocale"), printed)
+    }
+
+    /// Runs a fixture's sftp with the environment the service gives it and returns its standard error.
+    private func sftpErrors(_ fixture: String, listing path: String) throws -> String {
+        let sftp = Process()
+        sftp.executableURL = try executable(fixture)
+        sftp.arguments = ["-b", "-", "127.0.0.1"]
+        var environment = ProcessInfo.processInfo.environment.filter { $0.key != "LANG" && !$0.key.hasPrefix("LC_") }
+        environment["LC_CTYPE"] = "C.UTF-8"
+        sftp.environment = environment
+        let input = Pipe(), errors = Pipe()
+        sftp.standardInput = input; sftp.standardOutput = FileHandle.nullDevice; sftp.standardError = errors
+        try sftp.run()
+        try input.fileHandleForWriting.write(contentsOf: Data("ls \"\(path)\"\n".utf8))
+        try input.fileHandleForWriting.close()
+        let printed = String(decoding: errors.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        sftp.waitUntilExit()
+        return printed
+    }
+
     func testLiveReaderSearchAndCommentConflictInDisposableLibrary() async throws {
         let root = try workFolder(), server = try server()
         let nested = root.appendingPathComponent("one/two/three")

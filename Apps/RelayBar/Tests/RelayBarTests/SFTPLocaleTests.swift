@@ -40,4 +40,60 @@ final class SFTPLocaleTests: XCTestCase {
         let lines = Set(try String(contentsOf: outputURL, encoding: .utf8).split(separator: "\n").map(String.init))
         XCTAssertEqual(lines, ["LC_CTYPE=C.UTF-8", "PATH=/usr/bin:/bin"])
     }
+
+    /// The `LC_CTYPE` given to `sftp` reaches the host through `SendEnv LC_*`; bash on a host without that locale warns,
+    /// and the warning ends in "No such file or directory" (review of item 10). The classifiers are given the diagnostics
+    /// as the service reads them, and must give what they give without the warning.
+    func testAShellLocaleWarningLeavesEveryClassificationAsItWas() {
+        let warnings = [
+            "bash: warning: setlocale: LC_CTYPE: cannot change locale (C.UTF-8): No such file or directory",
+            "-bash: warning: setlocale: LC_ALL: cannot change locale (en_US.UTF-8)",
+            "/bin/bash: line 1: warning: setlocale: LANG: cannot change locale (C.UTF-8): No such file or directory\r",
+        ]
+        let failures = [
+            "ssh: connect to host example.invalid port 22: Operation timed out\r\nConnection closed",
+            "client_loop: send disconnect: Broken pipe\nConnection closed",
+            "File \"/srv/notes/gone.md\" not found.",
+            "remote rm \"/srv/notes/locked.md\": Permission denied",
+            "Couldn't stat remote file: No such file or directory",
+        ]
+        for warning in warnings {
+            for failure in failures {
+                for raw in [warning + "\n" + failure, failure + "\n" + warning, warning + "\r\n" + failure] {
+                    let read = SFTPRemoteFileService.withoutLocaleWarnings(raw)
+                    XCTAssertEqual(SFTPRemoteFileService.friendlyMessage(from: read),
+                                   SFTPRemoteFileService.friendlyMessage(from: failure), raw)
+                    XCTAssertEqual(SFTPRemoteFileService.isExplicitDeleteRejection(read),
+                                   SFTPRemoteFileService.isExplicitDeleteRejection(failure), raw)
+                    XCTAssertEqual(ReaderRemoteHelper.lacksPython(status: 1, diagnostics: read),
+                                   ReaderRemoteHelper.lacksPython(status: 1, diagnostics: failure), raw)
+                }
+            }
+            // The warning alone: a delete that failed for another reason stays "outcome unknown".
+            let read = SFTPRemoteFileService.withoutLocaleWarnings(warning)
+            XCTAssertFalse(SFTPRemoteFileService.isExplicitDeleteRejection(read), warning)
+            XCTAssertEqual(SFTPRemoteFileService.friendlyMessage(from: read), "The remote operation failed.")
+        }
+        // Without the filter, the warning outranked a timeout and a lost connection and made any delete a rejection.
+        XCTAssertEqual(SFTPRemoteFileService.friendlyMessage(from: warnings[0] + "\n" + failures[0]), "The remote path wasn’t found.")
+        XCTAssertTrue(SFTPRemoteFileService.isExplicitDeleteRejection(warnings[0]))
+    }
+
+    func testOnlyBashLocaleWarningsAreRemoved() {
+        let kept = [
+            "zsh: warning: setlocale: LC_CTYPE: cannot change locale (C.UTF-8): No such file or directory",
+            "bash: warning: setlocale: PATH: cannot change locale (C.UTF-8): No such file or directory",
+            "bash: warning: setlocale: LC_CTYPE: cannot change locale",
+            "bash: warning: something else: No such file or directory",
+            "rm /srv/bash: warning: setlocale: LC_CTYPE: cannot change locale (x): No such file or directory",
+            "Couldn't stat remote file: No such file or directory",
+            "sftp> rm \"/srv/notes/x.md\"",
+            "",
+        ]
+        for line in kept {
+            XCTAssertEqual(SFTPRemoteFileService.withoutLocaleWarnings(line), line)
+        }
+        XCTAssertEqual(SFTPRemoteFileService.withoutLocaleWarnings(kept.joined(separator: "\n")), kept.joined(separator: "\n"))
+    }
 }
+

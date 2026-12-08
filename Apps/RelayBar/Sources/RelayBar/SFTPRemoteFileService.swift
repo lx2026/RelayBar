@@ -819,7 +819,7 @@ final class SFTPRemoteFileService: RemoteFileServing, @unchecked Sendable {
         }
     }
 
-    private static func isExplicitDeleteRejection(_ diagnostics: String) -> Bool {
+    static func isExplicitDeleteRejection(_ diagnostics: String) -> Bool {
         let normalized = diagnostics.lowercased()
         return [
             "permission denied",
@@ -1028,10 +1028,10 @@ final class SFTPRemoteFileService: RemoteFileServing, @unchecked Sendable {
                             at: outputURL,
                             maximumBytes: outputLimit
                         )
-                        let error = Self.readString(
+                        let error = Self.withoutLocaleWarnings(Self.readString(
                             at: errorURL,
                             maximumBytes: errorLimit
-                        )
+                        ))
                         try? FileManager.default.removeItem(at: temporaryDirectory)
                         continuation.resume(
                             returning: CommandResult(
@@ -1125,6 +1125,43 @@ final class SFTPRemoteFileService: RemoteFileServing, @unchecked Sendable {
         environment["LC_ALL"] = nil
         environment["LC_CTYPE"] = "C.UTF-8"
         return environment
+    }
+
+    /// A host's shell warns on standard error when it is handed a locale it does not have, as bash does on a host
+    /// without `C.UTF-8` that accepts `LC_*` (`SendEnv LANG LC_*` in macOS's `ssh_config` passes the `sftp` child's
+    /// `LC_CTYPE` on; it cannot be taken back from the command line, which is read before that file). The warning ends
+    /// in "No such file or directory", which the classifiers below would read as a missing path. So such lines are
+    /// removed before anything reads the diagnostics, and nothing else: a line counts only when it is bash's
+    /// `setlocale` warning about `LC_*` or `LANG`.
+    static func withoutLocaleWarnings(_ diagnostics: String) -> String {
+        guard diagnostics.contains("warning: setlocale: ") else { return diagnostics }
+        // "\r\n" is one Swift character, so lines are split on either ending.
+        let kept = diagnostics.split(omittingEmptySubsequences: false) { $0 == "\n" || $0 == "\r\n" }
+            .filter { !isLocaleWarning($0) }
+        return kept.joined(separator: "\n")
+    }
+
+    /// `bash: warning: setlocale: LC_CTYPE: cannot change locale (C.UTF-8): No such file or directory`, as bash prints
+    /// it under any name it was started by (`-bash`, `/bin/bash`), from a script (`line 1:`), and without the reason.
+    static func isLocaleWarning(_ line: Substring) -> Bool {
+        let line = line.hasSuffix("\r") ? line.dropLast() : line
+        guard let marker = line.range(of: ": warning: setlocale: ") else { return false }
+        var shell = line[..<marker.lowerBound]
+        if let script = shell.range(of: ": line "), shell[script.upperBound...].allSatisfy({ $0.isASCII && $0.isNumber }),
+           script.upperBound < shell.endIndex {
+            shell = shell[..<script.lowerBound]
+        }
+        guard !shell.contains(where: { $0 == " " || $0 == ":" }),
+              shell.split(separator: "/").last.map({ $0 == "bash" || $0 == "-bash" }) == true else { return false }
+        let rest = line[marker.upperBound...]
+        guard let colon = rest.firstIndex(of: ":") else { return false }
+        let category = rest[..<colon]
+        guard category == "LANG" || (category.hasPrefix("LC_") && category.count > 3
+            && category.dropFirst(3).allSatisfy { ("A"..."Z").contains($0) || $0 == "_" }) else { return false }
+        let reason = rest[colon...]
+        guard reason.hasPrefix(": cannot change locale ("), let close = reason.firstIndex(of: ")") else { return false }
+        let after = reason[reason.index(after: close)...]
+        return after.isEmpty || after.hasPrefix(": ")
     }
 
     /// Kept internal so descriptor-zero inheritance has deterministic
