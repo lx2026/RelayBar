@@ -21,8 +21,15 @@ final class RelayBarMainMenu: NSObject {
     /// with the search field that finds menu items.
     let services = NSMenu(title: "Services")
     let help = NSMenu(title: "Help")
-    /// The menu bar's own items, in order, as built; `MainMenuKeeper` puts them back if anything replaces them.
+    /// The app menu, its Services item and its items as built; `MainMenuKeeper` puts them back if anything replaces
+    /// them, so RelayBar ▸ Services is always the menu AppKit fills.
+    let appMenu = NSMenu(title: "RelayBar")
+    let servicesItem = NSMenuItem(title: "Services", action: nil, keyEquivalent: "")
+    private(set) var appItems: [NSMenuItem] = []
+    /// The menu bar's own items, in order, as built, with the submenu each holds; `MainMenuKeeper` puts them back if
+    /// anything replaces them.
     private(set) var tops: [NSMenuItem] = []
+    private(set) var submenus: [NSMenu?] = []
     private let about: @MainActor () -> Void
     private let settings: @MainActor () -> Void
     private let plugins: @MainActor () -> Void
@@ -32,13 +39,12 @@ final class RelayBarMainMenu: NSObject {
          plugins: @escaping @MainActor () -> Void, quit: @escaping @MainActor () -> Void) {
         self.about = about; self.settings = settings; self.plugins = plugins; self.quit = quit
         super.init()
-        let app = NSMenu(title: "RelayBar")
+        let app = appMenu
         app.addItem(item("About RelayBar", #selector(showAbout(_:))))
         app.addItem(.separator())
         app.addItem(item("Settings…", #selector(showSettings(_:)), ","))
         app.addItem(item("Plugins…", #selector(showPlugins(_:))))
         app.addItem(.separator())
-        let servicesItem = NSMenuItem(title: "Services", action: nil, keyEquivalent: "")
         servicesItem.submenu = services
         app.addItem(servicesItem)
         app.addItem(.separator())
@@ -47,6 +53,7 @@ final class RelayBarMainMenu: NSObject {
         app.addItem(standard("Show All", #selector(NSApplication.unhideAllApplications(_:)), ""))
         app.addItem(.separator())
         app.addItem(item("Quit RelayBar", #selector(quitRelayBar(_:)), "q"))
+        appItems = app.items
         add(app, title: "RelayBar")
         for top in reader.menus() { menu.addItem(top) }
         windows.addItem(standard("Minimize", #selector(NSWindow.performMiniaturize(_:)), "m"))
@@ -56,6 +63,7 @@ final class RelayBarMainMenu: NSObject {
         add(windows, title: "Window")
         add(help, title: "Help")
         tops = menu.items
+        submenus = tops.map(\.submenu)
     }
 
     private func add(_ submenu: NSMenu, title: String) {

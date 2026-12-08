@@ -49,9 +49,11 @@ struct AppShell {
 /// through its `MenuBarExtra` scene: it sets its own main menu again when the popover closes, rewrites the items of
 /// whatever menu is the main menu when the app is shown again after Hide, and sets its own Services menu. Whatever
 /// changes them, RelayBar's menus, items, Window, Services and Help menus are put back at once, so the reader's menus
-/// and their keys are always in the menu bar. With nil the menus the app had before come back and nothing is kept.
+/// and their keys are always in the menu bar. Some of those changes announce nothing, such as an item's submenu
+/// replaced, so the app menu is also put back as it is about to open: RelayBar ▸ Services then lists the system's
+/// services. With nil the menus the app had before come back and nothing is kept.
 @MainActor
-final class MainMenuKeeper {
+final class MainMenuKeeper: NSObject, NSMenuDelegate {
     private let app: NSApplication
     private var kept: RelayBarMainMenu?
     /// The main, Services and Help menus the app had before RelayBar's.
@@ -64,6 +66,7 @@ final class MainMenuKeeper {
     func keep(_ menu: RelayBarMainMenu?) {
         guard let menu else {
             stopObserving()
+            if kept?.appMenu.delegate === self { kept?.appMenu.delegate = nil }
             kept = nil
             if let replaced {
                 app.mainMenu = replaced.main
@@ -74,8 +77,12 @@ final class MainMenuKeeper {
             return
         }
         if kept == nil { replaced = (app.mainMenu, app.servicesMenu, app.helpMenu) }
-        if kept !== menu { stopObserving() }
+        if kept !== menu {
+            stopObserving()
+            if kept?.appMenu.delegate === self { kept?.appMenu.delegate = nil }
+        }
         kept = menu
+        menu.appMenu.delegate = self
         restore()
         guard observations.isEmpty else { return }
         observations = [
@@ -84,11 +91,20 @@ final class MainMenuKeeper {
             app.observe(\.servicesMenu) { [weak self] _, _ in self?.scheduleRestore() },
             app.observe(\.helpMenu) { [weak self] _, _ in self?.scheduleRestore() }
         ]
-        itemObservers = [NSMenu.didAddItemNotification, NSMenu.didRemoveItemNotification].map { name in
-            NotificationCenter.default.addObserver(forName: name, object: menu.menu, queue: nil) { [weak self] _ in
-                self?.scheduleRestore()
+        let names = [NSMenu.didAddItemNotification, NSMenu.didRemoveItemNotification, NSMenu.didChangeItemNotification]
+        itemObservers = [menu.menu, menu.appMenu].flatMap { watched in
+            names.map { name in
+                NotificationCenter.default.addObserver(forName: name, object: watched, queue: nil) { [weak self] _ in
+                    self?.scheduleRestore()
+                }
             }
         }
+    }
+
+    /// The app menu is about to be drawn or searched for a key: whatever replaced its items or its Services menu
+    /// without announcing it is put back first.
+    nonisolated func menuNeedsUpdate(_ menu: NSMenu) {
+        MainActor.assumeIsolated { restore() }
     }
 
     /// After the change has finished, so the code that made it never sees its menu swapped mid-call.
@@ -99,6 +115,9 @@ final class MainMenuKeeper {
     private func restore() {
         guard let kept else { return }
         if !kept.menu.items.elementsEqual(kept.tops, by: ===) { kept.menu.items = kept.tops }
+        for (top, submenu) in zip(kept.tops, kept.submenus) where top.submenu !== submenu { top.submenu = submenu }
+        if !kept.appMenu.items.elementsEqual(kept.appItems, by: ===) { kept.appMenu.items = kept.appItems }
+        if kept.servicesItem.submenu !== kept.services { kept.servicesItem.submenu = kept.services }
         if app.mainMenu !== kept.menu { app.mainMenu = kept.menu }
         if app.windowsMenu !== kept.windows { app.windowsMenu = kept.windows }
         if app.servicesMenu !== kept.services { app.servicesMenu = kept.services }

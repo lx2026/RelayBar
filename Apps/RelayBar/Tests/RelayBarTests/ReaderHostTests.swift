@@ -249,6 +249,19 @@ final class ReaderHostTests: XCTestCase {
             installed.menu.items.map(\.title) == tops && app.servicesMenu === installed.services
         }
         XCTAssertTrue(rebuilt, "RelayBar's items and Services menu came back")
+        // A Services item whose submenu, or an app menu whose items, were replaced without a word: put back before
+        // the app menu opens, so RelayBar ▸ Services lists the system's services.
+        let otherServices = NSMenu(title: "Services")
+        let swapped = NSMenuItem(title: "Services", action: nil, keyEquivalent: "")
+        swapped.submenu = otherServices
+        installed.appMenu.items = [swapped]
+        installed.servicesItem.submenu = NSMenu(title: "Services")
+        let opening = try XCTUnwrap(installed.appMenu.delegate, "the keeper watches the app menu open")
+        opening.menuNeedsUpdate?(installed.appMenu)
+        XCTAssertTrue(installed.appMenu.items.elementsEqual(installed.appItems, by: ===), "the app menu's items came back")
+        let shown = installed.menu.items.first?.submenu?.items.first { $0.title == "Services" }?.submenu
+        XCTAssertTrue(shown === installed.services && app.servicesMenu === installed.services,
+                      "RelayBar ▸ Services is the menu AppKit fills")
         keeper.keep(nil)
         XCTAssertTrue(app.mainMenu === earlier && app.helpMenu === earlierHelp, "the menu the app had before comes back")
         let other = NSMenu(title: "Another")
