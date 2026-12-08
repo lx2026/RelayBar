@@ -107,4 +107,11 @@ public enum PDFFixtures {
   public static func pages(_ count: Int) -> Data {
     make((1...max(1, count)).map { Page(["Page \($0)", "", "Line on page \($0)."]) }, outline: [])
   }
+
+  /// A long PDF of `count` pages, each full of ordinary words: a one-letter query matches far more than the find's
+  /// limit. Made once per call in memory.
+  public static func long(_ count: Int, lines: Int = 30) -> Data {
+    let line = "The harbour keeps every vessel safe between the tides"
+    return make((1...max(1, count)).map { number in Page(["Page \(number)"] + Array(repeating: line, count: lines)) }, outline: [])
+  }
 }

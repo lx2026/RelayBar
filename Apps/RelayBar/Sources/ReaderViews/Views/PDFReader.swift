@@ -166,6 +166,7 @@ enum PDFRail { case none, details, outline }
       // The same file read again after it changed keeps its page, zoom and match where they still exist.
       let place = again ? PDFPlace(view) : nil
       let match = again ? self.finder?.reading.position : nil
+      self.finder?.cancel()
       let finder = PDFFind(reading: reading)
       finder.show = { [weak self] current, matches, reveal in self?.mark(current, matches, reveal: reveal) }
       finder.resume = match.flatMap { $0 > 0 ? $0 : nil }
@@ -199,6 +200,7 @@ enum PDFRail { case none, details, outline }
     pictures += 1
     outgoing = shownFile != nil && failure == nil ? view.picture() : nil
     if view.document != nil { view.document = nil }
+    finder?.cancel()
     finder = nil
     shown = nil; shownFile = nil
     find.detach()
@@ -217,6 +219,7 @@ enum PDFRail { case none, details, outline }
   }
 
   func close(find: DocumentFind) {
+    finder?.cancel()
     find.show(viewer: nil)
     let session = session
     self.session = nil

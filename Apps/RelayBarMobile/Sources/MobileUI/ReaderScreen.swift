@@ -582,6 +582,7 @@ struct ReaderScreen: View {
       }
       .sheet(isPresented: $sharing) { if let local { ActivitySheet(file: local) } }
       .onDisappear {
+        pdf.close()
         preparing?.cancel()
         noticeTimer?.cancel()
         if let local { try? FileManager.default.removeItem(at: local.deletingLastPathComponent()) }

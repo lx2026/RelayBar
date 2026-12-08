@@ -3,6 +3,12 @@ import PDFKit
 import XCTest
 @testable import DocumentReview
 
+/// How long the main actor went between ticks while a test ran.
+@MainActor private final class MainTicks {
+  var ticking = true
+  var longest: Duration = .zero
+}
+
 /// The shared reader of PDFs, with no window: pages, outline, find, a page's text, the first page and a lock (Task 118).
 final class PDFReadingTests: XCTestCase {
   func testPagesTextAndOutline() throws {
@@ -20,9 +26,10 @@ final class PDFReadingTests: XCTestCase {
     XCTAssertEqual(try PDFReading(data: PDFFixtures.pages(5)).pageCount, 5)
   }
 
-  func testFindCountsInReadingOrderAndSteps() throws {
+  @MainActor func testFindCountsInReadingOrderAndSteps() async throws {
     let reading = try PDFReading(data: PDFFixtures.make())
-    XCTAssertEqual(reading.find("harbour"), FindTally(count: 5, position: 1))
+    let found1 = try await reading.find("harbour")
+    XCTAssertEqual(found1, FindTally(count: 5, position: 1))
     let pages = reading.matches.map { reading.document.index(for: $0.pages[0]) }
     XCTAssertEqual(pages, [0, 0, 0, 1, 2])
     XCTAssertEqual(reading.step(1), FindTally(count: 5, position: 2))
@@ -30,22 +37,67 @@ final class PDFReadingTests: XCTestCase {
     XCTAssertEqual(reading.step(-1), FindTally(count: 5, position: 5), "stepping back from the first wraps to the last")
     XCTAssertEqual(reading.step(1), FindTally(count: 5, position: 1), "and forward from the last to the first")
     XCTAssertEqual(reading.current?.string?.lowercased(), "harbour")
-    XCTAssertEqual(reading.find("HÁRBOUR"), FindTally(count: 5, position: 1), "case and accents are ignored, as in a page")
-    XCTAssertEqual(reading.find("lighthouse"), FindTally(count: 0, position: 0))
+    let found2 = try await reading.find("HÁRBOUR")
+    XCTAssertEqual(found2, FindTally(count: 5, position: 1), "case and accents are ignored, as in a page")
+    let found3 = try await reading.find("lighthouse")
+    XCTAssertEqual(found3, FindTally(count: 0, position: 0))
     XCTAssertNil(reading.current)
     XCTAssertEqual(reading.step(1), FindTally(count: 0, position: 0))
-    XCTAssertEqual(reading.find(""), FindTally(count: 0, position: 0))
+    let found4 = try await reading.find("")
+    XCTAssertEqual(found4, FindTally(count: 0, position: 0))
   }
 
-  @MainActor func testTheFindContractAnswersWithATally() throws {
+  @MainActor func testTheFindContractAnswersWithATally() async throws {
     let find = PDFFind(reading: try PDFReading(data: PDFFixtures.make()))
     var shown: [Int] = []
     find.show = { _, matches, _ in shown.append(matches.count) }
     var replies: [FindReply] = []
     find.find("tides", literal: false) { replies.append($0) }
+    let deadline = ContinuousClock.now + .seconds(10)
+    while replies.isEmpty, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(5)) }
     find.step(1) { replies.append($0) }
     XCTAssertEqual(replies, [.tally(FindTally(count: 2, position: 1)), .tally(FindTally(count: 2, position: 2))])
     XCTAssertEqual(shown, [2, 2])
+  }
+
+  /// Find on a long PDF runs off the main thread: the main actor keeps ticking while a one-letter query is answered,
+  /// a query overtaken by the next keystroke never answers, the count stops at the find's limit, and leaving the file
+  /// cancels the search.
+  @MainActor func testFindOnALongPDFLeavesTheMainThreadFreeAndAnswersOnlyTheLatestQuery() async throws {
+    let reading = try PDFReading(data: PDFFixtures.long(400))
+    let find = PDFFind(reading: reading)
+    var replies: [FindReply] = []
+    let clock = MainTicks()
+    let ticker = Task { @MainActor in
+      var last = ContinuousClock.now
+      while clock.ticking {
+        try? await Task.sleep(for: .milliseconds(2))
+        let now = ContinuousClock.now
+        clock.longest = max(clock.longest, now - last)
+        last = now
+      }
+    }
+    try await Task.sleep(for: .milliseconds(20))
+    find.find("t", literal: false) { replies.append($0) }
+    find.find("e", literal: false) { replies.append($0) }
+    let deadline = ContinuousClock.now + .seconds(60)
+    while replies.isEmpty, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(5)) }
+    try await Task.sleep(for: .milliseconds(200))
+    clock.ticking = false
+    await ticker.value
+    let longest = clock.longest
+    print("PDF-FIND longest main-actor gap during a one-letter find on 400 pages: \(longest)")
+    XCTAssertEqual(replies, [.tally(FindTally(count: FindTally.limit, position: 1))],
+                   "only the latest query answers, and its count stops at the limit")
+    XCTAssertEqual(reading.matches.count, FindTally.limit)
+    XCTAssertEqual(reading.current?.string?.lowercased(), "e")
+    XCTAssertLessThan(longest, .milliseconds(250), "the main actor was blocked for \(longest)")
+    // Leaving the file cancels a search under way: it never answers.
+    replies = []
+    find.find("a", literal: false) { replies.append($0) }
+    find.cancel()
+    try await Task.sleep(for: .seconds(2))
+    XCTAssertEqual(replies, [])
   }
 
   func testALockedPDFIsNamedAndADamagedOneIsNot() throws {

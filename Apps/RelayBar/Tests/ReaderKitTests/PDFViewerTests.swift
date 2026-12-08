@@ -199,6 +199,7 @@ final class PDFViewerTests: XCTestCase {
     find.setQuery("harbour")
     await model.load(first, previews: features, find: find)
     XCTAssertEqual(model.shownFile, first.id)
+    try await waitUntil(seconds: 5, failing: "the matches are counted") { find.count != nil }
     XCTAssertEqual(find.count, 5)
     let before = try XCTUnwrap(model.view.document)
     await fixture.setFetchDelay(.milliseconds(900))
@@ -216,6 +217,7 @@ final class PDFViewerTests: XCTestCase {
     await loading.value
     XCTAssertEqual(model.shownFile, second.id)
     XCTAssertEqual(model.swap.phase, .shown)
+    try await waitUntil(seconds: 5, failing: "the next PDF's matches are counted") { find.count != nil }
     XCTAssertEqual(find.count, 5, "find takes the next PDF with the query kept")
     XCTAssertEqual(model.view.document?.page(at: 0)?.string?.hasPrefix("Weather"), true)
     model.close(find: find)

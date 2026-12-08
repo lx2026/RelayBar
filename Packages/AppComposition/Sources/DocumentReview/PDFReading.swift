@@ -39,6 +39,8 @@ public final class PDFReading {
   public let document: PDFDocument
   public let outline: [PDFOutlineEntry]
   public var pageCount: Int { document.pageCount }
+  /// The pages' text, read off the main thread from a copy of the document, for find.
+  let text: PDFTextIndex
 
   /// Every match of the last query, in reading order, and the current one from 1 (0 with none).
   public private(set) var matches: [PDFSelection] = []
@@ -47,19 +49,20 @@ public final class PDFReading {
 
   public convenience init(url: URL) throws {
     guard let document = PDFDocument(url: url) else { throw PDFReadingFailure.damaged }
-    try self.init(document)
+    try self.init(document, text: PDFTextIndex(url: url))
   }
 
   public convenience init(data: Data) throws {
     guard let document = PDFDocument(data: data) else { throw PDFReadingFailure.damaged }
-    try self.init(document)
+    try self.init(document, text: PDFTextIndex(data: data))
   }
 
-  private init(_ document: PDFDocument) throws {
+  private init(_ document: PDFDocument, text: PDFTextIndex) throws {
     if document.isLocked { throw PDFReadingFailure.locked }
     guard document.pageCount > 0 else { throw PDFReadingFailure.damaged }
     Self.neutralize(document)
     self.document = document
+    self.text = text
     outline = Self.entries(document)
   }
 
@@ -78,10 +81,22 @@ public final class PDFReading {
   // MARK: Find
 
   /// Finds `query` from the top, ignoring case and accents as the page find does; the first match is current, or the
-  /// match at `position` (from 1) while there are that many, else the last.
-  public func find(_ query: String, at position: Int? = nil) -> FindTally {
-    matches = query.isEmpty ? [] : Array(document.findString(query, withOptions: [.caseInsensitive, .diacriticInsensitive])
-      .prefix(FindTally.limit))
+  /// match at `position` (from 1) while there are that many, else the last. The pages are searched off the main thread
+  /// and the search stops at the find's limit; it throws `CancellationError` when the task is cancelled, leaving the
+  /// matches before it as they were.
+  @MainActor public func find(_ query: String, at position: Int? = nil) async throws -> FindTally {
+    var found: [PDFSelection] = []
+    if !query.isEmpty {
+      let ranges = try await text.matches(query, limit: FindTally.limit)
+      found.reserveCapacity(ranges.count)
+      // The marks are made on the document on show, a few hundred at a time so the main thread stays free.
+      for (index, match) in ranges.enumerated() {
+        if index % 250 == 249 { await Task.yield(); try Task.checkCancellation() }
+        if let page = document.page(at: match.page), let selection = page.selection(for: match.range) { found.append(selection) }
+      }
+    }
+    try Task.checkCancellation()
+    matches = found
     self.position = matches.isEmpty ? 0 : min(max(1, position ?? 1), matches.count)
     return tally
   }
@@ -184,8 +199,65 @@ public final class PDFReading {
   }
 }
 
+/// One match of a find: its page from 0 and its place in that page's text.
+struct PDFTextRange: Sendable, Equatable {
+  let page: Int
+  let range: NSRange
+}
+
+/// The text of a PDF's pages for find, read once from its own copy of the document, on no thread in particular and
+/// never the main one, so a long PDF never holds up typing. A search checks between pages whether it was cancelled.
+actor PDFTextIndex {
+  private enum Source { case data(Data), url(URL) }
+  private let source: Source
+  private var pages: [NSString]?
+
+  init(data: Data) { source = .data(data) }
+  init(url: URL) { source = .url(url) }
+
+  /// Every match of `query` in reading order, ignoring case and accents, up to `limit`.
+  func matches(_ query: String, limit: Int) throws -> [PDFTextRange] {
+    let pages = try text()
+    var found: [PDFTextRange] = []
+    let options: NSString.CompareOptions = [.caseInsensitive, .diacriticInsensitive]
+    for (index, page) in pages.enumerated() {
+      try Task.checkCancellation()
+      var from = 0
+      while from < page.length, found.count < limit {
+        let range = page.range(of: query, options: options, range: NSRange(location: from, length: page.length - from))
+        guard range.location != NSNotFound, range.length > 0 else { break }
+        found.append(PDFTextRange(page: index, range: range))
+        from = range.location + range.length
+      }
+      if found.count >= limit { break }
+    }
+    return found
+  }
+
+  private func text() throws -> [NSString] {
+    if let pages { return pages }
+    let document: PDFDocument?
+    switch source {
+    case .data(let data): document = PDFDocument(data: data)
+    case .url(let url): document = PDFDocument(url: url)
+    }
+    var read: [NSString] = []
+    if let document {
+      read.reserveCapacity(document.pageCount)
+      for index in 0..<document.pageCount {
+        try Task.checkCancellation()
+        read.append((document.page(at: index)?.string ?? "") as NSString)
+      }
+    }
+    pages = read
+    return read
+  }
+}
+
 /// A PDF as the find bar's viewer (`FindableViewer`): the query and steps are answered by `PDFReading`, and `show`
-/// tells the view to mark every match and bring the current one into view. A PDF cannot carry a library search's marks.
+/// tells the view to mark every match and bring the current one into view. A search runs off the main thread; the
+/// next query, or `cancel` when the file is left, cancels the one before, which then never answers. A PDF cannot
+/// carry a library search's marks.
 @MainActor public final class PDFFind: FindableViewer {
   public let reading: PDFReading
   /// Called with the current match (nil with none), every match, and whether to bring the current one into view,
@@ -196,15 +268,30 @@ public final class PDFReading {
   public var resume: Int?
   public init(reading: PDFReading) { self.reading = reading }
 
+  private var search: Task<Void, Never>?
+
   public func find(_ query: String, literal: Bool, reply: @escaping @MainActor (FindReply) -> Void) {
     let resume = resume
     self.resume = nil
-    let tally = reading.find(query, at: resume)
-    show?(reading.current, reading.matches, resume == nil)
-    reply(.tally(tally))
+    search?.cancel()
+    let reading = reading
+    search = Task { @MainActor [weak self] in
+      guard let tally = try? await reading.find(query, at: resume), !Task.isCancelled, let self else { return }
+      self.search = nil
+      self.show?(reading.current, reading.matches, resume == nil)
+      reply(.tally(tally))
+    }
+  }
+
+  /// Stops a search under way, as when the file is left; it never answers.
+  public func cancel() {
+    search?.cancel()
+    search = nil
   }
 
   public func step(_ delta: Int, reply: @escaping @MainActor (FindReply) -> Void) {
+    // While a search is under way the matches before it are not the ones the bar counts.
+    guard search == nil else { reply(.none); return }
     let tally = reading.step(delta)
     show?(reading.current, reading.matches, true)
     reply(.tally(tally))

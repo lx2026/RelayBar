@@ -40,6 +40,7 @@ import MarkdownRendering
     loadedPath = doc.path
     keepsPlace = again
     if !again { page = 0 }
+    finder?.cancel()
     do {
       let reading = try PDFReading(data: doc.file.data)
       let finder = PDFFind(reading: reading)
@@ -69,6 +70,9 @@ import MarkdownRendering
       path: path, format: .pdf, file: CachedFile(stamp: FileStamp(size: UInt64(data.count), directory: false), data: data, date: Date()),
       title: (path as NSString).lastPathComponent)
   }
+
+  /// The reader is left: a find under way stops and never answers.
+  package func close() { finder?.cancel() }
 
   /// Draws the find's marks again without moving the page, for a view that has just taken the document.
   package func remark() {
