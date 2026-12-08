@@ -45,6 +45,8 @@ struct MediaKeyboardShortcuts: NSViewRepresentable {
       }
       guard window.attachedSheet == nil, NSApp.modalWindow == nil,
             store.fileActionFailures.isEmpty, store.errorMessage == nil else { return event }
+      // The start page over a kept folder takes keys as the start page does; none reaches the folder behind it.
+      guard !store.startPageCoversLibrary else { return event }
       let focused = TypingGuard.field(for: window.firstResponder)
       // What this key would do to the selection if nothing were being typed.
       let shortcut = MediaKeyAction.resolve(keyCode: event.keyCode, modifiers: event.modifierFlags,

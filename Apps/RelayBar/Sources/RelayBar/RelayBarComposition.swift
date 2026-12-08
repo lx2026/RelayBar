@@ -113,7 +113,7 @@ struct LoginFeature: Feature {
     }
 }
 
-/// Remote files for the reader, present while the reader is open: the hosts RelayBar knows and the SSH work behind
+/// Remote files for the reader, present while the reader runs: the hosts RelayBar knows and the SSH work behind
 /// each request. The reader reaches it through the session its link opens, never directly.
 struct ReaderHostFeature: Feature {
     @Constant var environment: RelayBarEnvironment
@@ -135,18 +135,21 @@ struct ReaderHostFeature: Feature {
 // MARK: - Composition root
 
 /// The app's one composition root: it owns the only feature runtime and is the only code that sets its tree. The
-/// reader's features are one subtree in it, under `reader`, while the reader is open.
+/// reader's features are one subtree in it, under `reader`, from the window first opening until RelayBar quits.
 @MainActor
 final class RelayBarComposition: ObservableObject {
     /// The node the reader's features are mounted under.
     nonisolated static let readerID = "reader"
     @Published var errorMessage: String?
     let runtime = FeatureRuntime()
-    /// The open reader, from the window opening until the reader has shut down after it closed.
+    /// The reader, from the window first opening until RelayBar quits. Closing the window keeps it, as the separate
+    /// reader app went on after its window closed.
     @Published private(set) var reader: ReaderSession?
-    private var readerClosing: Task<Void, Never>?
+    /// Whether the reader's window is open; false from its closing until it is shown again.
+    @Published private(set) var readerWindowOpen = false
+    private var readerEnding: Task<Void, Never>?
     let readerWindow: ReaderWindowController
-    /// The menu bar while the reader is open.
+    /// The menu bar while the reader's window is open.
     private(set) var mainMenu: RelayBarMainMenu?
     let preferences: PreferenceStore<RelayBarPreferences>
     let environment: RelayBarEnvironment
@@ -177,7 +180,7 @@ final class RelayBarComposition: ObservableObject {
     var updates: UpdateModel { updatesPort.value ?? unavailableUpdates }
     /// Present while Website Labels runs.
     var serviceLabels: ServiceLabelBoard? { labelsPort.value }
-    /// Present while the reader is open.
+    /// Present while the reader runs, its window open or closed.
     var readerHost: RemoteFileBroker? { hostPort.value }
 
     init(defaults: UserDefaults = .standard, preferencesURL: URL? = nil, showsWindows: Bool = true,
@@ -221,7 +224,7 @@ final class RelayBarComposition: ObservableObject {
             change.sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &observations)
         }
         runtime.$statuses.sink { [weak self] statuses in self?.statusesChanged(statuses) }.store(in: &observations)
-        readerWindow.onClose = { [weak self] in self?.closeReader() }
+        readerWindow.onClose = { [weak self] in self?.readerWindowClosed() }
         // Paper Appearance is drawn by the shell, not run as a feature: the saved choice applies before the first
         // window, and each later choice applies at once. This is the one place in the app that applies it.
         let saved = preferences.peek()?.plugins ?? preferences.value.plugins
@@ -281,11 +284,11 @@ final class RelayBarComposition: ObservableObject {
         } catch { errorMessage = error.localizedDescription }
     }
 
-    /// Unloads every feature: the reader first, by its own shutdown, then everything else, never waiting past the
-    /// deadline. Whatever did not finish is reported.
+    /// Unloads every feature: the reader first, by its own shutdown, whether its window is open or closed, then
+    /// everything else, never waiting past the deadline. Whatever did not finish is reported.
     func stop() async {
         stopping = true
-        if let closing = closeReader() { await closing.value }
+        if let ending = endReader() { await ending.value }
         pluginsWindow?.close()
         pluginsWindow = nil
         settingsWindow?.close()
@@ -318,8 +321,9 @@ final class RelayBarComposition: ObservableObject {
         try await apply()
     }
 
-    /// The popover's Remote Files…: the reader on its start page, never the folder last on show. While the reader is
-    /// busy with a file operation or a comment, its window only comes forward.
+    /// The popover's Remote Files…: the reader on its start page. With the window open the folder on show closes; with
+    /// it closed the folder is kept behind the start page, first in its list, and comes back as it was left. While the
+    /// reader is busy with a file operation or a comment, its window only comes forward.
     func remoteFiles() { showFileWindow(asked: .popover) }
 
     private func showFileWindow(asked request: FileWindowRequest) {
@@ -329,15 +333,18 @@ final class RelayBarComposition: ObservableObject {
     }
 
     func showStartPage() async {
-        let wasOpen = reader != nil && readerClosing == nil
+        if let readerEnding { await readerEnding.value }
+        let wasRunning = reader != nil, wasShown = readerWindowOpen
+        // The start page is put in place before the window comes back, so the folder never shows first.
+        if wasRunning, !wasShown { reader?.store.showStartPageKeepingLibrary() }
         await openReaderNow()
         // A reader that has just opened shows its start page already.
-        if wasOpen, readerClosing == nil { reader?.store.showStartPage() }
+        if wasRunning, wasShown, readerEnding == nil { reader?.store.showStartPage() }
     }
 
     // MARK: Reader
 
-    /// How the reader's link reaches the remote files RelayBar offers while the reader is open: a session with the
+    /// How the reader's link reaches the remote files RelayBar offers while the reader runs: a session with the
     /// broker, or none when it is not running.
     private var readerConnector: ReaderRemoteLink.Connector {
         let port = hostPort
@@ -345,10 +352,12 @@ final class RelayBarComposition: ObservableObject {
     }
 
     /// Opens the reader and returns once its window feature is mounted; the reader's own features follow as it starts.
+    /// A reader kept while its window was closed gets its window back as it was.
     func openReaderNow() async {
-        if let readerClosing { await readerClosing.value }
+        if let readerEnding { await readerEnding.value }
         guard !stopping else { return }
         if let reader {
+            if !readerWindowOpen { windowOpened(reader) }
             if environment.showsWindows { readerWindow.show(reader) }
             return
         }
@@ -362,6 +371,13 @@ final class RelayBarComposition: ObservableObject {
             self?.readerWindow.logShown(asked: .menu)
             self?.environment.shell.activate()
         }
+        windowOpened(session)
+        do { try await apply() } catch { errorMessage = error.localizedDescription }
+    }
+
+    /// The window is open, or about to be: RelayBar is in the Dock with the reader's menus in its menu bar.
+    private func windowOpened(_ session: ReaderSession) {
+        readerWindowOpen = true
         let menu = RelayBarMainMenu(reader: session.menus, about: {
             NSApplication.shared.orderFrontStandardAboutPanel(nil)
         }, settings: { [weak self] in self?.showSettings() }, plugins: { [weak self] in self?.showPlugins() },
@@ -369,43 +385,51 @@ final class RelayBarComposition: ObservableObject {
         mainMenu = menu
         environment.shell.setActivationPolicy(.regular)
         environment.shell.installMenu(menu)
-        do { try await apply() } catch { errorMessage = error.localizedDescription }
+        session.store.windowDidShow()
     }
 
-    /// The reader window closed, or the app is stopping: the window goes at once and RelayBar leaves the Dock; the
-    /// reader then shuts down by its own protocol, and its window feature is unmounted after that. Returns the work
-    /// to wait on, the same for every call until it has finished.
+    /// The window closed, by ⌘W, the red button or File ▸ Close: RelayBar leaves the Dock and its menu bar goes, and
+    /// the reader keeps running with everything it had until RelayBar quits. Video and sound pause.
+    func readerWindowClosed() {
+        guard readerWindowOpen else { return }
+        readerWindowOpen = false
+        mainMenu = nil
+        environment.shell.installMenu(nil)
+        environment.shell.setActivationPolicy(.accessory)
+        reader?.store.windowDidClose()
+    }
+
+    /// RelayBar is stopping: the window goes, then the reader shuts down by its own protocol, and its features are
+    /// unmounted after that. Returns the work to wait on, the same for every call until it has finished.
     @discardableResult
-    func closeReader() -> Task<Void, Never>? {
-        if let readerClosing { return readerClosing }
+    func endReader() -> Task<Void, Never>? {
+        if let readerEnding { return readerEnding }
         guard let session = reader else { return nil }
         let task = Task { [weak self] in
             await session.shutDown()
             guard let self else { return }
             reader = nil
             do { try await apply() } catch { NSLog("RelayBar: could not unmount the reader: %@", error.localizedDescription) }
-            readerClosing = nil
+            readerEnding = nil
         }
-        readerClosing = task
+        readerEnding = task
         readerWindow.close()
-        mainMenu = nil
-        environment.shell.installMenu(nil)
-        environment.shell.setActivationPolicy(.accessory)
+        readerWindowClosed()
         return task
     }
 
-    /// The Dock icon was clicked. With the reader open its window comes forward with its chooser, as it always has;
-    /// false when there is no reader to bring forward.
+    /// The Dock icon was clicked. With the reader's window open it comes forward with its chooser, as it always has;
+    /// false when there is no open window to bring forward.
     func reopenReader() -> Bool {
-        guard let reader, readerClosing == nil else { return false }
+        guard let reader, readerEnding == nil, readerWindowOpen else { return false }
         readerWindow.logShown(asked: .reopen)
         if environment.showsWindows { readerWindow.show(reader) }
         reader.store.presentOpenChooser()
         return true
     }
 
-    /// RelayBar was opened again, from the Dock, Finder, Spotlight or Launchpad. The open reader comes forward with
-    /// its chooser; a closed one opens on its start page, as Remote Files… opens it.
+    /// RelayBar was opened again, from the Dock, Finder, Spotlight or Launchpad. An open window comes forward with its
+    /// chooser; a closed one comes back on its start page, as Remote Files… brings it back.
     func reopen() {
         if !reopenReader() { showFileWindow(asked: .reopen) }
     }
@@ -457,8 +481,8 @@ final class RelayBarComposition: ObservableObject {
         (preferences.peek() ?? preferences.value).plugins.isEnabled(plugin)
     }
 
-    /// Stored with RelayBar's preferences, then applied: a reader plugin applies now if the reader is open, otherwise
-    /// when it next opens.
+    /// Stored with RelayBar's preferences, then applied: a reader plugin applies now if the reader runs, its window open
+    /// or closed, otherwise when it first opens.
     func setPlugin(_ plugin: PluginDescriptor, enabled: Bool) async throws {
         guard plugins.contains(where: { $0.id == plugin.id }) else { throw CompositionError("Unknown plugin.") }
         try await update { $0.plugins.set(plugin, enabled: enabled) }

@@ -1,7 +1,7 @@
 import AppKit
 import ReaderViews
 
-/// RelayBar's menu bar while the reader is open: the app menu with Services, the reader's File, Edit, View and Media
+/// RelayBar's menu bar while the reader's window is open: the app menu with Services, the reader's File, Edit, View and Media
 /// menus, and the standard Window and Help menus. RelayBar runs in the menu bar only otherwise, so it has no menu bar
 /// of its own before this.
 ///

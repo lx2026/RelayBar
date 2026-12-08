@@ -113,8 +113,23 @@ public final class ReaderMenus: NSObject, NSMenuItemValidation, NSMenuDelegate {
     return validate(command, item)
   }
 
-  /// Sets the item's title and visibility for the store's current state and says whether it is enabled.
+  /// Sets the item's title and visibility for the store's current state and says whether it is enabled. While the
+  /// start page covers a kept folder, the commands are those of the start page: none acts on the folder behind it.
   private func validate(_ command: Command, _ item: NSMenuItem) -> Bool {
+    let enabled = validateShown(command, item)
+    guard store.startPageCoversLibrary else { return enabled }
+    switch command {
+    case .openQuickly, .openFolder, .redo: return enabled
+    case .parentFolder, .upload, .downloadFolder: item.isHidden = true; return false
+#if DEBUG
+    case .bundledVerification, .lightAppearance, .darkAppearance, .systemAppearance,
+         .minimumWindow, .defaultWindow: return enabled
+#endif
+    default: return false
+    }
+  }
+
+  private func validateShown(_ command: Command, _ item: NSMenuItem) -> Bool {
     let store = store, comments = store.previews.comments, find = store.documentRenderer.find
     item.isHidden = false
     switch command {

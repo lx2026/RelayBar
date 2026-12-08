@@ -306,6 +306,8 @@ enum InterfaceCheck {
 
     enum LibraryNames {
         static let document = "Notes.md"
+        /// The file the closed rows move to the Trash and bring back with ⌘Z.
+        static let trashed = "picture.png"
         /// The word the find rows look for, three times in the document's text and once in a list.
         static let word = "relay"
     }

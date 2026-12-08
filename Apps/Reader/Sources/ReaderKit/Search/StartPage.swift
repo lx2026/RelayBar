@@ -254,17 +254,18 @@ extension LibraryStore {
 
   /// Opens a remembered file's folder as a library, then shows the file in Files mode by the route a search result
   /// takes. When the file has gone, the folder stays open and the reader says the file is missing.
-  func openRecentFile(_ library: QuickOpenRow.Library, path: String) async {
+  /// With `opening` false the folder is already open, kept behind the start page, and only the file is shown.
+  func openRecentFile(_ library: QuickOpenRow.Library, path: String, opening: Bool = true) async {
     let rootID: UUID
     let url: URL
     switch library {
     case .local(let id):
-      await openRecent(id)
+      if opening { await openRecent(id) }
       guard activeRootID == id, !isRemote, !rootUnavailable, let rootURL else { return }
       url = rootURL.appendingPathComponent(path)
       rootID = id
     case .remote(let location):
-      await openQuickLibrary(location)
+      if opening { await openQuickLibrary(location) }
       rootID = RelayRemoteClient.rootID(location.source.id)
       guard remoteSource == location.source, remoteFolders?.rootPath == RemoteFolderIndex.normalize(location.path), remoteError == nil else { return }
       url = RelayRemoteClient.remoteURL(source: location.source.id, path: path)

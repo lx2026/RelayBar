@@ -6,8 +6,8 @@ import ReaderViews
 import XCTest
 @testable import RelayBar
 
-/// The reader inside RelayBar: one runtime, the reader as one subtree mounted while its window is open, the activation
-/// policy and the menu bar that follow it, and one quit path. Every AppKit request goes through a recording shell, so
+/// The reader inside RelayBar: one runtime, the reader as one subtree mounted from its window first opening until
+/// RelayBar quits, the activation policy and the menu bar that follow the window, and one quit path. Every AppKit request goes through a recording shell, so
 /// nothing is shown, nothing is activated and the test process keeps its own policy and menu.
 @MainActor
 final class ReaderHostTests: XCTestCase {
@@ -58,6 +58,7 @@ final class ReaderHostTests: XCTestCase {
         XCTAssertTrue(fixture.app.runtime.diagnostics.isEmpty, fixture.app.runtime.diagnostics.joined(separator: "\n"))
     }
 
+    /// Fifty rounds of opening the window, closing it, which keeps the reader, and ending the reader as quitting does.
     func testTheReaderMountedAndUnmountedFiftyTimesLeavesNothingBehind() async throws {
         let fixture = try HostFixture()
         addTeardownBlock { await fixture.close() }
@@ -79,7 +80,8 @@ final class ReaderHostTests: XCTestCase {
             // Command-W: File > Close sends performClose: to the reader's window.
             window.performClose(nil)
             XCTAssertNil(fixture.app.readerWindow.window, "round \(round)")
-            await fixture.app.closeReader()?.value
+            XCTAssertTrue(fixture.app.reader === session, "closing the window keeps the reader, round \(round)")
+            await fixture.app.endReader()?.value
             XCTAssertNil(fixture.app.reader)
         }
         await fixture.app.runtime.settled()
@@ -135,9 +137,11 @@ final class ReaderHostTests: XCTestCase {
         window.performClose(nil)
         XCTAssertEqual(fixture.shell.policies, [.regular, .accessory])
         XCTAssertNil(fixture.shell.menus.last ?? nil, "the app's own menu comes back")
-        await fixture.app.closeReader()?.value
+        XCTAssertTrue(fixture.app.reader === session, "the reader goes on with its window closed")
+        XCTAssertFalse(fixture.app.readerWindowOpen)
+        XCTAssertFalse(fixture.app.reopenReader(), "a Dock click needs an open window; there is no Dock icon")
+        await fixture.app.endReader()?.value
         XCTAssertNil(fixture.app.reader)
-        XCTAssertFalse(fixture.app.reopenReader())
         XCTAssertEqual(tunnels.phase(for: profile), .running, "the reader never touches a tunnel")
         XCTAssertTrue(fixture.app.store === tunnels)
         XCTAssertEqual(fixture.app.runtime.status("tunnels")?.generation, generation)
@@ -317,8 +321,8 @@ final class ReaderHostTests: XCTestCase {
 
     // MARK: Remote Files…, Upload and Download…, Open in Viewer
 
-    /// Opening RelayBar again, from the Dock, Finder, Spotlight or Launchpad, opens a closed reader on its start page,
-    /// as Remote Files… does. Launch itself opens nothing.
+    /// Opening RelayBar again, from the Dock, Finder, Spotlight or Launchpad, opens the reader on its start page, as
+    /// Remote Files… does; with its window closed, the same reader comes back. Launch itself opens nothing.
     func testOpeningRelayBarAgainOpensTheClosedReaderOnItsStartPage() async throws {
         let fixture = try HostFixture()
         addTeardownBlock { await fixture.close() }
@@ -337,13 +341,16 @@ final class ReaderHostTests: XCTestCase {
         XCTAssertEqual(fixture.shell.windowsMade, 1)
         XCTAssertEqual(fixture.shell.policies, [.regular])
 
-        // Closed again, it opens again: a new reader on its start page.
-        await fixture.app.closeReader()?.value
-        XCTAssertNil(fixture.app.reader)
+        // Closed, it comes back: the same reader, on its start page, in a new window.
+        let window = try XCTUnwrap(fixture.app.readerWindow.window)
+        window.performClose(nil)
+        XCTAssertTrue(fixture.app.reader === session)
         XCTAssertFalse(delegate.applicationShouldHandleReopen(NSApplication.shared, hasVisibleWindows: false))
-        let reopened = await waitUntil { fixture.app.reader != nil }
+        let reopened = await waitUntil { fixture.app.readerWindowOpen && fixture.app.readerWindow.window != nil }
         XCTAssertTrue(reopened)
-        XCTAssertFalse(fixture.app.reader === session)
+        XCTAssertTrue(fixture.app.reader === session, "the reader was kept")
+        XCTAssertTrue(session.store.showsStartPage)
+        XCTAssertEqual(fixture.shell.windowsMade, 2)
         XCTAssertEqual(fixture.shell.policies, [.regular, .accessory, .regular])
     }
 
@@ -424,16 +431,18 @@ final class ReaderHostTests: XCTestCase {
         session.menus.performCommand(item)
         XCTAssertEqual(lines.last, "shown asked=menu")
 
-        await fixture.app.closeReader()?.value
+        fixture.app.readerWindowClosed()
         fixture.app.reopen()
-        let reopened = await waitUntil { fixture.app.reader != nil }
+        let reopened = await waitUntil { fixture.app.readerWindowOpen }
         XCTAssertTrue(reopened)
+        XCTAssertTrue(fixture.app.reader === session)
         XCTAssertEqual(lines, ["shown asked=popover", "shown asked=reopen", "shown asked=menu", "shown asked=reopen"],
                        "opening RelayBar again with the reader closed")
     }
 
-    /// Closing the reader ends its session with RelayBar: the broker goes and the reader's transfer stops at once.
-    func testClosingTheReaderEndsItsSessionAndStopsItsWork() async throws {
+    /// Closing the window leaves the reader's session with RelayBar and its transfer running; ending the reader, as
+    /// quitting does, ends the session: the broker goes and the transfer stops at once.
+    func testClosingTheWindowKeepsTheSessionAndEndingTheReaderStopsItsWork() async throws {
         let host = FileManager.default.temporaryDirectory.appendingPathComponent("ReaderCloseHost-\(UUID())")
         addTeardownBlock { try? FileManager.default.removeItem(at: host) }
         let service = ScriptedReaderService(folder: host)
@@ -455,13 +464,19 @@ final class ReaderHostTests: XCTestCase {
             if !holding { try await Task.sleep(for: .milliseconds(5)) }
         }
         XCTAssertTrue(holding)
-        await fixture.app.closeReader()?.value
+        fixture.app.readerWindowClosed()
+        try await Task.sleep(for: .milliseconds(300))
+        let cancelledWhileClosed = await service.cancelled
+        XCTAssertEqual(cancelledWhileClosed, 0, "the transfer goes on while the window is closed")
+        XCTAssertTrue(fixture.app.reader === session)
+        XCTAssertTrue(fixture.app.readerHost === broker, "the broker stays while the window is closed")
+        await fixture.app.endReader()?.value
         var cancelled = 0
         for _ in 0..<400 where cancelled == 0 {
             cancelled = await service.cancelled
             if cancelled == 0 { try await Task.sleep(for: .milliseconds(5)) }
         }
-        XCTAssertEqual(cancelled, 1, "the reader's transfer stopped when it closed")
+        XCTAssertEqual(cancelled, 1, "the reader's transfer stopped when the reader ended")
         await opening.value
         XCTAssertNil(fixture.app.reader)
         XCTAssertNil(fixture.app.readerHost)
@@ -563,7 +578,7 @@ final class ReaderHostTests: XCTestCase {
         XCTAssertTrue(session.store.showsRemoteFolders)
         do { try await settings.setMaximumBytes(kind.id, kind.maximumBytes + 1); XCTFail("An invalid limit was saved") } catch {}
 
-        await fixture.app.closeReader()?.value
+        await fixture.app.endReader()?.value
         XCTAssertEqual(settings.maximumBytes(kind.id), 1_024 * 1_024, "the choice outlives the reader")
         XCTAssertTrue(settings.showsRemoteFolders)
     }

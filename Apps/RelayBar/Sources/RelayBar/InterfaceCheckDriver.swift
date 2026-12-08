@@ -94,6 +94,7 @@ final class InterfaceCheckDriver: NSObject {
         await leftAndReturned()
         await pointRows("returned", document: store?.selectedPhoto != nil)
         await closeRow()
+        await closedRows()
         await finish()
     }
 
@@ -280,10 +281,135 @@ final class InterfaceCheckDriver: NSObject {
         NSApp.isActive && NSWorkspace.shared.frontmostApplication?.processIdentifier == getpid()
     }
 
-    private func closeRow() async {
-        await press(Press("⌘W", "w", 13), at: "returned", expect: "the file window closed") {
+    private func closeRow(_ point: String = "returned") async {
+        await press(Press("⌘W", "w", 13), at: point, expect: "the file window closed") {
             self.readerWindow == nil || self.readerWindow?.isVisible == false ? "closed" : nil
         }
+        // A key that did not arrive leaves the window open; it is closed as its red button would, so the rows after
+        // it still start from a closed window.
+        if let window = readerWindow, window.isVisible { window.performClose(nil) }
+        _ = await wait(3) { !self.composition.readerWindowOpen }
+    }
+
+    // MARK: Closed (Task 110)
+
+    /// Closing the file window keeps the reader: no Dock icon while it is closed; Remote Files… brings it back on the
+    /// start page with the folder first and Return opens it as it was left; Source stays chosen; ⌘Z undoes a Trash
+    /// made before the window closed; an export running when it closes finishes and its notice is there on return.
+    private func closedRows() async {
+        let gone = Self.dockIconGone(NSApp.activationPolicy(), composition)
+        report("closed", "closing the window leaves no Dock icon", gone != nil,
+               gone ?? "policy \(NSApp.activationPolicy().rawValue), reader kept: \(composition.reader != nil), "
+               + "window open: \(composition.readerWindowOpen)")
+        guard await returned("closed"), let store else { return }
+
+        store.documentRenderer.setShowsSource(true)
+        await closeRow("source")
+        if await returned("source") {
+            let kept = Self.sourceKept(store)
+            report("source", "close and reopen: Source still chosen", kept != nil,
+                   (kept ?? "Rendered is shown after the window came back") + "; Source was chosen by the switch's own call")
+        }
+        store.documentRenderer.setShowsSource(false)
+
+        if let plain = store.photos.first(where: { $0.name == InterfaceCheck.LibraryNames.trashed }) {
+            store.selectFile(plain)
+            store.inspect(plain)
+            let undo = store.undoCount
+            store.deleteSelected()
+            let file = configuration.library.appendingPathComponent(plain.name)
+            _ = await wait(5) { store.undoCount == undo + 1 && !FileManager.default.fileExists(atPath: file.path) }
+            await closeRow("trash")
+            if await returned("trash") {
+                await press(Press("⌘Z", "z", 6), at: "trash", expect: "\(plain.name) back in the folder",
+                            named: "close, reopen and undo a Trash with ⌘Z") {
+                    Self.trashUndone(store, file: file, undoCount: undo)
+                }
+            }
+        } else {
+            report("trash", "close, reopen and undo a Trash with ⌘Z", false, "the library does not list the file to trash")
+        }
+
+        guard let document = store.photos.first(where: { $0.name == InterfaceCheck.LibraryNames.document }) else {
+            report("export", "close during an export and see it finish", false, "the document is not listed")
+            return
+        }
+        store.selectFile(document)
+        store.inspect(document)
+        await makeReaderKey()
+        let destination = configuration.library.deletingLastPathComponent().appendingPathComponent("exported-\(document.name)")
+        try? FileManager.default.removeItem(at: destination)
+        // The window closes, as its red button closes it, the moment the export starts and while it runs.
+        var closedWhileExporting = false
+        let watch = store.$isExporting.dropFirst().first { $0 }.sink { [weak self] _ in
+            self?.readerWindow?.performClose(nil)
+            closedWhileExporting = true
+        }
+        await store.export(document, to: ExportDestination(chosen: destination))
+        watch.cancel()
+        let finished = closedWhileExporting && !composition.readerWindowOpen
+            && FileManager.default.contentsEqual(atPath: destination.path, andPath: document.url.path)
+        report("export", "close during an export and see it finish", finished,
+               finished ? "the export ran with the window closed and the copy is there"
+               : "closed while exporting: \(closedWhileExporting), window open: \(composition.readerWindowOpen), copy: "
+               + "\(FileManager.default.fileExists(atPath: destination.path))")
+        if await returned("export") {
+            let shown = await wait(3) { self.noticeShown("Exported exact copy") }
+            report("export", "its notice is there when the window comes back", shown,
+                   shown ? "the window shows \(store.notice?.message ?? "the notice")" : "no notice; the store holds "
+                   + "\(store.notice?.message ?? "none")")
+        }
+    }
+
+    /// Remote Files… with the window closed: the start page with the kept folder first, then Return, which opens the
+    /// row the start page selected, a file of that folder, in the folder as it was left. True when it is back.
+    private func returned(_ point: String) async -> Bool {
+        guard let store else { report(point, "Remote Files… after closing", false, "the reader is not kept"); return false }
+        let root = store.activeRootID, undo = store.undoCount
+        composition.remoteFiles()
+        _ = await wait(8) { self.readerWindow?.isVisible == true }
+        await makeReaderKey()
+        let covered = await wait(3) { Self.startPageCoversFolder(store) != nil }
+        report(point, "Remote Files… shows the start page, folder first", covered,
+               Self.startPageCoversFolder(store) ?? "start page: \(store.showsStartPage), folder kept behind it: "
+               + "\(store.startPageCoversLibrary), window: \(describe(readerWindow))")
+        guard covered else { return false }
+        _ = await wait(3) { self.focused() == TypingGuard.quickOpenIdentifier.rawValue }
+        key(36)
+        let back = await wait(5) { !store.showsStartPage && store.activeRootID == root }
+        report(point, "Return opens the kept folder as it was left", back && store.undoCount == undo,
+               back ? "the folder is back with its undo history (\(store.undoCount))"
+               : "start page: \(store.showsStartPage), focus: \(focused() ?? "none")")
+        await makeReaderKey()
+        return back
+    }
+
+    /// The window shows a notice starting with `prefix`, as drawn.
+    private func noticeShown(_ prefix: String) -> Bool {
+        guard let window = readerWindow else { return false }
+        return Self.accessibilityTexts(in: window).contains { $0.hasPrefix(prefix) }
+    }
+
+    /// The closed rows' judgements; the tests run them off screen. Each says what it saw, or nil when the row fails.
+    static func dockIconGone(_ policy: NSApplication.ActivationPolicy, _ composition: RelayBarComposition) -> String? {
+        policy == .accessory && composition.reader != nil && !composition.readerWindowOpen
+            ? "RelayBar is not in the Dock and the reader is kept" : nil
+    }
+
+    static func startPageCoversFolder(_ store: LibraryStore) -> String? {
+        guard store.showsStartPage, store.startPageCoversLibrary, let first = store.startLibraries(files: false).first,
+              store.isCoveredLibrary(first.library) else { return nil }
+        return "the start page is on show with \(first.row.title) first in its list"
+    }
+
+    static func sourceKept(_ store: LibraryStore) -> String? {
+        !store.showsStartPage && store.documentRenderer.showsSource
+            ? "Source is still chosen for \(store.selectedPhoto?.name ?? "the document")" : nil
+    }
+
+    static func trashUndone(_ store: LibraryStore, file: URL, undoCount: Int) -> String? {
+        FileManager.default.fileExists(atPath: file.path) && store.undoCount == undoCount
+            ? "\(file.lastPathComponent) is back in the folder" : nil
     }
 
     // MARK: Rows at a point
@@ -456,12 +582,12 @@ final class InterfaceCheckDriver: NSObject {
     /// the window should show. The line says what the menu bar held when the key did not arrive.
     /// `ownKey` names a view that takes the key itself before the menu, as the comment editor does with its own undo;
     /// the row then passes on the effect when that view has the focus.
-    private func press(_ press: Press, at point: String, expect: String, ownKey: String? = nil,
+    private func press(_ press: Press, at point: String, expect: String, named: String? = nil, ownKey: String? = nil,
                        prepare: () async -> Void = {}, restore: () async -> Void = {},
                        effect: @escaping () -> String?) async {
         await prepare()
         let item = menuItem(press)
-        let name = "\(press.label) \(item?.title ?? "")"
+        let name = named ?? "\(press.label) \(item?.title ?? "")"
         let key = readerWindow?.isKeyWindow == true
         sent.removeAll()
         self.key(press.code, press.modifiers)

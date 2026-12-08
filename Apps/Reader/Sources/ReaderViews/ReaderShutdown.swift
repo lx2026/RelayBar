@@ -1,7 +1,7 @@
 import ReaderKit
 import OSLog
 
-/// The reader's part of quitting or closing: every task is cancelled at once, then its cleanup is awaited for at most
+/// The reader's part of quitting: every task is cancelled at once, then its cleanup is awaited for at most
 /// `deadline` after the cancellation. Whatever is still waiting then is logged and goes on by itself; the caller
 /// carries on.
 @MainActor

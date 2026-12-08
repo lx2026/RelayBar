@@ -65,6 +65,9 @@ public final class PlaybackController: ObservableObject {
     player.play()
   }
 
+  /// Pauses the video or sound on show, keeping it ready to play from where it stopped.
+  public func pause() { player?.pause() }
+
   public func clear() {
     isRemote = false
     generation = UUID()

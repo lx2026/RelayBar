@@ -59,7 +59,7 @@ final class PluginsWindowSnapshotTests: XCTestCase {
                   to: directory.appendingPathComponent("relaybar-plugins-reader-open-light.png"))
         try write(app, selection: "reader/prompt-search", appearance: .darkAqua,
                   to: directory.appendingPathComponent("relaybar-plugins-reader-open-dark.png"))
-        await app.closeReader()?.value
+        await app.endReader()?.value
     }
 
     private func write(_ app: RelayBarComposition, selection: String?, appearance: NSAppearance.Name, to url: URL) throws {

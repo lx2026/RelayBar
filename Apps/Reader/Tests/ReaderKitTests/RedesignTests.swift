@@ -126,6 +126,36 @@ final class RedesignTests: XCTestCase {
     XCTAssertFalse(store.canExport)
   }
 
+  /// Closing the window pauses the video on show and keeps it, ready to play on from where it stopped.
+  @MainActor func testClosingTheWindowPausesPlaybackAndKeepsThePlayer() async throws {
+    let root = try temporaryRoot()
+    defer { try? FileManager.default.removeItem(at: root) }
+    _ = try copyFixture("landscape.mp4", to: root)
+    let container = try catalog()
+    let store = store()
+    await store.start(modelContext: container.mainContext)
+    await store.openRoot(root)
+    store.inspect(try XCTUnwrap(store.selectedPhoto))
+    let ready = await eventually { store.playback.player != nil }
+    XCTAssertTrue(ready)
+    let player = try XCTUnwrap(store.playback.player)
+    store.togglePlayback()
+    let playing = await eventually { player.rate != 0 }
+    XCTAssertTrue(playing)
+    store.windowDidClose()
+    XCTAssertEqual(player.rate, 0, "the video pauses when the window closes")
+    XCTAssertFalse(store.isWindowShown)
+    XCTAssertTrue(store.playback.player === player, "the paused video is kept")
+    XCTAssertNotNil(player.currentItem)
+    store.windowDidShow()
+    XCTAssertTrue(store.isWindowShown)
+    XCTAssertEqual(player.rate, 0, "it stays paused until the person plays it")
+    store.togglePlayback()
+    let resumed = await eventually { player.rate != 0 }
+    XCTAssertTrue(resumed)
+    store.togglePlayback()
+  }
+
   @MainActor func testScopesFavoritesRecentsAndRelocationRetainIdentity() async throws {
     let root = try temporaryRoot()
     let relocated = try temporaryRoot()

@@ -62,6 +62,8 @@ import WebKit
   var remoteCommentPath: (() -> String?)?
   var observeCommentStamp: ((String, String?) async -> Void)?
   var appIsActive = { NSApp?.isActive == true }
+  /// False while the reader's window is closed: nobody can see the page, so a remote document is not polled.
+  private(set) var windowShown = true
   private var pollTask: Task<Void, Never>?
   private var generation = UUID()
   /// The page WebKit actually committed can lag behind the file selected in the tree.
@@ -283,7 +285,7 @@ import WebKit
         guard active, generation == token, !Task.isCancelled else { return }
         if let position { pendingScroll = position }
         await load(reset: false)
-      } else if let commentPath, appIsActive() {
+      } else if let commentPath, windowShown, appIsActive() {
         await observeCommentStamp?(commentPath, update.commentStamp)
       }
     } catch { if active, generation == token, !Task.isCancelled { self.error = "Connection unavailable. Retry." } }
@@ -293,8 +295,15 @@ import WebKit
     loadTask?.cancel(); loadTask = try? work.task { [weak self] in await self?.refresh(); await self?.load(reset: false) }
   }
   func pollWhileActive() async {
-    if appIsActive() { await refresh() }
+    if windowShown, appIsActive() { await refresh() }
   }
+  /// The window closed: sound and video in the page pause, and polling waits for the window.
+  func windowDidClose() {
+    windowShown = false
+    webView?.pauseAllMediaPlayback(completionHandler: nil)
+  }
+  /// The window is back: the next poll looks at the remote document again.
+  func windowDidShow() { windowShown = true }
   private func startPolling() {
     pollTask?.cancel()
     guard active, case .remote = location else { return }

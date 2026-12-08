@@ -24,7 +24,7 @@ public struct ReaderRootView: View {
     let showLibrary = (store.showsFolderOutline ?? true) && !store.isFocusMode
     let leading: LeadingControls = showLibrary || store.isFocusMode ? .none : (isFullScreen ? .controls : .windowControls)
     return Group {
-      if store.activeRootID == nil {
+      if store.showsStartPage {
         StartPageView(store: store)
       } else {
         WorkspaceColumns(store: store, showsLibrary: showLibrary, leading: leading).equatable()
@@ -39,7 +39,10 @@ public struct ReaderRootView: View {
     .background(ReaderPalette.paper)
     .background(MediaKeyboardShortcuts(store: store))
     .tint(ReaderPalette.ink)
-    .onExitCommand { if store.showsOpenChooser { store.showsOpenChooser = false } else if !DocumentFocus.ownsKeys(store.window()?.firstResponder) { store.escape() } }
+    .onExitCommand {
+      if store.showsOpenChooser { store.showsOpenChooser = false }
+      else if !store.startPageCoversLibrary, !DocumentFocus.ownsKeys(store.window()?.firstResponder) { store.escape() }
+    }
     .overlay {
       if dropTarget {
         RoundedRectangle(cornerRadius: 10).strokeBorder(ReaderPalette.ink, style: StrokeStyle(lineWidth: 3, dash: [8]))
@@ -60,7 +63,7 @@ public struct ReaderRootView: View {
     )) {
       Button("OK") { store.errorMessage = nil }
     } message: { Text(store.errorMessage ?? "") }
-    .overlay(alignment: .top) { if store.showsOpenChooser && store.activeRootID != nil { QuickOpenPalette(store: store) } }
+    .overlay(alignment: .top) { if store.showsOpenChooser && !store.showsStartPage { QuickOpenPalette(store: store) } }
     .sheet(isPresented: Binding(get: { !store.fileActionFailures.isEmpty }, set: {
       if !$0 { store.fileActionFailures = [] }
     })) {

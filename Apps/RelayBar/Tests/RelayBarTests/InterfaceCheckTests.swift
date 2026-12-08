@@ -1,5 +1,6 @@
 import AppKit
 import ReaderKit
+import ReaderViews
 import XCTest
 @testable import RelayBar
 
@@ -77,6 +78,72 @@ final class InterfaceCheckTests: XCTestCase {
                                     "Find Next has a second match to move to")
         XCTAssertNotNil(NSImage(contentsOf: library.appendingPathComponent("picture.png")))
         XCTAssertNoThrow(try JSONSerialization.jsonObject(with: Data(contentsOf: library.appendingPathComponent("data.json"))))
+    }
+
+    /// The closed-window rows' judgements (Task 110), on the reader driven off screen through the steps the rows take:
+    /// each fails before its step and passes after it. The events themselves need the screen and run only in the check.
+    @MainActor
+    func testTheClosedWindowRowsJudgeWhatTheReaderKeeps() async throws {
+        let library = try temporaryFolder().appendingPathComponent("library")
+        try InterfaceCheck.writeLibrary(at: library)
+        let fixture = try HostFixture()
+        addTeardownBlock { await fixture.close() }
+        await fixture.app.start()
+        await fixture.app.openReaderNow()
+        let session = try XCTUnwrap(fixture.app.reader)
+        let store = session.store
+        await store.start(modelContext: session.container.mainContext)
+        await store.openRoot(library)
+        let listed = await eventually { store.photos.first { $0.name == InterfaceCheck.LibraryNames.document } }
+        let document = try XCTUnwrap(listed)
+        store.selectFile(document)
+        store.inspect(document)
+
+        func closeAndReturn() async throws {
+            try XCTUnwrap(fixture.app.readerWindow.window).performClose(nil)
+            XCTAssertNil(InterfaceCheckDriver.startPageCoversFolder(store))
+            fixture.app.remoteFiles()
+            _ = await eventually { fixture.app.readerWindowOpen ? true : nil }
+            XCTAssertNotNil(InterfaceCheckDriver.startPageCoversFolder(store), "Remote Files… shows the start page, folder first")
+            XCTAssertNil(InterfaceCheckDriver.sourceKept(store), "nothing passes while the start page is on show")
+            let first = try XCTUnwrap(store.startLibraries(files: false).first)
+            store.openQuickRow(first.row)
+            XCTAssertNil(InterfaceCheckDriver.startPageCoversFolder(store))
+        }
+
+        XCTAssertNil(InterfaceCheckDriver.dockIconGone(NSApp.activationPolicy(), fixture.app), "open: in the Dock")
+        try XCTUnwrap(fixture.app.readerWindow.window).performClose(nil)
+        XCTAssertNotNil(InterfaceCheckDriver.dockIconGone(.accessory, fixture.app), "closed: no Dock icon, reader kept")
+        XCTAssertNil(InterfaceCheckDriver.dockIconGone(.regular, fixture.app))
+        await fixture.app.openReaderNow()
+
+        XCTAssertNil(InterfaceCheckDriver.sourceKept(store))
+        store.documentRenderer.setShowsSource(true)
+        try await closeAndReturn()
+        XCTAssertNotNil(InterfaceCheckDriver.sourceKept(store), "Source still chosen")
+        store.documentRenderer.setShowsSource(false)
+
+        let plain = try XCTUnwrap(store.photos.first { $0.name == InterfaceCheck.LibraryNames.trashed })
+        let file = library.appendingPathComponent(plain.name)
+        store.selectFile(plain)
+        store.inspect(plain)
+        await store.deleteSelection()
+        XCTAssertNil(InterfaceCheckDriver.trashUndone(store, file: file, undoCount: 0))
+        try await closeAndReturn()
+        let undo = NSMenuItem()
+        undo.tag = ReaderMenus.Command.undo.rawValue
+        session.menus.performCommand(undo)
+        let back = await eventually { InterfaceCheckDriver.trashUndone(store, file: file, undoCount: 0) }
+        XCTAssertNotNil(back, "⌘Z's command undid the Trash made before the window closed")
+    }
+
+    @MainActor
+    private func eventually<T>(_ value: () -> T?) async -> T? {
+        for _ in 0..<500 {
+            if let found = value() { return found }
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+        return value()
     }
 
     /// Removing the copy's preferences removes only a domain that ends in the check's suffix, and leaves no file.

@@ -250,6 +250,15 @@ extension LibraryStore {
 
   @discardableResult public func openQuickRow(_ row: QuickOpenRow) -> Task<Void, Never>? {
     showsOpenChooser = false
+    // The folder kept behind the start page comes back as it was left; its remembered files open in it.
+    switch row.destination {
+    case .recent(let id) where isCoveredLibrary(.local(id)): startPageCoversLibrary = false; return nil
+    case .remote(let location) where isCoveredLibrary(.remote(location)): startPageCoversLibrary = false; return nil
+    case .recentFile(let library, let path) where isCoveredLibrary(library):
+      startPageCoversLibrary = false
+      return try? presentation.task { [self] in await openRecentFile(library, path: path, opening: false) }
+    default: break
+    }
     switch row.destination {
     case .file(let path):
       guard let root = activeRootID else { return nil }

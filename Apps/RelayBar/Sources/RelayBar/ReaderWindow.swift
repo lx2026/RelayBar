@@ -10,7 +10,7 @@ import SwiftUI
 /// sees the request while its process keeps its own activation policy, menu and screen.
 @MainActor
 struct AppShell {
-    /// `.regular` while a reader window is open, `.accessory` once the last one has closed.
+    /// `.regular` while the reader's window is open, `.accessory` once it has closed.
     var setActivationPolicy: @MainActor (NSApplication.ActivationPolicy) -> Void
     /// Brings the app forward after one of its windows was shown.
     var activate: @MainActor () -> Void
@@ -154,8 +154,8 @@ struct ReaderStorage {
     }
 }
 
-/// One opening of the reader: its features' owner, its store and its catalog. Made when the window opens and
-/// released once the window has closed and the reader has shut down.
+/// The reader: its features' owner, its store and its catalog. Made when the window first opens, kept while the
+/// window is closed, and released once the reader has shut down as RelayBar quits.
 @MainActor
 final class ReaderSession {
     let composition: ReaderComposition
@@ -204,7 +204,8 @@ final class ReaderWindowController: NSObject, NSWindowDelegate {
     /// One line each time the file window is asked for, naming what asked; never a path or a host.
     func logShown(asked request: FileWindowRequest) { log("shown asked=\(request.rawValue)") }
 
-    /// Shows the session's window, making it the first time; a window already open comes forward.
+    /// Shows the session's window, making it each time it was closed; a window already open comes forward. A closed
+    /// window's views went with it, so a new one is drawn from what the reader kept.
     func show(_ session: ReaderSession) {
         if let window {
             if window.isMiniaturized { window.deminiaturize(nil) }
@@ -241,14 +242,14 @@ final class ReaderWindowController: NSObject, NSWindowDelegate {
         guard let window, notification.object as? NSWindow === window else { return }
         window.delegate = nil
         self.window = nil
-        // The hosted views go with the window, so nothing in them outlives the reader.
+        // The hosted views go with the window; the reader keeps its state, and the next window draws it again.
         DispatchQueue.main.async { window.contentView = nil }
         onClose?()
     }
 }
 
-/// Present while the reader is open. Its children are RelayBar's remote files for the reader and the reader's own
-/// features, which the reader decides.
+/// Present while the reader runs, its window open or closed, until RelayBar quits. Its children are RelayBar's remote
+/// files for the reader and the reader's own features, which the reader decides.
 struct ReaderWindowFeature: Feature {
     @Constant var session: ReaderSession
     @Constant var window: ReaderWindowController

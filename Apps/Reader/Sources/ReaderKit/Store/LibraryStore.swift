@@ -215,6 +215,16 @@ public final class LibraryStore: ObservableObject {
   @Published public private(set) var viewMode: ReaderViewMode = .contactSheet
   @Published public private(set) var isFocusMode = false
   @Published public private(set) var notice: ReaderNotice?
+  /// The start page is on show over a folder that is still open: Remote Files… after the window was closed. The
+  /// folder keeps everything it had and comes back as it was left when the person opens it from the start page.
+  @Published public internal(set) var startPageCoversLibrary = false {
+    // A waiting notice belongs to the folder: it starts its seven seconds when the folder is on show again.
+    didSet { if oldValue != startPageCoversLibrary { startPageCoversLibrary ? stopNoticeTimer() : startNoticeTimer() } }
+  }
+  /// Whether the reader's window is on show. While it is closed the reader keeps running and a notice waits for it.
+  public internal(set) var isWindowShown = true
+  /// How long a notice stays on show; tests shorten it.
+  var noticeDuration: Duration = .seconds(7)
   @Published public var errorMessage: String?
   public var undoCount: Int { previews.files.undoCount }
   @Published public internal(set) var isFileOperation = false
@@ -795,7 +805,7 @@ public final class LibraryStore: ObservableObject {
   /// The Quick Open palette over a folder on show; with none, the start page's field takes the focus instead.
   public func presentOpenChooser() {
     guard !isFileOperation else { return }
-    if activeRootID == nil { showsOpenChooser = false; startFocusRequests += 1 } else { showsOpenChooser = true }
+    if showsStartPage { showsOpenChooser = false; startFocusRequests += 1 } else { showsOpenChooser = true }
   }
   public func setIncludesSubfolders(_ value: Bool) async {
     guard !isClosing, !isFileOperation, filter != .archive else { return }
@@ -838,7 +848,7 @@ public final class LibraryStore: ObservableObject {
     await catalogRead?.value
   }
 
-  private var canLeaveForStartPage: Bool {
+  var canLeaveForStartPage: Bool {
     let comments = previews.comments
     return !isClosing && !isFileOperation && !isExporting && comments.draft == nil && !comments.editorHasFocus && !comments.saving
   }
@@ -847,6 +857,7 @@ public final class LibraryStore: ObservableObject {
   /// written, the folder on show stays and nothing changes.
   public func showStartPage() {
     guard canLeaveForStartPage else { return }
+    if startPageCoversLibrary { presentOpenChooser(); return }
     leaveForStartPage()
   }
   /// Closes the folder on show, if any, so the start page shows, and puts the focus in its field.
@@ -881,6 +892,7 @@ public final class LibraryStore: ObservableObject {
     catch { remoteError = error.localizedDescription; return }
     guard !isClosing, showsRemoteFolders else { return }
     showsOpenChooser = false
+    startPageCoversLibrary = false
     let path = "/" + path.split(separator: "/").joined(separator: "/")
     let previousID = preserveSelection ? selectionID : nil
     let previousBatch = preserveSelection ? batchSelection.ids : []
@@ -1050,6 +1062,7 @@ public final class LibraryStore: ObservableObject {
 
   public func openRoot(_ url: URL, replacingRootID: UUID? = nil) async {
     guard !isClosing, !isFileOperation, previews.library.canScan, let catalog = previews.library.catalog else { return }
+    startPageCoversLibrary = false
     do {
       let location = try catalog.open(url, replacing: replacingRootID)
       reloadRecents()
@@ -1061,6 +1074,7 @@ public final class LibraryStore: ObservableObject {
     guard !isClosing, !isFileOperation, previews.library.canScan, let catalog = previews.library.catalog,
           let record = try? catalog.record(id) else { return }
     showsOpenChooser = false
+    startPageCoversLibrary = false
     do {
       let location = try catalog.recent(id)
       await activate(url: location.url, record: location.root)
@@ -2547,6 +2561,7 @@ public final class LibraryStore: ObservableObject {
   }
   /// Returns to the start page with no library on show.
   func closeLibrary() {
+    startPageCoversLibrary = false
     resetRemoteSession()
     localFolders?.stop(); localFolders = nil; localTreeSubscription = nil
     previews.library.closeLocalRoot()
@@ -2618,12 +2633,21 @@ public final class LibraryStore: ObservableObject {
     guard !isClosing else { return }
     noticeTask?.cancel()
     notice = ReaderNotice(message: message, actionTitle: action)
+    startNoticeTimer()
+  }
+  /// A notice stays seven seconds on show. While the window is closed, or the start page covers the folder, it waits,
+  /// and its seven seconds start when the folder is on show again.
+  func startNoticeTimer() {
+    noticeTask?.cancel()
+    guard isWindowShown, !startPageCoversLibrary, notice != nil else { noticeTask = nil; return }
+    let duration = noticeDuration
     noticeTask = Task { [weak self] in
-      try? await Task.sleep(for: .seconds(7))
+      try? await Task.sleep(for: duration)
       guard !Task.isCancelled else { return }
       self?.notice = nil
     }
   }
+  func stopNoticeTimer() { noticeTask?.cancel(); noticeTask = nil }
   private func loadFavorites(rootID: UUID) {
     guard let feature = previews.library.favorites, feature.isActive else { favorites = []; return }
     do { favorites = try feature.favorites(rootID: rootID) }
