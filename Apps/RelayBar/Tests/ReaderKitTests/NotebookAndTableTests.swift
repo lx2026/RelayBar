@@ -336,4 +336,24 @@ final class NotebookAndTableTests: XCTestCase {
     let decided = await store.hasNoPreviewOnceShown(cells)
     XCTAssertTrue(decided, "with Notebook Preview off the offer is made, as before")
   }
+
+  /// Finding G: a table renders only while Text files is on and a notebook only while Other files is on; with that
+  /// kind off the file has no preview, as before Task 116.
+  func testATableNeedsTextFilesAndANotebookNeedsOtherFiles() async throws {
+    let store = try await openLibrary([
+      "Rows.csv": Self.csv,
+      "Cells.ipynb": Data(##"{"cells":[{"cell_type":"markdown","source":"# Heading"}]}"##.utf8)
+    ])
+    let previews = store.previews
+    let rows = try photo("Rows.csv", in: store), cells = try photo("Cells.ipynb", in: store)
+    try await previews.setEnabled("text", false)
+    XCTAssertFalse(previews.enabledKinds.contains(previews.kind(for: rows)), "Text files off: no preview of a table")
+    XCTAssertFalse(previews.mayRenderStructured(rows))
+    XCTAssertTrue(previews.enabledKinds.contains(previews.kind(for: cells)))
+    try await previews.setEnabled("text", true)
+    try await previews.setEnabled("file", false)
+    XCTAssertFalse(previews.enabledKinds.contains(previews.kind(for: cells)), "Other files off: no preview of a notebook")
+    XCTAssertFalse(previews.mayRenderStructured(cells))
+    XCTAssertTrue(previews.enabledKinds.contains(previews.kind(for: rows)))
+  }
 }
