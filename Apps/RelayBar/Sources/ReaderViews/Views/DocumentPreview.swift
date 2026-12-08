@@ -20,6 +20,8 @@ struct DocumentPreview: View {
   @ObservedObject private var swap: ContentSwap<DocumentKey>
   @State private var outgoing: (image: NSImage, id: Int)?
   @State private var pictures = 0
+  /// Told when the page is drawn or has failed, for a picture of a viewer of the other kind held over it.
+  @Environment(\.contentSwap) private var contentSwap
   init(photo: PhotoItem, store: LibraryStore, swap: ContentSwap<DocumentKey>) {
     self.photo = photo; self.store = store; renderer = store.documentRenderer; comments = store.previews.comments
     self.swap = swap
@@ -110,8 +112,8 @@ struct DocumentPreview: View {
     }
     .onChange(of: photo.contentID) { _, _ in Task { await renderer.refresh() } }
     .onChange(of: renderer.isShowing(path: key.path, location: key.location)) { _, drawn in if drawn { swap.ready(key) } }
-    .onChange(of: renderer.error) { _, error in if error != nil { swap.abandon() } }
-    .onChange(of: swap.phase) { _, phase in if phase == .shown { dropOutgoing() } }
+    .onChange(of: renderer.error) { _, error in if error != nil { swap.abandon(); contentSwap.ready() } }
+    .onChange(of: swap.phase) { _, phase in if phase == .shown { dropOutgoing(); contentSwap.ready() } }
     .onDisappear { store.previews.stopDocument(); comments.setTarget(nil) }
   }
 
@@ -134,6 +136,7 @@ struct DocumentPreview: View {
       outgoing = nil
     }
     swap.show(key, ready: drawn)
+    if drawn { contentSwap.ready() }
   }
 
   /// The picture stays while the new page fades in over it, then goes.

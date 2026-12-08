@@ -3,6 +3,7 @@ import AVKit
 import HouseStyle
 import ReaderKit
 import SwiftUI
+import WebKit
 
 /// What the start of the reader's top row holds while the library column is hidden.
 enum LeadingControls {
@@ -270,30 +271,94 @@ private struct FileView: View {
   @ObservedObject var store: LibraryStore
   let photo: PhotoItem
   private var showsRail: Bool { store.showsInfo && !store.isFocusMode && !store.selectionMissing }
-  /// Puts the viewer of a new kind above the one it replaces.
-  @State private var changesOfKind = 0
-  /// A viewer of one kind replacing the other: the one leaving stays whole beneath the one arriving for
-  /// `Motion.content`, so a quick load shows the file before until the new one is drawn over it (Task 119).
-  private var replacing: AnyTransition {
-    .asymmetric(insertion: .identity,
-                removal: AnyTransition.modifier(active: Unchanged(), identity: Unchanged()).animation(Motion.fade(Motion.content)))
+  /// The file on show. A file of the same kind is shown at once; one of the other kind waits the few milliseconds it
+  /// takes to picture the viewer on show, so the picture is of the file before.
+  @State private var current: PhotoItem?
+  /// A picture of the viewer before, kept over the viewer of the other kind until it says it is ready or the wait
+  /// for a spinner ends, then faded out (Task 119).
+  @State private var held: (image: NSImage, id: Int)?
+  @State private var holds = 0
+  /// A view filling the file's place, for the window and the area to picture.
+  @State private var anchor = ViewAnchor()
+  private var shown: PhotoItem {
+    guard let current, current.format.isDocument != photo.format.isDocument else { return photo }
+    return current
   }
   var body: some View {
     ZStack {
-      if photo.format.isDocument {
-        DocumentReader(store: store, renderer: store.documentRenderer, photo: photo, showsRail: showsRail)
-          .zIndex(Double(changesOfKind)).transition(replacing)
+      if shown.format.isDocument {
+        DocumentReader(store: store, renderer: store.documentRenderer, photo: shown, showsRail: showsRail)
       } else {
-        MediaStage(photo: photo, store: store, showsRail: showsRail)
-          .zIndex(Double(changesOfKind)).transition(replacing)
+        MediaStage(photo: shown, store: store, showsRail: showsRail)
+      }
+      if let held {
+        Image(nsImage: held.image).resizable().frame(maxWidth: .infinity, maxHeight: .infinity)
+          .allowsHitTesting(false).accessibilityHidden(true)
+          .transition(.asymmetric(insertion: .identity, removal: .opacity))
       }
     }
-    .onChange(of: photo.format.isDocument) { _, _ in changesOfKind += 1 }
+    .environment(\.contentSwap, ContentSwapSlot { [holds] in release(holds) })
+    .background(AnchorView(anchor: anchor))
     .frame(maxWidth: .infinity, maxHeight: .infinity)
     // Being displayed here is what opening a file means for the changed marker.
-    .onAppear { store.noteDisplayed(photo) }
+    .onAppear { current = photo; store.noteDisplayed(photo) }
     .onChange(of: photo.contentID) { _, _ in store.noteDisplayed(photo) }
+    .onChange(of: photo.id) { _, _ in
+      guard let before = current, before.format.isDocument != photo.format.isDocument, Motion.fade(Motion.content) != nil,
+            let place = anchor.view, let root = place.window?.contentView else { current = photo; return }
+      Task { await hold(from: before.format.isDocument, area: place.convert(place.bounds, to: root), in: root, before: before) }
+    }
   }
+
+  /// Pictures the viewer on show, then lets the new viewer in beneath the picture.
+  private func hold(from wasDocument: Bool, area: CGRect, in root: NSView, before: PhotoItem) async {
+    defer { if current?.id == before.id { current = photo } }
+    let rect = area.intersection(root.bounds)
+    guard rect.width > 1, rect.height > 1, let bitmap = root.bitmapImageRepForCachingDisplay(in: rect) else { return }
+    root.cacheDisplay(in: rect, to: bitmap)
+    let picture = NSImage(size: rect.size)
+    picture.addRepresentation(bitmap)
+    // `cacheDisplay` leaves a page out; WebKit pictures it in a few milliseconds.
+    if wasDocument, let page = store.documentRenderer.webView as WKWebView?, page.window === root.window {
+      let frame = page.convert(page.bounds, to: root)
+      let snapshot: NSImage? = await withCheckedContinuation { done in
+        page.takeSnapshot(with: nil) { image, _ in done.resume(returning: image) }
+      }
+      if let snapshot {
+        picture.lockFocusFlipped(true)
+        snapshot.draw(in: frame.offsetBy(dx: -rect.minX, dy: -rect.minY), from: .zero, operation: .sourceOver,
+                      fraction: 1, respectFlipped: true, hints: nil)
+        picture.unlockFocus()
+      }
+    }
+    guard current?.id == before.id else { return }
+    holds += 1
+    let id = holds
+    held = (picture, id)
+    current = photo
+    try? await Task.sleep(for: .seconds(Motion.spinnerDelay))
+    release(id)
+  }
+
+  private func release(_ id: Int) {
+    guard held?.id == id else { return }
+    Motion.withFade(Motion.content, .leave) { held = nil }
+  }
+}
+
+/// Holds the AppKit view behind a SwiftUI view, to find its window and place.
+private final class ViewAnchor {
+  weak var view: NSView?
+}
+
+private struct AnchorView: NSViewRepresentable {
+  let anchor: ViewAnchor
+  func makeNSView(context: Context) -> NSView {
+    let view = NSView()
+    anchor.view = view
+    return view
+  }
+  func updateNSView(_ view: NSView, context: Context) { anchor.view = view }
 }
 
 /// Rendered or Source, for Markdown and HTML.
@@ -675,19 +740,25 @@ struct LoadedImageView: View {
   @State private var previewSession: PreviewSession<ReaderPreviewContent>?
   /// The image before stays on show while the next decodes; the spinner comes only after the wait (Task 119).
   @StateObject private var swap = ContentSwap<String>()
-  /// Puts each new image above the one it replaces as it fades in.
+  /// The image being replaced, drawn beneath the next one while it fades in, and dropped when the fade ends.
+  @State private var outgoing: (image: CGImage, arrival: Int)?
+  /// Counts arrivals, so only the fade of the latest one drops the image beneath it.
   @State private var arrivals = 0
+  @State private var arrived = true
+  /// Told when the image or its failure is on show, for a picture of a viewer of the other kind held over it.
+  @Environment(\.contentSwap) private var contentSwap
 
   var body: some View {
     let current = loadedID == photo.contentID
     ZStack(alignment: alignment) {
+      if let outgoing {
+        Image(decorative: outgoing.image, scale: 1).resizable().aspectRatio(contentMode: .fit)
+          .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+      }
       if let image, !failed {
         Image(decorative: image, scale: 1).resizable().aspectRatio(contentMode: .fit)
           .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
-          .opacity(!current && swap.phase == .waiting ? 0 : 1)
-          .id(loadedID)
-          .zIndex(Double(arrivals))
-          .transition(.asymmetric(insertion: .opacity, removal: .modifier(active: Unchanged(), identity: Unchanged())))
+          .opacity(!current && swap.phase == .waiting ? 0 : arrived ? 1 : 0)
       } else if failed && current {
         WorkspaceMessage(symbol: "photo.badge.exclamationmark", title: "Can’t display this image",
           detail: failureMessage ?? "The file may be damaged or unavailable.") {
@@ -729,19 +800,32 @@ struct LoadedImageView: View {
           failureMessage = photo.remote != nil && !previews.link.isConnected ? previews.link.message : "Preview disabled."
         }
         let decoded = session.content.image
-        let arriving = loadedID != photo.contentID
+        // A new image fades in over the one on show, which stays whole beneath it until the fade ends (Task 119).
+        if loadedID != photo.contentID, decoded != nil, let before = image, !failed, swap.phase != .waiting,
+           Motion.fade(Motion.content) != nil {
+          arrivals += 1
+          let arrival = arrivals
+          outgoing = (before, arrival)
+          arrived = false
+          Task { @MainActor in
+            try? await Task.sleep(for: .seconds(Motion.content))
+            if outgoing?.arrival == arrival { outgoing = nil }
+          }
+        }
+        image = decoded; failureMessage = nil; failed = decoded == nil
+        loadedID = photo.contentID
         Motion.withFade(Motion.content, .arrive) {
-          if arriving { arrivals += 1 }
-          image = decoded; failureMessage = nil; failed = decoded == nil
-          loadedID = photo.contentID
+          arrived = true
           swap.ready(photo.contentID)
         }
+        contentSwap.ready()
         if let decoded { onLoad?(CGSize(width: decoded.width, height: decoded.height)) }
       } catch {
         guard !Task.isCancelled else { return }
         image = nil; failed = true; failureMessage = error.localizedDescription
         loadedID = photo.contentID
         swap.ready(photo.contentID)
+        contentSwap.ready()
       }
     }
     .onDisappear {
@@ -751,8 +835,3 @@ struct LoadedImageView: View {
   }
 }
 
-/// Leaves a view as it is: as a removal transition, the image being replaced stays whole under the one fading in, and
-/// goes when the fade ends.
-private struct Unchanged: ViewModifier {
-  func body(content: Content) -> some View { content }
-}

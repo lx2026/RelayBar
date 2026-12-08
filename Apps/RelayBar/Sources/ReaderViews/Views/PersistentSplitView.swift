@@ -14,6 +14,15 @@ struct ColumnSplitView<First: View, Second: View>: NSViewControllerRepresentable
   let first: First
   let second: Second
 
+  /// Whether the folders column was last asked to be collapsed. While AppKit slides it, `isCollapsed` keeps the value
+  /// it had, so a second toggle within the slide is compared with this, not with the column (Task 119).
+  final class Coordinator {
+    var collapsed: Bool?
+    var sliding = false
+  }
+
+  func makeCoordinator() -> Coordinator { Coordinator() }
+
   func makeNSViewController(context: Context) -> SplitController {
     let controller = SplitController()
     controller.splitView = ColumnDividerView()
@@ -41,24 +50,32 @@ struct ColumnSplitView<First: View, Second: View>: NSViewControllerRepresentable
     controller.addSplitViewItem(firstItem)
     controller.addSplitViewItem(secondItem)
     firstItem.isCollapsed = !showsFirst
+    context.coordinator.collapsed = !showsFirst
     return controller
   }
 
   func updateNSViewController(_ controller: SplitController, context: Context) {
     let firstItem = controller.splitViewItems[0]
-    if firstItem.isCollapsed == showsFirst {
+    let coordinator = context.coordinator, collapsed = !showsFirst
+    if coordinator.collapsed != collapsed || (firstItem.isCollapsed != collapsed && !coordinator.sliding) {
+      coordinator.collapsed = collapsed
       // The folders column slides in or out through AppKit's own animator, never SwiftUI's, so the two cannot fight;
       // with Reduce Motion or motion off it changes at once (Task 119).
       let duration = Motion.movementDuration(Motion.space)
       if duration > 0, controller.view.window != nil {
+        coordinator.sliding = true
         NSAnimationContext.runAnimationGroup { context in
           context.duration = duration
           context.timingFunction = Motion.timing(.move)
           context.allowsImplicitAnimation = true
-          firstItem.animator().isCollapsed = !showsFirst
+          firstItem.animator().isCollapsed = collapsed
+        } completionHandler: {
+          coordinator.sliding = false
+          // A toggle during the slide ends where it was last asked to.
+          if let wanted = coordinator.collapsed, firstItem.isCollapsed != wanted { firstItem.isCollapsed = wanted }
         }
       } else {
-        firstItem.isCollapsed = !showsFirst
+        firstItem.isCollapsed = collapsed
       }
     }
     (firstItem.viewController as? NSHostingController<AnyView>)?.rootView = styled(first)
