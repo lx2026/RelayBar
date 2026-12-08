@@ -1,4 +1,5 @@
 import AppKit
+import HouseStyle
 import ReaderKit
 import SwiftUI
 
@@ -7,6 +8,7 @@ struct DocumentFindBar: View {
 
   var body: some View {
     if find.isOpen {
+      VStack(spacing: 0) {
       HStack(spacing: 10) {
         ReaderSearchField(placeholder: "Find in document", identifier: TypingGuard.findFieldIdentifier,
           value: find.query, focusRequest: find.focusRequest, focusOnMount: true, change: find.setQuery) { selector in
@@ -32,6 +34,9 @@ struct DocumentFindBar: View {
       }
       .controlSize(.small).padding(.horizontal, ReaderMetrics.readerLeading).padding(.vertical, 6)
       Divider()
+      }
+      .background(ReaderPalette.paper)
+      .transition(.move(edge: .top).combined(with: .opacity))
     }
   }
 }

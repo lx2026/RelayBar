@@ -15,6 +15,11 @@ public struct ReaderRootView: View {
   }
   @State private var dropTarget = false
   @State private var isFullScreen = false
+  /// The start page or the folder view on show. The two cannot both be alive without rebuilding the split view, so one
+  /// fades out to the window's background and the other fades in (Task 119).
+  @State private var showsStart: Bool?
+  @State private var pageOpacity = 1.0
+  @State private var pageSwap: Task<Void, Never>?
 
   public var body: some View {
     if !store.isClosing { workspace }
@@ -24,12 +29,14 @@ public struct ReaderRootView: View {
     let showLibrary = (store.showsFolderOutline ?? true) && !store.isFocusMode
     let leading: LeadingControls = showLibrary || store.isFocusMode ? .none : (isFullScreen ? .controls : .windowControls)
     return Group {
-      if store.showsStartPage {
+      if showsStart ?? store.showsStartPage {
         StartPageView(store: store)
       } else {
         WorkspaceColumns(store: store, showsLibrary: showLibrary, leading: leading).equatable()
       }
     }
+    .opacity(pageOpacity)
+    .onChange(of: store.showsStartPage) { _, start in swapPage(to: start) }
     .ignoresSafeArea()
     .background(WindowChrome(isFullScreen: $isFullScreen))
     // Leaving full screen by any means, the green button included, ends the full-screen viewer.
@@ -63,7 +70,12 @@ public struct ReaderRootView: View {
     )) {
       Button("OK") { store.errorMessage = nil }
     } message: { Text(store.errorMessage ?? "") }
-    .overlay(alignment: .top) { if store.showsOpenChooser && !store.showsStartPage { QuickOpenPalette(store: store) } }
+    .overlay(alignment: .top) {
+      if store.showsOpenChooser && !store.showsStartPage {
+        QuickOpenPalette(store: store)
+          .transition(.asymmetric(insertion: .identity, removal: AnyTransition.opacity.animation(Motion.fade(Motion.state, .leave))))
+      }
+    }
     // Add Path… over the start page or a folder on show; the folder stays until a path opens (Task 109).
     .sheet(item: $store.addPathRequest) { request in
       AddPathSheet(store: store, hosts: store.remoteHosts, host: request.host?.id ?? store.remoteHosts.first?.id)
@@ -90,6 +102,25 @@ public struct ReaderRootView: View {
     .task { await store.start(modelContext: modelContainer.mainContext) }
     .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
       store.validateSourceAvailability()
+    }
+  }
+}
+
+extension ReaderRootView {
+  /// Out in `Motion.state` eased in, then in in `Motion.content` eased out; at once with motion off.
+  fileprivate func swapPage(to start: Bool) {
+    pageSwap?.cancel()
+    guard let fadeOut = Motion.fade(Motion.state, .leave) else {
+      showsStart = nil; pageOpacity = 1
+      return
+    }
+    if showsStart == nil { showsStart = !start }
+    pageSwap = Task { @MainActor in
+      withAnimation(fadeOut) { pageOpacity = 0 }
+      try? await Task.sleep(for: .seconds(Motion.state))
+      guard !Task.isCancelled else { return }
+      showsStart = nil
+      withAnimation(Motion.fade(Motion.content, .arrive)) { pageOpacity = 1 }
     }
   }
 }
@@ -235,6 +266,7 @@ struct ModeSwitch: View {
     .fixedSize()
     .padding(2)
     .background(ReaderPalette.fill, in: RoundedRectangle(cornerRadius: ReaderMetrics.radius, style: .continuous))
+    .animation(Motion.fade(Motion.state), value: store.viewMode)
     .disabled(store.activeRootID == nil || store.isFileOperation)
     .accessibilityElement(children: .contain).accessibilityLabel("View")
   }

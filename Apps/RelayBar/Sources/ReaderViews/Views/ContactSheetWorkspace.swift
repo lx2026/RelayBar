@@ -798,7 +798,30 @@ struct NativeContactSheet: NSViewRepresentable {
   enum Kind: Equatable { case media, document(Page), folder }
   enum Chip: Equatable { case kind(String), duration(String?) }
   /// The thumbnail, drawn by the card so the chips and the selection ring sit above it.
-  var picture: NSImage? { didSet { placeholder = nil; if picture !== oldValue { needsDisplay = true } } }
+  var picture: NSImage? {
+    didSet {
+      placeholder = nil
+      guard picture !== oldValue else { return }
+      needsDisplay = true
+      if oldValue == nil, picture != nil { fadeInPicture() }
+    }
+  }
+  /// How much of the picture is drawn: a thumbnail that arrives fades in over the empty well (Task 119). A sharper
+  /// copy of one already on show replaces it at once.
+  @objc dynamic var pictureOpacity: CGFloat = 1 { didSet { needsDisplay = true } }
+  override static func defaultAnimation(forKey key: NSAnimatablePropertyKey) -> Any? {
+    key == "pictureOpacity" ? CABasicAnimation() : super.defaultAnimation(forKey: key)
+  }
+  private func fadeInPicture() {
+    let duration = Motion.fadeDuration(Motion.content)
+    guard duration > 0, window != nil else { pictureOpacity = 1; return }
+    pictureOpacity = 0
+    NSAnimationContext.runAnimationGroup { context in
+      context.duration = duration
+      context.timingFunction = Motion.timing(.arrive)
+      animator().pictureOpacity = 1
+    }
+  }
   /// The symbol shown where there is no thumbnail. It is made each time it is drawn, so it takes the faint colour of
   /// the palette's active form; a stored tinted image would keep the colour it was made with.
   var placeholder: String? { didSet { if placeholder != oldValue { needsDisplay = true } } }
@@ -925,13 +948,14 @@ struct NativeContactSheet: NSViewRepresentable {
 
   private func drawPicture() {
     guard let picture = picture ?? placeholderImage, picture.size.width > 0, picture.size.height > 0 else { return }
+    let fraction = self.picture == nil ? 1 : pictureOpacity
     let room = well.insetBy(dx: 8, dy: 8)
     let fit = min(room.width / picture.size.width, room.height / picture.size.height)
     let size = NSSize(width: (picture.size.width * fit).rounded(), height: (picture.size.height * fit).rounded())
     let rect = NSRect(x: (room.midX - size.width / 2).rounded(), y: (room.midY - size.height / 2).rounded(), width: size.width, height: size.height)
     NSGraphicsContext.saveGraphicsState()
     NSBezierPath(roundedRect: rect, xRadius: 3, yRadius: 3).addClip()
-    picture.draw(in: rect, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: [.interpolation: NSImageInterpolation.high.rawValue])
+    picture.draw(in: rect, from: .zero, operation: .sourceOver, fraction: fraction, respectFlipped: true, hints: [.interpolation: NSImageInterpolation.high.rawValue])
     NSGraphicsContext.restoreGraphicsState()
   }
 

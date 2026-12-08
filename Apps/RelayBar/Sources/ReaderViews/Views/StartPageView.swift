@@ -1,6 +1,7 @@
 import AppKit
 import RemoteFileProtocol
 import ReaderKit
+import HouseStyle
 import SwiftUI
 
 /// Shown in place of a folder whenever none is on show: the field at the top of the column, then Recent Files, Recent
@@ -46,6 +47,8 @@ struct StartPageView: View {
       ScrollViewReader { proxy in
         ScrollView {
           VStack(alignment: .leading, spacing: 2) { rows(content) }
+            // Show All, Show Less, a host opening and the rows a search keeps change in place (Task 119).
+            .animation(Motion.movement(Motion.state), value: content.rows.map(\.id))
             .frame(width: Self.column, alignment: .leading).padding(.bottom, 16)
             .frame(maxWidth: .infinity)
             .overlayScroller()
@@ -112,6 +115,7 @@ struct StartPageView: View {
             .foregroundStyle(row.id == selection ? .white : Color.accentColor)
             .padding(.horizontal, 10).padding(.vertical, 4)
             .background(row.id == selection ? Color(nsColor: .selectedContentBackgroundColor) : .clear, in: RoundedRectangle(cornerRadius: 5))
+            .animation(Motion.fade(Motion.state), value: row.id == selection)
             .accessibilityAddTraits(row.id == selection ? .isSelected : [])
             .id(row.id)
         } else { rowView(row) }
@@ -140,7 +144,9 @@ struct StartPageView: View {
       // A host with recent paths shows them under it, as in the Remote Files window (Task 109).
       if let open = row.expandedHost, case .host(let source) = row.destination {
         Button { toggleHost(source.id) } label: {
-          Image(systemName: open ? "chevron.down" : "chevron.right").font(.caption2.weight(.semibold))
+          Image(systemName: "chevron.right").font(.caption2.weight(.semibold))
+            .rotationEffect(.degrees(open ? 90 : 0))
+            .animation(Motion.movement(Motion.state), value: open)
             .frame(width: 24, height: 24).contentShape(Rectangle())
         }
         .buttonStyle(.plain)

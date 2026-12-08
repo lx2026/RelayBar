@@ -1,3 +1,4 @@
+import HouseStyle
 import RemoteFileProtocol
 import ReaderKit
 import PreviewSupport
@@ -14,6 +15,8 @@ struct QuickOpenPalette: View {
   @State private var rows: [QuickOpenRow] = []
   @State private var selection: String?
   @State private var clearingRecents = false
+  /// The scrim fades in and the card fades in rising a little (Task 119).
+  @State private var arrived = false
 
   private struct Revision: Equatable {
     var query: String
@@ -65,6 +68,7 @@ struct QuickOpenPalette: View {
   var body: some View {
     ZStack(alignment: .top) {
       Color.black.opacity(0.22).ignoresSafeArea().onTapGesture { store.showsOpenChooser = false }
+        .opacity(arrived ? 1 : 0)
       VStack(alignment: .leading, spacing: 0) {
         ReaderSearchField(placeholder: "Open a file or folder", identifier: TypingGuard.quickOpenIdentifier,
           value: query, focusRequest: 0, focusOnMount: true, restoreFocus: true,
@@ -96,6 +100,7 @@ struct QuickOpenPalette: View {
           }.onChange(of: selection) { _, id in if let id { proxy.scrollTo(id) } }
         }
         .frame(height: min(340, max(50, contentHeight)))
+        .animation(Motion.movement(Motion.state), value: min(340, max(50, contentHeight)))
         Divider()
         Text("↑ ↓  Navigate     ↩  Open     esc  Close").font(.caption).foregroundStyle(ReaderPalette.muted)
           .padding(.horizontal, 15).frame(height: 30)
@@ -103,7 +108,10 @@ struct QuickOpenPalette: View {
       .frame(maxWidth: 560).background(ReaderPalette.paper, in: RoundedRectangle(cornerRadius: 10))
       .clipShape(RoundedRectangle(cornerRadius: 10)).shadow(color: .black.opacity(0.2), radius: 12, y: 4)
       .padding(.horizontal, 16).padding(.top, 40).padding(.bottom, 12)
+      .opacity(arrived ? 1 : 0)
+      .offset(y: arrived || Motion.reducesMotion ? 0 : Motion.rise)
     }
+    .onAppear { Motion.withFade(Motion.content, .arrive) { arrived = true } }
     .task(id: IndexRequest(grant: store.remoteFolders?.reviewLibrary?.id, refresh: store.namesRefresh)) {
       await store.maintainQuickIndex()
     }
@@ -171,6 +179,7 @@ struct QuickOpenRowView: View {
     .buttonStyle(.plain)
     .foregroundStyle(selected ? Color.white : ReaderPalette.ink)
     .background(selected ? Color(nsColor: .selectedContentBackgroundColor) : .clear, in: RoundedRectangle(cornerRadius: 5))
+    .animation(Motion.fade(Motion.state), value: selected)
     .accessibilityLabel(row.spokenLabel)
     .accessibilityAddTraits(selected ? .isSelected : [])
   }

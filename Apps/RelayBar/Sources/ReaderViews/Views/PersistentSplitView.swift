@@ -1,4 +1,5 @@
 import AppKit
+import HouseStyle
 import ReaderKit
 import SwiftUI
 
@@ -45,7 +46,21 @@ struct ColumnSplitView<First: View, Second: View>: NSViewControllerRepresentable
 
   func updateNSViewController(_ controller: SplitController, context: Context) {
     let firstItem = controller.splitViewItems[0]
-    if firstItem.isCollapsed == showsFirst { firstItem.isCollapsed = !showsFirst }
+    if firstItem.isCollapsed == showsFirst {
+      // The folders column slides in or out through AppKit's own animator, never SwiftUI's, so the two cannot fight;
+      // with Reduce Motion or motion off it changes at once (Task 119).
+      let duration = Motion.movementDuration(Motion.space)
+      if duration > 0, controller.view.window != nil {
+        NSAnimationContext.runAnimationGroup { context in
+          context.duration = duration
+          context.timingFunction = Motion.timing(.move)
+          context.allowsImplicitAnimation = true
+          firstItem.animator().isCollapsed = !showsFirst
+        }
+      } else {
+        firstItem.isCollapsed = !showsFirst
+      }
+    }
     (firstItem.viewController as? NSHostingController<AnyView>)?.rootView = styled(first)
     (controller.splitViewItems[1].viewController as? NSHostingController<AnyView>)?.rootView = styled(second)
   }

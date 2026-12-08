@@ -370,6 +370,7 @@ struct CommentsUnreadableRow: View {
       .padding(.horizontal, ReaderMetrics.readerLeading).frame(height: 32)
       .background(ReaderPalette.panel)
       .help("The comments file beside this document cannot be read. It is left unchanged.")
+      .transition(.move(edge: .top).combined(with: .opacity))
     }
   }
 }

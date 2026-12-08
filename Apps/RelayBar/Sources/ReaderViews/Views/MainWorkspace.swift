@@ -1,5 +1,6 @@
 import PreviewSupport
 import AVKit
+import HouseStyle
 import ReaderKit
 import SwiftUI
 
@@ -18,18 +19,25 @@ struct ReaderColumn: View {
   let leading: LeadingControls
 
   var body: some View {
+    let strip = store.isFileOperation || store.transfer != nil
     VStack(spacing: 0) {
       content
-      if store.isFileOperation || store.transfer != nil { OperationStrip(store: store) }
+      if strip {
+        OperationStrip(store: store).transition(.move(edge: .bottom).combined(with: .opacity))
+      }
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity)
     .background(ReaderPalette.paper)
+    .clipped()
     .overlay(alignment: .bottom) {
       if let notice = store.notice {
         NoticeView(notice: notice, store: store)
-          .padding(.bottom, store.isFileOperation || store.transfer != nil ? 48 : 16).padding(.horizontal, ReaderMetrics.inset)
+          .padding(.bottom, strip ? 48 : 16).padding(.horizontal, ReaderMetrics.inset)
+          .transition(Motion.floating())
       }
     }
+    // The strip slides up from the bottom, and a notice above it moves up with it rather than jumping (Task 119).
+    .animation(Motion.movement(Motion.space), value: strip)
   }
 
   @ViewBuilder private var content: some View {
@@ -289,6 +297,7 @@ private struct SourceSwitch: View {
     .padding(2)
     .background(ReaderPalette.fill, in: RoundedRectangle(cornerRadius: ReaderMetrics.radius, style: .continuous))
     .fixedSize()
+    .animation(Motion.fade(Motion.state), value: renderer.showsSource)
     .accessibilityElement(children: .contain).accessibilityLabel("Document view")
   }
   private func segment(_ title: String, isOn: Bool, action: @escaping () -> Void) -> some View {
@@ -317,30 +326,49 @@ private struct DocumentReader: View {
   @ObservedObject var renderer: DocumentRenderer
   let photo: PhotoItem
   let showsRail: Bool
+  @StateObject private var swap = ContentSwap<DocumentKey>()
+  /// "On this page" as last drawn: it stays while the next page loads, so it does not blink between files.
+  @State private var heldOutline: [DocumentHeading] = []
+  @State private var railShown = false
   /// The reading column's 680 points with the page's own 32-point margins, then the rail and its insets.
   static let outlineRoom: CGFloat = 680 + 64 + ReaderMetrics.outlineWidth + 16 + 36
   var body: some View {
     GeometryReader { geometry in
+      let wantsRail = photo.format == .markdown && showsRail && !renderer.showsSource && renderer.hasPageOutline
+        && geometry.size.width >= Self.outlineRoom
       HStack(alignment: .top, spacing: 0) {
-        DocumentPreview(photo: photo, store: store)
-        if photo.format == .markdown {
-          if showsRail, !renderer.showsSource, renderer.hasPageOutline, geometry.size.width >= Self.outlineRoom {
-            let visible = !renderer.outline.isEmpty && renderer.isDisplaying(path: store.documentPath(photo), location: store.documentLocation)
-            OutlineRail(renderer: renderer, location: "\(store.rootName) / \(store.documentPath(photo))",
+        DocumentPreview(photo: photo, store: store, swap: swap)
+        if photo.format == .markdown || railShown {
+          if railShown {
+            let headings = renderer.outline.isEmpty || swap.isHolding ? heldOutline : renderer.outline
+            let visible = !headings.isEmpty && swap.phase != .waiting
+            OutlineRail(renderer: renderer, headings: headings, location: "\(store.rootName) / \(store.documentPath(photo))",
                         changed: ChangeTracking.modificationDate(of: photo).map(ReaderFormat.relative.string(from:)))
               .opacity(visible ? 1 : 0)
-              .allowsHitTesting(visible)
+              .allowsHitTesting(visible && !swap.isHolding)
               .accessibilityHidden(!visible)
               .frame(width: ReaderMetrics.outlineWidth)
               .padding(.leading, 16).padding(.trailing, 36).padding(.top, 16)
+              .transition(.opacity)
+              .animation(Motion.fade(Motion.content), value: headings.map(\.title))
           }
         } else if showsRail {
           DetailsRail(photo: photo, store: store)
             .frame(width: ReaderMetrics.railWidth)
             .padding(.leading, 24).padding(.trailing, ReaderMetrics.readerLeading)
+            .transition(.opacity)
         }
       }
+      .animation(Motion.movement(Motion.space), value: showsRail)
+      // The rail follows the page: it comes or goes with the page that has it, not while the page before is held.
+      .onAppear { railShown = wantsRail }
+      .onChange(of: wantsRail) { _, wanted in if !swap.isHolding { Motion.withMovement { railShown = wanted } } }
+      .onChange(of: swap.phase) { _, _ in
+        if !swap.isHolding, railShown != wantsRail { Motion.withMovement { railShown = wantsRail } }
+        if swap.phase == .waiting { heldOutline = [] }
+      }
     }
+    .onChange(of: renderer.outline) { _, outline in if !outline.isEmpty { heldOutline = outline } }
   }
 }
 
@@ -348,6 +376,7 @@ private struct DocumentReader: View {
 /// the file is and when it changed.
 private struct OutlineRail: View {
   @ObservedObject var renderer: DocumentRenderer
+  let headings: [DocumentHeading]
   let location: String
   let changed: String?
   var body: some View {
@@ -355,7 +384,7 @@ private struct OutlineRail: View {
       VStack(alignment: .leading, spacing: 0) {
         Text("On this page").font(.system(size: 11, weight: .semibold)).foregroundStyle(ReaderPalette.muted)
           .frame(height: 20).padding(.bottom, 6)
-        ForEach(Array(renderer.outline.enumerated()), id: \.offset) { index, heading in
+        ForEach(Array(headings.enumerated()), id: \.offset) { index, heading in
           let isOn = renderer.activeHeading == index
           Button { renderer.scrollToHeading(index) } label: {
             Text(heading.title).font(.system(size: 12.5, weight: isOn ? .semibold : .regular))
@@ -468,6 +497,8 @@ private struct MediaStage: View {
   /// The media's pixel size: what the loaded image reports, else the dimensions its metadata gives.
   private var mediaSize: CGSize? {
     if let loadedSize, loadedSize.id == (store.originalPreview ?? photo).contentID { return loadedSize.size }
+    // While the next image loads, the stage keeps the shape of the one still on show, and changes with it (Task 119).
+    if let loadedSize, photo.format.isImage { return loadedSize.size }
     guard let value = store.metadata.identity.first(where: { $0.label == "Dimensions" })?.value else { return nil }
     let parts = value.components(separatedBy: " × ").compactMap { Double($0.trimmingCharacters(in: .whitespaces)) }
     return parts.count == 2 && parts[0] > 0 && parts[1] > 0 ? CGSize(width: parts[0], height: parts[1]) : nil
@@ -494,7 +525,7 @@ private struct MediaStage: View {
             let shown = store.originalPreview ?? photo
             LoadedImageView(photo: shown, maxPixelSize: ContactSheetMetrics.previewPixels(
               width: geometry.size.width, height: geometry.size.height, scale: displayScale), alignment: .top,
-              onLoad: { loadedSize = (shown.contentID, $0) })
+              onLoad: { size in Motion.withMovement(Motion.space) { loadedSize = (shown.contentID, size) } })
               .frame(width: geometry.size.width, height: geometry.size.height, alignment: .top)
           }
         }
@@ -520,8 +551,9 @@ private struct MediaStage: View {
       .onTapGesture { if !photo.format.isVideo { viewerFocused = true } }
       .onAppear { if mayTakeFocus { viewerFocused = true } }
       .onChange(of: photo.id) { _, _ in if mayTakeFocus { viewerFocused = true } }
-      if showsRail { DetailsRail(photo: photo, store: store) }
+      if showsRail { DetailsRail(photo: photo, store: store).transition(.opacity) }
     }
+    .animation(Motion.movement(Motion.space), value: showsRail)
     .padding(.top, 16).padding(.horizontal, 36).padding(.bottom, 24)
   }
 }
@@ -575,7 +607,8 @@ struct VideoStage: View {
           }
         }
       } else if let player = playback.player {
-        NativeVideoPlayer(player: player)
+        // The first frame fades in; the spinner before it shows only after the wait (Task 119).
+        NativeVideoPlayer(player: player).transition(Motion.appearing)
       } else if photo.remote != nil && !playback.isPreparing {
         LoadedImageView(photo: photo, maxPixelSize: 2048)
           .overlay(alignment: .bottom) {
@@ -583,12 +616,14 @@ struct VideoStage: View {
               .buttonStyle(FilledButtonStyle()).padding(20).help("Download original for playback")
           }
       } else {
-        VStack(spacing: 10) {
-          ProgressView(TransferProgress.loadingVideo).controlSize(.small)
-          FetchProgressLine(transfers: previews.transfers, id: photo.id)
-          // A video fetched from a host can be stopped, as in the Remote Files window (Task 109).
-          if photo.remote != nil, let store {
-            Button("Cancel", action: store.cancelVideoFetch).buttonStyle(FilledButtonStyle(prominent: false))
+        AfterLoadingWait {
+          VStack(spacing: 10) {
+            ProgressView(TransferProgress.loadingVideo).controlSize(.small)
+            FetchProgressLine(transfers: previews.transfers, id: photo.id)
+            // A video fetched from a host can be stopped, as in the Remote Files window (Task 109).
+            if photo.remote != nil, let store {
+              Button("Cancel", action: store.cancelVideoFetch).buttonStyle(FilledButtonStyle(prominent: false))
+            }
           }
         }
       }
@@ -627,13 +662,22 @@ struct LoadedImageView: View {
   @EnvironmentObject private var previews: ReaderComposition
   @State private var retry = 0
   @State private var previewSession: PreviewSession<ReaderPreviewContent>?
+  /// The image before stays on show while the next decodes; the spinner comes only after the wait (Task 119).
+  @StateObject private var swap = ContentSwap<String>()
+  /// Puts each new image above the one it replaces as it fades in.
+  @State private var arrivals = 0
 
   var body: some View {
+    let current = loadedID == photo.contentID
     ZStack(alignment: alignment) {
-      if loadedID == photo.contentID, let image {
+      if let image, !failed {
         Image(decorative: image, scale: 1).resizable().aspectRatio(contentMode: .fit)
           .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
-      } else if failed && loadedID == photo.contentID {
+          .opacity(!current && swap.phase == .waiting ? 0 : 1)
+          .id(loadedID)
+          .zIndex(Double(arrivals))
+          .transition(.asymmetric(insertion: .opacity, removal: .modifier(active: Unchanged(), identity: Unchanged())))
+      } else if failed && current {
         WorkspaceMessage(symbol: "photo.badge.exclamationmark", title: "Can’t display this image",
           detail: failureMessage ?? "The file may be damaged or unavailable.") {
           if photo.remote == nil {
@@ -647,15 +691,19 @@ struct LoadedImageView: View {
             }.buttonStyle(FilledButtonStyle())
           }
         }
-      } else {
+      }
+      if !current, swap.phase == .waiting {
         VStack(spacing: 8) {
           ProgressView().controlSize(.small)
           if let message = previews.transfers.messages[photo.id] { Text(message).font(.caption.monospacedDigit()).foregroundStyle(ReaderPalette.muted) }
         }.frame(maxWidth: .infinity, maxHeight: .infinity)
+          .transition(Motion.appearing)
       }
     }
+    .animation(Motion.fade(Motion.content, .arrive), value: swap.phase)
     .task(id: "\(photo.contentID)|\(maxPixelSize / 64)|\(retry)|\(previews.settingsID(for: photo))") {
-      if loadedID != photo.contentID { image = nil; failed = false }
+      if loadedID != photo.contentID { failed = false }
+      swap.show(photo.contentID, ready: loadedID == photo.contentID)
       try? await Task.sleep(for: .milliseconds(50))
       guard !Task.isCancelled else { return }
       let old = previewSession; previewSession = nil; old?.invalidate(); await old?.close()
@@ -669,17 +717,31 @@ struct LoadedImageView: View {
           previewSession = nil; image = nil; failed = true
           failureMessage = photo.remote != nil && !previews.link.isConnected ? previews.link.message : "Preview disabled."
         }
-        image = session.content.image; failureMessage = nil; failed = image == nil
-        if let image { onLoad?(CGSize(width: image.width, height: image.height)) }
+        let decoded = session.content.image
+        let arriving = loadedID != photo.contentID
+        Motion.withFade(Motion.content, .arrive) {
+          if arriving { arrivals += 1 }
+          image = decoded; failureMessage = nil; failed = decoded == nil
+          loadedID = photo.contentID
+          swap.ready(photo.contentID)
+        }
+        if let decoded { onLoad?(CGSize(width: decoded.width, height: decoded.height)) }
       } catch {
         guard !Task.isCancelled else { return }
         image = nil; failed = true; failureMessage = error.localizedDescription
+        loadedID = photo.contentID
+        swap.ready(photo.contentID)
       }
-      loadedID = photo.contentID
     }
     .onDisappear {
       let session = previewSession; previewSession = nil; session?.invalidate()
       if let session { Task { await session.close() } }
     }
   }
+}
+
+/// Leaves a view as it is: as a removal transition, the image being replaced stays whole under the one fading in, and
+/// goes when the fade ends.
+private struct Unchanged: ViewModifier {
+  func body(content: Content) -> some View { content }
 }
