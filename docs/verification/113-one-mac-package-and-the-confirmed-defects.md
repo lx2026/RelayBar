@@ -219,3 +219,21 @@ A second reader went through the production changes of this task without running
 - A video download cancelled by the app going to the background now always shows the system's own cancelled wording, where it sometimes showed the transport's.
 
 Not exercised by the review or the build: colours changing with Settings, the popover and the Plugins window open in the running app.
+
+## Review of item 8, and three more cuts by character
+
+A second reader went through item 8's commit as a security review, without running anything. The path checks are sound: the only input they accept that the old checks refused is a name that joins onto the "/" before it. It found two faults in reader code the commit did not touch, both from cutting the root off a path by character count, and they are fixed with one shared cut by byte (`droppingPathPrefix` in `PathBytes.swift`):
+
+- **A trap item 8 made reachable.** `DocumentResources.refresh` cut the root off each statistics reply by character and built a dictionary that traps on a repeated key. A page that loads `x.png` and a file named by a combining mark and then `x.png` gave two replies that both became `x.png`. Before item 8 the request was refused earlier; after it, the page would have ended RelayBar each time it was opened. The replies are now cut by byte and filled in one by one.
+- **The wrong file, older than this task.** `LibraryStore.documentPath` cut by character, so choosing a remote file whose name starts with a combining mark opened its namesake without the mark and saved comments to that file's comments file. It now cuts by byte.
+- **A reply in another spelling.** `RelayRemoteClient.documentStats` matched replies to requests by character; it now matches by byte, and a reply in the other Unicode spelling is refused.
+
+Tests: `testStatisticsKeepAFileWhoseNameStartsWithACombiningMarkApart` (the refresh with both files, the document path under a folder and under `/`, the other spelling refused) and `testCuttingARootOffKeepsALeadingCombiningMark`. The trap was not run against the old code, since it ends the test process; the old cut is shown to give `x.png` for both names.
+
+Left for work item 10: the same cut by character where a path is shown or matched but nothing is opened, written or deleted from it (Open Quickly, library search results, the start page, the search matcher), in the local folder index and scanner, and the mobile search index, which is keyed by character.
+
+Not settled: whether `sftp`, started from a RelayBar launched from the Dock with no `LANG`, prints non-ASCII names as octal escapes, in which case the listing half of item 8 only takes effect under a UTF-8 locale.
+
+## A wait that left the main actor
+
+Three full test runs on 2026-12-08 hung in `FolderOpeningTests.testReadingFolderOffersCancelOnlyAfterItHasLasted`. A sample of the hung process showed the test's condition drawing a view (`cacheDisplay`) on a background thread while the main thread waited. The cause was item 6's shared `waitUntil` in the reader's tests: it takes a suspending condition, and a wrapper that hands on a plain `() -> Bool` value has it turned into a suspending closure with no actor, which runs on a background thread. Nine wrappers handed their conditions on this way, so their conditions read main-actor state from another thread. A second `waitUntil` that takes a condition that does not suspend now runs it in the caller's isolation, and the test asserts it draws on the main thread. The reader's 402 tests then passed in one run.
