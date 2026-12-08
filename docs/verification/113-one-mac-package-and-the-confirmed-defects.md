@@ -117,3 +117,13 @@ On the finished code (`5ac7910`): `./scripts/test.sh all` passed twice in a row 
 
 - Install and the Local install checks, the interface check on the installed app, and the Paper Appearance pictures with Settings, the popover and the Plugins window open: not done here, by instruction.
 - What a person could notice from this branch: the Paper Appearance wording on every platform; on a host without Python, deleting a lone file whose listing fails now reports that the file was not deleted, from one check instead of two; the details rail gives the sidecar its full character budget even when earlier companions in the folder were large.
+
+## Review after the build
+
+A second reader went through the production changes of this task without running anything. It found nothing a person could do before that is lost, and no delete or containment check that became weaker: every part a byte split yields is a part, or a piece of a part, of the character split, so every `.`, `..`, empty or reserved part caught before is still caught. Three things it did find:
+
+- RelayBar's broker still compares remote paths by character (the comments, document statistics, archive and delete checks, and the rule for a name at the host root), so the combining-mark fix reaches RelayBar only for local files and for remote files in subfolders. Work item 8 of the spec is open for it.
+- The mobile changes for names that start with a combining mark were missing from the list of what a person can notice; the spec now names them.
+- A video download cancelled by the app going to the background now always shows the system's own cancelled wording, where it sometimes showed the transport's.
+
+Not exercised by the review or the build: colours changing with Settings, the popover and the Plugins window open in the running app.

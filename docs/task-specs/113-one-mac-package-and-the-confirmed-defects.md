@@ -40,7 +40,11 @@ Excluded: anything a later task changes on purpose (Tasks 114 to 116); `docs/scr
 - Paper Appearance reads "Turn it off for standard system colours." in RelayBar and in the mobile app.
 - A file whose name starts with a combining mark keeps its comments beside it, at the same place in both apps. A comments file the mobile app wrote for such a name at the old place is no longer found; no migration.
 
+- In the mobile app, for a name that starts with a combining mark: an HTML page's images load, a page at the host root gets the right address, and a document at the host root takes comments. An image whose folder is spelled in a different Unicode form from the page's folder is refused, as RelayBar's reader already refuses it.
+
 Every other item changes speed or nothing. The mobile app gets both fixes in this task.
+
+Found by a review after the build and still open: for a remote file directly in the opened folder whose name starts with a combining mark, RelayBar's broker still compares paths by character, so comments, document statistics, archive and delete refuse it where the mobile app now accepts it. Work item 8 closes it.
 
 ## Work
 
@@ -61,6 +65,7 @@ Each numbered item is one or more commits, and `./scripts/test.sh all` passes af
 5. **macOS 14 for AppComposition.** The platform, the one deprecated `onChange`, the two availability checks; then `HouseTracking`, `LegacyForm`, `usesObservation`, the 43 declarations and the test of the macOS 13 path, which no longer exists. `house-style.md`, `composition.md`, `application-shell.md` and `verification.md` follow.
 6. **Test helpers, no assertion removed.** One OpenSSH fixture in `RelayTransport` that both transport and mobile tests use, with the termination-handler wait; the reader's tests use the shared quiet window where the pictures come out identical; one `waitUntil` per kind with each call's own time limit; lock boxes become the system lock.
 7. **Code nothing calls.** Checked again at that commit, after Tasks 109 to 112: the `ReaderRemotePreviews-v1` purge, `RemoteFolderIndex.Node.count`, `RemoteFileEntry.id`, `RemoteLocation.key`; then whatever of the upload phases, `startHosts`, `ReaderShutdown.request(reply:)`, `treeFiles`, `folderChoices`, the selection counts, `RemoteFolderIndex.rows` and `RemoteScanSnapshot.photos` those tasks did not take into use. Code only tests call moves to test support with its assertions; an assertion goes only when the thing it asserts is gone, and each is listed in the verification record.
+8. **The broker compares remote paths by byte**, as the reader and the mobile app do: the comments, document statistics, archive and delete checks in `RemoteFileBroker.swift` and `RemoteFileRules.validPath`. No check may accept a path it refused before except a name that starts with a combining mark inside the opened folder; two Unicode spellings of one root no longer count as equal. Tests for each check, with a name that starts with a combining mark, a root in the other Unicode form, `.`, `..`, an empty part and a trailing slash.
 
 ## Acceptance
 
