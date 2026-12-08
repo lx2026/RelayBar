@@ -171,12 +171,15 @@ private struct FileRow: View {
       if photo.format == .markdown || photo.format == .html {
         SourceSwitch(store: store, renderer: store.documentRenderer).padding(.leading, 12)
       }
-      if photo.format.isDocument {
+      switch photo.format.viewer {
+      case .page:
         DocumentProgress(renderer: store.documentRenderer, path: store.documentPath(photo), location: store.documentLocation)
+      case .image, .video: EmptyView()
       }
       Spacer(minLength: 12)
-      if photo.format.isDocument {
-        CommentsButton(comments: store.previews.comments, documentPath: store.documentPath(photo))
+      switch photo.format.viewer {
+      case .page: CommentsButton(comments: store.previews.comments, documentPath: store.documentPath(photo))
+      case .image, .video: EmptyView()
       }
       if store.isSelecting {
         Button("Done", action: store.toggleSelectMode).buttonStyle(TextButtonStyle(isOn: true))
@@ -256,8 +259,11 @@ struct MoreActions: View {
         .help("Download full-resolution original")
     }
     Button("Full Screen", action: store.toggleFullScreen).disabled(!store.canInspect)
-    if store.viewMode == .inspect, store.selectedPhoto?.format.isDocument == true {
-      DocumentHistoryItems(renderer: store.documentRenderer)
+    if store.viewMode == .inspect, let photo = store.selectedPhoto {
+      switch photo.format.viewer {
+      case .page: DocumentHistoryItems(renderer: store.documentRenderer)
+      case .image, .video: EmptyView()
+      }
     }
     Button("Open in Default App", action: store.openSelectedInDefaultApp).disabled(!store.canOpenSelectedInDefaultApp)
     Divider()
@@ -281,14 +287,23 @@ private struct FileView: View {
   /// A view filling the file's place, for the window and the area to picture.
   @State private var anchor = ViewAnchor()
   private var shown: PhotoItem {
-    guard let current, current.format.isDocument != photo.format.isDocument else { return photo }
+    guard let current, Self.place(current) != Self.place(photo) else { return photo }
     return current
+  }
+  /// Where a file is shown: the page viewer or the stage. A change of place is what the held picture covers.
+  private enum Place { case reader, stage }
+  private static func place(_ photo: PhotoItem) -> Place {
+    switch photo.format.viewer {
+    case .page: .reader
+    case .image, .video: .stage
+    }
   }
   var body: some View {
     ZStack {
-      if shown.format.isDocument {
+      switch Self.place(shown) {
+      case .reader:
         DocumentReader(store: store, renderer: store.documentRenderer, photo: shown, showsRail: showsRail)
-      } else {
+      case .stage:
         MediaStage(photo: shown, store: store, showsRail: showsRail)
       }
       if let held {
@@ -304,9 +319,9 @@ private struct FileView: View {
     .onAppear { current = photo; store.noteDisplayed(photo) }
     .onChange(of: photo.contentID) { _, _ in store.noteDisplayed(photo) }
     .onChange(of: photo.id) { _, _ in
-      guard let before = current, before.format.isDocument != photo.format.isDocument, Motion.fade(Motion.content) != nil,
+      guard let before = current, Self.place(before) != Self.place(photo), Motion.fade(Motion.content) != nil,
             let place = anchor.view, let root = place.window?.contentView else { current = photo; return }
-      Task { await hold(from: before.format.isDocument, area: place.convert(place.bounds, to: root), in: root, before: before) }
+      Task { await hold(from: Self.place(before) == .reader, area: place.convert(place.bounds, to: root), in: root, before: before) }
     }
   }
 

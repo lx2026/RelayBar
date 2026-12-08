@@ -24,7 +24,6 @@ public enum PhotoFormat: String, Codable, CaseIterable, Sendable {
   public var isVideo: Bool { viewer == .video }
   public var isImage: Bool { viewer == .image }
   public var isMedia: Bool { isImage || isVideo }
-  public var isDocument: Bool { !isMedia }
   public var symbol: String { isVideo ? "play.rectangle" : isImage ? "photo" : self == .html ? "globe" : self == .file ? "doc" : "doc.text" }
 
   public init?(pathExtension: String) {

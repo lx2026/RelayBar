@@ -145,17 +145,20 @@ struct ReaderScreen: View {
               Button {
                 openFolder((path as NSString).deletingLastPathComponent)
               } label: {
-                Text(
-                  doc.isImage
-                    ? imageCaption(path, position: facts[path]?.position ?? position)
-                    : displayPath(
+                Text({
+                  switch doc.viewer {
+                  case .image: imageCaption(path, position: facts[path]?.position ?? position)
+                  case .page, .video:
+                    displayPath(
                       (path as NSString).deletingLastPathComponent,
                       home: profiles.value.homeFolders?[profile.id])
-                ).secondaryText().lineLimit(1).frame(minHeight: 44)
+                  }
+                }()).secondaryText().lineLimit(1).frame(minHeight: 44)
               }.accessibilityLabel("Open folder " + (path as NSString).deletingLastPathComponent)
             }
             Spacer()
-            if doc.isImage {
+            switch doc.viewer {
+            case .image:
               if let actions = core.runtime.service(FileActions.self, realm: profile.realm) {
                 Entries(registry: actions) { entries in
                   if let favourite = entries.first(where: { $0.id == "favourite" }) {
@@ -171,39 +174,41 @@ struct ReaderScreen: View {
                   }
                 }
               }
-            } else if doc.html != nil {
-              if pad && !split && width >= 700 {
-                HStack(spacing: 0) {
-                  ForEach([false, true], id: \.self) { value in
-                    Button {
-                      source = value
-                    } label: {
-                      Text(value ? "Source" : "Rendered").mobileFont(13, .semibold)
-                        .padding(.horizontal, 12).frame(height: 30)
-                        .background(
-                          value == source ? HouseColor.card : Color.clear,
-                          in: RoundedRectangle(cornerRadius: 7))
-                    }.accessibilityAddTraits(value == source ? .isSelected : [])
-                  }
-                }.padding(2).background(HouseColor.fill, in: RoundedRectangle(cornerRadius: 9))
-              } else if !split {
-                HStack(spacing: 0) {
-                  if !pad && !doc.isHTML {
-                    Button {
-                      outline = true
-                    } label: {
-                      Glyph("list.bullet").frame(width: 44, height: 44)
+            case .page, .video:
+              if doc.html != nil {
+                if pad && !split && width >= 700 {
+                  HStack(spacing: 0) {
+                    ForEach([false, true], id: \.self) { value in
+                      Button {
+                        source = value
+                      } label: {
+                        Text(value ? "Source" : "Rendered").mobileFont(13, .semibold)
+                          .padding(.horizontal, 12).frame(height: 30)
+                          .background(
+                            value == source ? HouseColor.card : Color.clear,
+                            in: RoundedRectangle(cornerRadius: 7))
+                      }.accessibilityAddTraits(value == source ? .isSelected : [])
                     }
-                    .accessibilityLabel("On this page")
-                  }
-                  Button {
-                    source.toggle()
-                  } label: {
-                    Glyph(
-                      source ? "doc.richtext" : "chevron.left.forwardslash.chevron.right"
-                    ).frame(width: 44, height: 44)
-                  }.accessibilityLabel(source ? "Show rendered" : "Show source")
-                }.buttonStyle(.plain).card(22)
+                  }.padding(2).background(HouseColor.fill, in: RoundedRectangle(cornerRadius: 9))
+                } else if !split {
+                  HStack(spacing: 0) {
+                    if !pad && !doc.isHTML {
+                      Button {
+                        outline = true
+                      } label: {
+                        Glyph("list.bullet").frame(width: 44, height: 44)
+                      }
+                      .accessibilityLabel("On this page")
+                    }
+                    Button {
+                      source.toggle()
+                    } label: {
+                      Glyph(
+                        source ? "doc.richtext" : "chevron.left.forwardslash.chevron.right"
+                      ).frame(width: 44, height: 44)
+                    }.accessibilityLabel(source ? "Show rendered" : "Show source")
+                  }.buttonStyle(.plain).card(22)
+                }
               }
             }
             if pad, width < 1000 || focused, doc.html != nil, !doc.isHTML, !source {

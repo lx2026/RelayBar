@@ -31,7 +31,7 @@ final class DocumentPreviewTests: XCTestCase {
     XCTAssertEqual(Set(scan.photos.map(\.name)), ["result.png", "result.md", "result.html"])
     XCTAssertEqual(scan.files.count, 6)
     XCTAssertEqual(scan.photos.first { $0.name == "result.png" }?.companions.map { $0.url.lastPathComponent }, ["result.prompt.json", "result.qqq.txt"])
-    XCTAssertTrue(scan.photos.filter { $0.format.isDocument }.allSatisfy { $0.companions.isEmpty })
+    XCTAssertTrue(scan.photos.filter { $0.format.viewer == .page }.allSatisfy { $0.companions.isEmpty })
     XCTAssertNotNil(scan.files.first { $0.name == "result.qqq.txt" }?.companionOwnerID)
     let document = try XCTUnwrap(scan.photos.first { $0.name == "result.html" })
     _ = try ArchiveService.archive(document, root: root)

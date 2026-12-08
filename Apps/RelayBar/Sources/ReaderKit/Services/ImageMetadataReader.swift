@@ -7,9 +7,11 @@ public enum ImageMetadataReader {
   public static func read(photo: PhotoItem, remoteClient: (any RemoteFileReading)? = nil,
                           remotePreview: (any RemotePreviewServing)? = nil,
                           videoMetadata: VideoMetadataReader = VideoMetadataReader()) async -> ImageMetadata {
-    if photo.format.isDocument {
+    switch photo.format.viewer {
+    case .page:
       return ImageMetadata(identity: [MetadataRow(label: "Type", value: photo.format.rawValue),
         MetadataRow(label: "File size", value: ByteCountFormatter.string(fromByteCount: photo.fileSize, countStyle: .file))])
+    case .image, .video: break
     }
     if let remote = photo.remote {
       guard let remoteClient else { return ImageMetadata() }

@@ -718,9 +718,13 @@ struct NativeContactSheet: NSViewRepresentable {
   func configure(_ photo: PhotoItem, favorite: Bool, changed: Bool, active: Bool, selecting: Bool, pixelSize: Int,
                  previews: ReaderComposition, companion: String?, cacheImage: Bool = true) {
     let settingsID = previews.settingsID(for: photo)
+    let drawsPage = switch photo.format.viewer {
+    case .page: true
+    case .image, .video: false
+    }
     if renderedPhoto == photo, renderedCompanion == companion, previewSettingsID == settingsID,
        card.favorite == favorite, card.changed == changed, card.selecting == selecting, card.active == active,
-       photo.format.isDocument || max(loadedPixels, requestedPixels) >= pixelSize { return }
+       drawsPage || max(loadedPixels, requestedPixels) >= pixelSize { return }
     renderedPhoto = photo
     renderedCompanion = companion
     card.favorite = favorite
@@ -742,7 +746,7 @@ struct NativeContactSheet: NSViewRepresentable {
       card.picture = nil
       card.chip = photo.format.isVideo ? .duration(nil) : nil
     }
-    if photo.format.isDocument {
+    if drawsPage {
       cancelLoad()
       card.kind = .document(ThumbnailCard.Page(photo))
       card.chip = .kind(photo.kindChip)

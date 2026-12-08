@@ -219,7 +219,11 @@ public actor RelayRemoteClient: RemoteAssetServing {
     return value.url!
   }
   private func key(_ photo: PhotoItem, _ entry: HostEntry) -> String {
-    "\(photo.id)|\(photo.format.isDocument ? entry.fingerprint ?? entry.modified : photo.remote!.listingID.uuidString)|\(entry.path)"
+    let version = switch photo.format.viewer {
+    case .page: entry.fingerprint ?? entry.modified
+    case .image, .video: photo.remote!.listingID.uuidString
+    }
+    return "\(photo.id)|\(version)|\(entry.path)"
   }
   public func cachedMedia(_ photo: PhotoItem) -> PhotoItem? {
     guard !stopped, let remote = photo.remote, let value = cache[key(photo, remote.entry)],

@@ -80,8 +80,8 @@ package struct ReadDocument: Identifiable, Sendable {
     ImageDetails.interpret(pngText: details, flattened: cameraFields)
   }
   package var imagePrompt: String? { imageDetails.prompt }
-  package var isHTML = false
-  package var isImage = false
+  /// An HTML file, shown as its own page with its scripts and the host's internet permission.
+  package var isHTML: Bool { format == .html }
   package var changed = false
   package var position = ReadingPosition()
 }
@@ -128,7 +128,8 @@ package enum Format: String, CaseIterable, Sendable {
     case .image: limit = PreviewLimits.original
     // JSON over the formatting limit still opens, as text.
     case .markdown, .html, .text, .json: limit = PreviewLimits.document
-    default: limit = StructuredPreview.limit
+    // A video is not read into the cache: it is fetched for the player, by its own limit.
+    case .notebook, .table, .video: limit = StructuredPreview.limit
     }
     return .init(
       id: rawValue, title: rawValue.capitalized, extensions: extensions,
@@ -148,7 +149,6 @@ package enum Format: String, CaseIterable, Sendable {
       else {
         throw CompositionError("No image preview.")
       }
-      doc.isImage = true
       doc.details = PNGTextReader.read(data: file.data)
       if let w = props[kCGImagePropertyPixelWidth as String],
         let h = props[kCGImagePropertyPixelHeight as String]
@@ -171,7 +171,6 @@ package enum Format: String, CaseIterable, Sendable {
     }
     switch self {
     case .html:
-      doc.isHTML = true
       doc.html = source
     case .notebook: doc.html = try StructuredPreview.notebook(file.data)
     case .table:
@@ -295,7 +294,8 @@ struct ReadRequest {
         form: prefs.value.enabled(PaperAppearance.plugin, host: profile.id) ? .paper : .standard))
     var doc = preview.content
     await preview.close()
-    if doc.isImage {
+    switch doc.viewer {
+    case .image:
       let folder = (path as NSString).deletingLastPathComponent
       let names = (try? await files.list(folder))?.filter { !$0.stamp.directory }.map(\.name) ?? []
       let owners = names.filter { AssetCompanionNames.isMedia($0, extendedImages: extendedImages) }
@@ -318,6 +318,7 @@ struct ReadRequest {
           doc.details[name] = clipped
         }
       }
+    case .page, .video: break
     }
     try Task.checkCancellation()
     if let previous = prefs.value.history.first(where: {

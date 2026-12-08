@@ -62,12 +62,17 @@ public final class LibraryStore: ObservableObject {
   public var showsInfo: Bool {
     guard let photo = selectedPhoto else { return showsMediaInfo }
     if photo.format == .markdown { return showsDocumentOutline }
-    return photo.format.isDocument ? showsDocumentInfo : showsMediaInfo
+    switch photo.format.viewer {
+    case .page: return showsDocumentInfo
+    case .image, .video: return showsMediaInfo
+    }
   }
   public func toggleInfo() {
-    if selectedPhoto?.format == .markdown { showsDocumentOutline.toggle() }
-    else if selectedPhoto?.format.isDocument == true { showsDocumentInfo.toggle() }
-    else { enqueuePreference { $0.showsMediaInfo.toggle() } }
+    if selectedPhoto?.format == .markdown { showsDocumentOutline.toggle(); return }
+    switch selectedPhoto?.format.viewer {
+    case .page: showsDocumentInfo.toggle()
+    case .image, .video, nil: enqueuePreference { $0.showsMediaInfo.toggle() }
+    }
   }
   /// Rendered or Source for Markdown and HTML. Starts as Rendered and holds while the app runs.
   public func setShowsDocumentSource(_ value: Bool) {
@@ -1701,7 +1706,11 @@ public final class LibraryStore: ObservableObject {
   /// Brings the search field into view, leaving the full-screen viewer and showing the folders column, then
   /// gives it the focus once it exists.
   public var showsSearchableDocument: Bool {
-    viewMode == .inspect && selectedPhoto?.format.isDocument == true && !selectionMissing &&
+    let findsText = switch selectedPhoto?.format.viewer {
+    case .page: true
+    case .image, .video, nil: false
+    }
+    return viewMode == .inspect && findsText && !selectionMissing &&
       !isReadingFolder && folderReadError == nil && remoteError == nil && isSearchAvailable
   }
 
@@ -1877,7 +1886,11 @@ public final class LibraryStore: ObservableObject {
     // Refresh, and Retry with it, is when a host found to have no Python 3 is asked again.
     let recheck: HostSource? = isLimitedHost ? remoteSource : nil
     let library = previews.remoteLibrary.feature
-    if selectedPhoto?.format.isDocument == true, canRefresh, filter != .archive {
+    let refreshesPage = switch selectedPhoto?.format.viewer {
+    case .page: true
+    case .image, .video, nil: false
+    }
+    if refreshesPage, canRefresh, filter != .archive {
       let path = selectedFolderPath, rootID = activeRootID
       let remote = remoteFolders, local = localFolders
       // Icons mode with Subfolders on scans again too, so the incomplete-scan notice's Retry always retries.

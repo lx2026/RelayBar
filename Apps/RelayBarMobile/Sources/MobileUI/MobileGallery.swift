@@ -116,7 +116,7 @@
           scriptPort: core.runtime.port(HTMLScripts.self, realm: profile.realm),
           files: workspace.files, galleryHeadings: headings, galleryInternet: internet,
           galleryNotice: notice, galleryFetched: fetched,
-          galleryImage: doc.isImage ? image : page, document: doc, comments: review, find: find)
+          galleryImage: { switch doc.viewer { case .image: image; case .page, .video: page } }(), document: doc, comments: review, find: find)
       }
       func chrome(_ view: some View, path: String, back: Bool = true, state: HostState = .connected)
         -> AnyView

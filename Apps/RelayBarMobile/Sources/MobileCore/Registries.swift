@@ -146,7 +146,10 @@ struct PromptSearchFeature: Feature {
   func run(_ context: FeatureContext) async throws {
     try observers.register(
       .init(id: "image-prompt") { doc, preferences in
-        guard doc.isImage else { return }
+        switch doc.viewer {
+        case .image: break
+        case .page, .video: return
+        }
         var prompts = preferences.prompts ?? [:]
         prompts[host, default: [:]][doc.path] = doc.imagePrompt.map { String($0.prefix(4096)) }
         preferences.prompts = prompts
