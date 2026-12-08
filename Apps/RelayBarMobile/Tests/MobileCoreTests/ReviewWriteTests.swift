@@ -2,6 +2,7 @@
 import CompositionFixtures
 import DocumentReview
 import Foundation
+import OpenSSHTestServer
 import RelayTransport
 import Testing
 @testable import MobileCore
@@ -59,7 +60,7 @@ private struct FixtureSigner: SSHSigner {
 }
 
 @Test @MainActor func selectedPassageWritesSharedFormatAndConcurrentEditIsReapplied() async throws {
-  let peer = try OpenSSHFixture()
+  let peer = try OpenSSHFixture(forwarding: false)
   defer { peer.cleanup() }
   try await peer.start()
   var configuration = SessionConfiguration(host: "127.0.0.1", port: peer.port, username: NSUserName()) { _ in true }
@@ -119,7 +120,7 @@ private struct FixtureSigner: SSHSigner {
 /// Only `.relaybar` is looked in over SFTP. Comments kept beside a document under any other folder name, such as one
 /// an earlier build wrote, show nothing and are neither moved nor changed, also when a comment is added.
 @Test @MainActor func commentsUnderAnotherFolderNameAreNeitherReadNorChangedOverSFTP() async throws {
-  let peer = try OpenSSHFixture()
+  let peer = try OpenSSHFixture(forwarding: false)
   defer { peer.cleanup() }
   try await peer.start()
   var configuration = SessionConfiguration(host: "127.0.0.1", port: peer.port, username: NSUserName()) { _ in true }
@@ -147,7 +148,7 @@ private struct FixtureSigner: SSHSigner {
 /// A document whose name starts with a combining mark keeps its comments beside it, and a reserved folder followed by
 /// such a name is still refused: the path is split on the byte "/".
 @Test @MainActor func reviewPathsSplitOnTheSlashByte() async throws {
-  let peer = try OpenSSHFixture()
+  let peer = try OpenSSHFixture(forwarding: false)
   defer { peer.cleanup() }
   try await peer.start()
   var configuration = SessionConfiguration(host: "127.0.0.1", port: peer.port, username: NSUserName()) { _ in true }

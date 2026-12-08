@@ -2,6 +2,7 @@ import PreviewSupport
 import Composition
 import CryptoKit
 import Foundation
+import OpenSSHTestServer
 import HouseStyle
 import MarkdownRendering
 import RelayTransport
@@ -209,7 +210,7 @@ private struct FakeConnection: HostConnection {
   }
 
   @Test @MainActor func openSSHContinueReading() async throws {
-    let server = try OpenSSHFixture()
+    let server = try OpenSSHFixture(forwarding: false)
     defer { server.cleanup() }
     try await server.start()
     let url = server.folder.appending(path: "report.md")

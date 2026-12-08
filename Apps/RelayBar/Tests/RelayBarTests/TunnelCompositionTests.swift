@@ -14,7 +14,7 @@ final class TunnelCompositionTests: XCTestCase {
         let store = try XCTUnwrap(fixture.app.store)
         XCTAssertEqual(store.maxRetryAttempts, 2, "The imported preference is applied when the store loads")
         store.start(a)
-        let running = await waitUntil { store.phase(for: a) == .running }
+        let running = await waitUntil(seconds: 5) { store.phase(for: a) == .running }
         XCTAssertTrue(running)
         let generation = try XCTUnwrap(fixture.app.runtime.status("tunnels")?.generation)
         try await fixture.app.setRetryLimit(0)
@@ -33,7 +33,7 @@ final class TunnelCompositionTests: XCTestCase {
         await fixture.app.start()
         let store = try XCTUnwrap(fixture.app.store)
         store.start(a)
-        let retrying = await waitUntil {
+        let retrying = await waitUntil(seconds: 5) {
             if case .retrying(let attempt, _, _, _) = store.phase(for: a) { return attempt == 1 }
             return false
         }
@@ -46,7 +46,7 @@ final class TunnelCompositionTests: XCTestCase {
         XCTAssertEqual(store.maxRetryAttempts, 2)
         try FileManager.default.removeItem(at: backup)
         try await fixture.app.setRetryLimit(5)
-        let next = await waitUntil {
+        let next = await waitUntil(seconds: 5) {
             if case .retrying(let attempt, let limit, _, _) = store.phase(for: a) { return attempt == 2 && limit == 5 }
             return false
         }
@@ -69,20 +69,20 @@ final class TunnelCompositionTests: XCTestCase {
         await fixture.app.start()
         let store = try XCTUnwrap(fixture.app.store)
         store.start(a); store.start(outside)
-        let initiallyRunning = await waitUntil { store.phase(for: a) == .running && store.phase(for: outside) == .running }
+        let initiallyRunning = await waitUntil(seconds: 5) { store.phase(for: a) == .running && store.phase(for: outside) == .running }
         XCTAssertTrue(initiallyRunning)
 
         store.startGroup("Work")
         store.move(b, toGroup: "Personal")
         store.renameGroup("Work", to: "Client")
-        let startedFromSnapshot = await waitUntil { store.phase(for: b) == .running }
+        let startedFromSnapshot = await waitUntil(seconds: 5) { store.phase(for: b) == .running }
         XCTAssertTrue(startedFromSnapshot)
         XCTAssertEqual(try fixture.masterCount(), 3, "The already running member is not relaunched")
         let failure = store.phase(for: unsafe)
         guard case .failed = failure else { return XCTFail("Unsafe member did not fail independently") }
 
         store.restartGroup("Client")
-        let restarted = await waitUntil { store.phase(for: a) == .running && (try? fixture.masterCount()) == 4 }
+        let restarted = await waitUntil(seconds: 5) { store.phase(for: a) == .running && (try? fixture.masterCount()) == 4 }
         XCTAssertTrue(restarted)
         XCTAssertEqual(store.phase(for: unsafe), failure)
         store.stopGroup("Client")
@@ -107,7 +107,7 @@ final class TunnelCompositionTests: XCTestCase {
         let parent = try XCTUnwrap(fixture.app.runtime.status("tunnels")?.generation)
         let savedPreferences = try Data(contentsOf: fixture.preferencesURL)
         store.startGroup("Work")
-        let running = await waitUntil { store.phase(for: a) == .running && store.phase(for: b) == .running }
+        let running = await waitUntil(seconds: 5) { store.phase(for: a) == .running && store.phase(for: b) == .running }
         XCTAssertTrue(running)
 
         store.move(a, toGroup: "Personal")
@@ -123,7 +123,7 @@ final class TunnelCompositionTests: XCTestCase {
         XCTAssertEqual(store.phase(for: a), .stopped)
         XCTAssertEqual(store.phase(for: b), .running)
         store.start(a)
-        let resumed = await waitUntil { store.phase(for: a) == .running }
+        let resumed = await waitUntil(seconds: 5) { store.phase(for: a) == .running }
         XCTAssertTrue(resumed)
         XCTAssertEqual(store.phase(for: b), .running)
         XCTAssertEqual(try fixture.masterCount(), 3)
@@ -139,16 +139,16 @@ final class TunnelCompositionTests: XCTestCase {
         await fixture.app.start()
         let store = try XCTUnwrap(fixture.app.store)
         store.startGroup("Work")
-        let running = await waitUntil { store.phase(for: a) == .running && store.phase(for: b) == .running }
+        let running = await waitUntil(seconds: 5) { store.phase(for: a) == .running && store.phase(for: b) == .running }
         XCTAssertTrue(running)
         var edited = a
         edited.sshHost = "replacement.invalid"
         store.update(edited)
         store.start(edited)
-        let editedRunning = await waitUntil { store.phase(for: edited) == .running }
+        let editedRunning = await waitUntil(seconds: 5) { store.phase(for: edited) == .running }
         XCTAssertTrue(editedRunning)
         store.delete(edited); store.add(edited); store.start(edited)
-        let replacedRunning = await waitUntil { store.phase(for: edited) == .running && store.terminatingSSHProcessCount == 0 }
+        let replacedRunning = await waitUntil(seconds: 5) { store.phase(for: edited) == .running && store.terminatingSSHProcessCount == 0 }
         XCTAssertTrue(replacedRunning)
         XCTAssertEqual(store.phase(for: b), .running)
         XCTAssertEqual(try fixture.masterCount(), 4)
@@ -162,7 +162,7 @@ final class TunnelCompositionTests: XCTestCase {
         await fixture.app.start()
         let store = try XCTUnwrap(fixture.app.store)
         store.start(a)
-        let retrying = await waitUntil {
+        let retrying = await waitUntil(seconds: 5) {
             if case .retrying(let attempt, _, _, _) = store.phase(for: a) { return attempt == 1 }
             return false
         }
@@ -171,7 +171,7 @@ final class TunnelCompositionTests: XCTestCase {
         store.renameGroup("Work", to: "Client")
         store.move(a, toGroup: "Operations")
         XCTAssertEqual(store.phase(for: a), first)
-        let next = await waitUntil {
+        let next = await waitUntil(seconds: 5) {
             if case .retrying(let attempt, _, _, _) = store.phase(for: a) { return attempt == 2 }
             return false
         }
@@ -187,7 +187,7 @@ final class TunnelCompositionTests: XCTestCase {
         await fixture.app.start()
         let store = try XCTUnwrap(fixture.app.store)
         store.openInBrowser(a)
-        let opened = await waitUntil { fixture.opened.urls.count == 1 }
+        let opened = await waitUntil(seconds: 5) { fixture.opened.urls.count == 1 }
         XCTAssertTrue(opened)
         XCTAssertEqual(store.phase(for: a), .running)
         XCTAssertEqual(try fixture.masterCount(), 1)
@@ -207,14 +207,6 @@ final class TunnelCompositionTests: XCTestCase {
     private func profile(_ name: String, port: Int) -> Tunnel {
         Tunnel(name: name, localPort: port, destinationHost: "127.0.0.1", destinationPort: 80,
             sshHost: "fixture.invalid", groupTag: "Work")
-    }
-
-    private func waitUntil(_ condition: () -> Bool) async -> Bool {
-        for _ in 0..<500 {
-            if condition() { return true }
-            try? await Task.sleep(for: .milliseconds(10))
-        }
-        return condition()
     }
 }
 

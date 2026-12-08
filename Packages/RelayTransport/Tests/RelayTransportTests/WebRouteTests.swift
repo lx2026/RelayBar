@@ -1,5 +1,6 @@
 #if os(macOS)
 import Foundation
+import OpenSSHTestServer
 import NIOCore
 import NIOPosix
 import os

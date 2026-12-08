@@ -452,11 +452,7 @@ final class CommentAccuracyTests: XCTestCase {
     }
 
     func waitFor(_ what: String, seconds: Double = 90, _ condition: () async throws -> Bool) async throws {
-      let deadline = ContinuousClock.now + .milliseconds(Int(seconds * 1_000))
-      while try await !condition() {
-        guard ContinuousClock.now < deadline else { XCTFail("Timed out waiting for \(what)"); throw CancellationError() }
-        try await Task.sleep(for: .milliseconds(20))
-      }
+      try await waitUntil(seconds: seconds, every: .milliseconds(20), failing: "Timed out waiting for \(what)", condition)
     }
 
     /// Runs `action`, waits for the page it starts to finish, and installs the measuring driver in it.

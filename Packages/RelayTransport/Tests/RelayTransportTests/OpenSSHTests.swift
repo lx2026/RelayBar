@@ -1,6 +1,7 @@
 #if os(macOS)
 import CryptoKit
 import Foundation
+import OpenSSHTestServer
 import NIOCore
 import NIOTransportServices
 import Testing

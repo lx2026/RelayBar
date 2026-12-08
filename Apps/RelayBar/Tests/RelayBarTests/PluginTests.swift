@@ -156,7 +156,7 @@ final class PluginTests: XCTestCase {
         XCTAssertNotNil(fixture.app.reader)
         XCTAssertFalse(fixture.app.readerWindowOpen, "the file window stays closed")
         XCTAssertFalse(fixture.app.readerWindow.window?.isVisible ?? false)
-        let mapped = await waitUntil {
+        let mapped = await waitUntil(seconds: 4) {
             [RelayPlugins.comments, RelayPlugins.promptSearch].allSatisfy { composer.node($0.features.first) != nil }
         }
         XCTAssertTrue(mapped, "the reader's features reach the map: \(composer.graph.nodes.map(\.id))")
@@ -182,16 +182,16 @@ final class PluginTests: XCTestCase {
         let profile = makeProfile(port: 43_310)
         store.add(profile)
         store.start(profile)
-        let waiting = await waitUntil { self.attempt(store.phase(for: profile)) == 1 }
+        let waiting = await waitUntil(seconds: 4) { self.attempt(store.phase(for: profile)) == 1 }
         XCTAssertTrue(waiting)
-        let listening = await waitUntil { events.started == 1 }
+        let listening = await waitUntil(seconds: 4) { events.started == 1 }
         XCTAssertTrue(listening)
 
         // Each event makes the attempt the profile was waiting for at once; when it fails, the next one is
         // numbered exactly as it would have been at the end of the 60-second backoff.
         for next in 2...3 {
             events.send()
-            let advanced = await waitUntil { self.attempt(store.phase(for: profile)) == next }
+            let advanced = await waitUntil(seconds: 4) { self.attempt(store.phase(for: profile)) == next }
             XCTAssertTrue(advanced, "attempt \(next - 1) ran on the event")
             XCTAssertEqual(masterCount(ssh), next)
             guard case .retrying(_, let maximum, let delay, _) = store.phase(for: profile) else {
@@ -201,7 +201,7 @@ final class PluginTests: XCTestCase {
             XCTAssertEqual(delay, 60)
         }
         events.send()
-        let exhausted = await waitUntil { self.isFailed(store.phase(for: profile)) }
+        let exhausted = await waitUntil(seconds: 4) { self.isFailed(store.phase(for: profile)) }
         XCTAssertTrue(exhausted)
         guard case .failed(let message) = store.phase(for: profile) else { return XCTFail("Expected the budget to run out") }
         XCTAssertTrue(message.contains("Automatic retry stopped after 3 attempts."), message)
@@ -216,14 +216,14 @@ final class PluginTests: XCTestCase {
         let profile = makeProfile(port: 43_311)
         store.add(profile)
         store.start(profile)
-        let waiting = await waitUntil { self.attempt(store.phase(for: profile)) == 1 && events.started == 1 }
+        let waiting = await waitUntil(seconds: 4) { self.attempt(store.phase(for: profile)) == 1 && events.started == 1 }
         XCTAssertTrue(waiting)
 
         events.send()
         try await Task.sleep(for: .milliseconds(50))
         events.send()
         XCTAssertEqual(masterCount(ssh), 1, "Nothing runs before the debounce wait ends")
-        let advanced = await waitUntil { self.attempt(store.phase(for: profile)) == 2 }
+        let advanced = await waitUntil(seconds: 4) { self.attempt(store.phase(for: profile)) == 2 }
         XCTAssertTrue(advanced)
         try await Task.sleep(for: .milliseconds(400))
         XCTAssertEqual(masterCount(ssh), 2)
@@ -243,18 +243,18 @@ final class PluginTests: XCTestCase {
             store.add(profile)
             store.start(profile)
         }
-        let bothWaiting = await waitUntil {
+        let bothWaiting = await waitUntil(seconds: 4) {
             self.attempt(store.phase(for: waiting)) == 1 && self.attempt(store.phase(for: stopped)) == 1
         }
         XCTAssertTrue(bothWaiting)
         store.stop(stopped)
         let failure = store.phase(for: failed)
         XCTAssertTrue(isFailed(failure))
-        let listening = await waitUntil { events.started == 1 }
+        let listening = await waitUntil(seconds: 4) { events.started == 1 }
         XCTAssertTrue(listening)
 
         events.send()
-        let advanced = await waitUntil { self.attempt(store.phase(for: waiting)) == 2 }
+        let advanced = await waitUntil(seconds: 4) { self.attempt(store.phase(for: waiting)) == 2 }
         XCTAssertTrue(advanced)
         XCTAssertEqual(store.phase(for: stopped), .stopped)
         XCTAssertEqual(store.phase(for: failed), failure)
@@ -269,7 +269,7 @@ final class PluginTests: XCTestCase {
         let profile = makeProfile(port: 43_315)
         store.add(profile)
         store.start(profile)
-        let waiting = await waitUntil { self.attempt(store.phase(for: profile)) == 1 && events.started == 1 }
+        let waiting = await waitUntil(seconds: 4) { self.attempt(store.phase(for: profile)) == 1 && events.started == 1 }
         XCTAssertTrue(waiting)
 
         events.send()
@@ -296,7 +296,7 @@ final class PluginTests: XCTestCase {
         XCTAssertEqual(masterCount(ssh), 0)
 
         runtime.start(profile)
-        let running = await waitUntil { runtime.phase == .running }
+        let running = await waitUntil(seconds: 4) { runtime.phase == .running }
         XCTAssertTrue(running)
         runtime.retryNow()
         XCTAssertEqual(runtime.phase, .running)
@@ -324,7 +324,7 @@ final class PluginTests: XCTestCase {
         XCTAssertTrue(probe.requested.isEmpty, "A stopped profile is not asked")
 
         store.start(profile)
-        let labelled = await waitUntil { board.labels[web.id] == probe.label }
+        let labelled = await waitUntil(seconds: 4) { board.labels[web.id] == probe.label }
         XCTAssertTrue(labelled)
         XCTAssertEqual(probe.requested, [URL(string: "http://localhost:43320/")!])
         XCTAssertEqual(Array(board.labels.keys), [web.id])
@@ -342,7 +342,7 @@ final class PluginTests: XCTestCase {
         let profile = makeProfile(port: 43_323)
         store.add(profile)
         store.setPreviewPhase(.running, for: profile)
-        let labelled = await waitUntil { board.labels[profile.rules[0].id] != nil }
+        let labelled = await waitUntil(seconds: 4) { board.labels[profile.rules[0].id] != nil }
         XCTAssertTrue(labelled)
         XCTAssertEqual(board.labels[profile.rules[0].id]?.caption, "no response")
         XCTAssertNil(app.errorMessage)
@@ -370,12 +370,12 @@ final class PluginTests: XCTestCase {
         let profile = makeProfile(port: 43_325)
         store.add(profile)
         store.setPreviewPhase(.running, for: profile)
-        let asked = await waitUntil { probe.inFlight == 1 }
+        let asked = await waitUntil(seconds: 4) { probe.inFlight == 1 }
         XCTAssertTrue(asked)
 
         store.setPreviewPhase(.stopped, for: profile)
         probe.open()
-        let answered = await waitUntil { probe.inFlight == 0 }
+        let answered = await waitUntil(seconds: 4) { probe.inFlight == 0 }
         XCTAssertTrue(answered)
         try await Task.sleep(for: .milliseconds(100))
         XCTAssertTrue(board.labels.isEmpty)
@@ -393,7 +393,7 @@ final class PluginTests: XCTestCase {
         let profile = Tunnel(name: "Two addresses", sshHost: "fixture.invalid", rules: [loopback, elsewhere])
         store.add(profile)
         store.setPreviewPhase(.running, for: profile)
-        let labelled = await waitUntil { board.labels[loopback.id] != nil }
+        let labelled = await waitUntil(seconds: 4) { board.labels[loopback.id] != nil }
         XCTAssertTrue(labelled)
         try await Task.sleep(for: .milliseconds(100))
         XCTAssertEqual(probe.requested, [URL(string: "http://localhost:43340/")!])
@@ -409,14 +409,14 @@ final class PluginTests: XCTestCase {
         let first = profile.rules[0].id
         store.add(profile)
         store.setPreviewPhase(.running, for: profile)
-        let labelled = await waitUntil { board.labels[first] != nil }
+        let labelled = await waitUntil(seconds: 4) { board.labels[first] != nil }
         XCTAssertTrue(labelled)
 
         let replacement = ForwardingRule.localTCP(port: 43_343, destinationHost: "127.0.0.1", destinationPort: 80)
         profile.rules = [replacement]
         store.update(profile)
         store.setPreviewPhase(.running, for: profile)
-        let relabelled = await waitUntil { board.labels[replacement.id] != nil }
+        let relabelled = await waitUntil(seconds: 4) { board.labels[replacement.id] != nil }
         XCTAssertTrue(relabelled)
         XCTAssertNil(board.labels[first])
         XCTAssertEqual(probe.requested.last, URL(string: "http://localhost:43343/")!)
@@ -433,13 +433,13 @@ final class PluginTests: XCTestCase {
             store.add(profile)
             store.setPreviewPhase(.running, for: profile)
         }
-        let saturated = await waitUntil { probe.inFlight == 4 }
+        let saturated = await waitUntil(seconds: 4) { probe.inFlight == 4 }
         XCTAssertTrue(saturated)
         try await Task.sleep(for: .milliseconds(100))
         XCTAssertEqual(probe.inFlight, 4)
 
         probe.open()
-        let labelled = await waitUntil { board.labels.count == 6 }
+        let labelled = await waitUntil(seconds: 4) { board.labels.count == 6 }
         XCTAssertTrue(labelled)
         XCTAssertEqual(probe.mostInFlight, 4)
         XCTAssertEqual(Set(probe.requested).count, 6)
@@ -617,7 +617,7 @@ final class PluginTests: XCTestCase {
         let profile = makeProfile(port: 43_350)
         store.add(profile)
         store.start(profile)
-        let waiting = await waitUntil { self.attempt(store.phase(for: profile)) == 1 }
+        let waiting = await waitUntil(seconds: 4) { self.attempt(store.phase(for: profile)) == 1 }
         XCTAssertTrue(waiting)
         let launches = masterCount(ssh)
 
@@ -638,7 +638,7 @@ final class PluginTests: XCTestCase {
             store.add(profile)
             store.setPreviewPhase(.running, for: profile)
         }
-        let saturated = await waitUntil { probe.inFlight == 4 }
+        let saturated = await waitUntil(seconds: 4) { probe.inFlight == 4 }
         XCTAssertTrue(saturated)
 
         // Four probes are in flight and two wait for a place. The plugin goes off; the held probes
@@ -789,16 +789,6 @@ final class PluginTests: XCTestCase {
 
     private func masterCount(_ ssh: FakeSSHFixture) -> Int {
         masterInvocationCount((try? String(contentsOf: ssh.logURL, encoding: .utf8)) ?? "")
-    }
-
-    private func waitUntil(_ condition: () -> Bool) async -> Bool {
-        for _ in 0..<400 {
-            if condition() {
-                return true
-            }
-            try? await Task.sleep(for: .milliseconds(10))
-        }
-        return condition()
     }
 }
 

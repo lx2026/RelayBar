@@ -114,7 +114,7 @@ final class TunnelStoreIntegrationTests: XCTestCase {
         )
 
         store.start(profile)
-        let startupFinished = await waitUntil(timeoutIterations: 2_000) {
+        let startupFinished = await waitUntil(seconds: 20) {
             switch store.phase(for: profile) {
             case .running, .failed:
                 true
@@ -279,7 +279,7 @@ final class TunnelStoreIntegrationTests: XCTestCase {
         store.move(profile, toGroup: "Work")
         XCTAssertEqual(store.phase(for: profile), .starting)
 
-        let opened = await waitUntil { !openedURLs.isEmpty }
+        let opened = await waitUntil(seconds: 4) { !openedURLs.isEmpty }
         XCTAssertTrue(opened)
         XCTAssertEqual(store.phase(for: profile), .running)
         let invocationCount = parsedInvocations(
@@ -342,7 +342,7 @@ final class TunnelStoreIntegrationTests: XCTestCase {
         let retrying = makeLocalProfile()
         retryStore.add(retrying)
         retryStore.start(retrying)
-        let enteredRetry = await waitUntil {
+        let enteredRetry = await waitUntil(seconds: 4) {
             if case .retrying = retryStore.phase(for: retrying) { return true }
             return false
         }
@@ -374,7 +374,7 @@ final class TunnelStoreIntegrationTests: XCTestCase {
             store.add(profile)
         }
         store.start(running)
-        let firstMemberRunning = await waitUntil {
+        let firstMemberRunning = await waitUntil(seconds: 4) {
             store.phase(for: running) == .running
         }
         XCTAssertTrue(firstMemberRunning)
@@ -382,7 +382,7 @@ final class TunnelStoreIntegrationTests: XCTestCase {
 
         store.startGroup("work")
 
-        let stoppedMemberStarted = await waitUntil {
+        let stoppedMemberStarted = await waitUntil(seconds: 4) {
             store.phase(for: stopped) == .running
         }
         XCTAssertTrue(stoppedMemberStarted)
@@ -442,7 +442,7 @@ final class TunnelStoreIntegrationTests: XCTestCase {
         guard case .failed = failedPhase else {
             return XCTFail("Expected the invalid member to fail immediately.")
         }
-        let activeMembersSettled = await waitUntil {
+        let activeMembersSettled = await waitUntil(seconds: 4) {
             var isRetrying = false
             if case .retrying = store.phase(for: retrying) { isRetrying = true }
             return isRetrying
@@ -477,12 +477,12 @@ final class TunnelStoreIntegrationTests: XCTestCase {
         // Started one at a time: concurrent launches interleave their blocks
         // in the shared fake-ssh log and the invocation count becomes lossy.
         store.start(active)
-        let firstRunning = await waitUntil {
+        let firstRunning = await waitUntil(seconds: 4) {
             store.phase(for: active) == .running
         }
         XCTAssertTrue(firstRunning)
         store.start(outside)
-        let secondRunning = await waitUntil {
+        let secondRunning = await waitUntil(seconds: 4) {
             store.phase(for: outside) == .running
         }
         XCTAssertTrue(secondRunning)
@@ -490,7 +490,7 @@ final class TunnelStoreIntegrationTests: XCTestCase {
 
         store.restartGroup("Work")
 
-        let restarted = await waitUntil {
+        let restarted = await waitUntil(seconds: 4) {
             store.phase(for: active) == .running
         }
         XCTAssertTrue(restarted)
@@ -525,7 +525,7 @@ final class TunnelStoreIntegrationTests: XCTestCase {
 
         store.startGroup("  work ")
 
-        let bothStarted = await waitUntil {
+        let bothStarted = await waitUntil(seconds: 4) {
             store.phase(for: first) == .running
                 && store.phase(for: second) == .running
         }
@@ -551,7 +551,7 @@ final class TunnelStoreIntegrationTests: XCTestCase {
         store.add(remaining)
         store.start(moved)
         store.start(remaining)
-        let bothRunning = await waitUntil {
+        let bothRunning = await waitUntil(seconds: 4) {
             store.phase(for: moved) == .running
                 && store.phase(for: remaining) == .running
         }
@@ -589,7 +589,7 @@ final class TunnelStoreIntegrationTests: XCTestCase {
 
         store.startGroup("Work")
 
-        let outcomesSettled = await waitUntil {
+        let outcomesSettled = await waitUntil(seconds: 4) {
             var didFail = false
             if case .failed = store.phase(for: failing) { didFail = true }
             return didFail && store.phase(for: healthy) == .running
@@ -617,7 +617,7 @@ final class TunnelStoreIntegrationTests: XCTestCase {
         )
         store.add(profile)
         store.start(profile)
-        let reachedRunning = await waitUntil {
+        let reachedRunning = await waitUntil(seconds: 4) {
             store.phase(for: profile) == .running
         }
         XCTAssertTrue(reachedRunning)
@@ -671,7 +671,7 @@ final class TunnelStoreIntegrationTests: XCTestCase {
 
         store.start(profile)
         defer { store.stop(profile) }
-        let reachedRunning = await waitUntil {
+        let reachedRunning = await waitUntil(seconds: 4) {
             store.phase(for: profile) == .running
         }
         XCTAssertTrue(reachedRunning)
@@ -739,7 +739,7 @@ final class TunnelStoreIntegrationTests: XCTestCase {
 
         store.start(profile)
 
-        let reachedFailure = await waitUntil {
+        let reachedFailure = await waitUntil(seconds: 4) {
             if case .failed = store.phase(for: profile) { return true }
             return false
         }
@@ -775,7 +775,7 @@ final class TunnelStoreIntegrationTests: XCTestCase {
 
         store.start(profile)
 
-        let reachedFailure = await waitUntil {
+        let reachedFailure = await waitUntil(seconds: 4) {
             if case .failed = store.phase(for: profile) { return true }
             return false
         }
@@ -799,7 +799,7 @@ final class TunnelStoreIntegrationTests: XCTestCase {
         let profile = Tunnel(name: "Automatic", sshHost: "server", rules: [rule])
 
         store.start(profile)
-        let firstStartRunning = await waitUntil {
+        let firstStartRunning = await waitUntil(seconds: 4) {
             store.phase(for: profile) == .running
         }
         XCTAssertTrue(firstStartRunning)
@@ -811,7 +811,7 @@ final class TunnelStoreIntegrationTests: XCTestCase {
 
         store.start(profile)
         defer { store.stop(profile) }
-        let secondStartRunning = await waitUntil {
+        let secondStartRunning = await waitUntil(seconds: 4) {
             store.phase(for: profile) == .running
         }
         XCTAssertTrue(secondStartRunning)
@@ -835,7 +835,7 @@ final class TunnelStoreIntegrationTests: XCTestCase {
         let profile = Tunnel(name: "Restart", sshHost: "server", rules: [rule])
 
         store.start(profile)
-        let controlOperationStarted = await waitUntil {
+        let controlOperationStarted = await waitUntil(seconds: 4) {
             let log = (try? String(contentsOf: fixture.logURL, encoding: .utf8)) ?? ""
             return log.contains("ARG:forward")
         }
@@ -848,7 +848,7 @@ final class TunnelStoreIntegrationTests: XCTestCase {
         store.start(profile)
         defer { store.stop(profile) }
 
-        let restarted = await waitUntil(timeoutIterations: 800) {
+        let restarted = await waitUntil(seconds: 8) {
             store.phase(for: profile) == .running
         }
         if case .failed(let message) = store.phase(for: profile) {
@@ -910,7 +910,7 @@ final class TunnelStoreIntegrationTests: XCTestCase {
 
         store.start(tunnel)
 
-        let retriesExhausted = await waitUntil {
+        let retriesExhausted = await waitUntil(seconds: 4) {
             if case .failed = store.phase(for: tunnel) { return true }
             return false
         }
@@ -959,7 +959,7 @@ final class TunnelStoreIntegrationTests: XCTestCase {
             let tunnel = makeLocalProfile()
             store.start(tunnel)
             defer { store.stop(tunnel) }
-            let exhausted = await waitUntil {
+            let exhausted = await waitUntil(seconds: 4) {
                 if case .failed = store.phase(for: tunnel) { return true }
                 return false
             }
@@ -985,7 +985,7 @@ final class TunnelStoreIntegrationTests: XCTestCase {
         let tunnel = makeLocalProfile()
         store.start(tunnel)
         defer { store.stop(tunnel) }
-        let waiting = await waitUntil {
+        let waiting = await waitUntil(seconds: 4) {
             if case .retrying = store.phase(for: tunnel) { return true }
             return false
         }
@@ -1002,7 +1002,7 @@ final class TunnelStoreIntegrationTests: XCTestCase {
         XCTAssertEqual(store.runningCount, 0)
 
         store.start(tunnel)
-        let waitingAgain = await waitUntil {
+        let waitingAgain = await waitUntil(seconds: 4) {
             if case .retrying(let attempt, let maxAttempts, _, _) = store.phase(for: tunnel) {
                 return attempt == 1 && maxAttempts == 2
             }
@@ -1031,7 +1031,7 @@ final class TunnelStoreIntegrationTests: XCTestCase {
         let tunnel = makeLocalProfile()
         store.start(tunnel)
         defer { store.stop(tunnel) }
-        let waiting = await waitUntil {
+        let waiting = await waitUntil(seconds: 4) {
             if case .retrying = store.phase(for: tunnel) { return true }
             return false
         }
@@ -1046,7 +1046,7 @@ final class TunnelStoreIntegrationTests: XCTestCase {
             XCTAssertEqual(delay, 0.2)
             XCTAssertEqual(scheduledAttempts, [1])
         }
-        let secondWait = await waitUntil {
+        let secondWait = await waitUntil(seconds: 4) {
             if case .retrying(let attempt, _, _, _) = store.phase(for: tunnel) { return attempt == 2 }
             return false
         }
@@ -1078,7 +1078,7 @@ final class TunnelStoreIntegrationTests: XCTestCase {
         defer { store.stop(tunnel) }
 
         for expectedLaunches in 1...3 {
-            let connected = await waitUntil {
+            let connected = await waitUntil(seconds: 4) {
                 store.phase(for: tunnel) == .running
                     && self.masterInvocationCount((try? String(contentsOf: fixture.logURL)) ?? "") == expectedLaunches
             }
@@ -1086,7 +1086,7 @@ final class TunnelStoreIntegrationTests: XCTestCase {
             uptime += 59
             try terminateFakeMaster(fixture)
         }
-        let exhausted = await waitUntil {
+        let exhausted = await waitUntil(seconds: 4) {
             if case .failed = store.phase(for: tunnel) { return true }
             return false
         }
@@ -1095,10 +1095,10 @@ final class TunnelStoreIntegrationTests: XCTestCase {
         XCTAssertEqual(masterInvocationCount(try String(contentsOf: fixture.logURL)), 3)
 
         store.start(tunnel)
-        let restarted = await waitUntil { store.phase(for: tunnel) == .running }
+        let restarted = await waitUntil(seconds: 4) { store.phase(for: tunnel) == .running }
         XCTAssertTrue(restarted)
         try terminateFakeMaster(fixture)
-        let retriedAgain = await waitUntil { scheduledAttempts.count == 3 }
+        let retriedAgain = await waitUntil(seconds: 4) { scheduledAttempts.count == 3 }
         XCTAssertTrue(retriedAgain)
         XCTAssertEqual(scheduledAttempts, [1, 2, 1])
     }
@@ -1120,7 +1120,7 @@ final class TunnelStoreIntegrationTests: XCTestCase {
         store.start(tunnel)
         defer { store.stop(tunnel) }
         for expectedLaunches in 1...2 {
-            let connected = await waitUntil {
+            let connected = await waitUntil(seconds: 4) {
                 store.phase(for: tunnel) == .running
                     && self.masterInvocationCount((try? String(contentsOf: fixture.logURL)) ?? "") == expectedLaunches
             }
@@ -1128,7 +1128,7 @@ final class TunnelStoreIntegrationTests: XCTestCase {
             uptime += expectedLaunches == 1 ? 1 : 60
             try terminateFakeMaster(fixture)
         }
-        let recovered = await waitUntil {
+        let recovered = await waitUntil(seconds: 4) {
             store.phase(for: tunnel) == .running && scheduledAttempts.count == 2
         }
         XCTAssertTrue(recovered)
@@ -1136,7 +1136,7 @@ final class TunnelStoreIntegrationTests: XCTestCase {
         store.setMaxRetryAttempts(0)
         XCTAssertEqual(store.phase(for: tunnel), .running)
         try terminateFakeMaster(fixture)
-        let exhausted = await waitUntil {
+        let exhausted = await waitUntil(seconds: 4) {
             if case .failed = store.phase(for: tunnel) { return true }
             return false
         }
@@ -1156,7 +1156,7 @@ final class TunnelStoreIntegrationTests: XCTestCase {
         let tunnel = makeLocalProfile()
         store.start(tunnel)
 
-        let enteredRetry = await waitUntil {
+        let enteredRetry = await waitUntil(seconds: 4) {
             if case .retrying = store.phase(for: tunnel) { return true }
             return false
         }
@@ -1176,7 +1176,7 @@ final class TunnelStoreIntegrationTests: XCTestCase {
         let tunnel = makeLocalProfile()
 
         store.start(tunnel)
-        let reachedRunning = await waitUntil {
+        let reachedRunning = await waitUntil(seconds: 4) {
             store.phase(for: tunnel) == .running
         }
         XCTAssertTrue(reachedRunning)
@@ -1184,7 +1184,7 @@ final class TunnelStoreIntegrationTests: XCTestCase {
         store.stop(tunnel)
         XCTAssertEqual(store.phase(for: tunnel), .stopped)
         XCTAssertEqual(store.terminatingSSHProcessCount, 1)
-        let processExited = await waitUntil {
+        let processExited = await waitUntil(seconds: 4) {
             store.terminatingSSHProcessCount == 0
         }
         XCTAssertTrue(processExited)
@@ -1202,14 +1202,14 @@ final class TunnelStoreIntegrationTests: XCTestCase {
         let tunnel = makeLocalProfile()
 
         store.start(tunnel)
-        let reachedRunning = await waitUntil {
+        let reachedRunning = await waitUntil(seconds: 4) {
             store.phase(for: tunnel) == .running
         }
         XCTAssertTrue(reachedRunning)
 
         store.stop(tunnel)
         XCTAssertEqual(store.terminatingSSHProcessCount, 1)
-        let processExited = await waitUntil {
+        let processExited = await waitUntil(seconds: 4) {
             store.terminatingSSHProcessCount == 0
         }
         XCTAssertTrue(processExited)
@@ -1233,7 +1233,7 @@ final class TunnelStoreIntegrationTests: XCTestCase {
 
         store.openInBrowser(tunnel)
 
-        let opened = await waitUntil { !openedURLs.isEmpty }
+        let opened = await waitUntil(seconds: 4) { !openedURLs.isEmpty }
         XCTAssertTrue(opened)
         XCTAssertEqual(openedURLs, [try XCTUnwrap(tunnel.unambiguousBrowserURL)])
         XCTAssertEqual(store.phase(for: tunnel), .running)
@@ -1248,7 +1248,7 @@ final class TunnelStoreIntegrationTests: XCTestCase {
         let peer = makeGroupedProfile(name: "Peer", port: 43_251, group: "Work")
         store.add(replaced); store.add(peer)
         store.startGroup("Work")
-        let running = await waitUntil { store.runningCount == 2 && store.phase(for: replaced) == .running && store.phase(for: peer) == .running }
+        let running = await waitUntil(seconds: 4) { store.runningCount == 2 && store.phase(for: replaced) == .running && store.phase(for: peer) == .running }
         XCTAssertTrue(running)
 
         store.delete(replaced)
@@ -1256,7 +1256,7 @@ final class TunnelStoreIntegrationTests: XCTestCase {
         XCTAssertEqual(store.terminatingSSHProcessCount, 1)
         XCTAssertEqual(store.phase(for: peer), .running)
         store.add(replaced); store.start(replaced)
-        let replacedRunning = await waitUntil { store.phase(for: replaced) == .running && store.terminatingSSHProcessCount == 0 }
+        let replacedRunning = await waitUntil(seconds: 4) { store.phase(for: replaced) == .running && store.terminatingSSHProcessCount == 0 }
         XCTAssertTrue(replacedRunning)
         XCTAssertEqual(store.phase(for: peer), .running)
         XCTAssertEqual(store.runningCount, 2)
@@ -1276,7 +1276,7 @@ final class TunnelStoreIntegrationTests: XCTestCase {
         let store = makeFakeStore(fixture: fixture, maxRetryAttempts: 0,
             controlOperationTimeout: 0.1, processTerminationGracePeriod: 0.1)
         store.start(profile)
-        let failed = await waitUntil {
+        let failed = await waitUntil(seconds: 4) {
             if case .failed = store.phase(for: profile) { return true }
             return false
         }
@@ -1300,7 +1300,7 @@ final class TunnelStoreIntegrationTests: XCTestCase {
         defer { fixture.cleanup() }
         let store = makeFakeStore(fixture: fixture, processTerminationGracePeriod: 0.1)
         store.add(profile); store.start(profile)
-        let controlStarted = await waitUntil {
+        let controlStarted = await waitUntil(seconds: 4) {
             ((try? String(contentsOf: fixture.logURL, encoding: .utf8)) ?? "").contains("ARG:forward")
         }
         XCTAssertTrue(controlStarted)
@@ -1351,17 +1351,6 @@ final class TunnelStoreIntegrationTests: XCTestCase {
         XCTAssertGreaterThan(pid, 0)
         guard pid > 0 else { return }
         XCTAssertEqual(kill(pid, SIGTERM), 0)
-    }
-
-    private func waitUntil(
-        timeoutIterations: Int = 400,
-        condition: @escaping () -> Bool
-    ) async -> Bool {
-        for _ in 0..<timeoutIterations {
-            if condition() { return true }
-            try? await Task.sleep(for: .milliseconds(10))
-        }
-        return condition()
     }
 }
 

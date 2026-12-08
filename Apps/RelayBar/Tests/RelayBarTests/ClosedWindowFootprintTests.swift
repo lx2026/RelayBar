@@ -27,13 +27,13 @@ final class ClosedWindowFootprintTests: XCTestCase {
         let store = session.store
         await store.start(modelContext: session.container.mainContext)
         await store.openRoot(folder)
-        let listed = await waitUntil(seconds: 60) { store.photos.count >= 5_000 }
+        let listed = await waitUntil(seconds: 60, every: .milliseconds(20)) { store.photos.count >= 5_000 }
         XCTAssertTrue(listed, "listed \(store.photos.count) files")
         // A document in the viewer, then the contact sheet, so the web view and the thumbnails have both been used.
         let document = try XCTUnwrap(store.photos.first { $0.name.hasSuffix(".md") })
         store.selectFile(document)
         store.inspect(document)
-        _ = await waitUntil(seconds: 10) { store.showsSearchableDocument }
+        _ = await waitUntil(seconds: 10, every: .milliseconds(20)) { store.showsSearchableDocument }
         try await Task.sleep(for: .seconds(2))
         store.toggleContactSheet()
         try await Task.sleep(for: .seconds(3))
@@ -82,14 +82,5 @@ final class ClosedWindowFootprintTests: XCTestCase {
         }
         guard result == KERN_SUCCESS else { return -1 }
         return Int(info.phys_footprint / 1_048_576)
-    }
-
-    private func waitUntil(seconds: Double, _ condition: () -> Bool) async -> Bool {
-        let deadline = ContinuousClock.now + .seconds(seconds)
-        while ContinuousClock.now < deadline {
-            if condition() { return true }
-            try? await Task.sleep(for: .milliseconds(20))
-        }
-        return condition()
     }
 }

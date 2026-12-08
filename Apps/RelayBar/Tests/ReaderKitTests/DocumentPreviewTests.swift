@@ -109,11 +109,9 @@ final class DocumentPreviewTests: XCTestCase {
     XCTAssertThrowsError(try AssetPaths.below(root, relativePath: "../" + hidden))
   }
   @MainActor private func waitFor(_ renderer: DocumentRenderer, _ script: String) async throws {
-    for _ in 0..<200 {
-      if (try? await renderer.webView.evaluateJavaScript(script)) as? Bool == true { return }
-      try await Task.sleep(for: .milliseconds(25))
+    try await waitUntil(every: .milliseconds(25), failing: "WebKit condition failed: \(script); \(renderer.error ?? "no error")") {
+      (try? await renderer.webView.evaluateJavaScript(script)) as? Bool == true
     }
-    XCTFail("WebKit condition failed: \(script); \(renderer.error ?? "no error")")
   }
   @MainActor func testNavigationAndShutdownWhileWebKitIsWaitingOnJavaScript() async throws {
     QuietWindow.prepareTestProcess()

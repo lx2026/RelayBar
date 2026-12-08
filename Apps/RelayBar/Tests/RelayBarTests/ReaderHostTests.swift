@@ -104,7 +104,7 @@ final class ReaderHostTests: XCTestCase {
         await fixture.app.start()
         let tunnels = try XCTUnwrap(fixture.app.store)
         tunnels.start(profile)
-        let running = await waitUntil { tunnels.phase(for: profile) == .running }
+        let running = await waitUntil(seconds: 5) { tunnels.phase(for: profile) == .running }
         XCTAssertTrue(running)
         let generation = try XCTUnwrap(fixture.app.runtime.status("tunnels")?.generation)
 
@@ -274,7 +274,7 @@ final class ReaderHostTests: XCTestCase {
 
         let tunnels = try XCTUnwrap(fixture.app.store)
         tunnels.start(profile)
-        let running = await waitUntil { tunnels.phase(for: profile) == .running }
+        let running = await waitUntil(seconds: 5) { tunnels.phase(for: profile) == .running }
         XCTAssertTrue(running)
         fixture.shell.answer = false
         choose()
@@ -333,7 +333,7 @@ final class ReaderHostTests: XCTestCase {
 
         XCTAssertFalse(delegate.applicationShouldHandleReopen(NSApplication.shared, hasVisibleWindows: false),
                        "RelayBar handles it; AppKit adds nothing")
-        let opened = await waitUntil { fixture.app.reader != nil }
+        let opened = await waitUntil(seconds: 5) { fixture.app.reader != nil }
         XCTAssertTrue(opened, "the closed reader opens")
         let session = try XCTUnwrap(fixture.app.reader)
         await session.store.start(modelContext: session.container.mainContext)
@@ -346,7 +346,7 @@ final class ReaderHostTests: XCTestCase {
         window.performClose(nil)
         XCTAssertTrue(fixture.app.reader === session)
         XCTAssertFalse(delegate.applicationShouldHandleReopen(NSApplication.shared, hasVisibleWindows: false))
-        let reopened = await waitUntil { fixture.app.readerWindowOpen && fixture.app.readerWindow.window != nil }
+        let reopened = await waitUntil(seconds: 5) { fixture.app.readerWindowOpen && fixture.app.readerWindow.window != nil }
         XCTAssertTrue(reopened)
         XCTAssertTrue(fixture.app.reader === session, "the reader was kept")
         XCTAssertTrue(session.store.showsStartPage)
@@ -380,7 +380,7 @@ final class ReaderHostTests: XCTestCase {
         addTeardownBlock { await fixture.close() }
         await fixture.app.start()
         fixture.app.remoteFiles()
-        let opened = await waitUntil { fixture.app.reader != nil }
+        let opened = await waitUntil(seconds: 5) { fixture.app.reader != nil }
         XCTAssertTrue(opened)
         let session = try XCTUnwrap(fixture.app.reader)
         let store = session.store
@@ -416,7 +416,7 @@ final class ReaderHostTests: XCTestCase {
         fixture.app.readerWindow.log = { lines.append($0) }
         await fixture.app.start()
         fixture.app.remoteFiles()
-        let opened = await waitUntil { fixture.app.reader != nil }
+        let opened = await waitUntil(seconds: 5) { fixture.app.reader != nil }
         XCTAssertTrue(opened)
         let session = try XCTUnwrap(fixture.app.reader)
         await session.store.start(modelContext: session.container.mainContext)
@@ -433,7 +433,7 @@ final class ReaderHostTests: XCTestCase {
 
         fixture.app.readerWindowClosed()
         fixture.app.reopen()
-        let reopened = await waitUntil { fixture.app.readerWindowOpen }
+        let reopened = await waitUntil(seconds: 5) { fixture.app.readerWindowOpen }
         XCTAssertTrue(reopened)
         XCTAssertTrue(fixture.app.reader === session)
         XCTAssertEqual(lines, ["shown asked=popover", "shown asked=reopen", "shown asked=menu", "shown asked=reopen"],
@@ -497,13 +497,13 @@ final class ReaderHostTests: XCTestCase {
         _ = try fixture.app.environment.catalog.add(name: "gpu-box", sshHost: "gpu-box.invalid")
         _ = try fixture.app.environment.catalog.add(name: "staging", sshHost: "staging.invalid")
         fixture.app.remoteFiles()
-        let opened = await waitUntil { fixture.app.reader != nil && fixture.app.readerWindow.window != nil }
+        let opened = await waitUntil(seconds: 5) { fixture.app.reader != nil && fixture.app.readerWindow.window != nil }
         XCTAssertTrue(opened)
         let session = try XCTUnwrap(fixture.app.reader)
         let window = try XCTUnwrap(fixture.app.readerWindow.window)
         await session.store.start(modelContext: session.container.mainContext)
         await session.store.refreshRemoteLocations()
-        let hosts = await waitUntil { session.store.startHosts.count == 2 }
+        let hosts = await waitUntil(seconds: 5) { session.store.startHosts.count == 2 }
         XCTAssertTrue(hosts)
         let content = try XCTUnwrap(window.contentView)
         for (label, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
@@ -581,15 +581,6 @@ final class ReaderHostTests: XCTestCase {
         await fixture.app.endReader()?.value
         XCTAssertEqual(settings.maximumBytes(kind.id), 1_024 * 1_024, "the choice outlives the reader")
         XCTAssertTrue(settings.showsRemoteFolders)
-    }
-
-    private func waitUntil(seconds: Double = 5, _ condition: () -> Bool) async -> Bool {
-        let deadline = ContinuousClock.now + .seconds(seconds)
-        while ContinuousClock.now < deadline {
-            if condition() { return true }
-            try? await Task.sleep(for: .milliseconds(10))
-        }
-        return condition()
     }
 }
 

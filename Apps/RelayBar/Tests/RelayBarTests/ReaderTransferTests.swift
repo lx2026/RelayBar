@@ -1,5 +1,6 @@
 import RemoteFileProtocol
 import Foundation
+import os
 import XCTest
 @testable import ReaderKit
 @testable import RelayBar
@@ -53,19 +54,13 @@ final class ReaderTransferTests: XCTestCase {
         return url
     }
 
-    private final class Reports: @unchecked Sendable {
-        private let lock = NSLock(); private var items: [RemoteTransferProgress] = []
-        func add(_ item: RemoteTransferProgress) { lock.lock(); items.append(item); lock.unlock() }
-        var all: [RemoteTransferProgress] { lock.lock(); defer { lock.unlock() }; return items }
-    }
-
     func testUploadAddsAFileReportsItsBytesAndRefusesANameThatIsTakenUntilReplacing() async throws {
         let fixture = try fixture(), source = try fixture.source("fixture.invalid")
         _ = try await fixture.client.list(source: source, path: "/docs")
         let file = try localFile("report.pdf", in: fixture, bytes: 2_048)
-        let reports = Reports()
-        try await fixture.client.upload(file, source: source, folder: "/docs", replacing: false) { reports.add($0) }
-        XCTAssertEqual(reports.all.last, RemoteTransferProgress(completed: 2_048, total: 2_048))
+        let reports = OSAllocatedUnfairLock(initialState: [RemoteTransferProgress]())
+        try await fixture.client.upload(file, source: source, folder: "/docs", replacing: false) { report in reports.withLock { $0.append(report) } }
+        XCTAssertEqual(reports.withLock { $0 }.last, RemoteTransferProgress(completed: 2_048, total: 2_048))
 
         let taken = try localFile("notes.md", in: fixture)
         do {
@@ -118,19 +113,19 @@ final class ReaderTransferTests: XCTestCase {
 
         let file = try fixture.source("success")
         _ = try await fixture.client.list(source: file, path: "/docs")
-        let fileReports = Reports()
+        let fileReports = OSAllocatedUnfairLock(initialState: [RemoteTransferProgress]())
         try await fixture.client.download(source: file, path: "/docs/notes.md", directory: false,
-                                          to: destination.appendingPathComponent("notes.md")) { fileReports.add($0) }
+                                          to: destination.appendingPathComponent("notes.md")) { report in fileReports.withLock { $0.append(report) } }
         XCTAssertEqual(try String(contentsOf: destination.appendingPathComponent("notes.md"), encoding: .utf8), "downloaded")
-        XCTAssertEqual(fileReports.all.last?.total, 7)
+        XCTAssertEqual(fileReports.withLock { $0 }.last?.total, 7)
 
         let folder = try fixture.source("folder")
         _ = try await fixture.client.list(source: folder, path: "/docs")
-        let folderReports = Reports()
+        let folderReports = OSAllocatedUnfairLock(initialState: [RemoteTransferProgress]())
         try await fixture.client.download(source: folder, path: "/docs", directory: true,
-                                          to: destination.appendingPathComponent("docs")) { folderReports.add($0) }
+                                          to: destination.appendingPathComponent("docs")) { report in folderReports.withLock { $0.append(report) } }
         XCTAssertEqual(try String(contentsOf: destination.appendingPathComponent("docs/visible.txt"), encoding: .utf8), "visible")
-        XCTAssertTrue(folderReports.all.allSatisfy { $0.total == nil }, "a folder has no total")
+        XCTAssertTrue(folderReports.withLock { $0 }.allSatisfy { $0.total == nil }, "a folder has no total")
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: destination.path).sorted(), ["docs", "notes.md"])
     }
 
@@ -168,10 +163,10 @@ final class ReaderTransferTests: XCTestCase {
             _ = try await fixture.client.resolve(take, allowVideo: true)
             XCTFail("The viewer opened a file over its limit")
         } catch { XCTAssertTrue(error.localizedDescription.contains("Export Exact Copy…"), error.localizedDescription) }
-        let target = fixture.root.appendingPathComponent("take.mov"), reports = Reports()
-        try await fixture.client.download(source: source, path: "/big/take.mov", directory: false, to: target) { reports.add($0) }
+        let target = fixture.root.appendingPathComponent("take.mov"), reports = OSAllocatedUnfairLock(initialState: [RemoteTransferProgress]())
+        try await fixture.client.download(source: source, path: "/big/take.mov", directory: false, to: target) { report in reports.withLock { $0.append(report) } }
         XCTAssertTrue(FileManager.default.fileExists(atPath: target.path))
-        XCTAssertEqual(reports.all.last?.total, 600 * 1_024 * 1_024)
+        XCTAssertEqual(reports.withLock { $0 }.last?.total, 600 * 1_024 * 1_024)
     }
 
     func testAddSSHHostChecksAsTheWindowDoesAndASavedHostCanBeRemoved() async throws {

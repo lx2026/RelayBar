@@ -85,9 +85,7 @@ final class CommentsPageTests: XCTestCase {
   }
 
   private func waitFor(_ what: String, _ condition: () -> Bool) async throws {
-    for _ in 0..<400 where !condition() { try await Task.sleep(for: .milliseconds(25)) }
-    XCTAssertTrue(condition(), "Timed out waiting until \(what)")
-    if !condition() { throw CancellationError() }
+    try await waitUntil(seconds: 10, every: .milliseconds(25), failing: "Timed out waiting until \(what)", condition)
   }
 
   /// Selects the `nth` occurrence of `text` from the page's own world, as a person dragging over it would.

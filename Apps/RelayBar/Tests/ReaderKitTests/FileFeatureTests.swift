@@ -39,11 +39,7 @@ final class FileFeatureTests: XCTestCase {
         return try FileScanner.scan(rootURL: root, rootID: UUID()).photos
     }
     private func waitFor(_ condition: () -> Bool) async throws {
-        for _ in 0..<500 {
-            if condition() { return }
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        XCTFail("Operation did not reach its synchronization point")
+        try await waitUntil(every: .milliseconds(10), failing: "Operation did not reach its synchronization point", condition)
     }
 
     func testTrashWithdrawalJoinsReceiptAndReenabledFeatureCanUndo() async throws {

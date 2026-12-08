@@ -3,10 +3,12 @@ import CryptoKit
 import Darwin
 import Foundation
 import NIOSSH
-import Testing
-@testable import RelayTransport
+import RelayTransport
 
-private enum FixtureError: Error { case setup(String) }
+// A loopback OpenSSH server for tests: the transport package's tests and the mobile
+// app's tests both start it. It is a test-support library and no app links it.
+
+public enum FixtureError: Error { case setup(String) }
 
 // Process.waitUntilExit waits on the current thread's run loop. Swift concurrency can
 // resume a test on a different pool thread from the one that launched the process, and
@@ -15,6 +17,7 @@ private struct Exit: @unchecked Sendable {
     let signal = DispatchSemaphore(value: 0)
     func watch(_ process: Process) { process.terminationHandler = { _ in signal.signal() } }
     func wait() { signal.wait() }
+    func wait(seconds: Double) -> Bool { signal.wait(timeout: .now() + seconds) == .success }
 }
 
 private func run(_ executable: String, _ arguments: [String]) throws -> (Int32, String) {
@@ -33,7 +36,7 @@ private func run(_ executable: String, _ arguments: [String]) throws -> (Int32, 
     return (process.terminationStatus, String(decoding: bytes, as: UTF8.self))
 }
 
-func loopbackPort() throws -> UInt16 {
+public func loopbackPort() throws -> UInt16 {
     let fd = socket(AF_INET, SOCK_STREAM, 0)
     guard fd >= 0 else { throw FixtureError.setup("socket") }
     defer { Darwin.close(fd) }
@@ -52,15 +55,19 @@ func loopbackPort() throws -> UInt16 {
     return UInt16(bigEndian: address.sin_port)
 }
 
-final class OpenSSHFixture {
-    let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-    let port: UInt16
-    let ed = SigningKey(Curve25519.Signing.PrivateKey())
-    let p256 = SigningKey(P256.Signing.PrivateKey())
+public final class OpenSSHFixture {
+    public let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    public let port: UInt16
+    public let edKey = Curve25519.Signing.PrivateKey()
+    public let signingKey = P256.Signing.PrivateKey()
+    public var ed: SigningKey { SigningKey(edKey) }
+    public var p256: SigningKey { SigningKey(signingKey) }
     private var daemon: Process?
     private var daemonExit: Exit?
 
-    init(ciphers: String? = nil) throws {
+    /// `forwarding` lets clients open local port forwards to 127.0.0.1 and logs at
+    /// DEBUG1; without it the server refuses every forward.
+    public init(ciphers: String? = nil, forwarding: Bool = true) throws {
         port = try loopbackPort()
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false,
                                                 attributes: [.posixPermissions: 0o700])
@@ -68,23 +75,24 @@ final class OpenSSHFixture {
             let key = folder.appendingPathComponent("host").path
             let (status, message) = try run("/usr/bin/ssh-keygen", ["-q", "-N", "", "-t", "ed25519", "-f", key])
             guard status == 0 else { throw FixtureError.setup(message) }
-            let authorized = [ed, p256].map { String(openSSHPublicKey: $0.key.publicKey) }.joined(separator: "\n")
+            let authorized = [NIOSSHPrivateKey(ed25519Key: edKey), NIOSSHPrivateKey(p256Key: signingKey)]
+                .map { String(openSSHPublicKey: $0.publicKey) }.joined(separator: "\n")
             try Data((authorized + "\n").utf8).write(to: folder.appendingPathComponent("authorized_keys"))
+            let logging = forwarding ? "LogLevel DEBUG1\n" : ""
+            let forwards = forwarding ? "PermitOpen 127.0.0.1:*\nAllowTcpForwarding local" : "AllowTcpForwarding no"
             var config = """
             Port \(port)
             ListenAddress 127.0.0.1
             PidFile "\(folder.path)/pid"
             HostKey "\(key)"
             AuthorizedKeysFile "\(folder.path)/authorized_keys"
-            LogLevel DEBUG1
-            UsePAM no
+            \(logging)UsePAM no
             StrictModes no
             PasswordAuthentication no
             KbdInteractiveAuthentication no
             PermitUserRC no
             ForceCommand internal-sftp
-            PermitOpen 127.0.0.1:*
-            AllowTcpForwarding local
+            \(forwards)
             AllowAgentForwarding no
             PermitTTY no
             Subsystem sftp internal-sftp
@@ -97,7 +105,7 @@ final class OpenSSHFixture {
         }
     }
 
-    func start() async throws {
+    public func start() async throws {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/sbin/sshd")
         process.arguments = ["-D", "-E", folder.appendingPathComponent("log").path,
@@ -120,8 +128,11 @@ final class OpenSSHFixture {
         throw FixtureError.setup("sshd startup timed out")
     }
 
-    func stop() {
-        guard let daemon, daemon.isRunning else { return }
+    /// Stops the server and its sessions. Returns false when it would not exit even
+    /// after SIGKILL.
+    @discardableResult
+    public func stop() -> Bool {
+        guard let daemon, daemon.isRunning, let daemonExit else { return true }
         // OpenSSH keeps established sessions alive after its listening process exits.
         // Stop this fixture's own session descendants while their parent still exists.
         func terminateChildren(_ pid: Int32) {
@@ -133,18 +144,26 @@ final class OpenSSHFixture {
         }
         terminateChildren(daemon.processIdentifier)
         daemon.terminate()
-        daemonExit?.wait()
+        var exited = true
+        if !daemonExit.wait(seconds: 3), kill(daemon.processIdentifier, 0) == 0, daemon.isRunning {
+            kill(daemon.processIdentifier, SIGKILL)
+            exited = daemonExit.wait(seconds: 2) || kill(daemon.processIdentifier, 0) != 0
+        }
         self.daemon = nil
-        daemonExit = nil
+        self.daemonExit = nil
+        return exited
     }
 
-    func cleanup() {
-        stop()
+    /// Stops the server and removes its folder, naming each step that failed.
+    public func tearDown() -> [String] {
+        var problems: [String] = []
+        if !stop() { problems.append("The test server did not exit.") }
         do { try FileManager.default.removeItem(at: folder) }
-        catch { Issue.record("Could not remove the sshd fixture") }
+        catch { problems.append("Could not remove the sshd fixture") }
+        return problems
     }
 
-    func configuration() -> SessionConfiguration {
+    public func configuration() -> SessionConfiguration {
         var config = SessionConfiguration(host: "127.0.0.1", port: port, username: NSUserName()) { _ in true }
         config.signer = ed
         return config

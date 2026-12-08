@@ -68,8 +68,19 @@
   adds the same rules to RelayBar's own Settings window): frames are moved far
   off every screen, the window is never key or main, ordering it in puts it
   behind everything, full screen is refused, and making one sets the process's
-  activation policy to prohibited. The reader's tests use their own `QuietWindow`
-  with the same rules.
+  activation policy to prohibited. The reader's tests use the same window
+  through a subclass that only adds the reader's drawing stage timings; with it
+  every picture the reader's snapshot tests write is pixel-identical to the
+  pictures its earlier window of its own drew.
+- The transport package's tests and the mobile app's tests start one loopback
+  OpenSSH server, `OpenSSHFixture` in RelayTransport's `OpenSSHTestServer`
+  test-support library, which no app links. It waits for every process it
+  starts through a termination handler, and stopping it gives the server three
+  seconds, then kills it and reports a server that still will not exit. Each
+  RelayBar test target waits through one helper per kind (`waitUntil`, and
+  `assertEventually` in `RelayBarTests`), every call naming its own time limit,
+  and test recorders shared across threads hold their values in the system's
+  `OSAllocatedUnfairLock`.
 - `HousePaletteTests` check every text token against the surfaces and fills it
   is drawn on, in both forms and both appearances, at 4.5:1 or more; that the
   paper form keeps the reader's values and the standard form follows macOS; that

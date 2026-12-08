@@ -405,7 +405,7 @@ final class NoPythonReaderTests: XCTestCase {
         let server = try fixture.app.environment.catalog.add(name: "build-box", sshHost: "build-box.invalid")
         if showsWindows {
             fixture.app.remoteFiles()
-            let opened = await waitUntil { fixture.app.reader != nil && fixture.app.readerWindow.window != nil }
+            let opened = await waitUntil(seconds: 5) { fixture.app.reader != nil && fixture.app.readerWindow.window != nil }
             XCTAssertTrue(opened)
         } else {
             await fixture.app.openReaderNow()
@@ -451,7 +451,7 @@ final class NoPythonReaderTests: XCTestCase {
         // The image on show is fetched from its original meanwhile; the listing asks the helper first.
         XCTAssertEqual(actions.filter { $0.hasPrefix("helper") || $0.hasPrefix("ls") }.prefix(2), ["helper list", "ls /docs"],
                        "Refresh asks the host's helper again")
-        let settled = await waitUntil { !store.isScanning }
+        let settled = await waitUntil(seconds: 5) { !store.isScanning }
         XCTAssertTrue(settled)
         XCTAssertTrue(store.isLimitedHost)
         XCTAssertNil(store.notice, "the notice is not shown twice for one host")
@@ -484,7 +484,7 @@ final class NoPythonReaderTests: XCTestCase {
         }
         XCTAssertTrue(actions.contains("rm /docs/notes.md"))
         XCTAssertFalse(actions.contains { $0.hasPrefix("helper") })
-        let gone = await waitUntil { !store.photos.contains { $0.name == "notes.md" } && store.errorMessage == nil }
+        let gone = await waitUntil(seconds: 5) { !store.photos.contains { $0.name == "notes.md" } && store.errorMessage == nil }
         XCTAssertTrue(gone, store.errorMessage ?? "notes.md is still listed")
         XCTAssertFalse(FileManager.default.fileExists(atPath: host.folder.appendingPathComponent("docs/notes.md").path))
     }
@@ -502,7 +502,7 @@ final class NoPythonReaderTests: XCTestCase {
         try Data("Taken at the harbour.".utf8).write(to: host.folder.appendingPathComponent("docs/b.txt"))
         try Data([0, 0, 0, 24]).write(to: host.folder.appendingPathComponent("docs/take.mov"))
         store.refresh()
-        let listed = await waitUntil { store.photos.contains { $0.name == "take.mov" } && !store.isScanning }
+        let listed = await waitUntil(seconds: 5) { store.photos.contains { $0.name == "take.mov" } && !store.isScanning }
         XCTAssertTrue(listed)
         let window = try XCTUnwrap(fixture.app.readerWindow.window)
         let content = try XCTUnwrap(window.contentView)
@@ -522,14 +522,5 @@ final class NoPythonReaderTests: XCTestCase {
                 XCTAssertLessThan(window.frame.maxX, -50_000)
             }
         }
-    }
-
-    private func waitUntil(seconds: Double = 5, _ condition: () -> Bool) async -> Bool {
-        let deadline = ContinuousClock.now + .seconds(seconds)
-        while ContinuousClock.now < deadline {
-            if condition() { return true }
-            try? await Task.sleep(for: .milliseconds(10))
-        }
-        return condition()
     }
 }

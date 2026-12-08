@@ -75,7 +75,7 @@ final class SettingsWindowTests: XCTestCase {
             XCTAssertEqual(composition.store?.maxRetryAttempts, before, "Typing \(typed) commits nothing yet")
 
             editor.insertNewline(nil)
-            try await waitUntil { composition.store?.maxRetryAttempts == expected }
+            try await assertEventually(seconds: 2, "Timed out") { composition.store?.maxRetryAttempts == expected }
             _ = try settle(window)
             XCTAssertEqual(field.stringValue, "\(expected)", "Typed \(typed)")
             XCTAssertTrue(window.makeFirstResponder(nil))
@@ -106,10 +106,10 @@ final class SettingsWindowTests: XCTestCase {
         XCTAssertTrue(composition.readerSettings.isEnabled("image"))
         XCTAssertEqual(try format("image").state, .on)
         try format("image").performClick(nil)
-        try await waitUntil { !composition.readerSettings.isEnabled("image") }
+        try await assertEventually(seconds: 2, "Timed out") { !composition.readerSettings.isEnabled("image") }
         XCTAssertTrue(composition.readerSettings.showsRemoteFolders)
         remote().performClick(nil)
-        try await waitUntil { !composition.readerSettings.showsRemoteFolders }
+        try await assertEventually(seconds: 2, "Timed out") { !composition.readerSettings.showsRemoteFolders }
         _ = try settle(window)
         XCTAssertEqual(try format("image").state, .off)
         XCTAssertEqual(remote().state, .off)
@@ -120,7 +120,7 @@ final class SettingsWindowTests: XCTestCase {
         _ = try settle(window)
         XCTAssertEqual(switches().count, 2 + 1 + ReaderComposition.descriptors.count)
         try format("image").performClick(nil)
-        try await waitUntil { composition.readerSettings.isEnabled("image") }
+        try await assertEventually(seconds: 2, "Timed out") { composition.readerSettings.isEnabled("image") }
         reader.store.isFileOperation = true
         _ = try settle(window)
         XCTAssertFalse(remote().isEnabled)
@@ -129,7 +129,7 @@ final class SettingsWindowTests: XCTestCase {
         _ = try settle(window)
         XCTAssertTrue(remote().isEnabled)
         remote().performClick(nil)
-        try await waitUntil { composition.readerSettings.showsRemoteFolders }
+        try await assertEventually(seconds: 2, "Timed out") { composition.readerSettings.showsRemoteFolders }
         XCTAssertNil(composition.errorMessage)
     }
 
@@ -205,17 +205,6 @@ final class SettingsWindowTests: XCTestCase {
             if let field = firstTextField(in: subview) { return field }
         }
         return nil
-    }
-
-    private func waitUntil(
-        timeout: TimeInterval = 2,
-        condition: @escaping @MainActor () -> Bool
-    ) async throws {
-        let deadline = Date().addingTimeInterval(timeout)
-        while !condition(), Date() < deadline {
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        XCTAssertTrue(condition(), "Timed out")
     }
 }
 

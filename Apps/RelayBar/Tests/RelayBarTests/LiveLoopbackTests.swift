@@ -200,7 +200,7 @@ final class LiveLoopbackTests: XCTestCase {
             try await service.uploadWithProgress(server: server, localFile: file,
                 remoteDirectory: remote.path, replaceExisting: false) { _ in }
         }
-        let staged = await waitUntil {
+        let staged = await waitUntil(seconds: 15, every: .milliseconds(50)) {
             (try? FileManager.default.contentsOfDirectory(at: remote, includingPropertiesForKeys: [.fileSizeKey]))?.contains {
                 $0.lastPathComponent.hasPrefix(".relaybar-upload-") && ((try? $0.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) > 0
             } == true
@@ -240,7 +240,7 @@ final class LiveLoopbackTests: XCTestCase {
         archive.members = [try XCTUnwrap(listing.entries?.first { $0.name == "a.jpg" })]
         let input = archive
         let operation = Task { try await first.readerAsset(server: server, input: input) }
-        let committed = await waitUntil { FileManager.default.fileExists(atPath: marker.path) }
+        let committed = await waitUntil(seconds: 15, every: .milliseconds(50)) { FileManager.default.fileExists(atPath: marker.path) }
         XCTAssertTrue(committed, "The wrapper holds only a receipt returned by the real SSH server")
         XCTAssertFalse(FileManager.default.fileExists(atPath: image.path))
         operation.cancel()
@@ -296,7 +296,7 @@ final class LiveLoopbackTests: XCTestCase {
         XCTAssertTrue(profile.isSafeToRun)
 
         store.start(profile)
-        let started = await waitUntil { store.phase(for: profile) == .running }
+        let started = await waitUntil(seconds: 15, every: .milliseconds(50)) { store.phase(for: profile) == .running }
         XCTAssertTrue(started, "did not reach running: \(store.phase(for: profile))")
 
         // OpenSSH reported a real allocated port for the port-0 remote rule.
@@ -315,7 +315,7 @@ final class LiveLoopbackTests: XCTestCase {
         store.stop(profile)
         XCTAssertEqual(store.phase(for: profile), .stopped)
         store.start(profile)
-        let restarted = await waitUntil { store.phase(for: profile) == .running }
+        let restarted = await waitUntil(seconds: 15, every: .milliseconds(50)) { store.phase(for: profile) == .running }
         XCTAssertTrue(restarted, "restart failed: \(store.phase(for: profile))")
         if case .failed(let message) = store.phase(for: profile) {
             XCTFail("restart reported: \(message)")
@@ -371,17 +371,6 @@ final class LiveLoopbackTests: XCTestCase {
         // A plain path still round-trips through real sftp.
         let parent = try await service.list(server: server, path: directory)
         XCTAssertTrue(parent.contains { $0.name == "files" && $0.isDirectory })
-    }
-
-    private func waitUntil(
-        timeoutIterations: Int = 300,
-        condition: @escaping () -> Bool
-    ) async -> Bool {
-        for _ in 0..<timeoutIterations {
-            if condition() { return true }
-            try? await Task.sleep(for: .milliseconds(50))
-        }
-        return condition()
     }
 }
 

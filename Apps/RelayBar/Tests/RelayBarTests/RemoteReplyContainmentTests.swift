@@ -1,5 +1,6 @@
 import RemoteFileProtocol
 import Foundation
+import os
 import XCTest
 @testable import RelayBar
 
@@ -102,11 +103,11 @@ import XCTest
                 XCTFail("Fetched an unlisted \(path)")
             } catch { XCTAssertEqual(error.localizedDescription, "Refresh this remote folder before downloading.") }
         }
-        let progress = ProgressBytes()
-        let fetched = try await session.fetch(listingID: listing.id, name: notes.name, path: notes.path, into: cache) { progress.add($0) }
+        let progress = OSAllocatedUnfairLock<Int64?>(initialState: nil)
+        let fetched = try await session.fetch(listingID: listing.id, name: notes.name, path: notes.path, into: cache) { bytes in progress.withLock { $0 = bytes } }
         XCTAssertEqual(fetched, cache.appendingPathComponent("notes.md"))
         XCTAssertEqual(try String(contentsOf: fetched, encoding: .utf8), "downloaded")
-        XCTAssertEqual(progress.last, 10, "byte progress reaches the reader")
+        XCTAssertEqual(progress.withLock { $0 }, 10, "byte progress reaches the reader")
         assertContained(box)
         await broker.shutdown()
     }
@@ -134,12 +135,6 @@ import XCTest
         let session = broker.openSession { _ in }
         return (broker, session, try XCTUnwrap(session.catalog().sources.first))
     }
-}
-
-private final class ProgressBytes: @unchecked Sendable {
-    private let lock = NSLock(); private var value: Int64?
-    func add(_ bytes: Int64) { lock.lock(); value = bytes; lock.unlock() }
-    var last: Int64? { lock.lock(); defer { lock.unlock() }; return value }
 }
 
 /// Gives a service a disposable temporary directory.

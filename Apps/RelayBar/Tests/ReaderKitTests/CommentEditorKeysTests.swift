@@ -1,5 +1,6 @@
 import AppKit
 import SwiftData
+import os
 import XCTest
 @testable import ReaderKit
 
@@ -35,8 +36,8 @@ final class CommentEditorKeysTests: XCTestCase {
         return destination
       }, progress: progress)
     }
-    let restores = Counter()
-    operations.restore = { files in restores.increment(); return BatchTrash.restore(files) }
+    let restores = OSAllocatedUnfairLock(initialState: 0)
+    operations.restore = { files in restores.withLock { $0 += 1 }; return BatchTrash.restore(files) }
     let suite = "ReaderCommentKeys.\(UUID())", defaults = UserDefaults(suiteName: suite)!
     addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
     let model = try ModelContainer(for: LibraryRootRecord.self, FavoriteRecord.self, configurations: ModelConfiguration(isStoredInMemoryOnly: true))
@@ -98,15 +99,8 @@ final class CommentEditorKeysTests: XCTestCase {
     XCTAssertEqual(leaving.key(code: 51, focused: nil, wouldAct: true), .pass, "Escape leaves it")
 
     XCTAssertEqual(listing(root), before, "no file in the library changed")
-    XCTAssertEqual(restores.value, 0, "Undo Trash never ran")
+    XCTAssertEqual(restores.withLock { $0 }, 0, "Undo Trash never ran")
     XCTAssertTrue(store.canUndoTrash)
     await store.shutdown()
   }
-}
-
-private final class Counter: @unchecked Sendable {
-  private let lock = NSLock()
-  private var count = 0
-  var value: Int { lock.withLock { count } }
-  func increment() { lock.withLock { count += 1 } }
 }

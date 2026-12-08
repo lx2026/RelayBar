@@ -1,5 +1,6 @@
 import PreviewSupport
 import Darwin
+import os
 import XCTest
 @testable import RelayBar
 
@@ -702,7 +703,7 @@ final class RemoteFileSSHSessionTests: XCTestCase {
         } catch let error as RemoteFileError {
             XCTAssertEqual(error, .commandFailed("The remote operation failed."))
         }
-        try await waitUntil {
+        try await assertEventually(seconds: 1) {
             (try? self.privateSessionDirectories(in: root).isEmpty) == true
         }
     }
@@ -831,7 +832,7 @@ final class RemoteFileSSHSessionTests: XCTestCase {
         } catch let error as RemoteFileError {
             XCTAssertEqual(error, .connectionSessionUnavailable)
         }
-        try await waitUntil {
+        try await assertEventually(seconds: 1) {
             (try? self.privateSessionDirectories(in: root).isEmpty) == true
         }
     }
@@ -896,17 +897,6 @@ final class RemoteFileSSHSessionTests: XCTestCase {
             .deletingLastPathComponent()
             .deletingLastPathComponent()
             .appendingPathComponent("Fixtures/fake-ssh.sh")
-    }
-
-    private func waitUntil(
-        timeout: TimeInterval = 1,
-        condition: @escaping () -> Bool
-    ) async throws {
-        let deadline = Date().addingTimeInterval(timeout)
-        while !condition(), Date() < deadline {
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        XCTAssertTrue(condition())
     }
 }
 
@@ -1242,7 +1232,7 @@ final class SFTPRemoteFileServiceTests: XCTestCase {
                 entry: unknownEntry
             )
         }
-        try await waitUntil(timeout: 1) {
+        try await assertEventually(seconds: 1, every: .milliseconds(20)) {
             ((try? String(contentsOf: unknownLog, encoding: .utf8)) ?? "")
                 .split(whereSeparator: \.isNewline).count == 2
         }
@@ -1288,14 +1278,14 @@ final class SFTPRemoteFileServiceTests: XCTestCase {
         let localFile = try makeUploadFile(named: "release.zip")
         defer { try? FileManager.default.removeItem(at: localFile.deletingLastPathComponent()) }
         let service = makeFixtureService()
-        let phases = LockedUploadPhases()
+        let phases = OSAllocatedUnfairLock(initialState: [RemoteUploadPhase]())
 
         try await service.uploadWithProgress(
             server: fixture.server,
             localFile: localFile,
             remoteDirectory: "/srv/releases",
             replaceExisting: false,
-            update: { phases.record($0.phase) }
+            update: { update in phases.withLock { if $0.last != update.phase { $0.append(update.phase) } } }
         )
 
         let commands = try uploadCommands(for: fixture)
@@ -1303,7 +1293,7 @@ final class SFTPRemoteFileServiceTests: XCTestCase {
         XCTAssertTrue(commands[2].contains(".relaybar-upload-"))
         XCTAssertTrue(commands[4].hasSuffix(" \"/srv/releases/release.zip\""))
         XCTAssertFalse(FileManager.default.fileExists(atPath: fixture.stateURL.path))
-        XCTAssertEqual(phases.values, [.staging, .publishing, .cleaningUp])
+        XCTAssertEqual(phases.withLock { $0 }, [.staging, .publishing, .cleaningUp])
     }
 
     func testUploadMeasuresExactStagingPathAndCompletesAtOneHundredAfterPut()
@@ -1314,22 +1304,22 @@ final class SFTPRemoteFileServiceTests: XCTestCase {
         let localFile = try makeUploadFile(named: "release.zip")
         defer { try? FileManager.default.removeItem(at: localFile.deletingLastPathComponent()) }
         let service = makeFixtureService()
-        let updates = LockedUploadUpdates()
+        let updates = OSAllocatedUnfairLock(initialState: [RemoteUploadUpdate]())
 
         try await service.uploadWithProgress(
             server: fixture.server,
             localFile: localFile,
             remoteDirectory: "/srv/releases",
             replaceExisting: false,
-            update: { updates.record($0) }
+            update: { update in updates.withLock { $0.append(update) } }
         )
 
-        let staging = updates.values.filter { $0.phase == .staging }
+        let staging = updates.withLock { $0 }.filter { $0.phase == .staging }
         XCTAssertEqual(staging.first?.completedBytes, 0)
         XCTAssertTrue(staging.contains { $0.completedBytes == 3 && !$0.isStagingComplete })
         XCTAssertEqual(staging.last?.completedBytes, 7)
         XCTAssertEqual(staging.last?.isStagingComplete, true)
-        XCTAssertTrue(updates.values.contains { $0.phase == .publishing })
+        XCTAssertTrue(updates.withLock { $0 }.contains { $0.phase == .publishing })
 
         let commands = try uploadCommands(for: fixture)
         let stagingMeasurements = commands.filter {
@@ -1345,17 +1335,17 @@ final class SFTPRemoteFileServiceTests: XCTestCase {
         let localFile = try makeUploadFile(named: "release.zip")
         defer { try? FileManager.default.removeItem(at: localFile.deletingLastPathComponent()) }
         let service = makeFixtureService()
-        let updates = LockedUploadUpdates()
+        let updates = OSAllocatedUnfairLock(initialState: [RemoteUploadUpdate]())
 
         try await service.uploadWithProgress(
             server: fixture.server,
             localFile: localFile,
             remoteDirectory: "/srv/releases",
             replaceExisting: false,
-            update: { updates.record($0) }
+            update: { update in updates.withLock { $0.append(update) } }
         )
 
-        let staging = updates.values.filter { $0.phase == .staging }
+        let staging = updates.withLock { $0 }.filter { $0.phase == .staging }
         XCTAssertEqual(staging.map(\.completedBytes), [0, 7])
         XCTAssertEqual(staging.last?.isStagingComplete, true)
         XCTAssertTrue(
@@ -1371,7 +1361,7 @@ final class SFTPRemoteFileServiceTests: XCTestCase {
         let localFile = try makeUploadFile(named: "release.zip")
         defer { try? FileManager.default.removeItem(at: localFile.deletingLastPathComponent()) }
         let service = makeFixtureService()
-        let updates = LockedUploadUpdates()
+        let updates = OSAllocatedUnfairLock(initialState: [RemoteUploadUpdate]())
 
         let task = Task {
             try await service.uploadWithProgress(
@@ -1379,11 +1369,11 @@ final class SFTPRemoteFileServiceTests: XCTestCase {
                 localFile: localFile,
                 remoteDirectory: "/srv/releases",
                 replaceExisting: false,
-                update: { updates.record($0) }
+                update: { update in updates.withLock { $0.append(update) } }
             )
         }
-        try await waitUntil(timeout: 2) {
-            updates.values.contains {
+        try await assertEventually(seconds: 2, every: .milliseconds(20)) {
+            updates.withLock { $0 }.contains {
                 $0.phase == .staging && $0.completedBytes == 3
             }
         }
@@ -1396,7 +1386,7 @@ final class SFTPRemoteFileServiceTests: XCTestCase {
         }
 
         let cleanup = try XCTUnwrap(
-            updates.values.last(where: { $0.phase == .cleaningUp })
+            updates.withLock { $0 }.last(where: { $0.phase == .cleaningUp })
         )
         XCTAssertEqual(cleanup.completedBytes, 3)
         XCTAssertEqual(cleanup.totalBytes, 7)
@@ -1557,7 +1547,7 @@ final class SFTPRemoteFileServiceTests: XCTestCase {
                 update: { _ in }
             )
         }
-        try await waitUntil(timeout: 2) {
+        try await assertEventually(seconds: 2, every: .milliseconds(20)) {
             FileManager.default.fileExists(atPath: fixture.stateURL.path)
         }
 
@@ -1595,7 +1585,7 @@ final class SFTPRemoteFileServiceTests: XCTestCase {
                 update: { _ in }
             )
         }
-        try await waitUntil(timeout: 2) {
+        try await assertEventually(seconds: 2, every: .milliseconds(20)) {
             FileManager.default.fileExists(atPath: fixture.stateURL.path + ".cleanup")
         }
 
@@ -1738,7 +1728,7 @@ final class SFTPRemoteFileServiceTests: XCTestCase {
             .trimmingCharacters(in: .whitespacesAndNewlines)
         let processIdentifier = try XCTUnwrap(pid_t(pidText))
         XCTAssertEqual(Darwin.kill(processIdentifier, SIGTERM), 0)
-        try await waitUntil(timeout: 2) {
+        try await assertEventually(seconds: 2, every: .milliseconds(20)) {
             !FileManager.default.fileExists(atPath: sharedSSH.pidURL.path)
                 && (try? self.privateSessionDirectories(in: sharedSSH.directory).isEmpty) == true
         }
@@ -1943,7 +1933,7 @@ final class SFTPRemoteFileServiceTests: XCTestCase {
         )
 
         sharedSSH.service.shutdown()
-        try await waitUntil(timeout: 2) {
+        try await assertEventually(seconds: 2, every: .milliseconds(20)) {
             (try? self.privateSessionDirectories(in: sharedSSH.directory).isEmpty) == true
         }
 
@@ -1955,7 +1945,7 @@ final class SFTPRemoteFileServiceTests: XCTestCase {
             "Only a later explicit operation may recreate a stopped master."
         )
         sharedSSH.service.shutdown()
-        try await waitUntil(timeout: 2) {
+        try await assertEventually(seconds: 2, every: .milliseconds(20)) {
             (try? self.privateSessionDirectories(in: sharedSSH.directory).isEmpty) == true
         }
     }
@@ -1973,7 +1963,7 @@ final class SFTPRemoteFileServiceTests: XCTestCase {
                 to: destination
             ) { _ in }
         }
-        try await waitUntil(timeout: 2) {
+        try await assertEventually(seconds: 2, every: .milliseconds(20)) {
             !self.partialItems(in: sharedSSH.directory).isEmpty
         }
 
@@ -2005,7 +1995,7 @@ final class SFTPRemoteFileServiceTests: XCTestCase {
         let processIdentifier = try XCTUnwrap(pid_t(pidText))
 
         XCTAssertEqual(Darwin.kill(processIdentifier, SIGTERM), 0)
-        try await waitUntil(timeout: 2) {
+        try await assertEventually(seconds: 2, every: .milliseconds(20)) {
             !FileManager.default.fileExists(atPath: sharedSSH.pidURL.path)
                 && (try? self.privateSessionDirectories(in: sharedSSH.directory).isEmpty) == true
         }
@@ -2036,7 +2026,7 @@ final class SFTPRemoteFileServiceTests: XCTestCase {
         let task = Task {
             try await sharedSSH.service.list(server: server, path: "/srv/app")
         }
-        try await waitUntil(timeout: 1) {
+        try await assertEventually(seconds: 1, every: .milliseconds(20)) {
             (try? self.privateSessionDirectories(in: sharedSSH.directory).count) == 1
         }
         let delayedRelease = Task {
@@ -2060,7 +2050,7 @@ final class SFTPRemoteFileServiceTests: XCTestCase {
         )
 
         try Data().write(to: sharedSSH.readyURL)
-        try await waitUntil(timeout: 1) {
+        try await assertEventually(seconds: 1, every: .milliseconds(20)) {
             (try? self.privateSessionDirectories(in: sharedSSH.directory).first)
                 .map {
                     FileManager.default.fileExists(
@@ -2258,17 +2248,17 @@ final class SFTPRemoteFileServiceTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: directory) }
         let destination = directory.appendingPathComponent("result.txt")
         try Data("old".utf8).write(to: destination)
-        let progress = LockedProgress()
+        let progress = OSAllocatedUnfairLock(initialState: [Int64]())
         let service = makeFixtureService()
 
         try await service.download(
             server: makeFixtureServer(host: "success"),
             entry: makeFileEntry(),
             to: destination
-        ) { progress.record($0) }
+        ) { value in progress.withLock { $0.append(value) } }
 
         XCTAssertEqual(try String(contentsOf: destination, encoding: .utf8), "downloaded")
-        XCTAssertGreaterThanOrEqual(progress.maximum, 10)
+        XCTAssertGreaterThanOrEqual(progress.withLock { $0.max() ?? 0 }, 10)
         XCTAssertTrue(partialItems(in: directory).isEmpty)
     }
 
@@ -2322,13 +2312,14 @@ final class SFTPRemoteFileServiceTests: XCTestCase {
         let directory = try makeTemporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let destination = directory.appendingPathComponent("result.txt")
-        let signals = LockedSignalRecorder()
+        let signals = OSAllocatedUnfairLock(initialState: [Int32]())
         let service = SFTPRemoteFileService(
             executableURL: fixtureExecutableURL,
             forceStopDelay: 0.2,
             connectionSharing: false,
             signalProcess: { processIdentifier, signal in
-                signals.send(processIdentifier: processIdentifier, signal: signal)
+                signals.withLock { $0.append(signal) }
+                return Darwin.kill(processIdentifier, signal)
             }
         )
         let server = makeFixtureServer(host: "slow")
@@ -2341,7 +2332,7 @@ final class SFTPRemoteFileServiceTests: XCTestCase {
             ) { _ in }
         }
 
-        try await waitUntil(timeout: 2) {
+        try await assertEventually(seconds: 2, every: .milliseconds(20)) {
             self.partialItems(in: directory).contains {
                 FileManager.default.fileExists(
                     atPath: $0.appendingPathComponent("payload").path
@@ -2368,20 +2359,21 @@ final class SFTPRemoteFileServiceTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: destination.path))
         XCTAssertTrue(partialItems(in: directory).isEmpty)
         try await Task.sleep(for: .milliseconds(250))
-        XCTAssertEqual(signals.values, [SIGTERM])
+        XCTAssertEqual(signals.withLock { $0 }, [SIGTERM])
     }
 
     func testCancellationForceStopsAProcessThatIgnoresTermination() async throws {
         let directory = try makeTemporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let destination = directory.appendingPathComponent("result.txt")
-        let signals = LockedSignalRecorder()
+        let signals = OSAllocatedUnfairLock(initialState: [Int32]())
         let service = SFTPRemoteFileService(
             executableURL: fixtureExecutableURL,
             forceStopDelay: 0.05,
             connectionSharing: false,
             signalProcess: { processIdentifier, signal in
-                signals.send(processIdentifier: processIdentifier, signal: signal)
+                signals.withLock { $0.append(signal) }
+                return Darwin.kill(processIdentifier, signal)
             }
         )
         let server = makeFixtureServer(host: "stubborn")
@@ -2394,7 +2386,7 @@ final class SFTPRemoteFileServiceTests: XCTestCase {
             ) { _ in }
         }
 
-        try await waitUntil(timeout: 2) {
+        try await assertEventually(seconds: 2, every: .milliseconds(20)) {
             self.partialItems(in: directory).contains {
                 FileManager.default.fileExists(
                     atPath: $0.appendingPathComponent("payload").path
@@ -2414,7 +2406,7 @@ final class SFTPRemoteFileServiceTests: XCTestCase {
 
         XCTAssertFalse(FileManager.default.fileExists(atPath: destination.path))
         XCTAssertTrue(partialItems(in: directory).isEmpty)
-        XCTAssertEqual(signals.values, [SIGTERM, SIGKILL])
+        XCTAssertEqual(signals.withLock { $0 }, [SIGTERM, SIGKILL])
     }
 
     func testFolderProgressIncludesHiddenFiles() async throws {
@@ -2428,7 +2420,7 @@ final class SFTPRemoteFileServiceTests: XCTestCase {
         try Data("old".utf8).write(
             to: destination.appendingPathComponent("old.txt")
         )
-        let progress = LockedProgress()
+        let progress = OSAllocatedUnfairLock(initialState: [Int64]())
         let service = makeFixtureService()
         let entry = RemoteFileEntry(
             name: "folder",
@@ -2442,9 +2434,9 @@ final class SFTPRemoteFileServiceTests: XCTestCase {
             server: makeFixtureServer(host: "folder"),
             entry: entry,
             to: destination
-        ) { progress.record($0) }
+        ) { value in progress.withLock { $0.append(value) } }
 
-        XCTAssertEqual(progress.maximum, 13)
+        XCTAssertEqual(progress.withLock { $0.max() ?? 0 }, 13)
         XCTAssertTrue(
             FileManager.default.fileExists(
                 atPath: destination.appendingPathComponent(".hidden").path
@@ -2614,17 +2606,6 @@ final class SFTPRemoteFileServiceTests: XCTestCase {
         }
     }
 
-    private func waitUntil(
-        timeout: TimeInterval,
-        condition: @escaping () -> Bool
-    ) async throws {
-        let deadline = Date().addingTimeInterval(timeout)
-        while !condition(), Date() < deadline {
-            try await Task.sleep(for: .milliseconds(20))
-        }
-        XCTAssertTrue(condition())
-    }
-
     private var fixtureExecutableURL: URL {
         URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent()
@@ -2637,76 +2618,6 @@ final class SFTPRemoteFileServiceTests: XCTestCase {
             .deletingLastPathComponent()
             .deletingLastPathComponent()
             .appendingPathComponent("Fixtures/fake-ssh.sh")
-    }
-}
-
-private final class LockedSignalRecorder: @unchecked Sendable {
-    private let lock = NSLock()
-    private var recordedValues: [Int32] = []
-
-    func send(processIdentifier: pid_t, signal: Int32) -> Int32 {
-        lock.lock()
-        recordedValues.append(signal)
-        lock.unlock()
-        return Darwin.kill(processIdentifier, signal)
-    }
-
-    var values: [Int32] {
-        lock.lock()
-        defer { lock.unlock() }
-        return recordedValues
-    }
-}
-
-private final class LockedProgress: @unchecked Sendable {
-    private let lock = NSLock()
-    private var values: [Int64] = []
-
-    func record(_ value: Int64) {
-        lock.lock()
-        values.append(value)
-        lock.unlock()
-    }
-
-    var maximum: Int64 {
-        lock.lock()
-        defer { lock.unlock() }
-        return values.max() ?? 0
-    }
-}
-
-private final class LockedUploadPhases: @unchecked Sendable {
-    private let lock = NSLock()
-    private var recorded: [RemoteUploadPhase] = []
-
-    /// Each phase once, as it begins.
-    func record(_ phase: RemoteUploadPhase) {
-        lock.lock()
-        if recorded.last != phase { recorded.append(phase) }
-        lock.unlock()
-    }
-
-    var values: [RemoteUploadPhase] {
-        lock.lock()
-        defer { lock.unlock() }
-        return recorded
-    }
-}
-
-private final class LockedUploadUpdates: @unchecked Sendable {
-    private let lock = NSLock()
-    private var recorded: [RemoteUploadUpdate] = []
-
-    func record(_ update: RemoteUploadUpdate) {
-        lock.lock()
-        recorded.append(update)
-        lock.unlock()
-    }
-
-    var values: [RemoteUploadUpdate] {
-        lock.lock()
-        defer { lock.unlock() }
-        return recorded
     }
 }
 

@@ -427,7 +427,7 @@ final class ReviewAidsTests: XCTestCase {
   }
 
   private func waitFor(_ condition: () -> Bool) async throws {
-    for _ in 0..<400 where !condition() { try await Task.sleep(for: .milliseconds(25)) }
+    try await waitUntil(seconds: 10, every: .milliseconds(25), failing: "Timed out waiting for the reader", condition)
   }
 
   func testCollapsingLibraryKeepsTheDisplayedMarkdownPage() async throws {

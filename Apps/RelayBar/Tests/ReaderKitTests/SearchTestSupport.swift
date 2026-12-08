@@ -47,15 +47,19 @@ func searchItem(_ path: String, rootID: UUID, modified: Double = 1_800_000_000, 
   var files: [PhotoItem]
   var sources: [any LibrarySearchTextSource]
   let rootID: UUID
-  lazy var provider = FileListSearch(cache: cache, files: { [unowned self] in .init(lists: [files], rootID: rootID) },
-                                     sources: { [unowned self] in sources })
+  // Weak, not unowned: the engine's last read or state change can come after a test has let go of its harness.
+  lazy var provider = FileListSearch(cache: cache, files: { [weak self] in self.map { .init(lists: [$0.files], rootID: $0.rootID) } ?? .init(lists: []) },
+                                     sources: { [weak self] in self?.sources ?? [] })
   /// Every state the views were given, with the time it arrived.
   private(set) var published: [(state: LibrarySearchState, at: ContinuousClock.Instant)] = []
   init(files: [PhotoItem], rootID: UUID, sources: [any LibrarySearchTextSource] = []) {
     self.files = files; self.rootID = rootID; self.sources = sources
     // The tests that are about the wait set it back to 200 ms.
     search.wait = .milliseconds(1)
-    search.onChange = { [unowned self] in published.append((search.state, .now)) }
+    search.onChange = { [weak self] in
+      guard let self else { return }
+      published.append((search.state, .now))
+    }
   }
   func type(_ query: String) { search.setQuery(query, provider: provider) }
   func run(_ query: String) async {
@@ -117,12 +121,18 @@ func settleSearch(_ store: LibraryStore) async throws {
   await store.search.settled()
 }
 
-@MainActor
-func waitUntil(seconds: Double = 5, _ condition: () -> Bool) async throws {
+/// Polls `condition` until it holds or `seconds` pass; on time-out it fails the test with `message` and throws.
+/// Every wait in this target goes through here, each caller stating its own limit.
+func waitUntil(
+  seconds: Double = 5, every interval: Duration = .milliseconds(5),
+  failing message: @autoclosure () -> String = "Timed out waiting for the search",
+  isolation: isolated (any Actor)? = #isolation, file: StaticString = #filePath, line: UInt = #line,
+  _ condition: () async throws -> Bool
+) async throws {
   let deadline = ContinuousClock.now + .milliseconds(Int(seconds * 1_000))
-  while !condition() {
-    guard ContinuousClock.now < deadline else { XCTFail("Timed out waiting for the search"); throw HostError("Timed out") }
-    try await Task.sleep(for: .milliseconds(5))
+  while try await !condition() {
+    guard ContinuousClock.now < deadline else { XCTFail(message(), file: file, line: line); throw HostError("Timed out") }
+    try await Task.sleep(for: interval)
   }
 }
 

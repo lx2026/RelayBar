@@ -16,11 +16,7 @@ final class LocalAccessFeatureTests: XCTestCase {
         return root
     }
     private func waitFor(_ predicate: () -> Bool) async throws {
-        for _ in 0..<500 {
-            if predicate() { return }
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        XCTFail("Local access did not reach its synchronization point"); throw CancellationError()
+        try await waitUntil(every: .milliseconds(10), failing: "Local access did not reach its synchronization point", predicate)
     }
     private func store(_ recorder: ScopeRecorder, gate: KeyedGate) throws -> (LibraryStore, ModelContainer) {
         let suite = "ReaderAccess.\(UUID())", defaults = UserDefaults(suiteName: suite)!

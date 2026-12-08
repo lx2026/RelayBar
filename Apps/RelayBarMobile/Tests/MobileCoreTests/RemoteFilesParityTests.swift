@@ -1,5 +1,6 @@
 #if os(macOS)
   import Foundation
+  import OpenSSHTestServer
   import MarkdownRendering
   import PreviewSupport
   import RelayTransport
@@ -46,7 +47,7 @@
       let href = try #require(wiki.components(separatedBy: "href=\"").dropFirst().first?.split(separator: "\"").first)
       #expect(link(String(href)) == .refused("Wiki Link Not Opened: “Other Note”"))
 
-      let peer = try OpenSSHFixture()
+      let peer = try OpenSSHFixture(forwarding: false)
       defer { peer.cleanup() }
       try await peer.start()
       let (files, root) = try await connect(port: peer.port, key: SigningKey(peer.signingKey), folder: peer.folder)
@@ -67,7 +68,7 @@
 
     // Item 2: a video being downloaded shows its percentage and bytes, and can be cancelled.
     @Test func aVideoBeingDownloadedSaysHowFarAndCanBeCancelled() async throws {
-      let peer = try OpenSSHFixture()
+      let peer = try OpenSSHFixture(forwarding: false)
       defer { peer.cleanup() }
       try await peer.start()
       let (files, root) = try await connect(port: peer.port, key: SigningKey(peer.signingKey), folder: peer.folder)
@@ -111,7 +112,7 @@
       #expect(FolderScreen.failureActions(pinned: true) == ["Retry", "Unpin", "Dismiss"])
       #expect(RemoteFolderFailure.title == "Remote folder unavailable")
 
-      let peer = try OpenSSHFixture()
+      let peer = try OpenSSHFixture(forwarding: false)
       defer { peer.cleanup() }
       try await peer.start()
       let (files, root) = try await connect(port: peer.port, key: SigningKey(peer.signingKey), folder: peer.folder)
@@ -148,7 +149,7 @@
 
     // Item 4: Go to with a file's path opens its folder with the file on show; a path that fails says why.
     @Test func goToAFilesPathOpensItsFolderWithTheFileOnShow() async throws {
-      let peer = try OpenSSHFixture()
+      let peer = try OpenSSHFixture(forwarding: false)
       defer { peer.cleanup() }
       try await peer.start()
       let (files, root) = try await connect(port: peer.port, key: SigningKey(peer.signingKey), folder: peer.folder)

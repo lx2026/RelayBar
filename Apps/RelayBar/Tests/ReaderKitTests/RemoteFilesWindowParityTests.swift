@@ -1,6 +1,7 @@
 import AppKit
 import RemoteFileProtocol
 import Foundation
+import os
 import SwiftUI
 import SwiftData
 import XCTest
@@ -384,7 +385,7 @@ extension RemoteFilesWindowParityTests {
     XCTAssertEqual(FileTransfer.describe(0, of: 0), "Zero KB of Zero KB")
     let root = FileManager.default.temporaryDirectory.appendingPathComponent("Parity.\(UUID())")
     addTeardownBlock { try? FileManager.default.removeItem(at: root) }
-    let reports = Reports()
+    let reports = OSAllocatedUnfairLock(initialState: [(String, String?)]())
     let size = Int64(3 << 20)
     let host = HostFixture(list: { _, path, _, _ in
       HostListing(id: UUID(), entries: [HostEntry(name: "notes.md", path: path + "/notes.md", directory: false, size: size, modified: "fixture")])
@@ -394,12 +395,12 @@ extension RemoteFilesWindowParityTests {
       try Data(count: Int(size)).write(to: file)
       return file
     })
-    let client = RelayRemoteClient(host: host, cacheRoot: root, progress: { id, message in reports.add(id, message) })
+    let client = RelayRemoteClient(host: host, cacheRoot: root, progress: { id, message in reports.withLock { $0.append((id, message)) } })
     addTeardownBlock { await client.shutdown() }
     let photo = try await client.list(source: source, path: "/docs").photos[0]
     _ = try await client.resolve(photo)
-    XCTAssertEqual(reports.all.first?.1, "25% · 786 KB of 3.1 MB")
-    XCTAssertNil(reports.all.last?.1, "The line goes when the fetch ends")
+    XCTAssertEqual(reports.withLock { $0 }.first?.1, "25% · 786 KB of 3.1 MB")
+    XCTAssertNil(reports.withLock { $0 }.last?.1, "The line goes when the fetch ends")
   }
 
   /// Item 9: a video being fetched from a host can be cancelled; the poster offers Play original again.
@@ -469,14 +470,6 @@ extension RemoteFilesWindowParityTests {
     try await waitUntil { store.selectedFolderPath == "/photos/sub" && !store.isReadingFolder }
     XCTAssertEqual(store.shownFolderPath, "/photos/sub")
   }
-}
-
-/// Progress lines reported while fetching, in order.
-private final class Reports: @unchecked Sendable {
-  private let lock = NSLock()
-  private var items: [(String, String?)] = []
-  func add(_ id: String, _ message: String?) { lock.lock(); items.append((id, message)); lock.unlock() }
-  var all: [(String, String?)] { lock.lock(); defer { lock.unlock() }; return items }
 }
 
 private actor RowHost {

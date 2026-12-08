@@ -11,12 +11,7 @@ final class MediaFeatureTests: XCTestCase {
         return try XCTUnwrap(FileScanner.scan(rootURL: root, rootID: UUID()).photos.first { $0.name == name })
     }
     private func waitFor(_ predicate: () -> Bool) async throws {
-        for _ in 0..<500 {
-            if predicate() { return }
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        XCTFail("Media lifecycle did not reach the expected state")
-        throw CancellationError()
+        try await waitUntil(every: .milliseconds(10), failing: "Media lifecycle did not reach the expected state", predicate)
     }
     private func remote(_ local: PhotoItem) -> PhotoItem {
         var photo = local

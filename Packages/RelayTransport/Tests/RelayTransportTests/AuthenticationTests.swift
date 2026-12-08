@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import OpenSSHTestServer
 import os
 import NIOCore
 import NIOSSH

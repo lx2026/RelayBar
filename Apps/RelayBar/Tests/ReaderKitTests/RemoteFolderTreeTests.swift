@@ -305,11 +305,7 @@ private actor DelayedTreeFixture {
   }
   func release(_ id: Int) { pending.removeValue(forKey: id)?.resume() }
   func waitFor(_ id: Int) async throws {
-    for _ in 0..<500 {
-      if pending[id] != nil { return }
-      try await Task.sleep(for: .milliseconds(10))
-    }
-    XCTFail("Directory request did not start")
+    try await waitUntil(every: .milliseconds(10), failing: "Directory request did not start") { pending[id] != nil }
   }
 }
 

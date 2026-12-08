@@ -22,12 +22,7 @@ final class LibraryFeatureTests: XCTestCase {
                            configurations: ModelConfiguration(isStoredInMemoryOnly: true))
     }
     private func waitFor(_ condition: () -> Bool) async throws {
-        for _ in 0..<500 {
-            if condition() { return }
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        XCTFail("Library did not reach its synchronization point")
-        throw CompositionError("Fixture timeout")
+        try await waitUntil(every: .milliseconds(10), failing: "Library did not reach its synchronization point", condition)
     }
 
     func testBindingCatalogIsTransientAndDoesNotWriteDomainDataIntoSettings() async throws {
@@ -168,11 +163,7 @@ private actor LibraryScanGate {
         if !closed, !released.contains(path) { await withCheckedContinuation { pending[path] = $0 } }
     }
     func waitFor(_ path: String) async throws {
-        for _ in 0..<500 {
-            if pending[path] != nil { return }
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        XCTFail("Scan did not start"); throw CompositionError("Fixture timeout")
+        try await waitUntil(every: .milliseconds(10), failing: "Scan did not start") { pending[path] != nil }
     }
     func release(_ path: String) { released.insert(path); pending.removeValue(forKey: path)?.resume() }
     func releaseAll() {

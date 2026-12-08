@@ -14,12 +14,7 @@ final class RemoteFeatureLifecycleTests: XCTestCase {
         }
     }
     private func waitFor(_ condition: () -> Bool) async throws {
-        for _ in 0..<500 {
-            if condition() { return }
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        XCTFail("Feature transition did not reach its synchronization point")
-        throw HostError("Fixture timeout")
+        try await waitUntil(every: .milliseconds(10), failing: "Feature transition did not reach its synchronization point", condition)
     }
 
     func testDeleteWithdrawalDrainsSubmittedBatchAndDoesNotReplayConfirmedOutcomes() async throws {

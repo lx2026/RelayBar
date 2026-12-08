@@ -51,11 +51,7 @@ final class FolderOpeningTests: XCTestCase {
     return store
   }
   private func waitFor(_ what: String, timeout: Duration = .seconds(10), _ condition: () -> Bool) async throws {
-    let deadline = ContinuousClock.now + timeout
-    while !condition() {
-      guard ContinuousClock.now < deadline else { XCTFail("Timed out waiting for \(what)"); throw CancellationError() }
-      try await Task.sleep(for: .milliseconds(5))
-    }
+    try await waitUntil(seconds: Double(timeout.components.seconds), failing: "Timed out waiting for \(what)", condition)
   }
   /// Opens the folder once in Files mode and remembers Icons for it, as a library last left in Icons is.
   private func rememberIcons(_ store: LibraryStore, root: URL) async throws -> UUID {

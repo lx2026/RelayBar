@@ -59,7 +59,7 @@ final class ClosingTheFileWindowTests: XCTestCase {
         let store = session.store
         await store.start(modelContext: session.container.mainContext)
         await store.openRoot(folder)
-        let listed = await waitUntil { store.photos.count == 4 }
+        let listed = await waitUntil(seconds: 5) { store.photos.count == 4 }
         XCTAssertTrue(listed)
 
         // A Trash, then a document in Source with find, Select mode with two files, and a library search.
@@ -99,7 +99,7 @@ final class ClosingTheFileWindowTests: XCTestCase {
 
         // Remote Files…: the start page, the folder kept behind it and first in its list.
         fixture.app.remoteFiles()
-        let back = await waitUntil { fixture.app.readerWindowOpen && fixture.app.readerWindow.window != nil }
+        let back = await waitUntil(seconds: 5) { fixture.app.readerWindowOpen && fixture.app.readerWindow.window != nil }
         XCTAssertTrue(back)
         XCTAssertEqual(fixture.shell.windowsMade, 2, "a new window draws what the reader kept")
         XCTAssertEqual(fixture.shell.policies.last, .regular)
@@ -129,7 +129,7 @@ final class ClosingTheFileWindowTests: XCTestCase {
         XCTAssertTrue(session.menus.validateMenuItem(undo))
         XCTAssertEqual(undo.title, store.undoTitle)
         session.menus.performCommand(undo)
-        let restored = await waitUntil { store.undoCount == 0 && store.photos.contains { $0.name == "delta.md" } }
+        let restored = await waitUntil(seconds: 5) { store.undoCount == 0 && store.photos.contains { $0.name == "delta.md" } }
         XCTAssertTrue(restored)
         XCTAssertTrue(FileManager.default.fileExists(atPath: folder.appendingPathComponent("delta.md").path))
         XCTAssertTrue(fixture.app.reader === session)
@@ -226,7 +226,7 @@ final class ClosingTheFileWindowTests: XCTestCase {
         let row = try XCTUnwrap(store.startLibraries().first)
         store.openQuickRow(row.row)
         XCTAssertNotNil(store.notice, "it is there when the folder is on show again")
-        let gone = await waitUntil { store.notice == nil }
+        let gone = await waitUntil(seconds: 5) { store.notice == nil }
         XCTAssertTrue(gone, "then it goes after its time")
     }
 
@@ -246,7 +246,7 @@ final class ClosingTheFileWindowTests: XCTestCase {
         await fixture.app.runtime.settled()
         let broker = try XCTUnwrap(fixture.app.readerHost)
         await store.openRemote(broker.source(server), path: "/work")
-        let listed = await waitUntil { store.photos.contains { $0.name == "notes.md" } }
+        let listed = await waitUntil(seconds: 5) { store.photos.contains { $0.name == "notes.md" } }
         XCTAssertTrue(listed)
         store.remoteDeletionDelay = .milliseconds(300)
         store.selectFile(try XCTUnwrap(store.photos.first { $0.name == "notes.md" }))
@@ -304,15 +304,6 @@ final class ClosingTheFileWindowTests: XCTestCase {
         XCTAssertEqual(fixture.shell.policies, [.regular] + Array(repeating: [.accessory, .regular], count: 50).flatMap { $0 })
         let released = await waitUntil(seconds: 10) { windows.allSatisfy { $0.window == nil } }
         XCTAssertTrue(released, "\(windows.filter { $0.window != nil }.count) closed windows are still held")
-    }
-
-    private func waitUntil(seconds: Double = 5, _ condition: () -> Bool) async -> Bool {
-        let deadline = ContinuousClock.now + .seconds(seconds)
-        while ContinuousClock.now < deadline {
-            if condition() { return true }
-            try? await Task.sleep(for: .milliseconds(10))
-        }
-        return condition()
     }
 }
 
