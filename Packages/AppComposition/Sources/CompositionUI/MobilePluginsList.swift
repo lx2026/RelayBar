@@ -15,7 +15,6 @@ public struct MobilePluginsList: View {
     var select: ((PluginDescriptor) -> Void)?
     @Environment(\.pluginHostRealms) private var hostRealms
     @Environment(\.dynamicTypeSize) private var typeSize
-    @HouseTracking private var house
 
     public init(composer: PluginComposer, groupTitle: @escaping (PluginDescriptor) -> String,
                 realmTitle: @escaping (String) -> String = { $0 }) {
@@ -138,7 +137,6 @@ struct PluginSwitch: View {
     let plugin: PluginDescriptor
     let status: String?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @HouseTracking private var house
 
     var body: some View {
         let on = composer.isEnabled(plugin)
@@ -165,7 +163,6 @@ struct PluginSwitch: View {
 }
 
 struct PluginCard: View {
-    @HouseTracking private var house
     var body: some View {
         RoundedRectangle(cornerRadius: 16).fill(HouseColor.card)
             .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(HouseColor.line))
@@ -175,7 +172,6 @@ struct PluginCard: View {
 struct PluginTile: View {
     let symbol: String
     let size: CGFloat
-    @HouseTracking private var house
     var body: some View {
         Image(systemName: symbol).font(.system(size: size * 0.52))
             .foregroundStyle(HouseColor.muted)
@@ -188,7 +184,6 @@ struct PluginTile: View {
 struct PluginSectionTitle: View {
     let title: String
     var inset: CGFloat = 14
-    @HouseTracking private var house
     var body: some View {
         Text(title).font(.footnote.weight(.semibold)).foregroundStyle(HouseColor.muted)
             .padding(.leading, inset).accessibilityAddTraits(.isHeader)

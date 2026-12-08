@@ -9,7 +9,6 @@ public struct MobilePluginsWorkspace: View {
     private let realmTitle: (String) -> String
     @State private var host: String?
     @State private var detail: PluginDescriptor?
-    @HouseTracking private var house
 
     public init(composer: PluginComposer, groupTitle: @escaping (PluginDescriptor) -> String,
                 realmTitle: @escaping (String) -> String = { $0 }) {
@@ -134,7 +133,6 @@ private struct MobileFeatureMap: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.pixelLength) private var pixelLength
     @ScaledMetric(relativeTo: .footnote) private var unit: CGFloat = 1
-    @HouseTracking private var house
 
     var body: some View {
         let layout = FeatureMapLayout(graph)

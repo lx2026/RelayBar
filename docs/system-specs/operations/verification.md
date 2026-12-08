@@ -75,8 +75,9 @@
   paper form keeps the reader's values and the standard form follows macOS; that
   applying a form changes what the tokens draw and posts the change; and, in an
   off-screen window, that an AppKit view draws again and a SwiftUI view redraws
-  in the new form without being made again, both through Observation and, with
-  Observation switched off as on macOS 13, through `HouseTracking`. RelayBar's `PluginTests` and the reader's
+  in the new form without being made again, through Observation, also where
+  the colour is read through a value's computed property in a `ForEach` and
+  through a button style's default tint. RelayBar's `PluginTests` and the reader's
   `PaperAppearanceTests` switch Paper Appearance through each composition,
   check that no feature comes or goes, that the choice is stored and applied
   before the next launch's first window, that the reader draws exactly as before

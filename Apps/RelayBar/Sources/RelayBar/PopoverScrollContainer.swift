@@ -99,7 +99,6 @@ struct PopoverTextButtonStyle: ButtonStyle {
 }
 
 private struct PopoverHoverFill: ViewModifier {
-    @HouseTracking private var house
     let isPressed: Bool
     @State private var isHovered = false
     @Environment(\.isEnabled) private var isEnabled
@@ -135,7 +134,6 @@ extension View {
 
 /// Uppercase labels above a group of settings, fields or sidebar rows.
 struct SectionLabel: View {
-    @HouseTracking private var house
     let title: String
 
     init(_ title: String) { self.title = title }

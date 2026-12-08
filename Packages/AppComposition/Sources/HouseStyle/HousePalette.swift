@@ -277,7 +277,7 @@ public enum HousePalette {
             return current != form
         }
         guard changed else { return false }
-        HouseFormTracking.changed(to: form)
+        HouseFormTracking.changed()
         #if os(macOS)
         if let app = NSApp {
             for window in app.windows {

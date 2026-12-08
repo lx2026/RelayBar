@@ -3,7 +3,6 @@ import HouseStyle
 import SwiftUI
 
 struct RelayBarRootView: View {
-    @HouseTracking private var house
     @EnvironmentObject private var store: TunnelStore
     @State private var screen: Screen = .list
     private let onRemoteFiles: () -> Void
@@ -195,7 +194,6 @@ extension EnvironmentValues {
 #endif
 
 private struct TunnelListView: View {
-    @HouseTracking private var house
     @EnvironmentObject private var store: TunnelStore
     let serviceLabels: [UUID: ServiceLabel]
     let onAdd: () -> Void
@@ -423,7 +421,6 @@ private struct TunnelListView: View {
 }
 
 private struct TunnelRow: View {
-    @HouseTracking private var house
     let tunnel: Tunnel
     let phase: TunnelPhase
     let runtimePorts: [UUID: Int]
@@ -734,7 +731,6 @@ private struct TunnelRow: View {
 
 /// A row's status, told apart by shape as well as colour.
 private struct TunnelStatusGlyph: View {
-    @HouseTracking private var house
     let phase: TunnelPhase
 
     var body: some View {
@@ -798,7 +794,6 @@ private struct ProgressArc: View {
 }
 
 private struct TunnelGroupHeader: View {
-    @HouseTracking private var house
     let name: String
     let availableGroups: [String]
     let availability: TunnelGroupActionAvailability
@@ -937,7 +932,6 @@ struct TunnelGroupActionAvailability: Equatable {
 }
 
 private struct InlineGroupNameEditor: View {
-    @HouseTracking private var house
     let placeholder: String
     let availableGroups: [String]
     let commitAccessibilityLabel: String

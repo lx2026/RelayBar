@@ -25,7 +25,6 @@ public struct MobilePluginDetail: View {
     private let plugin: PluginDescriptor
     private let realmTitle: (String) -> String
     @Environment(\.dynamicTypeSize) private var typeSize
-    @HouseTracking private var house
 
     public init(composer: PluginComposer, plugin: PluginDescriptor, realmTitle: @escaping (String) -> String = { $0 }) {
         self.composer = composer
@@ -87,7 +86,6 @@ private struct HostChoiceRow: View {
     let realm: String
     let title: String
     @State private var saving = false
-    @HouseTracking private var house
 
     var body: some View {
         let state = composer.effectiveState(for: plugin, in: realm)
@@ -139,7 +137,6 @@ struct FeatureStatus: View {
     var title: String?
     var displayID: String?
     var idFirst = false
-    @HouseTracking private var house
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
             if let title { Text(title).font(.headline) }
@@ -162,7 +159,6 @@ struct FeatureRelations: View {
     let unloads: [String]?
     var inspector = false
     var displayID: (String) -> String = { $0 }
-    @HouseTracking private var house
 
     var body: some View {
         let needs = composer.needs(of: nodes)

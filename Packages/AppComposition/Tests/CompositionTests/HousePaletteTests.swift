@@ -181,12 +181,11 @@ final class HousePaletteTests: XCTestCase {
         try checkRedraw { AnyView(Swatches(counter: $0)) }
     }
 
-    /// The macOS 13 path, taken here with Observation switched off: a view with a `HouseTracking` property is drawn
-    /// again in place, keeping its state, including colours read inside a geometry reader and a button style's view.
-    func testWithoutObservationATrackedViewRedrawsInPlace() throws {
-        HouseFormTracking.usesObservation = false
-        defer { HouseFormTracking.usesObservation = true }
-        try checkRedraw { AnyView(TrackedSwatches(counter: $0)) }
+    /// Colours read where the shell reads them outside a plain body expression also redraw in place: a value's
+    /// computed colour inside a `ForEach` (the Plugins map's links) and a button style's default tint, made in the
+    /// parent's body (the popover's icon buttons).
+    func testColoursReadThroughValuesAndDefaultsRedrawInPlace() throws {
+        try checkRedraw { AnyView(ValueSwatches(counter: $0)) }
     }
 
     private func checkRedraw(_ make: (SwatchState) -> AnyView) throws {
@@ -332,33 +331,33 @@ private struct CardStyle: ButtonStyle {
     }
 }
 
-/// The same, written for macOS 13: every view that reads a token declares `HouseTracking`.
-private struct TrackedSwatches: View {
+/// The same swatches, their colours read through a value's computed property in a `ForEach` and through a button
+/// style's default tint.
+private struct ValueSwatches: View {
     @ObservedObject var counter: SwatchState
-    @HouseTracking private var house
+
+    private struct Swatch: Identifiable {
+        let id = 0
+        var color: Color { HouseColor.paper }
+    }
 
     var body: some View {
         HStack(spacing: 0) {
-            // Like the popover's scroll container, the reader's content is built by a closure that captures the view.
-            GeometryReader { _ in paperSwatch }.frame(width: 60)
-            Button("") { counter.taps += 1 }.buttonStyle(TrackedCardStyle()).frame(width: 60)
+            GeometryReader { _ in
+                ForEach([Swatch()]) { swatch in Rectangle().fill(swatch.color) }
+            }.frame(width: 60)
+            Button("") { counter.taps += 1 }.buttonStyle(TintStyle()).frame(width: 60)
         }
         .frame(maxHeight: .infinity)
         .onAppear { counter.appearances += 1 }
     }
 }
 
-private extension TrackedSwatches {
-    var paperSwatch: some View { Rectangle().fill(HouseColor.paper) }
-}
+private struct TintStyle: ButtonStyle {
+    var tint: Color = HouseColor.card
 
-private struct TrackedCardStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View { Face() }
-
-    private struct Face: View {
-        @HouseTracking private var house
-
-        var body: some View { Rectangle().fill(HouseColor.card).frame(maxWidth: .infinity, maxHeight: .infinity) }
+    func makeBody(configuration: Configuration) -> some View {
+        Rectangle().fill(tint).frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 

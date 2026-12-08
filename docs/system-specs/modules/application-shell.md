@@ -14,7 +14,7 @@ separate app, in its own process; see Reader window below.
   paper behind the popover, ink and muted text, line hairlines and fill for
   hover. Paper Appearance, on by default, chooses the warm paper form or the
   standard macOS colours; switching it redraws open windows at once and keeps
-  every view's state, on macOS 13 too.
+  every view's state.
 - Each screen starts with a 44-point header bar and a hairline below it. The
   list's header has "RelayBar" in 13-point semibold 16 points from the leading
   edge, then a 12-point secondary summary ("All stopped" when no tunnel is

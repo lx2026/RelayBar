@@ -14,7 +14,6 @@ enum SettingsLayout {
 /// The one page of Settings: General, the reader's remote folders and Previews, and About.
 /// Its height is always its fitting height, so it never scrolls.
 struct SettingsView: View {
-    @HouseTracking private var house
     @ObservedObject var store: TunnelStore
     @ObservedObject var launchAtLogin: LaunchAtLoginModel
     @ObservedObject var updates: UpdateModel
@@ -338,7 +337,6 @@ private func settingsSwitch(_ title: String, isOn: Binding<Bool>) -> some View {
 
 /// A rounded panel with a hairline edge that holds Settings rows.
 private struct SettingsBox<Content: View>: View {
-    @HouseTracking private var house
     @ViewBuilder let content: Content
 
     var body: some View {
@@ -365,7 +363,6 @@ private struct SettingsDivider: View {
 
 /// A title, a line of detail, an optional note under it, and a trailing control.
 private struct SettingsRow<Note: View, Control: View>: View {
-    @HouseTracking private var house
     let title: String
     let detail: String
     @ViewBuilder let note: Note
@@ -401,7 +398,6 @@ extension SettingsRow where Note == EmptyView {
 /// format with its size limit. `reader` is the open reader's store, whose file operations hold the remote switch still
 /// while they run.
 private struct ReaderSettingsSection: View {
-    @HouseTracking private var house
     @ObservedObject var settings: ReaderSettings
     let reader: LibraryStore?
     let failed: @MainActor (Error) -> Void
@@ -611,7 +607,6 @@ final class RelaySettingsWindowController: NSObject, NSWindowDelegate {
 /// The one Settings window, which works whether or not the reader is open. The window keeps its fixed width and is
 /// as tall as its page.
 private struct SettingsWindowContent: View {
-    @HouseTracking private var house
     @ObservedObject var composition: RelayBarComposition
     let about: ApplicationAboutModel
 

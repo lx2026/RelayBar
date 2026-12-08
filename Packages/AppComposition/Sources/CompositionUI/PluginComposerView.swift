@@ -7,7 +7,6 @@ import SwiftUI
 /// The Plugins window: the plugin switches, the live feature map and an inspector for the selected feature.
 public struct PluginComposerView: View {
     @ObservedObject private var composer: PluginComposer
-    @HouseTracking private var house
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// Shows a composer.
@@ -39,7 +38,6 @@ public struct PluginComposerView: View {
 
 private struct PluginList: View {
     @ObservedObject var composer: PluginComposer
-    @HouseTracking private var house
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -71,7 +69,6 @@ private struct PluginList: View {
 private struct PluginRow: View {
     @ObservedObject var composer: PluginComposer
     let plugin: PluginDescriptor
-    @HouseTracking private var house
 
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
@@ -194,7 +191,6 @@ private struct FeatureMap: View {
 private struct MapCanvas: View {
     @ObservedObject var composer: PluginComposer
     let animation: Animation?
-    @HouseTracking private var house
 
     var body: some View {
         let graph = composer.graph
@@ -239,7 +235,6 @@ private struct MapCanvas: View {
 
 private struct ContainerOutline: View {
     let name: String
-    @HouseTracking private var house
 
     var body: some View {
         RoundedRectangle(cornerRadius: 12)
@@ -262,7 +257,6 @@ private struct MapNode: View {
     let node: FeatureGraph.Node
     let isPlugin: Bool
     let isSelected: Bool
-    @HouseTracking private var house
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 8)
@@ -303,8 +297,6 @@ private struct MapNode: View {
 }
 
 private struct Legend: View {
-    @HouseTracking private var house
-
     var body: some View {
         HStack(spacing: 14) {
             ForEach(PhaseKind.allCases, id: \.self) { kind in
@@ -326,7 +318,6 @@ private struct Legend: View {
 
 private struct Inspector: View {
     @ObservedObject var composer: PluginComposer
-    @HouseTracking private var house
 
     var body: some View {
         if let node = composer.node(composer.selection) {
@@ -406,7 +397,6 @@ private struct InspectorLine: Hashable {
 private struct InspectorSection: View {
     let title: String
     let lines: [InspectorLine]
-    @HouseTracking private var house
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -432,7 +422,6 @@ private struct InspectorSection: View {
 
 private struct SectionTitle: View {
     let text: String
-    @HouseTracking private var house
 
     var body: some View {
         Text(text)
