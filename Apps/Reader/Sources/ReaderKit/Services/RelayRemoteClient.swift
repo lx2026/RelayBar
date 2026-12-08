@@ -55,7 +55,11 @@ public actor RelayRemoteClient: RemoteAssetServing {
   private let progress: @Sendable (String, String?) -> Void
   /// How long a call other than a transfer may take before it fails into the error state with Retry.
   public static let defaultDeadline: Duration = .seconds(180)
+  /// How long a folder listing or a home folder may take: a host that does not answer gives up after 75 seconds, as
+  /// the earlier reader and Remote Files window did.
+  public static let defaultListingDeadline: Duration = .seconds(75)
   let deadline: Duration
+  let listingDeadline: Duration
   private let host: any RemoteFileHost
   private let sessionFailure: @Sendable (HostError) async -> Void
   private var stopped = false
@@ -84,9 +88,11 @@ public actor RelayRemoteClient: RemoteAssetServing {
               previewCache: RemotePreviewCache = RemotePreviewCache(),
               progress: @escaping @Sendable (String, String?) -> Void = { _, _ in },
               sessionFailure: @escaping @Sendable (HostError) async -> Void = { _ in },
-              deadline: Duration = RelayRemoteClient.defaultDeadline) {
+              deadline: Duration = RelayRemoteClient.defaultDeadline,
+              listingDeadline: Duration = RelayRemoteClient.defaultListingDeadline) {
     self.progress = progress
     self.deadline = deadline
+    self.listingDeadline = min(listingDeadline, deadline)
     self.host = host
     self.sessionFailure = sessionFailure
     self.previews = previewCache
@@ -111,7 +117,7 @@ public actor RelayRemoteClient: RemoteAssetServing {
   public func recheckHelper(_ source: HostSource) async { rechecks.insert(source.id) }
   public func home(_ source: HostSource) async throws -> String {
     guard RemoteFileRules.validSource(source) else { throw HostError("Choose a saved host.") }
-    let path = try await call { try await $0.home(sourceID: source.id) }
+    let path = try await call(deadline: listingDeadline) { try await $0.home(sourceID: source.id) }
     guard RemoteFileRules.validPath(path) else { throw HostError("Invalid home folder response.") }
     return path
   }
@@ -135,7 +141,7 @@ public actor RelayRemoteClient: RemoteAssetServing {
   }
   private func listDirectory(source: HostSource, path: String, openLibrary: Bool = false) async throws -> ScanResult {
     let recheck = rechecks.remove(source.id) != nil
-    let listing = try await call { try await $0.list(sourceID: source.id, path: path, openLibrary: openLibrary, recheck: recheck) }
+    let listing = try await call(deadline: listingDeadline) { try await $0.list(sourceID: source.id, path: path, openLibrary: openLibrary, recheck: recheck) }
     let listingID = listing.id, entries = listing.entries
     guard entries.count <= PreviewLimits.entries else { throw HostError("Invalid remote folder response.") }
     let prefix = path == "/" ? "/" : path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
@@ -282,7 +288,7 @@ public actor RelayRemoteClient: RemoteAssetServing {
   private func transfer(_ photo: PhotoItem, entry: HostEntry, priority: Int) async throws -> AssetFile {
     let key = key(photo, entry)
     if let value = cache[key], (try? value.0.validate()) != nil { cache[key]?.1 = .now; return value.0 }
-    let limit: Int64 = Int64(PreviewLimits.original)
+    let limit = Int64(PreviewLimits.original(named: entry.name))
     guard entry.size <= limit else { throw HostError("\(entry.name) exceeds the remote viewer limit. Use Export Exact Copy… instead.") }
     await slots.acquire(priority: priority)
     do {
@@ -560,13 +566,13 @@ public actor RelayRemoteClient: RemoteAssetServing {
   /// One call to the session. An error that says the session ended is told to the link; a change that is cancelled
   /// says so, since some of it may have happened. Every call that reaches a host is bounded by the client's deadline,
   /// except a transfer, which reports its bytes until it ends.
-  func call<Value: Sendable>(bounded: Bool = true, change: Bool = false,
+  func call<Value: Sendable>(bounded: Bool = true, deadline chosen: Duration? = nil, change: Bool = false,
                              _ body: @escaping @MainActor @Sendable (any RemoteFileHost) async throws -> Value) async throws -> Value {
     guard !stopped else { throw CancellationError() }
     try Task.checkCancellation()
     let host = host
     do {
-      let value = try await within(bounded ? deadline : nil) { try await body(host) }
+      let value = try await within(bounded ? chosen ?? deadline : nil) { try await body(host) }
       guard !stopped else { throw CancellationError() }
       try Task.checkCancellation()
       return value

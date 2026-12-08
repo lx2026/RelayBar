@@ -86,6 +86,7 @@ struct DocumentPreview: View {
       comments.setTarget(.init(library: library, path: store.documentPath(photo), modified: photo.modifiedAt))
     } else { comments.setTarget(nil) }
     renderer.onNavigate = { store.openDocumentLink($0) }
+    renderer.onRefusedLink = { store.refuseLink($0) }
     store.previews.showDocument(photo, path: store.documentPath(photo), location: location)
   }
 }

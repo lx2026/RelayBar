@@ -11,7 +11,7 @@ final class RemoteTransferTests: XCTestCase {
   /// A host folder the reader lists through a session, with files that uploads add to.
   private actor Host {
     let source = HostSource(id: String(repeating: "c", count: 64), name: "Transfers")
-    var files: [String: Int64] = ["a.jpg": 12, "take.mov": 200 * 1_024 * 1_024, "notes.md": 7]
+    var files: [String: Int64] = ["a.jpg": 12, "take.mov": 600 * 1_024 * 1_024, "clip.mp4": 300 * 1_024 * 1_024, "notes.md": 7]
     var folders = ["sub"]
     var uploads: [String] = []
     var downloads: [String] = []
@@ -182,6 +182,12 @@ final class RemoteTransferTests: XCTestCase {
     await gate.releaseAll()
     try await waitUntil { store.transfer == nil && !store.isFileOperation }
     XCTAssertEqual(store.notice?.message, "Downloaded photos")
+    // The notice offers Reveal in Finder for what was downloaded, as the Remote Files window did (Task 109).
+    XCTAssertEqual(store.notice?.actionTitle, "Reveal in Finder")
+    var revealed: [URL] = []
+    store.revealInFinder = { revealed.append($0) }
+    store.performNoticeAction()
+    XCTAssertEqual(revealed, [answers.folder!])
     XCTAssertEqual(answers.asked, ["folder photos"])
     let downloads = await host.downloads
     XCTAssertEqual(downloads, ["/photos/"])
@@ -195,11 +201,18 @@ final class RemoteTransferTests: XCTestCase {
     let take = try XCTUnwrap(store.visiblePhotos.first { $0.name == "take.mov" })
     XCTAssertTrue(store.exceedsViewingLimit(take))
     XCTAssertFalse(store.exceedsViewingLimit(try XCTUnwrap(store.visiblePhotos.first { $0.name == "notes.md" })))
+    // A video is played from a host up to 512 MiB, as before Task 100 (Task 109).
+    XCTAssertFalse(store.exceedsViewingLimit(try XCTUnwrap(store.visiblePhotos.first { $0.name == "clip.mp4" })))
     store.selectFile(take)
     XCTAssertTrue(store.canExport)
     store.exportSelected()
     try await waitUntil { store.transfer == nil && !store.isFileOperation }
     XCTAssertEqual(store.notice?.message, "Exported exact copy to take.mov")
+    XCTAssertEqual(store.notice?.actionTitle, "Reveal in Finder")
+    var revealed: [URL] = []
+    store.revealInFinder = { revealed.append($0) }
+    store.performNoticeAction()
+    XCTAssertEqual(revealed, [answers.export!])
     XCTAssertEqual(try String(contentsOf: answers.export!, encoding: .utf8), "copy")
     let downloads = await host.downloads
     XCTAssertEqual(downloads, ["/photos/take.mov"])

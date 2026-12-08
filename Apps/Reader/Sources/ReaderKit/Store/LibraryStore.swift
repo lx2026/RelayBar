@@ -14,10 +14,14 @@ public struct ReaderNotice: Identifiable, Equatable, Sendable {
   public let id = UUID()
   public let message: String
   public let actionTitle: String?
-  public init(message: String, actionTitle: String? = nil) {
+  /// What Reveal in Finder shows, for a notice after an export or a download.
+  public let reveal: URL?
+  public init(message: String, actionTitle: String? = nil, reveal: URL? = nil) {
     self.message = message
     self.actionTitle = actionTitle
+    self.reveal = reveal
   }
+  public static let revealTitle = "Reveal in Finder"
 }
 
 public struct RecentFolder: Identifiable, Sendable {
@@ -238,6 +242,8 @@ public final class LibraryStore: ObservableObject {
   var transferRetry: (@MainActor (String) -> Void)?
   /// The panels and alerts the reader's file commands show; tests answer them instead.
   public var panels = ReaderPanels.live
+  /// Reveal in Finder, after an export or a download; replaceable so tests leave Finder alone.
+  public var revealInFinder: @MainActor (URL) -> Void = { NSWorkspace.shared.activateFileViewerSelecting([$0]) }
   /// The catalog's hosts saved in RelayBar, which the start page offers to remove.
   @Published public private(set) var removableHosts: Set<String> = []
   @Published public var fileActionFailures: [FileActionFailure] = []
@@ -1162,10 +1168,12 @@ public final class LibraryStore: ObservableObject {
           item = try await tree.load(parent).files.first { $0.relativePath == path }
         } else { item = nil }
         guard !isClosing, scanGeneration == generation else { return }
-        if let item { selectFile(item) }
+        if let item { selectFile(item) } else { refuseLink("Link Not Opened: “\(relative)”") }
       } catch { if !isClosing, scanGeneration == generation { errorMessage = error.localizedDescription } }
     }
   }
+  /// A link the reader will not open says so in a notice, as the Remote Files window's alert did (Task 109).
+  public func refuseLink(_ message: String) { showNotice(message) }
   public var documentLocation: DocumentLocation? {
     if let photo = selectedPhoto, photo.archiveID != nil {
       if let remote = photo.remote { return .remote(remote.source, (remote.entry.path as NSString).deletingLastPathComponent) }
@@ -2061,6 +2069,7 @@ public final class LibraryStore: ObservableObject {
   public func performNoticeAction() {
     if let id = pendingDeletion?.noticeID, notice?.id == id { undoPendingDeletion() }
     else if notice?.actionTitle == "Undo" { undoTrash() }
+    else if let url = notice?.reveal { revealInFinder(url) }
   }
   public func dismissNotice() { noticeTask?.cancel(); notice = nil }
 
@@ -2115,7 +2124,7 @@ public final class LibraryStore: ObservableObject {
           try Task.checkCancellation()
           guard !isClosing else { return }
           try await feature.export(plan, root: sourceRoot)
-          if !isClosing { showNotice("Exported to \(destination.lastPathComponent)") }
+          if !isClosing { showNotice("Exported to \(destination.lastPathComponent)", reveal: destination) }
         } catch { if !isClosing { errorMessage = error.localizedDescription } }
       }
     } catch { isExporting = false; if !isClosing { errorMessage = error.localizedDescription } }
@@ -2132,7 +2141,7 @@ public final class LibraryStore: ObservableObject {
       try await previews.start()
       guard !isClosing, let feature = previews.files.exporter else { return }
       try await feature.copy(photo, root: sourceRoot, to: destination.url, replacing: destination.replacing)
-      if !isClosing { showNotice("Exported exact copy to \(destination.url.lastPathComponent)") }
+      if !isClosing { showNotice("Exported exact copy to \(destination.url.lastPathComponent)", reveal: destination.url) }
     } catch { if !isClosing { errorMessage = "Could not export \(photo.name): \(error.localizedDescription)" } }
   }
 
@@ -2537,6 +2546,35 @@ public final class LibraryStore: ObservableObject {
   /// Quick Open palette when there is none.
   public func cancelReading() {
     guard !isClosing, !isFileOperation, isReadingFolder else { return }
+    returnToShownBefore()
+  }
+  /// The recent remote folder that failed to open, for Remove from Recents beside Retry (Task 109).
+  public var failedRecentLocation: HostLocation? {
+    guard remoteError != nil, let source = remoteSource else { return nil }
+    let root = RemoteFolderIndex.normalize(remoteFolders?.rootPath ?? remotePath)
+    return remoteLocations.first { $0.source == source && RemoteFolderIndex.normalize($0.path) == root }
+  }
+  /// Remove from Recents on a remote folder that failed to open: RelayBar's history loses it and the error goes.
+  public func removeFailedFromRecents() async {
+    guard let location = failedRecentLocation else { return }
+    await removeRemoteRecent(location)
+    dismissFolderError()
+  }
+  /// Dismiss, beside Retry on a folder that failed to open: back to the folder shown before, or to the start page.
+  public func dismissFolderError() {
+    guard !isClosing, !isFileOperation, remoteError != nil else { return }
+    returnToShownBefore()
+  }
+  /// Remove from Recents on a recent folder of this Mac that is unavailable: it leaves the list and the start page
+  /// shows.
+  public func removeUnavailableFromRecents() {
+    guard !isClosing, !isFileOperation, rootUnavailable, let id = activeRootID else { return }
+    removeRecent(id)
+    closeLibrary()
+    presentOpenChooser()
+  }
+  /// Leaves the folder being read or failing for the library and folder shown before it, or the start page.
+  private func returnToShownBefore() {
     let reading: ShownLocation? = remoteSource.map { .remote($0, selectedFolderPath) }
       ?? activeRootID.map { .local($0, selectedFolderPath) }
     let target = shownLocation == reading ? nil : shownLocation
@@ -2629,10 +2667,10 @@ public final class LibraryStore: ObservableObject {
     loadFavorites(rootID: record.id)
     folderBaselines = [:]; openedTimes = [:]; tracksChanges = false
   }
-  func showNotice(_ message: String, action: String? = nil) {
+  func showNotice(_ message: String, action: String? = nil, reveal: URL? = nil) {
     guard !isClosing else { return }
     noticeTask?.cancel()
-    notice = ReaderNotice(message: message, actionTitle: action)
+    notice = ReaderNotice(message: message, actionTitle: reveal == nil ? action : ReaderNotice.revealTitle, reveal: reveal)
     startNoticeTimer()
   }
   /// A notice stays seven seconds on show. While the window is closed, or the start page covers the folder, it waits,

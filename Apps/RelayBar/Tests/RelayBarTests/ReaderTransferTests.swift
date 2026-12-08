@@ -158,7 +158,12 @@ final class ReaderTransferTests: XCTestCase {
         let fixture = try fixture(), source = try fixture.source("fixture.invalid")
         let listed = try await fixture.client.list(source: source, path: "/big")
         let take = try XCTUnwrap(listed.photos.first { $0.name == "take.mov" })
-        XCTAssertEqual(take.fileSize, 200 * 1_024 * 1_024)
+        XCTAssertEqual(take.fileSize, 600 * 1_024 * 1_024)
+        // A video is played from a host up to 512 MiB again, as the Remote Files window did; anything else to 100 MiB
+        // (Task 109).
+        XCTAssertEqual(RemoteFileBroker.originalLimit("take.mov"), 512 * 1_024 * 1_024)
+        XCTAssertEqual(RemoteFileBroker.originalLimit("clip.MP4"), 512 * 1_024 * 1_024)
+        XCTAssertEqual(RemoteFileBroker.originalLimit("scan.pdf"), 100 * 1_024 * 1_024)
         do {
             _ = try await fixture.client.resolve(take, allowVideo: true)
             XCTFail("The viewer opened a file over its limit")
@@ -166,7 +171,7 @@ final class ReaderTransferTests: XCTestCase {
         let target = fixture.root.appendingPathComponent("take.mov"), reports = Reports()
         try await fixture.client.download(source: source, path: "/big/take.mov", directory: false, to: target) { reports.add($0) }
         XCTAssertTrue(FileManager.default.fileExists(atPath: target.path))
-        XCTAssertEqual(reports.all.last?.total, 200 * 1_024 * 1_024)
+        XCTAssertEqual(reports.all.last?.total, 600 * 1_024 * 1_024)
     }
 
     func testAddSSHHostChecksAsTheWindowDoesAndASavedHostCanBeRemoved() async throws {

@@ -89,8 +89,8 @@ final class RemoteFileBroker {
     private static let busy = "Remote viewer is busy. Retry shortly."
     private static let staleDownload = "Refresh this remote folder before downloading."
     private static let staleDelete = "Refresh this remote folder before deleting."
-    /// The most one original download may transfer.
-    private static let originalLimit: Int64 = Int64(PreviewLimits.original)
+    /// The most one original download may transfer: 512 MiB for a video, 100 MiB for anything else.
+    static func originalLimit(_ name: String) -> Int64 { Int64(PreviewLimits.original(named: name)) }
 
     /// A host's id is a digest of how RelayBar reaches it, so it is the same in every session and every run.
     static func sourceID(_ server: RemoteServer) -> String {
@@ -294,8 +294,9 @@ final class RemoteFileBroker {
             guard directory.isFileURL, let listing = broker.listings[listingID], RemoteFileRules.validName(name),
                   let entry = listing.entries.first(where: { $0.name == name && !$0.directory && $0.path == path }),
                   let server = broker.servers[listing.sourceID] else { throw HostError(RemoteFileBroker.staleDownload) }
-            guard entry.size >= 0, entry.size <= RemoteFileBroker.originalLimit else {
-                throw HostError("This file exceeds 100 MiB. Use Export Exact Copy… instead.")
+            let limit = RemoteFileBroker.originalLimit(entry.name)
+            guard entry.size >= 0, entry.size <= limit else {
+                throw HostError("This file exceeds \(limit >> 20) MiB. Use Export Exact Copy… instead.")
             }
             let listed = listing.sftp?[entry.path]
             guard listing.sftp == nil || listed?.kind == .file else { throw HostError(RemoteFileBroker.staleDownload) }
@@ -310,7 +311,7 @@ final class RemoteFileBroker {
                 }
                 try await unchanged()
                 let remote = listed ?? RemoteFileEntry(name: entry.name, path: entry.path, kind: .file, size: entry.size, modificationText: entry.modified)
-                let file = try await service.prepareOriginal(server: server, entry: remote, maximumBytes: RemoteFileBroker.originalLimit,
+                let file = try await service.prepareOriginal(server: server, entry: remote, maximumBytes: limit,
                                                              progress: progress)
                 defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
                 try Task.checkCancellation()

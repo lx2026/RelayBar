@@ -37,7 +37,11 @@ struct ReaderColumn: View {
       MessageRow(store: store, leading: leading)
       WorkspaceMessage(symbol: "folder.badge.questionmark", title: "\(store.rootName) is unavailable",
         detail: "Reconnect the drive, or locate this folder to keep its pins.") {
-        Button("Locate Folder…", action: store.locateRoot).buttonStyle(FilledButtonStyle()).disabled(!store.canOpenLocalFolder)
+        HStack(spacing: 10) {
+          Button("Locate Folder…", action: store.locateRoot).buttonStyle(FilledButtonStyle()).disabled(!store.canOpenLocalFolder)
+          Button("Remove from Recents", action: store.removeUnavailableFromRecents)
+            .buttonStyle(FilledButtonStyle(prominent: false)).disabled(store.isFileOperation)
+        }
       }
     } else if store.isReadingFolder {
       MessageRow(store: store, leading: leading)
@@ -45,7 +49,7 @@ struct ReaderColumn: View {
     } else if let error = store.remoteError {
       MessageRow(store: store, leading: leading)
       WorkspaceMessage(symbol: "network", title: "Remote folder unavailable", detail: error) {
-        Button("Retry", action: store.refresh).buttonStyle(FilledButtonStyle())
+        FailedFolderActions(store: store)
       }
     } else if store.folderReadError != nil {
       MessageRow(store: store, leading: leading)
@@ -58,6 +62,23 @@ struct ReaderColumn: View {
     } else {
       MessageRow(store: store, leading: leading)
       EmptyFilesView(store: store)
+    }
+  }
+}
+
+/// Beside Retry on a remote folder that failed to open: Remove from Recents when it came from the recent folders, and
+/// Dismiss, which goes back to the folder shown before or to the start page (Task 109).
+struct FailedFolderActions: View {
+  @ObservedObject var store: LibraryStore
+  var body: some View {
+    HStack(spacing: 10) {
+      Button("Retry", action: store.refresh).buttonStyle(FilledButtonStyle())
+      if store.failedRecentLocation != nil {
+        Button("Remove from Recents") { Task { await store.removeFailedFromRecents() } }
+          .buttonStyle(FilledButtonStyle(prominent: false)).disabled(store.isFileOperation)
+      }
+      Button("Dismiss", action: store.dismissFolderError).buttonStyle(FilledButtonStyle(prominent: false))
+        .disabled(store.isFileOperation)
     }
   }
 }

@@ -216,7 +216,7 @@ extension LibraryStore {
     guard let destination = panels.chooseFolderDownload(name) else { return }
     download(FileTransfer(kind: .download, name: name, progress: RemoteTransferProgress(completed: 0, total: nil)),
              files: [(folder, destination, nil)], directory: true, source: source, feature: feature,
-             notice: "Downloaded \(name)")
+             notice: "Downloaded \(name)", reveal: destination)
   }
 
   /// Export Exact Copy… of a remote file: copied straight from the host to the chosen place, whatever its size.
@@ -226,27 +226,31 @@ extension LibraryStore {
     let members = [remote.entry] + remote.companions
     let files: [(String, URL, Int64?)]
     let notice: String
+    let reveal: URL
     if members.count == 1 {
       guard let url = panels.chooseExportFile(photo) else { return }
       files = [(remote.entry.path, url, remote.entry.size)]
       notice = "Exported exact copy to \(url.lastPathComponent)"
+      reveal = url
     } else {
       guard let folder = panels.chooseExportFolder(photo) else { return }
       let existing = members.map(\.name).filter { FileManager.default.fileExists(atPath: folder.appendingPathComponent($0).path) }
       if !existing.isEmpty, !panels.confirmExportReplacement(existing) { return }
       files = members.map { ($0.path, folder.appendingPathComponent($0.name), $0.size) }
       notice = "Exported to \(folder.lastPathComponent)"
+      reveal = folder
     }
     let total = files.reduce(Int64(0)) { $0 + ($1.2 ?? 0) }
     download(FileTransfer(kind: .download, name: photo.name, progress: RemoteTransferProgress(completed: 0, total: total)),
-             files: files, directory: false, source: remote.source, feature: feature, notice: notice)
+             files: files, directory: false, source: remote.source, feature: feature, notice: notice, reveal: reveal)
   }
 
   /// Copies each file in turn; the strip counts the bytes of all of them.
   private func download(_ transfer: FileTransfer, files: [(path: String, destination: URL, size: Int64?)], directory: Bool,
-                        source: HostSource, feature: ReaderRemoteTransfersFeature, notice: String) {
+                        source: HostSource, feature: ReaderRemoteTransfersFeature, notice: String, reveal: URL) {
     runTransfer(transfer, retry: { [weak self] _ in
-      self?.download(transfer, files: files, directory: directory, source: source, feature: feature, notice: notice)
+      self?.download(transfer, files: files, directory: directory, source: source, feature: feature, notice: notice,
+                     reveal: reveal)
     }, work: { progress in
       var before: Int64 = 0
       for file in files {
@@ -256,7 +260,7 @@ extension LibraryStore {
         }
         before += file.size ?? 0
       }
-    }, done: { [weak self] in self?.showNotice(notice) })
+    }, done: { [weak self] in self?.showNotice(notice, reveal: reveal) })
   }
 
   /// Runs one transfer behind the strip: its bytes while it runs; on success `done`; on Cancel the strip goes and
@@ -320,7 +324,7 @@ extension LibraryStore {
   /// Where the reader stops showing a file at its limit, it offers Export Exact Copy… instead.
   public func exceedsViewingLimit(_ photo: PhotoItem) -> Bool {
     guard photo.remote != nil else { return false }
-    if photo.format.isVideo { return photo.fileSize > Int64(PreviewLimits.original) }
+    if photo.format.isVideo { return photo.fileSize > Int64(PreviewLimits.video) }
     if photo.format.isDocument { return photo.fileSize > Int64(documentRenderer.documentLimit) }
     return false
   }

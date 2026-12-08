@@ -28,6 +28,13 @@ public enum PreviewLimits {
     public static let page = 64 << 20
     public static let requests = 128
     public static let original = 100 << 20
+    /// The largest video played from a host: it is fetched whole for the player.
+    public static let video = 512 << 20
+    /// The largest original of `name` the viewer fetches from a host: a video's limit or the one for originals.
+    public static func original(named name: String) -> Int {
+        let dot = name.lastIndex(of: ".").map { name[name.index(after: $0)...].lowercased() } ?? ""
+        return PreviewFileTypes.video.contains(dot) ? video : original
+    }
     public static let entries = 10_000
     public static let companions = 32
     public static let companionBytes = 2 << 20

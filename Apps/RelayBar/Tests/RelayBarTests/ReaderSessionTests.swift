@@ -160,9 +160,9 @@ actor ScriptedReaderService: RemoteFileServing {
                             fingerprint: "2")
             ]
             if input.root == "/big" {
-                // A file larger than the reader's 100 MiB limit, by its listed size only: nothing that large is written.
+                // A video larger than the reader's 512 MiB limit, by its listed size only: nothing that large is written.
                 result.entries?.append(HostEntry(name: "take.mov", path: "/big/take.mov", directory: false,
-                                                   size: 200 * 1_024 * 1_024, modified: "fixture", fingerprint: "3"))
+                                                   size: 600 * 1_024 * 1_024, modified: "fixture", fingerprint: "3"))
             }
         case "stat":
             break
