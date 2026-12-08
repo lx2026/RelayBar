@@ -4,7 +4,7 @@ import WebKit
 import XCTest
 @testable import ReaderKit
 
-/// A measurement, not a fix: how often the passage a comment marks is the passage that was selected.
+/// How often the passage a comment marks is the passage that was selected, and the check that it always is.
 ///
 /// Off screen, it loads documents in the real renderer, selects many ranges the way a person's selection reaches the
 /// page (a DOM selection in the reader's own script world), lets the reader's script report each one, passes the report
@@ -13,9 +13,11 @@ import XCTest
 /// text position. It then repeats the finding after a reload, after switching Rendered to Source and back, and after
 /// edits to the file on disk.
 ///
-/// It takes a few minutes and prints a report, so it runs only when asked:
+/// The whole measurement takes a few minutes and prints a report, so it runs only when asked:
 /// `READER_COMMENT_ACCURACY=1 swift test --package-path Apps/Reader --filter CommentAccuracyTests`
-/// (`READER_COMMENT_ACCURACY_REPORT=<file>` also writes the report there). It asserts only that the measurement ran.
+/// (`READER_COMMENT_ACCURACY_REPORT=<file>` also writes the report there). It asserts that no usable selection is
+/// missed in any document or view, and the outcome of each edit to the file on disk. A few selections of each kind
+/// that was once missed run every time (`testEachKindOfFormerMissIsMarkedWhereItWasSelected`).
 @MainActor
 final class CommentAccuracyTests: XCTestCase {
   // MARK: Fixtures
@@ -290,6 +292,9 @@ final class CommentAccuracyTests: XCTestCase {
   private var rows: [Row] = []
   private var examples: [String: [Example]] = [:]
   private var editLines: [String] = []
+  /// Each edit case that did not end as stated: text added before, or the same phrase added earlier, leaves the mark
+  /// on the original passage; a passage reworded or removed is listed as changed and nothing else is marked.
+  private var editFailures: [String] = []
   private var remarks: [String] = []
 
   // MARK: Test
@@ -313,11 +318,14 @@ final class CommentAccuracyTests: XCTestCase {
         // The page's process now and then goes away under the test (WebKit reports a view removed from its container):
         // that attempt is discarded and the document measured again in a new view.
         for attempt in 1...3 {
-          let saved = (rows.count, editLines.count, examples)
+          let saved = (rows.count, editLines.count, examples, editFailures.count)
+          // An attempt stopped during the edit cases may have left an edited file behind.
+          if attempt > 1 { try session.write(fixture.text, to: fixture.name) }
           do { try await measure(fixture, source: source, in: session); break }
           catch is CancellationError { throw CancellationError() }
           catch {
             (rows, editLines, examples) = (Array(rows.prefix(saved.0)), Array(editLines.prefix(saved.1)), saved.2)
+            editFailures = Array(editFailures.prefix(saved.3))
             remarks.append("\(fixture.name) \(source ? "source" : "rendered"): attempt \(attempt) stopped (\(String(describing: error).replacingOccurrences(of: "\n", with: " "))); measured again in a new view")
             session.rebuild()
             if attempt == 3 { throw error }
@@ -332,6 +340,81 @@ final class CommentAccuracyTests: XCTestCase {
       try report.write(toFile: path, atomically: true, encoding: .utf8)
     }
     XCTAssertFalse(rows.isEmpty)
+    let misses = rows.filter { ["place", "length", "notfound"].contains($0.status) }
+    for (key, group) in Dictionary(grouping: misses, by: { "\($0.page) · \($0.pass) · \($0.status)" }).sorted(by: { $0.key < $1.key }) {
+      XCTFail("\(group.count) selections missed: \(key)")
+    }
+    XCTAssertEqual(misses.count, 0, "Every usable selection is marked where it was selected, in every document, view and pass")
+    XCTAssertTrue(rows.allSatisfy { $0.status != "noReport" }, "Every real selection is reported")
+    for failure in editFailures { XCTFail(failure) }
+    XCTAssertFalse(editLines.isEmpty)
+  }
+
+  /// A few selections of each kind the measurement once found missed, on every test run: a word past its 500th
+  /// occurrence, places whose surroundings are identical, U+3000 and thin spaces inside and at the edge of a passage, a
+  /// selection ending inside an emoji, and the four edits to the file on disk.
+  func testEachKindOfFormerMissIsMarkedWhereItWasSelected() async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent("ReaderCommentKinds-\(UUID())")
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    addTeardownBlock { try? FileManager.default.removeItem(at: root) }
+    let many = "# Many\n\n" + (0..<620).map { "Line \($0) has the fox in it.\n\n" }.joined()
+    let same = "# Same\n\nPara A: " + [String](repeating: "the same phrase", count: 20).joined(separator: ", ") + " end.\n"
+    let spaces = "# Spaces\n\n\u{3000}\u{3000}第一段首行缩进，销售持平。\n\n\u{3000}\u{3000}第二段首行缩进，销售持平。\n\n"
+      + "Thin a\u{2009}b and wide a\u{3000}b here.\n\nEmoji \u{1F642} with the launch \u{1F680} and text after the rocket.\n"
+    let edits = "# Edits\n\nThe phrase the quick brown fox twice: the quick brown fox.\n\n" + same.dropFirst(8)
+    let cases: [(String, String, [(text: String, nth: Int, endDelta: Int)])] = [
+      ("many.md", many, [("fox", 0, 0), ("fox", 550, 0), ("fox", 619, 0), ("the fox", 510, 0)]),
+      ("same.md", same, [("same", 6, 0), ("same", 9, 0), ("the same phrase", 12, 0), ("phrase, the", 10, 0)]),
+      ("spaces.md", spaces, [("\u{3000}\u{3000}第一段", 0, 0), ("销售持平", 1, 0), ("a\u{2009}b", 0, 0), ("wide a\u{3000}b", 0, 0),
+                             ("launch \u{1F680}", 0, -1), ("\u{1F642} with", 0, 0)]),
+    ]
+    for (name, text, _) in cases { try Data(text.utf8).write(to: root.appendingPathComponent(name)) }
+    try Data(edits.utf8).write(to: root.appendingPathComponent("edits.md"))
+    let session = Session(root: root)
+    defer { session.close() }
+    for (name, _, picks) in cases {
+      for source in [false, true] {
+        let renderer = session.renderer
+        if source { try await session.load(name, path: name) { renderer.setShowsSource(true) } }
+        else { try await session.load(name, path: name) { renderer.setShowsSource(false); renderer.show(path: name, location: .local(root)) } }
+        let specs = try await session.dicts("""
+          window.__acc.specs = picks.map(p => { const s = window.__acc.specFor(p.text, p.nth); if (s) s.e[1] += p.endDelta; return s; });
+          return window.__acc.specs.map(s => ({ ok: !!s }));
+          """, ["picks": picks.map { ["text": $0.text, "nth": $0.nth, "endDelta": $0.endDelta] }])
+        XCTAssertTrue(specs.allSatisfy { $0["ok"] as? Bool == true }, "\(name): every passage is on the page")
+        let reports = try await session.dicts("return window.__acc.reportAll()")
+        let (mapper, page) = try session.mapper()
+        var file = CommentsFile(document: CommentDocumentFacts(name: name))
+        for (k, report) in reports.enumerated() {
+          let body = try XCTUnwrap(report["body"] as? [String: Any], "\(name) \(picks[k].text) is reported")
+          let selection = try XCTUnwrap(CommentPageReport.selection(body))
+          XCTAssertNotNil(selection.position)
+          try file.apply(.add(ReaderComment(id: "c\(k)", created: nil, body: "note", quote: selection.quote,
+                                            lines: mapper.lines(for: selection.place, quote: selection.quote.exact), view: page.view,
+                                            position: selection.position)))
+        }
+        let saved = try CommentsFile(data: file.encoded()).comments
+        let anchors = saved.enumerated().map { k, comment in
+          CommentPageReport.anchor(key: k, comment: comment, shown: page.view, hint: comment.lines.flatMap { mapper.pageLine(forFileLine: $0.start) })
+        }
+        let results = try await session.dicts("return window.__acc.compare(anchors)", ["anchors": anchors])
+        for (k, result) in results.enumerated() {
+          XCTAssertEqual(result["status"] as? String, "exact", "\(name) \(source ? "source" : "rendered") «\(picks[k].text)» \(picks[k].nth): "
+                         + "selected \(result["selected"] ?? ""), marked \(result["marked"] ?? "")")
+        }
+      }
+    }
+    let fixture = Fixture(name: "edits.md", text: edits, hasSource: true,
+                          targets: [Target(text: "the quick brown fox", page: 1, file: 1), Target(text: "the same phrase", page: 9, file: 9)],
+                          prepend: Self.markdownPrepend)
+    for source in [false, true] {
+      let renderer = session.renderer
+      if source { try await session.load("edits", path: fixture.name) { renderer.setShowsSource(true) } }
+      else { try await session.load("edits", path: fixture.name) { renderer.setShowsSource(false); renderer.show(path: fixture.name, location: .local(root)) } }
+      try await editCases(fixture, source: source, label: "edits.md \(source ? "source" : "rendered")", session: session)
+    }
+    XCTAssertEqual(editLines.count, 2 * 2 * Edit.allCases.count, editLines.joined(separator: "\n"))
+    for failure in editFailures { XCTFail(failure) }
   }
 
   // MARK: Session
@@ -404,7 +487,14 @@ final class CommentAccuracyTests: XCTestCase {
       try FileManager.default.setAttributes([.modificationDate: Date().addingTimeInterval(Double(edits) * 2)], ofItemAtPath: url.path)
     }
 
+    /// Loads the page again; the file is unchanged, so `retry` loads it once.
     func reload(_ what: String, path: String) async throws { try await load(what, path: path) { renderer.retry() } }
+
+    /// Loads the page after the file changed on disk. `refresh` sees the change and loads it once; `retry` would load
+    /// it twice, and the measuring driver could be installed on the first page and lost with it.
+    func reloadChanged(_ what: String, path: String) async throws {
+      try await load(what, path: path) { let renderer = renderer; Task { await renderer.refresh() } }
+    }
   }
 
   // MARK: One document in one view
@@ -412,8 +502,7 @@ final class CommentAccuracyTests: XCTestCase {
   /// A comment as it is stored: the quote after the file round trip and the lines it was saved with.
   private struct Stored {
     let k: Int
-    let quote: CommentQuote
-    let lines: CommentLineRange?
+    let comment: ReaderComment
     let reported: String
   }
 
@@ -446,7 +535,8 @@ final class CommentAccuracyTests: XCTestCase {
       XCTAssertEqual(reread.comments.count, chunk.count)
       for ((k, original), saved) in zip(chunk, reread.comments) {
         XCTAssertEqual(saved.id, original.id)
-        stored.append(Stored(k: k, quote: saved.quote, lines: saved.lines, reported: describe(reports[k]["body"] as? [String: Any], saved.lines)))
+        XCTAssertEqual(saved.position, original.position)
+        stored.append(Stored(k: k, comment: saved, reported: describe(reports[k]["body"] as? [String: Any], saved.lines)))
       }
       chunk = []
     }
@@ -469,7 +559,8 @@ final class CommentAccuracyTests: XCTestCase {
         continue
       }
       let lines = mapper.lines(for: selection.place, quote: selection.quote.exact)
-      chunk.append((k, ReaderComment(id: "c\(k)", created: nil, body: "note", quote: selection.quote, lines: lines, view: page.view)))
+      chunk.append((k, ReaderComment(id: "c\(k)", created: nil, body: "note", quote: selection.quote, lines: lines, view: page.view,
+                                     position: selection.position)))
       if chunk.count == 100 { try flush() }
     }
     try flush()
@@ -487,14 +578,16 @@ final class CommentAccuracyTests: XCTestCase {
 
   /// Finds the stored comments again in the page on show and compares each marked range with its selection.
   private func locate(_ stored: [Stored], specs: [[String: Any]], session: Session, label: String, pass: String) async throws {
-    let (mapper, _) = try session.mapper()
+    let (mapper, page) = try session.mapper()
     _ = try await session.js("window.__acc.specs = specs; return true", ["specs": specs])
     for start in stride(from: 0, to: stored.count, by: 100) {
       let part = Array(stored[start..<min(stored.count, start + 100)])
       var anchors: [[String: Any]] = []
       for item in part {
-        var anchor: [String: Any] = ["k": item.k, "exact": item.quote.exact, "prefix": item.quote.prefix, "suffix": item.quote.suffix, "mark": true]
-        if let lines = item.lines, let hint = mapper.pageLine(forFileLine: lines.start) { anchor["hint"] = hint }
+        // As the reader asks for it: the comment's quote, position and lines, for the view on show.
+        var anchor = CommentPageReport.anchor(key: item.k, comment: item.comment, shown: page.view,
+                                              hint: item.comment.lines.flatMap { mapper.pageLine(forFileLine: $0.start) })
+        anchor["mark"] = true
         anchors.append(anchor)
       }
       let results = try await session.dicts("return window.__acc.compare(anchors)", ["anchors": anchors])
@@ -506,8 +599,8 @@ final class CommentAccuracyTests: XCTestCase {
           let total = (result["occTotal"] as? Int) ?? 0, index = (result["occIndex"] as? Int) ?? -1
           if result["exotic"] as? Bool == true { cause = "the passage holds white space other than the six kinds the script knows (U+3000, thin space, …)" }
           else if result["lone"] as? Bool == true { cause = "the selection ends inside a character outside the BMP (half an emoji)" }
-          else if total > 1 && index >= 500 { cause = "the same text occurs more than 500 times and this is past the 500th: `locate` stops looking at 500 candidates" }
-          else if total > 1 { cause = "the same text occurs several times (up to 500) and the text around the right one does not beat another's" }
+          else if total > 1 && index >= 500 { cause = "the same text occurs more than 500 times and this is past the 500th" }
+          else if total > 1 { cause = "the same text occurs several times and another place was chosen" }
           else if result["astral"] as? Bool == true { cause = "unclassified, passage holds a character outside the BMP (emoji)" }
           else { cause = "unclassified" }
         }
@@ -567,7 +660,8 @@ final class CommentAccuracyTests: XCTestCase {
         editLines.append("\(label): the passage «\(targets[k].text)» gave no report; edit cases skipped"); return
       }
       try file.apply(.add(ReaderComment(id: "t\(k)", created: nil, body: "note", quote: selection.quote,
-                                        lines: mapper.lines(for: selection.place, quote: selection.quote.exact), view: page.view)))
+                                        lines: mapper.lines(for: selection.place, quote: selection.quote.exact), view: page.view,
+                                        position: selection.position)))
     }
     let saved = try CommentsFile(data: file.encoded()).comments
     let totals = try await session.ints("return targets.map(t => window.__acc.occurrences(t).length)",
@@ -575,13 +669,14 @@ final class CommentAccuracyTests: XCTestCase {
     for edit in Edit.allCases {
       let edited = Self.apply(edit, to: fixture, targets: targets, source: source)
       try session.write(edited, to: fixture.name)
-      try await session.reload("\(label) \(edit.rawValue)", path: fixture.name)
-      let (newMapper, _) = try session.mapper()
+      try await session.reloadChanged("\(label) \(edit.rawValue)", path: fixture.name)
+      let (newMapper, newPage) = try session.mapper()
       var asked: [[String: Any]] = []
       for (k, comment) in saved.enumerated() {
-        var anchor: [String: Any] = ["k": k, "exact": comment.quote.exact, "prefix": comment.quote.prefix, "suffix": comment.quote.suffix,
-                                     "mark": true, "text": targets[k].text]
-        if let lines = comment.lines, let hint = newMapper.pageLine(forFileLine: lines.start) { anchor["hint"] = hint }
+        var anchor = CommentPageReport.anchor(key: k, comment: comment, shown: newPage.view,
+                                              hint: comment.lines.flatMap { newMapper.pageLine(forFileLine: $0.start) })
+        anchor["mark"] = true
+        anchor["text"] = targets[k].text
         asked.append(anchor)
       }
       let results = try await session.dicts("return window.__acc.locateEdit(anchors)", ["anchors": asked])
@@ -604,11 +699,14 @@ final class CommentAccuracyTests: XCTestCase {
           else if let original { outcome = "marked a different place (\(original.hasPrefix("inserted") ? original : "occurrence " + original)): \(marked)" }
           else { outcome = "marked text that is not an occurrence of the quote: \(marked)" }
         }
-        editLines.append("\(label) · \(edit.rawValue) · «\(target.text)» occurrence \(index(target)): \(outcome)")
+        let line = "\(label) · \(edit.rawValue) · «\(target.text)» occurrence \(index(target)): \(outcome)"
+        editLines.append(line)
+        let kept = outcome.hasPrefix("marked the original passage"), listed = outcome.hasPrefix("not found")
+        if (edit == .addedBefore || edit == .phraseEarlier) ? !kept : !listed { editFailures.append(line) }
       }
     }
     try session.write(fixture.text, to: fixture.name)
-    try await session.reload("\(label) restored", path: fixture.name)
+    try await session.reloadChanged("\(label) restored", path: fixture.name)
   }
 
   /// The file's text after an edit to each target, applied from the last to the first so places stay valid.
@@ -716,7 +814,11 @@ final class CommentAccuracyTests: XCTestCase {
         }
       }
     }
-    out += "\n== Edits to the document on disk (recorded, not asserted) ==\n" + editLines.joined(separator: "\n") + "\n"
+    let kept = editLines.filter { $0.contains(": marked the original passage") }.count
+    let listed = editLines.filter { $0.contains(": not found: listed as changed") }.count
+    out += "\n== Edits to the document on disk ==\n"
+    out += "\(editLines.count) cases: original passage marked \(kept) · listed as changed \(listed) · another place marked \(editLines.count - kept - listed) · not as stated \(editFailures.count)\n"
+    out += editLines.joined(separator: "\n") + "\n"
     if !remarks.isEmpty { out += "\n== Notes ==\n" + remarks.joined(separator: "\n") + "\n" }
     return out
   }
@@ -777,6 +879,10 @@ final class CommentAccuracyTests: XCTestCase {
       let a = A.pos(range.startContainer, range.startOffset), b = A.pos(range.endContainer, range.endOffset);
       while (a < b && ws(A.F[a])) a++;
       while (b > a && ws(A.F[b - 1])) b--;
+      // A selection that ends inside a character outside the BMP covers that whole character.
+      const hi = c => c >= 0xD800 && c <= 0xDBFF, lo = c => c >= 0xDC00 && c <= 0xDFFF;
+      if (a > 0 && lo(A.F.charCodeAt(a)) && hi(A.F.charCodeAt(a - 1))) a--;
+      if (b > a && b < A.F.length && hi(A.F.charCodeAt(b - 1)) && lo(A.F.charCodeAt(b))) b++;
       return [a, b];
     };
     const flat = s => s.replace(/[ \n\t\f\r ]+/g, ' ');

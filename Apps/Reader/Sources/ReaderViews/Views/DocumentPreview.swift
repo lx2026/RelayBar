@@ -90,27 +90,33 @@ struct DocumentPreview: View {
   }
 }
 
-/// The Comment button by a selection, and the editor anchored to the passage.
+/// The Comment button by a selection, and the editor beside the passage: in the margin level with its first line, or
+/// below it in a page too narrow for a margin (`CommentPlacement`).
 private struct CommentsOnPage: ViewModifier {
   @ObservedObject var comments: DocumentComments
   let shown: Bool
+  @State private var editorSize = CGSize(width: CommentEditor.width, height: 120)
   func body(content: Content) -> some View {
     content
       .overlay(alignment: .topLeading) {
         GeometryReader { geometry in
-          if shown, comments.isAvailable, !comments.isUnreadable, comments.draft == nil, let selection = comments.selection {
-            let width: CGFloat = selection.tooLong ? 210 : 104
-            let x = min(max(8, selection.rect.maxX - width), max(8, geometry.size.width - width - 8))
-            let above = selection.rect.minY - 34
-            let y = above >= 4 ? above : min(selection.rect.maxY + 6, geometry.size.height - 34)
-            CommentSelectionButton(comments: comments).offset(x: x, y: y)
+          if shown, comments.isAvailable, !comments.isUnreadable {
+            if let draft = comments.draft {
+              let spot = CommentPlacement.spot(for: editorSize, beside: draft.geometry, in: geometry.size, alignment: .topOfFirstLine)
+              CommentEditor(comments: comments)
+                .fixedSize(horizontal: false, vertical: true)
+                .background(GeometryReader { box in
+                  Color.clear.onAppear { editorSize = box.size }.onChange(of: box.size) { _, size in editorSize = size }
+                })
+                .offset(x: spot.origin.x, y: spot.origin.y)
+            } else if let selection = comments.selection {
+              let size = CGSize(width: selection.tooLong ? 210 : 104, height: 26)
+              let spot = CommentPlacement.spot(for: size, beside: selection.geometry, in: geometry.size, alignment: .centredOnFirstLine)
+              CommentSelectionButton(comments: comments).offset(x: spot.origin.x, y: spot.origin.y)
+            }
           }
         }
-      }
-      .popover(item: Binding(get: { comments.draft }, set: { value in
-        if comments.draft != value { comments.draft = value }
-      }), attachmentAnchor: .rect(.rect(comments.draft?.rect ?? .zero)), arrowEdge: .bottom) { draft in
-        CommentEditor(comments: comments, quote: draft.quote.exact)
+        .clipped()
       }
       .onChange(of: comments.draft == nil) { _, closed in if closed { comments.returnFocusToDocument() } }
   }

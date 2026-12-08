@@ -105,7 +105,7 @@ final class CommentsSnapshotTests: XCTestCase {
     let (list, listWindow) = standalone(CommentsList(comments: comments, documentPath: "report.md"), size: NSSize(width: 360, height: 520))
     try await capture(list, "list")
     listWindow.contentView = nil
-    let (editor, editorWindow) = standalone(CommentEditor(comments: comments, quote: "In the third quarter revenue grew 40% year over year, which nobody expected after the spring."),
+    let (editor, editorWindow) = standalone(CommentEditor(comments: comments),
                                             size: NSSize(width: 340, height: 250))
     try await capture(editor, "editor")
     editorWindow.contentView = nil

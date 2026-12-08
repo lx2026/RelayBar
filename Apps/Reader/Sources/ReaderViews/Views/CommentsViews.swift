@@ -8,6 +8,8 @@ struct CommentField: NSViewRepresentable {
   @Binding var text: String
   let comments: DocumentComments
   var focusOnAppear = true
+  /// Set to the height the text needs, for a field that grows with it.
+  var contentHeight: Binding<CGFloat>?
   let onSave: () -> Void
   let onCancel: () -> Void
 
@@ -18,6 +20,10 @@ struct CommentField: NSViewRepresentable {
     view.delegate = context.coordinator
     context.coordinator.view = view
     configure(view)
+    view.postsFrameChangedNotifications = true
+    NotificationCenter.default.addObserver(context.coordinator, selector: #selector(Coordinator.sizeChanged),
+                                           name: NSView.frameDidChangeNotification, object: view)
+    context.coordinator.measure()
     if focusOnAppear {
       DispatchQueue.main.async { [weak view] in
         guard let view, let window = view.window else { return }
@@ -29,7 +35,7 @@ struct CommentField: NSViewRepresentable {
   func updateNSView(_ scroll: NSScrollView, context: Context) {
     context.coordinator.parent = self
     guard let view = scroll.documentView as? CommentTextView else { return }
-    if view.string != text { view.string = text }
+    if view.string != text { view.string = text; context.coordinator.measure() }
     configure(view)
   }
   private func configure(_ view: CommentTextView) {
@@ -41,6 +47,7 @@ struct CommentField: NSViewRepresentable {
     }
   }
   static func dismantleNSView(_ scroll: NSScrollView, coordinator: Coordinator) {
+    NotificationCenter.default.removeObserver(coordinator)
     if let view = scroll.documentView as? CommentTextView, view.window?.firstResponder === view {
       view.onFocus?(false)
     }
@@ -53,6 +60,22 @@ struct CommentField: NSViewRepresentable {
     func textDidChange(_ notification: Notification) {
       guard let view = notification.object as? NSTextView else { return }
       parent.text = view.string
+      measure()
+    }
+    @objc func sizeChanged() { measure() }
+    /// The height the text takes at the field's width, with the field's insets.
+    func measure() {
+      guard let binding = parent.contentHeight, let view else { return }
+      var used: CGFloat = 0
+      if let layout = view.textLayoutManager {
+        layout.ensureLayout(for: layout.documentRange)
+        used = layout.usageBoundsForTextContainer.height
+      } else if let manager = view.layoutManager, let container = view.textContainer {
+        manager.ensureLayout(for: container)
+        used = manager.usedRect(for: container).height
+      }
+      let height = ceil(used + view.textContainerInset.height * 2)
+      if abs(binding.wrappedValue - height) > 0.5 { DispatchQueue.main.async { binding.wrappedValue = height } }
     }
   }
 }
@@ -73,22 +96,24 @@ struct CommentQuoteView: View {
   }
 }
 
-/// The editor a new comment is written in, anchored to its passage.
+/// The editor a new comment is written in: a small card beside its passage, with the quote on one line and a field
+/// that grows from two lines to eight. What is typed stays with the passage until Cancel or Save.
 struct CommentEditor: View {
+  static let width: CGFloat = 260
   @ObservedObject var comments: DocumentComments
-  let quote: String
-  @State private var text = ""
   var body: some View {
-    VStack(alignment: .leading, spacing: 10) {
-      Text("Comment").font(.system(size: 13, weight: .semibold))
-      CommentQuoteView(text: quote)
-      CommentEditorBox(text: $text, comments: comments, save: save, cancel: comments.cancelDraft)
+    let text = Binding(get: { comments.draft?.text ?? "" }, set: { value in if comments.draft?.text != value { comments.draft?.text = value } })
+    VStack(alignment: .leading, spacing: 8) {
+      CommentQuoteView(text: comments.draft?.quote.exact ?? "", lines: 1)
+      CommentEditorBox(text: text, comments: comments, save: save, cancel: comments.cancelDraft, lines: 2...8)
       if let message = comments.message {
         Text(message).font(.system(size: 11)).foregroundStyle(ReaderPalette.red).fixedSize(horizontal: false, vertical: true)
       }
-      HStack(spacing: 8) {
-        Text(counter).font(.system(size: 11).monospacedDigit())
-          .foregroundStyle(text.count > CommentsFile.maximumBody ? ReaderPalette.red : ReaderPalette.muted)
+      HStack(spacing: 6) {
+        if text.wrappedValue.count > CommentsFile.maximumBody - 500 {
+          Text("\(text.wrappedValue.count) of 10,000").font(.system(size: 11).monospacedDigit())
+            .foregroundStyle(text.wrappedValue.count > CommentsFile.maximumBody ? ReaderPalette.red : ReaderPalette.muted)
+        }
         Spacer(minLength: 0)
         Button("Cancel", action: comments.cancelDraft).buttonStyle(FilledButtonStyle(prominent: false))
           .help("Cancel (Escape)")
@@ -96,31 +121,48 @@ struct CommentEditor: View {
           .disabled(!canSave).help("Save (⌘↩)")
       }
     }
-    .padding(16).frame(width: 340)
-    .background(ReaderPalette.paper)
+    .padding(10).frame(width: Self.width)
+    .background(ReaderPalette.paper, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+    .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(ReaderPalette.line))
+    .shadow(color: .black.opacity(0.18), radius: 10, y: 3)
   }
   private var canSave: Bool {
-    !comments.saving && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && text.count <= CommentsFile.maximumBody
+    let text = comments.draft?.text ?? ""
+    return !comments.saving && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && text.count <= CommentsFile.maximumBody
   }
-  private var counter: String { text.count > CommentsFile.maximumBody - 500 ? "\(text.count) of 10,000" : "⌘↩ to save" }
   private func save() {
-    guard canSave else { return }
-    let body = text
+    guard canSave, let body = comments.draft?.text else { return }
     Task { await comments.saveDraft(body) }
   }
 }
 
-/// The bordered field with its height, shared by the editor and an edit in the list.
+/// The bordered field, shared by the editor and an edit in the list. With `lines` it is as tall as its text, between
+/// those numbers of lines, and scrolls beyond them.
 struct CommentEditorBox: View {
   @Binding var text: String
   let comments: DocumentComments
   let save: () -> Void
   let cancel: () -> Void
+  var lines: ClosedRange<Int>?
+  @State private var contentHeight: CGFloat = 0
   var body: some View {
-    CommentField(text: $text, comments: comments, onSave: save, onCancel: cancel)
-      .frame(minHeight: 84, maxHeight: 200)
-      .background(ReaderPalette.card, in: RoundedRectangle(cornerRadius: ReaderMetrics.radius, style: .continuous))
-      .overlay(RoundedRectangle(cornerRadius: ReaderMetrics.radius, style: .continuous).strokeBorder(ReaderPalette.line))
+    let field = CommentField(text: $text, comments: comments, contentHeight: lines == nil ? nil : $contentHeight, onSave: save, onCancel: cancel)
+    Group {
+      if let lines {
+        field.frame(height: Self.height(for: contentHeight, lines: lines))
+      } else {
+        field.frame(minHeight: 84, maxHeight: 200)
+      }
+    }
+    .background(ReaderPalette.card, in: RoundedRectangle(cornerRadius: ReaderMetrics.radius, style: .continuous))
+    .overlay(RoundedRectangle(cornerRadius: ReaderMetrics.radius, style: .continuous).strokeBorder(ReaderPalette.line))
+  }
+  /// One line of the field's 13-point text, and the space above and below the text.
+  static let lineHeight = ceil(NSLayoutManager().defaultLineHeight(for: .systemFont(ofSize: 13)))
+  static let insets: CGFloat = 12
+  static func height(for content: CGFloat, lines: ClosedRange<Int>) -> CGFloat {
+    let low = CGFloat(lines.lowerBound) * lineHeight + insets, high = CGFloat(lines.upperBound) * lineHeight + insets
+    return min(max(content, low), high)
   }
 }
 

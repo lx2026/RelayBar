@@ -144,7 +144,7 @@ final class CommentsPageTests: XCTestCase {
         try await select(sentence, in: page)
         page.comments.beginAdding()
         XCTAssertNotNil(page.comments.draft)
-        panel.contentView = NSHostingView(rootView: CommentEditor(comments: page.comments, quote: sentence))
+        panel.contentView = NSHostingView(rootView: CommentEditor(comments: page.comments))
       default:
         panel.contentView = NSHostingView(rootView: CommentsList(comments: page.comments, documentPath: "report.md"))
       }
@@ -237,6 +237,103 @@ final class CommentsPageTests: XCTestCase {
     XCTAssertTrue(session.comments.markdown(documentPath: "notes/report.md").contains("### Passage changed"))
     json = try saved(root, "notes/report.md")
     XCTAssertEqual((json["comments"] as? [[String: Any]])?.count, 1)
+    await close(session)
+  }
+
+  /// The editor's passage carries its mark in place of the selection; text typed stays with its passage when the
+  /// person turns to another one and comes back; Cancel drops it and selects the passage again; Save clears the
+  /// selection, records where the passage was, and shows the new mark in the chosen tint before it settles. The field
+  /// grows with its text from two lines to eight.
+  func testTheEditorMarksItsPassageKeepsItsTextAndSaveClearsTheSelection() async throws {
+    let root = try library(["notes/report.md": report])
+    let session = try await open(root, "notes/report.md")
+    func page(_ script: String) async throws -> Any? {
+      try await session.renderer.webView.callAsyncJavaScript(script, arguments: [:], in: nil, contentWorld: .defaultClient)
+    }
+    func highlights() async throws -> [Int] {
+      try await page("return ['reader-comment', 'reader-comment-active'].map(n => CSS.highlights.has(n) ? CSS.highlights.get(n).size : 0)") as? [Int] ?? []
+    }
+    func marked() async throws -> String? {
+      try await page("const h = CSS.highlights.get('reader-comment'); return h && h.size ? [...h][0].toString() : null") as? String
+    }
+    let comments = session.comments
+
+    try await select(sentence, in: session)
+    comments.beginAdding()
+    let first = try XCTUnwrap(comments.draft)
+    XCTAssertNotNil(first.position)
+    try await waitFor("the passage is marked in place of the selection") { comments.selection == nil }
+    var lit = try await highlights()
+    XCTAssertEqual(lit, [1, 0])
+    var markedText = try await marked()
+    XCTAssertEqual(markedText, sentence)
+    let collapsed = try await page("return getSelection().isCollapsed") as? Bool
+    XCTAssertEqual(collapsed, true)
+    XCTAssertGreaterThan(comments.draft?.geometry.first.height ?? 0, 0)
+    XCTAssertNotNil(comments.draft?.geometry.edge)
+    comments.draft?.text = "First thoughts"
+
+    // A click on the page puts the editor away and keeps the text; the person comments on another passage, then
+    // comes back to the first, and its text is there.
+    _ = try await session.renderer.webView.callAsyncJavaScript("document.body.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })); return true",
+                                                              arguments: [:], in: nil, contentWorld: .page)
+    try await waitFor("the editor is put away") { comments.draft == nil }
+    lit = try await highlights()
+    XCTAssertEqual(lit, [0, 0])
+    try await select("Closing words.", in: session)
+    comments.beginAdding()
+    XCTAssertEqual(comments.draft?.quote.exact, "Closing words.")
+    XCTAssertEqual(comments.draft?.text, "")
+    try await waitFor("the second passage is marked in place of the selection") { comments.selection == nil }
+    try await select(sentence, in: session)
+    comments.beginAdding()
+    XCTAssertEqual(comments.draft?.text, "First thoughts")
+    try await waitFor("the first passage is marked again") { comments.selection == nil }
+
+    // The field grows from two lines to eight.
+    let window = QuietWindow(size: NSSize(width: 400, height: 400))
+    let host = NSHostingView(rootView: CommentEditor(comments: comments))
+    window.contentView = host
+    func height(_ text: String) async throws -> CGFloat {
+      comments.draft?.text = text
+      for _ in 0..<20 { try await Task.sleep(for: .milliseconds(20)); host.layoutSubtreeIfNeeded() }
+      return host.fittingSize.height
+    }
+    let one = try await height("One line"), four = try await height("1\n2\n3\n4"), many = try await height((1...30).map(String.init).joined(separator: "\n"))
+    let line = CommentEditorBox.lineHeight
+    XCTAssertEqual(four - one, 2 * line, accuracy: 2, "four lines are two lines taller than the two-line minimum")
+    XCTAssertEqual(many - one, 6 * line, accuracy: 2, "thirty lines stop at eight")
+    window.contentView = nil
+    comments.draft?.text = "First thoughts"
+
+    // Cancel drops the text and selects the passage again.
+    comments.cancelDraft()
+    XCTAssertNil(comments.draft)
+    try await waitFor("the passage is selected again") { comments.selection?.quote.exact == sentence }
+    lit = try await highlights()
+    XCTAssertEqual(lit, [0, 0])
+    comments.beginAdding()
+    XCTAssertEqual(comments.draft?.text, "", "Cancel forgets what was typed")
+    try await waitFor("the passage is marked before saving") { comments.selection == nil }
+
+    // Save: the selection is gone, the new mark shows in the chosen tint, then settles.
+    let didSave = await comments.saveDraft("Checked against table 2.")
+    XCTAssertTrue(didSave)
+    XCTAssertNil(comments.draft)
+    XCTAssertNil(comments.selection)
+    let cleared = try await page("return getSelection().isCollapsed") as? Bool
+    XCTAssertEqual(cleared, true)
+    lit = try await highlights()
+    XCTAssertEqual(lit, [0, 1])
+    try await Task.sleep(for: .milliseconds(1_500))
+    lit = try await highlights()
+    XCTAssertEqual(lit, [1, 0])
+    markedText = try await marked()
+    XCTAssertEqual(markedText, sentence)
+    let saved = try XCTUnwrap((try saved(root, "notes/report.md")["comments"] as? [[String: Any]])?.first)
+    let position = try XCTUnwrap(saved["position"] as? [String: Int])
+    XCTAssertEqual(position["end"].flatMap { end in position["start"].map { end - $0 } }, sentence.utf16.count)
+    XCTAssertEqual(position["matches"], 1)
     await close(session)
   }
 

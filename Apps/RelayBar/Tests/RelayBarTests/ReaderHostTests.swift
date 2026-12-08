@@ -393,7 +393,7 @@ final class ReaderHostTests: XCTestCase {
         XCTAssertTrue(fixture.app.reader === session, "the same reader")
 
         await store.openRoot(folder)
-        let draft = DocumentComments.Draft(quote: .init(exact: "Notes"), place: .init(), rect: .zero)
+        let draft = DocumentComments.Draft(quote: .init(exact: "Notes"), place: .init(), position: nil, geometry: .init(rect: .zero), text: "")
         store.previews.comments.draft = draft
         await fixture.app.showStartPage()
         XCTAssertNotNil(store.activeRootID, "a comment being written keeps its folder")

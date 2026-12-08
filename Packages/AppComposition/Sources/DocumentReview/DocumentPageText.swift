@@ -7,7 +7,9 @@ public enum DocumentPageText {
       'FIELDSET', 'FIGCAPTION', 'FIGURE', 'FOOTER', 'FORM', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'HEADER', 'HR', 'HTML', 'LI',
       'MAIN', 'NAV', 'OL', 'P', 'PRE', 'SECTION', 'SUMMARY', 'TABLE', 'TBODY', 'TD', 'TFOOT', 'TH', 'THEAD', 'TR', 'UL']);
     const white = c => c === 32 || c === 10 || c === 9 || c === 12 || c === 13 || c === 160;
-    const collapse = s => String(s || '').replace(/[\s ]+/g, ' ').trim();
+    // The same six kinds of white space as the page's text below, so a quote read from the page is found in it again:
+    // U+3000, thin and other spaces are text here, as they are in the page's text.
+    const collapse = s => String(s || '').replace(/[ \n\t\f\r\u00a0]+/g, ' ').replace(/^ | $/g, '');
     let index = null;
     new MutationObserver(() => { index = null; }).observe(document, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['class', 'style', 'hidden', 'open'] });
 
@@ -106,7 +108,15 @@ public enum DocumentPageText {
       let s = a, e = b;
       while (s < e && ix.text.charCodeAt(s) === 32) s++;
       while (e > s && ix.text.charCodeAt(e - 1) === 32) e--;
+      [s, e] = whole(ix.text, s, e);
       return e > s ? [s, e] : null;
+    }
+    // Widens a stretch so that neither end falls between the two halves of a character outside the BMP.
+    const high = c => c >= 0xD800 && c <= 0xDBFF, low = c => c >= 0xDC00 && c <= 0xDFFF;
+    function whole(text, s, e) {
+      if (s > 0 && low(text.charCodeAt(s)) && high(text.charCodeAt(s - 1))) s--;
+      if (e > s && e < text.length && high(text.charCodeAt(e - 1)) && low(text.charCodeAt(e))) e++;
+      return [s, e];
     }
     function rangeFor(ix, s, e) {
       const a = point(ix, s), b = point(ix, e - 1);

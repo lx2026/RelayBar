@@ -236,6 +236,20 @@ final class ReaderRemoteHelperTests: XCTestCase {
         }
     }
 
+    /// The helper stores and returns a comments file whose comments record their passage's position, byte for byte.
+    func testTheHelperKeepsACommentsPosition() throws {
+        let root = try fixture(), doc = root.appendingPathComponent("results.md")
+        try Data(DocumentReviewFixture.source.utf8).write(to: doc)
+        var save = HostAssetInput(action: "saveComments", root: root.path)
+        save.document = doc.path
+        save.commentText = String(decoding: DocumentReviewFixture.positioned, as: UTF8.self)
+        save.fingerprint = "none"
+        XCTAssertNotNil(try call(save).comments?.fingerprint)
+        var read = HostAssetInput(action: "readComments", root: root.path)
+        read.document = doc.path
+        XCTAssertEqual(try call(read).comments?.text, save.commentText)
+    }
+
     func testRemoteCommentWritesAreBoundToExistingDocumentsAndFingerprint() throws {
         let root = try fixture(), doc = root.appendingPathComponent("report.md")
         try Data("A passage".utf8).write(to: doc)

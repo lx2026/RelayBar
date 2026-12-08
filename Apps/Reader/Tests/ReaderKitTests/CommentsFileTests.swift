@@ -1,3 +1,4 @@
+import CompositionFixtures
 @testable import DocumentReview
 import XCTest
 @testable import ReaderKit
@@ -58,6 +59,27 @@ final class CommentsFileTests: XCTestCase {
     XCTAssertTrue(text.hasSuffix("}\n"))
     // Nothing else was left in the folder.
     XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: url.deletingLastPathComponent().path), ["report.md.json"])
+  }
+
+  /// A comment records where its passage was, after its view, in the form earlier builds keep as an unknown field.
+  /// A position another program spoiled is not used and does not make the file unreadable.
+  func testAPositionIsWrittenAfterTheViewAndASpoiledOneIsIgnored() throws {
+    var file = CommentsFile(document: CommentDocumentFacts(name: "results.md"))
+    try file.apply(.add(ReaderComment(id: "quarter", created: CommentsFile.date("2026-12-08T10:00:00Z"), body: "Check the figure.",
+                                      quote: CommentQuote(exact: "Revenue grew", prefix: "Results ", suffix: " this quarter."),
+                                      lines: CommentLineRange(start: 3, end: 3), position: CommentPosition(start: 8, end: 20))))
+    let written = try XCTUnwrap(file.json["comments"]?.array?.first)
+    let fixture = try XCTUnwrap(try CommentsFile(data: DocumentReviewFixture.positioned).json["comments"]?.array?.first)
+    XCTAssertEqual(written, fixture)
+    if case .object(let pairs) = written { XCTAssertEqual(pairs.map(\.key).suffix(2), ["view", "position"]) } else { XCTFail() }
+    for spoiled in [#""position":{"start":20,"end":8,"matches":1,"match":0}"#, #""position":{"start":8,"end":20,"matches":2,"match":2}"#,
+                    #""position":"8-20""#, #""position":{"start":8.5,"end":20,"matches":1,"match":0}"#] {
+      let text = #"{"format":"relaybar-comments","version":1,"comments":[{"id":"a","status":"open","body":"b","quote":{"exact":"q"},"#
+        + spoiled + "}]}"
+      let read = try CommentsFile(data: Data(text.utf8))
+      XCTAssertNil(read.comments.first?.position, spoiled)
+      XCTAssertNotNil(read.json["comments"]?.array?.first?["position"], "kept as it was read")
+    }
   }
 
   func testUnknownFieldsAndAnotherProgramsEditsSurviveTheReadersNextWrite() throws {

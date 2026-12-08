@@ -80,11 +80,10 @@ package protocol ReviewFiles: Sendable {
   private func locate() async {
     guard let web, let mapper else { return }
     let token = revision, comments = entries
+    let shown: CommentView = source ? .source : .rendered
     let anchors: [[String: Any]] = comments.enumerated().map { index, comment in
-      var anchor: [String: Any] = ["k": index, "exact": comment.quote.exact, "prefix": comment.quote.prefix,
-                                   "suffix": comment.quote.suffix, "mark": comment.status == .open]
-      if let start = comment.lines?.start { anchor["hint"] = mapper.pageLine(forFileLine: start) }
-      return anchor
+      CommentPageReport.anchor(key: index, comment: comment, shown: shown,
+                               hint: comment.lines.flatMap { mapper.pageLine(forFileLine: $0.start) })
     }
     let reply = try? await web.callAsyncJavaScript("return window.readerComments.locate(anchors)",
       arguments: ["anchors": anchors], in: nil, contentWorld: .defaultClient)
@@ -134,7 +133,7 @@ package protocol ReviewFiles: Sendable {
   package func add(_ body: String) async -> Bool {
     guard let draft else { return false }
     let item = ReaderComment(body: body, quote: draft.quote, lines: mapper?.lines(for: draft.place, quote: draft.quote.exact),
-                            view: source ? .source : .rendered)
+                            view: source ? .source : .rendered, position: draft.position)
     return await save(.add(item))
   }
 

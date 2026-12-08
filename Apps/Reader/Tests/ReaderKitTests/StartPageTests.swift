@@ -213,7 +213,7 @@ import XCTest
     let recent = try XCTUnwrap(content(store, "summary").rows.last)
     await store.openQuickRow(recent)?.value
     try await waitUntil { store.selectedPhoto?.name == "summary.md" }
-    let draft = DocumentComments.Draft(quote: .init(exact: "report"), place: .init(), rect: .zero)
+    let draft = DocumentComments.Draft(quote: .init(exact: "report"), place: .init(), position: nil, geometry: .init(rect: .zero), text: "")
     store.previews.comments.draft = draft
     store.showStartPage()
     XCTAssertEqual(store.previews.comments.draft, draft)

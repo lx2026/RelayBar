@@ -37,7 +37,14 @@ public final class DocumentComments: ObservableObject {
     public let id = UUID()
     public let quote: CommentQuote
     public let place: PagePlace
-    public let rect: CGRect
+    public let position: CommentPosition?
+    /// Where the passage is on screen now; it follows scrolling.
+    public var geometry: CommentPageReport.Geometry
+    /// What has been typed, kept for this passage until Cancel or Save.
+    public var text: String
+    public var rect: CGRect { geometry.rect }
+    /// The same passage of the same document gets the same key.
+    var key: String { [quote.exact, quote.prefix, quote.suffix, position.map { "\($0.values)" } ?? ""].joined(separator: "\u{1F}") }
   }
 
   @Published public private(set) var target: Target?
@@ -69,6 +76,8 @@ public final class DocumentComments: ObservableObject {
   private var reading: Task<Void, Never>?
   /// Bumped by every write and every new page, so a read that started before it is not applied after it.
   private var revision = 0
+  /// Text typed for passages whose editor was closed without Cancel or Save, by document and passage.
+  private var unsent: [String: String] = [:]
   /// How often the comments file is looked at for changes made by another program.
   var pollInterval: Duration = .seconds(1)
 
@@ -122,6 +131,7 @@ public final class DocumentComments: ObservableObject {
   }
 
   private func reset() {
+    keepDraftText()
     revision += 1
     watch?.cancel(); watch = nil; reading?.cancel(); reading = nil
     state = .none; entries = []; selection = nil; draft = nil; chosen = nil; message = nil; stamp = nil
@@ -130,6 +140,7 @@ public final class DocumentComments: ObservableObject {
   }
 
   private func pageLeft() {
+    keepDraftText()
     document = nil; selection = nil; draft = nil
     objectWillChange.send()
   }
@@ -210,13 +221,12 @@ public final class DocumentComments: ObservableObject {
     let comments = state.comments
     guard let mapper = document?.mapper, let id = document?.id else { entries = []; return }
     keys = [:]
+    let shown = renderer.displayedDocument?.view ?? .rendered
     var anchors: [[String: Any]] = []
     for (k, comment) in comments.enumerated() {
       keys[k] = comment.id
-      var anchor: [String: Any] = ["k": k, "exact": comment.quote.exact, "prefix": comment.quote.prefix,
-                                   "suffix": comment.quote.suffix, "mark": comment.status == .open]
-      if let lines = comment.lines, let hint = mapper.pageLine(forFileLine: lines.start) { anchor["hint"] = hint }
-      anchors.append(anchor)
+      anchors.append(CommentPageReport.anchor(key: k, comment: comment, shown: shown,
+                                              hint: comment.lines.flatMap { mapper.pageLine(forFileLine: $0.start) }))
     }
     if entries.map(\.comment) != comments {
       entries = comments.map { comment in Entry(comment: comment, placement: entries.first { $0.id == comment.id }?.placement ?? .pending) }
@@ -239,6 +249,34 @@ public final class DocumentComments: ObservableObject {
       if let lines = mapper.lines(for: Self.place(result), quote: comment.quote.exact) { located[id] = lines }
     }
     entries = comments.map { Entry(comment: $0, placement: found.contains($0.id) ? .found : .changed) }
+    await showDraft()
+  }
+
+  /// Marks the draft's passage on the page as it will be marked once saved, in place of the selection.
+  private func showDraft(restoringSelection: Bool = false) async {
+    let anchor: Any
+    if let draft {
+      let shown = renderer.displayedDocument?.view ?? .rendered
+      anchor = CommentPageReport.anchor(key: -1, quote: draft.quote, position: draft.position, made: shown, shown: shown,
+                                        hint: nil, mark: true)
+    } else { anchor = NSNull() }
+    let id = draft?.id
+    let reply = await renderer.callComments("return window.readerComments ? window.readerComments.draft(anchor, restore) : null",
+                                            arguments: ["anchor": anchor, "restore": restoringSelection])
+    if let id, draft?.id == id, let body = reply as? [String: Any], let geometry = CommentPageReport.geometry(body) {
+      draft?.geometry = geometry
+    }
+  }
+
+  private func keepDraftText() {
+    guard let draft, let path = target?.path else { return }
+    let key = path + "\u{1E}" + draft.key
+    if draft.text.isEmpty { unsent[key] = nil } else { unsent[key] = draft.text }
+  }
+
+  private func forgetDraftText(_ draft: Draft) {
+    guard let path = target?.path else { return }
+    unsent[path + "\u{1E}" + draft.key] = nil
   }
 
   // MARK: The page's reports
@@ -247,6 +285,14 @@ public final class DocumentComments: ObservableObject {
     guard isAvailable, let type = body["type"] as? String else { return }
     switch type {
     case "selection": selection = Self.selection(body)
+    case "draft":
+      if draft != nil, let geometry = CommentPageReport.geometry(body) { draft?.geometry = geometry }
+    case "away":
+      // A click on the page closes the editor; what was typed comes back with Comment on the same passage.
+      guard draft != nil else { return }
+      keepDraftText()
+      draft = nil
+      Task { await showDraft() }
     case "open":
       guard let k = (body["k"] as? NSNumber)?.intValue, let id = keys[k] else { return }
       choose(id, reveal: false)
@@ -261,14 +307,23 @@ public final class DocumentComments: ObservableObject {
   // MARK: Changes
 
   /// Opens the editor for the passage selected on the page.
+  /// Opens the editor for the passage selected on the page. Text typed earlier for the same passage comes back; an
+  /// editor already open for another passage keeps its text for later.
   public func beginAdding() {
     guard canAdd, let selection else { return }
     message = nil
-    draft = Draft(quote: selection.quote, place: selection.place, rect: selection.rect)
+    keepDraftText()
+    var next = Draft(quote: selection.quote, place: selection.place, position: selection.position, geometry: selection.geometry, text: "")
+    if let path = target?.path { next.text = unsent[path + "\u{1E}" + next.key] ?? "" }
+    draft = next
+    Task { await showDraft() }
   }
 
+  /// Closes the editor and drops what was typed; the passage is selected again.
   public func cancelDraft() {
+    if let draft { forgetDraftText(draft) }
     draft = nil
+    Task { await showDraft(restoringSelection: true) }
     returnFocusToDocument()
   }
 
@@ -278,10 +333,19 @@ public final class DocumentComments: ObservableObject {
     let text = body.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !text.isEmpty else { return false }
     let comment = ReaderComment(body: text, quote: draft.quote, lines: document.mapper.lines(for: draft.place, quote: draft.quote.exact),
-                               view: renderer.displayedDocument?.view ?? .rendered)
+                               view: renderer.displayedDocument?.view ?? .rendered, position: draft.position)
     let saved = await change(.add(comment), adding: comment)
-    // The passage now has its comment; the Comment button comes back with the next selection.
-    if saved { self.draft = nil; selection = nil; returnFocusToDocument() }
+    // The passage now has its comment: the selection is gone, and the new mark shows in the chosen tint, then settles.
+    if saved {
+      forgetDraftText(draft)
+      if self.draft?.id == draft.id { self.draft = nil }
+      selection = nil
+      await showDraft()
+      if let k = keys.first(where: { $0.value == comment.id })?.key {
+        _ = await renderer.callComments("return window.readerComments ? window.readerComments.flash(k, 1200) : false", arguments: ["k": k])
+      }
+      returnFocusToDocument()
+    }
     return saved
   }
 

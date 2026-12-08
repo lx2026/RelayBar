@@ -22,6 +22,25 @@ public struct CommentLineRange: Equatable, Hashable, Sendable {
   public init(start: Int, end: Int) { self.start = start; self.end = max(start, end) }
 }
 
+/// Where a passage was in the page's text when it was chosen, in the view the comment records: UTF-16 offsets into
+/// the text as the reader reads it (each run of white space one space, a space between blocks), and, among the places
+/// with the same words and the same text around them, how many there were and which one it was, from 0.
+public struct CommentPosition: Equatable, Sendable {
+  public var start: Int
+  public var end: Int
+  public var matches: Int
+  public var match: Int
+  public init(start: Int, end: Int, matches: Int = 1, match: Int = 0) {
+    self.start = start; self.end = end; self.matches = matches; self.match = match
+  }
+  /// Nil unless the four numbers can describe a place.
+  public init?(_ values: [Int]) {
+    guard values.count == 4, values[0] >= 0, values[1] > values[0], values[2] >= 1, values[3] >= 0, values[3] < values[2] else { return nil }
+    self.init(start: values[0], end: values[1], matches: values[2], match: values[3])
+  }
+  public var values: [Int] { [start, end, matches, match] }
+}
+
 /// A reply another program added. The reader shows replies and never writes them.
 public struct CommentReply: Equatable, Sendable {
   public let author: String?
@@ -38,12 +57,14 @@ public struct ReaderComment: Identifiable, Equatable, Sendable {
   public var quote: CommentQuote
   public var lines: CommentLineRange?
   public var view: CommentView
+  /// Where the passage was in `view` when it was chosen; nil in files written before positions were recorded.
+  public var position: CommentPosition?
   public var replies: [CommentReply]
   public init(id: String = UUID().uuidString, created: Date? = Date(), edited: Date? = nil, status: CommentStatus = .open,
               body: String, quote: CommentQuote, lines: CommentLineRange? = nil, view: CommentView = .rendered,
-              replies: [CommentReply] = []) {
+              position: CommentPosition? = nil, replies: [CommentReply] = []) {
     self.id = id; self.created = created; self.edited = edited; self.status = status; self.body = body
-    self.quote = quote; self.lines = lines; self.view = view; self.replies = replies
+    self.quote = quote; self.lines = lines; self.view = view; self.position = position; self.replies = replies
   }
 }
 
@@ -234,6 +255,11 @@ public struct CommentsFile: Equatable, Sendable {
       pairs.append(("lines", .object([("start", .number(String(lines.start))), ("end", .number(String(lines.end)))])))
     }
     pairs.append(("view", .string(comment.view.rawValue)))
+    // A field earlier builds do not know: they read the comment without it and keep it when they write the file.
+    if let position = comment.position {
+      pairs.append(("position", .object([("start", .number(String(position.start))), ("end", .number(String(position.end))),
+                                        ("matches", .number(String(position.matches))), ("match", .number(String(position.match)))])))
+    }
     return .object(pairs)
   }
 
@@ -270,7 +296,13 @@ public struct CommentsFile: Equatable, Sendable {
                             body: body)
       }
     }
+    // Only a help in finding the passage: a position another program spoiled is left out, not refused.
+    let position = item["position"].flatMap { value -> CommentPosition? in
+      let numbers = ["start", "end", "matches", "match"].compactMap { value[$0]?.integer }
+      return numbers.count == 4 ? CommentPosition(numbers) : nil
+    }
     return ReaderComment(id: id, created: date(created), edited: date(edited), status: status, body: body,
-                        quote: CommentQuote(exact: exact, prefix: prefix, suffix: suffix), lines: lines, view: view, replies: replies)
+                        quote: CommentQuote(exact: exact, prefix: prefix, suffix: suffix), lines: lines, view: view,
+                        position: position, replies: replies)
   }
 }
