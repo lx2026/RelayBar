@@ -109,6 +109,12 @@ public actor RelayRemoteClient: RemoteAssetServing {
     try await list(source: source, path: path, openLibrary: false)
   }
   public func recheckHelper(_ source: HostSource) async { rechecks.insert(source.id) }
+  public func home(_ source: HostSource) async throws -> String {
+    guard RemoteFileRules.validSource(source) else { throw HostError("Choose a saved host.") }
+    let path = try await call { try await $0.home(sourceID: source.id) }
+    guard RemoteFileRules.validPath(path) else { throw HostError("Invalid home folder response.") }
+    return path
+  }
 
   func list(source: HostSource, path: String, openLibrary: Bool) async throws -> ScanResult {
     guard RemoteFileRules.validSource(source), RemoteFileRules.validPath(path) else { throw HostError("Choose a saved host and enter an absolute remote folder path.") }

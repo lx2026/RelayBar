@@ -31,6 +31,8 @@ Completion does not authorize a commit, push, release, or deployment. Follow [`A
 
 ## Active tasks
 
+- [Task 105 — Choosing a folder on a host by browsing](105-choose-a-host-folder-by-browsing.md) — implemented; install open; Add Path… lists the folders of the host's home folder, narrows them as a name is typed and still opens a typed path; see the [verification record](../verification/105-choose-a-host-folder-by-browsing.md)
+
 - [Task 106 — Removing the migration from the earlier beta](106-remove-migration.md) — implemented; install open; RelayBar renames nothing an earlier build wrote and carries nothing over from the separate reader app; what RelayBar 40 wrote keeps opening; see the [verification record](../verification/106-remove-migration.md)
 
 - [Task 100 — One file window](100-one-file-window.md) — installed and tested on a live host without a click as RelayBar 2.0.0 (40) on 2026-12-06; what only the window shows is the owner's to see; the reader takes over upload, unlimited download and hosts without Python 3, and the Remote Files window is removed; see the [verification record](../verification/100-one-file-window.md)

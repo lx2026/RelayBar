@@ -90,6 +90,76 @@ public enum StartPage {
   }
 }
 
+/// What Add Path…'s list shows for the text in its field and the folders listed in the folder it names.
+public struct AddPathList: Sendable {
+  /// The folders shown, in name order.
+  public var rows: [QuickOpenRow] = []
+  /// The best match for the text after the last slash; nothing while that text is empty.
+  public var selection: String?
+  /// What the list says when it shows no folder: "No folders" or "No matches".
+  public var empty: String?
+}
+
+extension StartPage {
+  /// Add Path…'s field split at its last slash: the folder the text up to it names, and the text after it. Nil when
+  /// that folder is not an absolute path.
+  public static func pathParts(_ text: String) -> (folder: String, name: String)? {
+    guard let slash = text.lastIndex(of: "/") else { return nil }
+    let folder = "/" + text[...slash].split(separator: "/").joined(separator: "/")
+    guard text.hasPrefix("/"), RemoteFileRules.validPath(folder) else { return nil }
+    return (folder, String(text[text.index(after: slash)...]))
+  }
+
+  /// The rows for `folders`, the folders listed in `folder`: in name order, a name beginning with a full stop only when
+  /// `name` does, and narrowed by `name` with Quick Open's rule. The best match is selected; a folder whose whole name
+  /// was typed always is.
+  public static func pathList(_ folders: [String], folder: String, name: String) -> AddPathList {
+    let query = SearchMatching.Query(name)
+    var list = AddPathList()
+    var best: (rank: Int, length: Int)?
+    let shown = folders.filter { !$0.hasPrefix(".") || name.hasPrefix(".") }
+      .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+    for folderName in shown {
+      let prepared = SearchMatching.Candidate(name: folderName, path: folderName)
+      let rank = folderName == name ? -1 : query.flatMap(prepared.quickRank)
+      if query != nil && rank == nil { continue }
+      let path = (folder == "/" ? "/" : folder + "/") + folderName
+      list.rows.append(QuickOpenRow(id: path, title: folderName, detail: "", section: "Folders", symbol: "folder",
+                                    destination: .folder(path), prepared: prepared, tier: max(rank ?? 0, 0)))
+      guard let rank, query != nil || rank < 0 else { continue }
+      if best.map({ (rank, folderName.count) < ($0.rank, $0.length) }) ?? true {
+        best = (rank, folderName.count)
+        list.selection = path
+      }
+    }
+    if list.rows.isEmpty { list.empty = shown.isEmpty ? "No folders" : "No matches" }
+    return list
+  }
+
+  /// The selected folder: the one the person chose by click or ↑ ↓ while it is listed, else the best match.
+  public static func pathSelection(_ list: AddPathList, chosen: String?) -> String? {
+    chosen.flatMap { id in list.rows.contains { $0.id == id } ? id : nil } ?? list.selection
+  }
+
+  /// What Open and ↩ open: the selected folder, or with none the path in the field.
+  public static func pathToOpen(_ text: String, selected: String?) -> String { selected ?? text }
+
+  /// The field's text for going into a folder: its path and a closing slash.
+  public static func entering(_ path: String) -> String { path == "/" ? "/" : path + "/" }
+
+  /// The field's text for the folder enclosing the one the field names; nil at `/` and while the text names none.
+  public static func enclosing(_ text: String) -> String? {
+    guard let folder = pathParts(text)?.folder, folder != "/" else { return nil }
+    return entering((folder as NSString).deletingLastPathComponent)
+  }
+
+  /// Whether a host's home folder may fill the field: it is empty or holds only what the sheet put there.
+  public static func fillsHome(_ text: String, filled: String?) -> Bool { text.isEmpty || text == filled }
+
+  /// Whether the field shows its hint: while its text is not an absolute path.
+  public static func showsPathHint(_ text: String) -> Bool { !RemoteFileRules.validPath(text) }
+}
+
 extension LibraryStore {
   /// Whether the start page shows its title, Recent Hosts and Add Path….
   public var startPageShowsRemote: Bool { showsRemoteFolders }
@@ -124,6 +194,16 @@ extension LibraryStore {
       libraries.insert(libraries.remove(at: index), at: 0)
     }
     return libraries
+  }
+
+  /// Add Path…: the home folder of a saved host.
+  public func hostHome(_ source: HostSource) async throws -> String {
+    try await previews.connectLibrary().home(source)
+  }
+
+  /// Add Path…: the names of the folders in `path` on a host, as the reader's own listing of it calls folders.
+  public func hostFolders(_ source: HostSource, path: String) async throws -> [String] {
+    try await previews.connectLibrary().folders(source, path: path)
   }
 
   /// The catalog hosts available to the start page.

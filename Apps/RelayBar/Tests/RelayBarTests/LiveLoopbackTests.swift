@@ -89,6 +89,9 @@ final class LiveLoopbackTests: XCTestCase {
         let session = broker.openSession { _ in }
         let client = RelayRemoteClient(host: session, cacheRoot: root.appendingPathComponent("cache"))
         defer { session.close(); broker.stop(); service.shutdown() }
+        let home = try await client.home(source)
+        XCTAssertTrue(home.hasPrefix("/"))
+        _ = try await client.list(source: source, path: home)
         let listed = try await client.openReviewLibrary(source: source, path: root.path)
         XCTAssertTrue(listed.limitedHost)
         XCTAssertNil(listed.reviewLibrary)

@@ -27,6 +27,26 @@ final class ReaderSessionTests: XCTestCase {
         return Fixture(broker: broker, service: service, source: broker.source(server), root: root)
     }
 
+    /// Add Path…'s home folder comes the same way on a host with Python 3: one `pwd` over SFTP and no helper call. A
+    /// host RelayBar does not keep is refused.
+    func testTheHomeFolderComesOverSFTPOnAHostWithTheHelper() async throws {
+        let fixture = try fixture()
+        let session = fixture.broker.openSession { _ in }
+        let client = RelayRemoteClient(host: session, cacheRoot: fixture.root.appendingPathComponent("cache"))
+        let home = try await client.home(fixture.source)
+        XCTAssertEqual(home, "/home/fixture")
+        let actions = await fixture.service.actions
+        XCTAssertEqual(actions, ["pwd"])
+        do {
+            _ = try await session.home(sourceID: String(repeating: "0", count: 64))
+            XCTFail("A host RelayBar does not keep was asked")
+        } catch {
+            XCTAssertEqual((error as? HostError)?.message, "Choose a saved host.")
+        }
+        await client.shutdown()
+        session.close()
+    }
+
     func testTheReaderListsFetchesSearchesCommentsAndDeletesThroughTheBrokerInProcess() async throws {
         let fixture = try fixture()
         var ended: [String] = []
@@ -117,6 +137,12 @@ actor ScriptedReaderService: RemoteFileServing {
     init(folder: URL, transfers: SFTPRemoteFileService? = nil) { self.folder = folder; self.transfers = transfers }
     func failNextUploads(_ count: Int) { failures = count }
     func holdUploads() { holdsUploads = true }
+
+    /// Its SFTP starts in `/home/fixture`.
+    func home(server: RemoteServer) async throws -> String {
+        actions.append("pwd")
+        return "/home/fixture"
+    }
 
     func readerAsset(server: RemoteServer, input: HostAssetInput) async throws -> HostAssetResult {
         actions.append(input.action)

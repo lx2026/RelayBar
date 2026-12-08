@@ -26,8 +26,9 @@ import XCTest
     let library = FixtureRemoteLibrary(readCatalog: {
       .fixture([nightly, staging], locations: locations.map { HostLocation(id: $0.1, source: $0.0, path: $0.1) })
     }, loader: { source, path in
-      let next = path == root ? "Dec" : path == root + "/Dec" ? "03" : nil
-      let children = next.map { [FolderNode(id: path + "/" + $0, name: $0, relativePath: path + "/" + $0, photoCount: 0, children: [])] } ?? []
+      // `/runs` is the home folder of each host.
+      let next = path == "/runs" ? ["weekly", "nightly", ".cache"] : path == root ? ["Dec"] : path == root + "/Dec" ? ["03"] : []
+      let children = next.map { FolderNode(id: path + "/" + $0, name: $0, relativePath: path + "/" + $0, photoCount: 0, children: []) }
       let names = path == root + "/Dec/03" ? ["summary.md", "eval-report.html"] : []
       let files = names.map { name in
         let full = path + "/" + name
@@ -37,7 +38,7 @@ import XCTest
         return item
       }
       return ScanResult(photos: files, rootFolder: FolderNode(id: path, name: path, relativePath: path, photoCount: files.count, children: children))
-    })
+    }, readHome: { _ in "/runs" })
     let (store, catalog) = try await openSearchStore(self, notes, composition: .fixture(library: library))
     let local = try XCTUnwrap(store.activeRootID).uuidString
     let key = RelayRemoteClient.rootID(nightly.id).uuidString + ":" + root
@@ -283,22 +284,178 @@ import XCTest
                                         doCommandBy: #selector(NSResponder.insertNewline(_:))))
     try await waitUntil { store.selectedPhoto?.name == "journal.md" }
     let (panel, sheet) = host(AddPathSheet(store: store, hosts: [Self.nightly, Self.staging], host: Self.staging.id),
-                              size: NSSize(width: 430, height: 245))
+                              size: NSSize(width: 430, height: Self.sheetHeight))
+    let pathField = try await Self.pathField(sheet)
+    try await waitUntil { pathField.stringValue == "/runs/" }
+    try await waitUntil { Self.press(pathField, #selector(NSResponder.moveDown(_:))) }
     try await record(sheet, panel, "add-path")
+  }
+
+  private static let sheetHeight = 470.0
+
+  /// The sheet's Remote path field, once the sheet is laid out.
+  private static func pathField(_ sheet: NSView) async throws -> NSTextField {
+    var field: NSTextField?
+    try await waitUntil {
+      sheet.layoutSubtreeIfNeeded()
+      field = sheet.firstView(NSTextField.self) { $0.delegate is PathField.Coordinator }
+      return field != nil
+    }
+    return try XCTUnwrap(field)
+  }
+
+  /// A key the sheet's field handles, as AppKit's field editor would send it; true when the sheet took it.
+  private static func press(_ field: NSTextField, _ selector: Selector) -> Bool {
+    guard let delegate = field.delegate as? PathField.Coordinator else { return false }
+    field.window?.makeFirstResponder(field)
+    guard let editor = field.currentEditor() as? NSTextView else { return false }
+    return delegate.control(field, textView: editor, doCommandBy: selector)
+  }
+
+  /// The list, what is selected and what Open opens, without a view.
+  func testAddPathRule() {
+    XCTAssertNil(StartPage.pathParts("relative/name"))
+    XCTAssertNil(StartPage.pathParts("/srv/../etc/"))
+    XCTAssertEqual(StartPage.pathParts("/")?.folder, "/")
+    XCTAssertEqual(StartPage.pathParts("/")?.name, "")
+    XCTAssertEqual(StartPage.pathParts("/srv//app/out")?.folder, "/srv/app")
+    XCTAssertEqual(StartPage.pathParts("/srv//app/out")?.name, "out")
+    XCTAssertEqual(StartPage.pathParts("/srv/")?.name, "")
+
+    // Name order, hidden folders left out, nothing selected while nothing is typed.
+    let folders = ["reports", "Archive", ".cache", "rep", "models", "data 10", "data 9"]
+    var list = StartPage.pathList(folders, folder: "/srv", name: "")
+    XCTAssertEqual(list.rows.map(\.title), ["Archive", "data 9", "data 10", "models", "rep", "reports"])
+    XCTAssertEqual(list.rows.first?.id, "/srv/Archive")
+    XCTAssertNil(list.selection)
+    XCTAssertNil(list.empty)
+    XCTAssertEqual(StartPage.pathList(["home"], folder: "/", name: "").rows.map(\.id), ["/home"])
+
+    // Typing narrows by Quick Open's rule; the best match is selected and a whole name always is.
+    list = StartPage.pathList(folders, folder: "/srv", name: "rep")
+    XCTAssertEqual(list.rows.map(\.title), ["rep", "reports"])
+    XCTAssertEqual(list.selection, "/srv/rep")
+    XCTAssertEqual(StartPage.pathList(folders, folder: "/srv", name: "rpts").selection, "/srv/reports", "letters in order")
+    XCTAssertEqual(StartPage.pathList(["rep", "Rep"], folder: "/srv", name: "Rep").selection, "/srv/Rep")
+    list = StartPage.pathList(folders, folder: "/srv", name: ".c")
+    XCTAssertEqual(list.rows.map(\.title), [".cache"], "a hidden folder shows once a full stop is typed")
+    XCTAssertEqual(StartPage.pathList(folders, folder: "/srv", name: "zz").empty, "No matches")
+    XCTAssertEqual(StartPage.pathList([], folder: "/srv", name: "").empty, "No folders")
+    XCTAssertEqual(StartPage.pathList([".cache"], folder: "/srv", name: "").empty, "No folders")
+    XCTAssertEqual(StartPage.pathList([], folder: "/srv", name: "x").empty, "No folders")
+
+    // A click or ↑ ↓ chooses a listed folder; Open opens it, or the field with none.
+    list = StartPage.pathList(folders, folder: "/srv", name: "")
+    XCTAssertEqual(StartPage.pathSelection(list, chosen: "/srv/models"), "/srv/models")
+    XCTAssertNil(StartPage.pathSelection(list, chosen: "/srv/gone"))
+    XCTAssertEqual(StartPage.pathToOpen("/srv/", selected: nil), "/srv/")
+    XCTAssertEqual(StartPage.pathToOpen("/srv/rep", selected: "/srv/reports"), "/srv/reports")
+    XCTAssertTrue(StartPage.canAddPath(Self.nightly, StartPage.pathToOpen("/srv/", selected: nil)))
+
+    // Going into a folder and up, and a folder two levels down with the pointer alone.
+    XCTAssertEqual(StartPage.entering("/"), "/")
+    XCTAssertEqual(StartPage.entering("/srv"), "/srv/")
+    XCTAssertNil(StartPage.enclosing("/"))
+    XCTAssertNil(StartPage.enclosing("relative"))
+    XCTAssertEqual(StartPage.enclosing("/srv/"), "/")
+    XCTAssertEqual(StartPage.enclosing("/srv/app/re"), "/srv/")
+    var text = StartPage.entering("/home/me")
+    text = StartPage.entering(try! XCTUnwrap(StartPage.pathList(["runs"], folder: StartPage.pathParts(text)!.folder, name: "").rows.first?.id))
+    text = StartPage.entering(try! XCTUnwrap(StartPage.pathList(["nightly"], folder: StartPage.pathParts(text)!.folder, name: "").rows.first?.id))
+    XCTAssertEqual(text, "/home/me/runs/nightly/")
+
+    // The home folder fills only a field the person has not typed in; the hint shows only for a path that is not absolute.
+    XCTAssertTrue(StartPage.fillsHome("", filled: nil))
+    XCTAssertTrue(StartPage.fillsHome("/home/me/", filled: "/home/me/"))
+    XCTAssertFalse(StartPage.fillsHome("/srv/typed", filled: "/home/me/"))
+    XCTAssertTrue(StartPage.showsPathHint(""))
+    XCTAssertTrue(StartPage.showsPathHint("srv"))
+    XCTAssertFalse(StartPage.showsPathHint("/srv/"))
+  }
+
+  /// The field starts at the host's home folder; ↓, Tab, ⌘↓ and ⌘↑ move through folders, and ↩ opens the selected one.
+  func testAddPathSheetGoesTwoFoldersDownFromTheHomeFolder() async throws {
+    let (store, _, _) = try await fixture()
+    let (_, sheet) = host(AddPathSheet(store: store, hosts: store.startHosts, host: Self.nightly.id),
+                          size: NSSize(width: 430, height: Self.sheetHeight))
+    let field = try await Self.pathField(sheet)
+    try await waitUntil { field.stringValue == "/runs/" }
+    try await waitUntil { Self.press(field, #selector(NSResponder.moveDown(_:))) }
+    XCTAssertTrue(Self.press(field, #selector(NSResponder.insertTab(_:))))
+    try await waitUntil { field.stringValue == "/runs/nightly/" } // the first folder in name order
+    try await waitUntil { Self.press(field, #selector(NSResponder.moveDown(_:))) }
+    XCTAssertTrue(Self.press(field, #selector(NSResponder.moveToEndOfDocument(_:))))
+    try await waitUntil { field.stringValue == "/runs/nightly/Dec/" }
+    XCTAssertTrue(Self.press(field, #selector(NSResponder.moveToBeginningOfDocument(_:))))
+    try await waitUntil { field.stringValue == "/runs/nightly/" }
+    try await waitUntil { Self.press(field, #selector(NSResponder.moveDown(_:))) }
+    XCTAssertTrue(Self.press(field, #selector(NSResponder.insertNewline(_:))))
+    try await waitUntil { store.remoteFolders?.rootPath == Self.root + "/Dec" }
+    XCTAssertEqual(store.remoteSource, Self.nightly)
+  }
+
+  /// Typing narrows the list and ↩ opens the best match.
+  func testAddPathSheetOpensTheBestMatchForWhatIsTyped() async throws {
+    let (store, _, _) = try await fixture()
+    let (window, sheet) = host(AddPathSheet(store: store, hosts: store.startHosts, host: Self.nightly.id),
+                               size: NSSize(width: 430, height: Self.sheetHeight))
+    let field = try await Self.pathField(sheet)
+    try await waitUntil { field.stringValue == "/runs/" }
+    XCTAssertTrue(window.makeFirstResponder(field))
+    let editor = try XCTUnwrap(field.currentEditor() as? NSTextView)
+    editor.insertText("wk", replacementRange: NSRange(location: (editor.string as NSString).length, length: 0))
+    try await waitUntil { Self.press(field, #selector(NSResponder.moveDown(_:))) }
+    XCTAssertTrue(Self.press(field, #selector(NSResponder.insertNewline(_:))))
+    try await waitUntil { store.remoteFolders?.rootPath == "/runs/weekly" }
+  }
+
+  /// A host that does not answer shows its words with Retry (in the snapshot), and a typed path still opens.
+  func testAddPathSheetStaysUsableWhenTheHostDoesNotAnswer() async throws {
+    actor Calls { var count = 0; func next() { count += 1 } }
+    let calls = Calls(), staging = Self.staging
+    let library = FixtureRemoteLibrary(readCatalog: { .fixture([staging]) }, loader: { _, path in
+      ScanResult(photos: [], rootFolder: FolderNode(id: path, name: path, relativePath: path, photoCount: 0, children: []))
+    }, readHome: { _ in
+      await calls.next()
+      throw HostError("The host could not be found.")
+    })
+    let root = try makeSearchLibrary(self, ["Notes/todo.md": "# Tasks"])
+    let (store, _) = try await openSearchStore(self, root.appendingPathComponent("Notes", isDirectory: true),
+                                               composition: .fixture(library: library))
+    await store.refreshRemoteLocations()
+    let (window, sheet) = host(AddPathSheet(store: store, hosts: store.startHosts, host: Self.staging.id),
+                               size: NSSize(width: 430, height: Self.sheetHeight))
+    let field = try await Self.pathField(sheet)
+    var asked = 0
+    let deadline = ContinuousClock.now + .seconds(5)
+    while asked == 0 {
+      guard ContinuousClock.now < deadline else { return XCTFail("The home folder was not asked for") }
+      try await Task.sleep(for: .milliseconds(10))
+      asked = await calls.count
+    }
+    try await record(sheet, window, "add-path-failed")
+    XCTAssertEqual(field.stringValue, "", "nothing is filled in")
+    XCTAssertTrue(window.makeFirstResponder(field))
+    let editor = try XCTUnwrap(field.currentEditor() as? NSTextView)
+    editor.insertText("/srv/reports", replacementRange: NSRange(location: 0, length: 0))
+    XCTAssertTrue(Self.press(field, #selector(NSResponder.insertNewline(_:))))
+    try await waitUntil { store.remoteFolders?.rootPath == "/srv/reports" }
+    asked = await calls.count
+    XCTAssertEqual(asked, 1, "the home folder is asked for once")
   }
 
   func testAddPathSheetOpensOnlyAnAbsolutePathOnTheChosenHost() async throws {
     let (store, _, _) = try await fixture()
     let (window, sheet) = host(AddPathSheet(store: store, hosts: store.startHosts, host: Self.staging.id),
-                               size: NSSize(width: 430, height: 245))
+                               size: NSSize(width: 430, height: Self.sheetHeight))
     sheet.layoutSubtreeIfNeeded()
-    let field = try XCTUnwrap(sheet.firstView(NSTextField.self) { $0.isEditable })
+    let field = try await Self.pathField(sheet)
     func submit(_ value: String) async throws {
       XCTAssertTrue(window.makeFirstResponder(field))
       let editor = try XCTUnwrap(field.currentEditor() as? NSTextView)
       editor.insertText(value, replacementRange: NSRange(location: 0, length: (editor.string as NSString).length))
       try await Task.sleep(for: .milliseconds(30))
-      editor.insertNewline(nil)
+      XCTAssertTrue(Self.press(field, #selector(NSResponder.insertNewline(_:))))
       await Task.yield()
     }
     try await submit("relative")

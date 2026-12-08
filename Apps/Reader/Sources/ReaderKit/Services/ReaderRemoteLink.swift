@@ -248,6 +248,9 @@ public final class ComposedRemoteAccess: RemoteAssetServing {
     public func recheckHelper(_ source: HostSource) async {
         try? await use { await $0.recheckHelper(source) }
     }
+    public func home(_ source: HostSource) async throws -> String {
+        try await use { try await $0.home(source) }
+    }
     public func resolve(_ photo: PhotoItem, includeCompanions: Bool, allowVideo: Bool, priority: Int) async throws -> PhotoItem {
         if photo.remote == nil { return photo }
         return try await use { try await $0.resolve(photo, includeCompanions: includeCompanions, allowVideo: allowVideo, priority: priority) }

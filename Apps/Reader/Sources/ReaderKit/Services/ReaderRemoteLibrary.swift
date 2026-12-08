@@ -45,6 +45,18 @@ final class ReaderRemoteLibraryFeature {
         let (context, hosts) = try hosts()
         try await context.perform { try await hosts.clearRecents() }
     }
+    /// Add Path…: a host's home folder.
+    func home(_ source: HostSource) async throws -> String {
+        guard let context, !closed else { throw CompositionError("Remote library is unavailable.") }
+        let session = session
+        return try await context.perform { try await session.home(source) }
+    }
+    /// Add Path…: the names of the folders in `path` on a host, as the reader's own listing of it calls folders.
+    func folders(_ source: HostSource, path: String) async throws -> [String] {
+        guard let context, !closed else { throw CompositionError("Remote library is unavailable.") }
+        let session = session
+        return try await context.perform { try await session.list(source: source, path: path).rootFolder.children.map(\.name) }
+    }
     /// Refresh or Retry on a host with no Python 3: its next listing tries the helper again.
     func recheckHelper(_ source: HostSource) async {
         guard let context, isActive else { return }

@@ -69,6 +69,15 @@ final class NoPythonHostTests: XCTestCase {
         XCTAssertEqual(actions, ["helper list", "ls /docs", "ls /docs"], "Refresh and Retry ask the helper again, once")
     }
 
+    /// Add Path…'s home folder comes over SFTP, as on a host with Python 3: one `pwd`, no helper call and no listing.
+    func testTheHomeFolderComesOverSFTP() async throws {
+        let fixture = try fixture()
+        let home = try await fixture.client.home(fixture.source)
+        XCTAssertEqual(home, "/docs")
+        let actions = await fixture.host.takeActions()
+        XCTAssertEqual(actions, ["pwd"])
+    }
+
     func testTheSFTPListingKeepsTheTenThousandEntryLimit() async throws {
         let fixture = try fixture()
         let full = try await fixture.client.list(source: fixture.source, path: "/many-10000")
@@ -269,6 +278,13 @@ actor NoPythonHost: RemoteFileServing {
         case .missing: throw ReaderHelperMissing()
         case .failing: throw HostError(ReaderRemoteHelper.missingPython + " Permission was denied for this server or path.")
         }
+    }
+
+    /// The fixture's SFTP starts in `/docs`.
+    func home(server: RemoteServer) async throws -> String {
+        try checkSFTP()
+        actions.append("pwd")
+        return "/docs"
     }
 
     func list(server: RemoteServer, path: String) async throws -> [RemoteFileEntry] {

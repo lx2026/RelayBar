@@ -372,6 +372,8 @@ enum SFTPCommandBuilder {
     }
 
     static let quitCommand = "quit\n"
+    /// The folder sftp starts in, which is the login's home.
+    static let homeCommand = "pwd\n"
 
     private static func append(option: String, value: String, to result: inout [String]) {
         switch option {
@@ -389,6 +391,16 @@ enum SFTPListingParser {
     static let maximumEntryCount = PreviewLimits.entries
     static let maximumListingLineUTF8ByteCount = 32 * 1_024
     static let maximumEntryNameUTF8ByteCount = 4 * 1_024
+
+    /// The folder `pwd` names in sftp's batch output, which also echoes the command; nil unless it names one absolute
+    /// path.
+    static func home(_ output: String) -> String? {
+        let prefix = "Remote working directory: "
+        let lines = output.split(whereSeparator: \.isNewline).filter { $0.hasPrefix(prefix) }
+        guard lines.count == 1 else { return nil }
+        let path = String(lines[0].dropFirst(prefix.count))
+        return RemoteFileRules.validPath(path) ? path : nil
+    }
 
     static func parsePath(_ output: String, path: String) throws -> RemotePathLoadResult {
         let normalizedPath = RemotePath.normalized(path)

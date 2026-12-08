@@ -108,6 +108,8 @@ public enum HostChange: String, Sendable {
 /// error whose `sessionFailure` is set means the session is over; any other error is about the request.
 @MainActor public protocol RemoteFileHost: AnyObject, Sendable {
   func catalog() async throws -> HostCatalog
+  /// The login's home folder on a saved host, as an absolute path. It lists nothing and opens no library.
+  func home(sourceID: String) async throws -> String
   /// `recheck` tries the host's helper again even though this session found the host has no Python 3 (Refresh,
   /// Retry). `openLibrary` grants search and comments below `path`.
   func list(sourceID: String, path: String, openLibrary: Bool, recheck: Bool) async throws -> HostListing

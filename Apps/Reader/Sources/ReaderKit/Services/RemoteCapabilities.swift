@@ -4,6 +4,8 @@ import Foundation
 public protocol RemoteLibraryServing: Sendable {
     func catalog() async throws -> HostCatalog
     func list(source: HostSource, path: String) async throws -> ScanResult
+    /// The login's home folder on `source`, as an absolute path.
+    func home(_ source: HostSource) async throws -> String
     /// The next listing from `source` tries the host's helper again, after this session found it has no Python 3.
     func recheckHelper(_ source: HostSource) async
 }

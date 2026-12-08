@@ -240,25 +240,56 @@ extension View {
   }
 }
 
-/// Add Path… with the copy RelayBar's own sheet has, and its Add Host….
+/// Add Path…: a host, and a folder on it chosen from a list that starts at the host's home folder or typed. The list
+/// and what Open opens follow `StartPage`'s rules; the sheet only asks the host and shows the answers.
 struct AddPathSheet: View {
   @ObservedObject var store: LibraryStore
   let hosts: [HostSource]
   @State var host: String?
   @State private var path = ""
+  /// What the sheet last put in the field; any other text is the person's own and is never replaced.
+  @State private var filled: String?
+  /// Home folders asked for while the sheet is open, by host.
+  @State private var homes: [String: String] = [:]
+  @State private var homeFailure: (host: String, message: String)?
+  @State private var homeAttempt = 0
+  @State private var listing: (key: ListingKey, state: ListingState)?
+  @State private var listingAttempt = 0
+  /// The folder chosen by click or ↑ ↓ for the text in the field.
+  @State private var chosen: String?
   @State private var addingHost = false
-  @FocusState private var pathFocused: Bool
   @Environment(\.dismiss) private var dismiss
 
+  struct ListingKey: Hashable { var host: String; var folder: String; var attempt: Int }
+  enum ListingState { case loading, failed(String), loaded([String]) }
+  private struct HomeKey: Hashable { var host: String?; var attempt: Int }
+
+  private static let rowHeight = 29.0
   private var source: HostSource? { hosts.first { $0.id == host } }
+  private var parts: (folder: String, name: String)? { StartPage.pathParts(path) }
+  private var listingKey: ListingKey? {
+    guard let host, source != nil, let parts else { return nil }
+    return ListingKey(host: host, folder: parts.folder, attempt: listingAttempt)
+  }
+  /// The listing for the folder the field names; a newer one replaces an older one that has not answered.
+  private var state: ListingState? {
+    guard let key = listingKey else { return nil }
+    return listing?.key == key ? listing?.state : .loading
+  }
+  private var list: AddPathList? {
+    guard case .loaded(let folders) = state, let parts else { return nil }
+    return StartPage.pathList(folders, folder: parts.folder, name: parts.name)
+  }
+  private var selection: String? { list.flatMap { StartPage.pathSelection($0, chosen: chosen) } }
+  private var target: String { StartPage.pathToOpen(path, selected: selection) }
   /// Open is enabled only for a host and an absolute path.
-  var canOpen: Bool { StartPage.canAddPath(source, path) && !store.isFileOperation }
+  var canOpen: Bool { StartPage.canAddPath(source, target) && !store.isFileOperation }
 
   var body: some View {
     VStack(alignment: .leading, spacing: 17) {
       VStack(alignment: .leading, spacing: 4) {
         Text("Add Remote Path").font(.title3.weight(.semibold))
-        Text("Choose an SSH host and enter an exact absolute path.").font(.caption).foregroundStyle(ReaderPalette.muted)
+        Text("Choose an SSH host and a folder.").font(.caption).foregroundStyle(ReaderPalette.muted)
       }
       VStack(alignment: .leading, spacing: 6) {
         Text("Host").font(.caption.weight(.medium))
@@ -278,8 +309,16 @@ struct AddPathSheet: View {
       }
       VStack(alignment: .leading, spacing: 6) {
         Text("Remote path").font(.caption.weight(.medium))
-        TextField("/srv/app/output", text: $path).textFieldStyle(.roundedBorder).focused($pathFocused).onSubmit(open)
-        Text("Enter an absolute path beginning with /").font(.caption2).foregroundStyle(ReaderPalette.muted)
+        HStack(spacing: 6) {
+          PathField(placeholder: "/srv/app/output", value: path, change: { path = $0 }, command: command)
+          Button(action: goUp) { Image(systemName: "arrow.up") }
+            .help("Enclosing Folder").accessibilityLabel("Enclosing Folder")
+            .disabled(StartPage.enclosing(path) == nil)
+        }
+        folders
+        if StartPage.showsPathHint(path) {
+          Text("Enter an absolute path beginning with /").font(.caption2).foregroundStyle(ReaderPalette.muted)
+        }
       }
       HStack {
         Spacer()
@@ -289,15 +328,172 @@ struct AddPathSheet: View {
     }
     .padding(20).frame(width: 430)
     .foregroundStyle(ReaderPalette.ink).background(ReaderPalette.paper)
-    .onAppear { pathFocused = true }
+    .task(id: HomeKey(host: host, attempt: homeAttempt)) { await askHome() }
+    .task(id: listingKey) { await askFolders() }
+    .onChange(of: path) { _, _ in chosen = nil }
     .sheet(isPresented: $addingHost) { AddSSHHostSheet(store: store) { host = $0.id } }
+  }
+
+  /// About seven rows that scroll, or what stands in their place.
+  private var folders: some View {
+    Group {
+      if let state {
+        switch state {
+        case .loading: ProgressView().controlSize(.small)
+        case .failed(let message): failure(message) { listingAttempt += 1 }
+        case .loaded: rows
+        }
+      } else if let host, let failed = homeFailure, failed.host == host, path.isEmpty {
+        failure(failed.message) { homeAttempt += 1 }
+      } else if let host, homes[host] == nil, path.isEmpty {
+        ProgressView().controlSize(.small)
+      }
+    }
+    .frame(maxWidth: .infinity, minHeight: Self.rowHeight * 7, maxHeight: Self.rowHeight * 7)
+    .background(ReaderPalette.card, in: RoundedRectangle(cornerRadius: 6))
+    .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(ReaderPalette.line))
+  }
+
+  @ViewBuilder private var rows: some View {
+    if let list, let empty = list.empty {
+      Text(empty).foregroundStyle(ReaderPalette.muted)
+    } else if let list {
+      ScrollViewReader { proxy in
+        ScrollView {
+          LazyVStack(spacing: 0) {
+            ForEach(list.rows) { row in
+              QuickOpenRowView(row: row, query: parts?.name ?? "", selected: row.id == selection) { chosen = row.id }
+                .simultaneousGesture(TapGesture(count: 2).onEnded { enter(row.id) })
+                .id(row.id)
+            }
+          }.padding(4)
+        }
+        .onChange(of: selection) { _, id in if let id { proxy.scrollTo(id) } }
+      }
+    }
+  }
+
+  private func failure(_ message: String, retry: @escaping () -> Void) -> some View {
+    VStack(spacing: 8) {
+      Text(message).font(.caption).multilineTextAlignment(.center).lineLimit(3)
+      Button("Retry", action: retry)
+    }.padding(.horizontal, 12)
+  }
+
+  /// The host's home folder, asked for once per host while the sheet is open, fills a field the person has not typed in.
+  private func askHome() async {
+    guard let source else { return }
+    if let home = homes[source.id] { fill(home); return }
+    do {
+      let home = try await store.hostHome(source)
+      guard !Task.isCancelled else { return }
+      homes[source.id] = home
+      homeFailure = nil
+      fill(home)
+    } catch {
+      guard !Task.isCancelled else { return }
+      homeFailure = (source.id, error.localizedDescription)
+    }
+  }
+
+  private func fill(_ home: String) {
+    guard StartPage.fillsHome(path, filled: filled) else { return }
+    set(StartPage.entering(home))
+  }
+
+  private func askFolders() async {
+    guard let key = listingKey, let source else { return }
+    listing = (key, .loading)
+    do {
+      let names = try await store.hostFolders(source, path: key.folder)
+      guard !Task.isCancelled else { return }
+      listing = (key, .loaded(names))
+    } catch {
+      guard !Task.isCancelled else { return }
+      listing = (key, .failed(error.localizedDescription))
+    }
+  }
+
+  /// Text the sheet puts in the field; it stays the sheet's own until the person edits it.
+  private func set(_ text: String) {
+    path = text
+    filled = text
+  }
+  private func enter(_ folder: String) { set(StartPage.entering(folder)) }
+  private func goUp() { if let up = StartPage.enclosing(path) { set(up) } }
+  /// ↑ and ↓ move the selection; with no folder listed they are the field's own.
+  private func move(_ delta: Int) -> Bool {
+    guard let rows = list?.rows, !rows.isEmpty else { return false }
+    let index = rows.firstIndex { $0.id == selection } ?? (delta > 0 ? -1 : rows.count)
+    chosen = rows[min(rows.count - 1, max(0, index + delta))].id
+    return true
+  }
+
+  private func command(_ selector: Selector) -> Bool {
+    switch selector {
+    case #selector(NSResponder.moveUp(_:)): return move(-1)
+    case #selector(NSResponder.moveDown(_:)): return move(1)
+    case #selector(NSResponder.insertTab(_:)), #selector(NSResponder.moveToEndOfDocument(_:)):
+      guard let selection else { return false }
+      enter(selection)
+    case #selector(NSResponder.moveToBeginningOfDocument(_:)):
+      guard StartPage.enclosing(path) != nil else { return false }
+      goUp()
+    case #selector(NSResponder.insertNewline(_:)): open()
+    default: return false
+    }
+    return true
   }
 
   private func open() {
     guard canOpen, let source else { return }
-    let path = path
+    let target = target
     dismiss()
-    Task { await store.openRemotePath(source, path: path) }
+    Task { await store.openRemotePath(source, path: target) }
+  }
+}
+
+/// The Remote path field: a text field whose list keys (↑ ↓, Tab, ⌘↑, ⌘↓ and ↩) go to `command` first. It takes the
+/// keyboard when it appears.
+struct PathField: NSViewRepresentable {
+  var placeholder: String
+  var value: String
+  var change: (String) -> Void
+  var command: (Selector) -> Bool
+
+  @MainActor final class Coordinator: NSObject, NSTextFieldDelegate {
+    var config: PathField
+    init(_ config: PathField) { self.config = config }
+    func controlTextDidChange(_ notification: Notification) {
+      if let field = notification.object as? NSTextField { config.change(field.stringValue) }
+    }
+    func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+      config.command(selector)
+    }
+  }
+  final class Field: NSTextField {
+    override func viewDidMoveToWindow() {
+      super.viewDidMoveToWindow()
+      window?.makeFirstResponder(self)
+    }
+  }
+  func makeCoordinator() -> Coordinator { Coordinator(self) }
+  func makeNSView(context: Context) -> NSTextField {
+    let field = Field()
+    field.placeholderString = placeholder
+    field.bezelStyle = .roundedBezel
+    field.lineBreakMode = .byTruncatingHead
+    field.cell?.isScrollable = true
+    field.delegate = context.coordinator
+    field.setContentHuggingPriority(.defaultLow, for: .horizontal)
+    return field
+  }
+  func updateNSView(_ field: NSTextField, context: Context) {
+    context.coordinator.config = self
+    guard field.stringValue != value else { return }
+    field.stringValue = value
+    // Text the sheet puts in leaves the caret at its end, ready for a name.
+    if let editor = field.currentEditor() { editor.selectedRange = NSRange(location: (value as NSString).length, length: 0) }
   }
 }
 

@@ -8,6 +8,7 @@ extension RemoteFileServing {
     func readerAsset(server: RemoteServer, input: HostAssetInput) async throws -> HostAssetResult {
         throw HostError("No \(input.action) expected.")
     }
+    func home(server: RemoteServer) async throws -> String { throw HostError("No home folder expected.") }
     func loadPath(server: RemoteServer, path: String) async throws -> RemotePathLoadResult {
         .directory(try await list(server: server, path: path))
     }

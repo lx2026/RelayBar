@@ -1,3 +1,4 @@
+import DocumentReview
 import Foundation
 import RemoteFileProtocol
 
@@ -30,7 +31,7 @@ enum RemoteFilesCheck {
         while true { RunLoop.main.run(mode: .default, before: .distantFuture) }
     }
 
-    /// The steps in order, one printed line each. A host that does not answer the first listing gives one line.
+    /// The steps in order, one printed line each. A host that does not answer the first step gives one line.
     static func run(sshHost: String, folder: String,
                     makeService: (() -> any RemoteFileServing)? = nil,
                     print: @escaping (String) -> Void) async -> Bool {
@@ -59,11 +60,26 @@ enum RemoteFilesCheck {
             do { source = try session.addHost(name: sshHost, sshHost: sshHost) } catch {
                 print("host failed: \(Self.message(error))"); return false
             }
-            let start = Date()
+            var start = Date()
+            let home: String
+            do { home = try await session.home(sourceID: source.id) } catch {
+                print("home failed in \(Self.seconds(since: start)): the host did not answer (\(Self.message(error)))")
+                return false
+            }
+            // Add Path…'s first list. The output is copied into a public repository, so the path is never printed.
+            do {
+                let listing = try await session.list(sourceID: source.id, path: home, openLibrary: false, recheck: false)
+                let folders = listing.entries.filter { $0.directory && !ReaderReservedNames.isReserved($0.name) }.count
+                line("home", start, true, "\(folders) folder\(folders == 1 ? "" : "s") listed")
+            } catch {
+                line("home", start, false, Self.message(error).replacingOccurrences(of: home, with: "the home folder"))
+                return false
+            }
+
+            start = Date()
             let first: HostListing
             do { first = try await session.list(sourceID: source.id, path: folder, openLibrary: false, recheck: false) } catch {
-                print("list failed in \(Self.seconds(since: start)): the host did not answer (\(Self.message(error)))")
-                return false
+                line("list", start, false, Self.message(error)); return false
             }
             line("list", start, true, first.limited ? "answered over SFTP alone" : "answered through the helper")
 
@@ -159,7 +175,7 @@ enum RemoteFilesCheck {
 
         /// The step a thrown error belongs to, from how many lines came before it.
         private static func stepName(after lines: Int) -> String {
-            ["list", "upload", "find", "fetch", "download", "delete", "gone"][min(lines, 6)]
+            ["home", "list", "upload", "find", "fetch", "download", "delete", "gone"][min(lines, 7)]
         }
 
         static func fileName() -> String { "relaybar-check-\(UUID().uuidString.lowercased()).md" }

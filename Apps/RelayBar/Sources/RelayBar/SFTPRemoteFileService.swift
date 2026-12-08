@@ -6,6 +6,8 @@ import Foundation
 /// What the broker asks of a host: the helper, SFTP listings and stats, copies each way and a checked delete.
 protocol RemoteFileServing: AnyObject, Sendable {
     func readerAsset(server: RemoteServer, input: HostAssetInput) async throws -> HostAssetResult
+    /// The login's home folder: the folder SFTP starts in, the same on a host with Python 3 and on one without.
+    func home(server: RemoteServer) async throws -> String
     func loadPath(server: RemoteServer, path: String) async throws -> RemotePathLoadResult
     func list(server: RemoteServer, path: String) async throws -> [RemoteFileEntry]
     func download(
@@ -348,6 +350,13 @@ final class SFTPRemoteFileService: RemoteFileServing, @unchecked Sendable {
         let response = try JSONDecoder().decode(HostAssetResult.self, from: Data(result.output.utf8))
         if let error = response.error { throw HostError(error, resolvedFolder: response.resolvedFolder) }
         return response
+    }
+
+    func home(server: RemoteServer) async throws -> String {
+        let result = try await run(server: server, batchInput: SFTPCommandBuilder.homeCommand)
+        try validate(result)
+        guard let home = SFTPListingParser.home(result.output) else { throw HostError("The host did not name its home folder.") }
+        return home
     }
 
     func list(server: RemoteServer, path: String) async throws -> [RemoteFileEntry] {

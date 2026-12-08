@@ -47,7 +47,7 @@ Phases are `stopped`, `starting`, `retrying`, `running`, and `failed`.
 
 ## Remote file sessions
 
-- While the reader is open, its broker keeps one remote file service per host it has reached (at most eight). Each service owns at most one foreground `/usr/bin/ssh` multiplexing master for that exact connection identity. This process is separate from every forwarding-profile master and has no forwarding rules.
+- While the reader is open, its broker keeps one remote file service per host it has reached (at most eight). A call for a ninth host is refused as busy; when no call is running at that moment, all eight services are shut down, so the next call starts afresh. Each service owns at most one foreground `/usr/bin/ssh` multiplexing master for that exact connection identity. This process is separate from every forwarding-profile master and has no forwarding rules.
 - Its one-character control socket lives in a short, atomically created `0700` directory below the user's private macOS temporary directory. The path budget reserves both Darwin's terminating NUL and OpenSSH's 17-byte temporary mux-listener suffix.
 - Concurrent initial SFTP operations wait on one serialized startup. The private control socket is considered ready only after it appears while the owned process is still running, with a 120-second bounded readiness ceiling. Cancelling one waiter resumes it immediately without disrupting the shared startup for other or later work.
 - Listings, helper runs, fetches, downloads, upload staging measurements,

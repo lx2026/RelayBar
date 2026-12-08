@@ -15,6 +15,7 @@ import Foundation
   typealias Comments = @Sendable (_ libraryID: UUID, _ document: String, _ text: String?, _ expected: String?) async throws -> HostComments
 
   private let catalogAnswer: @Sendable () async throws -> HostCatalog
+  private let homeAnswer: @Sendable (_ sourceID: String) async throws -> String
   private let listAnswer: List
   private let statsAnswer: @Sendable (_ root: String, _ paths: [String]) async throws -> [HostEntry]
   private let fetchAnswer: Fetch
@@ -32,6 +33,7 @@ import Foundation
   private(set) var closed = 0
 
   nonisolated init(catalog: @escaping @Sendable () async throws -> HostCatalog = { HostCatalog(sources: [], removableSources: [], locations: []) },
+                   home: @escaping @Sendable (String) async throws -> String = { _ in throw HostError("No home folder expected.") },
                    list: @escaping List = { _, _, _, _ in throw HostError("No listing expected.") },
                    stats: @escaping @Sendable (String, [String]) async throws -> [HostEntry] = { _, _ in throw HostError("No stat expected.") },
                    fetch: @escaping Fetch = { _, _, _, _, _ in throw HostError("No fetch expected.") },
@@ -46,7 +48,7 @@ import Foundation
                    search: @escaping @Sendable (UUID, String) async throws -> HostSearchResult = { _, _ in throw HostError("No search expected.") },
                    comments: @escaping Comments = { _, _, _, _ in throw HostError("No comments expected.") },
                    onClose: @escaping @MainActor @Sendable () -> Void = {}) {
-    catalogAnswer = catalog; listAnswer = list; statsAnswer = stats; fetchAnswer = fetch; previewAnswer = preview
+    catalogAnswer = catalog; homeAnswer = home; listAnswer = list; statsAnswer = stats; fetchAnswer = fetch; previewAnswer = preview
     changeAnswer = change; archivedAnswer = archived; deleteAnswer = delete; uploadAnswer = upload; downloadAnswer = download
     hostsAnswer = hosts; namesAnswer = names; searchAnswer = search; commentsAnswer = comments; self.onClose = onClose
   }
@@ -57,6 +59,7 @@ import Foundation
   }
 
   func catalog() async throws -> HostCatalog { try await catalogAnswer() }
+  func home(sourceID: String) async throws -> String { try await homeAnswer(sourceID) }
   func list(sourceID: String, path: String, openLibrary: Bool, recheck: Bool) async throws -> HostListing {
     try await listAnswer(sourceID, path, openLibrary, recheck)
   }

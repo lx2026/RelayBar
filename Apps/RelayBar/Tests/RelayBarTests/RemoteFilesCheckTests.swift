@@ -20,10 +20,12 @@ final class RemoteFilesCheckTests: XCTestCase {
         }
         XCTAssertTrue(passed, lines.joined(separator: " / "))
         XCTAssertEqual(lines.map { String($0.prefix { $0 != " " }) },
-                       ["list", "upload", "find", "fetch", "download", "delete", "gone", "passed:"])
-        guard lines.count == 8 else { return }
+                       ["home", "list", "upload", "find", "fetch", "download", "delete", "gone", "passed:"])
+        guard lines.count == 9 else { return }
         XCTAssertTrue(lines.dropLast().allSatisfy { $0.contains(" passed ") && $0.contains(" s ") }, lines.joined(separator: "\n"))
-        XCTAssertTrue(lines[0].hasSuffix("answered over SFTP alone"), lines[0])
+        XCTAssertTrue(lines[0].hasSuffix(" 1 folder listed"), lines[0])
+        XCTAssertFalse(lines[0].contains("/docs"), "the home folder's path is never printed")
+        XCTAssertTrue(lines[1].hasSuffix("answered over SFTP alone"), lines[1])
         XCTAssertEqual(try contents(of: docs), before, "the remote folder is as it was")
         XCTAssertEqual(try checkFolders(), leftovers, "no local file is left")
         let actions = await host.takeActions()
@@ -34,8 +36,8 @@ final class RemoteFilesCheckTests: XCTestCase {
                       "a file the reader's delete takes through the helper as well as over SFTP")
     }
 
-    /// Against the host in `RELAYBAR_LIVE_SSH_HOST`, through its helper: every step passes and the folder lists the
-    /// same entries afterwards.
+    /// Against the host in `RELAYBAR_LIVE_SSH_HOST`, through its helper: every step passes, the home folder is asked for
+    /// and listed without its path being printed, and the folder lists the same entries afterwards.
     func testTheCheckPassesOnALiveHost() async throws {
         let environment = ProcessInfo.processInfo.environment
         guard environment["RELAYBAR_LIVE_TEST"] == "1", let host = environment["RELAYBAR_LIVE_SSH_HOST"],
@@ -46,8 +48,13 @@ final class RemoteFilesCheckTests: XCTestCase {
         var lines: [String] = []
         let passed = await RemoteFilesCheck.run(sshHost: host, folder: folder) { lines.append($0) }
         XCTAssertTrue(passed, lines.joined(separator: " / "))
-        XCTAssertTrue(lines.first?.hasSuffix("answered through the helper") == true, lines.first ?? "")
-        XCTAssertEqual(lines.count, 8, lines.joined(separator: " / "))
+        XCTAssertEqual(lines.count, 9, lines.joined(separator: " / "))
+        guard lines.count == 9 else { return }
+        XCTAssertTrue(lines[0].hasPrefix("home      passed") && lines[0].hasSuffix(" listed"), lines[0])
+        XCTAssertTrue(lines[1].hasSuffix("answered through the helper"), lines[1])
+        let home = try shell(host, #"printf '%s' "$HOME""#)
+        XCTAssertTrue(home.hasPrefix("/"), "the host's home folder was read")
+        XCTAssertTrue(lines.allSatisfy { !$0.contains(home) }, "no line holds the home folder")
         let after = try await entries(host: host, folder: folder)
         XCTAssertEqual(after, before, "the folder is as it was")
     }
@@ -76,21 +83,36 @@ final class RemoteFilesCheckTests: XCTestCase {
             lines.append($0)
         }
         XCTAssertFalse(passed)
-        XCTAssertEqual(lines.map { String($0.prefix { $0 != " " }) }, ["list", "upload", "find", "fetch", "clean"])
-        guard lines.count == 5 else { return }
-        XCTAssertTrue(lines[3].hasPrefix("fetch     failed") && lines[3].hasSuffix("Copy refused."), lines[3])
-        XCTAssertTrue(lines[4].hasPrefix("clean up  passed") && lines[4].hasSuffix("deleted the uploaded file"), lines[4])
+        XCTAssertEqual(lines.map { String($0.prefix { $0 != " " }) }, ["home", "list", "upload", "find", "fetch", "clean"])
+        guard lines.count == 6 else { return }
+        XCTAssertTrue(lines[4].hasPrefix("fetch     failed") && lines[4].hasSuffix("Copy refused."), lines[4])
+        XCTAssertTrue(lines[5].hasPrefix("clean up  passed") && lines[5].hasSuffix("deleted the uploaded file"), lines[5])
         XCTAssertEqual(try contents(of: docs), before)
     }
 
-    /// A host that does not resolve gives one line and a failed run, and nothing is tried after the listing.
+    /// A host that does not resolve gives one line and a failed run, and nothing is tried after its home folder.
     func testAHostThatDoesNotAnswerGivesOneLine() async throws {
         var lines: [String] = []
         let passed = await RemoteFilesCheck.run(sshHost: "relaybar-check.invalid", folder: "/tmp") { lines.append($0) }
         XCTAssertFalse(passed)
         XCTAssertEqual(lines.count, 1, lines.joined(separator: "\n"))
-        XCTAssertTrue(lines[0].hasPrefix("list failed in ") && lines[0].contains("the host did not answer"), lines[0])
+        XCTAssertTrue(lines[0].hasPrefix("home failed in ") && lines[0].contains("the host did not answer"), lines[0])
         XCTAssertFalse(lines[0].contains(where: \.isNewline), "one line")
+    }
+
+    /// What `command` prints on `host` over SSH.
+    private func shell(_ host: String, _ command: String) throws -> String {
+        let process = Process(), output = Pipe()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/ssh")
+        process.arguments = ["-T", "-o", "BatchMode=yes", host, command]
+        process.standardOutput = output; process.standardError = FileHandle.nullDevice
+        try process.run()
+        let data = output.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        XCTAssertEqual(process.terminationStatus, 0)
+        // A login shell may print terminal control sequences as it exits; they are not the command's output.
+        return String(decoding: data, as: UTF8.self).replacingOccurrences(of: "\u{1B}\\[[?0-9;]*[A-Za-z]", with: "", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     private func temporaryFolder() throws -> URL {
@@ -129,6 +151,7 @@ private final class CopyFails: RemoteFileServing, @unchecked Sendable {
     func readerAsset(server: RemoteServer, input: HostAssetInput) async throws -> HostAssetResult {
         try await host.readerAsset(server: server, input: input)
     }
+    func home(server: RemoteServer) async throws -> String { try await host.home(server: server) }
     func loadPath(server: RemoteServer, path: String) async throws -> RemotePathLoadResult {
         try await host.loadPath(server: server, path: path)
     }

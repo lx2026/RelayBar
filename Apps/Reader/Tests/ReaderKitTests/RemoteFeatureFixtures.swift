@@ -9,7 +9,9 @@ struct FixtureRemoteLibrary: RemoteLibraryServing {
         XCTFail("Unexpected fixture listing"); throw HostError("Fixture listing unavailable")
     }
     func catalog() async throws -> HostCatalog { try await readCatalog() }
+    var readHome: @Sendable (HostSource) async throws -> String = { _ in throw HostError("Fixture home folder unavailable") }
     func list(source: HostSource, path: String) async throws -> ScanResult { try await loader(source, path) }
+    func home(_ source: HostSource) async throws -> String { try await readHome(source) }
     func recheckHelper(_ source: HostSource) async {}
 }
 
@@ -108,6 +110,9 @@ struct PartialRemoteSession: RemoteAssetServing, RemoteTransferServing, RemoteHo
     }
     func list(source: HostSource, path: String) async throws -> ScanResult {
         guard let library else { throw missing("Remote library") }; return try await library.list(source: source, path: path)
+    }
+    func home(_ source: HostSource) async throws -> String {
+        guard let library else { throw missing("Remote library") }; return try await library.home(source)
     }
     func recheckHelper(_ source: HostSource) async { await library?.recheckHelper(source) }
     func resolve(_ photo: PhotoItem, includeCompanions: Bool, allowVideo: Bool, priority: Int) async throws -> PhotoItem {

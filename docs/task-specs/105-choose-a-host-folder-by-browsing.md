@@ -1,6 +1,6 @@
 # Task 105 — Choosing a folder on a host by browsing
 
-Status: Proposed
+Status: Implemented; install open
 
 ## Outcome
 

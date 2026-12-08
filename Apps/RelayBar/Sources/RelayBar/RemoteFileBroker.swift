@@ -232,6 +232,12 @@ final class RemoteFileBroker {
                 })
         }
 
+        func home(sourceID: String) async throws -> String {
+            let broker = try admitted()
+            guard let server = broker.servers[sourceID] else { throw HostError("Choose a saved host.") }
+            return try await broker.run(self, on: sourceID) { service in try await service.home(server: server) }
+        }
+
         func list(sourceID: String, path: String, openLibrary: Bool, recheck: Bool) async throws -> HostListing {
             let broker = try admitted()
             guard let server = broker.servers[sourceID], RemoteFileRules.validPath(path) else {

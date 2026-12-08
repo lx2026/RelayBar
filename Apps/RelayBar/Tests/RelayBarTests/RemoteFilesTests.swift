@@ -975,6 +975,16 @@ final class SFTPListingParserTests: XCTestCase {
         )
     }
 
+    // A host's home folder is the one sftp starts in, read from its `pwd` and nothing else.
+    func testTheHomeFolderIsReadFromPwd() {
+        XCTAssertEqual(SFTPCommandBuilder.homeCommand, "pwd\n")
+        XCTAssertEqual(SFTPListingParser.home("sftp> pwd\nRemote working directory: /home/a b\n"), "/home/a b")
+        XCTAssertNil(SFTPListingParser.home("sftp> pwd\n"))
+        XCTAssertNil(SFTPListingParser.home("Remote working directory: relative\n"))
+        XCTAssertNil(SFTPListingParser.home("Remote working directory: /a/../b\n"))
+        XCTAssertNil(SFTPListingParser.home("Remote working directory: /a\nRemote working directory: /b\n"))
+    }
+
     // Entries whose names hold glob metacharacters parse, render, and remain
     // openable; sftp resolves their quoted paths literally.
     func testKeepsEntriesWhoseNamesCarryGlobMetacharacters() throws {
