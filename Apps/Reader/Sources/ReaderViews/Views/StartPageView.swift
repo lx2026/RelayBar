@@ -11,6 +11,8 @@ struct StartPageView: View {
   @State private var query = ""
   @State private var libraries: [StartLibrary] = []
   @State private var expanded = false
+  /// Hosts whose recent paths are listed under them (Task 109).
+  @State private var expandedHosts: Set<String> = []
   @State private var selection: String?
   @State private var removal: HostSource?
   @State private var clearingRecents = false
@@ -33,7 +35,8 @@ struct StartPageView: View {
   }
   private var showsRemote: Bool { store.showsRemoteFolders }
   private var content: StartPageContent {
-    StartPage.content(query, libraries: libraries, hosts: showsRemote ? store.remoteHosts : [], expanded: expanded)
+    StartPage.content(query, libraries: libraries, hosts: showsRemote ? store.remoteHosts : [], expanded: expanded,
+                      expandedHosts: expandedHosts)
   }
 
   var body: some View {
@@ -63,6 +66,7 @@ struct StartPageView: View {
     }
     .onChange(of: query) { _, _ in selectFirst() }
     .onChange(of: expanded) { _, _ in if !content.rows.contains(where: { $0.id == selection }) { selectFirst() } }
+    .onChange(of: expandedHosts) { _, _ in if !content.rows.contains(where: { $0.id == selection }) { selectFirst() } }
     // Removing a saved host asks first; the host's folders go from Recent with it.
     .confirmationDialog("Remove this saved host?", isPresented: Binding(get: { removal != nil }, set: { if !$0 { removal = nil } }),
                         presenting: removal) { source in
@@ -118,18 +122,45 @@ struct StartPageView: View {
       if content.rows.isEmpty { Text("No matches").foregroundStyle(ReaderPalette.muted).padding(.horizontal, 10).padding(.top, 14) }
       Text("Open a folder to find files in every folder.").font(.caption).foregroundStyle(ReaderPalette.muted)
         .padding(.horizontal, 10).padding(.top, 14)
+    } else if showsRemote {
+      // The Remote Files window's note, under the hosts (Task 109).
+      Text(Self.privacyNote).font(.caption).foregroundStyle(ReaderPalette.muted)
+        .fixedSize(horizontal: false, vertical: true).padding(.horizontal, 10).padding(.top, 14)
     }
   }
+
+  static let privacyNote = "Recent paths stay on this Mac. RelayBar connects only after you open one."
 
   private func rowView(_ row: QuickOpenRow) -> some View {
     QuickOpenRowView(row: row, query: query, selected: row.id == selection) {
       open(row)
     }
+    .padding(.leading, row.nested ? 26 : 0)
+    .overlay(alignment: .trailing) {
+      // A host with recent paths shows them under it, as in the Remote Files window (Task 109).
+      if let open = row.expandedHost, case .host(let source) = row.destination {
+        Button { toggleHost(source.id) } label: {
+          Image(systemName: open ? "chevron.down" : "chevron.right").font(.caption2.weight(.semibold))
+            .frame(width: 24, height: 24).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(row.id == selection ? Color.white : ReaderPalette.muted)
+        .padding(.trailing, 4)
+        .help("Show remote paths").accessibilityLabel("Show remote paths")
+        .accessibilityAddTraits(open ? .isSelected : [])
+      }
+    }
     .disabled(!enabled(row))
     .contextMenu {
       RecentsMenu(row: row, store: store, clearing: $clearingRecents)
+      if case .toggleRecentFolders = row.destination, !store.remoteLocations.isEmpty {
+        Button("Clear Recent Locations…", role: .destructive) { clearingRecents = true }
+      }
       if case .host(let source) = row.destination {
         Button("Add Path…") { store.presentAddPath(host: source) }.disabled(store.isFileOperation)
+        if !store.remoteLocations.isEmpty {
+          Button("Clear Recent Locations…", role: .destructive) { clearingRecents = true }
+        }
         if store.removableHosts.contains(source.id) {
           Divider()
           Button("Remove Saved Host…", role: .destructive) { removal = source }.disabled(store.isFileOperation)
@@ -188,8 +219,29 @@ struct StartPageView: View {
     if case .host(let source) = row.destination { store.presentAddPath(host: source); return }
     store.openQuickRow(row)
   }
+  private func toggleHost(_ id: String) {
+    if expandedHosts.contains(id) { expandedHosts.remove(id) } else { expandedHosts.insert(id) }
+  }
+  /// Right and Left on a selected host, while the field is empty, expand and collapse it; Left on one of its paths
+  /// goes back to the host (Task 109). Otherwise they move the caret.
+  private func expandSelected(_ expand: Bool) -> Bool {
+    guard query.isEmpty, let row = content.rows.first(where: { $0.id == selection }) else { return false }
+    if case .host(let source) = row.destination, let open = row.expandedHost {
+      guard open != expand else { return true }
+      toggleHost(source.id)
+      return true
+    }
+    if row.nested, !expand, case .remote(let location) = row.destination {
+      expandedHosts.remove(location.source.id)
+      selection = "host:" + location.source.id
+      return true
+    }
+    return false
+  }
   private func command(_ selector: Selector) -> Bool {
     switch selector {
+    case #selector(NSResponder.moveRight(_:)): return expandSelected(true)
+    case #selector(NSResponder.moveLeft(_:)): return expandSelected(false)
     case #selector(NSResponder.cancelOperation(_:)): query = ""
     case #selector(NSResponder.moveUp(_:)): move(-1)
     case #selector(NSResponder.moveDown(_:)): move(1)

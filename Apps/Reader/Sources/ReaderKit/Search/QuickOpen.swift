@@ -30,6 +30,10 @@ public struct QuickOpenRow: Identifiable, Sendable {
   public internal(set) var lead = ""
   /// A recent folder that cannot be found, shown dimmed.
   public internal(set) var unavailable = false
+  /// A host row with recent paths: whether they are listed under it. Nil when it has none (Task 109).
+  public internal(set) var expandedHost: Bool?
+  /// One of a host's recent paths, listed under its row.
+  public internal(set) var nested = false
 
   /// Where the row's file or folder is, as shown after its name.
   public var place: String { lead + detail }

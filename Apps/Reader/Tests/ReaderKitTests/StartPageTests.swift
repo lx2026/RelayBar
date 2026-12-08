@@ -427,6 +427,41 @@ import XCTest
     try await waitUntil { store.remoteFolders?.rootPath == RemoteFolderIndex.normalize(location.path) && !store.isReadingFolder }
   }
 
+  /// Task 109, item 12: a host with recent paths says how many and expands to list them under it; Right and Left
+  /// expand and collapse it while the field is empty, and ↩ on one of its paths opens it. The Remote Files window's
+  /// note is back under the hosts.
+  func testAHostExpandsToItsRecentPathsWithRightAndLeft() async throws {
+    let (store, catalog, _) = try await fixture()
+    let libraries = store.startLibraries()
+    let closed = StartPage.content("", libraries: libraries, hosts: store.remoteHosts, expanded: false)
+    let hostRow = try XCTUnwrap(closed.rows.first { $0.id == "host:" + Self.nightly.id })
+    XCTAssertEqual(hostRow.lead, "2 recent paths")
+    XCTAssertEqual(hostRow.expandedHost, false)
+    let open = StartPage.content("", libraries: libraries, hosts: store.remoteHosts, expanded: false,
+                                 expandedHosts: [Self.nightly.id])
+    let index = try XCTUnwrap(open.rows.firstIndex { $0.id == "host:" + Self.nightly.id })
+    XCTAssertEqual(open.rows[index].expandedHost, true)
+    XCTAssertEqual(open.rows[(index + 1)...].prefix { $0.nested }.map(\.title).sorted(), ["/prompts", Self.root])
+    XCTAssertNil(StartPage.content("gpu", libraries: libraries, hosts: store.remoteHosts, expanded: false,
+                                   expandedHosts: [Self.nightly.id]).rows.first { $0.nested }, "Typing lists no paths under hosts")
+    XCTAssertEqual(StartPageView.privacyNote, "Recent paths stay on this Mac. RelayBar connects only after you open one.")
+
+    let (window, page) = host(ReaderRootView(store: store, modelContainer: catalog), size: NSSize(width: 960, height: 640))
+    try await waitUntil { TypingGuard.field(for: window.firstResponder) == .quickOpen }
+    let keys = try Keys(page)
+    let rows = content(store).rows
+    let at = try XCTUnwrap(rows.firstIndex { $0.id == "host:" + Self.nightly.id })
+    keys.press(#selector(NSResponder.moveDown(_:)), times: at)
+    keys.press(#selector(NSResponder.moveRight(_:)))
+    keys.press(#selector(NSResponder.moveLeft(_:)))
+    keys.press(#selector(NSResponder.moveRight(_:)))
+    keys.press(#selector(NSResponder.moveDown(_:)))
+    keys.press(#selector(NSResponder.insertNewline(_:)))
+    try await waitUntil { store.remoteSource == Self.nightly && store.remoteFolders != nil && !store.isReadingFolder }
+    XCTAssertTrue(["/prompts", Self.root].contains(store.remoteFolders?.rootPath ?? ""), "↩ on a path under the host opens it")
+    XCTAssertNil(window.attachedSheet, "Not Add Path…")
+  }
+
   /// Pictures of the start page for Task 111 when READER_SNAPSHOT_DIR is set: many recents (with an unavailable folder
   /// and hosts) as opened, all shown, typing with matches and with none; a few; none; each at the smallest window and a
   /// large one. The bar's place is checked in every picture of one size; the field's too.

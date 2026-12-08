@@ -67,7 +67,7 @@ public enum StartPage {
   /// matches by Task 094's rule, best first within each section, and letters-in-order matches only while fewer than
   /// five names contain the text.
   public static func content(_ typed: String, libraries: [StartLibrary], hosts: [HostSource],
-                             expanded: Bool) -> StartPageContent {
+                             expanded: Bool, expandedHosts: Set<String> = []) -> StartPageContent {
     typealias Row = QuickOpenRow
     let query = SearchMatching.Query(typed)
     var files: [Row] = []
@@ -120,10 +120,22 @@ public enum StartPage {
       if query != nil && rank == nil { continue }
       var row = Row(id: "host:" + source.id, title: source.name, detail: "", section: "Recent Hosts",
                     symbol: "server.rack", destination: .host(source), prepared: prepared, tier: rank ?? 0)
-      let paths = libraries.count { if case .remote(let location) = $0.library { location.source.id == source.id } else { false } }
-      row.lead = paths == 0 ? "" : paths == 1 ? "1 recent path" : "\(paths) recent paths"
+      let paths = libraries.filter { if case .remote(let location) = $0.library { location.source.id == source.id } else { false } }
+      row.lead = paths.isEmpty ? "" : paths.count == 1 ? "1 recent path" : "\(paths.count) recent paths"
+      // A host with recent paths expands to list them under it, as in the Remote Files window (Task 109).
+      let open = query == nil && expandedHosts.contains(source.id)
+      if !paths.isEmpty, query == nil { row.expandedHost = open }
       hostRows.append(row)
-      if hostRows.count == Self.hosts { break }
+      if open {
+        for library in paths {
+          guard case .remote(let location) = library.library else { continue }
+          var nested = Row(id: "host-path:" + source.id + "\n" + location.id, title: location.path, detail: "",
+                           section: "Recent Hosts", symbol: "arrow.turn.down.right", destination: .remote(location))
+          nested.nested = true
+          hostRows.append(nested)
+        }
+      }
+      if hostRows.count(where: { !$0.nested }) == Self.hosts { break }
     }
 
     var result = StartPageContent()
