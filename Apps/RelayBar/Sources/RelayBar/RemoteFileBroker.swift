@@ -146,7 +146,7 @@ final class RemoteFileBroker {
 
     /// Runs one helper action, which needs Python 3 on the host.
     private func helper(_ session: Session, _ sourceID: String, _ input: HostAssetInput) async throws -> HostAssetResult {
-        guard let server = servers[sourceID] else { throw HostError(Self.staleDownload) }
+        guard let server = servers[sourceID] else { throw HostError(Self.staleDownload, reason: .staleDownload) }
         guard !session.limited.contains(sourceID) else { throw HostError(ReaderRemoteHelper.missingPython) }
         return try await run(session, on: sourceID) { service in
             do { return try await service.readerAsset(server: server, input: input) }
@@ -181,7 +181,7 @@ final class RemoteFileBroker {
     private func members(_ listingID: UUID, name: String, path: String) throws -> [HostEntry] {
         guard let listing = listings[listingID],
               let entry = listing.entries.first(where: { !$0.directory && $0.name.isSamePath(name) && $0.path.isSamePath(path) }),
-              AssetCompanionNames.isPrimary(entry.name) else { throw HostError(Self.staleDownload) }
+              AssetCompanionNames.isPrimary(entry.name) else { throw HostError(Self.staleDownload, reason: .staleDownload) }
         return [entry] + (groups(listingID)?[entry.path] ?? [])
     }
 
@@ -308,13 +308,13 @@ final class RemoteFileBroker {
             // The name becomes a local file name below, so it must be one path component.
             guard directory.isFileURL, let listing = broker.listings[listingID], RemoteFileRules.validName(name),
                   let entry = listing.entries.first(where: { $0.name.isSamePath(name) && !$0.directory && $0.path.isSamePath(path) }),
-                  let server = broker.servers[listing.sourceID] else { throw HostError(RemoteFileBroker.staleDownload) }
+                  let server = broker.servers[listing.sourceID] else { throw HostError(RemoteFileBroker.staleDownload, reason: .staleDownload) }
             let limit = RemoteFileBroker.originalLimit(entry.name)
             guard entry.size >= 0, entry.size <= limit else {
                 throw HostError("This file exceeds \(limit >> 20) MiB. Use Export Exact Copy… instead.")
             }
             let listed = listing.sftp?[entry.path.pathKey]
-            guard listing.sftp == nil || listed?.kind == .file else { throw HostError(RemoteFileBroker.staleDownload) }
+            guard listing.sftp == nil || listed?.kind == .file else { throw HostError(RemoteFileBroker.staleDownload, reason: .staleDownload) }
             return try await broker.run(self, on: listing.sourceID) { service in
                 // Refresh exact identity before and after transferring an explicitly requested original.
                 // On a host with no Python 3 the check is an SFTP stat against what `ls -la` printed.
@@ -346,11 +346,11 @@ final class RemoteFileBroker {
         func preview(listingID: UUID, name: String, path: String, pixels: Int, fingerprint: String?) async throws -> HostAssetResult {
             let broker = try admitted()
             let listing = broker.listings[listingID]
-            guard let listing else { throw HostError(RemoteFileBroker.staleDownload) }
+            guard let listing else { throw HostError(RemoteFileBroker.staleDownload, reason: .staleDownload) }
             guard listing.sftp == nil else { throw HostError(ReaderRemoteHelper.missingPython) }
             var input = HostAssetInput(action: "preview", root: listing.path)
             input.members = try broker.members(listingID, name: name, path: path)
-            guard AssetCompanionNames.isMedia(name) else { throw HostError(RemoteFileBroker.staleDownload) }
+            guard AssetCompanionNames.isMedia(name) else { throw HostError(RemoteFileBroker.staleDownload, reason: .staleDownload) }
             input.pixels = pixels; input.fingerprint = fingerprint
             return try await broker.helper(self, listing.sourceID, input)
         }
@@ -359,7 +359,7 @@ final class RemoteFileBroker {
                     recordID: UUID?) async throws -> UUID? {
             let broker = try admitted()
             let listing = broker.listings[listingID]
-            guard RemoteFileRules.validPath(root) else { throw HostError(RemoteFileBroker.staleDownload) }
+            guard RemoteFileRules.validPath(root) else { throw HostError(RemoteFileBroker.staleDownload, reason: .staleDownload) }
             guard listing?.sftp == nil else { throw HostError(ReaderRemoteHelper.missingPython) }
             var input = HostAssetInput(action: change.rawValue, root: root)
             input.recordID = recordID
@@ -375,7 +375,7 @@ final class RemoteFileBroker {
 
         func archived(sourceID: String, root: String) async throws -> HostArchive {
             let broker = try admitted()
-            guard RemoteFileRules.validPath(root) else { throw HostError(RemoteFileBroker.staleDownload) }
+            guard RemoteFileRules.validPath(root) else { throw HostError(RemoteFileBroker.staleDownload, reason: .staleDownload) }
             let result = try await broker.helper(self, sourceID, HostAssetInput(action: "collection", root: root))
             try Task.checkCancellation()
             guard let records = result.records else { throw HostError("Invalid archive response.") }
@@ -440,7 +440,7 @@ final class RemoteFileBroker {
                 throw HostError("Choose a remote file or folder to download.")
             }
             guard let entry = broker.listed(sourceID, path, directory: directory) else {
-                throw HostError(RemoteFileBroker.staleDownload)
+                throw HostError(RemoteFileBroker.staleDownload, reason: .staleDownload)
             }
             let total: Int64? = directory ? nil : entry.size
             let remote = RemoteFileEntry(name: path == "/" ? "/" : (path as NSString).lastPathComponent, path: path,

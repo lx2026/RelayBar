@@ -274,7 +274,7 @@ private actor ExpiringListingHost {
       modified: changed && targetLists > 1 ? "changed" : "unchanged")])
   }
   private func use(_ id: UUID) throws {
-    guard listings.contains(id) else { throw HostError("Refresh this remote folder before downloading.") }
+    guard listings.contains(id) else { throw HostError("Refresh this remote folder before downloading.", reason: .staleDownload) }
     downloads += 1
   }
 }

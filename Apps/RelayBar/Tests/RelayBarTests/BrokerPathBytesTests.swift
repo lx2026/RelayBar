@@ -48,6 +48,10 @@ import XCTest
     private func refusal(_ call: () async throws -> some Any) async -> String? {
         do { _ = try await call(); return nil } catch { return error.localizedDescription }
     }
+    /// The typed reason a refusal carries, which is what the reader decides a retry by.
+    private func reason(_ call: () async throws -> some Any) async -> HostError.Reason? {
+        do { _ = try await call(); return nil } catch { return (error as? HostError)?.reason }
+    }
 
     // MARK: Document statistics
 
@@ -196,6 +200,10 @@ import XCTest
             try await f.session.fetch(listingID: listing.id, name: "n.jpg", path: self.nfc + "/n.jpg", into: folder) { _ in }
         }
         XCTAssertEqual(fetched, "Refresh this remote folder before downloading.")
+        let fetchReason = await reason {
+            try await f.session.fetch(listingID: listing.id, name: "n.jpg", path: self.nfc + "/n.jpg", into: folder) { _ in }
+        }
+        XCTAssertEqual(fetchReason, .staleDownload, "The reader lists again and refetches by this reason")
         let downloaded = await refusal {
             try await f.session.download(sourceID: f.source.id, path: self.nfc + "/n.jpg", directory: false,
                                          to: folder.appendingPathComponent("n.jpg")) { _, _ in }

@@ -338,7 +338,7 @@ public actor RelayRemoteClient: RemoteAssetServing {
     }
     let id = try latestListings[key].map { try listingID(in: $0.0) } ?? remote.listingID
     do { return try await call { try await body($0, id) } }
-    catch let error as HostError where error.message == Self.staleDownload {
+    catch let error as HostError where error.reason == .staleDownload {
       try Task.checkCancellation()
       let result = try await renew(source: remote.source, path: path, key: key)
       try Task.checkCancellation()

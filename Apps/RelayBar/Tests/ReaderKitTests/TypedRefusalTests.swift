@@ -64,6 +64,44 @@ final class TypedRefusalTests: XCTestCase {
       await client.shutdown()
     }
   }
+
+  // MARK: Fetch and preview
+
+  func testAFetchRefusedAsStaleIsMadeAgainAfterRelistingWhateverTheWords() async throws {
+    let host = RefusingHost(refusal: HostError("Listing forgotten.", reason: .staleDownload))
+    let client = client(host)
+    let photo = try await client.list(source: source, path: "/photos").photos.first { $0.name == "a.jpg" }!
+    let resolved = try await client.resolve(photo)
+    XCTAssertEqual(try Data(contentsOf: resolved.url), Data("image-bytes!".utf8))
+    let (lists, fetches) = await (host.lists, host.fetches)
+    XCTAssertEqual(lists, 2)
+    XCTAssertEqual(fetches, 2)
+    await client.shutdown()
+  }
+
+  func testAPreviewRefusedAsStaleIsMadeAgainAfterRelistingWhateverTheWords() async throws {
+    let host = RefusingHost(refusal: HostError("Listing forgotten.", reason: .staleDownload))
+    let client = client(host)
+    let photo = try await client.list(source: source, path: "/photos").photos.first { $0.name == "a.jpg" }!
+    let preview = try await client.preview(photo, pixels: 512)
+    XCTAssertEqual(preview.fingerprint, "preview")
+    let (lists, previews) = await (host.lists, host.previews)
+    XCTAssertEqual(lists, 2)
+    XCTAssertEqual(previews, 2)
+    await client.shutdown()
+  }
+
+  func testAFetchRefusalInRelayBarsWordsButWithoutTheReasonIsNotMadeAgain() async throws {
+    let host = RefusingHost(refusal: HostError("Refresh this remote folder before downloading."))
+    let client = client(host)
+    let photo = try await client.list(source: source, path: "/photos").photos.first { $0.name == "a.jpg" }!
+    do { _ = try await client.resolve(photo); XCTFail("A refusal without the reason is not retried") }
+    catch { XCTAssertEqual(error.localizedDescription, "Refresh this remote folder before downloading.") }
+    let (lists, fetches) = await (host.lists, host.fetches)
+    XCTAssertEqual(lists, 1)
+    XCTAssertEqual(fetches, 1)
+    await client.shutdown()
+  }
 }
 
 /// A folder of two photos, one with a companion, whose first call of each kind is refused with `refusal`; later calls
