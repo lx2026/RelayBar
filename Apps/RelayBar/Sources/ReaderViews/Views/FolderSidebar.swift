@@ -330,9 +330,8 @@ struct FileTree: NSViewRepresentable {
     /// A double click on a file the reader cannot show offers Export Exact Copy…, as the Remote Files window offered
     /// its download (Task 109).
     @objc func doubleClicked(_ sender: NSOutlineView) {
-      guard sender.clickedRow >= 0, let file = (sender.item(atRow: sender.clickedRow) as? Node)?.file,
-            store.hasNoPreview(file) else { return }
-      store.exportFile(file)
+      guard sender.clickedRow >= 0, let file = (sender.item(atRow: sender.clickedRow) as? Node)?.file else { return }
+      store.exportIfNoPreview(file)
     }
     /// The library actions that used to sit in the toolbar. The main menu keeps their shortcuts.
     private func libraryMenu() -> NSMenu {

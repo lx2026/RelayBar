@@ -303,4 +303,37 @@ final class NotebookAndTableTests: XCTestCase {
       }
     }
   }
+
+  /// Finding F: a double click on a notebook that renders behaves as on any page that renders; one that reads as text
+  /// offers Export Exact Copy… as before Task 116.
+  func testADoubleClickOnANotebookOffersAnExportOnlyWhenItReadsAsText() async throws {
+    let store = try await openLibrary([
+      "Cells.ipynb": Data(##"{"cells":[{"cell_type":"markdown","source":"# Heading"}]}"##.utf8),
+      "Old.ipynb": Data(#"{"nbformat": 3, "worksheets": []}"#.utf8)
+    ])
+    let cells = try photo("Cells.ipynb", in: store), old = try photo("Old.ipynb", in: store)
+    _ = try await showSettled(cells, in: store)
+    XCTAssertFalse(store.hasNoPreview(cells), "a notebook that renders")
+    _ = try await showSettled(old, in: store)
+    XCTAssertTrue(store.hasNoPreview(old), "a notebook read as text, as before")
+
+    // A double click, as on a row of the file tree, decides once the notebook's page is drawn. (The export itself
+    // opens a save panel for a file of this Mac, so the test asks only for the decision.)
+    for (photo, offered) in [(cells, false), (old, true)] {
+      store.showFile(photo)
+      store.previews.showDocument(photo, path: store.documentPath(photo), location: try XCTUnwrap(store.documentLocation))
+      let renderer = store.documentRenderer
+      let window = QuietWindow(size: NSSize(width: 700, height: 500), styleMask: [.titled])
+      window.contentView = renderer.webView
+      let decided = await store.hasNoPreviewOnceShown(photo)
+      window.contentView = nil
+      XCTAssertEqual(decided, offered, photo.name)
+    }
+
+    try await store.previews.setPlugin(ReaderPlugins.notebook, enabled: false)
+    _ = try await showSettled(cells, in: store)
+    XCTAssertTrue(store.hasNoPreview(cells), "with Notebook Preview off, as before")
+    let decided = await store.hasNoPreviewOnceShown(cells)
+    XCTAssertTrue(decided, "with Notebook Preview off the offer is made, as before")
+  }
 }

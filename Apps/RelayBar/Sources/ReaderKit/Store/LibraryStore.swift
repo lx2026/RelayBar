@@ -2036,8 +2036,46 @@ public final class LibraryStore: ObservableObject {
     showFile(photo)
     deleteSelected()
   }
-  /// Whether a file has nothing to show in the reader, so opening it offers Export Exact Copy… instead.
-  public func hasNoPreview(_ photo: PhotoItem) -> Bool { photo.format == .file || exceedsViewingLimit(photo) }
+  /// Whether a file has nothing to show in the reader, so opening it offers Export Exact Copy… instead. A notebook
+  /// on show that Notebook Preview rendered has a page, as any page that renders does; one that reads as text is
+  /// another file, as before Task 116.
+  public func hasNoPreview(_ photo: PhotoItem) -> Bool {
+    if exceedsViewingLimit(photo) { return true }
+    guard photo.format == .file else { return false }
+    guard let shown = documentRenderer.displayedDocument, let location = documentLocation else { return true }
+    return !(shown.rendersStructured && shown.path == documentPath(photo) && shown.location == location)
+  }
+
+  /// A double click on a file: one with nothing to show offers Export Exact Copy…. Whether a notebook Notebook Preview
+  /// may render has a page is known once its bytes are read, so the offer waits until its page is drawn or has failed.
+  public func exportIfNoPreview(_ photo: PhotoItem) {
+    guard decidedOnceShown(photo) else {
+      if hasNoPreview(photo) { exportFile(photo) }
+      return
+    }
+    Task { [weak self] in
+      guard let self, await hasNoPreviewOnceShown(photo), selectedPhoto?.id == photo.id else { return }
+      exportFile(photo)
+    }
+  }
+
+  /// True for a notebook Notebook Preview may render: whether it has a page waits for its bytes.
+  private func decidedOnceShown(_ photo: PhotoItem) -> Bool {
+    photo.format == .file && !exceedsViewingLimit(photo) && previews.mayRenderStructured(photo) && documentLocation != nil
+  }
+
+  /// `hasNoPreview` once the file's page is drawn or has failed, waiting at most 10 seconds.
+  public func hasNoPreviewOnceShown(_ photo: PhotoItem) async -> Bool {
+    if decidedOnceShown(photo), let location = documentLocation {
+      let renderer = documentRenderer, path = documentPath(photo)
+      let deadline = ContinuousClock.now + .seconds(10)
+      while !renderer.isShowing(path: path, location: location), !renderer.hasFailed(path: path, location: location),
+            ContinuousClock.now < deadline {
+        do { try await Task.sleep(for: .milliseconds(25)) } catch { break }
+      }
+    }
+    return hasNoPreview(photo)
+  }
 
   /// VoiceOver hears what a delete did, as it did in the Remote Files window. Tests replace it.
   public var announce: @MainActor (String) -> Void = { message in

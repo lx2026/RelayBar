@@ -82,6 +82,12 @@ import WebKit
     guard let shownPage else { return false }
     return shownPage.path == path && shownPage.location == location
   }
+  /// True when the last load of this document failed, so it has no page to show.
+  public func hasFailed(path: String, location: DocumentLocation?) -> Bool {
+    guard let failed else { return false }
+    return failed.path == path && failed.location == location
+  }
+  private var failed: (path: String, location: DocumentLocation)?
   private func markShown() {
     guard let displayedPage, !isShowing(path: displayedPage.path, location: displayedPage.location) else { return }
     shownPage = displayedPage
@@ -347,6 +353,7 @@ import WebKit
     guard active, !Task.isCancelled, let source, let path, let location else { return }
     let token = UUID(); generation = token
     loading = true
+    failed = nil
     clearOutline()
     defer { if generation == token { loading = false } }
     do {
@@ -369,6 +376,7 @@ import WebKit
                                           rendersStructured: page.rendersStructured)
     } catch {
       guard generation == token, !Task.isCancelled else { return }
+      failed = (path, location)
       self.error = (error as NSError).domain == NSCocoaErrorDomain && (error as NSError).code == CocoaError.fileReadNoSuchFile.rawValue
         ? "File missing." : error.localizedDescription
       if reset { pendingPage = nil; displayedPage = nil; shownPage = nil; displayedDocument = nil; hasPageOutline = false; webView.loadHTMLString("<style>\(DocumentHTML.theme)</style><article>No preview</article>", baseURL: nil) }
