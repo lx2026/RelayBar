@@ -41,13 +41,12 @@ extension RelayRemoteClient: RemoteReviewServing {
           (0...3000).contains(result.folders), result.matched >= result.hits.count, result.matched <= result.files
     else { throw HostError("Invalid remote search results.") }
     var progress = SearchProgress()
-    let prefix = library.path == "/" ? "/" : library.path + "/"
     let rootID = Self.rootID(library.source.id)
     var seen = Set<String>()
     for hit in result.hits {
       let entry = hit.entry, path = entry.path, folder = (path as NSString).deletingLastPathComponent
-      guard !entry.directory, entry.size >= 0, RemoteFileRules.validPath(path), path.hasPrefix(prefix),
-            RemoteFileRules.validName(entry.name), entry.name == (path as NSString).lastPathComponent,
+      guard !entry.directory, entry.size >= 0, RemoteFileRules.validPath(path), path.isPath(inside: library.path),
+            RemoteFileRules.validName(entry.name), entry.name.isSamePath((path as NSString).lastPathComponent),
             !ReaderReservedNames.isReserved(path: path), seen.insert(path).inserted else { throw HostError("Invalid remote search entry.") }
       let match: SearchHit.Match
       if let tier = SearchMatching.Tier(rawValue: hit.rank) { match = .name(tier) }
@@ -61,7 +60,8 @@ extension RelayRemoteClient: RemoteReviewServing {
         fileSize: entry.size, createdAt: nil, modifiedAt: modified, fileIdentifier: nil)
       // Opening lists the parent. A thumbnail requested before then uses the usual fingerprint-checked listing renewal.
       photo.remote = RemoteAssetReference(source: library.source, listingID: library.id, entry: entry)
-      let relative = folder == library.path ? "" : String(folder.dropFirst(prefix.count))
+      let prefix = library.path == "/" ? "/" : library.path + "/"
+      let relative = folder.isSamePath(library.path) ? "" : String(decoding: folder.utf8.dropFirst(prefix.utf8.count), as: UTF8.self)
       let row = SearchHit(photo: photo, match: match, folder: relative, time: modified?.timeIntervalSince1970 ?? 0)
       if row.isTextMatch { progress.textHits.append(row) } else { progress.nameHits.append(row) }
     }

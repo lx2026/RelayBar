@@ -204,7 +204,7 @@ public actor RelayRemoteClient: RemoteAssetServing {
                        bytes[8], bytes[9], bytes[10], bytes[11], bytes[12], bytes[13], bytes[14], bytes[15]))
   }
   public func documentStats(source: HostSource, root: String, paths: [String]) async throws -> [HostEntry] {
-    guard paths.count <= PreviewLimits.requests, paths.allSatisfy({ RemoteFileRules.validPath($0) && $0.hasPrefix(root == "/" ? "/" : root + "/") }) else {
+    guard paths.count <= PreviewLimits.requests, paths.allSatisfy({ RemoteFileRules.validPath($0) && $0.isPath(inside: root) }) else {
       throw HostError("Document resource limit exceeded.")
     }
     let entries = try await call { try await $0.documentStats(sourceID: source.id, root: root, paths: paths) }

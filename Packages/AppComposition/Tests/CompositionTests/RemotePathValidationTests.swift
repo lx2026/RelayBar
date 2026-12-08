@@ -16,6 +16,18 @@ final class RemotePathValidationTests: XCTestCase {
         XCTAssertFalse(RemoteFileRules.validPath("/library/./file"))
     }
 
+    /// A name at the host root that starts with a combining mark still starts the path with the byte "/"; as characters
+    /// "/" and the mark are one, so it was refused before. Nothing else that was refused is now valid.
+    func testANameAtTheHostRootThatStartsWithACombiningMarkIsValid() {
+        let mark = "\u{0301}"
+        XCTAssertTrue(RemoteFileRules.validPath("/\(mark)notes.md"))
+        XCTAssertTrue(RemoteFileRules.validPath("/\(mark)folder/\(mark)notes.md"))
+        XCTAssertFalse(RemoteFileRules.validPath("\(mark)/notes.md"))
+        XCTAssertFalse(RemoteFileRules.validPath("/../\(mark)notes.md"))
+        XCTAssertFalse(RemoteFileRules.validPath("/./\(mark)notes.md"))
+        XCTAssertFalse(RemoteFileRules.validPath("/\(mark)x/\u{0007}"))
+    }
+
     func testOrdinaryNamesAndPathsStayValid() {
         XCTAssertTrue(RemoteFileRules.validName("résumé e\u{0301}.md"))
         XCTAssertTrue(RemoteFileRules.validName("..hidden"))

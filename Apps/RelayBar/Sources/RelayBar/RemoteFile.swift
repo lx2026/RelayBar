@@ -1,3 +1,4 @@
+import DocumentReview
 import RemoteFileProtocol
 import PreviewSupport
 import Foundation
@@ -124,7 +125,7 @@ enum RemotePath {
         guard !value.isEmpty else {
             return "Paste an absolute path from remote pwd."
         }
-        guard value.hasPrefix("/") else {
+        guard value.hasPathPrefix("/") else {
             return "The remote path must start with /."
         }
         guard value.utf8.count <= maximumUTF8ByteCount else {
@@ -424,12 +425,7 @@ enum SFTPListingParser {
             guard rawLine.utf8.count <= maximumListingLineUTF8ByteCount else {
                 throw RemoteFileError.malformedListing
             }
-            let line = String(rawLine)
-            let fields = line.split(
-                maxSplits: 8,
-                omittingEmptySubsequences: true,
-                whereSeparator: \.isWhitespace
-            )
+            let fields = listingFields(String(rawLine))
             guard fields.count == 9 else { continue }
 
             let permissions = String(fields[0])
@@ -454,15 +450,16 @@ enum SFTPListingParser {
             }
 
             let name: String
-            if listedName.hasPrefix("/") {
+            // By byte: a "/" followed by a combining mark is one Character, and the name after it is still a name.
+            if listedName.hasPathPrefix("/") {
                 let normalizedParent = RemotePath.normalized(parentPath)
                 let expectedPrefix = normalizedParent == "/"
                     ? "/"
                     : "\(normalizedParent)/"
-                guard listedName.hasPrefix(expectedPrefix) else {
+                guard listedName.hasPathPrefix(expectedPrefix) else {
                     throw RemoteFileError.malformedListing
                 }
-                name = String(listedName.dropFirst(expectedPrefix.count))
+                name = String(decoding: listedName.utf8.dropFirst(expectedPrefix.utf8.count), as: UTF8.self)
             } else {
                 name = listedName
             }
@@ -549,22 +546,26 @@ enum SFTPListingParser {
 
     private static func isSafeEntryName(_ name: String) -> Bool {
         !name.isEmpty
-            && !name.contains("/")
+            && !name.containsPathByte("/")
             && !name.unicodeScalars.contains {
                 CharacterSet.controlCharacters.contains($0)
                     || CharacterSet.newlines.contains($0)
             }
     }
 
+    /// The nine fields of an `ls -la` line, split at runs of ASCII spaces and tabs, the last holding the rest of the
+    /// line. By byte: as characters a space and a combining mark after it are one, which would join a name that starts
+    /// with the mark to the time before it.
+    private static func listingFields(_ line: String) -> [String] {
+        line.utf8.split(maxSplits: 8, omittingEmptySubsequences: true) { $0 == UInt8(ascii: " ") || $0 == UInt8(ascii: "\t") }
+            .map { String(decoding: $0, as: UTF8.self) }
+    }
+
     private static func directFileEntry(
         from line: String,
         requestedPath: String
     ) -> RemoteFileEntry? {
-        let fields = line.split(
-            maxSplits: 8,
-            omittingEmptySubsequences: true,
-            whereSeparator: \.isWhitespace
-        )
+        let fields = listingFields(line)
         guard
             fields.count == 9,
             fields[0].count >= 10,
@@ -589,9 +590,9 @@ enum SFTPListingParser {
             listedName = String(listedName[..<separator.lowerBound])
         }
         let requestedName = (requestedPath as NSString).lastPathComponent
-        guard listedName.hasPrefix("/") else { return nil }
+        guard listedName.hasPathPrefix("/") else { return nil }
         let candidatePath = RemotePath.normalized(listedName)
-        guard candidatePath == requestedPath else { return nil }
+        guard candidatePath.isSamePath(requestedPath) else { return nil }
         guard
             requestedName.utf8.count <= maximumEntryNameUTF8ByteCount,
             isSafeEntryName(requestedName)

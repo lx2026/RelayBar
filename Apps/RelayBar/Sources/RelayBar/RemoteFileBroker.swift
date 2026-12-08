@@ -36,7 +36,7 @@ final class RemoteFileBroker {
         let sourceID: String; let path: String; let entries: [HostEntry]; let date: Date
         /// For a listing made over SFTP alone, on a host with no Python 3: each entry as `ls -la` printed it, which
         /// is what the SFTP checks before a copy or a delete compare against.
-        var sftp: [String: RemoteFileEntry]? = nil
+        var sftp: [PathKey: RemoteFileEntry]? = nil
         /// Each media file's companions, worked out from `entries` when first asked for and kept with the listing.
         var groups: [String: [HostEntry]]? = nil
     }
@@ -169,10 +169,10 @@ final class RemoteFileBroker {
     /// Whether RelayBar has listed `path` on that host, as a folder or as an entry of one, within the hour.
     private func listed(_ sourceID: String, _ path: String, directory: Bool) -> HostEntry? {
         for listing in listings.values where listing.sourceID == sourceID {
-            if directory, listing.path == path {
+            if directory, listing.path.isSamePath(path) {
                 return HostEntry(name: (path as NSString).lastPathComponent, path: path, directory: true, size: 0, modified: "")
             }
-            if let entry = listing.entries.first(where: { $0.path == path && $0.directory == directory }) { return entry }
+            if let entry = listing.entries.first(where: { $0.path.isSamePath(path) && $0.directory == directory }) { return entry }
         }
         return nil
     }
@@ -180,7 +180,7 @@ final class RemoteFileBroker {
     /// The listed primary file `name` at `path`, followed by its companions, as the helper is given them.
     private func members(_ listingID: UUID, name: String, path: String) throws -> [HostEntry] {
         guard let listing = listings[listingID],
-              let entry = listing.entries.first(where: { !$0.directory && $0.name == name && $0.path == path }),
+              let entry = listing.entries.first(where: { !$0.directory && $0.name.isSamePath(name) && $0.path.isSamePath(path) }),
               AssetCompanionNames.isPrimary(entry.name) else { throw HostError(Self.staleDownload) }
         return [entry] + (groups(listingID)?[entry.path] ?? [])
     }
@@ -196,7 +196,7 @@ final class RemoteFileBroker {
     }
 
     private func openLibrary(_ sourceID: String, _ path: String, _ session: UUID) -> UUID {
-        if let prior = libraries.first(where: { $0.value.session == session && $0.value.sourceID == sourceID && $0.value.root == path }) {
+        if let prior = libraries.first(where: { $0.value.session == session && $0.value.sourceID == sourceID && $0.value.root.isSamePath(path) }) {
             return prior.key
         }
         if libraries.count >= 32, let oldest = libraries.min(by: { $0.value.opened < $1.value.opened }) { libraries[oldest.key] = nil }
@@ -262,7 +262,7 @@ final class RemoteFileBroker {
             if recheck { limited.remove(sourceID) }
             let wasLimited = limited.contains(sourceID)
             return try await broker.run(self, on: sourceID) { [self] service in
-                var entries: [HostEntry], sftp: [String: RemoteFileEntry]?
+                var entries: [HostEntry], sftp: [PathKey: RemoteFileEntry]?
                 if wasLimited { (entries, sftp) = try await RemoteFileBroker.sftpListing(service, server, path) }
                 else {
                     do {
@@ -287,7 +287,7 @@ final class RemoteFileBroker {
             let broker = try admitted()
             guard let server = broker.servers[sourceID], RemoteFileRules.validPath(root), !paths.isEmpty,
                   paths.count <= PreviewLimits.requests,
-                  paths.allSatisfy({ RemoteFileRules.validPath($0) && $0.hasPrefix(root == "/" ? "/" : root + "/") }) else {
+                  paths.allSatisfy({ RemoteFileRules.validPath($0) && $0.isPath(inside: root) }) else {
                 throw HostError("Invalid document resources.")
             }
             var input = HostAssetInput(action: "documentStat", root: root); input.paths = paths
@@ -307,13 +307,13 @@ final class RemoteFileBroker {
             let broker = try admitted()
             // The name becomes a local file name below, so it must be one path component.
             guard directory.isFileURL, let listing = broker.listings[listingID], RemoteFileRules.validName(name),
-                  let entry = listing.entries.first(where: { $0.name == name && !$0.directory && $0.path == path }),
+                  let entry = listing.entries.first(where: { $0.name.isSamePath(name) && !$0.directory && $0.path.isSamePath(path) }),
                   let server = broker.servers[listing.sourceID] else { throw HostError(RemoteFileBroker.staleDownload) }
             let limit = RemoteFileBroker.originalLimit(entry.name)
             guard entry.size >= 0, entry.size <= limit else {
                 throw HostError("This file exceeds \(limit >> 20) MiB. Use Export Exact Copy… instead.")
             }
-            let listed = listing.sftp?[entry.path]
+            let listed = listing.sftp?[entry.path.pathKey]
             guard listing.sftp == nil || listed?.kind == .file else { throw HostError(RemoteFileBroker.staleDownload) }
             return try await broker.run(self, on: listing.sourceID) { service in
                 // Refresh exact identity before and after transferring an explicitly requested original.
@@ -366,7 +366,7 @@ final class RemoteFileBroker {
             switch change {
             case .archive:
                 input.members = try broker.members(listingID, name: name, path: path)
-                guard path.hasPrefix(root == "/" ? "/" : root + "/") else { throw HostError("Asset is outside this folder.") }
+                guard path.isPath(inside: root) else { throw HostError("Asset is outside this folder.") }
             case .restore:
                 guard recordID != nil else { throw HostError("Choose an archived asset.") }
             }
@@ -395,8 +395,8 @@ final class RemoteFileBroker {
             var batch: [HostAssetInput] = []
             for target in targets {
                 guard let listing = broker.listings[target.listingID], listing.sourceID == sourceID,
-                      let entry = listing.entries.first(where: { $0.path == target.path && !$0.directory }),
-                      AssetCompanionNames.isPrimary(entry.name), entry.path.hasPrefix(root == "/" ? "/" : root + "/") else {
+                      let entry = listing.entries.first(where: { $0.path.isSamePath(target.path) && !$0.directory }),
+                      AssetCompanionNames.isPrimary(entry.name), entry.path.isPath(inside: root) else {
                     throw HostError(RemoteFileBroker.staleDelete)
                 }
                 var asset = HostAssetInput(action: "delete", root: root)
@@ -495,8 +495,7 @@ final class RemoteFileBroker {
 
         func comments(libraryID: UUID, document: String, text: String?, expected: String?) async throws -> HostComments {
             let reply = try await review(libraryID, action: text == nil ? "readComments" : "saveComments") { input in
-                let prefix = input.root == "/" ? "/" : input.root + "/"
-                guard RemoteFileRules.validPath(document), document.hasPrefix(prefix), document.utf8.count > prefix.utf8.count,
+                guard RemoteFileRules.validPath(document), document.isPath(inside: input.root),
                       !ReaderReservedNames.isReserved(path: document),
                       PreviewFileTypes.commentDocuments.contains((document as NSString).pathExtension.lowercased()) else {
                     throw HostError("Choose a document inside the opened library.")
@@ -537,8 +536,8 @@ final class RemoteFileBroker {
         var items: [Item] = []
         for target in targets {
             guard let listing = listings[target.listingID], listing.sourceID == sourceID, let sftp = listing.sftp,
-                  let entry = listing.entries.first(where: { $0.path == target.path }),
-                  entry.path.hasPrefix(root == "/" ? "/" : root + "/") else {
+                  let entry = listing.entries.first(where: { $0.path.isSamePath(target.path) }),
+                  entry.path.isPath(inside: root) else {
                 throw HostError(Self.staleDelete)
             }
             guard target.recordID == nil else { throw HostError("Invalid deletion selection.") }
@@ -546,7 +545,7 @@ final class RemoteFileBroker {
                 items.append(Item(path: entry.path, refusal: "The folder was not deleted. Only listed regular files can be deleted."))
                 continue
             }
-            let members = ([entry] + (groups(target.listingID)?[entry.path] ?? [])).map { sftp[$0.path] }
+            let members = ([entry] + (groups(target.listingID)?[entry.path] ?? [])).map { sftp[$0.path.pathKey] }
             if members.contains(where: { $0?.kind != .file }) {
                 items.append(Item(path: entry.path, refusal: Self.staleDelete))
             } else { items.append(Item(path: entry.path, members: members.compactMap { $0 })) }
@@ -582,7 +581,7 @@ final class RemoteFileBroker {
     /// A folder listed over SFTP alone, as the helper would list it: regular files and folders, with ISO times and
     /// within the same 10,000-entry limit. Each entry as `ls -la` printed it is kept for the checks that follow.
     nonisolated private static func sftpListing(_ service: any RemoteFileServing, _ server: RemoteServer,
-                                                _ path: String) async throws -> ([HostEntry], [String: RemoteFileEntry]) {
+                                                _ path: String) async throws -> ([HostEntry], [PathKey: RemoteFileEntry]) {
         let listed: [RemoteFileEntry]
         do { listed = try await service.list(server: server, path: path) }
         catch let error as RemoteFileError where error == .tooManyEntries {
@@ -591,7 +590,7 @@ final class RemoteFileBroker {
         guard listed.count <= PreviewLimits.entries else { throw HostError("This folder exceeds 10,000 entries. Open a smaller folder.") }
         let kept = listed.filter { $0.kind != .symbolicLink }
         let dates = SFTPListingParser.ListingDates()
-        return (kept.map { hostEntry($0, dates) }, Dictionary(kept.map { ($0.path, $0) }, uniquingKeysWith: { first, _ in first }))
+        return (kept.map { hostEntry($0, dates) }, Dictionary(kept.map { ($0.path.pathKey, $0) }, uniquingKeysWith: { first, _ in first }))
     }
     nonisolated private static func hostEntry(_ entry: RemoteFileEntry, _ dates: SFTPListingParser.ListingDates) -> HostEntry {
         HostEntry(name: entry.name, path: entry.path, directory: entry.isDirectory, size: entry.isDirectory ? 0 : entry.size ?? 0,
@@ -627,8 +626,8 @@ final class RemoteFileBroker {
     }
     nonisolated static func companionGroups(_ entries: [HostEntry]) -> [String: [HostEntry]] {
         let files = entries.filter { !$0.directory }
-        let byPath = Dictionary(files.map { ($0.path, $0) }, uniquingKeysWith: { first, _ in first })
+        let byPath = Dictionary(files.map { ($0.path.pathKey, $0) }, uniquingKeysWith: { first, _ in first })
         let media = files.filter { AssetCompanionNames.isMedia($0.path) }.map(\.path)
-        return AssetCompanionNames.groups(media: media, files: files.map(\.path)).mapValues { $0.compactMap { byPath[$0] } }
+        return AssetCompanionNames.groups(media: media, files: files.map(\.path)).mapValues { $0.compactMap { byPath[$0.pathKey] } }
     }
 }

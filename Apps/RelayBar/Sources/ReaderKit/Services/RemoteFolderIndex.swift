@@ -1,3 +1,4 @@
+import DocumentReview
 import RemoteFileProtocol
 import Combine
 import Composition
@@ -55,7 +56,7 @@ import Foundation
 
   public static func normalize(_ path: String) -> String { "/" + path.split(separator: "/").joined(separator: "/") }
   public static func contains(_ path: String, in root: String) -> Bool {
-    path == root || path.hasPrefix(root == "/" ? "/" : root + "/")
+    path.isSamePath(root) || path.isPath(inside: root)
   }
   public func setExpanded(_ path: String, _ value: Bool) {
     if value { expanded.insert(path) } else { expanded.remove(path) }

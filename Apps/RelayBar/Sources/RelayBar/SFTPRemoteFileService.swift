@@ -1,3 +1,4 @@
+import DocumentReview
 import PreviewSupport
 import RemoteFileProtocol
 import Darwin
@@ -473,7 +474,7 @@ final class SFTPRemoteFileService: RemoteFileServing, @unchecked Sendable {
         // private folder, so a name from a remote reply can never place it elsewhere and callers
         // remove exactly that folder.
         guard RemoteFileRules.validName(entry.name),
-              entry.name == (entry.path as NSString).lastPathComponent else {
+              entry.name.isSamePath((entry.path as NSString).lastPathComponent) else {
             throw RemoteFileError.invalidPath
         }
         if let size = entry.size, size > maximumBytes { throw RemoteFileError.previewTooLarge }

@@ -206,9 +206,9 @@ public enum RemoteFileRules {
   /// The upload refused because a remote item already has the file's name and replacing was not agreed.
   public static let uploadConflict = "A remote item with this name already exists."
   // Slashes are found byte by byte: a slash followed by a combining mark is one Character, and the file system
-  // still splits the path there.
+  // still splits the path there. That holds for the leading slash too, before a name at the host root.
   public static func validPath(_ value: String) -> Bool {
-    value.hasPrefix("/") && value.utf8.count <= 16_384
+    value.utf8.first == UInt8(ascii: "/") && value.utf8.count <= 16_384
       && !value.unicodeScalars.contains { CharacterSet.controlCharacters.contains($0) }
       && !value.utf8.split(separator: UInt8(ascii: "/")).contains(where: { $0.elementsEqual(".".utf8) || $0.elementsEqual("..".utf8) })
   }

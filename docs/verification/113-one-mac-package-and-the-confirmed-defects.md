@@ -67,6 +67,41 @@ Each candidate was checked by removing it and building every target.
 
 No assertion was removed by items 6 and 7.
 
+## 8. The broker compares remote paths by byte
+
+Branch `fix/broker-paths-by-byte`, made from `c7e7c8d`. One helper beside `PathBytes` in DocumentReview: `isPath(inside:)` (the path's bytes begin with the root's and a `/` — the root `/` is its own prefix — something follows, and no part of what follows is `.` or `..`), `isSamePath(_:)` (byte equality) and `PathKey` (a dictionary key that keeps two spellings apart). Every check below goes through it, except `RemoteFileRules.validPath`, whose package cannot see DocumentReview and which already split on the byte; its first byte is now read the same way.
+
+| Check | Before (by character) | Now (by byte) |
+| --- | --- | --- |
+| Document statistics, `RemoteFileBroker.documentStats` and the reader's own `RelayRemoteClient.documentStats` | `hasPrefix(root + "/")`: refused a mark name directly in the root; took a root in the other spelling; took the root's own prefix (`/a/b/`, or `/` under `/`) | `isPath(inside:)` |
+| Archive, `change(.archive)` | the same `hasPrefix` | `isPath(inside:)`; the listed entry is found by byte name and path (`members`) |
+| Delete with the helper, `delete` | entry found by `==` (either spelling), then `hasPrefix` | entry found by byte path, then `isPath(inside:)` |
+| Delete without Python, `sftpDelete` | the same, and the SFTP entry looked up in a `String`-keyed dictionary that joins two spellings | the same as with the helper; the SFTP entries and a listing's companions are keyed by `PathKey` |
+| Comments, `comments` | `hasPrefix` and longer than the prefix | `isPath(inside:)` (the root's own prefix was refused before and still is) |
+| A name at the host root, `RemoteFileRules.validPath` and `RemotePath.validationMessage` | `hasPrefix("/")`: refused `/` followed by a mark | the first byte is `/` |
+| Listed entries for fetch, download, upload and a reopened library (`listed`, `members`, `fetch`, `openLibrary`) | `==` | `isSamePath` |
+| SFTP `ls -la` reading, `SFTPListingParser` | fields split at Unicode white space (a space and a mark after it are one character, so a relative name starting with a mark joined the time); absolute names matched and cut by character; the "no `/` in a name" rule by `String.contains`, which misses a `/` before a mark (a host could list `../`+mark and the path left the folder); a stat's reply matched by `==` | fields split at ASCII spaces and tabs; names matched and cut by byte; `containsPathByte("/")`; `isSamePath` |
+| `prepareOriginal`'s name against the path's last part | `==` | `isSamePath` |
+| The reader's search hits, `RemoteReview.searchLibrary` | `hasPrefix`, name `==` last part, folder cut by character count | `isPath(inside:)`, `isSamePath`, folder cut by byte count |
+| The reader's folder tree, `RemoteFolderIndex.contains` | `==` or `hasPrefix` | `isSamePath` or `isPath(inside:)` |
+
+Looked at and left: `Set(targets.map(\.path))` in `delete` refuses two targets that are spellings of one name as duplicates (stricter than by byte; kept); `AssetCompanionNames.groups`, shared with the mobile app, matches companions by character, so a companion spelled in the other form of its media file's stem is grouped with it, and two media files whose names differ only in spelling share a key there (name matching, not containment; left for its own change); `deletingLastPathComponent`, `lastPathComponent` and `pathExtension` on `NSString` work on UTF-16 and split at every `/`, so they are safe; the reader's `LibraryStore`, `QuickOpen`, `StartPage` and `LibrarySearch` prefix checks shape what is shown, not what is read, written or deleted; `SSHArgumentPolicy`, `SSHCommandParser` and the socket paths are local. An empty part and a trailing slash below the root were never refused by these checks (only `validPath`'s `.` and `..` were) and still are not; the host answers them as before.
+
+Each test was run with the old checks put back (only the additive helper kept) and failed, then passed with the change:
+
+| Test | Without the change |
+| --- | --- |
+| `DocumentReviewTests.PathBytesTests` (5): the helper, and against the old character check over 3,000 built paths it accepts nothing the old one refused but a mark name, and nothing with a `.` or `..` part | new helper, no before |
+| `CompositionTests.RemotePathValidationTests.testANameAtTheHostRootThatStartsWithACombiningMarkIsValid` | failed |
+| `BrokerPathBytesTests` (6): statistics, archive, helper delete, comments, fetch and download, and the reader's own statistics, search and comments, each with a mark name directly in the folder and in a subfolder (taken), the other spelling of the root and of a listed name, `..` and `.` parts with `../` followed by a mark, the sibling `/a/bc` under `/a/b`, the root itself and `/a/b/` (refused) | all 6 failed, 28 assertions |
+| `NoPythonPathBytesTests` (1): on disk, without Python: a mark name in the folder and in a subfolder deleted; `/docsx/keep.txt` under `/docs`, and a file in a decomposed folder under the precomposed root, refused and still on disk | failed: the mark name was refused |
+| `SFTPListingPathBytesTests` (4): absolute listing with a mark name, a name holding `/`+mark skipped, another folder's or spelling's listing malformed, a root name, a stat under its own spelling only | all 4 failed, 6 assertions |
+| `LiveLoopbackTests.testLiveDeleteTakesAMarkNameAndLeavesFilesOutsideTheFolder`, real OpenSSH on 127.0.0.1 (`scripts/verify-live-loopback.py`), with the helper and with an `ssh` that has no Python: the mark name deleted, `bc/keep.md` under `b` and the decomposed folder's file under the precomposed root refused and left on disk | failed: the mark name was refused |
+
+With the change the live run passed 9 of 9 (`test_exit_code` 0). `./scripts/test.sh all` (warnings are errors) passed: RelayTransport 47; AppComposition Markdown 59 (2 skipped), DocumentReview 13, CompositionTests 90 (2); RelayBarTests 412 (35); ReaderKitTests 401 (13); RelayBarMobile 6 and 84. `./scripts/test.sh parity`: 46 rows, 0 to fix. `git diff --check` clean. Nothing was installed or run on screen; the installed app's `--check-remote-files` with such a name is not done here.
+
+The mobile app already splits and compares these paths by byte (`SFTPReview`, `DocumentScheme`, the reader's asset folder) and needs no change for this item. Seen there and not changed, as outside this item: `SFTPClient`'s directory reading in RelayTransport refuses a name with `/` through `String.contains`, which misses a `/` before a combining mark; and the mobile `FileSearch` filters by `hasPrefix`.
+
 ## Counts
 
 Same commands before (`5641ba5`) and after: Swift lines of tracked files, split on a `/Tests/` path segment; assertions are occurrences of `XCTAssert…(` and `#expect(`; test functions are `func test…(` and `@Test` in each package's `Tests` folder.
@@ -122,7 +157,7 @@ On the finished code (`5ac7910`): `./scripts/test.sh all` passed twice in a row 
 
 A second reader went through the production changes of this task without running anything. It found nothing a person could do before that is lost, and no delete or containment check that became weaker: every part a byte split yields is a part, or a piece of a part, of the character split, so every `.`, `..`, empty or reserved part caught before is still caught. Three things it did find:
 
-- RelayBar's broker still compares remote paths by character (the comments, document statistics, archive and delete checks, and the rule for a name at the host root), so the combining-mark fix reaches RelayBar only for local files and for remote files in subfolders. Work item 8 of the spec is open for it.
+- RelayBar's broker still compared remote paths by character (the comments, document statistics, archive and delete checks, and the rule for a name at the host root), so the combining-mark fix reached RelayBar only for local files and for remote files in subfolders. Work item 8 closes it (section 8).
 - The mobile changes for names that start with a combining mark were missing from the list of what a person can notice; the spec now names them.
 - A video download cancelled by the app going to the background now always shows the system's own cancelled wording, where it sometimes showed the transport's.
 

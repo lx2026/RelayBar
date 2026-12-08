@@ -142,6 +142,49 @@ final class LiveLoopbackTests: XCTestCase {
         XCTAssertEqual(try String(contentsOf: url, encoding: .utf8), input.commentText)
     }
 
+    /// Through the broker against the real server, with the helper and over SFTP alone: a file whose name starts with
+    /// a combining mark directly in the opened folder is deleted, and a file in a sibling folder that shares the
+    /// prefix, or under the other Unicode spelling of the folder, is left on disk.
+    func testLiveDeleteTakesAMarkNameAndLeavesFilesOutsideTheFolder() async throws {
+        for ssh in ["ssh-fixture", "ssh-no-python-fixture"] {
+            let work = try workFolder(), mark = "\u{0301}", decomposed = "cafe\u{0301}"
+            for (folder, name) in [("b", "\(mark)x.md"), ("b", "keep.md"), ("bc", "keep.md"), (decomposed, "keep.md")] {
+                try FileManager.default.createDirectory(at: work.appendingPathComponent(folder), withIntermediateDirectories: true)
+                try Data("bytes".utf8).write(to: work.appendingPathComponent(folder).appendingPathComponent(name))
+            }
+            let service = SFTPRemoteFileService(executableURL: try executable("sftp-fixture"),
+                sshExecutableURL: try executable(ssh), sessionTemporaryDirectory: URL(fileURLWithPath: try fixtureDirectory))
+            let suite = "ReaderPathBytes-\(UUID())", defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+            defer { defaults.removePersistentDomain(forName: suite) }
+            let catalog = RemoteServerCatalog(defaults: defaults, sshConfigURL: URL(fileURLWithPath: "/nonexistent"))
+            let server = try catalog.add(name: "Loopback", sshHost: "127.0.0.1")
+            let broker = RemoteFileBroker(catalog: catalog, tunnels: { [] }, makeService: { service })
+            let source = broker.source(server)
+            let session = broker.openSession { _ in }
+            func delete(_ root: String, _ listed: String, _ path: String) async throws -> [HostDeleteOutcome] {
+                let listing = try await session.list(sourceID: source.id, path: listed, openLibrary: false, recheck: false)
+                XCTAssertEqual(listing.limited, ssh == "ssh-no-python-fixture")
+                return try await session.delete(sourceID: source.id, root: root, targets: [HostDeleteTarget(listingID: listing.id, path: path)])
+            }
+            let folder = work.path + "/b", marked = folder + "/\(mark)x.md"
+            let outcomes = try await delete(folder, folder, marked)
+            XCTAssertEqual(outcomes.map(\.path), [marked], ssh)
+            XCTAssertNil(outcomes.first?.error, ssh)
+            XCTAssertFalse(FileManager.default.fileExists(atPath: marked), ssh)
+            for (root, listed, path) in [(folder, work.path + "/bc", work.path + "/bc/keep.md"),
+                                         (work.path + "/caf\u{00E9}", work.path + "/" + decomposed, work.path + "/\(decomposed)/keep.md")] {
+                do {
+                    _ = try await delete(root, listed, path)
+                    XCTFail("Deleted \(path) under \(root) with \(ssh)")
+                } catch { XCTAssertEqual(error.localizedDescription, "Refresh this remote folder before deleting.", ssh) }
+            }
+            for kept in ["b/keep.md", "bc/keep.md", "\(decomposed)/keep.md"] {
+                XCTAssertTrue(FileManager.default.fileExists(atPath: work.appendingPathComponent(kept).path), "\(kept) with \(ssh)")
+            }
+            session.close(); broker.stop(); await service.shutdownAndWait()
+        }
+    }
+
     func testLiveHelperArchiveRestoreAndBatchDeletePreserveUnselectedFiles() async throws {
         let root = try workFolder(), server = try server()
         let originals = ["a.jpg": Data("image bytes".utf8), "a.prompt.json": Data("{\"prompt\":\"fixture\"}".utf8),
