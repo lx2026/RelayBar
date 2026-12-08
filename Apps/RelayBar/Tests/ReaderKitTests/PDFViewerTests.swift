@@ -176,6 +176,52 @@ final class PDFViewerTests: XCTestCase {
     XCTAssertEqual(view.currentPage.map(second.index(for:)), 1, "the page is kept")
   }
 
+  /// One PDF replacing another from a slow host, as the page viewer replaces a page: the PDF before becomes a picture
+  /// that takes no clicks or keys, find lets go of it, the spinner comes after the wait, then the next PDF is on show.
+  func testAPDFReplacingAPDFFromASlowHostIsHeldAsAPictureThenTheSpinner() async throws {
+    QuietWindow.prepareTestProcess()
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent("ReaderPDFSwap-\(UUID())")
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    addTeardownBlock { try? FileManager.default.removeItem(at: root) }
+    let fixture = DocumentBrokerFixture(root: root)
+    await fixture.put("First.pdf", PDFFixtures.make())
+    await fixture.put("Second.pdf", PDFFixtures.make(PDFFixtures.report.reversed()))
+    let features = ReaderComposition(link: ReaderRemoteLink(host: fixture.host))
+    _ = try await features.client.catalog()
+    let source = HostSource(id: String(repeating: "d", count: 64), name: "Documents")
+    let listing = try await features.client.list(source: source, path: "/project")
+    let first = try XCTUnwrap(listing.files.first { $0.name == "First.pdf" })
+    let second = try XCTUnwrap(listing.files.first { $0.name == "Second.pdf" })
+    let model = PDFReaderModel()
+    model.view.frame = NSRect(x: 0, y: 0, width: 600, height: 800)
+    let find = DocumentFind(web: WKWebView())
+    find.open()
+    find.setQuery("harbour")
+    await model.load(first, previews: features, find: find)
+    XCTAssertEqual(model.shownFile, first.id)
+    XCTAssertEqual(find.count, 5)
+    let before = try XCTUnwrap(model.view.document)
+    await fixture.setFetchDelay(.milliseconds(900))
+    let loading = Task { await model.load(second, previews: features, find: find) }
+    try await waitUntil(seconds: 2, failing: "the PDF before is let go") { model.shownFile == nil }
+    XCTAssertNotNil(model.outgoing, "the PDF before is held as a picture")
+    XCTAssertNil(model.view.document, "the PDF before is no longer live under the next file's name")
+    XCTAssertTrue(model.swap.isHolding)
+    XCTAssertNil(find.count, "find has let go of the PDF before")
+    find.step(1)
+    XCTAssertEqual(find.status, "", "a step reaches nothing")
+    XCTAssertNotEqual(model.view.document, before)
+    try await waitUntil(seconds: 2, failing: "the spinner comes after the wait") { model.swap.phase == .waiting }
+    XCTAssertFalse(model.swap.isHolding, "the picture goes when the spinner comes")
+    await loading.value
+    XCTAssertEqual(model.shownFile, second.id)
+    XCTAssertEqual(model.swap.phase, .shown)
+    XCTAssertEqual(find.count, 5, "find takes the next PDF with the query kept")
+    XCTAssertEqual(model.view.document?.page(at: 0)?.string?.hasPrefix("Weather"), true)
+    model.close(find: find)
+    await features.stop()
+  }
+
   func testAHostPDFOf11MiBOpensAndOneOver100MiBIsRefusedUnread() async throws {
     QuietWindow.prepareTestProcess()
     let root = FileManager.default.temporaryDirectory.appendingPathComponent("ReaderPDFHost-\(UUID())")

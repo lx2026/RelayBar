@@ -79,6 +79,18 @@ import WebKit
     if viewer != nil, isOpen, !query.isEmpty { perform(step: nil) }
   }
 
+  /// Lets go of the viewer on show without handing the bar back to the page, while the next file is read: the bar
+  /// keeps its query and counts nothing until the next viewer takes it.
+  public func detach() { show(viewer: Detached()) }
+
+  /// A viewer that answers nothing, for the bar while no viewer has it.
+  private final class Detached: FindableViewer {
+    func find(_ query: String, literal: Bool, reply: @escaping @MainActor (FindReply) -> Void) { reply(.none) }
+    func step(_ delta: Int, reply: @escaping @MainActor (FindReply) -> Void) { reply(.none) }
+    func markLibrary(words: [String], line: Int, literal: Bool, scroll: Bool) async -> Int? { -1 }
+    func clearLibraryMarks() {}
+  }
+
   /// The target includes the library as well as the path. A result can arrive before WebKit commits that file.
   public func mark(_ marks: SearchMarks?, path: String, location: DocumentLocation?, reveal: UUID? = nil) {
     guard target?.marks != marks || target?.path != path || target?.location != location || target?.reveal != reveal else { return }

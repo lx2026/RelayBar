@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import DocumentReview
 import HouseStyle
 import MarkdownRendering
@@ -25,13 +26,25 @@ struct PDFReader: View {
     VStack(spacing: 0) {
       DocumentFindBar(find: find)
       GeometryReader { geometry in
-        let rail = showsRail && !model.outline.isEmpty && model.shown == photo.fileStamp
+        // The file on show, or the one before while it is held as a picture (Task 119).
+        let live = model.shownFile == photo.id && model.failure == nil
+        let holding = model.swap.isHolding && model.outgoing != nil
+        let rail = showsRail && !model.outline.isEmpty && (live || holding)
           && geometry.size.width >= DocumentReader.outlineRoom
         HStack(alignment: .top, spacing: 0) {
           ZStack {
             PDFPages(model: model, store: store)
-              .opacity(model.shown != nil && model.failure == nil ? 1 : 0)
-              .accessibilityHidden(model.shown == nil || model.failure != nil)
+              .opacity(live ? 1 : 0)
+              .allowsHitTesting(live)
+              .accessibilityHidden(!live)
+            if let outgoing = model.outgoing {
+              // The PDF before, as a picture that takes no clicks or keys, until this one is ready or the wait ends.
+              Image(nsImage: outgoing)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .background(ReaderPalette.paper)
+                .opacity(holding ? 1 : 0)
+                .allowsHitTesting(false).accessibilityHidden(true)
+            }
             if let failure = model.failure, model.loaded == photo.fileStamp {
               WorkspaceMessage(symbol: "doc.richtext", title: PDFReaderModel.failureTitle, detail: failure) {
                 HStack(spacing: 10) {
@@ -49,20 +62,22 @@ struct PDFReader: View {
               }
               .background(ReaderPalette.paper)
               .transition(Motion.appearing)
-            } else if model.loaded != photo.fileStamp, model.shown == nil {
-              AfterLoadingWait {
-                VStack(spacing: 8) {
-                  ProgressView().controlSize(.small).accessibilityLabel("Loading document")
-                  FetchProgressLine(transfers: previews.transfers, id: photo.id)
-                }
+            } else if model.swap.phase == .waiting, model.loaded != photo.fileStamp {
+              // As the page viewer: the spinner after the wait, with how far a host's file has come.
+              VStack(spacing: 8) {
+                ProgressView().accessibilityLabel("Loading document")
+                FetchProgressLine(transfers: previews.transfers, id: photo.id)
               }
+              .transition(Motion.appearing)
             }
           }
+          .animation(Motion.fade(Motion.content, .arrive), value: model.swap.phase)
           if rail {
             OutlineRail(rows: model.outline.map { OutlineRow(title: $0.title, nested: $0.level > 1) },
                         active: model.activeEntry, choose: model.go,
                         location: "\(store.rootName) / \(store.documentPath(photo))",
                         changed: ChangeTracking.modificationDate(of: photo).map(ReaderFormat.relative.string(from:)))
+              .allowsHitTesting(live)
               .frame(width: ReaderMetrics.outlineWidth)
               .padding(.leading, 16).padding(.trailing, 36).padding(.top, 16)
               .transition(.opacity)
@@ -93,16 +108,23 @@ struct PDFReader: View {
   @Published private(set) var outline: [PDFOutlineEntry] = []
   @Published private(set) var page = 0
   /// The file on show by its id, which a change to the file leaves the same.
-  private var shownFile: String?
+  @Published private(set) var shownFile: String?
+  /// A picture of the PDF before, held while the next is read, as the page viewer holds a page (Task 119).
+  @Published private(set) var outgoing: NSImage?
+  /// The PDF wanted and the one on show; the picture stays while `holding`, the spinner shows once `waiting`.
+  let swap = ContentSwap<String>()
   let view = ReaderPDFView()
   private var session: PreviewSession<ReaderPreviewContent>?
   private var finder: PDFFind?
   private var pageObserver: NSObjectProtocol?
+  private var swapChanges: AnyCancellable?
+  private var pictures = 0
 
   init() {
     pageObserver = NotificationCenter.default.addObserver(forName: .PDFViewPageChanged, object: view, queue: .main) { [weak self] _ in
       MainActor.assumeIsolated { self?.notePage() }
     }
+    swapChanges = swap.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
   }
 
   deinit { if let pageObserver { NotificationCenter.default.removeObserver(pageObserver) } }
@@ -112,6 +134,8 @@ struct PDFReader: View {
 
   func load(_ photo: PhotoItem, previews: ReaderComposition, find: DocumentFind) async {
     let id = photo.fileStamp
+    let again = shownFile == photo.id
+    if !again { leave(for: id, find: find) }
     if loaded != id { failure = nil }
     do {
       let session = try await previews.pdf(photo)
@@ -119,7 +143,6 @@ struct PDFReader: View {
       let old = self.session
       self.session = session
       // The same file read again after it changed keeps its page, zoom and match where they still exist.
-      let again = shownFile == photo.id
       let place = again ? PDFPlace(view) : nil
       let match = again ? self.finder?.reading.position : nil
       let finder = PDFFind(reading: reading)
@@ -134,6 +157,8 @@ struct PDFReader: View {
       if place == nil { page = 0 }
       shown = id; loaded = id; failure = nil; shownFile = photo.id
       find.show(viewer: finder)
+      swap.show(id, ready: true)
+      dropOutgoing()
       old?.invalidate()
       if let old { await old.close() }
     } catch {
@@ -142,6 +167,31 @@ struct PDFReader: View {
       loaded = id
       if shown != id { shown = nil; shownFile = nil }
       find.show(viewer: nil)
+      swap.abandon()
+      outgoing = nil
+    }
+  }
+
+  /// Another file replaces the one on show: its pages become a picture that takes no clicks or keys, find lets go of
+  /// it, and the wait for the spinner starts, as in the page viewer.
+  private func leave(for id: String, find: DocumentFind) {
+    pictures += 1
+    outgoing = shownFile != nil && failure == nil ? view.picture() : nil
+    if view.document != nil { view.document = nil }
+    finder = nil
+    shown = nil; shownFile = nil
+    find.detach()
+    swap.show(id)
+  }
+
+  /// The picture stays while the new PDF fades in over it, then goes.
+  private func dropOutgoing() {
+    guard outgoing != nil else { return }
+    pictures += 1
+    let id = pictures
+    Task { @MainActor [weak self] in
+      try? await Task.sleep(for: .seconds(Motion.content))
+      if let self, self.pictures == id { self.outgoing = nil }
     }
   }
 
@@ -194,6 +244,21 @@ final class ReaderPDFView: PDFView {
   }
 
   required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+  /// The pages on show as a picture, on the view's paper: PDFKit draws its pages into tiled layers, which a view's
+  /// cached display leaves out, so the visible part is drawn as PDFKit prints it. Nil with no document or no size.
+  func picture() -> NSImage? {
+    guard document != nil, let documentView, bounds.width > 1, bounds.height > 1,
+          let pages = NSImage(data: documentView.dataWithPDF(inside: documentView.visibleRect)) else { return nil }
+    let paper = backgroundColor
+    let size = bounds.size
+    return NSImage(size: size, flipped: false) { rect in
+      paper.setFill()
+      rect.fill()
+      pages.draw(in: NSRect(origin: .zero, size: size))
+      return true
+    }
+  }
 }
 
 /// What a clicked link in a PDF does: a web or email link goes to the system, as a clicked link in a host's page does,
