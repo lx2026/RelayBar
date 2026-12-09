@@ -31,7 +31,7 @@ public enum MediaKeyAction {
   public static func conditions(viewing: Bool, selecting: Bool, onFile: Bool = false) -> KeyConditions {
     var held: KeyConditions = []
     if viewing { held.insert(.viewing) }
-    if selecting { held.insert(.selecting) }
+    held.insert(selecting ? .selecting : .notSelecting)
     if onFile { held.insert(.onFile) }
     return held
   }
@@ -92,6 +92,16 @@ public extension LibraryActionHost {
     let pressed = MediaKeyAction.modifiers(modifiers)
     return registry.key(holding: MediaKeyAction.conditions(viewing: store.viewMode == .inspect, selecting: store.isSelecting),
                         context: context, matches: { $0.place == .window && $0.key == key && $0.modifiers == pressed })
+  }
+
+  /// The action whose shortcut a press is, among those no menu bar item carries, if it shows for the files chosen and
+  /// can act now: the window takes it, wherever the focus is, unless text is typed. One the menu bar carries is the
+  /// menu's to take.
+  func shortcutKey(_ event: NSEvent) -> (action: FileActionContribution, context: FileActionContext)? {
+    guard let key = MediaKeyAction.key(event) else { return nil }
+    let pressed = MediaKeyAction.modifiers(event.modifierFlags)
+    return registry.screenShortcuts(takenBy: { $0.role == .appMenu }, context: context)
+      .first { $0.action.shortcut == KeyShortcut(key, modifiers: pressed) }.map { ($0.action, $0.context) }
   }
 
   /// The action the focused viewer takes for an unmodified key by its character, if one shows now: the viewer's own

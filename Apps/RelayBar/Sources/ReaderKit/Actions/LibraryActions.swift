@@ -126,6 +126,8 @@ public enum LibraryActions {
 
   public static let contactSheet = action(
     "contact-sheet", [.appMenu(.media, group: 1, order: 1)], keys: [ActionKey("g", at: .viewer)],
+    // G has always left the viewer while a folder is still being read.
+    keysActWhileDisabled: true,
     title: { _, _ in "Contact Sheet (G in viewer)" },
     isEnabled: { library, _ in
       let store = library.store
@@ -142,7 +144,11 @@ public enum LibraryActions {
     title: { _, context in context.placement.isAppMenu ? "Full Screen Viewer" : "Full Screen" }, isEnabled: { library, _ in library.store.canInspect },
     perform: { library, _ in library.store.toggleFullScreen() })
   public static let play = action(
-    "play", [.appMenu(.media, group: 1, order: 4)], keys: [ActionKey(.space, at: .viewer)],
+    "play", [.appMenu(.media, group: 1, order: 4)],
+    // While files are chosen the window's Space chooses the file on show before the viewer sees the key.
+    keys: [ActionKey(.space, at: .viewer, when: .notSelecting)],
+    // Space has always fetched a host's video to play it, before the menu's Play can act.
+    keysActWhileDisabled: true,
     title: { library, _ in library.store.playback.isPlaying ? "Pause (Space in viewer)" : "Play (Space in viewer)" },
     isVisible: { library, context in
       // Space plays only a video in the viewer; the menu item is always there.
@@ -344,7 +350,7 @@ public enum LibraryActions {
   /// The one builder the others call: each closure is given the library the context's host answers for.
   private static func action(
     _ id: String, _ placements: [FileActionPlacement], shortcut: KeyShortcut? = nil, keys: [ActionKey] = [],
-    requires: [ActionRequirement] = [.filesInView],
+    keysActWhileDisabled: Bool = false, requires: [ActionRequirement] = [.filesInView],
     title: @escaping @MainActor @Sendable (LibraryActionHost, FileActionContext) -> String,
     symbol: (@MainActor @Sendable (LibraryActionHost, FileActionContext) -> String)? = nil,
     tint: (@MainActor @Sendable (LibraryActionHost, FileActionContext) -> ActionTint)? = nil,
@@ -356,7 +362,8 @@ public enum LibraryActions {
     perform: @escaping @MainActor @Sendable (LibraryActionHost, FileActionContext) -> Void
   ) -> FileActionContribution {
     FileActionContribution(
-      id: id, placements: placements, shortcut: shortcut, keys: keys, requires: requires,
+      id: id, placements: placements, shortcut: shortcut, keys: keys, keysActWhileDisabled: keysActWhileDisabled,
+      requires: requires,
       title: { context in context.library.map { title($0, context) } ?? "" },
       symbol: symbol.map { symbol in { @MainActor @Sendable context in context.library.map { symbol($0, context) } ?? "" } },
       tint: tint.map { tint in { @MainActor @Sendable context in context.library.map { tint($0, context) } ?? .standard } },

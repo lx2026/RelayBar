@@ -165,13 +165,12 @@ struct ReaderScreen: View {
             Spacer()
             switch Self.barControl(doc) {
             case .pin:
-              // The file on show's actions on the bar, such as Pin: those that give a symbol there.
+              // The file on show's actions on the bar, such as Pin, each by its symbol: an action placed here without
+              // one is refused when it is given.
               PlacedFileActions(registry: actions, place: .viewerBar(order: 0), host: host) { action, context in
-                if let symbol = action.symbol {
-                  IconButton(label: action.title(context), symbol: symbol(context), circle: false) {
-                    action.start(context)
-                  }.card(22)
-                }
+                IconButton(label: action.title(context), symbol: action.symbol?(context) ?? "", circle: false) {
+                  action.start(context)
+                }.card(22)
               }
             case .outline:
               // The outline, as a Markdown file's; a PDF has no Source switch.
@@ -271,7 +270,7 @@ struct ReaderScreen: View {
                 action.start(context)
               }
             }
-          }.padding(.leading, pad ? 12 : 22).padding(.trailing, 14)
+          }.background { ReaderShortcuts(registry: actions, host: host) }.padding(.leading, pad ? 12 : 22).padding(.trailing, 14)
         }
         if find.presented && Self.findsText(doc) {
           HStack(spacing: 4) {
@@ -291,7 +290,7 @@ struct ReaderScreen: View {
             PlacedFileActions(registry: actions, place: .findBar(order: 0), host: host) { action, context in
               IconButton(label: action.title(context), symbol: action.symbol?(context) ?? "", circle: false) {
                 action.start(context)
-              }.actionShortcut(action.shortcut).disabled(!action.isEnabled(context))
+              }.actionShortcut(Self.shortcut(action, context)).disabled(!action.isEnabled(context))
             }
             Button { find.close() } label: { Text("Done").mobileFont(15, .semibold).mobileControlTarget() }
           }.frame(maxWidth: 580).padding(.horizontal, 14).padding(.vertical, 5)

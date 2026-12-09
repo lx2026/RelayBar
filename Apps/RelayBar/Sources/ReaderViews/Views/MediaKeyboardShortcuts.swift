@@ -54,19 +54,22 @@ struct MediaKeyboardShortcuts: NSViewRepresentable {
       // What this key would do to the selection if nothing were being typed.
       let actions = LibraryActionHost(store: store)
       let shortcut = actions.windowKey(keyCode: event.keyCode, modifiers: event.modifierFlags, editingText: false)
+      let ownShortcut = actions.shortcutKey(event)
       let webFocused = DocumentFocus.ownsKeys(window.firstResponder)
       let documentKey = MediaKeyboardShortcuts.routesDocumentKey(editingText: focused != nil, webFocused: webFocused,
                                                                  page: store.documentRenderer.displayedDocument?.kind)
         ? actions.documentKey(event.charactersIgnoringModifiers, modifiers: event.modifierFlags) : nil
       if case .swallow(let refocusSearch) = typing.key(code: event.keyCode, focused: focused,
-                                                       wouldAct: shortcut != nil || documentKey != nil) {
+                                                       wouldAct: shortcut != nil || documentKey != nil || ownShortcut != nil) {
         if refocusSearch {
           store.focusSearch()
         }
         return nil
       }
       let editing = focused != nil
-      if let documentKey { documentKey.action.start(documentKey.context); return nil }
+      if let documentKey { documentKey.action.press(documentKey.context); return nil }
+      // A plugin's shortcut no menu bar item carries, wherever the focus is.
+      if !editing, let ownShortcut { ownShortcut.action.press(ownShortcut.context); return nil }
       if webFocused { return event }
       var responder = window.firstResponder as? NSView
       while let current = responder {
@@ -76,8 +79,8 @@ struct MediaKeyboardShortcuts: NSViewRepresentable {
       guard let key = actions.windowKey(keyCode: event.keyCode, modifiers: event.modifierFlags, editingText: editing) else {
         return event
       }
-      // A key the action owns is taken even when it cannot act now; its own work refuses then, as it always has.
-      key.action.start(key.context)
+      // A key the action owns is taken even when it cannot act now; it runs then only if its keys act while disabled.
+      key.action.press(key.context)
       return nil
     }
     func stop() {

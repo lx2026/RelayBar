@@ -653,7 +653,7 @@ private struct MediaStage: View {
         // The viewer's own keys are its file actions' unmodified keys, such as F, G, Space and Escape.
         guard viewerFocused, press.modifiers.isEmpty,
               let key = LibraryActionHost(store: store).viewerKey(String(press.key.character)) else { return .ignored }
-        key.action.start(key.context)
+        key.action.press(key.context)
         return .handled
       }
       // Only clicks on the image/background claim the viewer; AVKit retains its controls.

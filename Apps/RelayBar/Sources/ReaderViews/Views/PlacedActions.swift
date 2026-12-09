@@ -26,6 +26,28 @@ struct PlacedActions: View {
     self.including = including
   }
 
+  /// An action's shortcut as SwiftUI draws it beside a menu item.
+  static func shortcut(_ shortcut: KeyShortcut) -> KeyboardShortcut {
+    let equivalent: KeyEquivalent = switch shortcut.key {
+    case .character(let character): KeyEquivalent(character)
+    case .space: .space
+    case .return: .return
+    case .escape: .escape
+    case .delete: .delete
+    case .forwardDelete: .deleteForward
+    case .up: .upArrow
+    case .down: .downArrow
+    case .left: .leftArrow
+    case .right: .rightArrow
+    }
+    var modifiers: EventModifiers = []
+    if shortcut.modifiers.contains(.command) { modifiers.insert(.command) }
+    if shortcut.modifiers.contains(.shift) { modifiers.insert(.shift) }
+    if shortcut.modifiers.contains(.option) { modifiers.insert(.option) }
+    if shortcut.modifiers.contains(.control) { modifiers.insert(.control) }
+    return KeyboardShortcut(equivalent, modifiers: modifiers)
+  }
+
   /// The actions that show at the place now, each with its context.
   static func shown(_ store: LibraryStore, at place: FileActionPlacement) -> [PlacedAction] {
     let host = LibraryActionHost(store: store)
@@ -38,6 +60,7 @@ struct PlacedActions: View {
       if place.role == .viewerMenu {
         if item.placement.separatorBefore, index > 0 { Divider() }
         Button(item.action.title(item.context)) { item.action.start(item.context) }
+          .keyboardShortcut(item.placement.isKeyed ? item.action.shortcut.map(Self.shortcut) : nil)
           .disabled(!item.action.isEnabled(item.context))
           .help(item.action.help?(item.context) ?? "")
       } else {

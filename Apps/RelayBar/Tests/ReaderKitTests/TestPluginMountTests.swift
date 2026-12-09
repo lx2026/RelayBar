@@ -68,9 +68,10 @@ final class TestPluginMountTests: XCTestCase {
         .appendingPathComponent("Sources"))
   }
 
-  /// The plugin's file action, given by its own feature through the same plugins input, appears in the Media menu and a
-  /// row's menu for a file of its kind and runs from there; no file of RelayBar names it, and without the plugin it is
-  /// nowhere.
+  /// The plugin's file action, in its smallest form, given by its own feature through the same plugins input: it appears
+  /// last in a row's menu for a file of its kind, in a group of its own, and runs from there; its shortcut, which no menu
+  /// bar item carries, is taken by the window's key monitor for a file of its kind on show. No file of RelayBar names it,
+  /// and without the plugin it is nowhere.
   func testATestOnlyPluginsFileActionAppearsInTheMenusItsPlacementsName() async throws {
     let name = "notes." + SampleKindPlugin.ext
     let files = [name: Data("sample".utf8), "plain.txt": Data("text".utf8)]
@@ -82,9 +83,57 @@ final class TestPluginMountTests: XCTestCase {
       store.previews.fileActions(remote: false).entries.contains { $0.id == SampleKindPlugin.action.id }
     }
 
+    let tree = FileTree.Coordinator(store)
+    let row = tree.rowActions(node(sample))
+    XCTAssertEqual(row.map(\.title).last, "Sample Action")
+    XCTAssertEqual(row.last?.separatorBefore, true)
+    XCTAssertFalse(tree.rowActions(node(plain)).contains { $0.title == "Sample Action" })
+    let before = SampleKindPlugin.runs
+    row.last?.run()
+    XCTAssertEqual(SampleKindPlugin.runs, before + 1)
+
+    // ⌃⌥⌘S through the window's key monitor, as a press reaches it: taken for a file of its kind, passed on otherwise.
+    let window = QuietWindow(size: NSSize(width: 400, height: 300))
+    let content = NSView(frame: NSRect(x: 0, y: 0, width: 400, height: 300))
+    window.contentView = content
+    defer { window.contentView = nil }
+    window.makeFirstResponder(content)
+    let monitor = MediaKeyboardShortcuts.Coordinator(store: store)
+    let press = try XCTUnwrap(GoldenSurfaces.keyEvent(1, [.control, .option, .command]))
+    store.showFile(sample)
+    XCTAssertNil(monitor.handle(press, in: window), "the window takes it")
+    XCTAssertEqual(SampleKindPlugin.runs, before + 2)
+    store.showFile(plain)
+    XCTAssertTrue(monitor.handle(press, in: window) === press, "not for a file of another kind")
+    XCTAssertEqual(SampleKindPlugin.runs, before + 2)
+    let items = ReaderMenus(store: store).menus().compactMap(\.submenu).flatMap(\.items)
+    XCTAssertFalse(items.contains { $0.representedObject as? String == SampleKindPlugin.action.id }, "no menu bar item")
+
+    let without = try await openLibrary(plugins: BuiltInKinds.plugins, files: files)
+    try await waitUntil(seconds: 10) { without.photos.contains { $0.name == name } }
+    let other = try XCTUnwrap(without.photos.first { $0.name == name })
+    XCTAssertFalse(FileTree.Coordinator(without).rowActions(node(other)).contains { $0.title == "Sample Action" })
+    without.showFile(other)
+    XCTAssertTrue(MediaKeyboardShortcuts.Coordinator(store: without).handle(press, in: window) === press)
+  }
+
+  /// An action placed on every surface of the Mac's viewer shows on each, after the app's own, through the views' own
+  /// lists and keys: the Media menu, the top row and More; S in the viewer runs it while it is enabled and never while
+  /// it is not, as a plugin's keys respect whether it can act.
+  func testAnActionOnTheViewersSurfacesShowsOnEachAndItsKeyRunsOnlyWhileEnabled() async throws {
+    let name = "notes." + SampleKindPlugin.ext
+    let files = [name: Data("sample".utf8), "plain.txt": Data("text".utf8)]
+    let store = try await openLibrary(plugins: BuiltInKinds.plugins + [SampleKindPlugin.plugin, SurfacesActionPlugin.plugin],
+                                      files: files)
+    try await waitUntil(seconds: 10) { store.photos.contains { $0.name == name } }
+    let sample = try XCTUnwrap(store.photos.first { $0.name == name })
+    let plain = try XCTUnwrap(store.photos.first { $0.name == "plain.txt" })
+    try await waitUntil(seconds: 10) {
+      store.previews.fileActions(remote: false).entries.contains { $0.id == SurfacesActionPlugin.action.id }
+    }
     let menus = ReaderMenus(store: store)
     let media = try XCTUnwrap(menus.menus().first { $0.title == "Media" }?.submenu)
-    let item = try XCTUnwrap(media.items.first { $0.representedObject as? String == SampleKindPlugin.action.id })
+    let item = try XCTUnwrap(media.items.first { $0.representedObject as? String == SurfacesActionPlugin.action.id })
     XCTAssertEqual(media.items.last, item, "after the app's own")
     XCTAssertTrue(try XCTUnwrap(media.items.dropLast().last).isSeparatorItem, "in a group of its own")
     store.showFile(plain)
@@ -93,47 +142,37 @@ final class TestPluginMountTests: XCTestCase {
     store.showFile(sample)
     XCTAssertTrue(menus.validateMenuItem(item))
     XCTAssertFalse(item.isHidden)
-    XCTAssertEqual(item.title, "Sample Action")
-    let before = SampleKindPlugin.runs
+    XCTAssertEqual(item.title, "Surfaces Action")
+    let before = SurfacesActionPlugin.runs
     menus.performCommand(item)
-    XCTAssertEqual(SampleKindPlugin.runs, before + 1)
+    XCTAssertEqual(SurfacesActionPlugin.runs, before + 1)
 
-    let tree = FileTree.Coordinator(store)
-    func node(_ file: PhotoItem) -> FileTree.Coordinator.Node {
-      let node = FileTree.Coordinator.Node(path: file.relativePath, name: file.name)
-      node.file = file
-      return node
-    }
-    let row = tree.rowActions(node(sample))
-    XCTAssertEqual(row.map(\.title).last, "Sample Action")
-    XCTAssertEqual(row.last?.separatorBefore, true)
-    XCTAssertFalse(tree.rowActions(node(plain)).contains { $0.title == "Sample Action" })
-
-    // The viewer's top row and More draw it, and S in the viewer runs it, through the views' own lists and keys.
-    store.showFile(sample)
     let bar = PlacedActions.shown(store, at: .viewerBar(order: 0))
-    XCTAssertEqual(bar.last?.action.id, SampleKindPlugin.action.id, "the top row, after the app's own")
+    XCTAssertEqual(bar.last?.action.id, SurfacesActionPlugin.action.id, "the top row, after the app's own")
     XCTAssertEqual(bar.last.map { $0.action.symbol?($0.context) }, "testtube.2")
     let more = PlacedActions.shown(store, at: .viewerMenu(order: 0, separatorBefore: false, keyed: false))
-    XCTAssertEqual(more.last?.action.id, SampleKindPlugin.action.id, "More, after the app's own")
+    XCTAssertEqual(more.last?.action.id, SurfacesActionPlugin.action.id, "More, after the app's own")
     XCTAssertEqual(more.last?.placement.separatorBefore, true)
-    let key = try XCTUnwrap(LibraryActionHost(store: store).viewerKey("s"))
-    XCTAssertEqual(key.action.id, SampleKindPlugin.action.id)
-    key.action.start(key.context)
-    XCTAssertEqual(SampleKindPlugin.runs, before + 2)
+    for enabled in [true, false] {
+      SurfacesActionPlugin.enabled = enabled
+      let key = try XCTUnwrap(LibraryActionHost(store: store).viewerKey("s"), "the viewer's S is the action's")
+      XCTAssertEqual(key.action.id, SurfacesActionPlugin.action.id)
+      let runs = SurfacesActionPlugin.runs
+      key.action.press(key.context)
+      XCTAssertEqual(SurfacesActionPlugin.runs, runs + (enabled ? 1 : 0), "a disabled action's key does nothing")
+    }
+    SurfacesActionPlugin.enabled = true
     store.showFile(plain)
-    XCTAssertFalse(PlacedActions.shown(store, at: .viewerBar(order: 0)).contains { $0.action.id == SampleKindPlugin.action.id })
+    XCTAssertFalse(PlacedActions.shown(store, at: .viewerBar(order: 0)).contains { $0.action.id == SurfacesActionPlugin.action.id })
     XCTAssertNil(LibraryActionHost(store: store).viewerKey("s"), "not for a file of another kind")
-
-    let without = try await openLibrary(plugins: BuiltInKinds.plugins, files: files)
-    try await waitUntil(seconds: 10) { without.photos.contains { $0.name == name } }
-    let others = ReaderMenus(store: without).menus().compactMap(\.submenu).flatMap(\.items)
-    XCTAssertFalse(others.contains { $0.representedObject as? String == SampleKindPlugin.action.id })
   }
 
-  /// Two actions that would answer one key in one place clash, as an id given twice does: the plugin that comes later
-  /// fails, its reason is the trouble the Plugins screen shows under it, and the app's own action keeps the key. One
-  /// clash for a menu's key equivalent (⌘F, Find's), one for a viewer's key (G, the contact sheet's).
+  /// Two actions that would answer one key press in one state of one screen clash, whatever realm, place or placement
+  /// each came from, as an id given twice does: the plugin that comes later fails, its reason is the trouble the Plugins
+  /// screen shows under it, and the app's own action keeps the key. A menu's key equivalent (⌘F, Find's); a viewer's
+  /// key (G, the contact sheet's); a window key against that viewer key, as the window's monitor answers a press in the
+  /// viewer first; a window key against Find's menu shortcut; a plugin in the remote realm, whose collectors see the
+  /// app's actions beside its own. An action placed where it is drawn by its symbol, with none, is refused.
   func testAPluginWhoseActionTakesAKeyAnotherHoldsFailsWithItsReason() async throws {
     for clash in ClashingActionPlugin.allCases {
       let store = try await openLibrary(plugins: BuiltInKinds.plugins + [clash.plugin], files: ["plain.txt": Data("text".utf8)])
@@ -144,19 +183,21 @@ final class TestPluginMountTests: XCTestCase {
                                     setEnabled: { _, _ in })
       let trouble = try XCTUnwrap(composer.trouble(of: clash.descriptor), "\(clash): the Plugins screen shows trouble")
       guard case .failed(let reason) = trouble.phase else { return XCTFail("\(clash): \(trouble.phase)") }
-      XCTAssertTrue(reason.contains(clash.claim) && reason.contains("is already given by"), reason)
-      XCTAssertFalse(store.previews.fileActions(remote: false).entries.contains { $0.id == clash.action.id })
+      XCTAssertTrue(reason.contains(clash.reason), "\(clash): \(reason)")
+      XCTAssertFalse(store.previews.fileActions(remote: clash == .remoteRealm).entries.contains { $0.id == clash.action.id })
 
       let plain = try XCTUnwrap(store.photos.first { $0.name == "plain.txt" })
       store.showFile(plain)
       switch clash {
-      case .menuKeyEquivalent:
+      case .menuKeyEquivalent, .windowAgainstMenu, .remoteRealm:
         let items = ReaderMenus(store: store).menus().compactMap(\.submenu).flatMap(\.items)
           .filter { $0.keyEquivalent == "f" && $0.keyEquivalentModifierMask == .command }
         XCTAssertEqual(items.map { $0.representedObject as? String }, ["find"], "Find keeps ⌘F")
-      case .viewerKey:
+      case .viewerKey, .windowAgainstViewer:
         store.viewMode = .contactSheet
         XCTAssertEqual(LibraryActionHost(store: store).viewerKey("g")?.action.id, "contact-sheet", "the contact sheet keeps G")
+      case .noSymbol:
+        break
       }
     }
   }
@@ -184,34 +225,70 @@ final class TestPluginMountTests: XCTestCase {
     }
   }
 
-  /// An action that asks first asks through the app's panels, from its menu item: the question with its button,
+  /// An action that asks first asks through the app's panels on every surface that runs it: its Media menu item, a row's
+  /// menu, the library's menu, the viewer's top row and More, and its key in the viewer. The question has its button,
   /// destructive where the action is. No leaves it undone; yes runs it. The panels answer here, so nothing is shown.
-  func testAnActionThatAsksFirstAsksThroughTheAppsPanelsAndStopsAtTheDecision() async throws {
+  func testAnActionThatAsksFirstAsksThroughTheAppsPanelsOnEverySurface() async throws {
     let store = try await openLibrary(plugins: BuiltInKinds.plugins + [ConfirmingActionPlugin.plugin],
                                       files: ["plain.txt": Data("text".utf8)])
     try await waitUntil(seconds: 10) {
       store.photos.contains { $0.name == "plain.txt" }
         && store.previews.fileActions(remote: false).entries.contains { $0.id == ConfirmingActionPlugin.action.id }
     }
-    store.showFile(try XCTUnwrap(store.photos.first { $0.name == "plain.txt" }))
+    let plain = try XCTUnwrap(store.photos.first { $0.name == "plain.txt" })
+    store.showFile(plain)
     var asked: [ActionConfirmation] = [], answer = false
     store.panels = ReaderPanels(
       chooseUploadFile: { nil }, confirmUploadReplacement: { _ in false }, chooseFolderDownload: { _ in nil },
       chooseExportFile: { _ in nil }, chooseExportFolder: { _ in nil }, confirmExportReplacement: { _ in false },
       confirmAction: { asked.append($0); return answer })
+    let id = ConfirmingActionPlugin.action.id, title = "Erase Sample"
     let menus = ReaderMenus(store: store)
-    let item = try XCTUnwrap(menus.menus().compactMap(\.submenu).flatMap(\.items)
-      .first { $0.representedObject as? String == ConfirmingActionPlugin.action.id })
-    XCTAssertTrue(menus.validateMenuItem(item))
-    let before = ConfirmingActionPlugin.runs
-    for yes in [false, true] {
-      answer = yes
-      menus.performCommand(item)
-      try await waitUntil(seconds: 5) { asked.count == (yes ? 2 : 1) }
-      try await waitUntil(seconds: 5) { ConfirmingActionPlugin.runs == before + (yes ? 1 : 0) }
+    let menuItem = try XCTUnwrap(menus.menus().compactMap(\.submenu).flatMap(\.items).first { $0.representedObject as? String == id })
+    let tree = FileTree.Coordinator(store)
+    let surfaces: [(String, () throws -> Void)] = [
+      ("Media menu", {
+        let item = menuItem
+        XCTAssertTrue(menus.validateMenuItem(item))
+        menus.performCommand(item)
+      }),
+      ("row menu", { try XCTUnwrap(tree.rowActions(self.node(plain)).first { $0.title == title }).run() }),
+      ("library menu", {
+        let menu = tree.libraryMenu()
+        let index = try XCTUnwrap(menu.items.firstIndex { $0.title == title })
+        menu.performActionForItem(at: index)
+      }),
+      ("top row", {
+        let item = try XCTUnwrap(PlacedActions.shown(store, at: .viewerBar(order: 0)).first { $0.action.id == id })
+        item.action.start(item.context)
+      }),
+      ("More", {
+        let item = try XCTUnwrap(PlacedActions.shown(store, at: .viewerMenu(order: 0, separatorBefore: false, keyed: false))
+          .first { $0.action.id == id })
+        item.action.start(item.context)
+      }),
+      ("viewer key", {
+        let key = try XCTUnwrap(LibraryActionHost(store: store).viewerKey("e"))
+        key.action.press(key.context)
+      }),
+    ]
+    for (surface, run) in surfaces {
+      for yes in [false, true] {
+        answer = yes
+        let (questions, runs) = (asked.count, ConfirmingActionPlugin.runs)
+        try run()
+        try await waitUntil(seconds: 5) { asked.count == questions + 1 }
+        try await waitUntil(seconds: 5) { ConfirmingActionPlugin.runs == runs + (yes ? 1 : 0) }
+        XCTAssertEqual(asked.last, ConfirmingActionPlugin.question, surface)
+        XCTAssertEqual(ConfirmingActionPlugin.runs, runs + (yes ? 1 : 0), "\(surface): no leaves it undone; yes runs it")
+      }
     }
-    XCTAssertEqual(asked, [ConfirmingActionPlugin.question, ConfirmingActionPlugin.question])
-    XCTAssertEqual(ConfirmingActionPlugin.runs, before + 1, "no leaves it undone; yes runs it")
+  }
+
+  private func node(_ file: PhotoItem) -> FileTree.Coordinator.Node {
+    let node = FileTree.Coordinator.Node(path: file.relativePath, name: file.name)
+    node.file = file
+    return node
   }
 
   /// No two items of the app's menus that can be enabled together answer one key equivalent.
@@ -230,16 +307,23 @@ final class TestPluginMountTests: XCTestCase {
   }
 }
 
-/// A test-only plugin whose action takes a key one of the app's own actions holds.
+/// A test-only plugin whose action takes a key one of the app's own actions holds, or is placed where it is drawn by a
+/// symbol and gives none.
 enum ClashingActionPlugin: CaseIterable {
-  case menuKeyEquivalent, viewerKey
+  case menuKeyEquivalent, viewerKey, windowAgainstViewer, windowAgainstMenu, remoteRealm, noSymbol
 
   var descriptor: PluginDescriptor {
     PluginDescriptor(id: "test-clash-\(self)", title: "Clash", summary: "Takes a key the app holds.", symbol: "testtube.2",
                      isOnByDefault: true, group: "Test")
   }
-  /// The claim the kernel names in its reason.
-  var claim: String { self == .menuKeyEquivalent ? "shortcut ⌘F" : "key G at viewer" }
+  /// What the kernel's reason says.
+  var reason: String {
+    switch self {
+    case .menuKeyEquivalent, .windowAgainstMenu, .remoteRealm: "(claiming ⌘F) is already given by"
+    case .viewerKey, .windowAgainstViewer: "(claiming G) is already given by"
+    case .noSymbol: "is refused: it is placed at viewerBar, where an action is drawn by its symbol, and gives none."
+    }
+  }
   var action: FileActionContribution {
     switch self {
     case .menuKeyEquivalent:
@@ -247,13 +331,26 @@ enum ClashingActionPlugin: CaseIterable {
                              shortcut: KeyShortcut("f", modifiers: [.command]), title: { _ in "Clash" }, act: { _ in })
     case .viewerKey:
       FileActionContribution(id: "test-clash-viewer", placements: [.viewerBar(order: 9)],
-                             keys: [ActionKey("g", at: .viewer)], title: { _ in "Clash" }, act: { _ in })
+                             keys: [ActionKey("g", at: .viewer)], title: { _ in "Clash" }, symbol: { _ in "testtube.2" },
+                             act: { _ in })
+    case .windowAgainstViewer:
+      FileActionContribution(id: "test-clash-window", placements: [.appMenu(.media, group: 9, order: 0)],
+                             keys: [ActionKey("g", at: .window)], title: { _ in "Clash" }, act: { _ in })
+    case .windowAgainstMenu:
+      FileActionContribution(id: "test-clash-window-menu", placements: [.appMenu(.media, group: 9, order: 0)],
+                             keys: [ActionKey("f", modifiers: .command, at: .window)], title: { _ in "Clash" }, act: { _ in })
+    case .remoteRealm:
+      FileActionContribution(id: "test-clash-remote", placements: [.rowMenu(order: 9, separatorBefore: true)],
+                             shortcut: KeyShortcut("f", modifiers: [.command]), title: { _ in "Clash" }, act: { _ in })
+    case .noSymbol:
+      FileActionContribution(id: "test-no-symbol", placements: [.viewerBar(order: 9)], title: { _ in "Clash" }, act: { _ in })
     }
   }
   var plugin: ReaderPlugin {
     let descriptor = descriptor, which = self
     return ReaderPlugin(shared: ReaderExtension(id: descriptor.id), appFeatures: { place in
-      place == .localRoot ? [.plugin(descriptor, enabled: true) { FeatureNode("\(descriptor.id).action") { ClashingActionFeature(which: which) } }] : []
+      place == (which == .remoteRealm ? .remoteRealm : .localRoot)
+        ? [.plugin(descriptor, enabled: true) { FeatureNode("\(descriptor.id).action") { ClashingActionFeature(which: which) } }] : []
     })
   }
 }
@@ -284,13 +381,17 @@ struct SessionActionFeature: Feature {
   func run(_ context: FeatureContext) async throws { try actions.add(SessionActionPlugin.action.offered(by: context)) }
 }
 
-/// A test-only plugin whose action asks a destructive question first.
+/// A test-only plugin whose action asks a destructive question first, on every surface the Mac draws.
 enum ConfirmingActionPlugin {
   static let question = ActionConfirmation(title: "Erase the sample?", subject: "plain.txt", confirm: "Erase", isDestructive: true)
   @MainActor static var runs = 0
   static let action = FileActionContribution(
-    id: "test-confirming-action", placements: [.appMenu(.media, group: 4, order: 0)], role: .destructive,
-    title: { _ in "Erase Sample" }, confirmation: { _ in question }, perform: { _ in runs += 1 })
+    id: "test-confirming-action",
+    placements: [.appMenu(.media, group: 4, order: 0), .rowMenu(order: 9, separatorBefore: true),
+                 .listMenu(order: 9, separatorBefore: true), .viewerBar(order: 12),
+                 .viewerMenu(order: 14, separatorBefore: true, keyed: false)],
+    keys: [ActionKey("e", at: .viewer)], role: .destructive, title: { _ in "Erase Sample" }, symbol: { _ in "testtube.2" },
+    confirmation: { _ in question }, perform: { _ in runs += 1 })
   static let descriptor = PluginDescriptor(id: "test-confirming", title: "Confirming", summary: "Asks first.",
                                            symbol: "testtube.2", isOnByDefault: true, group: "Test")
   static let plugin = ReaderPlugin(shared: ReaderExtension(id: descriptor.id), appFeatures: { place in
@@ -303,4 +404,29 @@ enum ConfirmingActionPlugin {
 struct ConfirmingActionFeature: Feature {
   @Contribute(ReaderKeys.FileActions.self) var actions
   func run(_ context: FeatureContext) async throws { try actions.add(ConfirmingActionPlugin.action.offered(by: context)) }
+}
+
+/// A test-only plugin whose action sits on every surface of the Mac's viewer, for files of the sample kind, with S in
+/// the viewer, and can be switched off.
+enum SurfacesActionPlugin {
+  @MainActor static var runs = 0
+  @MainActor static var enabled = true
+  static let action = FileActionContribution(
+    id: "test-surfaces-action",
+    placements: [.appMenu(.media, group: 3, order: 0), .viewerBar(order: 9), .viewerMenu(order: 11, separatorBefore: true)],
+    shortcut: KeyShortcut("t", modifiers: [.control, .option, .command]), keys: [ActionKey("s", at: .viewer)],
+    title: { _ in "Surfaces Action" }, symbol: { _ in "testtube.2" },
+    isVisible: { context in context.targets.contains { $0.file?.kind == SampleKindPlugin.kind.id } },
+    isEnabled: { _ in enabled }, act: { _ in runs += 1 })
+  static let descriptor = PluginDescriptor(id: "test-surfaces", title: "Surfaces", summary: "On the viewer's surfaces.",
+                                           symbol: "testtube.2", isOnByDefault: true, group: "Test")
+  static let plugin = ReaderPlugin(shared: ReaderExtension(id: descriptor.id), appFeatures: { place in
+    place == .localRoot ? [.plugin(descriptor, enabled: true) { FeatureNode("test-surfaces.action") { SurfacesActionFeature() } }] : []
+  })
+}
+
+/// Gives the surfaces plugin's action.
+struct SurfacesActionFeature: Feature {
+  @Contribute(ReaderKeys.FileActions.self) var actions
+  func run(_ context: FeatureContext) async throws { try actions.add(SurfacesActionPlugin.action.offered(by: context)) }
 }

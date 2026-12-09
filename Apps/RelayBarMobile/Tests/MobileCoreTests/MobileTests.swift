@@ -471,9 +471,8 @@ private struct FakeConnection: HostConnection {
     // the reader's bar has Pin alone, with its symbol.
     let registry = FileActionRegistry(actions.entries)
     let context = FileActionContext(scope: .row(shown), placement: .rowMenu(order: 0, separatorBefore: false), host: TestActionHost())
-    #expect(
-      registry.items(for: .rowMenu(order: 0, separatorBefore: false)).filter { $0.action.isVisible(context) }
-        .map { $0.action.title(context) } == ["Open", "Unpin"])
+    let row = registry.rowMenu { FileActionContext(scope: .row(shown), placement: $0, host: TestActionHost()) }
+    #expect((row.items + [row.primary].compactMap { $0 }).map { $0.action.title($0.context) } == ["Unpin", "Open"])
     #expect(registry.items(for: .primary).map(\.action.id) == ["open"])
     // Pinned Places is offered in the host's own realm, where the host's screens read their places.
     #expect(core.runtime.service(PinnedPlaces.self, realm: profile.realm) != nil)

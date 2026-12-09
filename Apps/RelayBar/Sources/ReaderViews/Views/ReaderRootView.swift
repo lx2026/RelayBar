@@ -50,7 +50,7 @@ public struct ReaderRootView: View {
     .onExitCommand {
       if store.showsOpenChooser { store.showsOpenChooser = false }
       else if !DocumentFocus.ownsKeys(store.window()?.firstResponder),
-              let escape = LibraryActionHost(store: store).unhandledKey(.escape) { escape.action.start(escape.context) }
+              let escape = LibraryActionHost(store: store).unhandledKey(.escape) { escape.action.press(escape.context) }
     }
     .overlay {
       if dropTarget {

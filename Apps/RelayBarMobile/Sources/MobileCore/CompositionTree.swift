@@ -457,6 +457,15 @@ struct ReaderFeature: Feature {
       guard !nodes.isEmpty, let descriptor = plugin.shared.plugin else { return nodes }
       return [FeatureNode.plugin(descriptor, enabled: choices.plugins.isEnabled(descriptor)) { nodes }]
     }
+    // What each reader plugin runs in one host's realm, switched for that host as the app's own per-host plugins are.
+    let readerPlugins = readerPlugins
+    let mountedInHost: (Profile) -> [FeatureNode] = { host in
+      readerPlugins.flatMap { plugin -> [FeatureNode] in
+        let nodes = plugin.features(at: .host(host.id))
+        guard !nodes.isEmpty, let descriptor = plugin.shared.plugin else { return nodes }
+        return [FeatureNode.plugin(descriptor, enabled: choices.enabled(descriptor, host: host.id)) { nodes }]
+      }
+    }
       PaperAppearance.node(enabled: choices.plugins.isEnabled(PaperAppearance.plugin))
       FeatureNode("preview-formats") { PreviewFormatsFeature() }
       FeatureNode("built-in-entries") { BuiltInEntries() }
@@ -546,6 +555,7 @@ struct ReaderFeature: Feature {
           } fallback: {
             FeatureNode("browse.files") { PlainFilesFeature() }
           }
+          mountedInHost(host)
           FeatureNode("readers") {
             ReaderFeature(
               profile: host, cache: cache, kinds: kinds, place: RealmServices(runtime: runtime, realm: host.realm),

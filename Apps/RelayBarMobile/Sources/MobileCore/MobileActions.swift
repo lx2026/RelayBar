@@ -53,12 +53,12 @@ package enum MobileActions {
     })
 
   /// Pin or Unpin: adds the file or folder to the host's pinned places, or takes it off. In a row's menu, on the
-  /// reader's bar and a folder's, on a folder's row among search results, in a pinned place's own menu, and as Unpin
-  /// beside a pinned folder that cannot be listed. Its own action, not the Mac's Pin and Next, which flags files.
+  /// reader's bar and the folder's bar, on a folder's row among search results, in a pinned place's own menu, and as
+  /// Unpin beside a pinned folder that cannot be listed. Its own action, not the Mac's Pin and Next, which flags files.
   package static let pinPlace = FileActionContribution(
     id: "pin-place",
-    placements: [.rowMenu(order: 2, separatorBefore: false), .rowBar(order: 0), .viewerBar(order: 0), .placeMenu(order: 2),
-                 .unavailable(order: 0)],
+    placements: [.rowMenu(order: 2, separatorBefore: false), .rowBar(order: 0), .viewerBar(order: 0), .folderBar(order: 0),
+                 .placeMenu(order: 2), .folderUnavailable(order: 0)],
     needs: [.service(FilePinning.self)],
     title: { isPinned($0) ? "Unpin" : "Pin" },
     symbol: { isPinned($0) ? "pin.fill" : "pin" },
@@ -72,7 +72,7 @@ package enum MobileActions {
       // A search result's row offers it for a folder only.
       case .rowBar: return context.target?.isFolder == true
       // A folder that cannot be listed offers Unpin only.
-      case .unavailable: return isPinned(context)
+      case .folderUnavailable: return isPinned(context)
       default: return true
       }
     },

@@ -330,7 +330,7 @@ struct FolderScreen: View {
           .accessibilityLabel("Folder menu")
       }
       if !pad {
-        workspace.placeButtons(.init(path: path, directory: true), at: .viewerBar(order: 0))
+        workspace.placeButtons(.init(path: path, directory: true), at: .folderBar(order: 0))
       }
     }.card(22)
   }
@@ -366,7 +366,7 @@ struct FolderScreen: View {
   }
   /// The file actions a folder that failed offers instead, in order.
   static func unavailable(_ registry: FileActionRegistry, path: String, workspace: HostWorkspace) -> [PlacedAction] {
-    workspace.placeActions(registry, .init(path: path, directory: true), at: .unavailable(order: 0))
+    workspace.placeActions(registry, .init(path: path, directory: true), at: .folderUnavailable(order: 0))
   }
   private var failed: some View {
     let offered = actions.map { Self.unavailable(FileActionRegistry($0.entries), path: path, workspace: workspace) } ?? []

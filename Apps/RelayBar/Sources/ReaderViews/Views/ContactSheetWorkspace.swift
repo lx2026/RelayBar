@@ -469,7 +469,7 @@ struct NativeContactSheet: NSViewRepresentable {
     func takeKey(_ key: Key, modifiers: KeyModifiers, at index: Int?) -> Bool {
       let host = LibraryActionHost(store: store, surface: .grid)
       if let found = host.gridKey(key, modifiers: modifiers, folder: folder(index)) {
-        found.action.start(found.context)
+        found.action.press(found.context)
         return true
       }
       return host.owns(key, modifiers: modifiers, at: .fileGrid)

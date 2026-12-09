@@ -80,6 +80,31 @@ struct PlacedFileActions<Content: View>: View {
   }
 }
 
+/// The shortcuts no item of the reader takes, such as that of a plugin's action in a row's menu or on the reader's bar:
+/// the reader screen takes each for the file on show, where the device has a keyboard, and lists it with the device's
+/// shortcuts. An item in More or the find bar takes its action's shortcut and draws it where its place takes keys, such
+/// as More on iPad; a More item that says it takes no keys (`keyed: false`) leaves its action without a shortcut here,
+/// as Save to Files and Comment on selection always were.
+struct ReaderShortcuts: View {
+  let registry: Contributions<FileActionContribution>
+  let host: MobileActionHost
+  /// Whether an item at `placement` decides its action's shortcut on this screen.
+  static func takesShortcut(_ placement: FileActionPlacement) -> Bool {
+    placement.role == .viewerMenu || placement.role == .findBar
+  }
+  static func taken(_ registry: FileActionRegistry, host: MobileActionHost) -> [PlacedAction] {
+    registry.screenShortcuts(takenBy: takesShortcut) { FileActionContext(scope: .shown, placement: $0, host: host) }
+  }
+  var body: some View {
+    Entries(registry: registry) { entries in
+      ForEach(Self.taken(FileActionRegistry(entries), host: host)) { item in
+        Button(item.action.title(item.context)) { item.action.start(item.context) }
+          .actionShortcut(item.action.shortcut).opacity(0).accessibilityHidden(true).frame(width: 0, height: 0)
+      }
+    }
+  }
+}
+
 extension View {
   /// The action's shortcut as the item's keyboard shortcut, where the item takes it.
   @ViewBuilder func actionShortcut(_ shortcut: KeyShortcut?) -> some View {

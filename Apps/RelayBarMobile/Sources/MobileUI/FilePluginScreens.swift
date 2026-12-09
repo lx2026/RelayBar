@@ -112,7 +112,8 @@ struct LogContent: View {
     }
   }
   private let services: [Any]
-  private let questions: ActionQuestions
+  /// Where its actions ask first: the questions the screen that made it shows.
+  let questions: ActionQuestions
   private let failure: (String) -> Void
   init(shown: ViewerFile? = nil, questions: ActionQuestions, services: [Any] = [], failure: @escaping (String) -> Void) {
     shownFile = shown; self.questions = questions; self.services = services; self.failure = failure
@@ -137,9 +138,8 @@ struct LogContent: View {
 
   /// A row's menu as the app draws it: the items in order, with the action a tap runs last.
   static func rowMenu(_ registry: FileActionRegistry, _ scope: FileActionContext.Scope, host: MobileActionHost) -> [PlacedAction] {
-    let items = shown(registry, at: .rowMenu(order: 0, separatorBefore: false), scope, host: host)
-    let primary = { (item: PlacedAction) in item.action.placements.contains(.primary) }
-    return items.filter { !primary($0) } + items.filter(primary)
+    let menu = registry.rowMenu { FileActionContext(scope: scope, placement: $0, host: host) }
+    return menu.items + (menu.primary.map { [$0] } ?? [])
   }
 
   /// The action a tap on a row runs: the first that takes `.primary` for it.
@@ -174,6 +174,16 @@ struct LogContent: View {
   /// The screen that asks has gone: a question still open is answered no, so the action waiting on it ends rather than
   /// waiting for ever with the screen's host.
   func dismissed() { if answer != nil { reply(false) } }
+
+  private static var workspaces: [UUID: ActionQuestions] = [:]
+  /// The questions of a host's workspace, one for each host: what its places' menus, the folder's bar and a folder that
+  /// failed ask, which the workspace shows.
+  static func workspace(_ host: UUID) -> ActionQuestions {
+    if let questions = workspaces[host] { return questions }
+    let questions = ActionQuestions()
+    workspaces[host] = questions
+    return questions
+  }
 }
 /// Asks an action's question: a confirmation dialog, or for a question about one file or folder, named on its own line,
 /// a sheet that shows it, as Delete… asks.

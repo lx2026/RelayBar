@@ -285,8 +285,9 @@ struct FileTree: NSViewRepresentable {
       return cell
     }
 
-    /// What a row offers in its right-click menu and as accessibility actions: the file actions at `.rowMenu` that
-    /// show for its file or folder, such as Open, Export Exact Copy… or Download Folder…, and Move to Trash or Delete.
+    /// What a row offers in its right-click menu and as accessibility actions: the row's primary action first, Open,
+    /// then the file actions at `.rowMenu` that show for its file or folder, such as Export Exact Copy… or Download
+    /// Folder…, and Move to Trash or Delete.
     struct RowAction {
       let title: String
       let enabled: Bool
@@ -296,7 +297,8 @@ struct FileTree: NSViewRepresentable {
     func rowActions(_ node: Node) -> [RowAction] {
       guard !node.isHiddenRow else { return [] }
       let host = LibraryActionHost(store: store, row: node.file, surface: .list)
-      return host.registry.shown(at: .rowMenu(order: 0, separatorBefore: false)) { host.context($0, folder: node.path) }.map { item in
+      let menu = host.registry.rowMenu { host.context($0, folder: node.path) }
+      return ((menu.primary.map { [$0] } ?? []) + menu.items).map { item in
         RowAction(title: item.action.title(item.context), enabled: item.action.isEnabled(item.context),
                   separatorBefore: item.placement.separatorBefore) { item.action.start(item.context) }
       }
@@ -321,7 +323,7 @@ struct FileTree: NSViewRepresentable {
       guard let outline, let node = outline.item(atRow: outline.selectedRow) as? Node, !node.isHiddenRow else { return true }
       let host = LibraryActionHost(store: store, row: node.file, surface: .list,
                                    expand: { [weak outline] in outline?.expandItem(node) })
-      if let found = host.listKey(key, modifiers: modifiers, folder: node.path) { found.action.start(found.context) }
+      if let found = host.listKey(key, modifiers: modifiers, folder: node.path) { found.action.press(found.context) }
       // The rows follow at once what the action changed.
       update(store)
       return true

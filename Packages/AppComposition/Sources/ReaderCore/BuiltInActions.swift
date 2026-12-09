@@ -77,13 +77,15 @@ import Foundation
 
 /// The file actions both apps offer, one value each, contributed by each app's feature for it.
 public enum BuiltInActions {
-    /// Open: the first item of a row's menu, ⌘↓ in the list, and what choosing a row or a tile runs; on mobile the row's
-    /// tap, its menu's last item.
+    /// Open: what choosing a row or a tile runs, so a row's menu lists it (first on the Mac, last on mobile), and ⌘↓ in
+    /// the list; on mobile the row's tap.
     public static let open = FileActionContribution(
         id: "open",
-        placements: [.rowMenu(order: 0, separatorBefore: false), .primary],
+        placements: [.primary],
         keys: [ActionKey(.down, modifiers: .command, at: .fileList), ActionKey(.return, at: .fileGrid),
                ActionKey("g", at: .fileGrid, when: .onFile)],
+        // ⌘↓ has always expanded a folder's row while a file operation runs.
+        keysActWhileDisabled: true,
         needs: [.service(FileOpening.self)],
         title: { context in context.service(FileOpening.self)?.openTitle(context) ?? "Open" },
         isVisible: { $0.target != nil },
@@ -100,6 +102,8 @@ public enum BuiltInActions {
                ActionKey(.delete, modifiers: .command, at: .window), ActionKey(.forwardDelete, modifiers: .command, at: .window),
                ActionKey(.delete, at: .fileList), ActionKey(.forwardDelete, at: .fileList),
                ActionKey(.delete, modifiers: .command, at: .fileList), ActionKey(.forwardDelete, modifiers: .command, at: .fileList)],
+        // ⌫ has always said why it cannot delete, such as a group's companion.
+        keysActWhileDisabled: true,
         role: .destructive,
         needs: [.service(FileRemoval.self)],
         title: { context in context.service(FileRemoval.self)?.removalTitle(context) ?? "Delete" },
@@ -182,6 +186,8 @@ public enum BuiltInActions {
             id: id,
             placements: [.appMenu(.media, group: 0, order: menuOrder), .navigation(order: menuOrder)],
             keys: [ActionKey(key, at: .window, when: .viewing)],
+            // ← and → have always moved to the first or last file when none is chosen.
+            keysActWhileDisabled: true,
             needs: [.service(FileStepping.self)],
             title: { context in context.placement.isAppMenu ? menuTitle : title },
             symbol: { context in context.service(FileStepping.self)?.stepsVertically == true ? symbols.down : symbols.across },

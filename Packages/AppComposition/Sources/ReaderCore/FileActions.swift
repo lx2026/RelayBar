@@ -6,12 +6,17 @@ public enum AppMenu: String, Sendable, CaseIterable { case file, edit, view, med
 
 /// Where an action is drawn, named by its role. A plugin lists its placements once; each app maps every role to its
 /// own surface in one place (RelayBar's `LibraryActionHost`, mobile's `MobileActionHost`), and an app without a
-/// surface for a role draws nothing there.
+/// surface for a role draws nothing there. Each surface an app draws is one role and nothing else.
+///
+/// `order` means one thing in every role and both apps: lower comes first among the items of the role, and two items
+/// of one order keep the order their actions were given in; in a menu bar menu `group` comes before it. A row's menu
+/// also lists the row's `.primary` action, set apart from the ordered items: the Mac lists it first and mobile last,
+/// as each always has.
 public enum FileActionPlacement: Hashable, Sendable {
     /// A menu of the app's menu bar; a separator falls between groups.
     case appMenu(AppMenu, group: Int, order: Int)
     /// What choosing a file or a folder runs: a tap on its row on mobile; on the Mac a double click on its row or its
-    /// tile, or Return on its tile. The first action that shows for the target takes it.
+    /// tile, or Return on its tile. The first action that shows for the target takes it, and a row's menu lists it.
     case primary
     /// A file's or a folder's own menu: a row's right-click or context menu and its accessibility actions.
     case rowMenu(order: Int, separatorBefore: Bool)
@@ -23,26 +28,38 @@ public enum FileActionPlacement: Hashable, Sendable {
     case placeMenu(order: Int)
     /// The bar of buttons for the file on show or the files chosen.
     case viewerBar(order: Int)
+    /// The buttons for the folder on show, such as mobile's folder header and the Go page's folder.
+    case folderBar(order: Int)
     /// The bar's end, after the viewer's menu.
     case viewerBarEnd(order: Int)
-    /// The viewer's More menu; `keyed` when the item takes the action's shortcut there, as Find in Document takes ⌘F
-    /// where no menu bar does.
-    case viewerMenu(order: Int, separatorBefore: Bool, keyed: Bool)
+    /// The viewer's More menu. Its item draws and takes the action's shortcut unless `keyed` is false, as Export's
+    /// and Add Comment's items have never taken theirs there.
+    case viewerMenu(order: Int, separatorBefore: Bool, keyed: Bool = true)
     /// Previous and Next through the folder, either side of the file's position.
     case navigation(order: Int)
     /// While files are being chosen: Select or Done, and the file's own check.
     case choosing(order: Int)
     /// The find bar over a document.
     case findBar(order: Int)
-    /// What the viewer offers instead when it cannot show a file or list a folder, such as opening it elsewhere.
+    /// What the viewer offers instead when it cannot show a file, such as opening it elsewhere.
     case unavailable(order: Int)
+    /// What a folder that cannot be listed offers instead, such as Unpin; the app goes back once it runs.
+    case folderUnavailable(order: Int)
     /// A key of the action's `keys` at its place. Never listed in `placements`: it is the placement a key's context has.
     case key(KeyPlace)
 
     /// The role, with its order and its menu set aside.
     public enum Role: Hashable, Sendable {
-        case appMenu, primary, rowMenu, rowBar, listMenu, placeMenu, viewerBar, viewerBarEnd, viewerMenu, navigation, choosing,
-             findBar, unavailable, key
+        case appMenu, primary, rowMenu, rowBar, listMenu, placeMenu, viewerBar, folderBar, viewerBarEnd, viewerMenu, navigation,
+             choosing, findBar, unavailable, folderUnavailable, key
+
+        /// Whether its surface is a button drawn by its symbol alone, so an action placed there needs one.
+        public var needsSymbol: Bool {
+            switch self {
+            case .rowBar, .viewerBar, .folderBar, .viewerBarEnd, .navigation, .findBar: true
+            default: false
+            }
+        }
     }
 
     public var role: Role {
@@ -54,12 +71,14 @@ public enum FileActionPlacement: Hashable, Sendable {
         case .listMenu: .listMenu
         case .placeMenu: .placeMenu
         case .viewerBar: .viewerBar
+        case .folderBar: .folderBar
         case .viewerBarEnd: .viewerBarEnd
         case .viewerMenu: .viewerMenu
         case .navigation: .navigation
         case .choosing: .choosing
         case .findBar: .findBar
         case .unavailable: .unavailable
+        case .folderUnavailable: .folderUnavailable
         case .key: .key
         }
     }
@@ -68,8 +87,9 @@ public enum FileActionPlacement: Hashable, Sendable {
     public var order: Int? {
         switch self {
         case .appMenu(_, _, let order), .rowMenu(let order, _), .rowBar(let order), .listMenu(let order, _), .placeMenu(let order),
-             .viewerBar(let order), .viewerBarEnd(let order), .viewerMenu(let order, _, _), .navigation(let order),
-             .choosing(let order), .findBar(let order), .unavailable(let order): order
+             .viewerBar(let order), .folderBar(let order), .viewerBarEnd(let order), .viewerMenu(let order, _, _),
+             .navigation(let order), .choosing(let order), .findBar(let order), .unavailable(let order),
+             .folderUnavailable(let order): order
         case .primary, .key: nil
         }
     }
@@ -77,8 +97,15 @@ public enum FileActionPlacement: Hashable, Sendable {
     /// The group within a menu; 0 elsewhere.
     public var group: Int { if case .appMenu(_, let group, _) = self { group } else { 0 } }
 
-    /// Whether the item takes the action's shortcut where it is drawn as a menu item of its own place.
-    public var isKeyed: Bool { if case .viewerMenu(_, _, let keyed) = self { keyed } else { false } }
+    /// Whether an item here draws and takes the action's shortcut, where the app draws shortcuts: every menu bar item,
+    /// the list's menu, the find bar, and a More item unless it says otherwise.
+    public var isKeyed: Bool {
+        switch self {
+        case .viewerMenu(_, _, let keyed): keyed
+        case .appMenu, .listMenu, .findBar: true
+        default: false
+        }
+    }
 
     /// Whether a separator comes before the item where it is drawn.
     public var separatorBefore: Bool {
@@ -152,6 +179,64 @@ public struct KeyConditions: OptionSet, Hashable, Sendable {
     public static let selecting = Self(rawValue: 1 << 1)
     /// Only on a file, not a folder.
     public static let onFile = Self(rawValue: 1 << 2)
+    /// Only while no files are being chosen.
+    public static let notSelecting = Self(rawValue: 1 << 3)
+}
+
+/// Where on a screen a key press can land, as each app's key handling hands it on.
+public enum PressRegion: String, CaseIterable, Sendable {
+    /// The viewer has the focus.
+    case viewer
+    /// A document's own view has the focus, such as a web page.
+    case document
+    /// The list of files has the focus.
+    case fileList
+    /// The grid of files has the focus.
+    case fileGrid
+    /// Text is being typed.
+    case typing
+    /// Anything else has the focus.
+    case elsewhere
+}
+
+public extension KeyPlace {
+    /// Where a press can land for a key at this place to answer it. The window takes its keys before the focused view,
+    /// except in the list of files, a document's own view or while text is typed; the document's keys reach past
+    /// everything but typing; a key nothing took can come from anywhere.
+    var regions: [PressRegion] {
+        switch self {
+        case .window: [.viewer, .fileGrid, .elsewhere]
+        case .viewer: [.viewer]
+        case .document: [.viewer, .document, .fileList, .fileGrid, .elsewhere]
+        case .fileList: [.fileList]
+        case .fileGrid: [.fileGrid]
+        case .unhandled: PressRegion.allCases
+        }
+    }
+}
+
+/// One part of a screen in one state, where a press is answered.
+struct PressCell: CustomStringConvertible {
+    let region: PressRegion
+    let viewing: Bool, selecting: Bool, onFile: Bool
+    var description: String {
+        "\(region.rawValue) viewing=\(viewing) selecting=\(selecting) onFile=\(onFile)"
+    }
+    /// Every cell of `regions` in a state `conditions` allow.
+    static func cells(_ regions: [PressRegion], _ conditions: KeyConditions) -> [PressCell] {
+        var cells: [PressCell] = []
+        for region in regions {
+            for viewing in [false, true] where viewing || !conditions.contains(.viewing) {
+                for selecting in [false, true] where (selecting || !conditions.contains(.selecting))
+                    && (!selecting || !conditions.contains(.notSelecting)) {
+                    for onFile in [false, true] where onFile || !conditions.contains(.onFile) {
+                        cells.append(PressCell(region: region, viewing: viewing, selecting: selecting, onFile: onFile))
+                    }
+                }
+            }
+        }
+        return cells
+    }
 }
 
 /// A key an action takes at a place, and when.
@@ -225,10 +310,18 @@ public struct FileActionContribution: Identifiable, Sendable, ClaimingEntry {
     public enum Role: Sendable { case normal, destructive }
     public let id: String
     public let placements: [FileActionPlacement]
-    /// Its key equivalent where it is drawn as a menu item or a button that takes one.
+    /// Its shortcut, declared once. Each app takes it wherever it has a keyboard, for the file on show or the files
+    /// chosen, while the action shows and is enabled there: on the Mac by its menu bar item, or by the window when it
+    /// has none; on mobile by its item where the reader draws one, or by the reader screen when it draws none of the
+    /// action's roles. Each app draws it beside the item where it draws shortcuts (`FileActionPlacement.isKeyed`).
     public let shortcut: KeyShortcut?
-    /// The keys it takes, each at its place; a key it owns is taken even when it cannot act now.
+    /// The keys it takes, each at its place, where an app has that place. A key it owns is taken even when it cannot
+    /// act now; it then runs only if `keysActWhileDisabled`.
     public let keys: [ActionKey]
+    /// Whether its keys run its work while it is disabled, which then refuses or acts by its own rules. False for any
+    /// plugin's action: a disabled action does not run. True only for the app's actions whose keys always did, such as
+    /// ⌫, which says why it cannot delete.
+    public let keysActWhileDisabled: Bool
     public let role: Role
     /// Conditions the host answers, and what the action is where one does not hold.
     public let requires: [ActionRequirement]
@@ -262,7 +355,7 @@ public struct FileActionContribution: Identifiable, Sendable, ClaimingEntry {
     private var bind: @MainActor @Sendable (FileActionContext) -> FileActionContext = { $0 }
 
     public init(id: String, placements: [FileActionPlacement], shortcut: KeyShortcut? = nil, keys: [ActionKey] = [],
-                role: Role = .normal, requires: [ActionRequirement] = [.filesInView], needs: [ActionNeed] = [],
+                keysActWhileDisabled: Bool = false, role: Role = .normal, requires: [ActionRequirement] = [.filesInView], needs: [ActionNeed] = [],
                 separatorFollowsVisibility: Bool = false, standardCommand: StandardCommand? = nil,
                 title: @escaping @MainActor @Sendable (FileActionContext) -> String,
                 symbol: (@MainActor @Sendable (FileActionContext) -> String)? = nil,
@@ -277,7 +370,7 @@ public struct FileActionContribution: Identifiable, Sendable, ClaimingEntry {
                 perform: (@MainActor @Sendable (FileActionContext) async throws -> Void)? = nil,
                 act: (@MainActor @Sendable (FileActionContext) throws -> Void)? = nil) {
         self.id = id; self.placements = placements; self.shortcut = shortcut; self.keys = keys
-        self.role = role; self.requires = requires; self.needs = needs
+        self.keysActWhileDisabled = keysActWhileDisabled; self.role = role; self.requires = requires; self.needs = needs
         self.separatorFollowsVisibility = separatorFollowsVisibility; self.standardCommand = standardCommand
         self.title = title; self.symbol = symbol; self.tint = tint
         self.help = help; self.accessibilityLabel = accessibilityLabel; self.variants = variants; self.visible = isVisible
@@ -311,13 +404,30 @@ public struct FileActionContribution: Identifiable, Sendable, ClaimingEntry {
         return needs.filter { !$0.isMet(context) }.map(\.name)
     }
 
-    /// What it claims among the actions of one realm: its key equivalent and each of its keys at its place. Two actions
-    /// that would answer one key in one place clash, and the kernel refuses the later plugin, as it refuses an id given
-    /// twice.
+    /// What it claims: each key press it could answer, in each part of a screen and each state where it could. Two
+    /// actions clash when one press, in one state of one screen, could be answered by both, whatever realm, place or
+    /// placement each came from: the kernel refuses the later plugin, as it refuses an id given twice. Each claim reads
+    /// as its key, such as ⌘F, with where and when after a unit separator.
     public var claims: Set<String> {
-        var claims = Set(keys.map { "key \(Self.describe($0.key, $0.modifiers)) at \($0.place)" })
-        if let shortcut { claims.insert("shortcut \(Self.describe(shortcut.key, shortcut.modifiers))") }
+        var claims = Set<String>()
+        for key in keys {
+            for cell in PressCell.cells(key.place.regions, key.conditions) { claims.insert(Self.claim(key.key, key.modifiers, cell)) }
+        }
+        if let shortcut {
+            for cell in PressCell.cells(PressRegion.allCases, []) { claims.insert(Self.claim(shortcut.key, shortcut.modifiers, cell)) }
+        }
         return claims
+    }
+
+    private static func claim(_ key: Key, _ modifiers: KeyModifiers, _ cell: PressCell) -> String {
+        describe(key, modifiers) + "\u{1F}" + cell.description
+    }
+
+    /// Why it cannot be given: placed where a button is drawn by its symbol alone, with no symbol.
+    public var refusal: String? {
+        guard symbol == nil else { return nil }
+        let roles = Set(placements.map(\.role)).filter(\.needsSymbol).map { "\($0)" }.sorted()
+        return roles.isEmpty ? nil : "it is placed at \(roles.joined(separator: ", ")), where an action is drawn by its symbol, and gives none."
     }
 
     /// A key with its modifiers as a person reads it, such as ⇧⌘F.
@@ -360,7 +470,8 @@ public struct FileActionContribution: Identifiable, Sendable, ClaimingEntry {
         let (visible, enabled, isChecked, confirmation) = (self.visible, self.enabled, self.isChecked, self.confirmation)
         let (perform, act) = (self.perform, self.act)
         var copy = FileActionContribution(
-            id: id, placements: placements, shortcut: shortcut, keys: keys, role: role, requires: requires, needs: needs,
+            id: id, placements: placements, shortcut: shortcut, keys: keys, keysActWhileDisabled: keysActWhileDisabled, role: role,
+            requires: requires, needs: needs,
             separatorFollowsVisibility: separatorFollowsVisibility, standardCommand: standardCommand,
             title: { @MainActor @Sendable in title(bind($0)) },
             symbol: symbol.map { symbol in { @MainActor @Sendable in symbol(bind($0)) } },
@@ -385,6 +496,12 @@ public struct FileActionContribution: Identifiable, Sendable, ClaimingEntry {
         if let question = confirmation?(context), !(await context.host.confirm(question)) { return }
         try context.checkStillOffered()
         try await perform(context)
+    }
+
+    /// Runs the action for a key it owns: as `start` when it is enabled, or when its keys act while it is disabled;
+    /// otherwise the key stays its own and nothing happens.
+    @MainActor public func press(_ context: FileActionContext) {
+        if keysActWhileDisabled || isEnabled(context) { start(context) }
     }
 
     /// Runs the action from a click or a key: at once when it asks nothing and finishes at once, so the click has
@@ -578,6 +695,31 @@ public struct PlacedAction: Identifiable {
     /// The action that takes `.primary` for a target: the first that shows for it.
     public func primary(_ context: (FileActionPlacement) -> FileActionContext) -> PlacedAction? {
         shown(at: .primary, context: context).first
+    }
+
+    /// A row's menu: the row's primary action, run from the menu as a menu item, set apart from the items placed at
+    /// `.rowMenu`, which follow their order. Each app puts the primary where its row menus always had it.
+    public func rowMenu(_ context: (FileActionPlacement) -> FileActionContext) -> (primary: PlacedAction?, items: [PlacedAction]) {
+        let place = FileActionPlacement.rowMenu(order: 0, separatorBefore: false)
+        let rowContext = context(place)
+        let primary = items(for: .primary).first { action, _ in action.isVisible(rowContext) }
+            .map { action, _ in PlacedAction(action: action, placement: place, context: rowContext) }
+        return (primary, shown(at: place, context: context).filter { $0.action.id != primary?.action.id })
+    }
+
+    /// The actions whose shortcut the screen itself takes: those with a shortcut that no item takes, where
+    /// `takesShortcut` says which placements' items take their action's shortcut in the app, such as the Mac's menu bar,
+    /// and that show and can act for the file on show or the files chosen now. A key press reaches each app's screen
+    /// first for these.
+    public func screenShortcuts(takenBy takesShortcut: (FileActionPlacement) -> Bool,
+                                context: (FileActionPlacement) -> FileActionContext) -> [PlacedAction] {
+        actions.compactMap { action in
+            guard action.shortcut != nil, !action.placements.contains(where: takesShortcut) else { return nil }
+            let placement = FileActionPlacement.key(.window)
+            let context = context(placement)
+            guard action.isVisible(context), action.isEnabled(context) else { return nil }
+            return PlacedAction(action: action, placement: placement, context: context)
+        }
     }
 
     /// The actions that own a key at `place`, in contribution order, whatever their conditions: `matches` says

@@ -192,9 +192,8 @@ private func changed(_ before: [String: UInt64], _ after: [String: UInt64]) -> S
       // the Mac; a row here gives neither their service, so neither shows (as `everyMobilePlaceOffersTheSameActionsAsRecorded`
       // reads from the screens).
       let menu = actions.items(for: .rowMenu(order: 0, separatorBefore: false)).map(\.action)
-      let primary = { (action: FileActionContribution) in action.placements.contains(.primary) }
       #expect(
-        (menu.filter { !primary($0) } + menu.filter(primary)).map(\.id)
+        (menu + actions.items(for: .primary).map(\.action)).map(\.id)
           == ["open-companion", "follow", "export", "pin-place", "delete", "open"], "\(round)")
       #expect(actions.items(for: .viewerBar(order: 0)).map(\.action.id) == ["pin-place", "delete"], "\(round)")
       #expect(actions.items(for: .primary).map(\.action.id) == ["open"], "\(round)")

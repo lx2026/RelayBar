@@ -12,20 +12,13 @@ enum SampleKindPlugin {
   static let kind = FileKindDefinition(
     id: "test-sample-kind", extensions: [ext], viewer: viewer, title: "Sample", typeName: { _ in "Sample" },
     words: { "\($0) sample" }, chip: { _ in "SMPL" }, symbol: "testtube.2", listGlyph: "testtube.2", group: .documents)
-  /// Its own file action, for files of its kind, with its placements listed once by role: the app menu's Media menu,
-  /// a row's menu, the viewer's bar and its menu, which takes its shortcut where no menu bar does, and S in the viewer.
-  /// Each app draws it where it has each role, after the app's own. Running it counts, so a test sees it ran; it opens
-  /// nothing.
+  /// Its own file action, for files of its kind, in the smallest form a plugin adds one: one placement, a row's menu,
+  /// and one shortcut. Nothing names an app: each app draws it in its rows' menus after the app's own and takes the
+  /// shortcut wherever it has a keyboard. Running it counts, so a test sees it ran; it opens nothing.
   static let action = FileActionContribution(
-    id: "test-sample-action",
-    placements: [.appMenu(.media, group: 3, order: 0), .rowMenu(order: 9, separatorBefore: true), .viewerBar(order: 9),
-                 .viewerMenu(order: 11, separatorBefore: true, keyed: true)],
-    shortcut: KeyShortcut("s", modifiers: [.control, .option, .command]),
-    keys: [ActionKey("s", at: .viewer)],
-    title: { _ in "Sample Action" },
-    symbol: { _ in "testtube.2" },
-    isVisible: { context in context.targets.contains { $0.file?.kind == kind.id } },
-    act: { _ in runs += 1 })
+    id: "test-sample-action", placements: [.rowMenu(order: 9, separatorBefore: true)],
+    shortcut: KeyShortcut("s", modifiers: [.control, .option, .command]), title: { _ in "Sample Action" },
+    isVisible: { context in context.targets.contains { $0.file?.kind == kind.id } }, act: { _ in runs += 1 })
   @MainActor static var runs = 0
   /// The kind, and at the app's root the feature that gives the action: one entry in an app's plugins list mounts both.
   static let plugin = ReaderPlugin(shared: ReaderExtension(id: "test-sample", kinds: [kind]), appFeatures: { place in

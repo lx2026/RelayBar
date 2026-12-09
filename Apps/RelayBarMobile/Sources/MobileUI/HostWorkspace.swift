@@ -103,6 +103,9 @@ struct HostWorkspace: View, WorkspaceViews {
   @State private var allRecent = false
   @State fileprivate var go = false
   @State fileprivate var message = ""
+  /// The questions its places' menus, the folder's bar and a folder that failed ask before an action goes on: the
+  /// workspace shows them and answers each, no once it goes away.
+  @ObservedObject var placeQuestions: ActionQuestions
   var homePath: String? { profiles.value.homeFolders?[profile.id] }
   var resolvers: [LocationResolver] {
     core.runtime.contributions(Locations.self, realm: profile.realm).entries
@@ -121,6 +124,7 @@ struct HostWorkspace: View, WorkspaceViews {
     moreImages = core.runtime.port(MoreImageFormats.self, realm: profile.realm)
     dataSaving = core.runtime.port(DataSaving.self, realm: profile.realm)
     pinnedPlaces = core.runtime.port(PinnedPlaces.self, realm: profile.realm)
+    placeQuestions = .workspace(profile.id)
     self.core = core
     self.profile = profile
     self.profiles = profiles
@@ -167,7 +171,7 @@ struct HostWorkspace: View, WorkspaceViews {
   }
   /// The actions a place offers at `placement` now, in order.
   func placeActions(_ registry: FileActionRegistry, _ place: Place, at placement: FileActionPlacement) -> [PlacedAction] {
-    let host = MobileActionHost(questions: ActionQuestions(), failure: { message = $0 })
+    let host = MobileActionHost(questions: placeQuestions, failure: { message = $0 })
     return MobileActionHost.shown(registry, at: placement, scope(place), host: host)
   }
   func choosePlace(_ place: Place?) {
@@ -317,6 +321,7 @@ struct HostWorkspace: View, WorkspaceViews {
       .environment(\.hostHouseForm, appearance.value ?? .standard)
     #endif
     .onDisappear { servicePages.suspend() }
+    .modifier(ActionQuestionDialog(questions: placeQuestions))
     .background {
       Button("File Search", action: showLocation).keyboardShortcut("o").opacity(0).accessibilityHidden(true)
     }
@@ -766,7 +771,7 @@ struct GoPage: View {
                 }
               }
             if query.isEmpty, let path = folderPath {
-              workspace.placeButtons(.init(path: path, directory: true), at: .viewerBar(order: 0))
+              workspace.placeButtons(.init(path: path, directory: true), at: .folderBar(order: 0))
             }
             if !query.isEmpty || workspace.searchingReader {
               Button("Cancel") {
@@ -1158,13 +1163,12 @@ struct PlaceActionButtons: View {
   let placement: FileActionPlacement
   var body: some View {
     Entries(registry: workspace.core.runtime.contributions(ReaderKeys.FileActions.self, realm: workspace.profile.realm)) { entries in
+      // Each by its symbol: an action placed here without one is refused when it is given.
       ForEach(workspace.placeActions(FileActionRegistry(entries), place, at: placement)) { item in
-        if let symbol = item.action.symbol {
-          IconButton(
-            label: item.action.accessibilityLabel?(item.context) ?? item.action.title(item.context),
-            symbol: symbol(item.context), circle: false
-          ) { item.action.start(item.context) }
-        }
+        IconButton(
+          label: item.action.accessibilityLabel?(item.context) ?? item.action.title(item.context),
+          symbol: item.action.symbol?(item.context) ?? "", circle: false
+        ) { item.action.start(item.context) }
       }
     }
   }
