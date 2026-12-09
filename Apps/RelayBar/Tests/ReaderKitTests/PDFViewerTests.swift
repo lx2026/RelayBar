@@ -454,7 +454,7 @@ final class PDFViewerTests: XCTestCase {
     let (view, window) = openPages(first, size: NSSize(width: 800, height: 600), sizedFirst: true)
     defer { window.orderOut(nil); window.contentView = nil }
     let fitted = view.scaleFactor
-    XCTAssertEqual(fitted, try XCTUnwrap(view.fit.fitted), accuracy: 0.001, "fitted to the column")
+    XCTAssertEqual(fitted, (view.columnWidth - 40) / 612, accuracy: 0.001, "fitted to the column less its sides")
     XCTAssertEqual(view.minScaleFactor, fitted / 4, accuracy: 0.0001, "the smallest is a quarter of the fit")
     XCTAssertEqual(view.maxScaleFactor, 8, accuracy: 0.0001, "the largest is eight times actual size")
 
@@ -466,7 +466,7 @@ final class PDFViewerTests: XCTestCase {
 
     window.setContentSize(NSSize(width: 1000, height: 600))
     window.contentView?.layoutSubtreeIfNeeded()
-    XCTAssertGreaterThan(view.scaleFactor, fitted * 1.2, "a wider column fits it again")
+    XCTAssertEqual(view.scaleFactor, (view.columnWidth - 40) / 612, accuracy: 0.001, "a wider column fits it again")
 
     view.zoomIn(nil)
     let zoomed = view.scaleFactor
@@ -474,6 +474,29 @@ final class PDFViewerTests: XCTestCase {
     window.setContentSize(NSSize(width: 700, height: 600))
     window.contentView?.layoutSubtreeIfNeeded()
     XCTAssertEqual(view.scaleFactor, zoomed, accuracy: 0.001, "once zoomed, a change of width leaves the zoom")
+  }
+
+  /// RelayBar's paper around a PDF's pages: 20 points at the sides and between pages, 16 above the first page, in
+  /// both appearances; and a newly opened PDF shows the top of its first page, whether the view had its size first.
+  func testAPDFsPagesHaveTheReadersMarginsAndOpenAtTheTopOfTheFirstPage() async throws {
+    QuietWindow.prepareTestProcess()
+    for size in [NSSize(width: 800, height: 600), NSSize(width: 1240, height: 900)] {
+      for sizedFirst in [true, false] {
+        for appearance in [NSAppearance.Name.aqua, .darkAqua] {
+          let document = try XCTUnwrap(PDFDocument(data: PDFFixtures.long(6)))
+          let (view, window) = openPages(document, size: size, sizedFirst: sizedFirst, appearance: appearance)
+          defer { window.orderOut(nil); window.contentView = nil }
+          let label = "\(Int(size.width))×\(Int(size.height)), \(sizedFirst ? "sized first" : "sized after"), \(appearance.rawValue)"
+          let one = try pageFrame(0, in: view)
+          let two = try pageFrame(1, in: view)
+          XCTAssertEqual(one.minX, 20, accuracy: 1, "left side, \(label)")
+          XCTAssertEqual(view.columnWidth - one.maxX, 20, accuracy: 1, "right side, \(label)")
+          XCTAssertEqual(one.minY, 16, accuracy: 1, "above page 1, \(label)")
+          XCTAssertEqual(two.minY - one.maxY, 20, accuracy: 1, "between pages, \(label)")
+          XCTAssertGreaterThanOrEqual(one.minY, 0, "the top of page 1 is on show, \(label)")
+        }
+      }
+    }
   }
 
   private func pdfView(in view: NSView) -> ReaderPDFView? {

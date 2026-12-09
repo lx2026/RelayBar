@@ -264,7 +264,7 @@ enum PDFRail { case none, details, outline }
 /// person zooms it (`PDFFit`). A link is followed only as a link in a host's page is (`PDFLinkPolicy`).
 final class ReaderPDFView: PDFView {
   let links = PDFLinkPolicy()
-  let fit = PDFFit(margins: nil)
+  let fit = PDFFit(margins: .reader)
   /// Set by a new document until the view has a width to fit it to and its first page's top is on show.
   private var opening = false
   private var fittedWidth: CGFloat = 0
@@ -300,7 +300,18 @@ final class ReaderPDFView: PDFView {
     guard fitted else { return }
     fittedWidth = width
     layoutDocumentView()
-    opening = false
+    if opening {
+      opening = false
+      showTop()
+    }
+  }
+
+  /// Scrolls to the top of the column, with the paper above the first page on show.
+  func showTop() {
+    guard let documentView, let clip = documentView.enclosingScrollView?.contentView else { return }
+    let top = documentView.isFlipped ? 0 : max(documentView.frame.height - clip.bounds.height, 0)
+    clip.scroll(to: NSPoint(x: clip.bounds.minX, y: top))
+    documentView.enclosingScrollView?.reflectScrolledClipView(clip)
   }
   /// False while the pages are hidden behind a message or a picture, so nothing pictures them as on screen.
   var onShow = true
