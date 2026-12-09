@@ -34,13 +34,15 @@ actor RemoteCallGate {
 
   /// Fails when `body` has not finished within `timeout`. Cancelling the caller cancels `body` and still waits for it,
   /// so a withdrawal drains it; only the timeout ends the wait early, and the call given up on is handed to `retire`
-  /// to be cancelled and drained with the client's other retired work.
+  /// to be cancelled and drained with the client's other retired work. RelayBar's contracts throw only `HostError`,
+  /// and so does this.
   nonisolated static func bounded<Value: Sendable>(_ timeout: Duration?, retire: @Sendable (Task<Void, Never>) async -> Void,
-                                                   _ body: @escaping @Sendable () async throws -> Value) async throws -> Value {
+                                                   _ body: @escaping @Sendable () async throws(HostError) -> Value)
+    async throws(HostError) -> Value {
     guard let timeout else { return try await body() }
     let race = Race<Value>()
     let exchange = Task {
-      do { race.finish(.success(try await body())) } catch { race.finish(.failure(error)) }
+      do throws(HostError) { race.finish(.success(try await body())) } catch { race.finish(.failure(error)) }
     }
     let timer = Task {
       try? await Task.sleep(for: timeout)
@@ -56,12 +58,12 @@ actor RemoteCallGate {
   /// The first of a reply and a timeout to arrive; the other is ignored.
   private final class Race<Value: Sendable>: @unchecked Sendable {
     private let lock = NSLock()
-    private var outcome: Result<Value, Error>?
+    private var outcome: Result<Value, HostError>?
     private var lost = false
-    private var waiter: CheckedContinuation<Result<Value, Error>, Never>?
+    private var waiter: CheckedContinuation<Result<Value, HostError>, Never>?
     var timedOut: Bool { lock.withLock { lost } }
-    func finish(_ value: Result<Value, Error>, timedOut: Bool = false) {
-      let waiter: CheckedContinuation<Result<Value, Error>, Never>? = lock.withLock {
+    func finish(_ value: Result<Value, HostError>, timedOut: Bool = false) {
+      let waiter: CheckedContinuation<Result<Value, HostError>, Never>? = lock.withLock {
         guard outcome == nil else { return nil }
         outcome = value; lost = timedOut
         defer { self.waiter = nil }
@@ -69,9 +71,9 @@ actor RemoteCallGate {
       }
       waiter?.resume(returning: value)
     }
-    func result() async -> Result<Value, Error> {
+    func result() async -> Result<Value, HostError> {
       await withCheckedContinuation { continuation in
-        let ready: Result<Value, Error>? = lock.withLock {
+        let ready: Result<Value, HostError>? = lock.withLock {
           if let outcome { return outcome }
           waiter = continuation
           return nil

@@ -308,8 +308,10 @@ public actor RelayRemoteClient: RemoteLibraryServing, RemoteFileReading, RemoteP
       return current.listingID
     }
     let id = try listings.latest(source: remote.source.id, path: path).map { try listingID(in: $0) } ?? remote.listingID
-    do { return try await call { try await body($0, id) } }
-    catch let error as HostError where error.reason == .staleDownload {
+    switch try await attempt({ try await body($0, id) }) {
+    case .success(let value): return value
+    case .failure(let refusal) where refusal.reason != .staleDownload: throw refusal
+    case .failure:
       try Task.checkCancellation()
       let result = try await renew(source: remote.source, path: path, key: key)
       try Task.checkCancellation()
@@ -378,9 +380,9 @@ public actor RelayRemoteClient: RemoteLibraryServing, RemoteFileReading, RemoteP
       }
       return current.listingID
     }
-    func send(_ listingID: UUID) async throws -> UUID? {
+    func send(_ listingID: UUID) async throws -> Result<UUID?, HostError> {
       let root = remote.archiveRoot ?? root
-      return try await call(change: true) {
+      return try await attempt(change: true) {
         try await $0.mutations.change(change, sourceID: remote.source.id, root: root, listingID: listingID, name: remote.entry.name,
                             path: remote.entry.path, recordID: remote.recordID)
       }
@@ -388,9 +390,11 @@ public actor RelayRemoteClient: RemoteLibraryServing, RemoteFileReading, RemoteP
     var listingID = remote.listingID
     if change != .restore, let latest = listings.latest(source: remote.source.id, path: parent) { listingID = try currentListing(latest) }
     let record: UUID?
-    do { record = try await send(listingID) }
-    catch let error as HostError where error.reason == .staleDownload && change != .restore {
-      record = try await send(try currentListing(try await renew(source: remote.source, path: parent, key: listingKey)))
+    switch try await send(listingID) {
+    case .success(let value): record = value
+    case .failure(let refusal) where refusal.reason == .staleDownload && change != .restore:
+      record = try await send(try currentListing(try await renew(source: remote.source, path: parent, key: listingKey))).get()
+    case .failure(let refusal): throw refusal
     }
     validatedPreviews.removeAll()
     return record
@@ -414,13 +418,15 @@ public actor RelayRemoteClient: RemoteLibraryServing, RemoteFileReading, RemoteP
         guard let source = chunk.first?.remote?.source,
               chunk.allSatisfy({ $0.remote?.source == source }) else { throw HostError("Choose assets from one remote host.") }
         let batchRoot = chunk.first?.remote?.archiveRoot ?? root
-        func send(_ photos: [PhotoItem]) async throws -> [HostDeleteOutcome] {
+        func send(_ photos: [PhotoItem]) async throws -> Result<[HostDeleteOutcome], HostError> {
           let targets = photos.compactMap { $0.remote.map { HostDeleteTarget(listingID: $0.listingID, path: $0.entry.path, recordID: $0.recordID) } }
-          return try await call(change: true) { try await $0.mutations.delete(sourceID: source.id, root: batchRoot, targets: targets) }
+          return try await attempt(change: true) { try await $0.mutations.delete(sourceID: source.id, root: batchRoot, targets: targets) }
         }
         let outcomes: [HostDeleteOutcome]
-        do { outcomes = try await send(chunk) }
-        catch let error as HostError where error.reason == .staleDelete {
+        switch try await send(chunk) {
+        case .success(let value): outcomes = value
+        case .failure(let refusal) where refusal.reason != .staleDelete: throw refusal
+        case .failure:
           // The broker rejected the entire request before starting; renew each expired directory once.
           var current: [PhotoItem] = []
           if chunk.first?.archiveID != nil { current = try await archivedAssets(source: source, root: batchRoot) }
@@ -437,7 +443,7 @@ public actor RelayRemoteClient: RemoteLibraryServing, RemoteFileReading, RemoteP
             }
             return newer
           }
-          outcomes = try await send(renewed)
+          outcomes = try await send(renewed).get()
         }
         guard outcomes.count == chunk.count,
               Set(outcomes.map(\.path)) == Set(chunk.compactMap { $0.remote?.entry.path }) else {
@@ -546,21 +552,37 @@ public actor RelayRemoteClient: RemoteLibraryServing, RemoteFileReading, RemoteP
       return value
     } catch { await gate.leave(lane); throw error }
   }
-  /// One call to the session. An error that says the session ended is told to the link; a change that is cancelled
-  /// says so, since some of it may have happened. Every call that reaches a host is bounded by the client's deadline,
-  /// except a transfer, which reports its bytes until it ends.
+  /// One call to the session, failing with RelayBar's refusal as it gave it. A change that is cancelled says so, since
+  /// some of it may have happened. Every call that reaches a host is bounded by the client's deadline, except a
+  /// transfer, which reports its bytes until it ends.
   func call<Value: Sendable>(bounded: Bool = true, deadline chosen: Duration? = nil, change: Bool = false,
                              _ body: @escaping @MainActor @Sendable (RemoteHost) async throws -> Value) async throws -> Value {
+    try await attempt(bounded: bounded, deadline: chosen, change: change, body).get()
+  }
+  /// One call to the session, with RelayBar's refusal returned as the typed value it is, so a caller can answer a
+  /// reason without a cast. A call RelayBar reports cancelled is this client's own cancellation and is thrown as such.
+  func attempt<Value: Sendable>(bounded: Bool = true, deadline chosen: Duration? = nil, change: Bool = false,
+                                _ body: @escaping @MainActor @Sendable (RemoteHost) async throws -> Value)
+    async throws -> Result<Value, HostError> {
     guard !stopped else { throw CancellationError() }
     try Task.checkCancellation()
     let host = host
-    do {
-      let value = try await RemoteCallGate.bounded(bounded ? chosen ?? deadline : nil, retire: { await self.retire($0) }) { try await body(host) }
-      guard !stopped else { throw CancellationError() }
-      try Task.checkCancellation()
-      return value
-    } catch is CancellationError where change {
-      throw HostError("Remote change was interrupted. Refresh to check which files remain before trying again.")
+    let outcome: Result<Value, HostError>
+    do throws(HostError) {
+      outcome = .success(try await RemoteCallGate.bounded(bounded ? chosen ?? deadline : nil, retire: { await self.retire($0) }) {
+        () async throws(HostError) -> Value in try await HostError.across { try await body(host) }
+      })
+    } catch { outcome = .failure(error) }
+    let cancelled: Bool
+    switch outcome {
+    case .failure(let refusal): cancelled = refusal.reason == .cancelled
+    case .success: cancelled = stopped || Task.isCancelled
     }
+    guard !cancelled else {
+      if change { throw HostError("Remote change was interrupted. Refresh to check which files remain before trying again.") }
+      throw CancellationError()
+    }
+    return outcome
   }
+
 }

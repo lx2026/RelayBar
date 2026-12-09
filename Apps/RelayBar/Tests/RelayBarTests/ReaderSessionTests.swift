@@ -41,7 +41,7 @@ final class ReaderSessionTests: XCTestCase {
             _ = try await session.home(sourceID: String(repeating: "0", count: 64))
             XCTFail("A host RelayBar does not keep was asked")
         } catch {
-            XCTAssertEqual((error as? HostError)?.message, "Choose a saved host.")
+            XCTAssertEqual(error.message, "Choose a saved host.")
         }
         await client.shutdown()
         session.close()

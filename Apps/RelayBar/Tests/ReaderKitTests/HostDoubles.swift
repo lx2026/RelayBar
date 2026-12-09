@@ -12,15 +12,17 @@ import Foundation
                    hosts: @escaping @Sendable (String) async throws -> Void = { _ in }) {
     catalogAnswer = catalog; hostsAnswer = hosts
   }
-  func catalog() async throws -> HostCatalog { try await catalogAnswer() }
-  func addHost(name: String, sshHost: String) async throws -> HostSource {
-    try await hostsAnswer("addHost")
-    return HostSource(id: String(repeating: "d", count: 64), name: name.isEmpty ? sshHost : name)
+  func catalog() async throws(HostError) -> HostCatalog { try await HostError.across { try await catalogAnswer() } }
+  func addHost(name: String, sshHost: String) async throws(HostError) -> HostSource {
+    try await HostError.across {
+      try await hostsAnswer("addHost")
+      return HostSource(id: String(repeating: "d", count: 64), name: name.isEmpty ? sshHost : name)
+    }
   }
-  func removeHost(sourceID: String) async throws { try await hostsAnswer("removeHost") }
-  func recordOpen(sourceID: String, path: String) async throws { try await hostsAnswer("recordOpen") }
-  func removeRecent(id: UUID) async throws { try await hostsAnswer("removeRecent") }
-  func clearRecents() async throws { try await hostsAnswer("clearRecents") }
+  func removeHost(sourceID: String) async throws(HostError) { try await HostError.across { try await hostsAnswer("removeHost") } }
+  func recordOpen(sourceID: String, path: String) async throws(HostError) { try await HostError.across { try await hostsAnswer("recordOpen") } }
+  func removeRecent(id: UUID) async throws(HostError) { try await HostError.across { try await hostsAnswer("removeRecent") } }
+  func clearRecents() async throws(HostError) { try await HostError.across { try await hostsAnswer("clearRecents") } }
 }
 
 @MainActor final class BrowsingDouble: RemoteBrowsingServing {
@@ -37,19 +39,23 @@ import Foundation
   nonisolated static func listing(_ entries: [HostEntry]) -> BrowsingDouble {
     BrowsingDouble(list: { _, _, _, _ in HostListing(id: UUID(), entries: entries) })
   }
-  func home(sourceID: String) async throws -> String { try await homeAnswer(sourceID) }
-  func list(sourceID: String, path: String, openLibrary: Bool, recheck: Bool) async throws -> HostListing {
-    try await listAnswer(sourceID, path, openLibrary, recheck)
+  func home(sourceID: String) async throws(HostError) -> String { try await HostError.across { try await homeAnswer(sourceID) } }
+  func list(sourceID: String, path: String, openLibrary: Bool, recheck: Bool) async throws(HostError) -> HostListing {
+    try await HostError.across {
+      try await listAnswer(sourceID, path, openLibrary, recheck)
+    }
   }
-  func documentStats(sourceID: String, root: String, paths: [String]) async throws -> [HostEntry] { try await statsAnswer(root, paths) }
+  func documentStats(sourceID: String, root: String, paths: [String]) async throws(HostError) -> [HostEntry] { try await HostError.across { try await statsAnswer(root, paths) } }
 }
 
 @MainActor final class PreviewDouble: RemoteMediaPreviewServing {
   typealias Preview = @Sendable (_ listingID: UUID, _ path: String, _ pixels: Int, _ fingerprint: String?) async throws -> HostPreview
   private let previewAnswer: Preview
   nonisolated init(preview: @escaping Preview = { _, _, _, _ in throw HostError("No preview expected.") }) { previewAnswer = preview }
-  func preview(listingID: UUID, name: String, path: String, pixels: Int, fingerprint: String?) async throws -> HostPreview {
-    try await previewAnswer(listingID, path, pixels, fingerprint)
+  func preview(listingID: UUID, name: String, path: String, pixels: Int, fingerprint: String?) async throws(HostError) -> HostPreview {
+    try await HostError.across {
+      try await previewAnswer(listingID, path, pixels, fingerprint)
+    }
   }
 }
 
@@ -65,12 +71,16 @@ import Foundation
     changeAnswer = change; archivedAnswer = archived; deleteAnswer = delete
   }
   func change(_ change: HostChange, sourceID: String, root: String, listingID: UUID, name: String, path: String,
-              recordID: UUID?) async throws -> UUID? {
-    try await changeAnswer(change, listingID, path, recordID)
+              recordID: UUID?) async throws(HostError) -> UUID? {
+    try await HostError.across {
+      try await changeAnswer(change, listingID, path, recordID)
+    }
   }
-  func archived(sourceID: String, root: String) async throws -> HostArchive { try await archivedAnswer(root) }
-  func delete(sourceID: String, root: String, targets: [HostDeleteTarget]) async throws -> [HostDeleteOutcome] {
-    try await deleteAnswer(root, targets)
+  func archived(sourceID: String, root: String) async throws(HostError) -> HostArchive { try await HostError.across { try await archivedAnswer(root) } }
+  func delete(sourceID: String, root: String, targets: [HostDeleteTarget]) async throws(HostError) -> [HostDeleteOutcome] {
+    try await HostError.across {
+      try await deleteAnswer(root, targets)
+    }
   }
 }
 
@@ -87,16 +97,22 @@ import Foundation
     fetchAnswer = fetch; uploadAnswer = upload; downloadAnswer = download
   }
   func fetch(listingID: UUID, name: String, path: String, into directory: URL,
-             progress: @escaping @Sendable (Int64) -> Void) async throws -> URL {
-    try await fetchAnswer(listingID, name, path, directory, progress)
+             progress: @escaping @Sendable (Int64) -> Void) async throws(HostError) -> URL {
+    try await HostError.across {
+      try await fetchAnswer(listingID, name, path, directory, progress)
+    }
   }
   func upload(_ file: URL, sourceID: String, folder: String, replacing: Bool,
-              progress: @escaping @Sendable (Int64, Int64?) -> Void) async throws {
-    try await uploadAnswer(folder, file, progress)
+              progress: @escaping @Sendable (Int64, Int64?) -> Void) async throws(HostError) {
+    try await HostError.across {
+      try await uploadAnswer(folder, file, progress)
+    }
   }
   func download(sourceID: String, path: String, directory: Bool, to destination: URL,
-                progress: @escaping @Sendable (Int64, Int64?) -> Void) async throws {
-    try await downloadAnswer(path, destination, progress)
+                progress: @escaping @Sendable (Int64, Int64?) -> Void) async throws(HostError) {
+    try await HostError.across {
+      try await downloadAnswer(path, destination, progress)
+    }
   }
 }
 
@@ -110,10 +126,12 @@ import Foundation
                    comments: @escaping Comments = { _, _, _, _ in throw HostError("No comments expected.") }) {
     namesAnswer = names; searchAnswer = search; commentsAnswer = comments
   }
-  func names(libraryID: UUID) async throws -> HostNames { try await namesAnswer(libraryID) }
-  func search(libraryID: UUID, query: String) async throws -> HostSearchResult { try await searchAnswer(libraryID, query) }
-  func comments(libraryID: UUID, document: String, text: String?, expected: String?) async throws -> HostComments {
-    try await commentsAnswer(libraryID, document, text, expected)
+  func names(libraryID: UUID) async throws(HostError) -> HostNames { try await HostError.across { try await namesAnswer(libraryID) } }
+  func search(libraryID: UUID, query: String) async throws(HostError) -> HostSearchResult { try await HostError.across { try await searchAnswer(libraryID, query) } }
+  func comments(libraryID: UUID, document: String, text: String?, expected: String?) async throws(HostError) -> HostComments {
+    try await HostError.across {
+      try await commentsAnswer(libraryID, document, text, expected)
+    }
   }
 }
 

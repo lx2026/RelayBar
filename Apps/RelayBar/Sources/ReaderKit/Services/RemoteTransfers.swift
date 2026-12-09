@@ -61,8 +61,8 @@ extension RelayRemoteClient: RemoteTransferring, RemoteHostServing {
   /// once, as a fetch does.
   private func transfer(source: HostSource, listed folder: String, stale: HostError.Reason,
                         _ body: @escaping @MainActor @Sendable (RemoteHost) async throws -> Void) async throws {
-    do { try await call(bounded: false, body) }
-    catch let error as HostError where error.reason == stale {
+    if case .failure(let refusal) = try await attempt(bounded: false, body) {
+      guard refusal.reason == stale else { throw refusal }
       try Task.checkCancellation()
       let asked = Date()
       listings.record(try await list(source: source, path: folder), source: source.id, path: folder, askedAt: asked)

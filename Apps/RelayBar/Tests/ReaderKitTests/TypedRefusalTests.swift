@@ -21,6 +21,30 @@ final class TypedRefusalTests: XCTestCase {
     RelayRemoteClient(kinds: BuiltInKinds.catalog, host: host.fixture, cacheRoot: scratch.appendingPathComponent("cache"))
   }
 
+  // MARK: The seam's one error type
+
+  /// RelayBar lets only its refusal across. A call it reports cancelled reaches the reader as the reader's own
+  /// cancellation, which it never shows; any other refusal arrives as RelayBar gave it, reason and words.
+  func testACancelledCallReachesTheReaderAsItsOwnCancellationAndARefusalKeepsItsReason() async throws {
+    let cancelled = RelayRemoteClient(kinds: BuiltInKinds.catalog, host: .doubles(browsing: BrowsingDouble(home: { _ in
+      throw CancellationError()
+    })), cacheRoot: scratch.appendingPathComponent("cancelled"))
+    do { _ = try await cancelled.home(source); XCTFail("A cancelled call has no answer") }
+    catch { XCTAssertTrue(error is CancellationError, "\(error)") }
+    await cancelled.shutdown()
+
+    let busy = RelayRemoteClient(kinds: BuiltInKinds.catalog, host: .doubles(browsing: BrowsingDouble(home: { _ in
+      throw HostError("Every lane is in use.", reason: .busy)
+    })), cacheRoot: scratch.appendingPathComponent("busy"))
+    do { _ = try await busy.home(source); XCTFail("A refused call has no answer") }
+    catch {
+      let refusal = try XCTUnwrap(error as? HostError, "\(error)")
+      XCTAssertEqual(refusal.reason, .busy)
+      XCTAssertEqual(refusal.message, "Every lane is in use.")
+    }
+    await busy.shutdown()
+  }
+
   // MARK: Delete after a stale listing
 
   func testADeleteRefusedAsStaleIsResentAfterRelistingWhateverTheWords() async throws {

@@ -32,13 +32,13 @@ import XCTest
         let ended = broker.openSession()
         let open = broker.openSession()
         ended.close()
-        do { _ = try ended.catalog(); XCTFail("An ended session was served") } catch let error as HostError {
+        do { _ = try ended.catalog(); XCTFail("An ended session was served") } catch {
             XCTAssertEqual(error.message, "RelayBar is closing."); XCTAssertEqual(error.reason, .ended)
         }
         XCTAssertEqual(try open.catalog().sources.count, 1)
         broker.stop()
         for _ in 0..<2 {
-            do { _ = try open.catalog(); XCTFail("A session was served after stopping") } catch let error as HostError {
+            do { _ = try open.catalog(); XCTFail("A session was served after stopping") } catch {
                 XCTAssertEqual(error.message, "RelayBar is closing."); XCTAssertEqual(error.reason, .ended)
             }
             broker.stop()

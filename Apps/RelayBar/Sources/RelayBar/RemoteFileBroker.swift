@@ -219,286 +219,320 @@ final class RemoteFileBroker {
         /// Ends the session: its libraries are forgotten and its work stops now.
         func close() { broker?.endSession(self) }
 
-        func catalog() throws -> HostCatalog {
-            let broker = try admitted()
-            let tunnels = broker.tunnels()
-            let servers = broker.catalog.servers(from: tunnels)
-            return HostCatalog(
-                sources: servers.map(broker.source),
-                removableSources: servers.filter { broker.catalog.savedServerID(for: $0) != nil }.map(RemoteFileBroker.sourceID),
-                locations: broker.catalog.recentLocations(from: tunnels).map { location in
-                    HostLocation(id: location.id, source: broker.source(location.server), path: location.path)
-                },
-                opened: broker.catalog.recentLocationOpenedDates())
-        }
-
-        func home(sourceID: String) async throws -> String {
-            let broker = try admitted()
-            guard let server = broker.servers[sourceID] else { throw HostError("Choose a saved host.") }
-            return try await broker.run(self, on: sourceID) { service in try await service.home(server: server) }
-        }
-
-        func list(sourceID: String, path: String, openLibrary: Bool, recheck: Bool) async throws -> HostListing {
-            let broker = try admitted()
-            guard let server = broker.servers[sourceID], RemoteFileRules.validPath(path) else {
-                throw HostError("Choose a saved host and an absolute folder path.")
+        func catalog() throws(HostError) -> HostCatalog {
+            try HostError.acrossNow {
+                let broker = try admitted()
+                let tunnels = broker.tunnels()
+                let servers = broker.catalog.servers(from: tunnels)
+                return HostCatalog(
+                    sources: servers.map(broker.source),
+                    removableSources: servers.filter { broker.catalog.savedServerID(for: $0) != nil }.map(RemoteFileBroker.sourceID),
+                    locations: broker.catalog.recentLocations(from: tunnels).map { location in
+                        HostLocation(id: location.id, source: broker.source(location.server), path: location.path)
+                    },
+                    opened: broker.catalog.recentLocationOpenedDates())
             }
-            if recheck { limited.remove(sourceID) }
-            let wasLimited = limited.contains(sourceID)
-            return try await broker.run(self, on: sourceID) { [self] service in
-                var entries: [HostEntry], sftp: [PathKey: RemoteFileEntry]?
-                if wasLimited { (entries, sftp) = try await RemoteFileBroker.sftpListing(service, server, path) }
-                else {
-                    do {
-                        entries = try await service.readerAsset(server: server, input: HostAssetInput(action: "list", root: path)).entries ?? []
-                        sftp = nil
-                    } catch is ReaderHelperMissing {
-                        limited.insert(sourceID)
-                        (entries, sftp) = try await RemoteFileBroker.sftpListing(service, server, path)
-                    }
+        }
+
+        func home(sourceID: String) async throws(HostError) -> String {
+            try await HostError.across {
+                let broker = try admitted()
+                guard let server = broker.servers[sourceID] else { throw HostError("Choose a saved host.") }
+                return try await broker.run(self, on: sourceID) { service in try await service.home(server: server) }
+            }
+        }
+
+        func list(sourceID: String, path: String, openLibrary: Bool, recheck: Bool) async throws(HostError) -> HostListing {
+            try await HostError.across {
+                let broker = try admitted()
+                guard let server = broker.servers[sourceID], RemoteFileRules.validPath(path) else {
+                    throw HostError("Choose a saved host and an absolute folder path.")
                 }
-                try Task.checkCancellation()
-                guard entries.count <= PreviewLimits.entries else { throw HostError("This folder exceeds 10,000 entries. Open a smaller folder.") }
-                let listing = broker.keep(Listing(sourceID: sourceID, path: path, entries: entries, date: .now, sftp: sftp))
-                // Search and comments need the helper, so a host without one opens no library.
-                let library = sftp == nil && openLibrary && !ReaderReservedNames.isReserved(path: path)
-                    ? broker.openLibrary(sourceID, path, id) : nil
-                return HostListing(id: listing, entries: entries, libraryID: library, limited: sftp != nil)
+                if recheck { limited.remove(sourceID) }
+                let wasLimited = limited.contains(sourceID)
+                return try await broker.run(self, on: sourceID) { [self] service in
+                    var entries: [HostEntry], sftp: [PathKey: RemoteFileEntry]?
+                    if wasLimited { (entries, sftp) = try await RemoteFileBroker.sftpListing(service, server, path) }
+                    else {
+                        do {
+                            entries = try await service.readerAsset(server: server, input: HostAssetInput(action: "list", root: path)).entries ?? []
+                            sftp = nil
+                        } catch is ReaderHelperMissing {
+                            limited.insert(sourceID)
+                            (entries, sftp) = try await RemoteFileBroker.sftpListing(service, server, path)
+                        }
+                    }
+                    try Task.checkCancellation()
+                    guard entries.count <= PreviewLimits.entries else { throw HostError("This folder exceeds 10,000 entries. Open a smaller folder.") }
+                    let listing = broker.keep(Listing(sourceID: sourceID, path: path, entries: entries, date: .now, sftp: sftp))
+                    // Search and comments need the helper, so a host without one opens no library.
+                    let library = sftp == nil && openLibrary && !ReaderReservedNames.isReserved(path: path)
+                        ? broker.openLibrary(sourceID, path, id) : nil
+                    return HostListing(id: listing, entries: entries, libraryID: library, limited: sftp != nil)
+                }
             }
         }
 
-        func documentStats(sourceID: String, root: String, paths: [String]) async throws -> [HostEntry] {
-            let broker = try admitted()
-            guard let server = broker.servers[sourceID], RemoteFileRules.validPath(root), !paths.isEmpty,
-                  paths.count <= PreviewLimits.requests,
-                  paths.allSatisfy({ RemoteFileRules.validPath($0) && $0.isPath(inside: root) }) else {
-                throw HostError("Invalid document resources.")
-            }
-            var input = HostAssetInput(action: "documentStat", root: root); input.paths = paths
-            let wasLimited = limited.contains(sourceID)
-            return try await broker.run(self, on: sourceID) { [self] service in
-                if wasLimited { return try await RemoteFileBroker.sftpStats(service, server, paths) }
-                do { return try await service.readerAsset(server: server, input: input).entries ?? [] }
-                catch is ReaderHelperMissing {
-                    limited.insert(sourceID)
-                    return try await RemoteFileBroker.sftpStats(service, server, paths)
+        func documentStats(sourceID: String, root: String, paths: [String]) async throws(HostError) -> [HostEntry] {
+            try await HostError.across {
+                let broker = try admitted()
+                guard let server = broker.servers[sourceID], RemoteFileRules.validPath(root), !paths.isEmpty,
+                      paths.count <= PreviewLimits.requests,
+                      paths.allSatisfy({ RemoteFileRules.validPath($0) && $0.isPath(inside: root) }) else {
+                    throw HostError("Invalid document resources.")
+                }
+                var input = HostAssetInput(action: "documentStat", root: root); input.paths = paths
+                let wasLimited = limited.contains(sourceID)
+                return try await broker.run(self, on: sourceID) { [self] service in
+                    if wasLimited { return try await RemoteFileBroker.sftpStats(service, server, paths) }
+                    do { return try await service.readerAsset(server: server, input: input).entries ?? [] }
+                    catch is ReaderHelperMissing {
+                        limited.insert(sourceID)
+                        return try await RemoteFileBroker.sftpStats(service, server, paths)
+                    }
                 }
             }
         }
 
         func fetch(listingID: UUID, name: String, path: String, into directory: URL,
-                   progress: @escaping @Sendable (Int64) -> Void) async throws -> URL {
-            let broker = try admitted()
-            // The name becomes a local file name below, so it must be one path component.
-            guard directory.isFileURL, let listing = broker.listings[listingID], RemoteFileRules.validName(name),
-                  let entry = listing.entries.first(where: { $0.name.isSamePath(name) && !$0.directory && $0.path.isSamePath(path) }),
-                  let server = broker.servers[listing.sourceID] else { throw HostError(RemoteFileBroker.staleDownload, reason: .staleDownload) }
-            let limit = RemoteFileBroker.originalLimit(entry.name)
-            guard entry.size >= 0, entry.size <= limit else {
-                throw HostError("This file exceeds \(limit >> 20) MiB. Use Export Exact Copy… instead.")
-            }
-            let listed = listing.sftp?[entry.path.pathKey]
-            guard listing.sftp == nil || listed?.kind == .file else { throw HostError(RemoteFileBroker.staleDownload, reason: .staleDownload) }
-            return try await broker.run(self, on: listing.sourceID) { service in
-                // Refresh exact identity before and after transferring an explicitly requested original.
-                // On a host with no Python 3 the check is an SFTP stat against what `ls -la` printed.
-                var check = HostAssetInput(action: "stat", root: listing.path)
-                check.members = [entry]; check.pixels = 0
-                func unchanged() async throws {
-                    if let listed { try await RemoteFileBroker.sftpUnchanged(service, server, listed) }
-                    else { _ = try await service.readerAsset(server: server, input: check) }
+                   progress: @escaping @Sendable (Int64) -> Void) async throws(HostError) -> URL {
+            try await HostError.across {
+                let broker = try admitted()
+                // The name becomes a local file name below, so it must be one path component.
+                guard directory.isFileURL, let listing = broker.listings[listingID], RemoteFileRules.validName(name),
+                      let entry = listing.entries.first(where: { $0.name.isSamePath(name) && !$0.directory && $0.path.isSamePath(path) }),
+                      let server = broker.servers[listing.sourceID] else { throw HostError(RemoteFileBroker.staleDownload, reason: .staleDownload) }
+                let limit = RemoteFileBroker.originalLimit(entry.name)
+                guard entry.size >= 0, entry.size <= limit else {
+                    throw HostError("This file exceeds \(limit >> 20) MiB. Use Export Exact Copy… instead.")
                 }
-                try await unchanged()
-                let remote = listed ?? RemoteFileEntry(name: entry.name, path: entry.path, kind: .file, size: entry.size, modificationText: entry.modified)
-                let file = try await RemoteFileBroker.original(service, server: server, entry: remote, maximumBytes: limit,
-                                                                progress: progress)
-                defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
-                try Task.checkCancellation()
-                try await unchanged()
-                let actual = try file.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey, .isSymbolicLinkKey])
-                guard actual.isRegularFile == true, actual.isSymbolicLink != true, Int64(actual.fileSize ?? -1) == entry.size else {
-                    throw HostError("The remote file changed during download. Refresh and retry.")
+                let listed = listing.sftp?[entry.path.pathKey]
+                guard listing.sftp == nil || listed?.kind == .file else { throw HostError(RemoteFileBroker.staleDownload, reason: .staleDownload) }
+                return try await broker.run(self, on: listing.sourceID) { service in
+                    // Refresh exact identity before and after transferring an explicitly requested original.
+                    // On a host with no Python 3 the check is an SFTP stat against what `ls -la` printed.
+                    var check = HostAssetInput(action: "stat", root: listing.path)
+                    check.members = [entry]; check.pixels = 0
+                    func unchanged() async throws {
+                        if let listed { try await RemoteFileBroker.sftpUnchanged(service, server, listed) }
+                        else { _ = try await service.readerAsset(server: server, input: check) }
+                    }
+                    try await unchanged()
+                    let remote = listed ?? RemoteFileEntry(name: entry.name, path: entry.path, kind: .file, size: entry.size, modificationText: entry.modified)
+                    let file = try await RemoteFileBroker.original(service, server: server, entry: remote, maximumBytes: limit,
+                                                                    progress: progress)
+                    defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
+                    try Task.checkCancellation()
+                    try await unchanged()
+                    let actual = try file.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey, .isSymbolicLinkKey])
+                    guard actual.isRegularFile == true, actual.isSymbolicLink != true, Int64(actual.fileSize ?? -1) == entry.size else {
+                        throw HostError("The remote file changed during download. Refresh and retry.")
+                    }
+                    try Task.checkCancellation()
+                    // Moved, not copied: the service has no further use for its file.
+                    let destination = directory.appendingPathComponent(name)
+                    try FileManager.default.moveItem(at: file, to: destination)
+                    return destination
                 }
-                try Task.checkCancellation()
-                // Moved, not copied: the service has no further use for its file.
-                let destination = directory.appendingPathComponent(name)
-                try FileManager.default.moveItem(at: file, to: destination)
-                return destination
             }
         }
 
-        func preview(listingID: UUID, name: String, path: String, pixels: Int, fingerprint: String?) async throws -> HostPreview {
-            let broker = try admitted()
-            let listing = broker.listings[listingID]
-            guard let listing else { throw HostError(RemoteFileBroker.staleDownload, reason: .staleDownload) }
-            guard listing.sftp == nil else { throw HostError(ReaderRemoteHelper.missingPython) }
-            var input = HostAssetInput(action: "preview", root: listing.path)
-            input.members = try broker.members(listingID, name: name, path: path)
-            guard AssetCompanionNames.isMedia(name) else { throw HostError(RemoteFileBroker.staleDownload, reason: .staleDownload) }
-            input.pixels = pixels; input.fingerprint = fingerprint
-            return try await broker.helper(self, listing.sourceID, input).preview
+        func preview(listingID: UUID, name: String, path: String, pixels: Int, fingerprint: String?) async throws(HostError) -> HostPreview {
+            try await HostError.across {
+                let broker = try admitted()
+                let listing = broker.listings[listingID]
+                guard let listing else { throw HostError(RemoteFileBroker.staleDownload, reason: .staleDownload) }
+                guard listing.sftp == nil else { throw HostError(ReaderRemoteHelper.missingPython) }
+                var input = HostAssetInput(action: "preview", root: listing.path)
+                input.members = try broker.members(listingID, name: name, path: path)
+                guard AssetCompanionNames.isMedia(name) else { throw HostError(RemoteFileBroker.staleDownload, reason: .staleDownload) }
+                input.pixels = pixels; input.fingerprint = fingerprint
+                return try await broker.helper(self, listing.sourceID, input).preview
+            }
         }
 
         func change(_ change: HostChange, sourceID: String, root: String, listingID: UUID, name: String, path: String,
-                    recordID: UUID?) async throws -> UUID? {
-            let broker = try admitted()
-            let listing = broker.listings[listingID]
-            guard RemoteFileRules.validPath(root) else { throw HostError(RemoteFileBroker.staleDownload, reason: .staleDownload) }
-            guard listing?.sftp == nil else { throw HostError(ReaderRemoteHelper.missingPython) }
-            var input = HostAssetInput(action: change.rawValue, root: root)
-            input.recordID = recordID
-            switch change {
-            case .archive:
-                input.members = try broker.members(listingID, name: name, path: path)
-                guard path.isPath(inside: root) else { throw HostError("Asset is outside this folder.") }
-            case .restore:
-                guard recordID != nil else { throw HostError("Choose an archived asset.") }
+                    recordID: UUID?) async throws(HostError) -> UUID? {
+            try await HostError.across {
+                let broker = try admitted()
+                let listing = broker.listings[listingID]
+                guard RemoteFileRules.validPath(root) else { throw HostError(RemoteFileBroker.staleDownload, reason: .staleDownload) }
+                guard listing?.sftp == nil else { throw HostError(ReaderRemoteHelper.missingPython) }
+                var input = HostAssetInput(action: change.rawValue, root: root)
+                input.recordID = recordID
+                switch change {
+                case .archive:
+                    input.members = try broker.members(listingID, name: name, path: path)
+                    guard path.isPath(inside: root) else { throw HostError("Asset is outside this folder.") }
+                case .restore:
+                    guard recordID != nil else { throw HostError("Choose an archived asset.") }
+                }
+                return try await broker.helper(self, listing?.sourceID ?? sourceID, input).recordID
             }
-            return try await broker.helper(self, listing?.sourceID ?? sourceID, input).recordID
         }
 
-        func archived(sourceID: String, root: String) async throws -> HostArchive {
-            let broker = try admitted()
-            guard RemoteFileRules.validPath(root) else { throw HostError(RemoteFileBroker.staleDownload, reason: .staleDownload) }
-            let result = try await broker.helper(self, sourceID, HostAssetInput(action: "collection", root: root))
-            try Task.checkCancellation()
-            guard let records = result.records else { throw HostError("Invalid archive response.") }
-            let listing = broker.keep(Listing(sourceID: sourceID, path: root, entries: records.flatMap(\.members), date: .now))
-            return HostArchive(listingID: listing, records: records)
+        func archived(sourceID: String, root: String) async throws(HostError) -> HostArchive {
+            try await HostError.across {
+                let broker = try admitted()
+                guard RemoteFileRules.validPath(root) else { throw HostError(RemoteFileBroker.staleDownload, reason: .staleDownload) }
+                let result = try await broker.helper(self, sourceID, HostAssetInput(action: "collection", root: root))
+                try Task.checkCancellation()
+                guard let records = result.records else { throw HostError("Invalid archive response.") }
+                let listing = broker.keep(Listing(sourceID: sourceID, path: root, entries: records.flatMap(\.members), date: .now))
+                return HostArchive(listingID: listing, records: records)
+            }
         }
 
-        func delete(sourceID: String, root: String, targets: [HostDeleteTarget]) async throws -> [HostDeleteOutcome] {
-            let broker = try admitted()
-            guard let server = broker.servers[sourceID], RemoteFileRules.validPath(root), !targets.isEmpty,
-                  targets.count <= RemoteFileRules.maximumBatchAssets, Set(targets.map(\.path)).count == targets.count else {
-                throw HostError("Invalid deletion selection.")
-            }
-            if limited.contains(sourceID) || targets.contains(where: { broker.listings[$0.listingID]?.sftp != nil }) {
-                return try await broker.sftpDelete(self, sourceID, server, root, targets)
-            }
-            var batch: [HostAssetInput] = []
-            for target in targets {
-                guard let listing = broker.listings[target.listingID], listing.sourceID == sourceID,
-                      let entry = listing.entries.first(where: { $0.path.isSamePath(target.path) && !$0.directory }),
-                      AssetCompanionNames.isPrimary(entry.name), entry.path.isPath(inside: root) else {
-                    throw HostError(RemoteFileBroker.staleDelete, reason: .staleDelete)
+        func delete(sourceID: String, root: String, targets: [HostDeleteTarget]) async throws(HostError) -> [HostDeleteOutcome] {
+            try await HostError.across {
+                let broker = try admitted()
+                guard let server = broker.servers[sourceID], RemoteFileRules.validPath(root), !targets.isEmpty,
+                      targets.count <= RemoteFileRules.maximumBatchAssets, Set(targets.map(\.path)).count == targets.count else {
+                    throw HostError("Invalid deletion selection.")
                 }
-                var asset = HostAssetInput(action: "delete", root: root)
-                asset.members = [entry] + (broker.groups(target.listingID)?[entry.path] ?? [])
-                asset.recordID = target.recordID
-                batch.append(asset)
-            }
-            var input = HostAssetInput(action: "deleteBatch", root: root); input.batch = batch
-            return try await broker.run(self, on: sourceID) { service in
-                guard let outcomes = try await service.readerAsset(server: server, input: input).outcomes else {
-                    throw HostError("Deletion result unavailable. Refresh to check which files remain.")
+                if limited.contains(sourceID) || targets.contains(where: { broker.listings[$0.listingID]?.sftp != nil }) {
+                    return try await broker.sftpDelete(self, sourceID, server, root, targets)
                 }
-                return outcomes
+                var batch: [HostAssetInput] = []
+                for target in targets {
+                    guard let listing = broker.listings[target.listingID], listing.sourceID == sourceID,
+                          let entry = listing.entries.first(where: { $0.path.isSamePath(target.path) && !$0.directory }),
+                          AssetCompanionNames.isPrimary(entry.name), entry.path.isPath(inside: root) else {
+                        throw HostError(RemoteFileBroker.staleDelete, reason: .staleDelete)
+                    }
+                    var asset = HostAssetInput(action: "delete", root: root)
+                    asset.members = [entry] + (broker.groups(target.listingID)?[entry.path] ?? [])
+                    asset.recordID = target.recordID
+                    batch.append(asset)
+                }
+                var input = HostAssetInput(action: "deleteBatch", root: root); input.batch = batch
+                return try await broker.run(self, on: sourceID) { service in
+                    guard let outcomes = try await service.readerAsset(server: server, input: input).outcomes else {
+                        throw HostError("Deletion result unavailable. Refresh to check which files remain.")
+                    }
+                    return outcomes
+                }
             }
         }
 
         func upload(_ file: URL, sourceID: String, folder: String, replacing: Bool,
-                    progress: @escaping @Sendable (Int64, Int64?) -> Void) async throws {
-            let broker = try admitted()
-            guard let server = broker.servers[sourceID], RemoteFileRules.validPath(folder), file.isFileURL, file.path.hasPrefix("/") else {
-                throw RemoteFileError.invalidUploadSource
-            }
-            guard broker.listed(sourceID, folder, directory: true) != nil else {
-                throw HostError("Refresh this remote folder before uploading.", reason: .staleUpload)
-            }
-            let size = (try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize).map(Int64.init)
-            try await broker.run(self, on: sourceID) { service in
-                do {
-                    try await service.uploadWithProgress(server: server, localFile: file, remoteDirectory: folder,
-                                                         replaceExisting: replacing) { progress($0.completedBytes, $0.totalBytes) }
-                } catch RemoteFileError.uploadConflict {
-                    // The reader asks before replacing by this reason, not by the words.
-                    throw HostError(RemoteFileRules.uploadConflict, reason: .uploadConflict)
+                    progress: @escaping @Sendable (Int64, Int64?) -> Void) async throws(HostError) {
+            try await HostError.across {
+                let broker = try admitted()
+                guard let server = broker.servers[sourceID], RemoteFileRules.validPath(folder), file.isFileURL, file.path.hasPrefix("/") else {
+                    throw RemoteFileError.invalidUploadSource
                 }
-                if let size { progress(size, size) }
+                guard broker.listed(sourceID, folder, directory: true) != nil else {
+                    throw HostError("Refresh this remote folder before uploading.", reason: .staleUpload)
+                }
+                let size = (try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize).map(Int64.init)
+                try await broker.run(self, on: sourceID) { service in
+                    do {
+                        try await service.uploadWithProgress(server: server, localFile: file, remoteDirectory: folder,
+                                                             replaceExisting: replacing) { progress($0.completedBytes, $0.totalBytes) }
+                    } catch RemoteFileError.uploadConflict {
+                        // The reader asks before replacing by this reason, not by the words.
+                        throw HostError(RemoteFileRules.uploadConflict, reason: .uploadConflict)
+                    }
+                    if let size { progress(size, size) }
+                }
             }
         }
 
         /// The service stages beside the destination and moves the copy into place only when it is whole, so a
         /// cancelled or failed copy leaves nothing behind.
         func download(sourceID: String, path: String, directory: Bool, to destination: URL,
-                      progress: @escaping @Sendable (Int64, Int64?) -> Void) async throws {
-            let broker = try admitted()
-            guard let server = broker.servers[sourceID], RemoteFileRules.validPath(path), destination.isFileURL,
-                  destination.path.hasPrefix("/"), destination.path != "/" else {
-                throw HostError("Choose a remote file or folder to download.")
-            }
-            guard let entry = broker.listed(sourceID, path, directory: directory) else {
-                throw HostError(RemoteFileBroker.staleDownload, reason: .staleDownload)
-            }
-            let total: Int64? = directory ? nil : entry.size
-            let remote = RemoteFileEntry(name: path == "/" ? "/" : (path as NSString).lastPathComponent, path: path,
-                                         kind: directory ? .directory : .file, size: total, modificationText: entry.modified)
-            try await broker.run(self, on: sourceID) { service in
-                try await service.download(server: server, entry: remote, to: destination) { progress($0, total) }
-                if let done = total ?? (try? destination.resourceValues(forKeys: [.fileSizeKey]).fileSize).map(Int64.init) {
-                    progress(done, total)
+                      progress: @escaping @Sendable (Int64, Int64?) -> Void) async throws(HostError) {
+            try await HostError.across {
+                let broker = try admitted()
+                guard let server = broker.servers[sourceID], RemoteFileRules.validPath(path), destination.isFileURL,
+                      destination.path.hasPrefix("/"), destination.path != "/" else {
+                    throw HostError("Choose a remote file or folder to download.")
+                }
+                guard let entry = broker.listed(sourceID, path, directory: directory) else {
+                    throw HostError(RemoteFileBroker.staleDownload, reason: .staleDownload)
+                }
+                let total: Int64? = directory ? nil : entry.size
+                let remote = RemoteFileEntry(name: path == "/" ? "/" : (path as NSString).lastPathComponent, path: path,
+                                             kind: directory ? .directory : .file, size: total, modificationText: entry.modified)
+                try await broker.run(self, on: sourceID) { service in
+                    try await service.download(server: server, entry: remote, to: destination) { progress($0, total) }
+                    if let done = total ?? (try? destination.resourceValues(forKeys: [.fileSizeKey]).fileSize).map(Int64.init) {
+                        progress(done, total)
+                    }
                 }
             }
         }
 
         /// Add SSH Host, with the checks of RelayBar's own.
-        func addHost(name: String, sshHost: String) throws -> HostSource {
-            let broker = try admitted()
-            return broker.source(try broker.catalog.add(name: name, sshHost: sshHost))
-        }
-
-        func removeHost(sourceID: String) throws {
-            let broker = try admitted()
-            guard let server = broker.servers[sourceID], let saved = broker.catalog.savedServerID(for: server) else {
-                throw HostError("Choose a saved host.")
+        func addHost(name: String, sshHost: String) throws(HostError) -> HostSource {
+            try HostError.acrossNow {
+                let broker = try admitted()
+                return broker.source(try broker.catalog.add(name: name, sshHost: sshHost))
             }
-            broker.catalog.removeSavedServer(id: saved)
         }
 
-        func recordOpen(sourceID: String, path: String) throws {
-            let broker = try admitted()
-            guard let server = broker.servers[sourceID], RemoteFileRules.validPath(path),
-                  broker.listed(sourceID, path, directory: true) != nil else {
-                throw HostError("Open the remote folder before recording it.")
-            }
-            broker.catalog.recordSuccessfulOpen(server, path: path)
-        }
-
-        func removeRecent(id: UUID) throws { try admitted().catalog.removeRecentLocation(id: id) }
-
-        func clearRecents() throws { try admitted().catalog.clearRecentLocations() }
-
-        func names(libraryID: UUID) async throws -> HostNames {
-            guard let names = try await review(libraryID, action: "names").names else { throw HostError("Invalid host index.") }
-            return names
-        }
-
-        func search(libraryID: UUID, query: String) async throws -> HostSearchResult {
-            guard !query.isEmpty, query.utf8.count <= 4096 else { throw HostError("Enter a shorter search.") }
-            guard let result = try await review(libraryID, action: "search", { $0.query = query }).search else {
-                throw HostError("Invalid remote search results.")
-            }
-            return result
-        }
-
-        func comments(libraryID: UUID, document: String, text: String?, expected: String?) async throws -> HostComments {
-            let reply = try await review(libraryID, action: text == nil ? "readComments" : "saveComments") { input in
-                guard RemoteFileRules.validPath(document), document.isPath(inside: input.root),
-                      !ReaderReservedNames.isReserved(path: document),
-                      PreviewFileTypes.commentDocuments.contains((document as NSString).pathExtension.lowercased()) else {
-                    throw HostError("Choose a document inside the opened library.")
+        func removeHost(sourceID: String) throws(HostError) {
+            try HostError.acrossNow {
+                let broker = try admitted()
+                guard let server = broker.servers[sourceID], let saved = broker.catalog.savedServerID(for: server) else {
+                    throw HostError("Choose a saved host.")
                 }
-                input.document = document
-                guard let text else { return }
-                guard text.utf8.count <= 1024 * 1024, let expected,
-                      expected == "none" || (expected.utf8.count == 64 && expected.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }))
-                else { throw HostError("Invalid comments file or fingerprint.") }
-                input.commentText = text
-                input.fingerprint = expected
+                broker.catalog.removeSavedServer(id: saved)
             }
-            guard let comments = reply.comments else { throw HostError("Invalid remote comments response.") }
-            return comments
+        }
+
+        func recordOpen(sourceID: String, path: String) throws(HostError) {
+            try HostError.acrossNow {
+                let broker = try admitted()
+                guard let server = broker.servers[sourceID], RemoteFileRules.validPath(path),
+                      broker.listed(sourceID, path, directory: true) != nil else {
+                    throw HostError("Open the remote folder before recording it.")
+                }
+                broker.catalog.recordSuccessfulOpen(server, path: path)
+            }
+        }
+
+        func removeRecent(id: UUID) throws(HostError) { try HostError.acrossNow { try admitted().catalog.removeRecentLocation(id: id) } }
+
+        func clearRecents() throws(HostError) { try HostError.acrossNow { try admitted().catalog.clearRecentLocations() } }
+
+        func names(libraryID: UUID) async throws(HostError) -> HostNames {
+            try await HostError.across {
+                guard let names = try await review(libraryID, action: "names").names else { throw HostError("Invalid host index.") }
+                return names
+            }
+        }
+
+        func search(libraryID: UUID, query: String) async throws(HostError) -> HostSearchResult {
+            try await HostError.across {
+                guard !query.isEmpty, query.utf8.count <= 4096 else { throw HostError("Enter a shorter search.") }
+                guard let result = try await review(libraryID, action: "search", { $0.query = query }).search else {
+                    throw HostError("Invalid remote search results.")
+                }
+                return result
+            }
+        }
+
+        func comments(libraryID: UUID, document: String, text: String?, expected: String?) async throws(HostError) -> HostComments {
+            try await HostError.across {
+                let reply = try await review(libraryID, action: text == nil ? "readComments" : "saveComments") { input in
+                    guard RemoteFileRules.validPath(document), document.isPath(inside: input.root),
+                          !ReaderReservedNames.isReserved(path: document),
+                          PreviewFileTypes.commentDocuments.contains((document as NSString).pathExtension.lowercased()) else {
+                        throw HostError("Choose a document inside the opened library.")
+                    }
+                    input.document = document
+                    guard let text else { return }
+                    guard text.utf8.count <= 1024 * 1024, let expected,
+                          expected == "none" || (expected.utf8.count == 64 && expected.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }))
+                    else { throw HostError("Invalid comments file or fingerprint.") }
+                    input.commentText = text
+                    input.fingerprint = expected
+                }
+                guard let comments = reply.comments else { throw HostError("Invalid remote comments response.") }
+                return comments
+            }
         }
 
         /// A helper action in a library this session opened.

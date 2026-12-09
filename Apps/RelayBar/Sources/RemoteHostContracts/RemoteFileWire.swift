@@ -178,6 +178,9 @@ public struct HostError: LocalizedError, Sendable {
     case busy
     /// The session is over, as when RelayBar is closing; the error is not about the file asked for.
     case ended
+    /// The call was cancelled: its caller went, or its session ended while it ran. The reader treats it as its own
+    /// cancellation, never as a failure to show.
+    case cancelled
   }
   public let message: String
   public let reason: Reason?
@@ -186,6 +189,27 @@ public struct HostError: LocalizedError, Sendable {
     self.message = message; self.reason = reason; self.resolvedFolder = resolvedFolder
   }
   public var errorDescription: String? { message }
+
+  /// What RelayBar lets across the seam for any error of its own: a refusal of its own as it is, a cancellation as
+  /// `cancelled`, and anything else (a file service's, the file system's) with the words a person read before.
+  public init(wrapping error: any Error) {
+    switch error {
+    case let refusal as HostError: self = refusal
+    case is CancellationError: self.init("The remote call was cancelled.", reason: .cancelled)
+    default: self.init(error.localizedDescription)
+    }
+  }
+
+  /// Runs `body` and lets only a `HostError` out of it, wrapping any other error.
+  public static func across<Value>(isolation: isolated (any Actor)? = #isolation,
+                                   _ body: () async throws -> Value) async throws(HostError) -> Value {
+    do { return try await body() } catch { throw HostError(wrapping: error) }
+  }
+
+  /// `across` for a call that does not wait.
+  public static func acrossNow<Value>(_ body: () throws -> Value) throws(HostError) -> Value {
+    do { return try body() } catch { throw HostError(wrapping: error) }
+  }
 }
 
 public struct HostCompanionText: Codable, Hashable, Sendable {

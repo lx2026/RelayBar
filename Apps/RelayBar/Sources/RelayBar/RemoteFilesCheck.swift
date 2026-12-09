@@ -184,9 +184,9 @@ enum RemoteFilesCheck {
             String(format: "%.2f s", Date().timeIntervalSince(start))
         }
 
-        /// The error on one line: a service's message may span several.
+        /// The error on one line: a service's message may span several. RelayBar's refusals read as their message.
         private static func message(_ error: Error) -> String {
-            ((error as? HostError)?.message ?? error.localizedDescription)
+            error.localizedDescription
                 .split(whereSeparator: \.isNewline).joined(separator: " ")
         }
     }
