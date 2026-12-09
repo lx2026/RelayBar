@@ -748,6 +748,75 @@ Before (`d41050c`) and after, off screen, light and dark, are in `assets/120-ite
 
 Unproven, because nothing here ran in a running app: a real click or tap on a row, switch, Retry, the inspector's "Plugin" link and the sheet it opens on the Mac, the host filter and host choices on a device, the tap that clears the selection on touch, keyboard use in the Mac window, and VoiceOver in either app. The pictures are drawn off screen; the installed app was not built, installed or checked with `--check-interface` in this item.
 
+## Item 3: review fixes
+
+Branch `fix/plugins-screen-review`, from `fix/kernel-review-3`, with the one Plugins screen's two commits picked onto it (`706c466`, `39cccdf`). The join kept both sides: the old per-app screen files stay removed, the kernel branch's "Still in effect" line is drawn by the one screen, and both record sections stay in work-item order. The review (P1 to P13) read the screen at `d41050c`; "before" below is `8e6d4d5`, whose screens are the installed ones.
+
+### Findings, changes and the tests that cover them
+
+| | Found | Changed | Covered by |
+| --- | --- | --- | --- |
+| P1 | The Mac storage error sat at the top inside the scroll area. | In the window the error sits below the list, outside the scroll area, with the failed mark; the heading stays fixed above. Mobile keeps `8e6d4d5`: red text at the top, scrolling with the list. | Picture `after/mac/relaybar-plugins-storage-error-light.png`, from a composer whose save throws (`testWritesTroubleAndSheetPicturesWhenAsked`). |
+| P2 | Groups and status lines pushed rows out of the default window; the header scrolled. | Header fixed; tighter group and row spacing; a plain Running follows the summary on its line in the window; the summary has no line limit, so no row is cut. All eight rows fit 1180×720 with the reader closed and open. At 900×540 the list scrolls, as at `8e6d4d5`. | Pictures at both sizes, before and after. |
+| P3 | A failure beside a host's own choice showed the choice instead of the failure. | The row shows the host's choice and then the status line with the reason, Retry and what is still in effect. | Mobile `theScreenDrawsTheRowsGroupsStatusesAndOffersTheRuntimeReports` (the failing test plugin is on for the demo host only). |
+| P4 | Order followed the tree. | `PluginHeading` (title, position) and `PluginDescriptor.position`; `PluginComposer.declaredOrder` sorts by heading position, plugin position, then title. Mobile: Previews (Notebook, Table, HTML Scripts, More Image Formats), Pages (Pinned Websites, Pinned Places, Prompt Search, File Search, Log Follow), Network (Localhost, Host's Network, Website Labels, Data Saver), Files (Delete with Undo), Appearance (Paper Appearance), exactly as at `8e6d4d5`. Mac: Previews (Notebook, Table, More Image Formats), Pages (Prompt Search, Comments), Network (Reconnect on Wake, Website Labels), Appearance (Paper Appearance). | `theScreenListsGroupsAndPluginsInTheOrderEachDeclares` (against a list written from `8e6d4d5`, with the app running and before any host realm runs); `PluginsScreenTests` (Mac); both check the six plugins the apps share stand in the same order. |
+| P5 | "Failed on remote · reason" on the Mac. | At `8e6d4d5` mobile read "Failed on <host> · reason" for a node failing in a host realm, and keeps it. The Mac's words name no realm: "Failed · reason". | Mac `testTheWindowDrawsTheRowsGroupsStatusesAndOffersTheRuntimeReports`; mobile draw test. |
+| P6 | The host filter was hidden with no host saved. | Shown wherever the app keeps a choice per host, "All hosts" alone with no host, as at `8e6d4d5`; RelayBar shows none. | Gallery `PadPlugins` pair. |
+| P7 | The element table was wrong in places. | Corrected below. Both apps now read a row the same way to VoiceOver: one element whose label is the title, On or Off, the source, the summary, the hosts' choices, the status and what is still in effect, with Show on Map as an action where the plugin has a feature on the map; the switch's label is the plugin's title (it was "title, source, status" on the Mac in item 3). | `PluginRow.accessibilityLabel` is read by the draw tests. A VoiceOver user's experience was not exercised. |
+| P8 | The reader's plugins were listed from a hand-written copy of its tree. | `ReaderComposition.tree(_:readerPlugins:kinds:parts:)` is the one tree function; with `parts` nil it places only the plugin nodes, which is what RelayBar lists before the reader runs (`listedPlacements()`). The copy is removed. | `testTheReadersListedPlacesAreItsRunningPlacesInEveryState`: five states (as started, Comments off, the test plugin off, Table off, the window opened), with the test-only plugins mounted. |
+| P9 | A hand-kept list decided what the Mac could save. | `setPlugin` accepts any plugin the listed or running placements place. RelayBar takes `readerPlugins:` as an input, so a test mounts its own. The same gap on mobile: a host dropped its choice for a plugin outside the app's own list; `Preferences.set(_:for:enabled:listed:)` now keeps the choice of any plugin the screen lists and drops only ids nothing lists, as before. | `testAPluginOnlyTheReaderInputAddsCanBeSwitchedBeforeTheReaderMounts`; mobile `aHostKeepsTheChoiceOfAnyListedPluginAndDropsUnknownOnes` and the draw test's per-host choice made through the screen's composer. |
+| P10 | The screen had no place for what the kernel reports. | Each row is a `PluginRow` read from the report; `PluginRowStatus.Kind` is running, waiting, changing, failed, stuck, refused or off, each with its mark and word. The graph records who holds a refused entry (`Node.refusedBy`) and the report's state reads "Refused" with the reason; Retry works for it. A failing node shows what is still in effect. "Not placed on this host" appears on the plugin page for a host where a per-host plugin has no placement. | Both draw tests (failed with Retry and still in effect, refused, running, off). |
+| P11 | No test drew the screen. | `PluginsDrawing` records the groups and rows each layout draws and the offers the inspector lists, at the last step before drawing. | Mac `PluginsScreenDrawTests` (window, before and after the reader runs, after switching); mobile draw test (stack and columns), for every plugin and the test-only ones. |
+| P12 | No record of where "before" came from. | "Before" re-rendered from `8e6d4d5` with that commit's own harnesses in a scratch worktree, off screen (below). | — |
+| P13 | The sheet's 560-point minimum did not fit the window's 540; no Escape; the Plugin link looked plain. | Sheet 460 wide, at least 420 tall (ideal 500); Done is the cancel action; the link is accent-coloured with a chevron and the help "Open the plugin's page". | `testThePluginSheetClosesOnEscape` (fails with the shortcut removed); sheet pictures. |
+
+Also found while checking the pictures: with "Plugin" added the legend no longer fit a 900-point window and fell to one item per line; it now falls to two lines first. The map's first column starts 12 points further right than at `8e6d4d5` because the reader now places More Image Formats in the remote realm at depth 0, so the REMOTE box spans the first column; that comes from the tree, not the screen, and is left.
+
+### Element table, corrected
+
+Each row is checked against the code on this branch. Rows not listed are as in the item 3 table above.
+
+| Element or behaviour | Mac window | iPhone | iPad |
+| --- | --- | --- | --- |
+| Storage error | Below the list, fixed, failed mark | Top of the list, red text, scrolls (as before) | Same as iPhone |
+| Heading | Fixed above the list | Scrolls with the list (as before) | Scrolls with the list |
+| Order | Declared (P4) | Declared, `8e6d4d5`'s | Declared, `8e6d4d5`'s |
+| Status under a row | Running inline after the summary; other states on their own line; Off shown | Own line, mark and word; Off shown | Same as iPhone |
+| Host's choice and a failure | — | Both lines | Both lines |
+| Refused | Failed mark, "Refused · reason", Retry | Same, "Refused on <host> · reason" | Same |
+| Accessibility | One element per row with the combined label and Show on Map; switch named by title | Row button with the combined label; switch named by title | Same, with Show on Map |
+| Click or tap on a row | Shows the plugin's first feature on the map; a plugin with none there (a reader plugin before the reader runs) opens its page in a sheet, where `8e6d4d5` did nothing | Opens the plugin's page | Shows on the map, or opens the page in a sheet |
+| Status text selectable | Yes, new in item 3 (not at `8e6d4d5`) | Yes, new in item 3 (not at `8e6d4d5`) | Yes, new in item 3 (not at `8e6d4d5`) |
+| Mark alignment | Mark on the first line's baseline | Same | Same |
+| Tap beside the map clears the selection | Yes | — | No (as before) |
+| Host filter | None | — | Whenever host choices exist, "All hosts" alone with none |
+| Plugin page sheet | 460×420 minimum, Done or Escape | Navigation page | Sheet |
+
+### Pictures
+
+`assets/120-item3/before/` was rendered from `8e6d4d5` in a scratch worktree, off screen, with that commit's own harnesses: `PluginsWindowSnapshotTests` (Mac, a 900×540 render added), `ComposerSnapshotTests` (shared) and `ScreenGallery` (mobile, with captures added for large text and split view at 678 and 900 points). In that worktree the demo host's resource path was resolved through the `/tmp` link so the gallery could find its files; no screen code was touched. `assets/120-item3/after/` is this branch: the same harnesses, plus `testWritesTroubleAndSheetPicturesWhenAsked` (Mac) and `writesThePluginsScreenWithPluginsInTroubleWhenAsked` (mobile), each run alone so overlay scrollers are used as on a trackpad Mac. I looked at every pair.
+
+- Mac defaults, all on, selected, reader open (light and dark): groups and headings; every row fits at 1180×720 with the reader closed and open; Running follows the summary; Website Labels reads "— Off"; "Plugin" in the legend; the inspector's Plugin link. Map nodes renamed by earlier work (`services` is `service-labels`).
+- Mac minimum (900×540): both scroll; the legend is on two lines after, one before.
+- Mac trouble (after only; the Mac at `8e6d4d5` could not mount a test plugin): Failed with reason, still in effect and Retry; Refused with reason and Retry. The shared `composer-*` pair is the failure pair for the window: "Failed: reason" before, "Failed · reason" after, grouped.
+- Mac sheet at 460×500 and 460×420 (after only; no sheet before).
+- Mac storage error (after only).
+- Mobile Plugins, PadPlugins, PluginDetail, Settings, large text (smallest, xxxLarge, largest) and split view (half: the stack, two thirds: the columns, in both): same rows, order and switches; after adds the running mark, "— Off", and on The Host's Network both "On for poster-studio only" and "Running on poster-studio". PluginDetail and the iPad inspector list fewer needs and more offers for routes.network, from the tree's changes in items 1 and 2. Fonts do not grow with Dynamic Type in a macOS render, so the large-text captures show the layout change only.
+- Mobile trouble (after only; at `8e6d4d5` mobile neither listed nor ran a plugin mounted only through the reader plugins input): the shared `plugins-failed-*` and `plugins-list` pairs are the before for a failure and a host's choice; after, the test plugins show "On for poster-studio only" with "Failed on poster-studio · reason", still in effect and Retry, and "Refused on poster-studio · …" with Retry.
+- Shared `plugins-list`: Table Preview, off app-wide and on for one host, reads "On for studio only" then "— Off", as the fixture places no table node.
+
+### Checks
+
+- `./scripts/test.sh all`, warnings as errors: exit 0. Script tests 22; shared packages 446 (39 skipped); RelayBar 516 (17 skipped) with its one expected failure, `TestPluginMountTests.testAFileOfATestOnlyPluginsKindIsListedAsThatKind`; mobile 158 with its one known issue, `aTestOnlyPluginMountedThroughThePluginsInputListsItsKind`.
+- `./scripts/test.sh parity`: exit 0; 2 definitions, 36/36 fixture cases, 62 ledger rows, 0 to fix.
+- Both `Tests/Golden/viewer-answers.jsonl` files are unchanged from `8e6d4d5`.
+- Plugin-name scans: no new allowance. The Mac's allowance for `RelayBarComposition.makeReader` moved to `RelayBarComposition.init`, where the reader's plugins are now listed; the mobile allowance for `MobileComposition.catalog` is gone.
+- RelayBar Release build (`xcodebuild -scheme RelayBar -configuration Release`, unsigned) and the mobile build (`-scheme RelayBarMobile`, `generic/platform=iOS Simulator`, unsigned): both succeed. The mobile build first warned that `Text` concatenation is deprecated on iOS 26; the running row now uses interpolation, the build has no warnings, and the eight Mac window pictures re-rendered byte for byte the same.
+- Saved choices: `PluginTests` and `PluginMapTests` load build-44 files and per-host choices as at `8e6d4d5`; a host now also keeps a choice for any plugin its screen lists.
+- `git diff --check`: clean.
+
+Not exercised in a running app: no real click, tap or key press on either screen; Escape on the sheet is sent through `performKeyEquivalent` in an off-screen window, not typed; VoiceOver was not used, only the accessibility labels read in tests; the installed app was not checked; the large-text captures do not grow fonts in a macOS render.
+
 ## Work item 5, first part: golden answers, ReaderCore and the built-in kinds
 
 Branch `feat/reader-core`, from `1f25eb1`. Built from the ReaderCore design's sections 1 and 3 (steps 0 and 1) and its
