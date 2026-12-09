@@ -13,9 +13,9 @@ stable release.
   regular files, directories, invalid paths, and coherent Back navigation.
 - The complete warnings-as-errors suite passed 234 tests with 14 expected
   opt-in skips and no failures while the live direct-file check was enabled.
-- The live check connected as `linxy97@spark-422e.local` through the designated
+- The live check connected as `reader@example-host.local` through the designated
   Tailscale identity and opened
-  `/home/linxy97/workspace/2026/youtube-video-transcript/TRANSCRIPTION_LEARNINGS.md`.
+  `/home/reader/workspace/2026/notes/PROJECT_LEARNINGS.md`.
   It verified exact remote metadata, bounded transfer, and nonempty Markdown
   decoding without adding a remote shell command.
 - The warnings-as-errors universal Release build and `git diff --check` passed.

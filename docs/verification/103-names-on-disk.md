@@ -32,7 +32,7 @@ As the spec's table. The one table and the rule are `EarlierNames` in `Packages/
 
 ## Commands
 
-Run with `READER_HELPER_PYTHON` set to a Python 3.12 with Pillow, `RELAYBAR_SNAPSHOT_DIR` and `READER_SNAPSHOT_DIR` set to scratch folders, `RELAYBAR_BUILT_APP` set to the bundle below, and `RELAYBAR_LIVE_TEST=1 RELAYBAR_REMOTE_FILES_LIVE_TEST=1 RELAYBAR_LIVE_SSH_HOST=spark-422e.local RELAYBAR_LIVE_REMOTE_PATH=<remote home>`.
+Run with `READER_HELPER_PYTHON` set to a Python 3.12 with Pillow, `RELAYBAR_SNAPSHOT_DIR` and `READER_SNAPSHOT_DIR` set to scratch folders, `RELAYBAR_BUILT_APP` set to the bundle below, and `RELAYBAR_LIVE_TEST=1 RELAYBAR_REMOTE_FILES_LIVE_TEST=1 RELAYBAR_LIVE_SSH_HOST=example-host.local RELAYBAR_LIVE_REMOTE_PATH=<remote home>`.
 
 | Command | Result |
 |---|---|

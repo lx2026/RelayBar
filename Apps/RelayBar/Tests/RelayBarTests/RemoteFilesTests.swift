@@ -69,12 +69,12 @@ final class RemoteServerTests: XCTestCase {
             localPort: 4_321,
             destinationHost: "127.0.0.1",
             destinationPort: 4_321,
-            sshHost: "spark-422e.local"
+            sshHost: "example-host.local"
         )
 
         let server = RemoteServer(tunnel: tunnel)
 
-        XCTAssertEqual(server.displayName, "spark-422e.local")
+        XCTAssertEqual(server.displayName, "example-host.local")
     }
 
     func testUsesSSHHostWhenTunnelHasNoName() {
@@ -83,12 +83,12 @@ final class RemoteServerTests: XCTestCase {
             localPort: 4_321,
             destinationHost: "127.0.0.1",
             destinationPort: 4_321,
-            sshHost: "spark-422e.local"
+            sshHost: "example-host.local"
         )
 
         let server = RemoteServer(tunnel: tunnel)
 
-        XCTAssertEqual(server.displayName, "spark-422e.local")
+        XCTAssertEqual(server.displayName, "example-host.local")
     }
 
     func testPreservesAnIntentionalTunnelNameAsServerContext() {
@@ -97,12 +97,12 @@ final class RemoteServerTests: XCTestCase {
             localPort: 4_321,
             destinationHost: "127.0.0.1",
             destinationPort: 4_321,
-            sshHost: "spark-422e.local"
+            sshHost: "example-host.local"
         )
 
         let server = RemoteServer(tunnel: tunnel)
 
-        XCTAssertEqual(server.displayName, "Research Mac — spark-422e.local")
+        XCTAssertEqual(server.displayName, "Research Mac — example-host.local")
     }
 
     @MainActor
@@ -112,7 +112,7 @@ final class RemoteServerTests: XCTestCase {
             localPort: 5_902,
             destinationHost: "127.0.0.1",
             destinationPort: 5_902,
-            sshHost: "spark-422e.local",
+            sshHost: "example-host.local",
             additionalArguments: ["-p", "22"]
         )
         let dashboard = Tunnel(
@@ -120,20 +120,20 @@ final class RemoteServerTests: XCTestCase {
             localPort: 9_119,
             destinationHost: "127.0.0.1",
             destinationPort: 9_119,
-            sshHost: "spark-422e.local",
+            sshHost: "example-host.local",
             additionalArguments: ["-p", "22"]
         )
         let servers = RemoteServerCatalog().servers(from: [virtualDesktop, dashboard])
 
         XCTAssertEqual(servers.count, 1)
-        XCTAssertEqual(servers.first?.displayName, "spark-422e.local")
+        XCTAssertEqual(servers.first?.displayName, "example-host.local")
     }
 
     @MainActor
     func testMultiRuleProfilesRemainAvailableAsDeduplicatedSavedServers() {
         let profile = Tunnel(
-            name: "spark-422e.local · 2 rules",
-            sshHost: "spark-422e.local",
+            name: "example-host.local · 2 rules",
+            sshHost: "example-host.local",
             additionalArguments: ["-p", "22"],
             rules: [
                 .localTCP(
@@ -150,7 +150,7 @@ final class RemoteServerTests: XCTestCase {
         )
         let duplicateConnection = Tunnel(
             name: "SOCKS",
-            sshHost: "spark-422e.local",
+            sshHost: "example-host.local",
             additionalArguments: ["-p", "22"],
             rules: [
                 ForwardingRule(
@@ -163,7 +163,7 @@ final class RemoteServerTests: XCTestCase {
         let servers = RemoteServerCatalog().servers(from: [profile, duplicateConnection])
 
         XCTAssertEqual(servers.count, 1)
-        XCTAssertEqual(servers.first?.displayName, "spark-422e.local")
+        XCTAssertEqual(servers.first?.displayName, "example-host.local")
     }
 
     @MainActor
@@ -173,7 +173,7 @@ final class RemoteServerTests: XCTestCase {
             localPort: 9_119,
             destinationHost: "127.0.0.1",
             destinationPort: 9_119,
-            sshHost: "spark-422e.local",
+            sshHost: "example-host.local",
             additionalArguments: ["-p", "22"],
             groupTag: "Work"
         )
@@ -182,7 +182,7 @@ final class RemoteServerTests: XCTestCase {
             localPort: 9_120,
             destinationHost: "127.0.0.1",
             destinationPort: 9_120,
-            sshHost: "spark-422e.local",
+            sshHost: "example-host.local",
             additionalArguments: ["-p", "22"],
             groupTag: "Personal"
         )
@@ -191,7 +191,7 @@ final class RemoteServerTests: XCTestCase {
             localPort: 9_121,
             destinationHost: "127.0.0.1",
             destinationPort: 9_121,
-            sshHost: "spark-422e.local",
+            sshHost: "example-host.local",
             additionalArguments: ["-p", "2222"],
             groupTag: "Work"
         )
@@ -215,21 +215,21 @@ final class RemoteServerTests: XCTestCase {
             localPort: 9_119,
             destinationHost: "127.0.0.1",
             destinationPort: 9_119,
-            sshHost: "spark-422e.local"
+            sshHost: "example-host.local"
         )
         let explicitUser = Tunnel(
             name: "Dashboard",
             localPort: 9_120,
             destinationHost: "127.0.0.1",
             destinationPort: 9_119,
-            sshHost: "linxy97@spark-422e"
+            sshHost: "reader@example-host"
         )
         let alternatePort = Tunnel(
             name: "Dashboard",
             localPort: 9_121,
             destinationHost: "127.0.0.1",
             destinationPort: 9_119,
-            sshHost: "spark-422e.local",
+            sshHost: "example-host.local",
             additionalArguments: ["-p", "2222"]
         )
         let servers = RemoteServerCatalog().servers(from: [defaultConnection, explicitUser, alternatePort])
@@ -963,13 +963,13 @@ final class ProgressPollingIntervalTests: XCTestCase {
 
 final class SFTPListingParserTests: XCTestCase {
     func testResolvesAnExactAbsoluteFilePath() throws {
-        let path = "/home/linxy97/workspace/2026/youtube-video-transcript/TRANSCRIPTION_LEARNINGS.md"
-        let output = "-rw-r--r-- 1 linxy97 staff 4096 Aug 3 20:30 \(path)"
+        let path = "/home/reader/workspace/2026/notes/PROJECT_LEARNINGS.md"
+        let output = "-rw-r--r-- 1 reader staff 4096 Aug 3 20:30 \(path)"
 
         XCTAssertEqual(
             try SFTPListingParser.parsePath(output, path: path),
             .file(RemoteFileEntry(
-                name: "TRANSCRIPTION_LEARNINGS.md",
+                name: "PROJECT_LEARNINGS.md",
                 path: path,
                 kind: .file,
                 size: 4_096,
@@ -1164,7 +1164,7 @@ final class SFTPListingParserTests: XCTestCase {
 final class SFTPRemoteFileServiceTests: XCTestCase {
     func testLoadsAnExactRemoteFileWithoutTreatingItAsADirectory() async throws {
         let service = makeFixtureService()
-        let path = "/home/linxy97/workspace/2026/youtube-video-transcript/TRANSCRIPTION_LEARNINGS.md"
+        let path = "/home/reader/workspace/2026/notes/PROJECT_LEARNINGS.md"
 
         let result = try await service.loadPath(
             server: makeFixtureServer(host: "directfile"),
@@ -1174,7 +1174,7 @@ final class SFTPRemoteFileServiceTests: XCTestCase {
         XCTAssertEqual(
             result,
             .file(RemoteFileEntry(
-                name: "TRANSCRIPTION_LEARNINGS.md",
+                name: "PROJECT_LEARNINGS.md",
                 path: path,
                 kind: .file,
                 size: 4_096,

@@ -120,7 +120,7 @@ active-tunnel, and failure matrix remain open.
   Beta 1 installed below `/Applications` discovered, installed, and relaunched
   build 8 through the signed public feed; the maintainer confirmed success.
   The live SSH check also opened the exact supplied
-  `TRANSCRIPTION_LEARNINGS.md` path and verified bounded Markdown decoding.
+  `PROJECT_LEARNINGS.md` path and verified bounded Markdown decoding.
   See [Task 034 verification](034-open-direct-remote-file-paths.md).
 - 2026-08-18: The exact tested build 8 bytes were promoted as the stable
   [RelayBar 1.4.0 release](https://github.com/lx2026/RelayBar/releases/tag/v1.4.0).
