@@ -160,6 +160,8 @@ public final class LibraryStore: ObservableObject {
   @Published public private(set) var remoteCatalogError: String?
   @Published public private(set) var isLoadingRemoteLocations = false
   public var isRemote: Bool { remoteSource != nil }
+  /// The open library's folder tree, on this Mac or on a host: what a caller asks instead of whether the library is remote.
+  public var folderIndex: (any FolderIndex)? { remoteFolders ?? localFolders }
   /// The host on show has no Python 3. RelayBar lists, opens, copies and deletes its files over SFTP alone; search
   /// on the host, comments, archive and thumbnails need its helper and are off.
   public var isLimitedHost: Bool { isRemote && remoteFolders?.limitedHost == true }
