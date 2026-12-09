@@ -238,3 +238,16 @@ private struct PDFConnection: HostConnection {
   model.close()
   #expect(model.capsule.shown == nil)
 }
+
+/// A temporary file a reader left behind, having stopped before removing it, is cleared when the cache next opens,
+/// from the folder the cache writes such files to.
+@Test func aTemporaryFileLeftBehindIsClearedWhenTheCacheOpens() async throws {
+  let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
+  defer { try? FileManager.default.removeItem(at: root) }
+  let directory = root.appending(path: "cache")
+  let left = DocumentCache.transientFolder(for: directory).appending(path: "left-behind")
+  try FileManager.default.createDirectory(at: left.deletingLastPathComponent(), withIntermediateDirectories: true)
+  try Data("left".utf8).write(to: left)
+  _ = DocumentCache(directory: directory)
+  #expect(!FileManager.default.fileExists(atPath: left.path))
+}

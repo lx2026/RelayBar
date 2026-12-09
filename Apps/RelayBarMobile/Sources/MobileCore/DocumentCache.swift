@@ -54,7 +54,7 @@ package actor DocumentCache {
       records = saved
     }
     // A temporary file left by a reader that stopped before removing it.
-    try? FileManager.default.removeItem(at: directory.appending(path: "transient"))
+    try? FileManager.default.removeItem(at: Self.transientFolder(for: directory))
     let live = Set(records.values.map { $0.name.uuidString })
     for url
       in (try? FileManager.default.contentsOfDirectory(
@@ -190,9 +190,15 @@ package actor DocumentCache {
     return file
   }
 
+  /// Where a file too large to keep is put while it is mapped: beside the cache, so the cache's own clean-up of its
+  /// folder never meets it.
+  package nonisolated static func transientFolder(for directory: URL) -> URL {
+    directory.deletingLastPathComponent().appending(path: "transient")
+  }
+
   /// `data` as a mapped temporary file, removed from the folder at once; the bytes stay readable until let go.
   private func transient(_ data: Data) throws -> Data {
-    let folder = directory.deletingLastPathComponent().appending(path: "transient")
+    let folder = Self.transientFolder(for: directory)
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     let url = folder.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: url) }
