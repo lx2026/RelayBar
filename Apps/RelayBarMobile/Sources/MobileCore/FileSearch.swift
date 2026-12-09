@@ -315,9 +315,15 @@ package actor NameIndex {
   // The SFTP listing visitor calls this before consuming the next entry or requesting another page.
   @TaskLocal static var walker: NameIndex?
   func yieldToPages() async throws {
-    while traffic > 0 { try await Task.sleep(for: .milliseconds(15)) }
+    if traffic > 0 {
+      yielding += 1
+      defer { yielding -= 1 }
+      while traffic > 0 { try await Task.sleep(for: .milliseconds(15)) }
+    }
     try Task.checkCancellation()
   }
+  /// How many listings are waiting for a page a person asked for: what a test waits on to know the walk has given way.
+  private(set) var yielding = 0
 
   private var lastFailure: String?
   /// What the walk is waiting on, for a test or log line when indexing does not finish.
@@ -740,5 +746,24 @@ extension IndexedFiles: RangeFiles where Base: RangeFiles {
     try await index.foreground {
       try await base.bytes(path, range: range, interactive: interactive)
     }
+  }
+}
+
+extension MobilePlugin {
+  /// File Search: the host's files indexed by name and document text; while it is off, plain browsing.
+  static let fileSearch = MobilePlugin(
+    fileSearchPlugin, declares: [.declare(MobileDeclarations.IndexesFiles.self, true)]
+  ) { place in
+    guard let host = place.host else { return [] }
+    let choices = place.choices
+    return [
+      FeatureNode("search.files") {
+        SearchFilesFeature(
+          profile: host, directory: place.searchDirectory, home: choices.homeFolders?[host.id],
+          places: choices.places(for: host.id).filter { $0.directory == true }.map(\.path), pins: place.pins)
+      }
+    ]
+  } fallback: { _ in
+    [FeatureNode("browse.files") { PlainFilesFeature() }]
   }
 }

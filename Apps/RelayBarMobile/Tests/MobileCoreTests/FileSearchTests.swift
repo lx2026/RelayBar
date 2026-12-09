@@ -261,6 +261,9 @@ func checkingProgressDoesNotRetryAnInterruptedWalk(_ interruption: SFTPError) as
 
 private actor PageTrafficFixture: RemoteFiles {
   var events: [String] = []
+  /// The index whose walk lists here: the page waits until that walk has given way to it.
+  var index: NameIndex?
+  func watch(_ index: NameIndex) { self.index = index }
   func home() -> String { "/" }
   func resolve(_ path: String) -> String { path }
   func stat(_ path: String) -> FileStamp { .init(directory: false) }
@@ -275,7 +278,8 @@ private actor PageTrafficFixture: RemoteFiles {
   }
   func read(_ path: String, limit: Int) async throws -> Data {
     events.append("page began")
-    try await Task.sleep(for: .milliseconds(30))
+    // The page stays in flight until the listing is waiting for it: a signal from the index, not a pause.
+    while await (index?.yielding ?? 0) == 0 { await Task.yield() }
     events.append("page finished")
     return Data()
   }
@@ -289,6 +293,7 @@ private actor PageTrafficFixture: RemoteFiles {
   let index = NameIndex(
     files: base, directory: store, profile: Profile(host: "test.invalid", account: "reader"),
     fingerprint: "pin", home: "/", pins: [])
+  await base.watch(index)
   await index.prepare(deferred: false)
   while await base.events.isEmpty { try await Task.sleep(for: .milliseconds(2)) }
   let visible = IndexedFiles(base: base, index: index)
