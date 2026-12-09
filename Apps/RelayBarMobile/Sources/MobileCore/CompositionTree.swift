@@ -309,12 +309,12 @@ struct ReaderFeature: Feature {
       else { return .inherit }
       return choice ? .on : .off
     },
-    setHostChoice: { [preferences] plugin, realm, choice in
+    setHostChoice: { [preferences, listed = declaredPlacements.map(\.plugin)] plugin, realm, choice in
       guard let host = preferences.value.hosts.first(where: { $0.realm == realm }) else {
         throw CompositionError("This host is no longer saved.")
       }
       try preferences.update {
-        $0.set(plugin, for: host.id, enabled: choice == .inherit ? nil : choice == .on)
+        $0.set(plugin, for: host.id, enabled: choice == .inherit ? nil : choice == .on, listed: listed)
       }
     })
 

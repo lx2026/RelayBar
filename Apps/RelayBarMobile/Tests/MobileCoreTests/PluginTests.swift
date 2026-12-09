@@ -26,6 +26,28 @@ import Testing
   }
 }
 
+@Test func aHostKeepsTheChoiceOfAnyListedPluginAndDropsUnknownOnes() throws {
+  var prefs = Preferences()
+  let host = UUID()
+  let added = PluginDescriptor(
+    id: "added-only-through-input", title: "Added", summary: "", symbol: "testtube.2", isOnByDefault: false,
+    group: PluginHeading(title: "Tests", position: 100), position: 10)
+  let stale = PluginDescriptor(
+    id: "no-longer-exists", title: "Gone", summary: "", symbol: "testtube.2", isOnByDefault: true,
+    group: PluginHeading(title: "Tests", position: 100), position: 20)
+  // A choice saved under an id nothing lists any longer, as a file from an older build would hold.
+  prefs.set(stale, for: host, enabled: false, listed: [stale])
+  #expect(prefs.hostPlugins?[host]?.overrides == [stale.id: false])
+  // The screen lists a plugin added through the reader plugins input: its choice is kept, the stale one dropped.
+  prefs.set(added, for: host, enabled: true, listed: MobileComposition.plugins + [added])
+  #expect(prefs.hostPlugins?[host]?.overrides == [added.id: true])
+  prefs.set(notebookPlugin, for: host, enabled: false, listed: MobileComposition.plugins + [added])
+  #expect(prefs.hostPlugins?[host]?.overrides == [added.id: true, notebookPlugin.id: false])
+  prefs.set(added, for: host, enabled: nil, listed: MobileComposition.plugins + [added])
+  prefs.set(notebookPlugin, for: host, enabled: nil)
+  #expect(prefs.hostPlugins?[host] == nil)
+}
+
 @Test func savedPagesAndApprovalsSurviveRestart() throws {
   var prefs = Preferences()
   let host = Profile(host: "lab.invalid", account: "reader")

@@ -403,3 +403,68 @@ private let orderAt8e6d4d5: [(String, [String])] = [
   #expect(core.composer.groups.map { $0.plugins.map(\.id) } == orderAt8e6d4d5.map(\.1))
   await core.runtime.shutdown()
 }
+
+#if os(macOS)
+/// The Plugins screen drawn off screen in the iPhone and iPad layouts lists exactly the plugins the runtime reports,
+/// under their groups, in the declared order, each with the status, Retry, what is still in effect and the hosts whose
+/// choice differs that the plugin's report and choices give, and the inspector lists the offers the report gives, for
+/// every plugin, the test-only ones included.
+@Test @MainActor func theScreenDrawsTheRowsGroupsStatusesAndOffersTheRuntimeReports() async throws {
+  try await withDemo(readerPlugins: MobileComposition.readerPlugins + MobileScreenTestPlugins.plugins) { core, profile, prefs in
+    let composer = core.composer
+    // Chosen on the screen for the host, as a person would: the screen saves what it lists.
+    await composer.setHostChoice(.on, for: MobileScreenTestPlugins.failing, in: profile.realm)
+    #expect(composer.errorMessage == nil)
+    #expect(prefs.value.hostPlugins?[profile.id]?.overrides[MobileScreenTestPlugins.failing.id] == true)
+    try await settle(core.runtime)
+    let title: (String) -> String = { $0 == profile.realm ? profile.host : $0 }
+    for (layout, size) in [(PluginsLayout.stack, NSSize(width: 390, height: 844)), (.columns, NSSize(width: 1376, height: 1032))] {
+      let drawn = drawPlugins(core, layout: layout, size: size, realmTitle: title)
+      #expect(drawn.groups.map(\.title) == composer.groups.map(\.title))
+      #expect(drawn.groups.flatMap(\.rows).map(\.id) == composer.plugins.map(\.id))
+      var seen = Set<String>()
+      let placed = (composer.declaredPlacements + composer.graph.placements).map(\.plugin).filter { seen.insert($0.id).inserted }
+      #expect(drawn.groups.flatMap(\.rows).map(\.plugin) == placed.sorted(by: PluginComposer.declaredOrder))
+      for row in drawn.groups.flatMap(\.rows) {
+        let report = composer.report(of: row.plugin)
+        let nodes = report.places.flatMap(\.nodes)
+        let chosen = nodes.first { $0.state == .failed || $0.state == .refused } ?? nodes.first { $0.state == .stuck }
+          ?? (nodes.contains { $0.state == .running } ? nil : nodes.first { $0.state == .waiting })
+          ?? nodes.first { $0.state == .running } ?? nodes.first
+        if let chosen {
+          let node = try #require(composer.node(chosen.id))
+          let host = node.container.map { " on " + title($0) } ?? ""
+          #expect(row.status?.kind == chosen.state.rowKind, "\(row.id)")
+          #expect(row.status?.text == [chosen.word + host, chosen.reason].compactMap { $0 }.joined(separator: " · "), "\(row.id)")
+          #expect(row.status?.retry == (chosen.canRetry ? chosen.id : nil), "\(row.id)")
+          #expect(row.status?.stillInEffect == (chosen.isFailing ? report.stillInEffect : nil), "\(row.id)")
+        } else {
+          #expect(row.status?.kind == (composer.isEnabled(row.plugin) ? nil : .off), "\(row.id)")
+        }
+        let differs = prefs.value.hosts.filter {
+          composer.hostChoice(for: row.plugin, in: $0.realm) == (composer.isEnabled(row.plugin) ? .off : .on)
+        }
+        #expect((row.exceptions != nil) == !differs.isEmpty, "\(row.id)")
+      }
+      let rows = Dictionary(uniqueKeysWithValues: drawn.groups.flatMap(\.rows).map { ($0.id, $0) })
+      // A failure beside a host's own choice: both are shown, with the reason, Retry and what is still in effect.
+      let failing = try #require(rows[MobileScreenTestPlugins.failing.id])
+      #expect(failing.exceptions == "On for \(profile.host) only")
+      #expect(failing.status?.kind == .failed)
+      #expect(failing.status?.text == "Failed on \(profile.host) · " + MobileScreenTestPlugins.reason)
+      #expect(failing.status?.retry == profile.realm + "/mobile-screen-test.failing")
+      #expect(failing.status?.stillInEffect?.hasPrefix("Still in effect: ") == true)
+      #expect(rows[MobileScreenTestPlugins.rival.id]?.status?.kind == .refused)
+      #expect(rows[SampleKindPlugin.switchable.id]?.status?.text == "Running on " + profile.host)
+      #expect(rows[MobileScreenTestPlugins.failing.id]?.accessibilityLabel.contains("Failed on") == true)
+    }
+    // The offers the iPad inspector lists for each plugin's feature are those its report gives.
+    for plugin in composer.plugins {
+      guard let node = composer.members(of: plugin).first(where: { !$0.isContainer }) else { continue }
+      let drawn = drawPlugins(core, layout: .columns, size: NSSize(width: 1376, height: 1032), realmTitle: title,
+                              selection: node.id)
+      #expect(drawn.offers[[node.id]] == composer.report(of: plugin).offers.filter { $0.provider == node.id }, "\(plugin.id)")
+    }
+  }
+}
+#endif
