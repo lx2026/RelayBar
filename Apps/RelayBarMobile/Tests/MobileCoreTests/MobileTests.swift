@@ -487,7 +487,8 @@ private struct FakeConnection: HostConnection {
     let expected = await PromptText.read(companions: [String](), read: { $0 }, chunks: { chunks }).text
     #expect(!expected.isEmpty)
     #expect(doc.promptText == expected)
-    #expect(prefs.value.prompts?[profile.id]?[doc.path] == String(expected.prefix(4096)))
+    #expect(prefs.value.prompts?[profile.id]?[doc.path] == PromptSearchFeature.kept(doc))
+    #expect(PromptSearchFeature.kept(doc)?.contains(String(expected.prefix(4096))) == true)
     #expect(
       [0, DocumentCache.thumbnailSourceLimit].contains(
         core.runtime.service(ThumbnailLimit.self, realm: profile.realm) ?? -1)
