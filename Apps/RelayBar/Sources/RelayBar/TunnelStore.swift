@@ -1,4 +1,5 @@
 import AppKit
+import ReaderKit
 import Composition
 import Foundation
 
@@ -41,7 +42,7 @@ final class TunnelStore: ObservableObject {
         maxRetryAttempts: Int? = nil,
         retryDelayProvider: @escaping (Int) -> TimeInterval = TunnelStore.retryDelay(for:),
         monotonicNow: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
-        browserOpener: @escaping (URL) -> Void = { _ = NSWorkspace.shared.open($0) },
+        browserOpener: @escaping (URL) -> Void = { ScreenEffects.open($0) },
         processEnvironment: [String: String]? = nil,
         controlOperationTimeout: TimeInterval = 10,
         processTerminationGracePeriod: TimeInterval = 5,

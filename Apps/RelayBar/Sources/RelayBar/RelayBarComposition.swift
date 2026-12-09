@@ -193,7 +193,7 @@ final class RelayBarComposition: ObservableObject {
          makeFileService: (() -> any RemoteFileServing)? = nil,
          makeUpdates: @escaping @MainActor (TunnelStore) -> any UpdateServicing = UpdateServiceFactory.make,
          loginService: any LoginItemServicing = MainAppLoginItemService(),
-         browser: @escaping (URL) -> Void = { NSWorkspace.shared.open($0) },
+         browser: @escaping (URL) -> Void = { ScreenEffects.open($0) },
          recoveryEvents: any RecoveryEvents = SystemRecoveryEvents(),
          recoveryDebounce: Duration = .seconds(2),
          serviceProbe: any ServiceProbing = HTTPServiceProbe(),

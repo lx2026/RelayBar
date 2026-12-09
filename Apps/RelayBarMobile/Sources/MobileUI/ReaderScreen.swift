@@ -8,7 +8,7 @@ import ReaderCore
 import SwiftUI
 import UniformTypeIdentifiers
 
-private struct OriginalFile: Transferable {
+struct OriginalFile: Transferable {
   let url: URL
   static var transferRepresentation: some TransferRepresentation {
     FileRepresentation(exportedContentType: .data) { SentTransferredFile($0.url) }
@@ -553,13 +553,10 @@ struct ReaderScreen: View {
       }
     }
     #if os(iOS)
-      .fileExporter(
-        isPresented: $exporting, item: local.map(OriginalFile.init), contentTypes: [.data],
-        defaultFilename: (path as NSString).lastPathComponent
-      ) { result in
-        if case .failure(let error) = result { self.error = error.localizedDescription }
+      .savingToFiles($exporting, file: local, name: (path as NSString).lastPathComponent) {
+        self.error = $0.localizedDescription
       }
-      .sheet(isPresented: $sharing) { if let local { ActivitySheet(file: local) } }
+      .sharing($sharing, file: local)
       .modifier(ActionQuestionDialog(questions: questions))
       .onDisappear {
         pdf.close()
@@ -730,7 +727,8 @@ struct ReaderScreen: View {
             local = result
           }
           if let share {
-            if share { sharing = true } else { exporting = true }
+            if let local, share, ScreenEffects.presentsShareSheet(local) { sharing = true }
+            if let local, !share, ScreenEffects.presentsSaveToFiles(local) { exporting = true }
           } else {
             playbackURL = local
           }
@@ -742,7 +740,7 @@ struct ReaderScreen: View {
   func follow(_ link: ReaderLink) {
     switch link {
     case .copy, .anchor: return
-    case .external(let url): openURL(url)
+    case .external(let url): ScreenEffects.open(url, with: openURL)
     case .refused(let message): show(message)
     case .file(let target):
       Task {
@@ -876,16 +874,6 @@ struct ImagePage: View {
     .onAppear { if image != nil { contentSwap.ready() } }
   }
 }
-
-#if os(iOS)
-  private struct ActivitySheet: UIViewControllerRepresentable {
-    let file: URL
-    func makeUIViewController(context: Context) -> UIActivityViewController {
-      UIActivityViewController(activityItems: [file], applicationActivities: nil)
-    }
-    func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
-  }
-#endif
 
 extension ReaderScreen {
   /// The Comments button: a page takes comments.

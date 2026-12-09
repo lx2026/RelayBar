@@ -478,7 +478,7 @@ import WebKit
     } else {
       if navigationAction.navigationType == .linkActivated, let host,
          let block = MarkdownRenderer.copiedBlockIndex(from: url, referenceToken: host) { copyCode(block) }
-      else if navigationAction.navigationType == .linkActivated, ReaderLinkNotice.externalSchemes.contains(url.scheme ?? "") { NSWorkspace.shared.open(url) }
+      else if navigationAction.navigationType == .linkActivated, ReaderLinkNotice.externalSchemes.contains(url.scheme ?? "") { ScreenEffects.open(url) }
       else if navigationAction.navigationType == .linkActivated { onRefusedLink?(Self.refusedLinkNotice(url)) }
       decisionHandler(.cancel)
     }

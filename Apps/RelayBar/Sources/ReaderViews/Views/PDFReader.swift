@@ -426,7 +426,7 @@ final class ReaderPDFView: PDFView {
 final class PDFLinkPolicy: NSObject, PDFViewDelegate {
   var refuse: (String) -> Void = { _ in }
   func pdfViewWillClick(onLink sender: PDFView, with url: URL) {
-    if ReaderLinkNotice.externalSchemes.contains(url.scheme?.lowercased() ?? "") { NSWorkspace.shared.open(url) }
+    if ReaderLinkNotice.externalSchemes.contains(url.scheme?.lowercased() ?? "") { ScreenEffects.open(url) }
     else { refuse(ReaderLinkNotice.refused(url)) }
   }
 }

@@ -1,4 +1,5 @@
 import AppKit
+import ReaderKit
 import HouseStyle
 import SwiftUI
 
@@ -725,11 +726,9 @@ private struct TunnelRow: View {
     private func revealSocket(at path: String) {
         let url = URL(fileURLWithPath: path)
         if FileManager.default.fileExists(atPath: path) {
-            NSWorkspace.shared.activateFileViewerSelecting([url])
+            ScreenEffects.revealInFinder([url])
         } else {
-            NSWorkspace.shared.activateFileViewerSelecting(
-                [url.deletingLastPathComponent()]
-            )
+            ScreenEffects.revealInFinder([url.deletingLastPathComponent()])
         }
     }
 }

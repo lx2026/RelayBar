@@ -71,78 +71,7 @@ public struct ReaderPanels {
     self.confirmAction = confirmAction
   }
 
-  /// The upload and download panels, the replace alerts and the export panels.
-  public static var live: ReaderPanels {
-    ReaderPanels(chooseUploadFile: {
-      let panel = NSOpenPanel()
-      panel.title = "Choose a file to upload"
-      panel.prompt = "Choose"
-      panel.canChooseFiles = true
-      panel.canChooseDirectories = false
-      panel.resolvesAliases = true
-      panel.allowsMultipleSelection = false
-      return panel.runModal() == .OK ? panel.url : nil
-    }, confirmUploadReplacement: { name in
-      let alert = NSAlert()
-      alert.messageText = "Replace “\(name)” on the remote server?"
-      alert.informativeText = "RelayBar stages the complete upload before replacing this named item. "
-        + "Another remote client can still change that name during the final check."
-      alert.alertStyle = .warning
-      alert.addButton(withTitle: "Replace")
-      alert.addButton(withTitle: "Cancel")
-      return alert.runModal() == .alertFirstButtonReturn
-    }, chooseFolderDownload: { name in
-      let panel = NSOpenPanel()
-      panel.title = "Choose where to download \(name)"
-      panel.prompt = "Choose"
-      panel.canChooseFiles = false
-      panel.canChooseDirectories = true
-      panel.canCreateDirectories = true
-      panel.allowsMultipleSelection = false
-      guard panel.runModal() == .OK, let parent = panel.url else { return nil }
-      let destination = parent.appendingPathComponent(name, isDirectory: true)
-      if FileManager.default.fileExists(atPath: destination.path) {
-        let alert = NSAlert()
-        alert.messageText = "Replace “\(name)”?"
-        alert.informativeText = "RelayBar will keep the existing folder until the new download finishes."
-        alert.alertStyle = .warning
-        alert.addButton(withTitle: "Replace")
-        alert.addButton(withTitle: "Cancel")
-        guard alert.runModal() == .alertFirstButtonReturn else { return nil }
-      }
-      return destination
-    }, chooseExportFile: { photo in
-      let panel = NSSavePanel()
-      panel.title = "Export"
-      panel.prompt = "Export"
-      panel.nameFieldStringValue = photo.name
-      panel.canCreateDirectories = true
-      panel.isExtensionHidden = false
-      panel.allowedContentTypes = [UTType(filenameExtension: (photo.name as NSString).pathExtension) ?? .data]
-      return panel.runModal() == .OK ? panel.url : nil
-    }, chooseExportFolder: { photo in
-      let panel = NSOpenPanel()
-      panel.title = "Export"
-      panel.message = "Includes \(photo.companions.count) companion files."
-      panel.canChooseDirectories = true; panel.canChooseFiles = false
-      panel.canCreateDirectories = true; panel.prompt = "Export Here"
-      return panel.runModal() == .OK ? panel.url : nil
-    }, confirmExportReplacement: { names in
-      let alert = NSAlert()
-      alert.messageText = "Replace exported files?"
-      alert.informativeText = "These files and all their metadata will be replaced:\n" + names.joined(separator: "\n")
-      alert.addButton(withTitle: "Replace"); alert.addButton(withTitle: "Cancel")
-      return alert.runModal() == .alertFirstButtonReturn
-    }, confirmAction: { question in
-      let alert = NSAlert()
-      alert.messageText = question.title
-      alert.informativeText = [question.subject, question.message].filter { !$0.isEmpty }.joined(separator: "\n")
-      alert.alertStyle = .warning
-      alert.addButton(withTitle: question.confirm).hasDestructiveAction = question.isDestructive
-      alert.addButton(withTitle: "Cancel")
-      return alert.runModal() == .alertFirstButtonReturn
-    })
-  }
+  // `live`, through the screen effects, is in ScreenEffects.swift.
 }
 
 extension LibraryStore {

@@ -36,12 +36,8 @@ struct AppShell {
             makeWindow: { NSWindow(contentRect: $0, styleMask: $1, backing: .buffered, defer: false) },
             frameAutosaveName: "RelayBar Reader",
             confirmQuit: {
-                let alert = NSAlert()
-                alert.messageText = "Quit RelayBar?"
-                alert.informativeText = "Running tunnels will stop."
-                alert.addButton(withTitle: "Quit")
-                alert.addButton(withTitle: "Cancel")
-                return alert.runModal() == .alertFirstButtonReturn
+                ScreenEffects.ask(.init(title: "Quit RelayBar?", message: "Running tunnels will stop.",
+                                        buttons: ["Quit", "Cancel"])) == 0
             },
             terminate: { NSApplication.shared.terminate(nil) })
     }

@@ -222,7 +222,7 @@ public enum LibraryActions {
     },
     perform: { library, _ in
       if let photo = library.store.originalPreview ?? library.store.selectedPhoto {
-        NSWorkspace.shared.activateFileViewerSelecting([photo.url])
+        library.store.revealInFinder(photo.url)
       }
     })
   /// Play original, over the still of a host's video before it is fetched: fetches the original and plays it.

@@ -139,8 +139,7 @@ final class LibraryFeatureTests: XCTestCase {
         XCTAssertFalse(store.canOpenLocalFolder)
         XCTAssertTrue(store.canChooseLocalFolder)
         var panels = 0
-        store.runFolderPanel = { _ in panels += 1; return .OK }
-        store.chosenFolder = { _ in root }
+        store.runFolderPanel = { _ in panels += 1; return root }
         store.presentOpenPanel()
         XCTAssertEqual(panels, 1)
         XCTAssertNil(store.rootURL)

@@ -1,4 +1,5 @@
 import AppKit
+import ReaderKit
 import Combine
 import Composition
 import Foundation
@@ -119,18 +120,13 @@ protocol UpdateInstallPrompting {
 struct SystemUpdateInstallPrompt: UpdateInstallPrompting {
     func decision(activeTunnelCount: Int) -> UpdateInstallDecision {
         NSApplication.shared.activateOverOtherApps()
-        let alert = NSAlert()
-        alert.alertStyle = .warning
-        alert.messageText = "RelayBar Update Is Ready"
         let noun = activeTunnelCount == 1 ? "tunnel" : "tunnels"
-        alert.informativeText = "RelayBar downloaded the update. \(activeTunnelCount) active \(noun) must stop before the app can relaunch."
-        alert.addButton(
-            withTitle: "Stop \(activeTunnelCount) \(noun.capitalized) and Relaunch"
-        )
-        alert.addButton(withTitle: "Wait for \(noun.capitalized) to Stop")
-        return alert.runModal() == .alertFirstButtonReturn
-            ? .stopAndInstall
-            : .waitForTunnels
+        let answer = ScreenEffects.ask(.init(
+            title: "RelayBar Update Is Ready",
+            message: "RelayBar downloaded the update. \(activeTunnelCount) active \(noun) must stop before the app can relaunch.",
+            isWarning: true,
+            buttons: ["Stop \(activeTunnelCount) \(noun.capitalized) and Relaunch", "Wait for \(noun.capitalized) to Stop"]))
+        return answer == 0 ? .stopAndInstall : .waitForTunnels
     }
 }
 
