@@ -148,7 +148,10 @@ public actor DocumentResources {
     if changed { directories.removeAll() }
     return (changed, commentPath.flatMap { stamps[$0] })
   }
-  private static func descriptor(root: URL, path: String) throws -> Int32 {
+  /// Opens `path` below `root` for reading, each component with O_NOFOLLOW and the last with O_NONBLOCK, so a symbolic
+  /// link anywhere is refused and a FIFO never blocks; `stamp` then refuses anything but a regular file. Every local
+  /// read of a document's or a PDF's bytes opens its file here.
+  static func descriptor(root: URL, path: String) throws -> Int32 {
     // The same components the path was checked by, opened one at a time so O_NOFOLLOW guards each of them.
     let parts = try components(path)
     var fd = open(root.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
@@ -160,7 +163,7 @@ public actor DocumentResources {
     }
     return fd
   }
-  private static func stamp(_ fd: Int32) throws -> (String, Int) {
+  static func stamp(_ fd: Int32) throws -> (String, Int) {
     var info = stat()
     guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG else { throw HostError("Only regular files can be previewed.") }
     return ("\(info.st_dev):\(info.st_ino):\(info.st_size):\(info.st_mtimespec.tv_sec):\(info.st_mtimespec.tv_nsec):\(info.st_ctimespec.tv_nsec)", Int(info.st_size))

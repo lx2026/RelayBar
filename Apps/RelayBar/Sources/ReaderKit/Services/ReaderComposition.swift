@@ -138,13 +138,16 @@ struct PDFPreviewFormat: Feature {
             guard photo.format == .pdf, (photo.remote != nil) == remote else { throw CompositionError("Preview location changed.") }
             if request.firstPage, remote { throw CompositionError("Preview unavailable for this file.") }
             let url: URL
+            let place: (root: URL, path: String)
             let lease: ReaderLocalAccessLease?
             if remote {
                 guard let session else { throw CompositionError("Preview location changed.") }
                 url = try await session.resolve(photo, allowVideo: false).url
+                place = (url.deletingLastPathComponent(), url.lastPathComponent)
                 lease = nil
             } else {
                 url = photo.url
+                place = PDFFileRead.place(of: photo)
                 lease = try access.acquire([photo.url], rootID: photo.rootID)
             }
             defer { lease?.release() }
@@ -161,7 +164,7 @@ struct PDFPreviewFormat: Feature {
             let read = Task.detached(priority: .userInitiated) { () throws -> Opened in
                 // Read whole, so the file is not held open or mapped while it is on show; by its real bytes, at most
                 // the limit, stopping when the person moves on.
-                let data = try PDFFileRead.read(url, limit: limit, title: title)
+                let data = try PDFFileRead.read(root: place.root, path: place.path, limit: limit, title: title)
                 try Task.checkCancellation()
                 return Opened(reading: try PDFReading(data: data))
             }
@@ -172,45 +175,52 @@ struct PDFPreviewFormat: Feature {
     }
 }
 
-/// A PDF's bytes read for the viewer: a megabyte at a time, stopping when the task is cancelled; refused once its
-/// real bytes pass the limit, whatever size it was listed with; and refused when it changes while it is read, in the
-/// words a local document uses.
+/// A PDF's bytes read for the viewer and for file search: opened as a Markdown file's bytes are
+/// (`DocumentResources.descriptor`, refusing a symbolic link anywhere in the path and anything but a regular file,
+/// never blocking on a FIFO), a megabyte at a time, stopping when the task is cancelled; refused once its real bytes
+/// pass the limit, whatever size it was listed with; and refused when it changes while it is read, in the words a local
+/// document uses. PDFKit is handed the bytes, never the path.
 enum PDFFileRead {
     static let chunk = 1 << 20
 
-    static func read(_ url: URL, limit: Int, title: String) throws -> Data {
-        let handle = try FileHandle(forReadingFrom: url)
+    /// `path` below `root`, each component checked as the Markdown read checks it.
+    static func read(root: URL, path: String, limit: Int, title: String) throws -> Data {
+        let fd = try DocumentResources.descriptor(root: root, path: path)
+        let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
         defer { try? handle.close() }
         let over = CompositionError("This file exceeds the \(title) preview limit.")
-        let before = try stamp(handle.fileDescriptor)
-        guard before.size <= limit else { throw over }
+        let before = try DocumentResources.stamp(fd)
+        guard before.1 <= limit else { throw over }
         var data = Data()
-        data.reserveCapacity(min(limit, before.size))
+        data.reserveCapacity(min(limit, before.1))
         while true {
             try Task.checkCancellation()
             guard let part = try handle.read(upToCount: chunk), !part.isEmpty else { break }
             data.append(part)
             guard data.count <= limit else { throw over }
         }
-        guard try stamp(handle.fileDescriptor) == before, data.count == before.size else {
+        guard try DocumentResources.stamp(fd).0 == before.0, data.count == before.1 else {
             throw HostError("File is changing. Retry shortly.")
         }
         return data
     }
 
-    private struct Stamp: Equatable { let device: dev_t, inode: ino_t, size: Int, modified: timespec, changed: timespec
-        static func == (a: Stamp, b: Stamp) -> Bool {
-            a.device == b.device && a.inode == b.inode && a.size == b.size
-                && a.modified.tv_sec == b.modified.tv_sec && a.modified.tv_nsec == b.modified.tv_nsec
-                && a.changed.tv_sec == b.changed.tv_sec && a.changed.tv_nsec == b.changed.tv_nsec
-        }
+    /// The file at `url`, its own name checked: for a host's PDF in the session's cache.
+    static func read(_ url: URL, limit: Int, title: String) throws -> Data {
+        try read(root: url.deletingLastPathComponent(), path: url.lastPathComponent, limit: limit, title: title)
     }
 
-    private static func stamp(_ fd: Int32) throws -> Stamp {
-        var info = stat()
-        guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG else { throw HostError("Only regular files can be previewed.") }
-        return Stamp(device: info.st_dev, inode: info.st_ino, size: Int(info.st_size), modified: info.st_mtimespec,
-                     changed: info.st_ctimespec)
+    /// A file of the library on this Mac as its library root and its path below it, so every folder between them is
+    /// checked; its own folder and name when the two do not meet.
+    static func place(of photo: PhotoItem) -> (root: URL, path: String) {
+        let parts = (try? DocumentResources.components(photo.relativePath)) ?? []
+        var root = photo.url
+        for _ in parts { root = root.deletingLastPathComponent() }
+        let path = parts.joined(separator: "/")
+        if !parts.isEmpty, root.appendingPathComponent(path).standardizedFileURL.path == photo.url.standardizedFileURL.path {
+            return (root, path)
+        }
+        return (photo.url.deletingLastPathComponent(), photo.url.lastPathComponent)
     }
 }
 

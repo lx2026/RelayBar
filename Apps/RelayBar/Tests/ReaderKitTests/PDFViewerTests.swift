@@ -389,6 +389,50 @@ final class PDFViewerTests: XCTestCase {
     XCTAssertEqual(whole.count, Int(large.fileSize))
   }
 
+  /// Both reads of a PDF on this Mac, the viewer's and file search's, open the file as a Markdown file's read does:
+  /// a symbolic link at the file's name or in a folder above it, and a FIFO, are refused with the Markdown read's own
+  /// message, and the FIFO never holds a thread.
+  func testBothPDFReadsOpenTheFileAsTheMarkdownReadDoes() async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent("ReaderPDFOpen-\(UUID())")
+    addTeardownBlock { try? FileManager.default.removeItem(at: root) }
+    let real = root.appendingPathComponent("real")
+    try FileManager.default.createDirectory(at: real, withIntermediateDirectories: true)
+    try PDFFixtures.make().write(to: real.appendingPathComponent("Report.pdf"))
+    try FileManager.default.createSymbolicLink(at: root.appendingPathComponent("Link.pdf"),
+                                               withDestinationURL: real.appendingPathComponent("Report.pdf"))
+    try FileManager.default.createSymbolicLink(at: root.appendingPathComponent("linked"), withDestinationURL: real)
+    XCTAssertEqual(mkfifo(root.appendingPathComponent("Pipe.pdf").path, 0o600), 0)
+    let markdown = DocumentResources(location: .local(root))
+    XCTAssertEqual(try PDFFileRead.read(root: root, path: "real/Report.pdf", limit: 1 << 20, title: "PDF"),
+                   try Data(contentsOf: real.appendingPathComponent("Report.pdf")), "a plain file is read")
+    XCTAssertEqual(try ReaderPDFTextFeature.text(root: root, path: "real/Report.pdf")?.text.contains("End of report."), true)
+    for path in ["Link.pdf", "linked/Report.pdf", "Pipe.pdf"] {
+      var expected: String?
+      do { _ = try await markdown.data(at: path, limit: 1 << 20); XCTFail("the Markdown read opened \(path)") }
+      catch { expected = error.localizedDescription }
+      let viewer: @Sendable () throws -> Data = { try PDFFileRead.read(root: root, path: path, limit: 1 << 20, title: "PDF") }
+      let search: @Sendable () throws -> Data = {
+        try ReaderPDFTextFeature.text(root: root, path: path).map { Data($0.text.utf8) } ?? Data()
+      }
+      for (read, name) in [(viewer, "viewer"), (search, "search")] {
+        let attempt = Task.detached { () -> String? in
+          do { _ = try read(); return nil } catch { return error.localizedDescription }
+        }
+        // A read blocked on the FIFO is let go after a while by opening it for writing, so the test never hangs.
+        let pipe = root.appendingPathComponent("Pipe.pdf").path
+        let rescue = Task.detached { () -> Bool in
+          try await Task.sleep(for: .seconds(10))
+          close(open(pipe, O_RDWR))
+          return true
+        }
+        let refused = await attempt.value
+        rescue.cancel()
+        if (try? await rescue.value) == true { XCTFail("the \(name) read of \(path) blocked"); continue }
+        XCTAssertEqual(refused, expected, "the \(name) read of \(path) is refused as the Markdown read refuses it")
+      }
+    }
+  }
+
   /// A PDF's first page as a tile is made as an image's is: kept in the thumbnail cache, and made again when the file
   /// changes.
   func testAPDFsFirstPageIsKeptAsAnImagesIsAndRedoneWhenTheFileChanges() async throws {
@@ -443,7 +487,7 @@ final class PDFViewerTests: XCTestCase {
     store.setSearchQuery("")
     try await waitUntil(seconds: 10, failing: "the folder is listed again") { store.visiblePhotos.count == 2 }
     XCTAssertNil(try ReaderPDFTextFeature.text(try photo("Locked.pdf", in: store)), "a locked PDF gives no text")
-    let capped = try XCTUnwrap(try PDFReading.searchText(url: try photo("Report.pdf", in: store).url, maximumCharacters: 1_000, maximumPages: 1))
+    let capped = try XCTUnwrap(try PDFReading.searchText(data: Data(contentsOf: try photo("Report.pdf", in: store).url), maximumCharacters: 1_000, maximumPages: 1))
     XCTAssertTrue(capped.contains("Boats returned") && !capped.contains("Tides at"), "reading stops at the page cap")
   }
 

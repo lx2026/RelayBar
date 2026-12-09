@@ -157,8 +157,8 @@ public final class PDFReading {
   /// Up to `maximumCharacters` of a PDF's text from at most `maximumPages` pages, page by page, for file search; nil
   /// when it cannot be read or is locked. Throws `CancellationError` between pages once the task is cancelled. Each
   /// page's text is let go of before the next is read.
-  public static func searchText(url: URL, maximumCharacters: Int, maximumPages: Int = .max) throws -> String? {
-    guard let document = PDFDocument(url: url), !document.isLocked else { return nil }
+  public static func searchText(data: Data, maximumCharacters: Int, maximumPages: Int = .max) throws -> String? {
+    guard let document = PDFDocument(data: data), !document.isLocked else { return nil }
     var text = "", remaining = maximumCharacters
     for index in 0..<min(document.pageCount, maximumPages) where remaining > 0 {
       try Task.checkCancellation()

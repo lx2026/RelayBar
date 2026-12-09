@@ -83,10 +83,16 @@ struct DocumentTextFeature: Feature {
   /// A PDF's text through the shared reader; nil when it is locked or damaged. Throws when the file changed since it
   /// was listed, or the search was cancelled.
   nonisolated static func text(_ photo: PhotoItem) throws -> SearchTextRead? {
-    let file = photo.mediaFile
-    try file.validate()
+    try photo.mediaFile.validate()
+    let place = PDFFileRead.place(of: photo)
+    return try text(root: place.root, path: place.path)
+  }
+
+  /// The text of the PDF at `path` below `root`, its bytes read as the viewer reads them.
+  nonisolated static func text(root: URL, path: String) throws -> SearchTextRead? {
+    let data = try PDFFileRead.read(root: root, path: path, limit: Int(maximumBytes), title: "PDF")
     return try autoreleasepool {
-      try PDFReading.searchText(url: file.url, maximumCharacters: maximumCharacters, maximumPages: maximumPages)
+      try PDFReading.searchText(data: data, maximumCharacters: maximumCharacters, maximumPages: maximumPages)
         .map { SearchTextRead(text: $0) }
     }
   }
