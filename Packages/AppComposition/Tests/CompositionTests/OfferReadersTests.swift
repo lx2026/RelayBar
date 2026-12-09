@@ -41,12 +41,40 @@ final class OfferReadersTests: XCTestCase {
         XCTAssertEqual(Set(OfferReaders.unread(offers, runtime: runtime).map(\.service)), ["Read", "Hidden", "Unread", "Rows"],
                        "nothing has read anything yet")
 
-        // A screen reads `Read` and `Rows` in the realm that offers them, and asks for `Hidden` outside it.
-        XCTAssertEqual(runtime.port(Read.self, realm: "place").value, 1)
-        XCTAssertEqual(runtime.contributions(Rows.self, realm: "place").all.map(\.value), ["row"])
-        XCTAssertNil(runtime.service(Hidden.self))
+        // A screen of the app (code in another module than this test's) reads `Read` and `Rows` in the realm that
+        // offers them, and asks for `Hidden` outside it.
+        XCTAssertEqual(runtime.port(Read.self, realm: "place", file: Self.app).value, 1)
+        XCTAssertEqual(runtime.contributions(Rows.self, realm: "place", file: Self.app).all.map(\.value), ["row"])
+        XCTAssertNil(runtime.service(Hidden.self, file: Self.app))
         XCTAssertEqual(Set(OfferReaders.unread(in: composer, runtime: runtime).map(\.service)), ["Hidden", "Unread"])
         XCTAssertTrue(runtime.outsideReads.contains(.init(provider: "place/offers", service: "Read")))
+        await runtime.shutdown()
+    }
+
+    /// Where the app's own code is, for reads these tests make on its behalf: a module other than this test's.
+    static let app = "SampleApp/Screen.swift"
+
+    /// An offer read only by the test, its fixture or a helper is reported unread: only code in another module than
+    /// the caller's counts. A read the app made before the test's own, as a port resolved at launch, still counts.
+    func testAnOfferReadOnlyByTheFixtureIsReportedUnread() async throws {
+        let runtime = FeatureRuntime()
+        // The app resolves `Read` once, as it launches, before the tree is set.
+        let launched = runtime.port(Read.self, realm: "place", file: Self.app)
+        try runtime.set {
+            FeatureNode.realm("place", isolating: [Read.self, Hidden.self, Unread.self, Rows.self]) {
+                FeatureNode.plugin(offering, enabled: true) { FeatureNode("offers") { Offers() } }
+            }
+        }
+        await runtime.settled()
+        XCTAssertEqual(launched.value, 1)
+        let composer = PluginComposer(runtime: runtime, isEnabled: { _ in true }, setEnabled: { _, _ in })
+        // The test waits on `Hidden` and reads `Rows`, as a helper that waits for a place to load would.
+        _ = runtime.port(Hidden.self, realm: "place")
+        _ = runtime.contributions(Rows.self, realm: "place")
+        XCTAssertEqual(Set(OfferReaders.unread(in: composer, runtime: runtime).map(\.service)), ["Hidden", "Unread", "Rows"])
+        // The app's own code asks for `Rows` where a person opens it: that read counts.
+        _ = runtime.contributions(Rows.self, realm: "place", file: Self.app)
+        XCTAssertEqual(Set(OfferReaders.unread(in: composer, runtime: runtime).map(\.service)), ["Hidden", "Unread"])
         await runtime.shutdown()
     }
 }

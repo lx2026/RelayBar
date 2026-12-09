@@ -19,8 +19,9 @@ final class OfferReadersTests: XCTestCase {
         for plugin in RelayBarComposition.plugins.descriptors { try await fixture.app.setPlugin(plugin, enabled: true) }
         await fixture.app.startReaderClosed()
         await fixture.app.runtime.settled()
-        // The comment stores are read when a document is put up for comments, local or remote; ask for each once.
         let reader = try XCTUnwrap(fixture.app.reader)
+        // The comment stores are read when a document is put up for comments, local or remote: the reader's comments
+        // controller, which the document screen drives, asks for each.
         let remote = RemoteReviewLibrary(id: UUID(), source: HostSource(id: String(repeating: "c", count: 64), name: "Offer check"), path: "/notes")
         for target in [DocumentComments.Target(root: FileManager.default.temporaryDirectory, rootID: nil, path: "a.md"),
                        DocumentComments.Target(library: remote, path: "a.md", modified: nil)] {
