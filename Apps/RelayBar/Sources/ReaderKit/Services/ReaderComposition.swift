@@ -96,27 +96,6 @@ struct MediaPreviewFormat: Feature {
     }
 }
 
-/// Image previews: the kind's formats and the extensions each kind addition declared on in this place adds, read from
-/// the catalog when the tree is planned, so switching an addition reloads this format alone and a plugin's node
-/// loading late reloads nothing.
-struct ImagePreviewFormat: Feature {
-    let descriptor: PreviewDescriptor
-    /// The catalog of the reader's plugins.
-    @Constant var kinds: KindCatalog
-    @Contribute(ReaderServices.PreviewFormats.self) var previews
-    @Need(ReaderServices.Thumbnails.self) var thumbnails
-    @Need(ReaderServices.MediaSource.self) var source
-    @Declared(ReaderDeclarations.KindAdditions.self) var additions
-
-    func run(_ context: FeatureContext) async throws {
-        let on = Set(additions), kinds = kinds
-        let added = kinds.extensions(of: "image", additionIsOn: { !kinds.switchableAdditions.contains($0) || on.contains($0) })
-        let current = PreviewDescriptor(id: descriptor.id, title: descriptor.title,
-                                        extensions: added, maximumBytes: descriptor.maximumBytes)
-        try MediaPreviewFormat.register(current, previews: previews, thumbnails: thumbnails, remote: source.isRemote, in: context)
-    }
-}
-
 /// Markdown, HTML, text and other-file previews in the shared document renderer. A notebook or a table is served by
 /// the format of its kind, text or other file, with that kind's limit; the request says whether to try it rendered.
 struct DocumentPreviewFormat: Feature {
@@ -545,9 +524,10 @@ public final class ReaderComposition: ObservableObject {
         let additionalFeatures: [FeatureNode]
     }
 
-    /// Thumbnails, metadata, the enabled preview formats, then the nodes each plugin of the app's list brings beside
-    /// a place's formats and wherever the reader runs: the same nodes at the root (this Mac) and inside the remote
-    /// realm (RelayBar). Without parts, only the plugins' nodes.
+    /// Thumbnails, metadata and search, then the nodes each plugin of the app's list brings beside a place's formats
+    /// and wherever the reader runs: the same nodes at the root (this Mac) and inside the remote realm (RelayBar). The
+    /// preview formats are the plugins' own nodes, built-in kinds' included, placed while their Settings > Previews row
+    /// is on. Without parts, only the plugins' nodes that do not need the running reader.
     @MainActor @FeatureTreeBuilder
     static func mediaNodes(_ choices: PluginChoices, plugins: [Plugin], kinds: KindCatalog,
                            parts: TreeParts?, at place: ReaderPlace) -> [FeatureNode] {
@@ -557,30 +537,9 @@ public final class ReaderComposition: ObservableObject {
             FeatureNode("metadata") { MetadataFeature(operations: operations) }
             FeatureNode("previews") { PreviewHostFeature(registries: registries) }
             FeatureNode("search") { LibrarySearchFeature() }
-            previewNodes(parts.document, kinds: kinds)
         }
-        plugins.place(.site(MacReaderSites.Formats.self, ReaderFormatsSite(place: place, kinds: kinds)),
+        plugins.place(.site(MacReaderSites.Formats.self, ReaderFormatsSite(place: place, kinds: kinds, document: parts?.document)),
                       .site(ReaderSite.self, place), enabled: choices.isEnabled)
-    }
-
-    /// The preview formats Settings > Previews has on.
-    @MainActor
-    private static func previewNodes(_ document: ReaderPreferenceDocument, kinds: KindCatalog) -> [FeatureNode] {
-        var nodes: [FeatureNode] = []
-        for base in Self.descriptors where document.preview(base.id).enabled {
-            let current = document.descriptor(base)
-            if base.id == "image" {
-                nodes.append(FeatureNode("preview.image") { ImagePreviewFormat(descriptor: current, kinds: kinds) })
-            } else if base.id == "video" {
-                nodes.append(FeatureNode("preview.\(base.id)") { MediaPreviewFormat(descriptor: current) })
-            } else if base.id == "pdf" {
-                nodes.append(FeatureNode("preview.pdf") { PDFPreviewFormat(descriptor: current) })
-            } else {
-                nodes.append(FeatureNode("preview.\(base.id)") { DocumentPreviewFormat(descriptor: current) })
-            }
-            if base.id == "video" { nodes.append(FeatureNode("playback.video") { VideoPlaybackFormat(descriptor: current) }) }
-        }
-        return nodes
     }
 
     /// The reader's places for each plugin as they will be when it is mounted under the node at `path`: what an app's
@@ -614,12 +573,9 @@ public final class ReaderComposition: ObservableObject {
             FeatureNode("playback") { PlaybackFeature(controller: player) }
             FeatureNode("documents") { DocumentsFeature(owner: owner) }
             FeatureNode("search.documents") { DocumentTextFeature() }
-            // A PDF's text is searched on this Mac only while PDF is on, as before it had a viewer.
-            if parts.document.preview("pdf").enabled {
-                FeatureNode("search.pdf") { PDFTextFeature() }
-            }
         }
-        plugins.place(.site(MacReaderSites.Documents.self, ReaderDocumentsSite(place: .localRoot, commentStorage: parts?.storage)),
+        plugins.place(.site(MacReaderSites.Documents.self, ReaderDocumentsSite(place: .localRoot, commentStorage: parts?.storage,
+                                                                               document: parts?.document)),
                       enabled: choices.isEnabled)
         mediaNodes(choices, plugins: plugins, kinds: kinds, parts: parts, at: .localRoot)
 
@@ -643,7 +599,8 @@ public final class ReaderComposition: ObservableObject {
                 FeatureNode("originals") { OriginalsFeature() }
                 FeatureNode("library") { RemoteLibraryFeature() }
             }
-            plugins.place(.site(MacReaderSites.Documents.self, ReaderDocumentsSite(place: .remoteRealm, commentStorage: nil)),
+            plugins.place(.site(MacReaderSites.Documents.self, ReaderDocumentsSite(place: .remoteRealm, commentStorage: nil,
+                                                                                   document: parts?.document)),
                           enabled: choices.isEnabled)
             if parts != nil {
                 FeatureNode("delete") { RemoteDeleteFeature() }

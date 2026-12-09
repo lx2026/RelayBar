@@ -1045,15 +1045,17 @@ private extension NSColor {
 }
 
 /// The plugins keep the ids build 44 saved its choices under, so a preference document build 44 wrote, with every
-/// plugin switched away from its default as a plain object of ids, reads each choice as before.
+/// plugin it had switched away from its default as a plain object of ids, reads each choice as before. A plugin added
+/// since is not in such a file and is not asked about.
 final class Build44PluginChoicesTests: XCTestCase {
     @MainActor func testBuild44ChoicesLoadForEveryPlugin() throws {
-        let plugins = RelayBarComposition.plugins.descriptors
-        XCTAssertEqual(plugins.map(\.id).sorted(), [
-            "comments", "more-images", "notebook-preview", "paper", "prompt-search", "recovery",
-            "service-labels", "table-preview",
-        ])
-        let flipped = Dictionary(uniqueKeysWithValues: plugins.map { ($0.id, !$0.isOnByDefault) })
+        let build44 = ["comments", "more-images", "notebook-preview", "paper", "prompt-search", "recovery",
+                       "service-labels", "table-preview"]
+        let plugins = try build44.map { id in
+            try XCTUnwrap(RelayBarComposition.plugins.descriptors.first { $0.id == id || $0.formerIDs.contains(id) }, id)
+        }
+        // Saved under the ids build 44 wrote.
+        let flipped = Dictionary(uniqueKeysWithValues: zip(build44, plugins).map { ($0, !$1.isOnByDefault) })
         let saved: [String: Any] = [
             "retryLimit": 7, "automaticallyChecksForUpdates": true, "plugins": flipped,
         ]

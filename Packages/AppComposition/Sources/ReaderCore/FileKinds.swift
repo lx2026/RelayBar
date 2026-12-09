@@ -103,12 +103,6 @@ public struct KindAddition: Identifiable, Sendable, Hashable {
 }
 
 extension KindAddition {
-    /// More Image Formats: WebP, HEIC, GIF, TIFF and BMP read as images while its plugin is on. This is the one list
-    /// of those extensions; each app's catalog carries it, and rows, icons, routes, Settings > Previews, file grouping
-    /// and the host helper read it from there.
-    public static let moreImages = KindAddition(
-        id: PreviewPlugins.moreImages.id, kind: "image", extensions: ["bmp", "gif", "heic", "heif", "tif", "tiff", "webp"])
-
     /// Every kind addition the apps ship, for what groups files the same way whatever a place's plugins are: archives
     /// written by earlier builds, exports and a host's listing.
     public static let shipped: [KindAddition] = [moreImages]

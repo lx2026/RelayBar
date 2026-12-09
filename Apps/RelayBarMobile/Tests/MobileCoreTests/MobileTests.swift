@@ -774,17 +774,20 @@ private struct Build44Preferences: Encodable {
 }
 
 /// The plugins keep the ids build 44 saved its choices under, so the app's and each host's choices written by build 44
-/// read as before: every plugin flipped from its default for the app, and back again for one host.
+/// read as before: every plugin build 44 had, flipped from its default for the app, and back again for one host. A
+/// plugin added since is not in such a file and is not asked about.
 @Test func build44PluginChoicesLoadForTheAppAndEachHost() throws {
   let build44 = [
     "data-saver", "delete-undo", "favorites", "file-search", "host-network", "html-scripts", "localhost", "log-follow",
     "more-images", "notebook-preview", "paper", "pinned-services", "prompt-search", "service-labels", "table-preview",
   ]
-  let plugins = MobileComposition.plugins.descriptors
-  #expect(plugins.map(\.id).sorted() == build44)
+  let plugins = try build44.map { id in
+    try #require(MobileComposition.plugins.descriptors.first { $0.id == id || $0.formerIDs.contains(id) }, "\(id)")
+  }
   let host = Profile(host: "host", account: "account")
-  let app = Dictionary(uniqueKeysWithValues: plugins.map { ($0.id, !$0.isOnByDefault) })
-  let own = Dictionary(uniqueKeysWithValues: plugins.map { ($0.id, $0.isOnByDefault) })
+  // Saved under the ids build 44 wrote.
+  let app = Dictionary(uniqueKeysWithValues: zip(build44, plugins).map { ($0, !$1.isOnByDefault) })
+  let own = Dictionary(uniqueKeysWithValues: zip(build44, plugins).map { ($0, $1.isOnByDefault) })
   // Choices as build 44 encoded them: a plain object of ids.
   func choices(_ overrides: [String: Bool]) throws -> PluginChoices {
     try JSONDecoder().decode(PluginChoices.self, from: JSONSerialization.data(withJSONObject: overrides))

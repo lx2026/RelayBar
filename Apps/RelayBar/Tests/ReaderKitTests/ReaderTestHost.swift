@@ -18,11 +18,9 @@ final class ReaderTestHost {
   let runtime = FeatureRuntime()
   weak var reader: ReaderComposition?
 
-  /// The reader's plugins RelayBar mounts, in the order of its list: the reader part of `RelayBarComposition.plugins`,
-  /// which this test target cannot see, kept the same by hand.
-  nonisolated static let plugins: [Plugin] = [
-    .images, .video, .pages, .pdf, .moreImageFormats, .notebookPreview, .tablePreview, .promptSearch, .comments,
-  ]
+  /// The reader's plugins RelayBar mounts, in the order of its list: the reader's one list, which RelayBar's list
+  /// mounts whole.
+  nonisolated static let plugins: [Plugin] = ReaderPlugins.mounted
 }
 
 extension ReaderComposition {

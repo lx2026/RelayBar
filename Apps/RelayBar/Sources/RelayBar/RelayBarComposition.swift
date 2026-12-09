@@ -169,22 +169,15 @@ enum RelayBarSites {
 final class RelayBarComposition: ObservableObject {
     /// The node the reader's features are mounted under.
     nonisolated static let readerID = "reader"
-    /// The plugins RelayBar mounts, RelayBar's own and the reader's, in order: one line mounts one plugin. RelayBar's
-    /// tree places each at RelayBar's sites and the reader's tree at the reader's; their kinds make the reader's
-    /// catalog, and the switchable ones are what the Plugins window lists.
+    /// The plugins RelayBar mounts, RelayBar's own and the reader's, in order: one line mounts one of RelayBar's own,
+    /// and the reader's are its one list (`ReaderPlugins.mounted`), where one line mounts one. RelayBar's tree places
+    /// each at RelayBar's sites and the reader's tree at the reader's; their kinds make the reader's catalog, and the
+    /// switchable ones are what the Plugins window lists.
     nonisolated static let plugins: [Plugin] = [
         .reconnectOnWake,
         .websiteLabels,
         .paperAppearance,
-        .images,
-        .video,
-        .pages,
-        .pdf,
-        .moreImageFormats,
-        .notebookPreview,
-        .tablePreview,
-        .promptSearch,
-        .comments,
+    ] + ReaderPlugins.mounted + [
         .readerHostSession,
     ]
     @Published var errorMessage: String?

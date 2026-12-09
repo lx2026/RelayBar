@@ -120,12 +120,84 @@ final class SharedPluginNameScanTests: XCTestCase {
         XCTAssertEqual(try PluginNameScan.hits(swift: list, file: "List.swift", names: both).map(\.place), ["List.swift:Use.load"])
     }
 
-    /// A plugin's own file is one in a folder named `Plugins`; a file whose name says plugins is not one.
-    func testAPluginFileIsOneInAPluginsFolder() {
+    /// A plugin's own file is one directly in a known plugin folder, by its full path; a file whose name says plugins,
+    /// or a file in another folder named `Plugins`, is not one.
+    func testAPluginFileIsOneInAKnownPluginFolder() {
         XCTAssertTrue(PluginNameScan.isPluginFile("ReaderKit/Plugins/CommentsPlugin.swift"))
-        XCTAssertTrue(PluginNameScan.isPluginFile("Plugins/Paper.swift"))
+        XCTAssertTrue(PluginNameScan.isPluginFile("MobileCore/Plugins/DataSaverPlugin.swift"))
+        XCTAssertFalse(PluginNameScan.isPluginFile("Plugins/Paper.swift"))
         XCTAssertFalse(PluginNameScan.isPluginFile("ReaderKit/Services/ReaderPlugins.swift"))
         XCTAssertFalse(PluginNameScan.isPluginFile("RelayBar/RelayPlugins.swift"))
         XCTAssertFalse(PluginNameScan.isPluginFile("Plugins"))
     }
+
+    /// The two ways round the construction rule the fifth review found: a folder named `Plugins` somewhere else, and a
+    /// plugin made to fail with `failing`. Both are found.
+    func testAPluginsFolderElsewhereAndAFailingPluginAreFound() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let hidden = folder.appendingPathComponent("ReaderKit/Views/Plugins")
+        try FileManager.default.createDirectory(at: hidden, withIntermediateDirectories: true)
+        try "let p = Plugin(builtIn: \"x\")\n".write(to: hidden.appendingPathComponent("Fake.swift"), atomically: true, encoding: .utf8)
+        XCTAssertEqual(try PluginNameScan.constructionsOutsidePluginFiles(in: folder).map(\.place),
+                       ["ReaderKit/Views/Plugins/Fake.swift:p"])
+
+        let failing = """
+        enum Tree {
+          static let one = Plugin.comments.failing(node: "comments")
+          static let all = plugins.failing(ReaderPlugins.comments, node: "comments", reason: "x")
+        }
+        """
+        XCTAssertEqual(try PluginNameScan.constructions(swift: failing, file: "Tree.swift").map(\.place),
+                       ["Tree.swift:Tree.one", "Tree.swift:Tree.all"])
+    }
+
+    /// An app's scan reads every plugin of its list, built in or switchable: its id, its kinds' and Settings rows'
+    /// ids and its node ids, so a tree builder that names a built-in plugin's node or kind is found.
+    @MainActor
+    func testEveryPluginOfAListIsNamedByItsIdItsKindsAndItsNodes() throws {
+        let kind = FileKindDefinition(id: "sample-kind", extensions: ["smp"], viewer: .page, title: "Sample",
+                                      typeName: { _ in "Sample" }, words: { $0 }, symbol: "doc", listGlyph: "doc", group: .other)
+        let builtIn = Plugin(builtIn: "sample-built-in",
+                             parts: [ReaderExtension(id: "sample-built-in", settings: [PreviewSetting(
+                                id: "sample-row", title: "Sample", maximumBytes: 1, order: 0)], kinds: [kind])],
+                             nodes: [.at(PluginSites.AppRoot.self) { _ in FeatureNode("preview.sample") { ScanSampleFeature() } }])
+        let tree = """
+        enum Tree {
+          static func build() -> [String] { ["preview.sample", "sample-kind", "sample-built-in", "sample-row"] }
+        }
+        """
+        let names = try PluginNameScan.names(of: [builtIn], sites: [.site(PluginSites.AppRoot.self)], sources: [tree])
+        let hits = try PluginNameScan.hits(swift: tree, file: "Tree.swift", names: names).map(\.place)
+        XCTAssertEqual(Set(hits), ["Tree.swift:Tree.build:\"preview.sample\"", "Tree.swift:Tree.build:\"sample-kind\"",
+                                   "Tree.swift:Tree.build:\"sample-built-in\"", "Tree.swift:Tree.build:\"sample-row\""])
+
+        // A site the scan is not given would hide that plugin's nodes there: the scan refuses to run.
+        let hosted = Plugin(builtIn: "sample-hosted",
+                            nodes: [.at(PluginSites.EachHost.self) { _ in FeatureNode("sample.host") { ScanSampleFeature() } }])
+        XCTAssertThrowsError(try PluginNameScan.names(of: [hosted], sites: [.site(PluginSites.AppRoot.self)], sources: []))
+    }
+
+    /// A listed hit is allowed, a hit not listed is reported, and an entry that matches no hit is reported as unused:
+    /// the `later` lists can only shrink.
+    func testALaterListFailsOnANewHitAndOnAStaleEntry() throws {
+        let names = try PluginNameScan.names(of: [ScanSample.descriptor], sources: [])
+        let text = """
+        enum Screen {
+          static func a() -> String { "scan-sample" }
+          static func b() -> String { "scan-sample" }
+        }
+        """
+        let hits = try PluginNameScan.hits(swift: text, file: "Screen.swift", names: names)
+        let later = ["Screen.swift:Screen.a:\"scan-sample\"": "a stage", "Screen.swift:Screen.gone:\"scan-sample\"": "a stage"]
+        XCTAssertEqual(PluginNameScan.unexplained(hits, allowed: later).count, 1, "the hit in b is not listed")
+        XCTAssertEqual(PluginNameScan.unused(later, hits: hits), ["Screen.swift:Screen.gone:\"scan-sample\""])
+    }
+}
+
+private struct ScanSampleFeature: Feature { func run(_ context: FeatureContext) async throws {} }
+
+private enum ScanSample {
+    static let descriptor = PluginDescriptor(id: "scan-sample", title: "Scan Sample", summary: "", symbol: "leaf",
+                                             isOnByDefault: true, group: PluginHeading(title: "Test", position: 100), position: 1)
 }
