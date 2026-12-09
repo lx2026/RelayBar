@@ -64,7 +64,7 @@ extension RelayRemoteClient: RemoteTransferring, RemoteHostServing {
     do { try await call(bounded: false, body) }
     catch let error as HostError where error.reason == stale {
       try Task.checkCancellation()
-      _ = try await list(source: source, path: folder)
+      listings.record(try await list(source: source, path: folder), source: source.id, path: folder)
       try Task.checkCancellation()
       try await call(bounded: false, body)
     }
@@ -85,8 +85,7 @@ extension RelayRemoteClient: RemoteTransferring, RemoteHostServing {
   }
 
   public func removeRecent(_ location: HostLocation) async throws {
-    guard let id = UUID(uuidString: location.id) else { throw HostError("Invalid remote location catalog.") }
-    try await call { try await $0.catalog.removeRecent(id: id) }
+    try await call { try await $0.catalog.removeRecent(id: location.id) }
   }
 
   public func clearRecents() async throws {

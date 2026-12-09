@@ -346,7 +346,7 @@ actor NoPythonHost: RemoteFileServing {
         }
         try FileManager.default.copyItem(at: localFile, to: target)
         let size = Int64((try? localFile.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
-        update(RemoteUploadUpdate(phase: .publishing, completedBytes: size, totalBytes: size, isStagingComplete: true))
+        update(RemoteUploadUpdate(completedBytes: size, totalBytes: size))
     }
 
     /// As the window's delete: one listed regular file, checked again just before `rm`.

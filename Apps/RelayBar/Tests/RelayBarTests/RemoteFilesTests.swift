@@ -6,16 +6,12 @@ import XCTest
 
 final class RemotePathTests: XCTestCase {
     func testRequiresAbsoluteSingleLinePath() {
-        XCTAssertNotNil(RemotePath.validationMessage(for: ""))
-        XCTAssertNotNil(RemotePath.validationMessage(for: "relative/path"))
-        XCTAssertNotNil(RemotePath.validationMessage(for: "/safe\nsecond-command"))
-        XCTAssertEqual(
-            RemotePath.validationMessage(
-                for: "/" + String(repeating: "a", count: RemotePath.maximumUTF8ByteCount)
-            ),
-            "The remote path is too long."
-        )
-        XCTAssertNil(RemotePath.validationMessage(for: "/srv/app/output"))
+        XCTAssertFalse(RemotePath.isValid(""))
+        XCTAssertFalse(RemotePath.isValid("relative/path"))
+        XCTAssertFalse(RemotePath.isValid("/safe\nsecond-command"))
+        XCTAssertFalse(RemotePath.isValid("/" + String(repeating: "a", count: RemotePath.maximumUTF8ByteCount)))
+        XCTAssertTrue(RemotePath.isValid("/" + String(repeating: "a", count: RemotePath.maximumUTF8ByteCount - 1)))
+        XCTAssertTrue(RemotePath.isValid("/srv/app/output"))
     }
 
     func testNormalizesAndNavigatesPaths() {
@@ -53,8 +49,8 @@ final class RemotePathTests: XCTestCase {
     // rejected these paths and had to be reverted, so the behavior is pinned.
     func testAcceptsAndQuotesPathsCarryingGlobMetacharacters() throws {
         for path in ["/srv/star*dir", "/srv/report[2026]", "/srv/draft?.md"] {
-            XCTAssertNil(
-                RemotePath.validationMessage(for: path),
+            XCTAssertTrue(
+                RemotePath.isValid(path),
                 "\(path) must remain openable"
             )
             XCTAssertEqual(try RemotePath.batchQuoted(path), "\"\(path)\"")
@@ -328,6 +324,36 @@ final class RemoteServerCatalogTests: XCTestCase {
                 "config-only"
             ]
         )
+    }
+
+    /// The catalog stores `RemoteServer` itself; what earlier builds saved, under the same keys, still loads, and what
+    /// this build saves has the same keys.
+    func testHostsAndFoldersSavedByEarlierBuildsStillLoad() throws {
+        let suiteName = "RelayBar.RemoteServerCatalog.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let serverID = "6C1F2B7E-3D2A-4E0B-9B55-2B2E6E0B6A11", locationID = "0E4C7A52-1F7B-4D25-8C2B-5E0B9A6D3C21"
+        let server = #"{"id":"\#(serverID)","name":"Build box","sshHost":"build.example.com","additionalArguments":["-p","2222"]}"#
+        defaults.set(Data("[\(server)]".utf8), forKey: "remoteFiles.savedServers.v1")
+        defaults.set(Data("[\(server)]".utf8), forKey: "remoteFiles.recentServers.v1")
+        defaults.set(Data(#"[{"id":"\#(locationID)","server":\#(server),"path":"/srv/logs","openedAt":800000000}]"#.utf8),
+                     forKey: "remoteFiles.recentLocations.v1")
+        let catalog = RemoteServerCatalog(defaults: defaults)
+        let servers = catalog.servers(from: [])
+        XCTAssertEqual(servers.map(\.id), [UUID(uuidString: serverID)])
+        XCTAssertEqual(servers.first?.name, "Build box")
+        XCTAssertEqual(servers.first?.additionalArguments, ["-p", "2222"])
+        let locations = catalog.recentLocations(from: [])
+        XCTAssertEqual(locations.map(\.id), [UUID(uuidString: locationID)])
+        XCTAssertEqual(locations.first?.path, "/srv/logs")
+        XCTAssertEqual(locations.first?.server.sshHost, "build.example.com")
+        XCTAssertNotNil(catalog.recentLocationOpenedDates()[try XCTUnwrap(UUID(uuidString: locationID))])
+
+        _ = try catalog.add(name: "Second", sshHost: "second.example.com")
+        let saved = try XCTUnwrap(defaults.data(forKey: "remoteFiles.savedServers.v1"))
+        let records = try XCTUnwrap(try JSONSerialization.jsonObject(with: saved) as? [[String: Any]])
+        XCTAssertEqual(records.count, 2)
+        XCTAssertEqual(records.map { Set($0.keys) }, Array(repeating: ["id", "name", "sshHost", "additionalArguments"], count: 2))
     }
 
     func testPersistsStandaloneHostsAndRemovalAlsoDropsTheirRecentEntry() throws {
@@ -1278,14 +1304,14 @@ final class SFTPRemoteFileServiceTests: XCTestCase {
         let localFile = try makeUploadFile(named: "release.zip")
         defer { try? FileManager.default.removeItem(at: localFile.deletingLastPathComponent()) }
         let service = makeFixtureService()
-        let phases = OSAllocatedUnfairLock(initialState: [RemoteUploadPhase]())
+        let updates = OSAllocatedUnfairLock(initialState: [RemoteUploadUpdate]())
 
         try await service.uploadWithProgress(
             server: fixture.server,
             localFile: localFile,
             remoteDirectory: "/srv/releases",
             replaceExisting: false,
-            update: { update in phases.withLock { if $0.last != update.phase { $0.append(update.phase) } } }
+            update: { update in updates.withLock { $0.append(update) } }
         )
 
         let commands = try uploadCommands(for: fixture)
@@ -1293,7 +1319,10 @@ final class SFTPRemoteFileServiceTests: XCTestCase {
         XCTAssertTrue(commands[2].contains(".relaybar-upload-"))
         XCTAssertTrue(commands[4].hasSuffix(" \"/srv/releases/release.zip\""))
         XCTAssertFalse(FileManager.default.fileExists(atPath: fixture.stateURL.path))
-        XCTAssertEqual(phases.withLock { $0 }, [.staging, .publishing, .cleaningUp])
+        // Bytes only grow, and the last update says the whole file reached the host before it was published.
+        let bytes = updates.withLock { $0 }.map(\.completedBytes)
+        XCTAssertEqual(bytes, bytes.sorted())
+        XCTAssertEqual(updates.withLock { $0 }.last, RemoteUploadUpdate(completedBytes: 7, totalBytes: 7))
     }
 
     func testUploadMeasuresExactStagingPathAndCompletesAtOneHundredAfterPut()
@@ -1314,12 +1343,11 @@ final class SFTPRemoteFileServiceTests: XCTestCase {
             update: { update in updates.withLock { $0.append(update) } }
         )
 
-        let staging = updates.withLock { $0 }.filter { $0.phase == .staging }
+        let staging = updates.withLock { $0 }
         XCTAssertEqual(staging.first?.completedBytes, 0)
-        XCTAssertTrue(staging.contains { $0.completedBytes == 3 && !$0.isStagingComplete })
+        XCTAssertTrue(staging.contains { $0.completedBytes == 3 })
         XCTAssertEqual(staging.last?.completedBytes, 7)
-        XCTAssertEqual(staging.last?.isStagingComplete, true)
-        XCTAssertTrue(updates.withLock { $0 }.contains { $0.phase == .publishing })
+        XCTAssertEqual(staging.filter { $0.completedBytes == 7 }.count, 1, "The whole file is reported once, when the put ends")
 
         let commands = try uploadCommands(for: fixture)
         let stagingMeasurements = commands.filter {
@@ -1345,9 +1373,8 @@ final class SFTPRemoteFileServiceTests: XCTestCase {
             update: { update in updates.withLock { $0.append(update) } }
         )
 
-        let staging = updates.withLock { $0 }.filter { $0.phase == .staging }
+        let staging = updates.withLock { $0 }
         XCTAssertEqual(staging.map(\.completedBytes), [0, 7])
-        XCTAssertEqual(staging.last?.isStagingComplete, true)
         XCTAssertTrue(
             try uploadCommands(for: fixture).contains {
                 $0.hasPrefix("ls ") && $0.contains(".relaybar-upload-")
@@ -1374,7 +1401,7 @@ final class SFTPRemoteFileServiceTests: XCTestCase {
         }
         try await assertEventually(seconds: 2, every: .milliseconds(20)) {
             updates.withLock { $0 }.contains {
-                $0.phase == .staging && $0.completedBytes == 3
+                $0.completedBytes == 3
             }
         }
         task.cancel()
@@ -1385,12 +1412,9 @@ final class SFTPRemoteFileServiceTests: XCTestCase {
             // Expected after exact staging cleanup finishes.
         }
 
-        let cleanup = try XCTUnwrap(
-            updates.withLock { $0 }.last(where: { $0.phase == .cleaningUp })
-        )
-        XCTAssertEqual(cleanup.completedBytes, 3)
-        XCTAssertEqual(cleanup.totalBytes, 7)
-        XCTAssertFalse(cleanup.isStagingComplete)
+        let last = try XCTUnwrap(updates.withLock { $0 }.last)
+        XCTAssertEqual(last.completedBytes, 3, "Cancelling never reports the whole file")
+        XCTAssertEqual(last.totalBytes, 7)
     }
 
     func testUploadReplacesAnApprovedRegularFileWithPOSIXRename() async throws {
@@ -1789,7 +1813,7 @@ final class SFTPRemoteFileServiceTests: XCTestCase {
             let sshHost = environment["RELAYBAR_LIVE_SSH_HOST"],
             !sshHost.isEmpty,
             let remotePath = environment["RELAYBAR_LIVE_REMOTE_PATH"],
-            RemotePath.validationMessage(for: remotePath) == nil
+            RemotePath.isValid(remotePath)
         else {
             throw XCTSkip(
                 "Set RELAYBAR_REMOTE_FILES_LIVE_TEST=1, RELAYBAR_LIVE_SSH_HOST, and RELAYBAR_LIVE_REMOTE_PATH to run the live SFTP test."

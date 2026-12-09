@@ -17,7 +17,7 @@ import WebKit
     defer { withExtendedLifetime(catalog) {} }
     await store.refreshRemoteLocations()
     let choices = try await store.quickOpenRows("")
-    let location = try XCTUnwrap(choices.first { $0.id == "remote:docs" })
+    let location = try XCTUnwrap(choices.first { $0.id == "remote:" + UUID.named("docs").uuidString })
     store.openQuickRow(location)
     try await waitUntil { store.remoteFolders?.reviewLibrary != nil && !store.isScanning }
 

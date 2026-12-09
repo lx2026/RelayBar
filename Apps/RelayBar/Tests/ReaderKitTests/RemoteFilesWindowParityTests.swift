@@ -37,14 +37,14 @@ final class RemoteFilesWindowParityTests: XCTestCase {
     addTeardownBlock { await store.shutdown() }
     await store.start(modelContext: container.mainContext)
     await store.refreshRemoteLocations()
-    XCTAssertEqual(store.remoteLocations.map(\.id), ["shown", "gone"])
+    XCTAssertEqual(store.remoteLocations.map(\.id), [UUID.named("shown"), UUID.named("gone")])
 
     await store.openRemote(source, path: "/shown")
     XCTAssertNil(store.remoteError)
     XCTAssertNil(store.failedRecentLocation, "A folder that opened offers nothing to remove")
     await store.openRemote(source, path: "/gone")
     XCTAssertNotNil(store.remoteError)
-    XCTAssertEqual(store.failedRecentLocation?.id, "gone")
+    XCTAssertEqual(store.failedRecentLocation?.id, UUID.named("gone"))
 
     // Dismiss goes back to the folder shown before.
     store.dismissFolderError()
@@ -53,11 +53,11 @@ final class RemoteFilesWindowParityTests: XCTestCase {
 
     // Remove from Recents takes it out of RelayBar's history and goes back too.
     await store.openRemote(source, path: "/gone")
-    XCTAssertEqual(store.failedRecentLocation?.id, "gone")
+    XCTAssertEqual(store.failedRecentLocation?.id, UUID.named("gone"))
     await store.removeFailedFromRecents()
     let removed = await recents.removed
-    XCTAssertEqual(removed, ["gone"])
-    XCTAssertEqual(store.remoteLocations.map(\.id), ["shown"])
+    XCTAssertEqual(removed, [UUID.named("gone")])
+    XCTAssertEqual(store.remoteLocations.map(\.id), [UUID.named("shown")])
     try await waitUntil { store.remotePath == "/shown" && store.remoteError == nil }
   }
 
@@ -497,7 +497,7 @@ private actor Listings {
 /// RelayBar's history of remote folders, as a fixture.
 private actor Recents {
   private(set) var locations: [HostLocation]
-  private(set) var removed: [String] = []
+  private(set) var removed: [UUID] = []
   init(_ locations: [HostLocation]) { self.locations = locations }
   func remove(_ location: HostLocation) {
     removed.append(location.id); locations.removeAll { $0.id == location.id }
@@ -555,7 +555,7 @@ extension RemoteFilesWindowParityTests {
     await failing.refreshRemoteLocations()
     await failing.openRemote(source, path: "/shown")
     await failing.openRemote(source, path: "/gone")
-    XCTAssertEqual(failing.failedRecentLocation?.id, "gone")
+    XCTAssertEqual(failing.failedRecentLocation?.id, UUID.named("gone"))
     let (failedWindow, failedPage) = pictureWindow(ReaderRootView(store: failing, modelContainer: failingCatalog))
     try await picture(failedPage, failedWindow, "folder-failed")
 

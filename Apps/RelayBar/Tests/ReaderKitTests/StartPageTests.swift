@@ -63,12 +63,12 @@ import XCTest
     actor History {
       var locations: [HostLocation]
       init(_ locations: [HostLocation]) { self.locations = locations }
-      func remove(_ id: String) { locations.removeAll { $0.id == id } }
+      func remove(_ id: UUID) { locations.removeAll { $0.id == id } }
       func clear() { locations = [] }
     }
     let nightly = Self.nightly, staging = Self.staging, root = Self.root
     let history = History([(staging, "/srv/reports"), (nightly, root), (staging, "/logs")].map {
-      HostLocation(id: UUID().uuidString, source: $0.0, path: $0.1)
+      HostLocation(id: UUID(), source: $0.0, path: $0.1)
     })
     let library = FixtureRemoteLibrary(readCatalog: {
       .fixture([nightly, staging], locations: await history.locations, removable: [staging.id])
@@ -485,7 +485,7 @@ import XCTest
     let library = FixtureRemoteLibrary(readCatalog: {
       let locations = places.map { HostLocation(id: $0.1, source: $0.0, path: $0.1) }
       return HostCatalog(sources: [gpu, staging, build], removableSources: [], locations: locations,
-                         opened: Dictionary(uniqueKeysWithValues: places.map { ($0.1, Date().addingTimeInterval($0.2)) }))
+                         opened: Dictionary(uniqueKeysWithValues: places.map { (UUID.named($0.1), Date().addingTimeInterval($0.2)) }))
     })
     let (store, catalog) = try await openSearchStore(self, parent.appendingPathComponent(names[0]), composition: .fixture(library: library))
     try FileManager.default.removeItem(at: parent.appendingPathComponent(names[0]))
@@ -549,7 +549,7 @@ import XCTest
     let gpu = Self.nightly
     let library = FixtureRemoteLibrary(readCatalog: {
       HostCatalog(sources: [gpu], removableSources: [], locations: [HostLocation(id: "n", source: gpu, path: "/runs/nightly")],
-                  opened: ["n": Date().addingTimeInterval(-60)])
+                  opened: [UUID.named("n"): Date().addingTimeInterval(-60)])
     })
     let root = try makeSearchLibrary(self, ["Notes/todo.md": "# Tasks"]).appendingPathComponent("Notes", isDirectory: true)
     let (few, fewCatalog) = try await openSearchStore(self, root, composition: .fixture(library: library))

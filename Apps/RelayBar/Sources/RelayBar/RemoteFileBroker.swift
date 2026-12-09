@@ -227,9 +227,9 @@ final class RemoteFileBroker {
                 sources: servers.map(broker.source),
                 removableSources: servers.filter { broker.catalog.savedServerID(for: $0) != nil }.map(RemoteFileBroker.sourceID),
                 locations: broker.catalog.recentLocations(from: tunnels).map { location in
-                    HostLocation(id: location.id.uuidString, source: broker.source(location.server), path: location.path)
+                    HostLocation(id: location.id, source: broker.source(location.server), path: location.path)
                 },
-                opened: Dictionary(uniqueKeysWithValues: broker.catalog.recentLocationOpenedDates().map { ($0.key.uuidString, $0.value) }))
+                opened: broker.catalog.recentLocationOpenedDates())
         }
 
         func home(sourceID: String) async throws -> String {

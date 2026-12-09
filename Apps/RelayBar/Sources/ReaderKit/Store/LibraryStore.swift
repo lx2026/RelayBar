@@ -152,7 +152,7 @@ public final class LibraryStore: ObservableObject {
   }
   private(set) var quickLocations: [(HostLocation, String, SearchMatching.Candidate)] = []
   /// When RelayBar last opened each of `remoteLocations`, by its id.
-  private(set) var remoteOpened: [String: Date] = [:]
+  private(set) var remoteOpened: [UUID: Date] = [:]
   /// The hosts RelayBar's catalog lists, in its order.
   @Published public private(set) var remoteHosts: [HostSource] = []
   /// Each request puts the focus in the start page's field.
@@ -955,7 +955,7 @@ public final class LibraryStore: ObservableObject {
   /// Add Path…: the folder at an exact absolute path on a host from RelayBar's catalog, as a library.
   public func openRemotePath(_ source: HostSource, path: String) async {
     guard RemoteFileRules.validPath(path) else { return }
-    await openQuickLibrary(HostLocation(id: "", source: source, path: path))
+    await openQuickLibrary(HostLocation(id: UUID(), source: source, path: path))
   }
 
   /// Add Path…'s Open, as the Remote Files window opened a typed path (Task 109). The host is asked first and nothing
@@ -971,11 +971,11 @@ public final class LibraryStore: ObservableObject {
       do {
         _ = try await folder.load(path)
         try Task.checkCancellation()
-        return await openPrepared(HostLocation(id: "", source: source, path: path), tree: folder, file: nil)
+        return await openPrepared(HostLocation(id: UUID(), source: source, path: path), tree: folder, file: nil)
       } catch let failure as HostError where failure.reason != .ended && failure.resolvedFolder != nil {
         // A link to a folder: the library opens at the folder it names, as Open Recent does.
         folder.stop()
-        await openQuickLibrary(HostLocation(id: "", source: source, path: path))
+        await openQuickLibrary(HostLocation(id: UUID(), source: source, path: path))
         return remoteError
       } catch let failure as HostError where failure.reason != .ended && path != "/" {
         folder.stop()
@@ -987,7 +987,7 @@ public final class LibraryStore: ObservableObject {
         let name = (path as NSString).lastPathComponent
         guard let file = listing.files.first(where: { $0.name == name }) else { enclosing.stop(); throw failure }
         try Task.checkCancellation()
-        return await openPrepared(HostLocation(id: "", source: source, path: enclosing.rootPath), tree: enclosing,
+        return await openPrepared(HostLocation(id: UUID(), source: source, path: enclosing.rootPath), tree: enclosing,
                                   file: file.relativePath)
       } catch { folder.stop(); throw error }
     } catch is CancellationError {

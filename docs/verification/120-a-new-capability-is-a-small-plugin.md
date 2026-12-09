@@ -206,6 +206,48 @@ to a document's resources.
   reader bundle 497 (17 skipped), 0 failures; the mobile package and its WebKit check pass; parity 0 rows to fix;
   `git diff --check` clean.
 
+**6. The audit's Tier 1 and Tier 2 items still open.** Each bullet of audit section 1A, checked against the code at
+this commit:
+- `RemoteUploadPhase`, `RemoteUploadUpdate.phase` and `.isStagingComplete`: done. No production code read them (the
+  broker passes on bytes only). An update now carries bytes; the publishing and cleanup updates, which repeated the
+  bytes already reported, go.
+- `RemotePathLoadResult` / `loadPath`: kept. Production callers `RemoteFileBroker.swift:594` (the SFTP stat standing in
+  for the helper's before a fetch) and `RemoteFileBroker.swift:606` (document stats on a host without Python 3) read
+  the `.file` case; a stat-only call would be a second listing path beside `listingOutput`, not less code.
+- `RemotePath.validationMessage(for:)`: done, as `RemotePath.isValid(_:)`. Every production caller tested `== nil`;
+  its four sentences were shown nowhere.
+- `Record` / `LocationRecord` mirrors: `Record` done (`RemoteServer` is `Codable` with the same four keys). Kept:
+  `LocationRecord`, which holds `openedAt` and normalises the path (`RemoteServerCatalog.swift:104`), fields
+  `RemoteLocation` does not have. `RemoteLocation.key` and `RemoteFileEntry.id`: already gone before this task.
+- `prepareOriginal`: kept. Production caller `RemoteFileBroker.swift:314`. It holds the checks on a name from a reply
+  (one component, the path's own last component) and the private folder the original lands in; folding it into
+  `download` would move those checks, which this item must not change.
+- `HostAssetInput` / `HostAssetResult` private to RelayBar and `HostPreview`: commit 2. `HostSessionFailure`: already
+  gone. `HostLocation.id`: done. It is RelayBar's `UUID`, and `HostCatalog.opened` is keyed by it, so
+  `RemoteTransfers.removeRecent` no longer parses it back from text; a folder the reader names itself gets a new id.
+- `ComposedRemoteAccess` narrowed: commit 3. `ReaderRemotePreviews-v1` purge: already gone.
+- Connector, multi-host SSH session, the date: commits 3, 4 and 5.
+- Local-peer re-checks: the client's re-check of the catalog (64-hex sources, valid paths) is done; RelayBar made
+  both. `addHost`'s re-check and the fetched URL's path equality were already gone. The `validPath` checks left in the
+  client check data from a host (`home` at `RelayRemoteClient.swift:117`, listing entries, archive records, search
+  hits and names) or a path a person typed, refused with its own sentence (`list`, `upload`, `download`), and stay.
+- English sentences: none matched anywhere in the seam (commit 5 for the last two, inside RelayBar).
+- `as?` across the seam: none. What remains in the reader are casts of a thrown error to `HostError`
+  (`LibraryStore.swift:1097`, `LibraryStore+Transfers.swift:299`), which Swift's untyped `throws` needs.
+- The client also keeps a folder listed again for a refused upload or download (`RemoteTransfers.transfer`), as it
+  keeps a renewed listing; in build 44 every client listing went into `latestListings`.
+- Tests: the upload tests assert bytes in place of phases. Removed: the phase order "staging, publishing, cleaning up",
+  "a publishing update is sent", and the `isStagingComplete` flags. Kept or moved: bytes start at 0, pass 3, end at 7
+  and only grow, the whole file is reported once, a failed measurement leaves `[0, 7]`, cancelling leaves 3 of 7 as the
+  last report, and the command order `ls, quit, put, ls, ln, rm`. `RemotePathTests` asserts that a path of 32 KiB plus
+  one byte is refused and one of 32 KiB is accepted, in place of the sentence "The remote path is too long.". Tests
+  name locations by a word through a test-only initialiser that makes a fixed `UUID` from it. New:
+  `RemoteServerCatalogTests.testHostsAndFoldersSavedByEarlierBuildsStillLoad` reads hosts and folders in the JSON
+  earlier builds saved and checks that saved hosts keep the same four keys.
+- Results (`./scripts/test.sh all`, exit 0): RelayBar bundle 435 (38 skipped), reader bundle 497 (17 skipped), shared
+  package 105 (2 skipped), 0 failures; the mobile package and its WebKit check pass; parity 0 rows to fix;
+  `git diff --check` clean.
+
 ## Work item 5, first part: golden answers, ReaderCore and the built-in kinds
 
 Branch `feat/reader-core`, from `1f25eb1`. Built from the ReaderCore design's sections 1 and 3 (steps 0 and 1) and its

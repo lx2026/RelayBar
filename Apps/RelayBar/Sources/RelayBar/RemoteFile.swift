@@ -3,7 +3,8 @@ import RemoteHostContracts
 import PreviewSupport
 import Foundation
 
-struct RemoteServer: Identifiable, Hashable, Sendable {
+/// Saved as JSON with the keys `id`, `name`, `sshHost` and `additionalArguments`, as every build has saved it.
+struct RemoteServer: Identifiable, Hashable, Sendable, Codable {
     struct ConnectionIdentity: Hashable, Sendable {
         let sshHost: String
         let additionalArguments: [String]
@@ -92,49 +93,24 @@ enum RemotePathLoadResult: Equatable, Sendable {
     case file(RemoteFileEntry)
 }
 
-enum RemoteUploadPhase: Equatable, Sendable {
-    case staging
-    case publishing
-    case cleaningUp
-
-}
-
+/// How much of an upload's staged copy has reached the host.
 struct RemoteUploadUpdate: Equatable, Sendable {
-    let phase: RemoteUploadPhase
     let completedBytes: Int64
     let totalBytes: Int64
-    let isStagingComplete: Bool
 
-    init(
-        phase: RemoteUploadPhase,
-        completedBytes: Int64,
-        totalBytes: Int64,
-        isStagingComplete: Bool = false
-    ) {
-        self.phase = phase
+    init(completedBytes: Int64, totalBytes: Int64) {
         self.completedBytes = max(0, min(completedBytes, totalBytes))
         self.totalBytes = max(0, totalBytes)
-        self.isStagingComplete = isStagingComplete
     }
 }
 
 enum RemotePath {
     static let maximumUTF8ByteCount = 32 * 1_024
 
-    static func validationMessage(for value: String) -> String? {
-        guard !value.isEmpty else {
-            return "Paste an absolute path from remote pwd."
-        }
-        guard value.hasPathPrefix("/") else {
-            return "The remote path must start with /."
-        }
-        guard value.utf8.count <= maximumUTF8ByteCount else {
-            return "The remote path is too long."
-        }
-        guard !containsControlCharacters(value) else {
-            return "The remote path cannot contain line breaks or control characters."
-        }
-        return nil
+    /// An absolute path, at most 32 KiB, with no line break or control character.
+    static func isValid(_ value: String) -> Bool {
+        !value.isEmpty && value.hasPathPrefix("/") && value.utf8.count <= maximumUTF8ByteCount
+            && !containsControlCharacters(value)
     }
 
     static func normalized(_ value: String) -> String {
@@ -469,7 +445,7 @@ enum SFTPListingParser {
             }
             guard name != ".", name != "..", isSafeEntryName(name) else { continue }
             let entryPath = RemotePath.joining(parentPath, name)
-            guard RemotePath.validationMessage(for: entryPath) == nil else {
+            guard RemotePath.isValid(entryPath) else {
                 throw RemoteFileError.malformedListing
             }
             entries.append(

@@ -204,7 +204,7 @@ actor ScriptedReaderService: RemoteFileServing {
         let name = localFile.lastPathComponent
         actions.append("upload"); uploads.append("\(remoteDirectory)/\(name)\(replaceExisting ? " replacing" : "")")
         let size = Int64((try? localFile.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
-        update(RemoteUploadUpdate(phase: .staging, completedBytes: size / 2, totalBytes: size))
+        update(RemoteUploadUpdate(completedBytes: size / 2, totalBytes: size))
         if holdsUploads {
             holding = true
             do { try await Task.sleep(for: .seconds(60)) } catch { cancelled += 1; throw error }
@@ -212,7 +212,7 @@ actor ScriptedReaderService: RemoteFileServing {
         if failures > 0 { failures -= 1; throw RemoteFileError.commandFailed("Permission denied") }
         if remoteNames.contains(name), !replaceExisting { throw RemoteFileError.uploadConflict }
         remoteNames.insert(name)
-        update(RemoteUploadUpdate(phase: .publishing, completedBytes: size, totalBytes: size, isStagingComplete: true))
+        update(RemoteUploadUpdate(completedBytes: size, totalBytes: size))
     }
 
     /// The original as the SFTP service leaves it: alone in a folder of its own.

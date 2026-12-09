@@ -417,8 +417,8 @@ final class SFTPListingPathBytesTests: XCTestCase {
     }
 
     func testAPathIsFoundOnlyUnderItsOwnSpellingAndARootNameIsAPath() throws {
-        XCTAssertNil(RemotePath.validationMessage(for: "/\(mark)notes.md"))
-        XCTAssertNotNil(RemotePath.validationMessage(for: "\(mark)/notes.md"))
+        XCTAssertTrue(RemotePath.isValid("/\(mark)notes.md"))
+        XCTAssertFalse(RemotePath.isValid("\(mark)/notes.md"))
         let decomposed = "/srv/cafe\u{0301}/a.md", precomposed = "/srv/caf\u{00E9}/a.md"
         guard case .file(let entry) = try SFTPListingParser.parsePath("-rw-r--r-- 1 alice staff 4 Aug 24 12:00 \(decomposed)",
                                                                        path: decomposed) else { return XCTFail("not a file") }

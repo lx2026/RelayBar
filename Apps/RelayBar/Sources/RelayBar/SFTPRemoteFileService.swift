@@ -390,7 +390,7 @@ final class SFTPRemoteFileService: RemoteFileServing, @unchecked Sendable {
         path: String,
         requiredSessionToken: String? = nil
     ) async throws -> (output: String, normalizedPath: String) {
-        guard RemotePath.validationMessage(for: path) == nil else {
+        guard RemotePath.isValid(path) else {
             throw RemoteFileError.invalidPath
         }
         let normalizedPath = RemotePath.normalized(path)
@@ -531,7 +531,7 @@ final class SFTPRemoteFileService: RemoteFileServing, @unchecked Sendable {
         else {
             throw RemoteFileError.invalidUploadSource
         }
-        guard RemotePath.validationMessage(for: remoteDirectory) == nil else {
+        guard RemotePath.isValid(remoteDirectory) else {
             throw RemoteFileError.invalidPath
         }
 
@@ -539,7 +539,7 @@ final class SFTPRemoteFileService: RemoteFileServing, @unchecked Sendable {
         let name = localFile.lastPathComponent
         guard !name.isEmpty else { throw RemoteFileError.invalidUploadSource }
         let target = RemotePath.joining(directory, name)
-        guard RemotePath.validationMessage(for: target) == nil else {
+        guard RemotePath.isValid(target) else {
             throw RemoteFileError.invalidPath
         }
 
@@ -567,13 +567,12 @@ final class SFTPRemoteFileService: RemoteFileServing, @unchecked Sendable {
 
         let stagingName = ".relaybar-upload-\(UUID().uuidString).partial"
         let staging = RemotePath.joining(directory, stagingName)
-        guard RemotePath.validationMessage(for: staging) == nil else {
+        guard RemotePath.isValid(staging) else {
             throw RemoteFileError.invalidPath
         }
         let progress = UploadProgressBox(totalBytes: Int64(fileSize))
 
         var ownsStaging = false
-        var didStage = false
         var didPublish = false
         do {
             // `put` may create the staging entry before its child is cancelled
@@ -582,7 +581,6 @@ final class SFTPRemoteFileService: RemoteFileServing, @unchecked Sendable {
             ownsStaging = true
             update(
                 RemoteUploadUpdate(
-                    phase: .staging,
                     completedBytes: 0,
                     totalBytes: Int64(fileSize)
                 )
@@ -620,7 +618,6 @@ final class SFTPRemoteFileService: RemoteFileServing, @unchecked Sendable {
                             guard advanced.changed else { continue }
                             update(
                                 RemoteUploadUpdate(
-                                    phase: .staging,
                                     completedBytes: advanced.bytes,
                                     totalBytes: Int64(fileSize)
                                 )
@@ -641,26 +638,15 @@ final class SFTPRemoteFileService: RemoteFileServing, @unchecked Sendable {
                 throw CancellationError()
             }
             try validate(uploadResult)
-            didStage = true
             _ = progress.advance(to: Int64(fileSize))
             update(
                 RemoteUploadUpdate(
-                    phase: .staging,
                     completedBytes: Int64(fileSize),
-                    totalBytes: Int64(fileSize),
-                    isStagingComplete: true
+                    totalBytes: Int64(fileSize)
                 )
             )
             try Task.checkCancellation()
 
-            update(
-                RemoteUploadUpdate(
-                    phase: .publishing,
-                    completedBytes: Int64(fileSize),
-                    totalBytes: Int64(fileSize),
-                    isStagingComplete: true
-                )
-            )
             let finalEntries = try SFTPListingParser.parse(
                 try await listingOutput(
                     server: server,
@@ -715,14 +701,6 @@ final class SFTPRemoteFileService: RemoteFileServing, @unchecked Sendable {
             if replaceExisting {
                 ownsStaging = false
             } else {
-                update(
-                    RemoteUploadUpdate(
-                        phase: .cleaningUp,
-                        completedBytes: Int64(fileSize),
-                        totalBytes: Int64(fileSize),
-                        isStagingComplete: true
-                    )
-                )
                 let cleanupResult = try await run(
                     server: server,
                     batchInput: SFTPCommandBuilder.removeCommand(path: staging)
@@ -732,14 +710,6 @@ final class SFTPRemoteFileService: RemoteFileServing, @unchecked Sendable {
             }
         } catch {
             if ownsStaging {
-                update(
-                    RemoteUploadUpdate(
-                        phase: .cleaningUp,
-                        completedBytes: progress.completedBytes,
-                        totalBytes: Int64(fileSize),
-                        isStagingComplete: didStage
-                    )
-                )
                 let cleaned = await cleanupUploadStaging(server: server, path: staging)
                 if !cleaned {
                     let context = didPublish
@@ -758,7 +728,7 @@ final class SFTPRemoteFileService: RemoteFileServing, @unchecked Sendable {
     func delete(server: RemoteServer, entry: RemoteFileEntry) async throws {
         guard
             entry.kind == .file,
-            RemotePath.validationMessage(for: entry.path) == nil,
+            RemotePath.isValid(entry.path),
             RemotePath.joining(RemotePath.parent(of: entry.path), entry.name)
                 == RemotePath.normalized(entry.path)
         else {

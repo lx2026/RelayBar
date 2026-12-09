@@ -101,41 +101,16 @@ enum SSHConfigHostReader {
 
 @MainActor
 final class RemoteServerCatalog {
-    private struct Record: Codable {
-        let id: UUID
-        let name: String
-        let sshHost: String
-        let additionalArguments: [String]
-
-        init(server: RemoteServer) {
-            id = server.id
-            name = server.name
-            sshHost = server.sshHost
-            additionalArguments = server.additionalArguments
-        }
-
-        var server: RemoteServer {
-            RemoteServer(id: id, name: name, sshHost: sshHost, additionalArguments: additionalArguments)
-        }
-
-        var connectionIdentity: RemoteServer.ConnectionIdentity {
-            RemoteServer.ConnectionIdentity(
-                sshHost: sshHost,
-                additionalArguments: additionalArguments
-            )
-        }
-    }
-
     private struct LocationRecord: Codable {
         let id: UUID
-        let server: Record
+        let server: RemoteServer
         let path: String
         /// When the folder was last opened; records written before this was kept have none.
         var openedAt: Date?
 
         init(location: RemoteLocation, openedAt: Date? = nil) {
             id = location.id
-            server = Record(server: location.server)
+            server = location.server
             path = RemotePath.normalized(location.path)
             self.openedAt = openedAt
         }
@@ -143,7 +118,7 @@ final class RemoteServerCatalog {
         func location(server canonicalServer: RemoteServer? = nil) -> RemoteLocation {
             RemoteLocation(
                 id: id,
-                server: canonicalServer ?? server.server,
+                server: canonicalServer ?? server,
                 path: RemotePath.normalized(path)
             )
         }
@@ -165,8 +140,8 @@ final class RemoteServerCatalog {
 
     private let defaults: UserDefaults?
     private let sshConfigURL: URL?
-    private var savedRecords: [Record]
-    private var recentRecords: [Record]
+    private var savedRecords: [RemoteServer]
+    private var recentRecords: [RemoteServer]
     private var recentLocationRecords: [LocationRecord]
 
     init(defaults: UserDefaults? = nil, sshConfigURL: URL? = nil) {
@@ -197,9 +172,8 @@ final class RemoteServerCatalog {
     }
 
     func servers(from tunnels: [Tunnel]) -> [RemoteServer] {
-        let recent = recentRecords.map(\.server)
+        let recent = recentRecords
         let saved = savedRecords
-            .map(\.server)
             .sorted(by: Self.sortByDisplayName)
         let profiles = Self.profileServers(from: tunnels)
         let config = (sshConfigURL.map(SSHConfigHostReader.load) ?? [])
@@ -275,7 +249,7 @@ final class RemoteServerCatalog {
             throw RemoteServerCatalogError.savedHostLimitReached
         }
 
-        savedRecords.append(Record(server: server))
+        savedRecords.append(server)
         persist(savedRecords, key: Self.savedStorageKey)
         return server
     }
@@ -306,7 +280,7 @@ final class RemoteServerCatalog {
         recentRecords.removeAll {
             $0.connectionIdentity == server.connectionIdentity
         }
-        recentRecords.insert(Record(server: server), at: 0)
+        recentRecords.insert(server, at: 0)
         if recentRecords.count > Self.recentLimit {
             recentRecords.removeLast(recentRecords.count - Self.recentLimit)
         }
@@ -314,7 +288,7 @@ final class RemoteServerCatalog {
     }
 
     func recordSuccessfulOpen(_ server: RemoteServer, path: String) {
-        guard RemotePath.validationMessage(for: path) == nil else { return }
+        guard RemotePath.isValid(path) else { return }
         recordSuccessfulOpen(server)
 
         let normalizedPath = RemotePath.normalized(path)
@@ -348,7 +322,7 @@ final class RemoteServerCatalog {
         persistLocations()
     }
 
-    private func persist(_ records: [Record], key: String) {
+    private func persist(_ records: [RemoteServer], key: String) {
         guard let defaults, let data = try? JSONEncoder().encode(records) else { return }
         defaults.set(data, forKey: key)
     }
@@ -367,15 +341,15 @@ final class RemoteServerCatalog {
         from defaults: UserDefaults?,
         key: String,
         limit: Int
-    ) -> [Record] {
+    ) -> [RemoteServer] {
         guard
             let data = defaults?.data(forKey: key),
-            let decoded = try? JSONDecoder().decode([Record].self, from: data)
+            let decoded = try? JSONDecoder().decode([RemoteServer].self, from: data)
         else {
             return []
         }
 
-        var result: [Record] = []
+        var result: [RemoteServer] = []
         var seen: Set<RemoteServer.ConnectionIdentity> = []
         for record in decoded.prefix(limit) {
             guard
@@ -413,7 +387,7 @@ final class RemoteServerCatalog {
         var seen: Set<RemoteLocation.Key> = []
         for record in decoded.prefix(limit) {
             guard
-                RemotePath.validationMessage(for: record.path) == nil,
+                RemotePath.isValid(record.path),
                 !record.server.name.isEmpty,
                 record.server.name.utf8.count <= 256,
                 !record.server.name.unicodeScalars.contains(where: {

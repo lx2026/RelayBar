@@ -7,8 +7,9 @@ public struct HostSource: Codable, Hashable, Identifiable, Sendable {
   public let name: String
 }
 public struct HostLocation: Codable, Hashable, Identifiable, Sendable {
-  public init(id: String, source: HostSource, path: String) { self.id = id; self.source = source; self.path = path }
-  public let id: String
+  public init(id: UUID, source: HostSource, path: String) { self.id = id; self.source = source; self.path = path }
+  /// RelayBar's id for a remembered folder; a folder the reader names itself has a new one that RelayBar does not know.
+  public let id: UUID
   public let source: HostSource
   public let path: String
 }
@@ -106,7 +107,7 @@ public struct HostDeleteOutcome: Codable, Sendable {
 }
 /// The hosts RelayBar knows and the folders it remembers.
 public struct HostCatalog: Sendable {
-  public init(sources: [HostSource], removableSources: [String], locations: [HostLocation], opened: [String: Date] = [:]) {
+  public init(sources: [HostSource], removableSources: [String], locations: [HostLocation], opened: [UUID: Date] = [:]) {
     self.sources = sources; self.removableSources = removableSources; self.locations = locations; self.opened = opened
   }
   public var sources: [HostSource]
@@ -114,7 +115,7 @@ public struct HostCatalog: Sendable {
   public var removableSources: [String]
   public var locations: [HostLocation]
   /// When each of `locations` was last opened, by its id; a folder remembered before RelayBar kept the time has none.
-  public var opened: [String: Date]
+  public var opened: [UUID: Date]
 }
 /// One folder as RelayBar listed it. Later calls name the listing to say which entries they mean.
 public struct HostListing: Sendable {

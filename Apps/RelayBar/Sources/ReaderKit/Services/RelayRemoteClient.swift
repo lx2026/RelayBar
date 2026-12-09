@@ -109,12 +109,8 @@ public actor RelayRemoteClient: RemoteLibraryServing, RemoteFileReading, RemoteP
   }
   public func catalog() async throws -> HostCatalog {
     // Answered at once from RelayBar's own records, so, as before, it has no deadline.
-    let catalog = try await call(bounded: false) { try await $0.catalog.catalog() }
-    guard catalog.sources.allSatisfy(RemoteFileRules.validSource),
-          catalog.locations.allSatisfy({ RemoteFileRules.validSource($0.source) && RemoteFileRules.validPath($0.path) }) else {
-      throw HostError("Invalid remote location catalog.")
-    }
-    return catalog
+    // RelayBar's own records: sources named by its digest, paths it checked when it loaded them.
+    try await call(bounded: false) { try await $0.catalog.catalog() }
   }
   public func list(source: HostSource, path: String) async throws -> ScanResult {
     try await list(source: source, path: path, openLibrary: false)
