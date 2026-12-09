@@ -41,7 +41,7 @@ Each numbered item is a series of commits, and `./scripts/test.sh all` and `./sc
 6. **Existing viewers move onto them** in both apps: page (Markdown, HTML, text, notebook, table), image and video, one kind per series of commits, with before and after pictures that do not differ.
 7. **Shared engines.** Find, the comments controller, the page builder, the scheme handler and its resource source, the search text cache, image metadata and the HTTP probe each have one copy in the shared package; the mobile copies go.
 8. **The store in parts.** `LibraryStore` becomes the workspace, the viewer stage, scans, file mutations, transfers and search, over one folder index for this Mac and a host.
-9. **PDF as a plugin.** PDF is taken out of the core and rebuilt on item 5, with page-one thumbnails and search text for a file on a host and comments on a PDF, mounted with one line in each app.
+9. **PDF as a plugin.** PDF is taken out of the core and rebuilt on item 5, with page-one thumbnails for a file on a host and comments on a PDF, mounted with one line in each app. Search inside a PDF on a host is not built: the owner said on 2026-12-08 it is not needed for now. Search inside a PDF on this Mac stays as it is.
 10. **Records and install.** The system specs say what is true; `ux-parity.md` has a row per behaviour changed; RelayBar is installed as described under Local install and the mobile app builds.
 
 ## Acceptance
