@@ -31,42 +31,106 @@ import XCTest
     await index.stop()
   }
 
-  /// While the first index reads and folds 2 MiB documents, a name query is answered as fast as with an index built:
-  /// the folding runs in the tasks that read, not on the index that answers.
-  func testFileSearchAnswersQuicklyWhileTheFirstIndexReadsText() async throws {
+  /// While the first index folds a document's text, a name query is answered: the folding runs in the task that read
+  /// the document, not on the index that answers. The fold here blocks its thread until the query has been answered,
+  /// so folding on the index would leave the query waiting and the test would fail at its guard.
+  func testANameQueryIsAnsweredWhileADocumentIsBeingFolded() async throws {
     let directory = URL.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: directory) }
-    let index = NameIndex(files: FirstIndexFixture(), directory: directory, profile: Profile(host: "test.invalid", account: "reader"),
+    let gate = FoldGate()
+    let index = NameIndex(files: FirstIndexFixture(count: 1), directory: directory,
+                          profile: Profile(host: "test.invalid", account: "reader"), fingerprint: "pin", home: "/", pins: [],
+                          fold: { body in gate.wait(); return body.entry })
+    await index.prepare(deferred: false)
+    // The walk runs at background priority, so on a busy Mac it may wait; the guard is long and only catches a hang.
+    guard await gate.reached(within: .seconds(120)) else {
+      gate.open()
+      await index.stop()
+      return XCTFail("the document was never folded")
+    }
+    let answer = await withTaskGroup(of: (String?, String?)?.self) { group in
+      group.addTask { await index.results("doc0", visits: [], since: nil).map { ($0.1.first?.id, $0.2) } ?? (nil, nil) }
+      group.addTask {
+        try? await Task.sleep(for: .seconds(120))
+        return nil
+      }
+      let first = await group.next() ?? nil
+      group.cancelAll()
+      return first
+    }
+    gate.open()
+    let (hit, status) = try XCTUnwrap(answer, "the query was not answered while a document was folded")
+    XCTAssertEqual(hit, "/doc0.txt")
+    XCTAssertEqual(status?.hasPrefix("Indexing"), true, "the text was still being indexed when the query was answered")
+    _ = await index.results("doc0", visits: [], since: nil, waitForIndex: true)
+    await index.stop()
+  }
+
+  /// Measures name queries while the first index reads and folds sixteen 2 MiB documents. The figures are printed
+  /// for the verification record; a wall-clock limit is not asserted, since a loaded Mac makes it fail at random.
+  func testMeasureNameQueriesWhileTheFirstIndexReadsText() async throws {
+    let directory = URL.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let index = NameIndex(files: FirstIndexFixture(count: 16), directory: directory, profile: Profile(host: "test.invalid", account: "reader"),
                           fingerprint: "pin", home: "/", pins: [])
     await index.prepare(deferred: false)
-    // The names come first, from one listing. The walk runs at background priority, so on a busy Mac it may wait.
-    let deadline = ContinuousClock.now + .seconds(60)
-    while await index.results("doc0", visits: [], since: nil)?.1.isEmpty != false {
-      guard ContinuousClock.now < deadline else { return XCTFail("the names were never listed") }
-      try await Task.sleep(for: .milliseconds(5))
-    }
-    // Then a query every few milliseconds until the text is indexed.
     var samples: [Duration] = [], query = 0
-    while ContinuousClock.now < deadline + .seconds(60) {
+    let giveUp = ContinuousClock.now + .seconds(600)
+    while ContinuousClock.now < giveUp {
       let start = ContinuousClock.now
       let result = await index.results("doc\(query % 16)", visits: [], since: nil)
       let took = start.duration(to: .now)
-      XCTAssertEqual(result?.1.first?.id, "/doc\(query % 16).txt")
-      guard result?.2?.hasPrefix("Indexing") == true else { break }
-      samples.append(took)
+      if let first = result?.1.first { XCTAssertEqual(first.id, "/doc\(query % 16).txt") }
+      if result?.2?.hasPrefix("Indexing") != true, result?.1.isEmpty == false { break }
+      if result?.1.isEmpty == false { samples.append(took) }
       query += 1
       try await Task.sleep(for: .milliseconds(3))
     }
     let sorted = samples.sorted()
-    print("Mobile File Search during the first index: \(samples.count) queries, median \(sorted[sorted.count / 2]), slowest \(sorted.last!)")
-    XCTAssertGreaterThanOrEqual(samples.count, 6, "queries ran while the text was being indexed")
-    XCTAssertLessThan(sorted[sorted.count * 9 / 10], .milliseconds(50), "Search samples: \(sorted)")
+    if !sorted.isEmpty {
+      print("Mobile File Search during the first index: \(samples.count) queries, median \(sorted[sorted.count / 2]),"
+        + " p90 \(sorted[sorted.count * 9 / 10]), slowest \(sorted.last!)")
+    }
     await index.stop()
   }
 }
 
-/// Sixteen 2 MiB documents of accented text, which fill the 32 MiB text budget and take real work to fold.
+/// A fold step that blocks its thread until opened, and says when it has been reached.
+private final class FoldGate: @unchecked Sendable {
+  private let condition = NSCondition()
+  private var isOpen = false
+  private var wasReached = false
+  func wait() {
+    condition.lock()
+    wasReached = true
+    condition.broadcast()
+    while !isOpen { condition.wait() }
+    condition.unlock()
+  }
+  func open() {
+    condition.lock()
+    isOpen = true
+    condition.broadcast()
+    condition.unlock()
+  }
+  /// Waits on a background thread, so no task thread is held while the walk is still to start.
+  func reached(within limit: Duration) async -> Bool {
+    await withCheckedContinuation { continuation in
+      Thread.detachNewThread {
+        self.condition.lock()
+        let until = Date().addingTimeInterval(Double(limit.components.seconds))
+        while !self.wasReached, self.condition.wait(until: until) {}
+        let reached = self.wasReached
+        self.condition.unlock()
+        continuation.resume(returning: reached)
+      }
+    }
+  }
+}
+
+/// 2 MiB documents of accented text; sixteen fill the 32 MiB text budget and take real work to fold.
 private struct FirstIndexFixture: RemoteFiles {
+  let count: Int
   static let size = 2 << 20
   static let text: Data = {
     let unit = "Résumé naïve façade Ærøskøbing "
@@ -80,7 +144,7 @@ private struct FirstIndexFixture: RemoteFiles {
     .init(size: UInt64(Self.text.count), modified: 1, directory: false)
   }
   func list(_ path: String) async throws -> [FileRow] {
-    (0..<16).map { FileRow(name: "doc\($0).txt", stamp: .init(size: UInt64(Self.text.count), modified: 1, directory: false)) }
+    (0..<count).map { FileRow(name: "doc\($0).txt", stamp: .init(size: UInt64(Self.text.count), modified: 1, directory: false)) }
   }
   func read(_ path: String, limit: Int) async throws -> Data { Self.text }
 }

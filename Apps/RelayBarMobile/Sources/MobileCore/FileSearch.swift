@@ -191,6 +191,9 @@ package actor NameIndex {
   private var textLimited = false
   private let documentLimit: Int
   private let byteLimit: Int
+  /// Folds a document's text for search. It runs in the task that read the document, never on the index, so a query
+  /// is answered while a large document is folded; tests pass a fold that waits to pin that.
+  private let fold: @Sendable (IndexedBody) -> KeyedSearchTextCache<PathKey>.Entry
   private var trees: [PathKey: Tree] = [:]
   private var candidates: [PathKey: [PathKey: [NameMatcher.Candidate]]] = [:]
 
@@ -214,7 +217,8 @@ package actor NameIndex {
 
   init(
     files: any RemoteFiles, directory: URL, profile: Profile, fingerprint: String, home: String,
-    pins: [String], fileLimit: Int = 20_000, folderLimit: Int = 3_000, documentLimit: Int = 2_000, byteLimit: Int = 32 << 20
+    pins: [String], fileLimit: Int = 20_000, folderLimit: Int = 3_000, documentLimit: Int = 2_000, byteLimit: Int = 32 << 20,
+    fold: @escaping @Sendable (IndexedBody) -> KeyedSearchTextCache<PathKey>.Entry = { $0.entry }
   ) {
     self.files = files
     profileID = profile.id
@@ -227,6 +231,7 @@ package actor NameIndex {
     self.folderLimit = folderLimit
     self.documentLimit = documentLimit
     self.byteLimit = byteLimit
+    self.fold = fold
   }
 
   private static func hash(_ text: String) -> String {
@@ -475,7 +480,7 @@ package actor NameIndex {
       await withTaskGroup(of: (String, KeyedSearchTextCache<PathKey>.Entry?).self) { group in
         for path in pending[start..<min(start + 4, pending.count)] {
           guard let stamp = selected[path.pathKey] else { continue }
-          group.addTask { [files] in
+          group.addTask { [files, fold] in
             do {
               try await self.yieldToPages()
               guard try await files.resolve(path).isSamePath(path) else { return (path, nil) }
@@ -484,7 +489,7 @@ package actor NameIndex {
               }
               guard stamp.size == UInt64(data.count), try await files.stat(path) == stamp else { return (path, nil) }
               let text = data.contains(0) ? "" : String(data: data, encoding: .utf8) ?? ""
-              return (path, IndexedBody(stamp: stamp, text: text).entry)
+              return (path, fold(IndexedBody(stamp: stamp, text: text)))
             } catch { return (path, nil) }
           }
         }
