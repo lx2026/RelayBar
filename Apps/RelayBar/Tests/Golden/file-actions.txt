@@ -1,0 +1,1516 @@
+# local.start
+menu.File Open Quickly… [⌘o]
+menu.File Open Folder… [⇧⌘o]
+menu.File Add Path…
+menu.File ---
+menu.File Upload… disabled hidden
+menu.File Download Folder… disabled hidden
+menu.File ---
+menu.File Close [⌘w]
+menu.Edit Undo Trash [⌘z] disabled
+menu.Edit Redo Typing [⇧⌘z] disabled hidden
+menu.Edit ---
+menu.Edit Cut [⌘x]
+menu.Edit Copy [⌘c]
+menu.Edit Paste [⌘v]
+menu.Edit Paste and Match Style [⌥⇧⌘v]
+menu.Edit Delete
+menu.Edit Select All [⌘a]
+menu.Edit ---
+menu.Edit Add Comment [⌥⌘m] disabled
+menu.Edit ---
+menu.Edit Find… [⌘f] disabled
+menu.Edit Find Next [⌘g] disabled
+menu.Edit Find Previous [⇧⌘g] disabled
+menu.Edit Search Library… [⇧⌘f] disabled
+menu.View Back [⌘[] disabled
+menu.View Parent Folder [⌘↑] disabled hidden
+menu.View Refresh Folder [⌘r] disabled
+menu.Media Previous File (← in viewer) disabled
+menu.Media Next File (→ in viewer) disabled
+menu.Media ---
+menu.Media Pin and Next (F) disabled
+menu.Media Contact Sheet (G in viewer) disabled
+menu.Media Open Viewer (Return) disabled
+menu.Media Full Screen Viewer [⌃⌘f] disabled
+menu.Media Play (Space in viewer) disabled
+menu.Media ---
+menu.Media Archive Selected Assets disabled
+menu.Media Move to Trash 0 Assets disabled
+menu.Media Export Exact Copy… [⇧⌘e] disabled
+menu.Verification Open Bundled Verification Library
+menu.Verification Light Appearance
+menu.Verification Dark Appearance
+menu.Verification System Appearance
+menu.Verification ---
+menu.Verification Minimum Window
+menu.Verification Default Window
+row.sub Open
+row.sub accessibility Open
+library Open… [⌘o]
+library Refresh [⌘r] disabled
+library Add Path…
+top none
+# local.icons
+menu.File Open Quickly… [⌘o]
+menu.File Open Folder… [⇧⌘o]
+menu.File Add Path…
+menu.File ---
+menu.File Upload… disabled hidden
+menu.File Download Folder… disabled hidden
+menu.File ---
+menu.File Close [⌘w]
+menu.Edit Undo Trash [⌘z] disabled
+menu.Edit Redo Typing [⇧⌘z] disabled hidden
+menu.Edit ---
+menu.Edit Cut [⌘x]
+menu.Edit Copy [⌘c]
+menu.Edit Paste [⌘v]
+menu.Edit Paste and Match Style [⌥⇧⌘v]
+menu.Edit Delete
+menu.Edit Select All [⌘a]
+menu.Edit ---
+menu.Edit Add Comment [⌥⌘m] disabled
+menu.Edit ---
+menu.Edit Find… [⌘f]
+menu.Edit Find Next [⌘g] disabled
+menu.Edit Find Previous [⇧⌘g] disabled
+menu.Edit Search Library… [⇧⌘f]
+menu.View Back [⌘[]
+menu.View Parent Folder [⌘↑] disabled hidden
+menu.View Refresh Folder [⌘r]
+menu.Media Previous File (← in viewer)
+menu.Media Next File (→ in viewer)
+menu.Media ---
+menu.Media Pin and Next (F)
+menu.Media Contact Sheet (G in viewer)
+menu.Media Open Viewer (Return)
+menu.Media Full Screen Viewer [⌃⌘f]
+menu.Media Play (Space in viewer) disabled
+menu.Media ---
+menu.Media Archive Selected Assets disabled
+menu.Media Move to Trash 1 Assets disabled
+menu.Media Export Exact Copy… [⇧⌘e]
+menu.Verification Open Bundled Verification Library
+menu.Verification Light Appearance
+menu.Verification Dark Appearance
+menu.Verification System Appearance
+menu.Verification ---
+menu.Verification Minimum Window
+menu.Verification Default Window
+row.a.png Open
+row.a.png Export Exact Copy…
+row.a.png Move to Trash
+row.a.png accessibility Open, Export Exact Copy…, Move to Trash
+row.notes.md Open
+row.notes.md Export Exact Copy…
+row.notes.md Move to Trash
+row.notes.md accessibility Open, Export Exact Copy…, Move to Trash
+row.data.bin Open
+row.data.bin Export Exact Copy…
+row.data.bin Move to Trash disabled
+row.data.bin accessibility Open, Export Exact Copy…
+row.sub Open
+row.sub accessibility Open
+library Open… [⌘o]
+library Refresh [⌘r]
+library Add Path…
+top pin symbol=pin tint=muted help=Pin and next (F) label=Pin this item
+top archive symbol=archivebox help=Archive and delete are available for images, videos, Markdown and HTML. label=Archive disabled
+top delete symbol=trash tint=red help=Archive and delete are available for images, videos, Markdown and HTML. label=Move to Trash disabled
+top more symbol=ellipsis label=More actions
+more Export Exact Copy… help=Export (⇧⌘E)
+more Full Screen
+more Open in Default App
+more ---
+more Hide Details
+# local.image
+menu.File Open Quickly… [⌘o]
+menu.File Open Folder… [⇧⌘o]
+menu.File Add Path…
+menu.File ---
+menu.File Upload… disabled hidden
+menu.File Download Folder… disabled hidden
+menu.File ---
+menu.File Close [⌘w]
+menu.Edit Undo Trash [⌘z] disabled
+menu.Edit Redo Typing [⇧⌘z] disabled hidden
+menu.Edit ---
+menu.Edit Cut [⌘x]
+menu.Edit Copy [⌘c]
+menu.Edit Paste [⌘v]
+menu.Edit Paste and Match Style [⌥⇧⌘v]
+menu.Edit Delete
+menu.Edit Select All [⌘a]
+menu.Edit ---
+menu.Edit Add Comment [⌥⌘m] disabled
+menu.Edit ---
+menu.Edit Find… [⌘f]
+menu.Edit Find Next [⌘g] disabled
+menu.Edit Find Previous [⇧⌘g] disabled
+menu.Edit Search Library… [⇧⌘f]
+menu.View Back [⌘[]
+menu.View Parent Folder [⌘↑] disabled hidden
+menu.View Refresh Folder [⌘r]
+menu.Media Previous File (← in viewer)
+menu.Media Next File (→ in viewer)
+menu.Media ---
+menu.Media Pin and Next (F)
+menu.Media Contact Sheet (G in viewer)
+menu.Media Open Viewer (Return)
+menu.Media Full Screen Viewer [⌃⌘f]
+menu.Media Play (Space in viewer) disabled
+menu.Media ---
+menu.Media Archive Selected Assets
+menu.Media Move to Trash 1 Assets
+menu.Media Export Exact Copy… [⇧⌘e]
+menu.Verification Open Bundled Verification Library
+menu.Verification Light Appearance
+menu.Verification Dark Appearance
+menu.Verification System Appearance
+menu.Verification ---
+menu.Verification Minimum Window
+menu.Verification Default Window
+row.a.png Open
+row.a.png Export Exact Copy…
+row.a.png Move to Trash
+row.a.png accessibility Open, Export Exact Copy…, Move to Trash
+row.notes.md Open
+row.notes.md Export Exact Copy…
+row.notes.md Move to Trash
+row.notes.md accessibility Open, Export Exact Copy…, Move to Trash
+row.data.bin Open
+row.data.bin Export Exact Copy…
+row.data.bin Move to Trash disabled
+row.data.bin accessibility Open, Export Exact Copy…
+row.sub Open
+row.sub accessibility Open
+library Open… [⌘o]
+library Refresh [⌘r]
+library Add Path…
+top previous symbol=chevron.left help=Previous file (← in viewer) label=Previous file
+top next symbol=chevron.right help=Next file (→ in viewer) label=Next file
+top pin symbol=pin tint=muted help=Pin and next (F) label=Pin this item
+top archive symbol=archivebox help=Move selected groups to Archive label=Archive
+top delete symbol=trash tint=red help=Move selected items and companion files to Trash (⌫) label=Move to Trash
+top more symbol=ellipsis label=More actions
+more Export Exact Copy… help=Export (⇧⌘E)
+more Full Screen
+more Open in Default App
+more ---
+more Hide Details
+stage Space -> ignored
+stage Return -> ignored
+stage Escape -> escape
+stage F -> pin
+stage G -> contact-sheet
+stage X -> ignored
+# local.imagePinned
+menu.File Open Quickly… [⌘o]
+menu.File Open Folder… [⇧⌘o]
+menu.File Add Path…
+menu.File ---
+menu.File Upload… disabled hidden
+menu.File Download Folder… disabled hidden
+menu.File ---
+menu.File Close [⌘w]
+menu.Edit Undo Trash [⌘z] disabled
+menu.Edit Redo Typing [⇧⌘z] disabled hidden
+menu.Edit ---
+menu.Edit Cut [⌘x]
+menu.Edit Copy [⌘c]
+menu.Edit Paste [⌘v]
+menu.Edit Paste and Match Style [⌥⇧⌘v]
+menu.Edit Delete
+menu.Edit Select All [⌘a]
+menu.Edit ---
+menu.Edit Add Comment [⌥⌘m] disabled
+menu.Edit ---
+menu.Edit Find… [⌘f]
+menu.Edit Find Next [⌘g] disabled
+menu.Edit Find Previous [⇧⌘g] disabled
+menu.Edit Search Library… [⇧⌘f]
+menu.View Back [⌘[]
+menu.View Parent Folder [⌘↑] disabled hidden
+menu.View Refresh Folder [⌘r]
+menu.Media Previous File (← in viewer)
+menu.Media Next File (→ in viewer)
+menu.Media ---
+menu.Media Unpin and Next (F)
+menu.Media Contact Sheet (G in viewer)
+menu.Media Open Viewer (Return)
+menu.Media Full Screen Viewer [⌃⌘f]
+menu.Media Play (Space in viewer) disabled
+menu.Media ---
+menu.Media Archive Selected Assets
+menu.Media Move to Trash 1 Assets
+menu.Media Export Exact Copy… [⇧⌘e]
+menu.Verification Open Bundled Verification Library
+menu.Verification Light Appearance
+menu.Verification Dark Appearance
+menu.Verification System Appearance
+menu.Verification ---
+menu.Verification Minimum Window
+menu.Verification Default Window
+row.a.png Open
+row.a.png Export Exact Copy…
+row.a.png Move to Trash
+row.a.png accessibility Open, Export Exact Copy…, Move to Trash
+row.notes.md Open
+row.notes.md Export Exact Copy…
+row.notes.md Move to Trash
+row.notes.md accessibility Open, Export Exact Copy…, Move to Trash
+row.data.bin Open
+row.data.bin Export Exact Copy…
+row.data.bin Move to Trash disabled
+row.data.bin accessibility Open, Export Exact Copy…
+row.sub Open
+row.sub accessibility Open
+library Open… [⌘o]
+library Refresh [⌘r]
+library Add Path…
+top previous symbol=chevron.left help=Previous file (← in viewer) label=Previous file
+top next symbol=chevron.right help=Next file (→ in viewer) label=Next file
+top pin symbol=pin.fill tint=amber help=Unpin and next (F) label=Unpin this item
+top archive symbol=archivebox help=Move selected groups to Archive label=Archive
+top delete symbol=trash tint=red help=Move selected items and companion files to Trash (⌫) label=Move to Trash
+top more symbol=ellipsis label=More actions
+more Export Exact Copy… help=Export (⇧⌘E)
+more Full Screen
+more Open in Default App
+more ---
+more Hide Details
+stage Space -> ignored
+stage Return -> ignored
+stage Escape -> escape
+stage F -> pin
+stage G -> contact-sheet
+stage X -> ignored
+# local.page
+menu.File Open Quickly… [⌘o]
+menu.File Open Folder… [⇧⌘o]
+menu.File Add Path…
+menu.File ---
+menu.File Upload… disabled hidden
+menu.File Download Folder… disabled hidden
+menu.File ---
+menu.File Close [⌘w]
+menu.Edit Undo Trash [⌘z] disabled
+menu.Edit Redo Typing [⇧⌘z] disabled hidden
+menu.Edit ---
+menu.Edit Cut [⌘x]
+menu.Edit Copy [⌘c]
+menu.Edit Paste [⌘v]
+menu.Edit Paste and Match Style [⌥⇧⌘v]
+menu.Edit Delete
+menu.Edit Select All [⌘a]
+menu.Edit ---
+menu.Edit Add Comment [⌥⌘m] disabled
+menu.Edit ---
+menu.Edit Find… [⌘f]
+menu.Edit Find Next [⌘g] disabled
+menu.Edit Find Previous [⇧⌘g] disabled
+menu.Edit Search Library… [⇧⌘f]
+menu.View Back [⌘[]
+menu.View Parent Folder [⌘↑] disabled hidden
+menu.View Refresh Folder [⌘r]
+menu.Media Previous File (← in viewer)
+menu.Media Next File (→ in viewer)
+menu.Media ---
+menu.Media Pin and Next (F)
+menu.Media Contact Sheet (G in viewer)
+menu.Media Open Viewer (Return)
+menu.Media Full Screen Viewer [⌃⌘f]
+menu.Media Play (Space in viewer) disabled
+menu.Media ---
+menu.Media Archive Selected Assets
+menu.Media Move to Trash 1 Assets
+menu.Media Export Exact Copy… [⇧⌘e]
+menu.Verification Open Bundled Verification Library
+menu.Verification Light Appearance
+menu.Verification Dark Appearance
+menu.Verification System Appearance
+menu.Verification ---
+menu.Verification Minimum Window
+menu.Verification Default Window
+row.a.png Open
+row.a.png Export Exact Copy…
+row.a.png Move to Trash
+row.a.png accessibility Open, Export Exact Copy…, Move to Trash
+row.notes.md Open
+row.notes.md Export Exact Copy…
+row.notes.md Move to Trash
+row.notes.md accessibility Open, Export Exact Copy…, Move to Trash
+row.data.bin Open
+row.data.bin Export Exact Copy…
+row.data.bin Move to Trash disabled
+row.data.bin accessibility Open, Export Exact Copy…
+row.sub Open
+row.sub accessibility Open
+library Open… [⌘o]
+library Refresh [⌘r]
+library Add Path…
+top previous symbol=chevron.left help=Previous file (← in viewer) label=Previous file
+top next symbol=chevron.right help=Next file (→ in viewer) label=Next file
+top pin symbol=pin tint=muted help=Pin and next (F) label=Pin this item
+top archive symbol=archivebox help=Move selected groups to Archive label=Archive
+top delete symbol=trash tint=red help=Move selected items and companion files to Trash (⌫) label=Move to Trash
+top more symbol=ellipsis label=More actions
+more Export Exact Copy… help=Export (⇧⌘E)
+more Full Screen
+more Back disabled
+more Forward disabled
+more Open in Default App
+more ---
+more Hide Details
+stage Space -> ignored
+stage Return -> ignored
+stage Escape -> escape
+stage F -> pin
+stage G -> contact-sheet
+stage X -> ignored
+# local.video
+menu.File Open Quickly… [⌘o]
+menu.File Open Folder… [⇧⌘o]
+menu.File Add Path…
+menu.File ---
+menu.File Upload… disabled hidden
+menu.File Download Folder… disabled hidden
+menu.File ---
+menu.File Close [⌘w]
+menu.Edit Undo Trash [⌘z] disabled
+menu.Edit Redo Typing [⇧⌘z] disabled hidden
+menu.Edit ---
+menu.Edit Cut [⌘x]
+menu.Edit Copy [⌘c]
+menu.Edit Paste [⌘v]
+menu.Edit Paste and Match Style [⌥⇧⌘v]
+menu.Edit Delete
+menu.Edit Select All [⌘a]
+menu.Edit ---
+menu.Edit Add Comment [⌥⌘m] disabled
+menu.Edit ---
+menu.Edit Find… [⌘f]
+menu.Edit Find Next [⌘g] disabled
+menu.Edit Find Previous [⇧⌘g] disabled
+menu.Edit Search Library… [⇧⌘f]
+menu.View Back [⌘[]
+menu.View Parent Folder [⌘↑] disabled hidden
+menu.View Refresh Folder [⌘r]
+menu.Media Previous File (← in viewer)
+menu.Media Next File (→ in viewer)
+menu.Media ---
+menu.Media Pin and Next (F)
+menu.Media Contact Sheet (G in viewer)
+menu.Media Open Viewer (Return)
+menu.Media Full Screen Viewer [⌃⌘f]
+menu.Media Play (Space in viewer) disabled
+menu.Media ---
+menu.Media Archive Selected Assets
+menu.Media Move to Trash 1 Assets
+menu.Media Export Exact Copy… [⇧⌘e]
+menu.Verification Open Bundled Verification Library
+menu.Verification Light Appearance
+menu.Verification Dark Appearance
+menu.Verification System Appearance
+menu.Verification ---
+menu.Verification Minimum Window
+menu.Verification Default Window
+row.a.png Open
+row.a.png Export Exact Copy…
+row.a.png Move to Trash
+row.a.png accessibility Open, Export Exact Copy…, Move to Trash
+row.notes.md Open
+row.notes.md Export Exact Copy…
+row.notes.md Move to Trash
+row.notes.md accessibility Open, Export Exact Copy…, Move to Trash
+row.data.bin Open
+row.data.bin Export Exact Copy…
+row.data.bin Move to Trash disabled
+row.data.bin accessibility Open, Export Exact Copy…
+row.sub Open
+row.sub accessibility Open
+library Open… [⌘o]
+library Refresh [⌘r]
+library Add Path…
+top previous symbol=chevron.left help=Previous file (← in viewer) label=Previous file
+top next symbol=chevron.right help=Next file (→ in viewer) label=Next file
+top pin symbol=pin tint=muted help=Pin and next (F) label=Pin this item
+top archive symbol=archivebox help=Move selected groups to Archive label=Archive
+top delete symbol=trash tint=red help=Move selected items and companion files to Trash (⌫) label=Move to Trash
+top more symbol=ellipsis label=More actions
+more Export Exact Copy… help=Export (⇧⌘E)
+more Full Screen
+more Open in Default App
+more ---
+more Hide Details
+stage Space -> play
+stage Return -> ignored
+stage Escape -> escape
+stage F -> pin
+stage G -> contact-sheet
+stage X -> ignored
+# local.pdf
+menu.File Open Quickly… [⌘o]
+menu.File Open Folder… [⇧⌘o]
+menu.File Add Path…
+menu.File ---
+menu.File Upload… disabled hidden
+menu.File Download Folder… disabled hidden
+menu.File ---
+menu.File Close [⌘w]
+menu.Edit Undo Trash [⌘z] disabled
+menu.Edit Redo Typing [⇧⌘z] disabled hidden
+menu.Edit ---
+menu.Edit Cut [⌘x]
+menu.Edit Copy [⌘c]
+menu.Edit Paste [⌘v]
+menu.Edit Paste and Match Style [⌥⇧⌘v]
+menu.Edit Delete
+menu.Edit Select All [⌘a]
+menu.Edit ---
+menu.Edit Add Comment [⌥⌘m] disabled
+menu.Edit ---
+menu.Edit Find… [⌘f]
+menu.Edit Find Next [⌘g] disabled
+menu.Edit Find Previous [⇧⌘g] disabled
+menu.Edit Search Library… [⇧⌘f]
+menu.View Back [⌘[]
+menu.View Parent Folder [⌘↑] disabled hidden
+menu.View Refresh Folder [⌘r]
+menu.Media Previous File (← in viewer)
+menu.Media Next File (→ in viewer)
+menu.Media ---
+menu.Media Pin and Next (F)
+menu.Media Contact Sheet (G in viewer)
+menu.Media Open Viewer (Return)
+menu.Media Full Screen Viewer [⌃⌘f]
+menu.Media Play (Space in viewer) disabled
+menu.Media ---
+menu.Media Archive Selected Assets disabled
+menu.Media Move to Trash 1 Assets disabled
+menu.Media Export Exact Copy… [⇧⌘e]
+menu.Verification Open Bundled Verification Library
+menu.Verification Light Appearance
+menu.Verification Dark Appearance
+menu.Verification System Appearance
+menu.Verification ---
+menu.Verification Minimum Window
+menu.Verification Default Window
+row.a.png Open
+row.a.png Export Exact Copy…
+row.a.png Move to Trash
+row.a.png accessibility Open, Export Exact Copy…, Move to Trash
+row.notes.md Open
+row.notes.md Export Exact Copy…
+row.notes.md Move to Trash
+row.notes.md accessibility Open, Export Exact Copy…, Move to Trash
+row.data.bin Open
+row.data.bin Export Exact Copy…
+row.data.bin Move to Trash disabled
+row.data.bin accessibility Open, Export Exact Copy…
+row.sub Open
+row.sub accessibility Open
+library Open… [⌘o]
+library Refresh [⌘r]
+library Add Path…
+top previous symbol=chevron.left help=Previous file (← in viewer) label=Previous file
+top next symbol=chevron.right help=Next file (→ in viewer) label=Next file
+top pin symbol=pin tint=muted help=Pin and next (F) label=Pin this item
+top archive symbol=archivebox help=Archive and delete are available for images, videos, Markdown and HTML. label=Archive disabled
+top delete symbol=trash tint=red help=Archive and delete are available for images, videos, Markdown and HTML. label=Move to Trash disabled
+top more symbol=ellipsis label=More actions
+more Export Exact Copy… help=Export (⇧⌘E)
+more Full Screen
+more Open in Default App
+more ---
+more Hide Details
+stage Space -> ignored
+stage Return -> ignored
+stage Escape -> escape
+stage F -> pin
+stage G -> contact-sheet
+stage X -> ignored
+# local.other
+menu.File Open Quickly… [⌘o]
+menu.File Open Folder… [⇧⌘o]
+menu.File Add Path…
+menu.File ---
+menu.File Upload… disabled hidden
+menu.File Download Folder… disabled hidden
+menu.File ---
+menu.File Close [⌘w]
+menu.Edit Undo Trash [⌘z] disabled
+menu.Edit Redo Typing [⇧⌘z] disabled hidden
+menu.Edit ---
+menu.Edit Cut [⌘x]
+menu.Edit Copy [⌘c]
+menu.Edit Paste [⌘v]
+menu.Edit Paste and Match Style [⌥⇧⌘v]
+menu.Edit Delete
+menu.Edit Select All [⌘a]
+menu.Edit ---
+menu.Edit Add Comment [⌥⌘m] disabled
+menu.Edit ---
+menu.Edit Find… [⌘f]
+menu.Edit Find Next [⌘g] disabled
+menu.Edit Find Previous [⇧⌘g] disabled
+menu.Edit Search Library… [⇧⌘f]
+menu.View Back [⌘[]
+menu.View Parent Folder [⌘↑] disabled hidden
+menu.View Refresh Folder [⌘r]
+menu.Media Previous File (← in viewer)
+menu.Media Next File (→ in viewer)
+menu.Media ---
+menu.Media Pin and Next (F)
+menu.Media Contact Sheet (G in viewer)
+menu.Media Open Viewer (Return)
+menu.Media Full Screen Viewer [⌃⌘f]
+menu.Media Play (Space in viewer) disabled
+menu.Media ---
+menu.Media Archive Selected Assets disabled
+menu.Media Move to Trash 1 Assets disabled
+menu.Media Export Exact Copy… [⇧⌘e]
+menu.Verification Open Bundled Verification Library
+menu.Verification Light Appearance
+menu.Verification Dark Appearance
+menu.Verification System Appearance
+menu.Verification ---
+menu.Verification Minimum Window
+menu.Verification Default Window
+row.a.png Open
+row.a.png Export Exact Copy…
+row.a.png Move to Trash
+row.a.png accessibility Open, Export Exact Copy…, Move to Trash
+row.notes.md Open
+row.notes.md Export Exact Copy…
+row.notes.md Move to Trash
+row.notes.md accessibility Open, Export Exact Copy…, Move to Trash
+row.data.bin Open
+row.data.bin Export Exact Copy…
+row.data.bin Move to Trash disabled
+row.data.bin accessibility Open, Export Exact Copy…
+row.sub Open
+row.sub accessibility Open
+library Open… [⌘o]
+library Refresh [⌘r]
+library Add Path…
+top previous symbol=chevron.left help=Previous file (← in viewer) label=Previous file
+top next symbol=chevron.right help=Next file (→ in viewer) label=Next file
+top pin symbol=pin tint=muted help=Pin and next (F) label=Pin this item
+top archive symbol=archivebox help=Archive and delete are available for images, videos, Markdown and HTML. label=Archive disabled
+top delete symbol=trash tint=red help=Archive and delete are available for images, videos, Markdown and HTML. label=Move to Trash disabled
+top more symbol=ellipsis label=More actions
+more Export Exact Copy… help=Export (⇧⌘E)
+more Full Screen
+more Back disabled
+more Forward disabled
+more Open in Default App
+more ---
+more Show Details
+stage Space -> ignored
+stage Return -> ignored
+stage Escape -> escape
+stage F -> pin
+stage G -> contact-sheet
+stage X -> ignored
+# local.imageInfo
+menu.File Open Quickly… [⌘o]
+menu.File Open Folder… [⇧⌘o]
+menu.File Add Path…
+menu.File ---
+menu.File Upload… disabled hidden
+menu.File Download Folder… disabled hidden
+menu.File ---
+menu.File Close [⌘w]
+menu.Edit Undo Trash [⌘z] disabled
+menu.Edit Redo Typing [⇧⌘z] disabled hidden
+menu.Edit ---
+menu.Edit Cut [⌘x]
+menu.Edit Copy [⌘c]
+menu.Edit Paste [⌘v]
+menu.Edit Paste and Match Style [⌥⇧⌘v]
+menu.Edit Delete
+menu.Edit Select All [⌘a]
+menu.Edit ---
+menu.Edit Add Comment [⌥⌘m] disabled
+menu.Edit ---
+menu.Edit Find… [⌘f]
+menu.Edit Find Next [⌘g] disabled
+menu.Edit Find Previous [⇧⌘g] disabled
+menu.Edit Search Library… [⇧⌘f]
+menu.View Back [⌘[]
+menu.View Parent Folder [⌘↑] disabled hidden
+menu.View Refresh Folder [⌘r]
+menu.Media Previous File (← in viewer)
+menu.Media Next File (→ in viewer)
+menu.Media ---
+menu.Media Pin and Next (F)
+menu.Media Contact Sheet (G in viewer)
+menu.Media Open Viewer (Return)
+menu.Media Full Screen Viewer [⌃⌘f]
+menu.Media Play (Space in viewer) disabled
+menu.Media ---
+menu.Media Archive Selected Assets
+menu.Media Move to Trash 1 Assets
+menu.Media Export Exact Copy… [⇧⌘e]
+menu.Verification Open Bundled Verification Library
+menu.Verification Light Appearance
+menu.Verification Dark Appearance
+menu.Verification System Appearance
+menu.Verification ---
+menu.Verification Minimum Window
+menu.Verification Default Window
+row.a.png Open
+row.a.png Export Exact Copy…
+row.a.png Move to Trash
+row.a.png accessibility Open, Export Exact Copy…, Move to Trash
+row.notes.md Open
+row.notes.md Export Exact Copy…
+row.notes.md Move to Trash
+row.notes.md accessibility Open, Export Exact Copy…, Move to Trash
+row.data.bin Open
+row.data.bin Export Exact Copy…
+row.data.bin Move to Trash disabled
+row.data.bin accessibility Open, Export Exact Copy…
+row.sub Open
+row.sub accessibility Open
+library Open… [⌘o]
+library Refresh [⌘r]
+library Add Path…
+top previous symbol=chevron.left help=Previous file (← in viewer) label=Previous file
+top next symbol=chevron.right help=Next file (→ in viewer) label=Next file
+top pin symbol=pin tint=muted help=Pin and next (F) label=Pin this item
+top archive symbol=archivebox help=Move selected groups to Archive label=Archive
+top delete symbol=trash tint=red help=Move selected items and companion files to Trash (⌫) label=Move to Trash
+top more symbol=ellipsis label=More actions
+more Export Exact Copy… help=Export (⇧⌘E)
+more Full Screen
+more Open in Default App
+more ---
+more Hide Details
+stage Space -> ignored
+stage Return -> ignored
+stage Escape -> escape
+stage F -> pin
+stage G -> contact-sheet
+stage X -> ignored
+# local.selecting
+menu.File Open Quickly… [⌘o]
+menu.File Open Folder… [⇧⌘o]
+menu.File Add Path…
+menu.File ---
+menu.File Upload… disabled hidden
+menu.File Download Folder… disabled hidden
+menu.File ---
+menu.File Close [⌘w]
+menu.Edit Undo Trash [⌘z] disabled
+menu.Edit Redo Typing [⇧⌘z] disabled hidden
+menu.Edit ---
+menu.Edit Cut [⌘x]
+menu.Edit Copy [⌘c]
+menu.Edit Paste [⌘v]
+menu.Edit Paste and Match Style [⌥⇧⌘v]
+menu.Edit Delete
+menu.Edit Select All [⌘a]
+menu.Edit ---
+menu.Edit Add Comment [⌥⌘m] disabled
+menu.Edit ---
+menu.Edit Find… [⌘f]
+menu.Edit Find Next [⌘g] disabled
+menu.Edit Find Previous [⇧⌘g] disabled
+menu.Edit Search Library… [⇧⌘f]
+menu.View Back [⌘[]
+menu.View Parent Folder [⌘↑] disabled hidden
+menu.View Refresh Folder [⌘r]
+menu.Media Previous File (← in viewer)
+menu.Media Next File (→ in viewer)
+menu.Media ---
+menu.Media Pin and Next (F)
+menu.Media Contact Sheet (G in viewer)
+menu.Media Open Viewer (Return)
+menu.Media Full Screen Viewer [⌃⌘f]
+menu.Media Play (Space in viewer) disabled
+menu.Media ---
+menu.Media Archive Selected Assets
+menu.Media Move to Trash 1 Assets
+menu.Media Export Exact Copy… [⇧⌘e]
+menu.Verification Open Bundled Verification Library
+menu.Verification Light Appearance
+menu.Verification Dark Appearance
+menu.Verification System Appearance
+menu.Verification ---
+menu.Verification Minimum Window
+menu.Verification Default Window
+row.a.png Open
+row.a.png Export Exact Copy…
+row.a.png Move to Trash
+row.a.png accessibility Open, Export Exact Copy…, Move to Trash
+row.notes.md Open
+row.notes.md Export Exact Copy…
+row.notes.md Move to Trash
+row.notes.md accessibility Open, Export Exact Copy…, Move to Trash
+row.data.bin Open
+row.data.bin Export Exact Copy…
+row.data.bin Move to Trash disabled
+row.data.bin accessibility Open, Export Exact Copy…
+row.sub Open
+row.sub accessibility Open
+library Open… [⌘o]
+library Refresh [⌘r]
+library Add Path…
+top Done
+top select symbol=checkmark.circle.fill help=Toggle selection (Space) label=Selected
+top previous symbol=chevron.left help=Previous file (← in viewer) label=Previous file
+top next symbol=chevron.right help=Next file (→ in viewer) label=Next file
+top pin symbol=pin tint=muted help=Pin and next (F) label=Pin this item
+top archive symbol=archivebox help=Move selected groups to Archive label=Archive
+top delete symbol=trash tint=red help=Move selected items and companion files to Trash (⌫) label=Move to Trash 1
+top more symbol=ellipsis label=More actions
+more Export Exact Copy… help=Export (⇧⌘E)
+more Full Screen
+more Open in Default App
+more ---
+more Hide Details
+stage Space -> ignored
+stage Return -> ignored
+stage Escape -> escape
+stage F -> pin
+stage G -> contact-sheet
+stage X -> ignored
+# local.iconsTwo
+menu.File Open Quickly… [⌘o]
+menu.File Open Folder… [⇧⌘o]
+menu.File Add Path…
+menu.File ---
+menu.File Upload… disabled hidden
+menu.File Download Folder… disabled hidden
+menu.File ---
+menu.File Close [⌘w]
+menu.Edit Undo Trash [⌘z] disabled
+menu.Edit Redo Typing [⇧⌘z] disabled hidden
+menu.Edit ---
+menu.Edit Cut [⌘x]
+menu.Edit Copy [⌘c]
+menu.Edit Paste [⌘v]
+menu.Edit Paste and Match Style [⌥⇧⌘v]
+menu.Edit Delete
+menu.Edit Select All [⌘a]
+menu.Edit ---
+menu.Edit Add Comment [⌥⌘m] disabled
+menu.Edit ---
+menu.Edit Find… [⌘f]
+menu.Edit Find Next [⌘g] disabled
+menu.Edit Find Previous [⇧⌘g] disabled
+menu.Edit Search Library… [⇧⌘f]
+menu.View Back [⌘[]
+menu.View Parent Folder [⌘↑] disabled hidden
+menu.View Refresh Folder [⌘r]
+menu.Media Previous File (← in viewer)
+menu.Media Next File (→ in viewer)
+menu.Media ---
+menu.Media Pin and Next (F)
+menu.Media Contact Sheet (G in viewer)
+menu.Media Open Viewer (Return)
+menu.Media Full Screen Viewer [⌃⌘f]
+menu.Media Play (Space in viewer) disabled
+menu.Media ---
+menu.Media Archive Selected Assets
+menu.Media Move to Trash 2 Assets
+menu.Media Export Exact Copy… [⇧⌘e] disabled
+menu.Verification Open Bundled Verification Library
+menu.Verification Light Appearance
+menu.Verification Dark Appearance
+menu.Verification System Appearance
+menu.Verification ---
+menu.Verification Minimum Window
+menu.Verification Default Window
+row.a.png Open
+row.a.png Export Exact Copy…
+row.a.png Move to Trash
+row.a.png accessibility Open, Export Exact Copy…, Move to Trash
+row.notes.md Open
+row.notes.md Export Exact Copy…
+row.notes.md Move to Trash
+row.notes.md accessibility Open, Export Exact Copy…, Move to Trash
+row.data.bin Open
+row.data.bin Export Exact Copy…
+row.data.bin Move to Trash disabled
+row.data.bin accessibility Open, Export Exact Copy…
+row.sub Open
+row.sub accessibility Open
+library Open… [⌘o]
+library Refresh [⌘r]
+library Add Path…
+top pin symbol=pin tint=muted help=Pin and next (F) label=Pin this item
+top archive symbol=archivebox help=Move selected groups to Archive label=Archive
+top delete symbol=trash tint=red help=Move selected items and companion files to Trash (⌫) label=Move to Trash 2
+top more symbol=ellipsis label=More actions
+more Export Exact Copy… help=Export (⇧⌘E) disabled
+more Full Screen
+more Open in Default App
+more ---
+more Hide Details
+# local.archive
+menu.File Open Quickly… [⌘o]
+menu.File Open Folder… [⇧⌘o]
+menu.File Add Path…
+menu.File ---
+menu.File Upload… disabled hidden
+menu.File Download Folder… disabled hidden
+menu.File ---
+menu.File Close [⌘w]
+menu.Edit Undo Trash [⌘z] disabled
+menu.Edit Redo Typing [⇧⌘z] disabled hidden
+menu.Edit ---
+menu.Edit Cut [⌘x]
+menu.Edit Copy [⌘c]
+menu.Edit Paste [⌘v]
+menu.Edit Paste and Match Style [⌥⇧⌘v]
+menu.Edit Delete
+menu.Edit Select All [⌘a]
+menu.Edit ---
+menu.Edit Add Comment [⌥⌘m] disabled
+menu.Edit ---
+menu.Edit Find… [⌘f]
+menu.Edit Find Next [⌘g] disabled
+menu.Edit Find Previous [⇧⌘g] disabled
+menu.Edit Search Library… [⇧⌘f]
+menu.View Back [⌘[]
+menu.View Parent Folder [⌘↑] disabled hidden
+menu.View Refresh Folder [⌘r]
+menu.Media Previous File (← in viewer)
+menu.Media Next File (→ in viewer)
+menu.Media ---
+menu.Media Pin and Next (F) disabled
+menu.Media Contact Sheet (G in viewer) disabled
+menu.Media Open Viewer (Return)
+menu.Media Full Screen Viewer [⌃⌘f]
+menu.Media Play (Space in viewer) disabled
+menu.Media ---
+menu.Media Restore Selected Assets disabled
+menu.Media Move to Trash 0 Assets disabled
+menu.Media Export Exact Copy… [⇧⌘e] disabled
+menu.Verification Open Bundled Verification Library
+menu.Verification Light Appearance
+menu.Verification Dark Appearance
+menu.Verification System Appearance
+menu.Verification ---
+menu.Verification Minimum Window
+menu.Verification Default Window
+row.sub Open
+row.sub accessibility Open
+library Open… [⌘o]
+library Refresh [⌘r]
+library Add Path…
+top none
+# local.typing
+menu.File Open Quickly… [⌘o]
+menu.File Open Folder… [⇧⌘o]
+menu.File Add Path…
+menu.File ---
+menu.File Upload… disabled hidden
+menu.File Download Folder… disabled hidden
+menu.File ---
+menu.File Close [⌘w]
+menu.Edit Undo Typing [⌘z]
+menu.Edit Redo Typing [⇧⌘z]
+menu.Edit ---
+menu.Edit Cut [⌘x]
+menu.Edit Copy [⌘c]
+menu.Edit Paste [⌘v]
+menu.Edit Paste and Match Style [⌥⇧⌘v]
+menu.Edit Delete
+menu.Edit Select All [⌘a]
+menu.Edit ---
+menu.Edit Add Comment [⌥⌘m] disabled
+menu.Edit ---
+menu.Edit Find… [⌘f]
+menu.Edit Find Next [⌘g] disabled
+menu.Edit Find Previous [⇧⌘g] disabled
+menu.Edit Search Library… [⇧⌘f]
+menu.View Back [⌘[]
+menu.View Parent Folder [⌘↑] disabled hidden
+menu.View Refresh Folder [⌘r]
+menu.Media Previous File (← in viewer)
+menu.Media Next File (→ in viewer)
+menu.Media ---
+menu.Media Pin and Next (F)
+menu.Media Contact Sheet (G in viewer)
+menu.Media Open Viewer (Return)
+menu.Media Full Screen Viewer [⌃⌘f]
+menu.Media Play (Space in viewer) disabled
+menu.Media ---
+menu.Media Archive Selected Assets
+menu.Media Move to Trash 1 Assets
+menu.Media Export Exact Copy… [⇧⌘e]
+menu.Verification Open Bundled Verification Library
+menu.Verification Light Appearance
+menu.Verification Dark Appearance
+menu.Verification System Appearance
+menu.Verification ---
+menu.Verification Minimum Window
+menu.Verification Default Window
+row.a.png Open
+row.a.png Export Exact Copy…
+row.a.png Move to Trash
+row.a.png accessibility Open, Export Exact Copy…, Move to Trash
+row.notes.md Open
+row.notes.md Export Exact Copy…
+row.notes.md Move to Trash
+row.notes.md accessibility Open, Export Exact Copy…, Move to Trash
+row.data.bin Open
+row.data.bin Export Exact Copy…
+row.data.bin Move to Trash disabled
+row.data.bin accessibility Open, Export Exact Copy…
+row.sub Open
+row.sub accessibility Open
+library Open… [⌘o]
+library Refresh [⌘r]
+library Add Path…
+top previous symbol=chevron.left help=Previous file (← in viewer) label=Previous file
+top next symbol=chevron.right help=Next file (→ in viewer) label=Next file
+top pin symbol=pin tint=muted help=Pin and next (F) label=Pin this item
+top archive symbol=archivebox help=Move selected groups to Archive label=Archive
+top delete symbol=trash tint=red help=Move selected items and companion files to Trash (⌫) label=Move to Trash
+top more symbol=ellipsis label=More actions
+more Export Exact Copy… help=Export (⇧⌘E)
+more Full Screen
+more Back disabled
+more Forward disabled
+more Open in Default App
+more ---
+more Hide Details
+stage Space -> ignored
+stage Return -> ignored
+stage Escape -> escape
+stage F -> pin
+stage G -> contact-sheet
+stage X -> ignored
+# local.covered
+menu.File Open Quickly… [⌘o]
+menu.File Open Folder… [⇧⌘o]
+menu.File Add Path…
+menu.File ---
+menu.File Upload… disabled hidden
+menu.File Download Folder… disabled hidden
+menu.File ---
+menu.File Close [⌘w]
+menu.Edit Undo Trash [⌘z] disabled
+menu.Edit Redo Typing [⇧⌘z] disabled hidden
+menu.Edit ---
+menu.Edit Cut [⌘x]
+menu.Edit Copy [⌘c]
+menu.Edit Paste [⌘v]
+menu.Edit Paste and Match Style [⌥⇧⌘v]
+menu.Edit Delete
+menu.Edit Select All [⌘a]
+menu.Edit ---
+menu.Edit Add Comment [⌥⌘m] disabled
+menu.Edit ---
+menu.Edit Find… [⌘f] disabled
+menu.Edit Find Next [⌘g] disabled
+menu.Edit Find Previous [⇧⌘g] disabled
+menu.Edit Search Library… [⇧⌘f] disabled
+menu.View Back [⌘[] disabled
+menu.View Parent Folder [⌘↑] disabled hidden
+menu.View Refresh Folder [⌘r] disabled
+menu.Media Previous File (← in viewer) disabled
+menu.Media Next File (→ in viewer) disabled
+menu.Media ---
+menu.Media Pin and Next (F) disabled
+menu.Media Contact Sheet (G in viewer) disabled
+menu.Media Open Viewer (Return) disabled
+menu.Media Full Screen Viewer [⌃⌘f] disabled
+menu.Media Play (Space in viewer) disabled
+menu.Media ---
+menu.Media Archive Selected Assets disabled
+menu.Media Move to Trash 1 Assets disabled
+menu.Media Export Exact Copy… [⇧⌘e] disabled
+menu.Verification Open Bundled Verification Library
+menu.Verification Light Appearance
+menu.Verification Dark Appearance
+menu.Verification System Appearance
+menu.Verification ---
+menu.Verification Minimum Window
+menu.Verification Default Window
+row.a.png Open
+row.a.png Export Exact Copy…
+row.a.png Move to Trash
+row.a.png accessibility Open, Export Exact Copy…, Move to Trash
+row.notes.md Open
+row.notes.md Export Exact Copy…
+row.notes.md Move to Trash
+row.notes.md accessibility Open, Export Exact Copy…, Move to Trash
+row.data.bin Open
+row.data.bin Export Exact Copy…
+row.data.bin Move to Trash disabled
+row.data.bin accessibility Open, Export Exact Copy…
+row.sub Open
+row.sub accessibility Open
+library Open… [⌘o]
+library Refresh [⌘r]
+library Add Path…
+top previous symbol=chevron.left help=Previous file (← in viewer) label=Previous file
+top next symbol=chevron.right help=Next file (→ in viewer) label=Next file
+top pin symbol=pin tint=muted help=Pin and next (F) label=Pin this item
+top archive symbol=archivebox help=Move selected groups to Archive label=Archive
+top delete symbol=trash tint=red help=Move selected items and companion files to Trash (⌫) label=Move to Trash
+top more symbol=ellipsis label=More actions
+more Export Exact Copy… help=Export (⇧⌘E)
+more Full Screen
+more Open in Default App
+more ---
+more Hide Details
+stage Space -> ignored
+stage Return -> ignored
+stage Escape -> escape
+stage F -> pin
+stage G -> contact-sheet
+stage X -> ignored
+# local.busy
+menu.File Open Quickly… [⌘o] disabled
+menu.File Open Folder… [⇧⌘o] disabled
+menu.File Add Path…
+menu.File ---
+menu.File Upload… disabled hidden
+menu.File Download Folder… disabled hidden
+menu.File ---
+menu.File Close [⌘w]
+menu.Edit Undo Trash [⌘z] disabled
+menu.Edit Redo Typing [⇧⌘z] disabled hidden
+menu.Edit ---
+menu.Edit Cut [⌘x]
+menu.Edit Copy [⌘c]
+menu.Edit Paste [⌘v]
+menu.Edit Paste and Match Style [⌥⇧⌘v]
+menu.Edit Delete
+menu.Edit Select All [⌘a]
+menu.Edit ---
+menu.Edit Add Comment [⌥⌘m] disabled
+menu.Edit ---
+menu.Edit Find… [⌘f]
+menu.Edit Find Next [⌘g] disabled
+menu.Edit Find Previous [⇧⌘g] disabled
+menu.Edit Search Library… [⇧⌘f]
+menu.View Back [⌘[] disabled
+menu.View Parent Folder [⌘↑] disabled hidden
+menu.View Refresh Folder [⌘r] disabled
+menu.Media Previous File (← in viewer) disabled
+menu.Media Next File (→ in viewer) disabled
+menu.Media ---
+menu.Media Pin and Next (F) disabled
+menu.Media Contact Sheet (G in viewer) disabled
+menu.Media Open Viewer (Return) disabled
+menu.Media Full Screen Viewer [⌃⌘f] disabled
+menu.Media Play (Space in viewer) disabled
+menu.Media ---
+menu.Media Archive Selected Assets disabled
+menu.Media Move to Trash 1 Assets disabled
+menu.Media Export Exact Copy… [⇧⌘e] disabled
+menu.Verification Open Bundled Verification Library
+menu.Verification Light Appearance
+menu.Verification Dark Appearance
+menu.Verification System Appearance
+menu.Verification ---
+menu.Verification Minimum Window
+menu.Verification Default Window
+row.a.png Open disabled
+row.a.png Export Exact Copy… disabled
+row.a.png Move to Trash disabled
+row.a.png accessibility 
+row.notes.md Open disabled
+row.notes.md Export Exact Copy… disabled
+row.notes.md Move to Trash disabled
+row.notes.md accessibility 
+row.data.bin Open disabled
+row.data.bin Export Exact Copy… disabled
+row.data.bin Move to Trash disabled
+row.data.bin accessibility 
+row.sub Open disabled
+row.sub accessibility 
+library Open… [⌘o] disabled
+library Refresh [⌘r] disabled
+library Add Path…
+top previous symbol=chevron.left help=Previous file (← in viewer) label=Previous file disabled
+top next symbol=chevron.right help=Next file (→ in viewer) label=Next file disabled
+top pin symbol=pin tint=muted help=Pin and next (F) label=Pin this item disabled
+top archive symbol=archivebox help=Move selected groups to Archive label=Archive disabled
+top delete symbol=trash tint=red help=Move selected items and companion files to Trash (⌫) label=Move to Trash disabled
+top more symbol=ellipsis label=More actions
+more Export Exact Copy… help=Export (⇧⌘E) disabled
+more Full Screen disabled
+more Open in Default App disabled
+more ---
+more Hide Details
+stage Space -> ignored
+stage Return -> ignored
+stage Escape -> escape
+stage F -> pin
+stage G -> contact-sheet
+stage X -> ignored
+# remote.folder
+menu.File Open Quickly… [⌘o]
+menu.File Open Folder… [⇧⌘o]
+menu.File Add Path…
+menu.File ---
+menu.File Upload…
+menu.File Download Folder…
+menu.File ---
+menu.File Close [⌘w]
+menu.Edit Undo Trash [⌘z] disabled
+menu.Edit Redo Typing [⇧⌘z] disabled hidden
+menu.Edit ---
+menu.Edit Cut [⌘x]
+menu.Edit Copy [⌘c]
+menu.Edit Paste [⌘v]
+menu.Edit Paste and Match Style [⌥⇧⌘v]
+menu.Edit Delete
+menu.Edit Select All [⌘a]
+menu.Edit ---
+menu.Edit Add Comment [⌥⌘m] disabled
+menu.Edit ---
+menu.Edit Find… [⌘f]
+menu.Edit Find Next [⌘g] disabled
+menu.Edit Find Previous [⇧⌘g] disabled
+menu.Edit Search Library… [⇧⌘f]
+menu.View Back [⌘[]
+menu.View Parent Folder [⌘↑]
+menu.View Refresh Folder [⌘r]
+menu.Media Previous File (← in viewer)
+menu.Media Next File (→ in viewer)
+menu.Media ---
+menu.Media Pin and Next (F)
+menu.Media Contact Sheet (G in viewer)
+menu.Media Open Viewer (Return)
+menu.Media Full Screen Viewer [⌃⌘f]
+menu.Media Play (Space in viewer) disabled
+menu.Media ---
+menu.Media Archive Selected Assets disabled
+menu.Media Delete 1 Assets disabled
+menu.Media Export Exact Copy… [⇧⌘e]
+menu.Verification Open Bundled Verification Library
+menu.Verification Light Appearance
+menu.Verification Dark Appearance
+menu.Verification System Appearance
+menu.Verification ---
+menu.Verification Minimum Window
+menu.Verification Default Window
+row.notes.md Open
+row.notes.md Export Exact Copy…
+row.notes.md Delete
+row.notes.md accessibility Open, Export Exact Copy…, Delete
+row.data.bin Open
+row.data.bin Export Exact Copy…
+row.data.bin Delete disabled
+row.data.bin accessibility Open, Export Exact Copy…
+row.sub Open
+row.sub Download Folder…
+row.sub accessibility Open, Download Folder…
+library Open… [⌘o]
+library Parent Folder [⌘↑]
+library Refresh [⌘r]
+library Add Path…
+library ---
+library Upload…
+library Download Folder…
+top previous symbol=chevron.left help=Previous file (← in viewer) label=Previous file
+top next symbol=chevron.right help=Next file (→ in viewer) label=Next file
+top pin symbol=pin tint=muted help=Pin and next (F) label=Pin this item
+top archive symbol=archivebox help=Archive and delete are available for images, videos, Markdown and HTML. label=Archive disabled
+top delete symbol=trash tint=red help=Archive and delete are available for images, videos, Markdown and HTML. label=Delete disabled
+top more symbol=ellipsis label=More actions
+more Export Exact Copy… help=Export (⇧⌘E)
+more Full Screen
+more Back disabled
+more Forward disabled
+more Open in Default App
+more ---
+more Show Details
+stage Space -> ignored
+stage Return -> ignored
+stage Escape -> escape
+stage F -> pin
+stage G -> contact-sheet
+stage X -> ignored
+# remote.page
+menu.File Open Quickly… [⌘o]
+menu.File Open Folder… [⇧⌘o]
+menu.File Add Path…
+menu.File ---
+menu.File Upload…
+menu.File Download Folder…
+menu.File ---
+menu.File Close [⌘w]
+menu.Edit Undo Trash [⌘z] disabled
+menu.Edit Redo Typing [⇧⌘z] disabled hidden
+menu.Edit ---
+menu.Edit Cut [⌘x]
+menu.Edit Copy [⌘c]
+menu.Edit Paste [⌘v]
+menu.Edit Paste and Match Style [⌥⇧⌘v]
+menu.Edit Delete
+menu.Edit Select All [⌘a]
+menu.Edit ---
+menu.Edit Add Comment [⌥⌘m] disabled
+menu.Edit ---
+menu.Edit Find… [⌘f]
+menu.Edit Find Next [⌘g] disabled
+menu.Edit Find Previous [⇧⌘g] disabled
+menu.Edit Search Library… [⇧⌘f]
+menu.View Back [⌘[]
+menu.View Parent Folder [⌘↑]
+menu.View Refresh Folder [⌘r]
+menu.Media Previous File (← in viewer)
+menu.Media Next File (→ in viewer)
+menu.Media ---
+menu.Media Pin and Next (F)
+menu.Media Contact Sheet (G in viewer)
+menu.Media Open Viewer (Return)
+menu.Media Full Screen Viewer [⌃⌘f]
+menu.Media Play (Space in viewer) disabled
+menu.Media ---
+menu.Media Archive Selected Assets
+menu.Media Delete 1 Assets
+menu.Media Export Exact Copy… [⇧⌘e]
+menu.Verification Open Bundled Verification Library
+menu.Verification Light Appearance
+menu.Verification Dark Appearance
+menu.Verification System Appearance
+menu.Verification ---
+menu.Verification Minimum Window
+menu.Verification Default Window
+row.notes.md Open
+row.notes.md Export Exact Copy…
+row.notes.md Delete
+row.notes.md accessibility Open, Export Exact Copy…, Delete
+row.data.bin Open
+row.data.bin Export Exact Copy…
+row.data.bin Delete disabled
+row.data.bin accessibility Open, Export Exact Copy…
+row.sub Open
+row.sub Download Folder…
+row.sub accessibility Open, Download Folder…
+library Open… [⌘o]
+library Parent Folder [⌘↑]
+library Refresh [⌘r]
+library Add Path…
+library ---
+library Upload…
+library Download Folder…
+top previous symbol=chevron.left help=Previous file (← in viewer) label=Previous file
+top next symbol=chevron.right help=Next file (→ in viewer) label=Next file
+top pin symbol=pin tint=muted help=Pin and next (F) label=Pin this item
+top archive symbol=archivebox help=Move selected groups to Archive label=Archive
+top delete symbol=trash tint=red help=Delete selected items and companion files permanently (⌫) label=Delete
+top more symbol=ellipsis label=More actions
+more Export Exact Copy… help=Export (⇧⌘E)
+more Full Screen
+more Back disabled
+more Forward disabled
+more Open in Default App
+more ---
+more Hide Details
+stage Space -> ignored
+stage Return -> ignored
+stage Escape -> escape
+stage F -> pin
+stage G -> contact-sheet
+stage X -> ignored
+# remote.other
+menu.File Open Quickly… [⌘o]
+menu.File Open Folder… [⇧⌘o]
+menu.File Add Path…
+menu.File ---
+menu.File Upload…
+menu.File Download Folder…
+menu.File ---
+menu.File Close [⌘w]
+menu.Edit Undo Trash [⌘z] disabled
+menu.Edit Redo Typing [⇧⌘z] disabled hidden
+menu.Edit ---
+menu.Edit Cut [⌘x]
+menu.Edit Copy [⌘c]
+menu.Edit Paste [⌘v]
+menu.Edit Paste and Match Style [⌥⇧⌘v]
+menu.Edit Delete
+menu.Edit Select All [⌘a]
+menu.Edit ---
+menu.Edit Add Comment [⌥⌘m] disabled
+menu.Edit ---
+menu.Edit Find… [⌘f]
+menu.Edit Find Next [⌘g] disabled
+menu.Edit Find Previous [⇧⌘g] disabled
+menu.Edit Search Library… [⇧⌘f]
+menu.View Back [⌘[]
+menu.View Parent Folder [⌘↑]
+menu.View Refresh Folder [⌘r]
+menu.Media Previous File (← in viewer)
+menu.Media Next File (→ in viewer)
+menu.Media ---
+menu.Media Pin and Next (F)
+menu.Media Contact Sheet (G in viewer)
+menu.Media Open Viewer (Return)
+menu.Media Full Screen Viewer [⌃⌘f]
+menu.Media Play (Space in viewer) disabled
+menu.Media ---
+menu.Media Archive Selected Assets disabled
+menu.Media Delete 1 Assets disabled
+menu.Media Export Exact Copy… [⇧⌘e]
+menu.Verification Open Bundled Verification Library
+menu.Verification Light Appearance
+menu.Verification Dark Appearance
+menu.Verification System Appearance
+menu.Verification ---
+menu.Verification Minimum Window
+menu.Verification Default Window
+row.notes.md Open
+row.notes.md Export Exact Copy…
+row.notes.md Delete
+row.notes.md accessibility Open, Export Exact Copy…, Delete
+row.data.bin Open
+row.data.bin Export Exact Copy…
+row.data.bin Delete disabled
+row.data.bin accessibility Open, Export Exact Copy…
+row.sub Open
+row.sub Download Folder…
+row.sub accessibility Open, Download Folder…
+library Open… [⌘o]
+library Parent Folder [⌘↑]
+library Refresh [⌘r]
+library Add Path…
+library ---
+library Upload…
+library Download Folder…
+top previous symbol=chevron.left help=Previous file (← in viewer) label=Previous file
+top next symbol=chevron.right help=Next file (→ in viewer) label=Next file
+top pin symbol=pin tint=muted help=Pin and next (F) label=Pin this item
+top archive symbol=archivebox help=Archive and delete are available for images, videos, Markdown and HTML. label=Archive disabled
+top delete symbol=trash tint=red help=Archive and delete are available for images, videos, Markdown and HTML. label=Delete disabled
+top more symbol=ellipsis label=More actions
+more Export Exact Copy… help=Export (⇧⌘E)
+more Full Screen
+more Back disabled
+more Forward disabled
+more Open in Default App
+more ---
+more Show Details
+stage Space -> ignored
+stage Return -> ignored
+stage Escape -> escape
+stage F -> pin
+stage G -> contact-sheet
+stage X -> ignored
+# remote.selecting
+menu.File Open Quickly… [⌘o]
+menu.File Open Folder… [⇧⌘o]
+menu.File Add Path…
+menu.File ---
+menu.File Upload…
+menu.File Download Folder…
+menu.File ---
+menu.File Close [⌘w]
+menu.Edit Undo Trash [⌘z] disabled
+menu.Edit Redo Typing [⇧⌘z] disabled hidden
+menu.Edit ---
+menu.Edit Cut [⌘x]
+menu.Edit Copy [⌘c]
+menu.Edit Paste [⌘v]
+menu.Edit Paste and Match Style [⌥⇧⌘v]
+menu.Edit Delete
+menu.Edit Select All [⌘a]
+menu.Edit ---
+menu.Edit Add Comment [⌥⌘m] disabled
+menu.Edit ---
+menu.Edit Find… [⌘f]
+menu.Edit Find Next [⌘g] disabled
+menu.Edit Find Previous [⇧⌘g] disabled
+menu.Edit Search Library… [⇧⌘f]
+menu.View Back [⌘[]
+menu.View Parent Folder [⌘↑]
+menu.View Refresh Folder [⌘r]
+menu.Media Previous File (← in viewer)
+menu.Media Next File (→ in viewer)
+menu.Media ---
+menu.Media Pin and Next (F)
+menu.Media Contact Sheet (G in viewer)
+menu.Media Open Viewer (Return)
+menu.Media Full Screen Viewer [⌃⌘f]
+menu.Media Play (Space in viewer) disabled
+menu.Media ---
+menu.Media Archive Selected Assets
+menu.Media Delete 1 Assets
+menu.Media Export Exact Copy… [⇧⌘e]
+menu.Verification Open Bundled Verification Library
+menu.Verification Light Appearance
+menu.Verification Dark Appearance
+menu.Verification System Appearance
+menu.Verification ---
+menu.Verification Minimum Window
+menu.Verification Default Window
+row.notes.md Open
+row.notes.md Export Exact Copy…
+row.notes.md Delete
+row.notes.md accessibility Open, Export Exact Copy…, Delete
+row.data.bin Open
+row.data.bin Export Exact Copy…
+row.data.bin Delete disabled
+row.data.bin accessibility Open, Export Exact Copy…
+row.sub Open
+row.sub Download Folder…
+row.sub accessibility Open, Download Folder…
+library Open… [⌘o]
+library Parent Folder [⌘↑]
+library Refresh [⌘r]
+library Add Path…
+library ---
+library Upload…
+library Download Folder…
+top Done
+top select symbol=checkmark.circle.fill help=Toggle selection (Space) label=Selected
+top previous symbol=chevron.left help=Previous file (← in viewer) label=Previous file
+top next symbol=chevron.right help=Next file (→ in viewer) label=Next file
+top pin symbol=pin tint=muted help=Pin and next (F) label=Pin this item
+top archive symbol=archivebox help=Move selected groups to Archive label=Archive
+top delete symbol=trash tint=red help=Delete selected items and companion files permanently (⌫) label=Delete 1
+top more symbol=ellipsis label=More actions
+more Export Exact Copy… help=Export (⇧⌘E)
+more Full Screen
+more Back disabled
+more Forward disabled
+more Open in Default App
+more ---
+more Hide Details
+stage Space -> ignored
+stage Return -> ignored
+stage Escape -> escape
+stage F -> pin
+stage G -> contact-sheet
+stage X -> ignored
+# keys
+key ⌫ viewing=false selecting=false editing=false -> delete
+key ⌫ viewing=false selecting=true editing=false -> delete
+key ⌫ viewing=true selecting=false editing=false -> delete
+key ⌫ viewing=true selecting=true editing=false -> delete
+key ⌘⌫ viewing=false selecting=false editing=false -> delete
+key ⌘⌫ viewing=false selecting=true editing=false -> delete
+key ⌘⌫ viewing=true selecting=false editing=false -> delete
+key ⌘⌫ viewing=true selecting=true editing=false -> delete
+key ⌦ viewing=false selecting=false editing=false -> delete
+key ⌦ viewing=false selecting=true editing=false -> delete
+key ⌦ viewing=true selecting=false editing=false -> delete
+key ⌦ viewing=true selecting=true editing=false -> delete
+key ⌘⌦ viewing=false selecting=false editing=false -> delete
+key ⌘⌦ viewing=false selecting=true editing=false -> delete
+key ⌘⌦ viewing=true selecting=false editing=false -> delete
+key ⌘⌦ viewing=true selecting=true editing=false -> delete
+key Space viewing=false selecting=true editing=false -> toggleSelection
+key Space viewing=true selecting=true editing=false -> toggleSelection
+key F viewing=false selecting=false editing=false -> favorite
+key F viewing=false selecting=true editing=false -> favorite
+key F viewing=true selecting=false editing=false -> favorite
+key F viewing=true selecting=true editing=false -> favorite
+key ← viewing=true selecting=false editing=false -> previous
+key ← viewing=true selecting=true editing=false -> previous
+key → viewing=true selecting=false editing=false -> next
+key → viewing=true selecting=true editing=false -> next

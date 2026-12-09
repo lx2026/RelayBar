@@ -334,7 +334,7 @@ struct FileTree: NSViewRepresentable {
       store.exportIfNoPreview(file)
     }
     /// The library actions that used to sit in the toolbar. The main menu keeps their shortcuts.
-    private func libraryMenu() -> NSMenu {
+    func libraryMenu() -> NSMenu {
       let menu = NSMenu()
       menu.autoenablesItems = false
       func add(_ title: String, key: String, modifiers: NSEvent.ModifierFlags = .command, enabled: Bool, action: @escaping () -> Void) {

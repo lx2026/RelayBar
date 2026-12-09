@@ -1,0 +1,137 @@
+# default
+row.report.md Pin
+row.report.md Open
+tap.report.md Open
+row.grid-0031.png Pin
+row.grid-0031.png Open
+tap.grid-0031.png Open
+row.train.log Pin
+row.train.log Open
+tap.train.log Open
+row.weights.bin Pin
+row.weights.bin Open
+tap.weights.bin Open
+row.samples Pin
+row.samples Open Folder
+tap.samples Open Folder
+row./ Open Folder
+tap./ Open Folder
+row.report.md (fixed) Pin
+row.report.md (fixed) Open
+tap.report.md (fixed) Open
+row.grid-0031.png (fixed) Pin
+row.grid-0031.png (fixed) Open
+tap.grid-0031.png (fixed) Open
+row.train.log (fixed) Pin
+row.train.log (fixed) Open
+tap.train.log (fixed) Open
+row.weights.bin (fixed) Pin
+row.weights.bin (fixed) Open
+tap.weights.bin (fixed) Open
+row.samples (fixed) Pin
+row.samples (fixed) Open Folder
+tap.samples (fixed) Open Folder
+row./ (fixed) Open Folder
+tap./ (fixed) Open Folder
+bar.grid-0031.png Pin symbol=pin
+bar.report.md Pin symbol=pin
+# all-on
+row.report.md Follow log
+row.report.md Pin
+row.report.md Delete… destructive
+row.report.md Open
+tap.report.md Open
+row.grid-0031.png Pin
+row.grid-0031.png Delete… destructive
+row.grid-0031.png Open
+tap.grid-0031.png Open
+row.train.log Follow log
+row.train.log Pin
+row.train.log Delete… destructive
+row.train.log Open
+tap.train.log Open
+row.weights.bin Pin
+row.weights.bin Delete… destructive
+row.weights.bin Open
+tap.weights.bin Open
+row.samples Pin
+row.samples Delete… destructive
+row.samples Open Folder
+tap.samples Open Folder
+row./ Delete… destructive
+row./ Open Folder
+tap./ Open Folder
+row.report.md (fixed) Follow log
+row.report.md (fixed) Pin
+row.report.md (fixed) Open
+tap.report.md (fixed) Open
+row.grid-0031.png (fixed) Pin
+row.grid-0031.png (fixed) Open
+tap.grid-0031.png (fixed) Open
+row.train.log (fixed) Follow log
+row.train.log (fixed) Pin
+row.train.log (fixed) Open
+tap.train.log (fixed) Open
+row.weights.bin (fixed) Pin
+row.weights.bin (fixed) Open
+tap.weights.bin (fixed) Open
+row.samples (fixed) Pin
+row.samples (fixed) Open Folder
+tap.samples (fixed) Open Folder
+row./ (fixed) Open Folder
+tap./ (fixed) Open Folder
+bar.grid-0031.png Pin symbol=pin
+bar.report.md Pin symbol=pin
+# all-off
+row.report.md Open
+tap.report.md Open
+row.grid-0031.png Open
+tap.grid-0031.png Open
+row.train.log Open
+tap.train.log Open
+row.weights.bin Open
+tap.weights.bin Open
+row.samples Open Folder
+tap.samples Open Folder
+row./ Open Folder
+tap./ Open Folder
+row.report.md (fixed) Open
+tap.report.md (fixed) Open
+row.grid-0031.png (fixed) Open
+tap.grid-0031.png (fixed) Open
+row.train.log (fixed) Open
+tap.train.log (fixed) Open
+row.weights.bin (fixed) Open
+tap.weights.bin (fixed) Open
+row.samples (fixed) Open Folder
+tap.samples (fixed) Open Folder
+row./ (fixed) Open Folder
+tap./ (fixed) Open Folder
+# reader
+more.page marks=false selection=false Find in Document [⌘f] | Share file | Save to Files
+more.page marks=false selection=true Find in Document [⌘f] | Comment on selection | Share file | Save to Files
+more.page marks=true selection=false Find in Document [⌘f] | Clear search highlights | Share file | Save to Files
+more.page marks=true selection=true Find in Document [⌘f] | Clear search highlights | Comment on selection | Share file | Save to Files
+more.pdf marks=false selection=false Find in Document [⌘f] | Share file | Save to Files
+more.pdf marks=false selection=true Find in Document [⌘f] | Comment on selection | Share file | Save to Files
+more.pdf marks=true selection=false Find in Document [⌘f] | Clear search highlights | Share file | Save to Files
+more.pdf marks=true selection=true Find in Document [⌘f] | Clear search highlights | Comment on selection | Share file | Save to Files
+more.image marks=false selection=false Share file | Save to Files
+more.image marks=false selection=true Comment on selection | Share file | Save to Files
+more.image marks=true selection=false Clear search highlights | Share file | Save to Files
+more.image marks=true selection=true Clear search highlights | Comment on selection | Share file | Save to Files
+more.video marks=false selection=false Share file | Save to Files
+more.video marks=false selection=true Comment on selection | Share file | Save to Files
+more.video marks=true selection=false Clear search highlights | Share file | Save to Files
+more.video marks=true selection=true Clear search highlights | Comment on selection | Share file | Save to Files
+more label=Document actions symbol=ellipsis.circle disabled-while-preparing
+find Previous match symbol=chevron.up [⇧⌘g] enabled=canStep
+find Next match symbol=chevron.down [⌘g] enabled=canStep
+nav wide position=1 of 3 Previous file symbol=chevron.up disabled | Next file symbol=chevron.down
+nav menu position=1 of 3 Back to <folder> | Previous file disabled | Next file
+nav wide position=2 of 3 Previous file symbol=chevron.up | Next file symbol=chevron.down
+nav menu position=2 of 3 Back to <folder> | Previous file | Next file
+nav wide position=3 of 3 Previous file symbol=chevron.up | Next file symbol=chevron.down disabled
+nav menu position=3 of 3 Back to <folder> | Previous file | Next file disabled
+focus Focus symbol=arrow.up.left.and.arrow.down.right
+focus Leave Focus symbol=arrow.up.left.and.arrow.down.right
