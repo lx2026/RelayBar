@@ -1,6 +1,6 @@
 # Task 115 — The reader and the broker agree by type, not by wording
 
-Status: Proposed. The owner has not yet agreed to the cut described under Delivery Boundary.
+Status: Implemented; installed as RelayBar 2.0.0 (44) on 2026-12-08. The owner agreed to the cut described under Delivery Boundary on 2026-12-08. The interface check has not run on this build and nothing was tried in the installed app.
 
 ## Outcome
 
