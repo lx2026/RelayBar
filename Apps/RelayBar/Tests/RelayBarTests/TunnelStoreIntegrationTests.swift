@@ -1414,7 +1414,8 @@ extension XCTestCase {
         retryDelay: TimeInterval = 0.01,
         browserOpener: @escaping (URL) -> Void = { _ in },
         controlOperationTimeout: TimeInterval = 10,
-        processTerminationGracePeriod: TimeInterval = 5
+        processTerminationGracePeriod: TimeInterval = 5,
+        childOutputWasTaken: ChildOutput.TakeHook? = nil
     ) -> TunnelStore {
         TunnelStore(
             defaults: fixture.defaults,
@@ -1424,7 +1425,8 @@ extension XCTestCase {
             browserOpener: browserOpener,
             processEnvironment: fixture.environment,
             controlOperationTimeout: controlOperationTimeout,
-            processTerminationGracePeriod: processTerminationGracePeriod
+            processTerminationGracePeriod: processTerminationGracePeriod,
+            childOutputWasTaken: childOutputWasTaken
         )
     }
 

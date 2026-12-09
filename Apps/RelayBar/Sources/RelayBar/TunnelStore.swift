@@ -25,6 +25,7 @@ final class TunnelStore: ObservableObject {
     private let processEnvironment: [String: String]?
     private let controlOperationTimeout: TimeInterval
     private let processTerminationGracePeriod: TimeInterval
+    private let childOutputWasTaken: ChildOutput.TakeHook?
     private let storageKey = "savedTunnels.v2"
     private let legacyStorageKey = "savedTunnels.v1"
     private var profiles: [UUID: TunnelProfileRuntime] = [:]
@@ -44,7 +45,8 @@ final class TunnelStore: ObservableObject {
         processEnvironment: [String: String]? = nil,
         controlOperationTimeout: TimeInterval = 10,
         processTerminationGracePeriod: TimeInterval = 5,
-        persistsRetryLimit: Bool = true
+        persistsRetryLimit: Bool = true,
+        childOutputWasTaken: ChildOutput.TakeHook? = nil
     ) {
         self.defaults = defaults
         self.sshExecutableURL = sshExecutableURL
@@ -60,6 +62,7 @@ final class TunnelStore: ObservableObject {
         self.processEnvironment = processEnvironment
         self.controlOperationTimeout = max(0.1, controlOperationTimeout)
         self.processTerminationGracePeriod = max(0.1, processTerminationGracePeriod)
+        self.childOutputWasTaken = childOutputWasTaken
 
         if
             let data = defaults.data(forKey: storageKey),
@@ -321,7 +324,8 @@ final class TunnelStore: ObservableObject {
                 browserOpener(url)
             },
             processEnvironment: processEnvironment, controlOperationTimeout: controlOperationTimeout,
-            processTerminationGracePeriod: processTerminationGracePeriod)
+            processTerminationGracePeriod: processTerminationGracePeriod,
+            childOutputWasTaken: childOutputWasTaken)
         profiles[id] = profile
         profile.didChange = { [weak self, weak profile] in
             guard let self, let profile else { return }
