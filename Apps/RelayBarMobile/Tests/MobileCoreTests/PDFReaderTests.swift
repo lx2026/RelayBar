@@ -254,3 +254,22 @@ private struct PDFConnection: HostConnection {
   #expect(!FileManager.default.fileExists(atPath: left.path))
   #expect(FileManager.default.fileExists(atPath: outside.path), "nothing outside the cache's folder is cleared")
 }
+
+/// Return pressed in the find bar while the search of a long PDF runs is not lost: when the search answers, the first
+/// match is current and the bar counts; Shift-Return goes to the last. While it runs the bar counts nothing, rather
+/// than "No matches".
+@Test @MainActor func aStepWhileAPDFSearchRunsGoesToTheFirstMatchAndCounts() async throws {
+  let model = ReaderPDF()
+  let find = ReaderFind()
+  await model.load(ReaderPDF.document(path: "/papers/long.pdf", data: PDFFixtures.long(400)), find: find)
+  for (delta, position) in [(1, 1), (-1, 111)] {
+    find.query = ""
+    find.query = "page 1"
+    #expect(find.searching, "nothing is counted while the search runs")
+    find.step(delta)
+    _ = try await eventually { find.searching ? nil : true }
+    #expect(find.count == 111)
+    #expect(find.position == position)
+  }
+  model.close()
+}

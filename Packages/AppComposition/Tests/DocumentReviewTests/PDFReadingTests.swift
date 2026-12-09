@@ -11,6 +11,15 @@ import MarkdownRendering
   var longest: Duration = .zero
 }
 
+/// Polls `condition` on the main actor until it holds or `seconds` pass.
+@MainActor private func waitUntil(seconds: Double, failing message: String, _ condition: () -> Bool) async throws {
+  let deadline = ContinuousClock.now + .seconds(seconds)
+  while !condition() {
+    guard ContinuousClock.now < deadline else { XCTFail(message); return }
+    try await Task.sleep(for: .milliseconds(5))
+  }
+}
+
 /// The shared reader of PDFs, with no window: pages, outline, find, a page's text, the first page and a lock (Task 118).
 final class PDFReadingTests: XCTestCase {
   func testPagesTextAndOutline() throws {
@@ -127,6 +136,59 @@ final class PDFReadingTests: XCTestCase {
         XCTAssertGreaterThan(after.ticks, before.ticks, "\(query): other main-actor work ran between slices")
       }
     }
+  }
+
+  /// Return while a search runs is not lost: when the search answers, a step forward goes to the first match and a
+  /// step back to the last, as on a page, and the step's reply carries the count. The marks of the query before go as
+  /// the search starts, as the bar's count does.
+  @MainActor func testAStepAskedForWhileTheSearchRunsIsAppliedWhenItAnswers() async throws {
+    let reading = try PDFReading(data: PDFFixtures.long(400))
+    let find = PDFFind(reading: reading)
+    var marks: [Int] = []
+    find.show = { _, matches, _ in marks.append(matches.count) }
+    // "Page 1", "Page 10" to "Page 19" and "Page 100" to "Page 199".
+    for (round, (delta, position)) in [(1, 1), (-1, 111), (1, 1)].enumerated() {
+      marks = []
+      var found: [FindReply] = [], stepped: [FindReply] = []
+      find.find("page 1", literal: false) { found.append($0) }
+      XCTAssertEqual(marks, round == 0 ? [] : [0], "the marks before go as the search starts")
+      find.step(delta) { stepped.append($0) }
+      XCTAssertEqual(stepped, [], "the step waits for the search")
+      try await waitUntil(seconds: 30, failing: "the step is answered") { !stepped.isEmpty }
+      XCTAssertEqual(stepped, [.tally(FindTally(count: 111, position: position))])
+      XCTAssertEqual(found, stepped)
+      XCTAssertEqual(reading.position, position)
+      XCTAssertEqual(marks, round == 0 ? [111] : [0, 111])
+    }
+  }
+
+  /// The pages' text read for one query is kept for the next, also when the next keystroke cancelled the query that
+  /// read it, and only up to its bound; a search past the bound still finds every match.
+  @MainActor func testPageTextReadForOneQueryIsKeptForTheNext() async throws {
+    let data = PDFFixtures.long(400)
+    let reading = try PDFReading(data: data)
+    let find = PDFFind(reading: reading)
+    var replies: [FindReply] = []
+    find.find("nowhere", literal: false) { replies.append($0) }
+    try await waitUntil(seconds: 30, failing: "some pages are read") { reading.text.reads.value >= 20 }
+    find.find("page 399", literal: false) { replies.append($0) }
+    try await waitUntil(seconds: 30, failing: "the next query answers") { !replies.isEmpty }
+    XCTAssertEqual(replies, [.tally(FindTally(count: 1, position: 1))])
+    XCTAssertEqual(reading.text.reads.value, 400, "no page read twice across a cancelled query")
+    find.find("tides", literal: false) { replies.append($0) }
+    try await waitUntil(seconds: 30, failing: "a third query answers") { replies.count == 2 }
+    XCTAssertEqual(reading.text.reads.value, 400, "each page read once")
+    let bounded = PDFTextIndex(data: data, keeps: 10_000)
+    let matches = try await bounded.matches("page 1", limit: FindTally.limit)
+    XCTAssertEqual(matches.count, 111)
+    let kept = await bounded.keptLength
+    XCTAssertLessThanOrEqual(kept, 10_000)
+    XCTAssertGreaterThan(kept, 0)
+    let keptPages = await bounded.keptPages
+    XCTAssertLessThan(keptPages, 400)
+    let again = try await bounded.matches("page 2", limit: FindTally.limit)
+    XCTAssertEqual(again.count, 111)
+    XCTAssertEqual(bounded.reads.value, 800 - keptPages, "pages past the bound are read again, those within it are not")
   }
 
   /// A viewer can wait until PDFKit has drawn the page on show: in a view, in a hidden window, it is drawn; with no

@@ -10,6 +10,9 @@ import WebKit
   }
   @Published package private(set) var count = 0
   @Published package private(set) var position = 0
+  /// True from a query until the viewer answers it: the bar counts nothing meanwhile, as RelayBar's does, and a step
+  /// asked for meanwhile is passed on for the viewer to apply when it answers.
+  @Published package private(set) var searching = false
   private weak var web: WKWebView?
   /// The page on show as the find bar's viewer (`FindableViewer`).
   private var viewer: (any FindableViewer)?
@@ -52,12 +55,14 @@ import WebKit
     revision += 1
     position = 0
     count = 0
+    searching = false
   }
 
   private func applyQuery() {
     position = 0
     count = 0
     revision += 1
+    searching = viewer != nil && !query.isEmpty
     viewer?.find(query, literal: literal, reply: answer(revision))
   }
 
@@ -81,7 +86,7 @@ import WebKit
   package var currentViewer: (any FindableViewer)? { viewer }
 
   package func step(_ delta: Int) {
-    guard count > 0 else { return }
+    guard count > 0 || searching else { return }
     revision += 1
     viewer?.step(delta, reply: answer(revision))
   }
@@ -94,7 +99,9 @@ import WebKit
   /// Takes a reply while it is the latest asked for; a page the script cannot search leaves the count as it is.
   private func answer(_ token: Int) -> @MainActor (FindReply) -> Void {
     { [weak self] reply in
-      guard let self, revision == token, case .tally(let tally) = reply else { return }
+      guard let self, revision == token else { return }
+      searching = false
+      guard case .tally(let tally) = reply else { return }
       count = tally.count
       position = tally.position
     }

@@ -307,15 +307,15 @@ struct ReaderScreen: View {
                 TextField("Find in document", text: $find.query)
                   .focused($findFocused).onSubmit { find.step(1) }
               }
-              if !find.query.isEmpty {
+              if !find.query.isEmpty && !find.searching {
                 Text(find.count == 0 ? "No matches" : "\(find.position) of \(find.count == 5000 ? "5,000+" : find.count.formatted())")
                   .secondaryText().monospacedDigit().fixedSize()
               }
             }.mobileFont(16).padding(.horizontal, 10).frame(minHeight: 44).card(12)
             IconButton(label: "Previous match", symbol: "chevron.up", circle: false) { find.step(-1) }
-              .keyboardShortcut("g", modifiers: [.command, .shift]).disabled(find.count == 0)
+              .keyboardShortcut("g", modifiers: [.command, .shift]).disabled(find.count == 0 && !find.searching)
             IconButton(label: "Next match", symbol: "chevron.down", circle: false) { find.step(1) }
-              .keyboardShortcut("g").disabled(find.count == 0)
+              .keyboardShortcut("g").disabled(find.count == 0 && !find.searching)
             Button { find.close() } label: { Text("Done").mobileFont(15, .semibold).mobileControlTarget() }
           }.frame(maxWidth: 580).padding(.horizontal, 14).padding(.vertical, 5)
             .frame(maxWidth: .infinity, alignment: .trailing)

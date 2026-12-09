@@ -127,6 +127,25 @@ final class PDFViewerTests: XCTestCase {
     try await waitUntil(seconds: 10, failing: "the page's match is counted") { find.count == 1 }
   }
 
+  /// Return pressed while the find bar's search of a long PDF runs is not lost: when the search answers, the first match
+  /// is current and the bar counts; Shift-Return goes to the last. The bar counts nothing while the search runs, as for
+  /// a page.
+  func testReturnWhileAPDFSearchRunsGoesToTheFirstMatchAndCounts() async throws {
+    let reading = try PDFReading(data: PDFFixtures.long(400))
+    let find = DocumentFind(web: WKWebView())
+    find.open()
+    find.show(viewer: PDFFind(reading: reading))
+    for (delta, position) in [(1, 1), (-1, 111)] {
+      find.setQuery("")
+      find.setQuery("page 1")
+      XCTAssertEqual(find.status, "", "nothing is counted while the search runs")
+      find.step(delta)
+      try await waitUntil(seconds: 30, failing: "the bar counts after Return (\(delta))") { find.count != nil }
+      XCTAssertEqual(find.count, 111)
+      XCTAssertEqual(find.position, position)
+    }
+  }
+
   /// A change elsewhere in the folder, or Refresh, leaves an open PDF as it is: not read again, on the same page and
   /// match. A change to the PDF itself reads it again, keeping the page, the zoom and the match where they still exist.
   func testAnOpenPDFIsReadAgainOnlyWhenItChangesAndKeepsItsPlace() async throws {

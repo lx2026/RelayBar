@@ -140,6 +140,14 @@ public final class PDFReading {
     return tally
   }
 
+  /// Makes the first match current for a step forward (`1`), the last for a step back (`-1`): a step taken before the
+  /// matches were known, as Return or Shift-Return pressed while the search ran.
+  public func stepFromStart(_ delta: Int) -> FindTally {
+    guard !matches.isEmpty else { return tally }
+    position = delta < 0 ? matches.count : 1
+    return tally
+  }
+
   public func clearFind() { matches = []; position = 0 }
 
   public var tally: FindTally { FindTally(count: matches.count, position: position) }
@@ -268,29 +276,50 @@ final class DrawnPages: @unchecked Sendable {
   func contains(_ page: PDFPage) -> Bool { lock.withLock { pages.contains(ObjectIdentifier(page)) } }
 }
 
+/// A count read from any thread.
+final class ReadCount: @unchecked Sendable {
+  private let lock = NSLock()
+  private var count = 0
+  func add() { lock.withLock { count += 1 } }
+  var value: Int { lock.withLock { count } }
+}
+
 /// One match of a find: its page from 0 and its place in that page's text.
 struct PDFTextRange: Sendable, Equatable {
   let page: Int
   let range: NSRange
 }
 
-/// The text of a PDF's pages for find, read once from its own copy of the document, on no thread in particular and
-/// never the main one, so a long PDF never holds up typing. A search checks between pages whether it was cancelled.
+/// The text of a PDF's pages for find, read from its own copy of the document, on no thread in particular and never
+/// the main one, so a long PDF never holds up typing. A search checks between pages whether it was cancelled. Each
+/// page's text is read once and kept for the next query, even when the query that read it was cancelled by the next
+/// keystroke, up to `keeps` UTF-16 units in all; pages past that are read again by each search. It goes with the
+/// `PDFReading` that owns it, and the copy of the document goes once every page is kept.
 actor PDFTextIndex {
+  /// 16 Mi UTF-16 units, 32 MiB: the text of several thousand full pages.
+  static let keptUnits = 16 << 20
   private enum Source { case data(Data), url(URL) }
   private let source: Source
-  private var pages: [NSString]?
+  private let keeps: Int
+  private var document: PDFDocument?
+  private var opened = false
+  private var count = 0
+  private var pages: [NSString] = []
+  private var kept = 0
+  /// How many times a page's text has been read from the copy, for tests; readable while a search runs.
+  nonisolated let reads = ReadCount()
 
-  init(data: Data) { source = .data(data) }
-  init(url: URL) { source = .url(url) }
+  init(data: Data, keeps: Int = keptUnits) { source = .data(data); self.keeps = keeps }
+  init(url: URL, keeps: Int = keptUnits) { source = .url(url); self.keeps = keeps }
 
   /// Every match of `query` in reading order, ignoring case and accents, up to `limit`.
   func matches(_ query: String, limit: Int) throws -> [PDFTextRange] {
-    let pages = try text()
+    open()
     var found: [PDFTextRange] = []
     let options: NSString.CompareOptions = [.caseInsensitive, .diacriticInsensitive]
-    for (index, page) in pages.enumerated() {
+    for index in 0..<count {
       try Task.checkCancellation()
+      let page = text(index)
       var from = 0
       while from < page.length, found.count < limit {
         let range = page.range(of: query, options: options, range: NSRange(location: from, length: page.length - from))
@@ -303,22 +332,30 @@ actor PDFTextIndex {
     return found
   }
 
-  private func text() throws -> [NSString] {
-    if let pages { return pages }
-    let document: PDFDocument?
+  /// The text kept so far, in UTF-16 units, for tests.
+  var keptLength: Int { kept }
+  /// How many pages' text is kept, for tests.
+  var keptPages: Int { pages.count }
+
+  private func open() {
+    guard !opened else { return }
+    opened = true
     switch source {
     case .data(let data): document = PDFDocument(data: data)
     case .url(let url): document = PDFDocument(url: url)
     }
-    var read: [NSString] = []
-    if let document {
-      read.reserveCapacity(document.pageCount)
-      for index in 0..<document.pageCount {
-        try Task.checkCancellation()
-        read.append((document.page(at: index)?.string ?? "") as NSString)
-      }
+    count = document?.pageCount ?? 0
+  }
+
+  private func text(_ index: Int) -> NSString {
+    if index < pages.count { return pages[index] }
+    let read = autoreleasepool { (document?.page(at: index)?.string ?? "") as NSString }
+    reads.add()
+    if index == pages.count, kept + read.length <= keeps {
+      pages.append(read)
+      kept += read.length
+      if pages.count == count { document = nil }
     }
-    pages = read
     return read
   }
 }
@@ -338,17 +375,30 @@ actor PDFTextIndex {
   public init(reading: PDFReading) { self.reading = reading }
 
   private var search: Task<Void, Never>?
+  /// A step asked for while the search ran, applied when it answers, and the reply that step waits for.
+  private var pending: (delta: Int, reply: @MainActor (FindReply) -> Void)?
 
   public func find(_ query: String, literal: Bool, reply: @escaping @MainActor (FindReply) -> Void) {
     let resume = resume
     self.resume = nil
     search?.cancel()
+    pending = nil
     let reading = reading
+    // The bar counts nothing while the search runs, as for a page; the marks of the query before go with the count.
+    if !reading.matches.isEmpty {
+      reading.clearFind()
+      show?(nil, [], false)
+    }
     search = Task { @MainActor [weak self] in
-      guard let tally = try? await reading.find(query, at: resume), !Task.isCancelled, let self else { return }
+      guard var tally = try? await reading.find(query, at: resume), !Task.isCancelled, let self else { return }
       self.search = nil
-      self.show?(reading.current, reading.matches, resume == nil)
+      let pending = self.pending
+      self.pending = nil
+      // Return while the search ran goes to the first match, Shift-Return to the last, as on a page.
+      if let pending { tally = reading.stepFromStart(pending.delta) }
+      self.show?(reading.current, reading.matches, resume == nil || pending != nil)
       reply(.tally(tally))
+      pending?.reply(.tally(tally))
     }
   }
 
@@ -356,11 +406,12 @@ actor PDFTextIndex {
   public func cancel() {
     search?.cancel()
     search = nil
+    pending = nil
   }
 
   public func step(_ delta: Int, reply: @escaping @MainActor (FindReply) -> Void) {
-    // While a search is under way the matches before it are not the ones the bar counts.
-    guard search == nil else { reply(.none); return }
+    // While a search is under way the matches before it are not the ones the bar counts: the step waits for it.
+    guard search == nil else { pending = (delta, reply); return }
     let tally = reading.step(delta)
     show?(reading.current, reading.matches, true)
     reply(.tally(tally))
