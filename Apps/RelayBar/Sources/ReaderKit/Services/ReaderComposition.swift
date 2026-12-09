@@ -257,19 +257,15 @@ enum PDFFileRead {
     }
 }
 
-/// A plugin's kind additions in a place, as a node on the map: offers the extensions the additions declared there
-/// give. Whether a file lists as the added kind is known from the declarations themselves, before this loads. It waits
-/// with the other media nodes for its place's files.
+/// A plugin's kind additions in a place, as a node on the map. It offers nothing: whether a file lists as the added kind
+/// is read from the declarations themselves by the features that list, show and search files, known before this loads.
+/// As on mobile, the node only checks that the catalog holds each addition the plugin declares, and fails with a reason
+/// when one is missing.
 struct MoreImageFormatsFeature: Feature {
-    /// The catalog that holds the additions; a declared addition the catalog does not have fails the node with a reason.
     let kinds: KindCatalog
-    @Need(ReaderServices.MediaSource.self) var source
     @Declared(ReaderDeclarations.KindAdditions.self) var additions
-    @Offer(ReaderServices.MoreImageFormats.self) var formats
     func run(_ context: FeatureContext) async throws {
-        var extensions = Set<String>()
-        for addition in additions { extensions.formUnion(try kinds.extensions(addedBy: addition)) }
-        formats.set(extensions)
+        for addition in additions { _ = try kinds.extensions(addedBy: addition) }
     }
     static func == (a: Self, b: Self) -> Bool { a.kinds === b.kinds }
 }
@@ -410,7 +406,7 @@ public final class ReaderComposition: ObservableObject {
     public var remoteDidWithdraw: ((String) -> Void)?
 
     nonisolated public static let descriptors: [PreviewDescriptor] = [
-        .init(id: "image", title: "Images", extensions: BuiltInKinds.catalog.extensions(of: "image", additionIsOn: { _ in true }), maximumBytes: Int64(PreviewLimits.original)),
+        .init(id: "image", title: "Images", extensions: BuiltInKinds.image.extensions.union(BuiltInKinds.moreImages.extensions), maximumBytes: Int64(PreviewLimits.original)),
         .init(id: "video", title: "Video", extensions: PreviewFileTypes.video, maximumBytes: Int64.max),
         .init(id: "markdown", title: "Markdown", extensions: PreviewFileTypes.markdown, maximumBytes: Int64(PreviewLimits.document)),
         .init(id: "html", title: "HTML", extensions: PreviewFileTypes.html, maximumBytes: Int64(PreviewLimits.document)),

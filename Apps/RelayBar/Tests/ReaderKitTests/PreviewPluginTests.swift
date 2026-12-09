@@ -96,10 +96,12 @@ final class PreviewPluginTests: XCTestCase {
         try await plugins.setPlugin(PreviewPlugins.moreImages, enabled: true)
         XCTAssertTrue(plugins.runtime.statuses.filter { $0.id.hasPrefix("preview.") }.allSatisfy(\.isActive))
         XCTAssertTrue(plugins.remoteRegistry.descriptors.isEmpty)
-        // Without a session every feature in the remote realm waits, and says what for.
-        let remote = plugins.runtime.statuses.filter { $0.id.hasPrefix("remote/") }
+        // Without a session every feature in the remote realm waits, and says what for, but More Image Formats' node:
+        // it needs nothing and only checks that its kind addition exists.
+        let remote = plugins.runtime.statuses.filter { $0.id.hasPrefix("remote/") && $0.id != "remote/preview.more-images" }
         XCTAssertFalse(remote.isEmpty)
         XCTAssertTrue(remote.allSatisfy { if case .pending = $0.phase { return true }; return false })
+        XCTAssertEqual(plugins.runtime.status("remote/preview.more-images")?.isActive, true)
         XCTAssertEqual(plugins.runtime.status("remote/source")?.phase, .pending("Needs RelaySession from relay.link"))
         let first = try await plugins.image(photo, pixels: 128)
         XCTAssertNotNil(first.content.image)
