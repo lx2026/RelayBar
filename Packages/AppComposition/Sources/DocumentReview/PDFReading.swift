@@ -85,10 +85,12 @@ public final class PDFReading {
   }
 
   /// Waits until PDFKit has drawn some of `page` for a view, or `timeout` has passed; true when it was drawn. A viewer
-  /// calls itself ready only then, so the file before never gives way to blank paper (Task 119).
-  @MainActor public func waitUntilDrawn(_ page: PDFPage, timeout: Duration) async -> Bool {
+  /// calls itself ready only then, so the file before never gives way to blank paper (Task 119). A draw counts only
+  /// while `onScreen` holds: PDFKit may draw a page for a view that has left its window, which nobody sees.
+  @MainActor public func waitUntilDrawn(_ page: PDFPage, timeout: Duration,
+                                        onScreen: @MainActor () -> Bool = { true }) async -> Bool {
     let deadline = ContinuousClock.now + timeout
-    while !isDrawn(page) {
+    while !(onScreen() && isDrawn(page)) {
       guard ContinuousClock.now < deadline, !Task.isCancelled else { return false }
       try? await Task.sleep(for: .milliseconds(4))
     }

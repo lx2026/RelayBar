@@ -220,7 +220,7 @@ enum PDFRail { case none, details, outline }
       // Ready once PDFKit has drawn the page on show, or after the spinner's wait at most, so the PDF before, or the
       // viewer before, never gives way to blank paper (Task 119).
       if let first = view.currentPage ?? reading.document.page(at: 0) {
-        _ = await reading.waitUntilDrawn(first, timeout: drawWait)
+        _ = await reading.waitUntilDrawn(first, timeout: drawWait) { [view] in view.window != nil }
       }
       guard !Task.isCancelled else { return }
       swap.show(id, ready: true)
