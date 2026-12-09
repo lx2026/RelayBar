@@ -1833,3 +1833,14 @@ branches.
 filter, clearing filters, select mode, search, focusing the search, clearing it, Subfolders on and off on a host,
 Delete, Undo, an upload that fails, Dismiss). The counts were recorded by the same test against the store before the
 split (at `625b60b`, three runs, identical) and are equal after it.
+
+### Checks
+
+- `./scripts/test.sh all` exits 0 with warnings as errors: ReaderKit 561 tests (17 skipped), RelayBar 449 (38
+  skipped), the mobile app's Swift Testing run 154 tests with its one known issue (`TestPluginMountTests`), every other
+  package and the 22 script tests with no failure.
+- `./scripts/test.sh parity` exits 0: 2 definitions, 36/36 fixture cases, 0 rows to fix.
+- Both golden `viewer-answers.jsonl` files are byte-identical to `8e6d4d5`.
+- The RelayBar Release build (`generic/platform=macOS`, no signing) and the mobile app's iOS Simulator build succeed.
+- `git diff --check abf0cea` is clean.
+- Nothing was launched: the parts were not exercised in a running app on screen.
