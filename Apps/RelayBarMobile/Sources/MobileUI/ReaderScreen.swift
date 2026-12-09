@@ -481,7 +481,10 @@ struct ReaderScreen: View {
       } else if error.isEmpty && galleryError == nil {
         Text("Opening document…").secondaryText().frame(maxWidth: .infinity, maxHeight: .infinity)
       }
-      if let message = galleryError ?? (error.isEmpty ? nil : error) { Text(message).padding(20) }
+      if let message = galleryError ?? (error.isEmpty ? nil : error) {
+        // On iPad, clear of the sidebar button, as the reader's own bar is when a file is on show.
+        Text(message).padding(20).padding(.leading, max((controls?.leadingInset ?? 0) - 8, 0))
+      }
     }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).background(
       HouseColor.paper
     )
