@@ -10,7 +10,8 @@ import ReaderCore
 @MainActor
 public final class ReaderRemoteLink: ObservableObject {
     public enum State: Equatable {
-        case idle, connected, hidden
+        /// `connecting`: the reader asked for its session and is waiting for it, as while it opened one with RelayBar.
+        case idle, connecting, connected, hidden
         /// RelayBar said the session is over, in these words, as when it is closing.
         case unavailable(String)
     }
@@ -20,11 +21,14 @@ public final class ReaderRemoteLink: ObservableObject {
     public var message: String {
         switch state {
         case .hidden: return Self.hiddenMessage
+        case .connecting: return "Connecting…"
         case .unavailable(let message): return message
         default: return "Remote folders are unavailable. Retry in a moment."
         }
     }
     public static let hiddenMessage = "Remote folders are hidden. Enable them in Settings."
+    /// What the views say when the reader asked for a session and RelayBar offered none.
+    public static let noSessionMessage = "Remote folders are unavailable."
     public var didWithdraw: ((String) -> Void)?
     /// Told how far each original being fetched has got, by item id, and nil when it ends.
     let progress: @Sendable (String, String?) -> Void
@@ -74,12 +78,20 @@ public final class ReaderRemoteLink: ObservableObject {
         if wasConnected { didWithdraw?(message) }
     }
 
-    /// Returns once the session is there, starting the reader first if it has not started.
+    /// Returns once the session is there, starting the reader first if it has not started. Until then the views say
+    /// "Connecting…"; when RelayBar offers no session they say so, as they did when the reader could open none.
     public func connect() async throws {
         guard !hidden else { throw HostError(message) }
-        try await ensureStarted?()
+        if !isConnected { state = .connecting }
+        do { try await ensureStarted?() } catch {
+            if state == .connecting { state = .idle }
+            throw error
+        }
         await runtime?.settled()
-        guard isConnected else { throw HostError(message) }
+        guard isConnected else {
+            if state == .connecting { state = .unavailable(Self.noSessionMessage) }
+            throw HostError(message)
+        }
     }
 
     /// Returns once remote features have finished loading or unloading.

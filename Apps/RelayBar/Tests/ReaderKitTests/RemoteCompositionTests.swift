@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import RemoteHostContracts
 import Composition
 import XCTest
@@ -438,8 +439,9 @@ extension RemoteCompositionTests {
         XCTAssertFalse(link.isConnected)
         XCTAssertEqual(link.message, "RelayBar is closing.")
         XCTAssertEqual(told, ["RelayBar is closing."])
+        // Asked again, the reader can open no session, and says so as it did when RelayBar had none to give.
         do { try await link.connect(); XCTFail("The ended session is not offered again") }
-        catch { XCTAssertEqual(error.localizedDescription, "RelayBar is closing.") }
+        catch { XCTAssertEqual(error.localizedDescription, "Remote folders are unavailable.") }
         // Once the reader stops, the session is gone and the link says so as it always has.
         await features.stop()
         XCTAssertEqual(link.message, "Remote folders are unavailable. Retry in a moment.")
@@ -463,9 +465,14 @@ extension RemoteCompositionTests {
         let after = await fixture.count("catalog")
         XCTAssertEqual(after, before, "No call was needed to notice")
         do { try await link.connect(); XCTFail("No session while RelayBar's side is gone") }
-        catch { XCTAssertEqual(error.localizedDescription, "RelayBar is closing.") }
+        catch { XCTAssertEqual(error.localizedDescription, "Remote folders are unavailable.") }
         offer.restore()
+        var states: [ReaderRemoteLink.State] = []
+        let watch = link.$state.sink { states.append($0) }
+        defer { watch.cancel() }
         try await link.connect()
+        XCTAssertEqual(states, [.unavailable("Remote folders are unavailable."), .connecting, .connected],
+                       "While it waits for its session the reader says Connecting…")
         XCTAssertTrue(link.isConnected, "RelayBar's side back, a new session opens")
         await features.stop()
         XCTAssertEqual(told, ["RelayBar is closing.", "Remote folders are unavailable. Retry in a moment."])
