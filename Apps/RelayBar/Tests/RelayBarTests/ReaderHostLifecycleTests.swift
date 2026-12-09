@@ -88,8 +88,6 @@ final class ReaderHostLifecycleTests: XCTestCase {
         XCTAssertEqual(all, 2, "Stopping RelayBar cancels the work left")
     }
 
-    /// With eight hosts held, a ninth is served on its first call when nothing is running: the idle eight are
-    /// retired, and their SSH masters gone, first. While work runs it answers busy, and keeps the eight (Task 115).
     /// Every host goes through one service, whose SSH session keeps a master per host: a ninth and a tenth host are
     /// served on their first call even while work runs on another, and nothing is retired for them. Which master goes
     /// for a ninth is the SSH session's choice (`RemoteFileSSHSessionTests`).
@@ -128,6 +126,23 @@ final class ReaderHostLifecycleTests: XCTestCase {
         _ = try await running.value
         await broker.shutdown()
         XCTAssertEqual(ledger.events, ["make 1", "shutdown 1", "closed 1"], "Stopping the broker closes its one service")
+    }
+
+    /// When the SSH session has no connection to spare, every one held by a call or still starting, the host is refused
+    /// in the words and with the reason a ninth host was refused before the session kept a master per host.
+    func testAHostTheSSHSessionHasNoRoomForIsRefusedAsBusy() async throws {
+        let (broker, defaults, suite) = try broker(EveryConnectionHeld())
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let session = broker.openSession()
+        let source = try XCTUnwrap(session.catalog().sources.first)
+        do {
+            _ = try await session.list(sourceID: source.id, path: "/fixture", openLibrary: false, recheck: false)
+            XCTFail("A host was served with no connection to spare")
+        } catch {
+            XCTAssertEqual(error.message, "Remote viewer is busy. Retry shortly.")
+            XCTAssertEqual(error.reason, .busy)
+        }
+        await broker.shutdown()
     }
 
     func testAtMostFourCallsRunAtOnce() async throws {
@@ -222,4 +237,14 @@ private actor WaitingBrokerService: RemoteFileServing {
                   progress: @escaping @Sendable (Int64) -> Void) async throws {
         if maximumBytes != nil { throw CancellationError() }
     }
+}
+
+/// A file service whose SSH session has every connection held.
+private final class EveryConnectionHeld: RemoteFileServing, @unchecked Sendable {
+    func list(server: RemoteServer, path: String) async throws -> [RemoteFileEntry] { throw RemoteFileError.connectionsInUse }
+    func readerAsset(server: RemoteServer, input: HostAssetInput) async throws -> HostAssetResult {
+        throw RemoteFileError.connectionsInUse
+    }
+    func download(server: RemoteServer, entry: RemoteFileEntry, to destination: URL, maximumBytes: Int64?,
+                  progress: @escaping @Sendable (Int64) -> Void) async throws { throw RemoteFileError.connectionsInUse }
 }

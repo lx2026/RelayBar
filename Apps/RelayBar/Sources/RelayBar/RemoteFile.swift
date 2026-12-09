@@ -162,6 +162,8 @@ enum RemoteFileError: LocalizedError, Equatable {
     case invalidConnection
     case invalidPath
     case connectionSessionUnavailable
+    /// Every SSH connection RelayBar keeps is in use by a call or still starting, so no other host can be reached now.
+    case connectionsInUse
     case tooManyEntries
     case responseTooLarge
     case previewTooLarge
@@ -180,6 +182,9 @@ enum RemoteFileError: LocalizedError, Equatable {
     case deleteRejected(String)
     case deleteOutcomeUnknown
 
+    /// What a person reads when RelayBar cannot take another remote call now.
+    static let busy = "Remote viewer is busy. Retry shortly."
+
     var errorDescription: String? {
         switch self {
         case .invalidConnection:
@@ -188,6 +193,8 @@ enum RemoteFileError: LocalizedError, Equatable {
             return "The remote path is not valid."
         case .connectionSessionUnavailable:
             return "RelayBar could not create a private SSH session."
+        case .connectionsInUse:
+            return Self.busy
         case .tooManyEntries:
             return "This folder contains too many items to show safely."
         case .responseTooLarge:

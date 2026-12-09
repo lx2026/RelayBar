@@ -2,8 +2,10 @@ import Darwin
 import Foundation
 
 /// Owns the foreground OpenSSH multiplexing masters for the reader's requests: one per connection identity, at most
-/// `capacity` of them. A host beyond that evicts the least recently used master that no operation holds. SFTP
-/// operations remain independent children; this object only removes their repeated connection and authentication setup.
+/// `capacity` of them. A host beyond that evicts the least recently used master that no operation holds; when every
+/// master is held or still starting, the new host is refused as busy (`RemoteFileError.connectionsInUse`) and nothing
+/// is started. SFTP operations remain independent children; this object only removes their repeated connection and
+/// authentication setup.
 final class RemoteFileSSHSession: @unchecked Sendable {
     private final class FileManagerBox: @unchecked Sendable {
         let value: FileManager
@@ -343,15 +345,19 @@ final class RemoteFileSSHSession: @unchecked Sendable {
             return
         }
 
-        trim(to: capacity - 1)
+        makeRoom()
+        guard masters.count < capacity else {
+            continuation.resume(throwing: RemoteFileError.connectionsInUse)
+            return
+        }
         waiters.append(waiter)
         startMaster(for: server)
     }
 
-    /// Stops the least recently used masters that are ready and held by nothing until at most `limit` remain: one
-    /// fewer than `capacity` makes room for a new master, `capacity` itself trims after one is released. A master
-    /// still starting or in use is kept, so the count may pass `capacity` for a while.
-    private func trim(to limit: Int) {
+    /// Stops the least recently used masters that are ready and held by nothing until there is room for one more. A
+    /// master still starting or in use is kept, so there may be no room.
+    private func makeRoom() {
+        let limit = capacity - 1
         while masters.count > limit, let idle = masters.values
             .filter({ master in master.isReady && master.holds == 0 && !waiters.contains { $0.identity == master.identity } })
             .min(by: { $0.lastUse < $1.lastUse }) {
@@ -368,7 +374,6 @@ final class RemoteFileSSHSession: @unchecked Sendable {
     private func release(_ identity: RemoteServer.ConnectionIdentity, socket: URL) {
         guard let master = masters[identity], master.socket == socket, master.holds > 0 else { return }
         master.holds -= 1
-        trim(to: capacity)
     }
 
     private func cancelWaiter(_ request: WaiterRequest) {

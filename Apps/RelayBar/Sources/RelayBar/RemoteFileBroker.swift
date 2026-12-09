@@ -89,7 +89,7 @@ final class RemoteFileBroker {
     }
     func shutdown() async { stop(); await retirement?.value }
     fileprivate static let closing = "RelayBar is closing."
-    private static let busy = "Remote viewer is busy. Retry shortly."
+    private static let busy = RemoteFileError.busy
     private static let staleDownload = "Refresh this remote folder before downloading."
     private static let staleDelete = "Refresh this remote folder before deleting."
     /// The most one original download may transfer: 512 MiB for a video, 100 MiB for anything else.
@@ -126,7 +126,11 @@ final class RemoteFileBroker {
                             _ body: @escaping @MainActor (any RemoteFileServing) async throws -> Value) async throws -> Value {
         guard activeWork < 4 else { throw HostError(Self.busy, reason: .busy) }
         let service = try service()
-        return try await session.work.run("remote call") { try await service.holding { try await body(service) } }
+        return try await session.work.run("remote call") {
+            // Every SSH connection is held by a call or still starting: a person reads the same words as when four calls run.
+            do { return try await service.holding { try await body(service) } }
+            catch RemoteFileError.connectionsInUse { throw HostError(Self.busy, reason: .busy) }
+        }
     }
 
     /// Runs one helper action, which needs Python 3 on the host.

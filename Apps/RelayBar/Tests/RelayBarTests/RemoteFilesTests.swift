@@ -2107,17 +2107,13 @@ final class SFTPRemoteFileServiceTests: XCTestCase {
         }
     }
 
-    /// When every master is held, a new host's master is started beyond the limit; once a call lets go, the idle
-    /// masters are trimmed back to the limit itself, not one below it.
-    func testReleasingAHeldMasterTrimsBackToTheLimitAndNoFurther() async throws {
+    /// When every master is held, a new host is refused in the words a person read at the broker's limit, and nothing
+    /// is started for it; once a call lets go, the new host is served in place of the released, least recently used one.
+    func testWithEveryMasterHeldANewHostIsRefusedAsBusyAndServedOnceOneIsReleased() async throws {
         let sharedSSH = try makeSharedSSHFixture(masterCapacity: 2)
         defer { sharedSSH.cleanup() }
         let service = sharedSSH.service
         let servers = (1...3).map { makeFixtureServer(host: "shared\($0)") }
-        func begins() throws -> Int {
-            try String(contentsOf: sharedSSH.logURL, encoding: .utf8)
-                .split(whereSeparator: \.isNewline).filter { $0 == "BEGIN" }.count
-        }
         let gates = [HeldCall(), HeldCall()]
         let held = zip(servers.prefix(2), gates).map { server, gate in
             Task { @MainActor in
@@ -2127,27 +2123,88 @@ final class SFTPRemoteFileServiceTests: XCTestCase {
                 }
             }
         }
-        try await assertEventually(seconds: 5, every: .milliseconds(20)) { (try? begins()) == 2 }
-        _ = try await service.list(server: servers[2], path: "/srv/app")
-        XCTAssertEqual(try begins(), 3)
-        XCTAssertEqual(try privateSessionDirectories(in: sharedSSH.directory).count, 3, "Both held masters were kept")
+        try await assertEventually(seconds: 5, every: .milliseconds(20)) { (try? self.begins(in: sharedSSH)) == 2 }
+        do {
+            _ = try await service.list(server: servers[2], path: "/srv/app")
+            XCTFail("A third host was served with both masters held")
+        } catch let error as RemoteFileError {
+            XCTAssertEqual(error, .connectionsInUse)
+            XCTAssertEqual(error.localizedDescription, "Remote viewer is busy. Retry shortly.")
+        }
+        XCTAssertEqual(try begins(in: sharedSSH), 2, "Nothing was started for the refused host")
+        XCTAssertEqual(try privateSessionDirectories(in: sharedSSH.directory).count, 2)
         await gates[0].open()
         try await held[0].value
+        _ = try await service.list(server: servers[2], path: "/srv/app")
+        XCTAssertEqual(try begins(in: sharedSSH), 3)
         try await assertEventually(seconds: 2, every: .milliseconds(20)) {
             (try? self.privateSessionDirectories(in: sharedSSH.directory).count) == 2
         }
-        try await Task.sleep(for: .milliseconds(300))
-        XCTAssertEqual(try privateSessionDirectories(in: sharedSSH.directory).count, 2, "Trimmed to the limit, not below it")
-        _ = try await service.list(server: servers[2], path: "/srv/app")
-        XCTAssertEqual(try begins(), 3, "The third host kept its master")
         _ = try await service.list(server: servers[0], path: "/srv/app")
-        XCTAssertEqual(try begins(), 4, "The released, least recently used master was the one that went")
+        XCTAssertEqual(try begins(in: sharedSSH, host: servers[0].sshHost), 2, "The released master was the one that went")
         await gates[1].open()
         try await held[1].value
         service.shutdown()
         try await assertEventually(seconds: 2, every: .milliseconds(20)) {
             (try? self.privateSessionDirectories(in: sharedSSH.directory).isEmpty) == true
         }
+    }
+
+    /// A fetch's steps (look, copy, look again) run as one held operation: other hosts called during its copy evict an
+    /// idle master, never the fetch's. The same steps run one by one, with those calls made between the first and the
+    /// second, lose their master there, and the next step connects again and still succeeds.
+    func testAFetchKeepsItsMasterAcrossItsStepsAndUnheldStepsReconnectAfterAnEviction() async throws {
+        for holds in [true, false] {
+            let sharedSSH = try makeSharedSSHFixture(masterCapacity: 2)
+            defer { sharedSSH.cleanup() }
+            let service = sharedSSH.service
+            let fetched = makeFixtureServer(host: "sharedheld-\(UUID().uuidString.prefix(8))")
+            let release = URL(fileURLWithPath: "/tmp/\(fetched.sshHost).release")
+            defer { try? FileManager.default.removeItem(at: release) }
+            let others = (1...2).map { makeFixtureServer(host: "shared\($0)") }
+            let destination = sharedSSH.directory.appendingPathComponent("fetched.txt")
+            let entry = makeFileEntry()
+            func callOthers() async throws { for server in others { _ = try await service.list(server: server, path: "/srv/app") } }
+            if holds {
+                let fetch = Task { @MainActor in
+                    try await service.holding {
+                        _ = try await service.list(server: fetched, path: "/srv/app")
+                        try await service.download(server: fetched, entry: entry, to: destination) { _ in }
+                        _ = try await service.list(server: fetched, path: "/srv/app")
+                    }
+                }
+                try await assertEventually(seconds: 5, every: .milliseconds(20)) {
+                    !self.partialItems(in: sharedSSH.directory).isEmpty
+                }
+                try await callOthers()
+                try FileManager.default.createDirectory(at: release, withIntermediateDirectories: false)
+                try await fetch.value
+                XCTAssertEqual(try begins(in: sharedSSH, host: fetched.sshHost), 1, "The fetch kept one master across its steps")
+                XCTAssertEqual(try begins(in: sharedSSH), 3)
+                _ = try await service.list(server: others[0], path: "/srv/app")
+                XCTAssertEqual(try begins(in: sharedSSH, host: others[0].sshHost), 2, "An idle master went in its place")
+            } else {
+                try FileManager.default.createDirectory(at: release, withIntermediateDirectories: false)
+                _ = try await service.list(server: fetched, path: "/srv/app")
+                try await callOthers()
+                XCTAssertEqual(try privateSessionDirectories(in: sharedSSH.directory).count, 2)
+                try await service.download(server: fetched, entry: entry, to: destination) { _ in }
+                _ = try await service.list(server: fetched, path: "/srv/app")
+                XCTAssertEqual(try begins(in: sharedSSH, host: fetched.sshHost), 2, "Evicted between steps, then connected again")
+            }
+            XCTAssertEqual(try String(contentsOf: destination, encoding: .utf8), "downloaded")
+            service.shutdown()
+            try await assertEventually(seconds: 2, every: .milliseconds(20)) {
+                (try? self.privateSessionDirectories(in: sharedSSH.directory).isEmpty) == true
+            }
+        }
+    }
+
+    /// How many masters the fake ssh started, for every host or for `host`.
+    private func begins(in fixture: SharedSSHFixture, host: String? = nil) throws -> Int {
+        try String(contentsOf: fixture.logURL, encoding: .utf8)
+            .components(separatedBy: "BEGIN\n").dropFirst()
+            .filter { record in host.map { record.contains("ARG:\($0)\n") } ?? true }.count
     }
 
     func testMasterLossWaitsForTheNextExplicitOperationToReconnect() async throws {
