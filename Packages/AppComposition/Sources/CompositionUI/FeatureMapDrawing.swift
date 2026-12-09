@@ -89,6 +89,10 @@ struct StatusMark: View {
                 Image(systemName: "exclamationmark.triangle.fill")
                     .font(.system(size: 9.5))
                     .foregroundStyle(HouseColor.failure)
+            case .refused:
+                Image(systemName: "nosign")
+                    .font(.system(size: 9.5, weight: .semibold))
+                    .foregroundStyle(HouseColor.failure)
             case .stuck:
                 Image(systemName: "clock.badge.exclamationmark")
                     .font(.system(size: 9.5))

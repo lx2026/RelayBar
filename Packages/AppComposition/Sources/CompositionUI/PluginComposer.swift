@@ -292,12 +292,14 @@ public final class PluginComposer: ObservableObject {
     }
 }
 
-/// The five states a person is shown, each with its own mark.
+/// The states a person is shown, each with its own mark: the runtime's five, and Refused, a failure because an entry
+/// the feature gave is already given by another, which the runtime tries again by itself once that one goes.
 enum PhaseKind: CaseIterable {
     case running
     case waiting
     case changing
     case failed
+    case refused
     case stuck
 
     var word: String {
@@ -306,9 +308,15 @@ enum PhaseKind: CaseIterable {
         case .waiting: return "Waiting"
         case .changing: return "Changing"
         case .failed: return "Failed"
+        case .refused: return "Refused"
         case .stuck: return "Stuck"
         }
     }
+}
+
+extension FeatureGraph.Node {
+    /// Its state as a person is shown it: the phase's, or Refused when it failed because its entry was refused.
+    var kind: PhaseKind { refusal == nil ? phase.kind : .refused }
 }
 
 extension FeaturePhase {

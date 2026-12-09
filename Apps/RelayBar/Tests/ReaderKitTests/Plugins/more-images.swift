@@ -27,7 +27,7 @@ final class MoreImageFormatsPluginTests: XCTestCase {
     let composer = PluginComposer(runtime: reader.runtime, isEnabled: { _ in true }, setEnabled: { _, _ in })
     let report = composer.report(of: PreviewPlugins.moreImages)
     XCTAssertEqual(report.failing.map(\.id), ["preview.more-images", "remote/preview.more-images"])
-    XCTAssertEqual(report.stillInEffect, "Still in effect: Adds file types (more-images)")
+    XCTAssertEqual(report.stillInEffect, "Still in effect: Adds file types .bmp, .gif, .heic, .heif, .tif, .tiff, .webp")
     XCTAssertNil(report.notWorking)
     XCTAssertEqual(reader.placeKinds().facts(forName: "photo.webp").id, "image", "a WebP file still lists as an image")
     await reader.stop()

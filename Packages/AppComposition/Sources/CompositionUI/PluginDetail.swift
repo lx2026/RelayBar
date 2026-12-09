@@ -58,9 +58,12 @@ public struct PluginDetail: View {
                 }
                 Text(plugin.summary)
                 if let message = composer.errorMessage { Text(message).foregroundStyle(HouseColor.failure) }
+                // Nothing placed anywhere and on (a reader plugin while the reader is closed): nothing to report, so
+                // no status at all, as no state of the runtime applies.
+                if !(members.isEmpty && realms.isEmpty && composer.isEnabled(plugin)) {
                 DetailSection("Status") {
                     ForEach(members.filter { $0.container == nil }) { node in
-                        FeatureStatus(node: node, title: "App") { composer.retry(node.id) }
+                        FeatureStatus(node: node, state: composer.state(of: node), title: "App") { composer.retry(node.id) }
                     }
                     StillInEffect(report: report, realm: nil)
                     ForEach(realms) { realm in
@@ -68,12 +71,18 @@ public struct PluginDetail: View {
                         VStack(alignment: .leading, spacing: 6) {
                             Text(realmTitle(realm.id)).font(.headline)
                             let local = members.filter { $0.container == realm.id }
-                            ForEach(local) { node in FeatureStatus(node: node) { composer.retry(node.id) } }
+                            ForEach(local) { node in
+                                FeatureStatus(node: node, state: composer.state(of: node)) { composer.retry(node.id) }
+                            }
                             if local.isEmpty {
-                                // A host whose tree does not place the plugin, or the plugin on or off there.
+                                // A host whose tree does not place the plugin, or the plugin off there; on with nothing
+                                // of it there, nothing to report.
                                 let placed = report.places.contains { $0.realm == realm.id }
-                                Text(!placed && composer.isChosenPerHost(plugin) ? "Not placed on this host"
-                                     : state.isEnabled ? "No feature loaded" : "Off").font(.footnote)
+                                if !placed && composer.isChosenPerHost(plugin) {
+                                    Text("Not placed on this host").font(.footnote)
+                                } else if !state.isEnabled {
+                                    Text("Off").font(.footnote)
+                                }
                             }
                             StillInEffect(report: report, realm: realm.id)
                             if composer.supportsHostChoices {
@@ -81,7 +90,8 @@ public struct PluginDetail: View {
                             }
                         }
                     }
-                    if members.isEmpty && realms.isEmpty { Text("No feature loaded") }
+                    if members.isEmpty && realms.isEmpty { Text("Off") }
+                }
                 }
                 supplement(plugin)
                 FeatureRelations(composer: composer, nodes: members, unloads: composer.alsoUnloads(with: plugin))

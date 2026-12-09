@@ -121,22 +121,15 @@ final class PDFReadingTests: XCTestCase {
       let reading = try PDFReading(data: data)
       var slices: [(pages: Int, matches: Int, ticks: Int)] = []
       let clock = MainTicks()
-      reading.sliced = { slices.append(($0, $1, clock.ticks)) }
-      // The ticker and the search are both children of this test, so a waiter that raises the test's priority raises
-      // both alike; a ticker in a task of its own stays behind an escalated search and misses its turns.
-      let tally = try await withThrowingTaskGroup(of: FindTally?.self) { group in
-        group.addTask { @MainActor in
-          while clock.ticking { clock.ticks += 1; await Task.yield() }
-          return nil
-        }
-        group.addTask { @MainActor in
-          defer { clock.ticking = false }
-          return try await reading.find(query)
-        }
-        var tally: FindTally?
-        for try await value in group where value != nil { tally = value }
-        return try XCTUnwrap(tally)
+      // Other main-actor work: during each slice, a job is put on the main actor at the search's own priority, which
+      // whatever escalated the search escalated too. It must run before the next slice. A ticker in a task of its own
+      // is no measure: its priority can stay below an escalated search's, and the main actor then rightly runs the
+      // search's slices first, which made the earlier form of this check fail now and then on a loaded machine.
+      reading.sliced = { pages, matches in
+        slices.append((pages, matches, clock.ticks))
+        Task { @MainActor in clock.ticks += 1 }
       }
+      let tally = try await reading.find(query)
       XCTAssertEqual(tally.count, expected, query)
       XCTAssertEqual(slices.reduce(0) { $0 + $1.matches }, expected, query)
       XCTAssertLessThanOrEqual(slices.map(\.pages).max() ?? 0, 1, "\(query): one page's text read at a time")

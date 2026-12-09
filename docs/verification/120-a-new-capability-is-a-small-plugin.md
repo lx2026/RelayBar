@@ -1965,3 +1965,131 @@ files are byte-identical to `8e6d4d5`. `git diff --check`: clean.
 Not exercised in a running app: nothing was launched or installed. The Plugins screens' "Not working until fixed" line
 was seen only in off-screen pictures; a host's first paint in paper, the Plugins page of HTML Scripts with one node, and
 remote folders appearing and going with the host session placed by the reader's tree are unproven on screen.
+
+## Item 3: second round of review fixes for the Plugins screen
+
+Branch `fix/plugins-screen-review-2`, from `fix/kernel-review-4`. The second review's rulings V1 to V7.
+
+### V1: plain refusal sentences
+
+Found: a refused row read the runtime's technical reason (a key's type name, an entry id and a node path such as
+`reader/screen-test.field`), with a double space when the claims did not overlap; "Still in effect" named a kind
+addition by its id.
+
+Changed: every contribution key declares its plain name (`CompositionKey.plainName`: "file type", "tool on a page",
+"text field" and so on; "entry" by default). The runtime keeps a refusal's facts beside its reason, and the graph gives
+them as `Node.refusal` (the feature whose entry stands, its plugin, the key's name and plain name, the entry).
+`PluginReport.refusal(_:by:own:)` composes the one sentence: "<title> already gives the same <plain name>." ("The app
+…" for an app's own entry, "This plugin …" for the plugin's own). The technical reason is the node's `detail`, shown
+only on the plugin's page and in the inspector, under the sentence, in the monospaced style of node names. The
+runtime's reason is joined with single spaces. Kinds and additions declare what they show by extension ("Shows .ipynb
+files", "Adds file types .bmp, .gif, .heic, .heif, .tif, .tiff, .webp").
+
+Exact words:
+
+- Refused, RelayBar: "Refused · Sample Switch already gives the same text field."
+- Refused, mobile: "Refused on <host> · Sample Switch already gives the same text field."
+- Detail beneath on the page: "TypingFields entry screen-test-field is already given by reader/screen-test.field."
+- Still in effect: "Still in effect: Adds file types .scrtst".
+
+Tests: `PluginReportTests.testARefusalIsWordedPlainlyWithItsTechnicalReasonAsDetail` (shared, three givers);
+`PluginsScreenDrawTests` (RelayBar) and `PluginMapTests` (mobile) assert the exact row and that no drawn row holds "/",
+a key's type name or a double space; `RealPluginNodeFailureTests` and `ReaderKitTests.PluginReportTests` hold the real
+plugins' "Still in effect" words.
+
+### V2: Refused has its own mark; Retry only where it can help
+
+Found: Refused borrowed Failed's mark, the legend had no entry for it, and a refused node offered Retry although the
+runtime retries it by itself once the entry it gave way to goes.
+
+Changed: `PhaseKind.refused`, drawn as a red no-entry sign, in the rows, on the map and in the legend (now six states).
+`NodeState.canRetry` is true only for a failure; rows, the inspector and the plugin page read it.
+
+Tests: the draw tests in both apps assert Retry only on failed rows and nil on the refused one; the shared report test
+asserts no Retry for a refusal.
+
+### V3: no "No feature loaded"
+
+Changed: the plugin page shows no Status section when nothing of the plugin is placed anywhere and it is on (a reader
+plugin while the reader is closed); "Off" when it is off; "Not placed on this host" for a host whose tree does not place
+a per-host plugin. This page is shared, so mobile loses the line too. Pictures: `after/shared/plugins-detail-*.png`.
+
+### V4: "On for X only" and the place of a failure
+
+Found: off app-wide but on for one host whose connection was not running read "On for X only — Off"; a plugin with
+features in more than one place named no place on the Mac when their states differed.
+
+Changed: with no node a row reads Off only when no host's choice turns it on. When a plugin's features stand in more
+than one place and their states differ, the row names the place of the trouble in mobile's form: "Failed on remote · The
+sample feature could not start." (the realm's title as on the map; "app-wide" for a node outside every realm). Mobile
+keeps naming the host as before.
+
+Tests: `PluginReportTests.testOffAppWideButOnForAHostShowsNoOff`; RelayBar's draw test with the test-only Split Sample
+plugin (one feature running app-wide, one failing on the remote host), asserting the exact row and Retry on the remote
+node.
+
+### V5: the list draws from the rows only
+
+Changed: `PluginsList` takes `groups: [PluginRowGroup]` from the workspace as its only source and records each row as
+it draws it inside its `ForEach`; the drawing recorder no longer reads the composer. Mobile's draw test runs the touch
+layout at an iPhone's width (390×844) and an iPad's (1376×1032), the stack layout and the columns layout; RelayBar's
+runs the window.
+
+### V6: visible changes since `8e6d4d5`
+
+Reverted to `8e6d4d5` (Mac window): the summary is cut at four lines again (five when a plain Running follows it, so
+Comments' Running is not cut); the click target is the tile, title and summary only, and the status lines below are
+not; Show on Map is offered (also as an accessibility action) only while the plugin has a feature on the map, and only
+selects it; the title sits beside the switch at the same height and shrinks as before, so More Image Formats fits and
+every production plugin fits the default window (`after/mac-window/relaybar-plugins-reader-open-light.png`).
+
+Kept, with reason:
+
+- A row click on a plugin with nothing on the map opens its page: parity with the iPad at `8e6d4d5`.
+- Retry under a mobile row: task item 3 (one screen with Retry), now for failures only.
+- The mobile switch read by the plugin's title: the first review's parity ruling P7.
+- The iPad legend read as one element: parity with the Mac.
+- Escape closes the mobile sheet: parity ruling P13.
+- "Not placed on this host", "Still in effect" and "— Off": ruling P10; "— Off" no longer beside "On for X only" (V4).
+- No "No feature loaded" on mobile: V3, one shared page.
+
+### V7: selection and VoiceOver
+
+Established: in the Mac window a status line under the summary is selectable and takes no click; a plain Running
+inline with the summary is one `Text` with the summary, which is the click target, so it is not selectable there. The
+Mac row now gives VoiceOver an accessibility representation of a button (the combined label, with Show on Map as an
+action where it applies) and the switch as a toggle named by the plugin's title.
+
+Unproven: whether status text in an iOS row inside a `NavigationLink` can be selected, and whether VoiceOver reaches
+the Mac switch. Off screen SwiftUI exposes only the window and a group without an accessibility client, so a test of
+the tree was tried and removed; neither was checked with VoiceOver on a running app.
+
+### Pictures
+
+Under `.build/interface-check/plugins-screen-2/`, `before/` rendered from real code (RelayBar from `12a5400` with only
+the test-only Split Sample plugin added; mobile and shared from a scratch worktree at `12a5400`) and `after/` from this
+branch, off screen, light and dark:
+
+- Refused: `{before,after}/mac/relaybar-plugins-sheet-refused-{light,dark}.png`,
+  `{before,after}/mobile/mobile-plugins-refused-detail-{light,dark}.png` (the plain sentence with the monospaced detail
+  replacing the technical reason; the no-entry mark; no Retry).
+- Failed with place: `{before,after}/mac/relaybar-plugins-sheet-split-{light,dark}.png` ("Failed on remote").
+- Trouble rows on mobile: `{before,after}/mobile/mobile-plugins-trouble-{phone,pad,detail,phone-whole}-{light,dark}.png`.
+- Reader closed and plugin page: `{before,after}/shared/plugins-detail-{light,dark}.png` (no "No feature loaded").
+- On for one host: `{before,after}/shared/composer-remote-selected-{light,dark}.png`.
+- The Mac window with every production plugin: `after/mac-window/` (no before set in this round; the earlier record's
+  pictures at `8e6d4d5` are the comparison).
+
+### Checks (second round for the Plugins screen)
+
+`./scripts/test.sh all`, warnings as errors, after every change above: shared `CompositionTests` 169 (2 skipped; the
+two new report tests), `ReaderCoreTests` 9, `MarkdownRenderingTests` 59 (2 skipped), `DocumentReviewTests` 54; RelayBar
+`RelayBarTests` 461 (40 skipped), `ReaderKitTests` 549 (17 skipped) with its one expected failure
+(`TestPluginMountTests`); mobile 175 Swift tests with its one known issue (the same step) and 8 XCTest cases. No
+unexpected failure. `./scripts/test.sh parity`: 0 rows to fix. Both `Tests/Golden/viewer-answers.jsonl` files are
+byte-identical to `8e6d4d5`. The order of sections and plugins is unchanged (the order tests pass unchanged).
+`git diff --check`: clean.
+
+Not exercised in a running app: nothing was launched or installed. The refused mark, the plain sentences, "Failed on
+remote" and the plugin page without a Status section were seen only in off-screen pictures; selecting text, clicking a
+row and VoiceOver on either app are unproven.

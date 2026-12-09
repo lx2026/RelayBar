@@ -30,21 +30,25 @@ enum ReaderServices {
     /// The plain reader, `metadata`, is the one the player reads video details through.
     enum MetadataSources: ContributionKey {
         typealias Entry = ReaderMetadataFeature
+        static let plainName = "file details reader"
         static let inherits = false
     }
     /// The preview formats of a place, collected by its `previews` feature into the registry the shell opens through.
     enum PreviewFormats: ContributionKey {
         typealias Entry = PreviewFormat<ReaderPreviewRequest, ReaderPreviewContent>
         static let inherits = false
+        static let plainName = "file type"
     }
     /// The formats the player opens, collected the same way.
     enum PlaybackFormats: ContributionKey {
         typealias Entry = PreviewFormat<ReaderPreviewRequest, ReaderPreviewContent>
         static let inherits = false
+        static let plainName = "video or audio type"
     }
     /// Comments beside documents, while the Comments plugin is on: this Mac's at the root, a host's in its realm.
     enum CommentStores: ContributionKey {
         typealias Entry = any DocumentCommentServing
+        static let plainName = "place to keep comments"
         static let inherits = false
     }
     /// Library search in a place: the text sources its features give under `ReaderKeys.SearchTextSources`, with the
@@ -57,6 +61,7 @@ enum ReaderServices {
     /// The extensions Notebook Preview and Table Preview render, each place its own.
     enum RenderedFormats: ContributionKey {
         typealias Entry = Set<String>
+        static let plainName = "file type"
         static let inherits = false
     }
 

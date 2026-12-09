@@ -61,6 +61,13 @@ public struct PluginDeclaration: Hashable, @unchecked Sendable {
         PluginDeclaration(key: key, name: name, value: value, text: text, needs: needs)
     }
 
+    /// Declares `value` under `key` with words of its own for what it does, where the key's `describe` would have only
+    /// the value and a person knows the thing by something else, such as the extensions a kind addition adds.
+    public static func declare<K: DeclarationKey>(_ key: K.Type, _ value: K.Value, describedAs text: String,
+                                                  needs node: String? = nil) -> PluginDeclaration {
+        PluginDeclaration(key: ObjectIdentifier(K.self), name: K.name, value: AnyHashable(value), text: text, needs: node)
+    }
+
     /// Whether it is a value of `key`.
     public func isDeclared<K: DeclarationKey>(under key: K.Type) -> Bool { self.key == ObjectIdentifier(K.self) }
 

@@ -17,7 +17,7 @@ import Testing
   let (core, profile, directory) = try await failingHost(PreviewPlugins.moreImages, node: "preview.more-images")
   defer { try? FileManager.default.removeItem(at: directory) }
   expectFailedReport(core, PreviewPlugins.moreImages, node: "preview.more-images", profile: profile,
-    still: "Still in effect: Adds file types (more-images)", notWorking: nil)
+    still: "Still in effect: Adds file types .bmp, .gif, .heic, .heif, .tif, .tiff, .webp", notWorking: nil)
   #expect(core.placeKinds(for: profile).facts(forName: "photo.webp").id == "image")
   let formats = try #require(core.runtime.service(Formats.self, realm: profile.realm))
   #expect(formats.descriptor(for: "photo.webp")?.id == "image", "a WebP file opens as an image")

@@ -127,14 +127,14 @@ private struct FeatureMapNode: View {
         if style.nodesAreButtons {
             Button(action: select) { face }
                 .buttonStyle(.plain)
-                .accessibilityLabel([node.id, isPlugin ? "Plugin" : nil, node.phase.kind.word, node.phase.reason]
+                .accessibilityLabel([node.id, isPlugin ? "Plugin" : nil, node.kind.word, node.phase.reason]
                     .compactMap { $0 }.joined(separator: ", "))
                 .accessibilityAddTraits(isSelected ? .isSelected : [])
         } else {
             face
                 .contentShape(shape)
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel(Text("\(node.id), \(node.phase.kind.word)\(node.phase.reason.map { ", \($0)" } ?? "")"))
+                .accessibilityLabel(Text("\(node.id), \(node.kind.word)\(node.phase.reason.map { ", \($0)" } ?? "")"))
                 .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
                 .onTapGesture(perform: select)
         }
@@ -149,7 +149,7 @@ private struct FeatureMapNode: View {
         let marked = isPlugin || (!style.selectionRing && isSelected)
         let width: CGFloat = !style.selectionRing && isSelected ? 2 : (isPlugin ? 1.5 : 1)
         return HStack(spacing: style.nodeSpacing) {
-            StatusMark(kind: node.phase.kind)
+            StatusMark(kind: node.kind)
             Text(node.name)
                 .font(style.nodeFont)
                 .lineLimit(1)
@@ -176,8 +176,8 @@ private struct FeatureMapNode: View {
     }
 }
 
-/// The five states a feature can be in, each with its mark, as the map draws them. The caller lays the entries out;
-/// `extra` follows the five.
+/// The states a feature can be in, each with its mark, as the map and the rows draw them: the runtime's five and
+/// Refused. The caller lays the entries out; `extra` follows them.
 struct PhaseLegend<Extra: View>: View {
     var markSpacing: CGFloat
     var font: Font
