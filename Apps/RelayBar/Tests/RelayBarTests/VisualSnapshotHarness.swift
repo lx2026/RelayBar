@@ -254,9 +254,7 @@ final class VisualSnapshotHarness: XCTestCase {
             // Switched through the plugin, as the Plugins window does, so its switch shows the choice too.
             try await composition.setPlugin(RelayPlugins.paperAppearance, enabled: form == .paper)
             XCTAssertEqual(HousePalette.form, form)
-            let composer = PluginComposer(runtime: composition.runtime, plugins: composition.plugins,
-                                          isEnabled: { composition.isPluginEnabled($0) },
-                                          setEnabled: { try await composition.setPlugin($0, enabled: $1) })
+            let composer = composition.makePluginComposer()
             composer.selection = "tunnels"
             let plugin = form == .paper ? "on" : "off"
             for appearance in [NSAppearance.Name.aqua, .darkAqua] {
@@ -281,7 +279,7 @@ final class VisualSnapshotHarness: XCTestCase {
                 )
                 _ = try captureSettingsWindow(settings.controller, appearance: appearance, to: file("settings"))
                 try capture(
-                    view: PluginComposerView(composer: composer),
+                    view: PluginsWorkspace(composer: composer, layout: .window),
                     appearance: appearance,
                     size: NSSize(width: 1_180, height: 720),
                     to: file("plugins")

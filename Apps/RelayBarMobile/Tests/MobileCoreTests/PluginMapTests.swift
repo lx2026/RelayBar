@@ -1,5 +1,5 @@
 import Composition
-import CompositionUI
+@testable import CompositionUI
 import Foundation
 import HouseStyle
 import PreviewSupport
@@ -11,13 +11,14 @@ import Testing
 /// The Plugins screens against the running tree: what each plugin declares is mounted, and what a switch names is what
 /// it changes. Everything runs in process against the demo host.
 @MainActor private func withDemo(
+  readerPlugins: [ReaderPlugin] = MobileComposition.readerPlugins,
   _ body: (MobileComposition, Profile, PreferenceStore<Preferences>) async throws -> Void
 ) async throws {
   let dir = URL.temporaryDirectory.appending(path: UUID().uuidString)
   defer { try? FileManager.default.removeItem(at: dir) }
   let demo = try DemoHost()
   let core = try MobileComposition(
-    directory: dir, cache: dir.appending(path: "cache"), readerPlugins: MobileComposition.readerPlugins, keys: DemoKeys()
+    directory: dir, cache: dir.appending(path: "cache"), readerPlugins: readerPlugins, keys: DemoKeys()
   ) { _, _, _ in demo }
   do {
     let profile = try await demo.install(in: core)
@@ -298,4 +299,70 @@ private struct TakeoverRowAction: Feature {
   #expect(core.runtime.status("preview.table") == nil)
   #expect(try Data(contentsOf: url) == Data(saved.utf8), "loading rewrites nothing")
   await core.runtime.shutdown()
+}
+
+/// The Plugins screens draw from the runtime's report and from nothing else: the rows are the plugins the tree places,
+/// the map marks as a plugin's exactly the nodes the runtime stamped with it, and what a switch names is those nodes,
+/// their fallback's and what the runtime says depends on them, for every plugin, on a host whose realm runs.
+@Test @MainActor func everyNodeTheMapMarksAsAPluginsIsOneTheRuntimeStampedWithIt() async throws {
+  try await withDemo { core, profile, prefs in
+    try prefs.update { value in
+      for plugin in MobileComposition.plugins { value.plugins.set(plugin, enabled: true) }
+    }
+    try await settle(core.runtime)
+    let composer = core.composer
+    let graph = core.runtime.graph
+    var seen = Set<String>()
+    let placed = (composer.declaredPlacements + core.runtime.placements).map(\.plugin).filter { seen.insert($0.id).inserted }
+    #expect(composer.plugins == placed)
+    #expect(Set(composer.plugins.map(\.id)) == Set(MobileComposition.plugins.map(\.id)))
+    #expect(Set(composer.groups.flatMap(\.plugins).map(\.id)) == Set(composer.plugins.map(\.id)))
+    #expect(composer.groups.flatMap(\.plugins).count == composer.plugins.count)
+    for node in graph.nodes {
+      #expect(composer.plugin(owning: node)?.id == node.plugin, "\(node.id)")
+    }
+    for plugin in composer.plugins {
+      let stamped = graph.nodes.filter { $0.plugin == plugin.id }.map(\.id)
+      #expect(!stamped.isEmpty, "\(plugin.id) has stamped nodes while on")
+      #expect(composer.members(of: plugin).map(\.id) == stamped, "\(plugin.id)")
+      let roots = stamped + graph.nodes.filter { $0.fallbackOf == plugin.id }.map(\.id)
+      let reach = Set(roots + roots.flatMap { core.runtime.dependents(of: $0) })
+      let named = composer.changes(switching: plugin)
+      #expect(Set(stamped).isSubset(of: named), "\(plugin.id)")
+      for id in named {
+        #expect(reach.contains(id), "\(plugin.id) names \(id), which the runtime does not tie to it")
+      }
+      composer.reveal(plugin)
+      #expect(stamped.contains(composer.selection ?? ""), "\(plugin.id)")
+      #expect(composer.hostRealms(of: plugin).map(\.id) == [profile.realm], "\(plugin.id)")
+    }
+  }
+}
+
+/// The test-only plugin, mounted through the app's plugins input, is on the Plugins screens with what it offers: listed
+/// under its group from the tree the app declares, chosen per host, its node in the host's realm stamped with it and
+/// its typing field among its offers. No screen code names it.
+@Test @MainActor func aTestOnlyPluginIsOnTheScreensWithItsOffersWithNoChangeToAnyScreen() async throws {
+  try await withDemo(readerPlugins: MobileComposition.readerPlugins + [SampleKindPlugin.screenPlugin]) { core, profile, _ in
+    try await settle(core.runtime)
+    let composer = core.composer
+    let plugin = SampleKindPlugin.switchable
+    #expect(composer.plugins.contains(plugin))
+    #expect(composer.groups.first { $0.title == "Tests" }?.plugins == [plugin])
+    #expect(composer.isChosenPerHost(plugin))
+    let stamped = core.runtime.graph.nodes.filter { $0.plugin == plugin.id }.map(\.id)
+    #expect(stamped == [profile.realm + "/test-sample.field"])
+    #expect(core.runtime.status(profile.realm + "/test-sample.field")?.phase == .active)
+    #expect(Set(composer.offers(of: composer.members(of: plugin)).map(\.service)) == ["TypingFields"])
+    #expect(composer.statusText(plugin, hostRealms: nil, realmTitle: { _ in profile.host }) == "Running on " + profile.host)
+    for folder in ["Sources/MobileCore", "Sources/MobileUI"] {
+      let sources = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        .deletingLastPathComponent().appending(path: folder)
+      #expect(try SampleKindPlugin.productionFilesNamingIt(sources: sources) == [])
+    }
+    let screens = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+      .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+      .appending(path: "Packages/AppComposition/Sources/CompositionUI")
+    #expect(try SampleKindPlugin.productionFilesNamingIt(sources: screens) == [])
+  }
 }

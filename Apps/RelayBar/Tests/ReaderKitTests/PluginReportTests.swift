@@ -35,8 +35,7 @@ final class PluginReportTests: XCTestCase {
     try await reader.setPlugin(ReaderPlugins.comments, enabled: false)
     await reader.runtime.settled()
 
-    let composer = PluginComposer(runtime: reader.runtime, plugins: [ReaderPlugins.comments, FailingCommentsPlugin.descriptor],
-                                  isEnabled: { _ in true }, setEnabled: { _, _ in })
+    let composer = PluginComposer(runtime: reader.runtime, isEnabled: { _ in true }, setEnabled: { _, _ in })
     let report = composer.report(of: FailingCommentsPlugin.descriptor)
     let failing = try XCTUnwrap(report.failing.first)
     XCTAssertEqual(failing.id, "test.failing-comments")

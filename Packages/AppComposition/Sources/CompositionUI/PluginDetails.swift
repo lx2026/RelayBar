@@ -30,18 +30,6 @@ public struct PluginGroup: Identifiable {
 }
 
 extension PluginComposer {
-    /// Group and plugin order follow the first occurrence in the catalog.
-    public func groups(by title: (PluginDescriptor) -> String) -> [PluginGroup] {
-        var order: [String] = []
-        var members: [String: [PluginDescriptor]] = [:]
-        for plugin in plugins {
-            let group = title(plugin)
-            if members[group] == nil { order.append(group) }
-            members[group, default: []].append(plugin)
-        }
-        return order.map { PluginGroup(title: $0, plugins: members[$0] ?? []) }
-    }
-
     func members(of plugin: PluginDescriptor) -> [FeatureGraph.Node] {
         graph.nodes.filter { owns(plugin, $0) }
     }

@@ -2,7 +2,9 @@ import Combine
 import Composition
 import Foundation
 
-/// The state behind `PluginComposerView`: the catalog, which plugins are on, the feature graph and the selection.
+/// The state behind `PluginsWorkspace`: which plugins are on, the feature graph and the selection. It keeps no list
+/// of plugins: the plugins it shows are those the tree places, as the runtime reports them and as the app's tree
+/// function declares them.
 @MainActor
 public final class PluginComposer: ObservableObject {
     /// The full id of the selected feature, if any.
@@ -11,7 +13,6 @@ public final class PluginComposer: ObservableObject {
     @Published public private(set) var errorMessage: String?
     @Published public private(set) var graph: FeatureGraph
     @Published private(set) var enabled: Set<String>
-    public let plugins: [PluginDescriptor]
     /// Where the app's tree declares each plugin, read from its tree function without running it; added to the live
     /// graph's placements, so a plugin's place is known when no realm holding it is mounted.
     public let declaredPlacements: [PluginPlacement]
@@ -54,16 +55,16 @@ public final class PluginComposer: ObservableObject {
     private var subscription: AnyCancellable?
 
     /// Live: follows a runtime. `setEnabled` stores the choice and applies the new tree.
-    public init(runtime: FeatureRuntime, plugins: [PluginDescriptor], placements: [PluginPlacement] = [],
+    public init(runtime: FeatureRuntime, placements: [PluginPlacement] = [],
                 isEnabled: @escaping @MainActor (PluginDescriptor) -> Bool,
                 setEnabled: @escaping @MainActor (PluginDescriptor, Bool) async throws -> Void) {
         self.runtime = runtime
-        self.plugins = plugins
         declaredPlacements = placements
         readEnabled = isEnabled
         writeEnabled = setEnabled
         fixedDependents = [:]
         graph = runtime.graph
+        plugins = Self.plugins(placed: runtime.graph.placements, declared: placements)
         enabled = Set(plugins.filter(isEnabled).map(\.id))
         subscription = runtime.$graph.dropFirst().sink { [weak self] graph in
             self?.follow(graph)
@@ -71,12 +72,12 @@ public final class PluginComposer: ObservableObject {
     }
 
     /// A profile-backed composer. A nil global choice means the catalog default.
-    public convenience init(runtime: FeatureRuntime, plugins: [PluginDescriptor], placements: [PluginPlacement] = [],
+    public convenience init(runtime: FeatureRuntime, placements: [PluginPlacement] = [],
                             globalChoice: @escaping @MainActor (PluginDescriptor) -> Bool?,
                             setEnabled: @escaping @MainActor (PluginDescriptor, Bool) async throws -> Void,
                             hostChoice: @escaping @MainActor (PluginDescriptor, String) -> PluginHostChoice,
                             setHostChoice: @escaping @MainActor (PluginDescriptor, String, PluginHostChoice) async throws -> Void) {
-        self.init(runtime: runtime, plugins: plugins, placements: placements,
+        self.init(runtime: runtime, placements: placements,
                   isEnabled: { globalChoice($0) ?? $0.isOnByDefault }, setEnabled: setEnabled)
         self.globalChoice = globalChoice
         self.readHost = hostChoice
@@ -123,17 +124,39 @@ public final class PluginComposer: ObservableObject {
         await update.task.value
     }
 
-    /// Static: for previews and snapshots. `enabled` holds plugin ids; `dependents` is keyed by feature id.
-    public init(graph: FeatureGraph, plugins: [PluginDescriptor], enabled: Set<String>,
-                dependents: [String: [String]] = [:], placements: [PluginPlacement] = []) {
+    /// Static: for previews and snapshots. `enabled` holds plugin ids; `dependents` is keyed by feature id. The plugins
+    /// shown are those the graph's placements and `placements` place.
+    public init(graph: FeatureGraph, enabled: Set<String>, dependents: [String: [String]] = [:],
+                placements: [PluginPlacement] = []) {
         runtime = nil
-        self.plugins = plugins
         declaredPlacements = placements
+        plugins = Self.plugins(placed: graph.placements, declared: placements)
         readEnabled = nil
         writeEnabled = nil
         fixedDependents = dependents
         self.graph = graph
         self.enabled = enabled
+    }
+
+    /// Every plugin the tree places, each once: in the order the app's tree function declares them, then any the running
+    /// tree places that it does not, in tree order. Read from the placements and from nothing else, so a plugin
+    /// mounted through an app's plugins input is shown without a change to any screen.
+    public private(set) var plugins: [PluginDescriptor]
+
+    static func plugins(placed: [PluginPlacement], declared: [PluginPlacement]) -> [PluginDescriptor] {
+        var seen = Set<String>()
+        return (declared + placed).map(\.plugin).filter { seen.insert($0.id).inserted }
+    }
+
+    /// The plugins under their headings: each plugin's own `group`, in the order the groups first occur.
+    public var groups: [PluginGroup] {
+        var order: [String] = []
+        var members: [String: [PluginDescriptor]] = [:]
+        for plugin in plugins {
+            if members[plugin.group] == nil { order.append(plugin.group) }
+            members[plugin.group, default: []].append(plugin)
+        }
+        return order.map { PluginGroup(title: $0, plugins: members[$0] ?? []) }
     }
 
     public func isEnabled(_ plugin: PluginDescriptor) -> Bool {
@@ -250,6 +273,7 @@ public final class PluginComposer: ObservableObject {
     }
 
     private func follow(_ next: FeatureGraph) {
+        plugins = Self.plugins(placed: next.placements, declared: declaredPlacements)
         graph = next
         refreshEnabled()
         if let selection, !next.nodes.contains(where: { $0.id == selection }) {

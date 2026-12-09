@@ -37,17 +37,7 @@ struct SettingsContent: View {
           Button("Done", action: done)
         }
         NavigationLink {
-          GeometryReader { geometry in
-            Group {
-              if geometry.size.width >= 760 {
-                MobilePluginsWorkspace(
-                  composer: core.composer, groupTitle: \.group, realmTitle: title)
-              } else {
-                MobilePluginsList(
-                  composer: core.composer, groupTitle: \.group, realmTitle: title)
-              }
-            }
-          }
+          PluginsWorkspace(composer: core.composer, layout: .touch, realmTitle: title)
         } label: {
           HStack {
             Label("Plugins", systemImage: "puzzlepiece.extension")

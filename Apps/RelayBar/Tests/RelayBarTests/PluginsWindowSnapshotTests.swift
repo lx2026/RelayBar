@@ -70,12 +70,10 @@ final class PluginsWindowSnapshotTests: XCTestCase {
     }
 
     private func write(_ app: RelayBarComposition, selection: String?, appearance: NSAppearance.Name, to url: URL) throws {
-        let composer = PluginComposer(runtime: app.runtime, plugins: app.plugins,
-                                      isEnabled: { app.isPluginEnabled($0) },
-                                      setEnabled: { try await app.setPlugin($0, enabled: $1) })
+        let composer = app.makePluginComposer()
         composer.selection = selection
         let bounds = NSRect(x: 0, y: 0, width: 1180, height: 720)
-        let host = NSHostingView(rootView: PluginComposerView(composer: composer)
+        let host = NSHostingView(rootView: PluginsWorkspace(composer: composer, layout: .window)
             .background(Color(nsColor: .windowBackgroundColor)))
         let window = QuietWindow(size: bounds.size)
         window.appearance = NSAppearance(named: appearance)

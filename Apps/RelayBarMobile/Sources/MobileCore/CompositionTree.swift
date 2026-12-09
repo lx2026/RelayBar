@@ -296,11 +296,9 @@ struct ReaderFeature: Feature {
 
   /// Plugins given to this composition beyond its own list, placed in each host's realm with what they declare.
   package let addedPlugins: [MobilePlugin]
-  /// The plugins the Plugins screens list: the app's own, then any added.
-  package var catalog: [PluginDescriptor] { Self.plugins + addedPlugins.map(\.descriptor) }
 
   package lazy var composer = PluginComposer(
-    runtime: runtime, plugins: catalog, placements: declaredPlacements,
+    runtime: runtime, placements: declaredPlacements,
     globalChoice: { [preferences] in preferences.value.plugins.overrides[$0.id] },
     setEnabled: { [preferences] plugin, on in
       try preferences.update { $0.plugins.set(plugin, enabled: on) }
@@ -516,6 +514,8 @@ struct ReaderFeature: Feature {
           }
           // Plugins the app was given beyond its own list, each with what it declares.
           for plugin in addedPlugins { plugin.node(in: place) }
+          // Each plugin of the plugins input that runs features in a host, with its own choice for this host.
+          readerPlugins.placedFeatures(at: .host(host.id)) { choices.enabled($0, host: host.id) }
         }
       }
   }

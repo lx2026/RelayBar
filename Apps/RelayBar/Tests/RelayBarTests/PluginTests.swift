@@ -134,8 +134,7 @@ final class PluginTests: XCTestCase {
         app.showPlugins()
         XCTAssertNil(app.pluginsWindow)
 
-        let composer = PluginComposer(runtime: app.runtime, plugins: app.plugins, isEnabled: app.isPluginEnabled,
-                                      setEnabled: { plugin, enabled in try await app.setPlugin(plugin, enabled: enabled) })
+        let composer = app.makePluginComposer()
         let controller = RelayPluginsWindowController(composer: composer)
         XCTAssertEqual(controller.window.title, "Plugins")
         XCTAssertEqual(controller.window.styleMask, [.titled, .closable, .miniaturizable, .resizable], "it can be minimised (Task 109)")

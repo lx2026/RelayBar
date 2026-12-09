@@ -105,16 +105,6 @@ extension PluginComposer {
         return PluginReport(plugin: plugin, places: Self.unique(places), offers: offers)
     }
 
-    /// The Mac window's line under a plugin in trouble: the word and reason and, when the plugin still acts while a
-    /// node failed or is stuck, what is still in effect.
-    func troubleMessage(_ node: FeatureGraph.Node, of plugin: PluginDescriptor) -> String {
-        let line = "\(node.phase.kind.word): \(node.phase.reason ?? "")"
-        guard node.phase.kind == .failed || node.phase.kind == .stuck, let effects = report(of: plugin).stillInEffect else {
-            return line
-        }
-        return line + "\n" + effects
-    }
-
     private static func unique<T: Equatable>(_ items: [T]) -> [T] {
         items.reduce(into: []) { if !$0.contains($1) { $0.append($1) } }
     }

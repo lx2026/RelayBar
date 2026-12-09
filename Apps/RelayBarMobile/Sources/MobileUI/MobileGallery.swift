@@ -187,19 +187,18 @@
           "Plugins",
           AnyView(
             NavigationStack {
-              MobilePluginsList(composer: composer, groupTitle: \.group, realmTitle: realmTitle)
+              PluginsWorkspace(composer: composer, layout: .stack, realmTitle: realmTitle)
             })
         ),
         (
           "PluginDetail",
           AnyView(
-            MobilePluginDetail(composer: composer, plugin: networkPlugin, realmTitle: realmTitle))
+            PluginDetail(composer: composer, plugin: networkPlugin, realmTitle: realmTitle))
         ),
         (
           "PadPlugins",
           AnyView(
-            MobilePluginsWorkspace(
-              composer: composer, groupTitle: \.group, realmTitle: realmTitle))
+            PluginsWorkspace(composer: composer, layout: .columns, realmTitle: realmTitle))
         ),
         (
           "DeleteConfirmation",

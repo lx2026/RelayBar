@@ -6,7 +6,7 @@ private struct PluginDetailSupplement: EnvironmentKey {
     static let defaultValue: @MainActor (PluginDescriptor) -> AnyView = { _ in AnyView(EmptyView()) }
 }
 public extension View {
-    /// App-owned settings for the plugin selected in either mobile layout.
+    /// App-owned settings shown on a plugin's page, such as the destinations a host allows.
     func pluginDetailSupplement<Content: View>(@ViewBuilder _ content: @escaping @MainActor (PluginDescriptor) -> Content) -> some View {
         environment(\.pluginSupplement, { AnyView(content($0)) })
     }
@@ -18,18 +18,27 @@ private extension EnvironmentValues {
     }
 }
 
-public struct MobilePluginDetail: View {
+/// A plugin's page: its switch and summary, the state of each of its features app-wide and on each host with Retry
+/// and the host's own choice, the app's settings for it, and what its features need, offer and unload with it.
+public struct PluginDetail: View {
     @Environment(\.pluginHostRealms) private var hostRealms
     @Environment(\.pluginSupplement) private var supplement
     @ObservedObject private var composer: PluginComposer
     private let plugin: PluginDescriptor
     private let realmTitle: (String) -> String
+    /// The system switch, as in the Mac window the page opens from.
+    private var nativeSwitch = false
     @Environment(\.dynamicTypeSize) private var typeSize
 
     public init(composer: PluginComposer, plugin: PluginDescriptor, realmTitle: @escaping (String) -> String = { $0 }) {
         self.composer = composer
         self.plugin = plugin
         self.realmTitle = realmTitle
+    }
+
+    init(composer: PluginComposer, plugin: PluginDescriptor, realmTitle: @escaping (String) -> String, nativeSwitch: Bool) {
+        self.init(composer: composer, plugin: plugin, realmTitle: realmTitle)
+        self.nativeSwitch = nativeSwitch
     }
 
     public var body: some View {
@@ -44,7 +53,9 @@ public struct MobilePluginDetail: View {
                     PluginTile(symbol: plugin.symbol, size: 48)
                     Text(plugin.title).font(.title2.bold()).accessibilityAddTraits(.isHeader)
                     if !typeSize.isAccessibilitySize { Spacer(minLength: 0) }
-                    PluginSwitch(composer: composer, plugin: plugin, status: composer.statusText(plugin, hostRealms: hostRealms, realmTitle: realmTitle))
+                    PluginSwitch(composer: composer, plugin: plugin,
+                                 status: composer.statusText(plugin, hostRealms: hostRealms, realmTitle: realmTitle),
+                                 native: nativeSwitch)
                 }
                 Text(plugin.summary)
                 if let message = composer.errorMessage { Text(message).foregroundStyle(HouseColor.failure) }

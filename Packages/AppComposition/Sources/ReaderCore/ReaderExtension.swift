@@ -78,6 +78,20 @@ public extension Array where Element == ReaderPlugin {
     /// The catalog of every kind and addition these plugins declare, in order.
     var catalog: KindCatalog { KindCatalog(extensions: map(\.shared)) }
 
+    /// The plugins input's own nodes at `place`: each switchable plugin that runs features there, placed with its
+    /// declarations, its features mounted while it is on. A plugin whose features the tree places itself runs none
+    /// here (its `features` are empty). The Plugins screens list what this places with no change of their own.
+    @MainActor func placedFeatures(at place: ReaderPlace, enabled: (PluginDescriptor) -> Bool) -> [FeatureNode] {
+        compactMap { plugin in
+            guard let descriptor = plugin.shared.plugin else { return nil }
+            let features = plugin.features(at: place)
+            guard !features.isEmpty else { return nil }
+            return FeatureNode.plugin(descriptor, enabled: enabled(descriptor), declares: plugin.shared.declarations) {
+                features
+            }
+        }
+    }
+
     /// What the extensions of `plugin` among these declare wherever the tree places it: their kinds and the kinds
     /// they add to. The tree passes these with the plugin's node, so a place knows them before anything loads.
     func declarations(of plugin: PluginDescriptor) -> [PluginDeclaration] {

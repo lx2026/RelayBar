@@ -28,7 +28,7 @@ final class RealmPluginTests: XCTestCase {
                 FeatureNode.realm("beta") { readers("beta", on: beta) }
             }]
         }
-        let composer = PluginComposer(runtime: runtime, plugins: [plugin], isEnabled: { _ in true }, setEnabled: { _, _ in })
+        let composer = PluginComposer(runtime: runtime, isEnabled: { _ in true }, setEnabled: { _, _ in })
         try runtime.set(tree())
         await runtime.settled()
         for realm in ["alpha", "alpha/beta"] {
@@ -44,8 +44,9 @@ final class RealmPluginTests: XCTestCase {
         let failed = FeatureGraph.Node(id: "alpha/beta/readers/preview", name: "preview", parent: "alpha/beta/readers",
                                        container: "alpha/beta", isContainer: false, phase: .failed("unavailable"),
                                        generation: 1, needs: [], offers: [], plugin: plugin.id)
-        let snapshot = PluginComposer(graph: FeatureGraph(nodes: runtime.graph.nodes.map { $0.id == failed.id ? failed : $0 }, edges: []),
-                                      plugins: [plugin], enabled: [plugin.id])
+        let snapshot = PluginComposer(graph: FeatureGraph(nodes: runtime.graph.nodes.map { $0.id == failed.id ? failed : $0 }, edges: [],
+                                                          placements: runtime.graph.placements),
+                                      enabled: [plugin.id])
         XCTAssertEqual(snapshot.trouble(of: plugin), failed)
         try runtime.set(tree(alpha: false))
         await runtime.settled()

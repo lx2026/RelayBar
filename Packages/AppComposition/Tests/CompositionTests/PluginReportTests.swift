@@ -39,7 +39,7 @@ final class PluginReportTests: XCTestCase {
         }
         try runtime.set(tree(true))
         await runtime.settled()
-        let composer = PluginComposer(runtime: runtime, plugins: [saver], isEnabled: { _ in true }, setEnabled: { _, _ in })
+        let composer = PluginComposer(runtime: runtime, isEnabled: { _ in true }, setEnabled: { _, _ in })
 
         let report = composer.report(of: saver)
         XCTAssertEqual(report.places.map(\.realm), ["host"])
@@ -77,7 +77,7 @@ final class PluginReportTests: XCTestCase {
             }
         }
         await runtime.settled()
-        let composer = PluginComposer(runtime: runtime, plugins: [saver], isEnabled: { _ in true }, setEnabled: { _, _ in })
+        let composer = PluginComposer(runtime: runtime, isEnabled: { _ in true }, setEnabled: { _, _ in })
         let report = composer.report(of: saver)
         XCTAssertEqual(report.places.first?.realm, nil)
         XCTAssertEqual(report.places.first?.nodes.map(\.state), [.running])

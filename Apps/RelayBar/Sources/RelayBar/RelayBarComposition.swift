@@ -457,9 +457,14 @@ final class RelayBarComposition: ObservableObject {
         if reader == nil { Task { await startReaderClosed() } }
     }
 
-    /// The Plugins window's state: the one catalog over the live feature graph.
+    /// The Plugins window's state over the live feature graph. The plugins it shows are those the trees place: where
+    /// RelayBar's tree function and the reader's declare them, read without running either, so the reader's plugins are
+    /// listed before the reader runs, then any other the running tree places.
     func makePluginComposer() -> PluginComposer {
-        PluginComposer(runtime: runtime, plugins: plugins, isEnabled: { [weak self] plugin in
+        let chosen = preferences.peek() ?? preferences.value
+        let placements = tree(chosen).pluginPlacements
+            + ReaderComposition.declaredPlacements(chosen.plugins, readerPlugins: Self.readerPlugins, at: Self.readerID)
+        return PluginComposer(runtime: runtime, placements: placements, isEnabled: { [weak self] plugin in
             self?.isPluginEnabled(plugin) ?? false
         }, setEnabled: { [weak self] plugin, enabled in
             try await self?.setPlugin(plugin, enabled: enabled)
@@ -495,7 +500,8 @@ final class RelayBarComposition: ObservableObject {
     /// Stored with RelayBar's preferences, then applied: a reader plugin applies now if the reader runs, its window open
     /// or closed, otherwise when it first opens.
     func setPlugin(_ plugin: PluginDescriptor, enabled: Bool) async throws {
-        guard plugins.contains(where: { $0.id == plugin.id }) else { throw CompositionError("Unknown plugin.") }
+        guard plugins.contains(where: { $0.id == plugin.id }) || runtime.placements.contains(where: { $0.plugin.id == plugin.id })
+        else { throw CompositionError("Unknown plugin.") }
         try await update { $0.plugins.set(plugin, enabled: enabled) }
     }
 }

@@ -34,7 +34,10 @@ enum MobilePluginFixture {
         PluginDescriptor(id: "table", title: "Table Preview", summary: "Shows CSV and TSV files as tables.",
                          symbol: "tablecells", isOnByDefault: true, group: "Previews")
     ]
-    static func group(_ plugin: PluginDescriptor) -> String { plugin.group }
+    /// Where an app's tree function declares the two preview plugins: placed app-wide, mounted in no realm here.
+    static let declared = catalog.filter { $0.id != network.id }.map {
+        PluginPlacement(plugin: $0, realm: nil, isEnabled: true, isActive: true)
+    }
 
     static func runtime() async throws -> FeatureRuntime {
         let runtime = FeatureRuntime()
@@ -57,11 +60,11 @@ final class MobilePluginTests: XCTestCase {
         let runtime = try await MobilePluginFixture.runtime()
         var choices: [String: PluginHostChoice] = [:]
         let plugin = MobilePluginFixture.network
-        let composer = PluginComposer(runtime: runtime, plugins: MobilePluginFixture.catalog,
+        let composer = PluginComposer(runtime: runtime, placements: MobilePluginFixture.declared,
                                       globalChoice: { _ in true }, setEnabled: { _, _ in },
                                       hostChoice: { _, realm in choices[realm] ?? .inherit },
                                       setHostChoice: { _, realm, choice in choices[realm] = choice })
-        let groups = composer.groups(by: MobilePluginFixture.group)
+        let groups = composer.groups
         XCTAssertEqual(groups.map(\.title), ["Previews", "Network"])
         XCTAssertEqual(groups.map { $0.plugins.map(\.id) }, [["notebook", "table"], ["network"]])
         let members = composer.members(of: plugin)
@@ -87,8 +90,7 @@ final class MobilePluginTests: XCTestCase {
         let runtime = try await MobilePluginFixture.runtime()
         let network = MobilePluginFixture.network
         let notebook = MobilePluginFixture.catalog[0]
-        let composer = PluginComposer(runtime: runtime, plugins: MobilePluginFixture.catalog,
-                                      globalChoice: { _ in true }, setEnabled: { _, _ in },
+        let composer = PluginComposer(runtime: runtime, globalChoice: { _ in true }, setEnabled: { _, _ in },
                                       hostChoice: { _, _ in .inherit }, setHostChoice: { _, _, _ in })
         let routes = try XCTUnwrap(composer.node("studio/routes"))
         let page = try XCTUnwrap(composer.node("studio/page"))
@@ -121,7 +123,7 @@ final class MobilePluginTests: XCTestCase {
             }
         })
         await runtime.settled()
-        let composer = PluginComposer(runtime: runtime, plugins: [saver], globalChoice: { _ in true }, setEnabled: { _, _ in },
+        let composer = PluginComposer(runtime: runtime, globalChoice: { _ in true }, setEnabled: { _, _ in },
                                       hostChoice: { _, realm in choices[realm] ?? .inherit },
                                       setHostChoice: { _, realm, choice in choices[realm] = choice })
         XCTAssertEqual(composer.alsoUnloads(with: saver), ["studio/files", "studio/page", "laptop/files", "laptop/page"])
@@ -149,8 +151,7 @@ final class MobilePluginTests: XCTestCase {
         let plugin = MobilePluginFixture.network
         var global: Bool?
         var hosts: [String: PluginHostChoice] = [:]
-        let composer = PluginComposer(runtime: FeatureRuntime(), plugins: [plugin],
-                                      globalChoice: { _ in global }, setEnabled: { _, on in global = on },
+        let composer = PluginComposer(runtime: FeatureRuntime(), globalChoice: { _ in global }, setEnabled: { _, on in global = on },
                                       hostChoice: { _, realm in hosts[realm] ?? .inherit },
                                       setHostChoice: { _, realm, choice in hosts[realm] = choice == .inherit ? nil : choice })
         func state(_ on: Bool, _ source: PluginEffectiveState.Source) {
@@ -175,7 +176,7 @@ final class MobilePluginTests: XCTestCase {
         let plugin = MobilePluginFixture.network
         let log = Log()
         var stored = PluginHostChoice.inherit
-        let composer = PluginComposer(runtime: FeatureRuntime(), plugins: [plugin], globalChoice: { _ in nil },
+        let composer = PluginComposer(runtime: FeatureRuntime(), globalChoice: { _ in nil },
                                       setEnabled: { _, _ in }, hostChoice: { _, _ in stored },
                                       setHostChoice: { _, _, choice in
                                           log.events.append(choice.rawValue)
@@ -201,7 +202,9 @@ final class MobilePluginTests: XCTestCase {
         let runtime = FeatureRuntime()
         let plugin = MobilePluginFixture.network
         let log = Log()
-        let composer = PluginComposer(runtime: runtime, plugins: [plugin], isEnabled: { _ in false },
+        let composer = PluginComposer(runtime: runtime,
+                                      placements: [PluginPlacement(plugin: plugin, realm: nil, isEnabled: false, isActive: false)],
+                                      isEnabled: { _ in false },
                                       setEnabled: { _, _ in
                                           await log.wait("write")
                                           throw CocoaError(.fileWriteUnknown)

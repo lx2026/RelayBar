@@ -1,3 +1,4 @@
+import Composition
 import Foundation
 import ReaderCore
 import XCTest
@@ -16,6 +17,19 @@ enum SampleKindPlugin {
   static let addition = KindAddition(id: "test-sample-addition", kind: "image", extensions: [addedExt])
   static let plugin = ReaderPlugin(shared: ReaderExtension(id: "test-sample", kinds: [kind], additions: [addition]))
 
+  /// A switchable plugin of the test target, mounted through the same plugins input: a feature of its own in each
+  /// place the reader runs, offering a typing field. The Plugins screens list it, with what it offers, from the
+  /// placements and stamps the runtime reports, with no change to any screen.
+  static let switchable = PluginDescriptor(
+    id: "test-sample-switch", title: "Sample Switch", summary: "A plugin only the tests define.", symbol: "testtube.2",
+    isOnByDefault: true, group: "Tests")
+  static let field = "test-sample-field"
+  static let screenPlugin = ReaderPlugin(
+    shared: ReaderExtension(id: "test-sample-screen", plugin: switchable) { place in
+      // One field per place: the key is seen from nested places, so each gives its own id.
+      [FeatureNode("test-sample.field") { SampleField(id: place == .localRoot ? field : "\(field) \(place)") }]
+    })
+
   /// Fails when a production source names the plugin, its kind or its extension.
   static func assertNoProductionFileNamesIt(sources: URL, file: StaticString = #filePath, line: UInt = #line) throws {
     let files = FileManager.default.enumerator(at: sources, includingPropertiesForKeys: nil)?
@@ -27,5 +41,14 @@ enum SampleKindPlugin {
         XCTAssertFalse(text.contains(name), "\(url.lastPathComponent) names \(name)", file: file, line: line)
       }
     }
+  }
+}
+
+/// The test-only plugin's feature: it gives one typing field while it runs.
+struct SampleField: Feature {
+  let id: String
+  @Contribute(ReaderKeys.TypingFields.self) var fields
+  @MainActor func run(_ context: FeatureContext) async throws {
+    try fields.add(TypingFieldEntry(TypingField(identifier: id, leavesOn: [])))
   }
 }

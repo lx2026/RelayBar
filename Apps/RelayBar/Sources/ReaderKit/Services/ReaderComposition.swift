@@ -535,7 +535,7 @@ public final class ReaderComposition: ObservableObject {
 
     /// Thumbnails, metadata, the enabled preview formats and, while its plugin is on, Prompt Search's text source:
     /// the same nodes at the root (this Mac) and inside the remote realm (RelayBar).
-    private func mediaNodes(_ document: ReaderPreferenceDocument, _ plugins: PluginChoices) -> [FeatureNode] {
+    private func mediaNodes(_ document: ReaderPreferenceDocument, _ plugins: PluginChoices, at place: ReaderPlace) -> [FeatureNode] {
         let operations = media.operations, registries = registries
         var nodes = [
             FeatureNode("thumbnails") { ThumbnailsFeature(operations: operations) },
@@ -556,8 +556,18 @@ public final class ReaderComposition: ObservableObject {
             }
             if base.id == "video" { nodes.append(FeatureNode("playback.video") { VideoPlaybackFormat(descriptor: current) }) }
         }
+        return nodes + Self.mediaNodes(plugins, readerPlugins: self.plugins, kinds: kinds, at: place)
+    }
+
+    /// The plugins' nodes among the media nodes, at the root and in the remote realm alike: More Image Formats, Notebook
+    /// Preview, Table Preview, Prompt Search, then each plugin of the plugins input that runs features there. Static, so
+    /// the plugins' places are read without an opening (`declaredPlacements`).
+    @MainActor
+    static func mediaNodes(_ plugins: PluginChoices, readerPlugins: [ReaderPlugin], kinds: KindCatalog,
+                           at place: ReaderPlace) -> [FeatureNode] {
+        var nodes: [FeatureNode] = []
         nodes.append(.plugin(ReaderPlugins.moreImages, enabled: plugins.isEnabled(ReaderPlugins.moreImages),
-                             declares: self.plugins.declarations(of: ReaderPlugins.moreImages)) {
+                             declares: readerPlugins.declarations(of: ReaderPlugins.moreImages)) {
             FeatureNode("preview.more-images") { [kinds] in MoreImageFormatsFeature(kinds: kinds) }
         })
         // Notebooks and tables, each rendered while its plugin is on (Notebook Preview, Table Preview). The file keeps
@@ -578,7 +588,36 @@ public final class ReaderComposition: ObservableObject {
         nodes.append(.plugin(ReaderPlugins.promptSearch, enabled: plugins.isEnabled(ReaderPlugins.promptSearch)) {
             FeatureNode("prompt-search") { [kinds] in PromptSearchFeature(kinds: kinds) }
         })
+        nodes += readerPlugins.placedFeatures(at: place, enabled: plugins.isEnabled)
         return nodes
+    }
+
+    /// Where the reader's tree places each plugin, read before any opening exists, as `tree` places it: Comments at the
+    /// root and in the remote realm, and the media plugins in both. Only the plugin nodes are here, with nothing to
+    /// build: a placement needs none. A test holds this to the placements of the running reader.
+    @MainActor @FeatureTreeBuilder
+    static func tree(placing plugins: PluginChoices, readerPlugins: [ReaderPlugin]) -> [FeatureNode] {
+        let kinds = KindCatalog(extensions: readerPlugins.map(\.shared))
+        FeatureNode.plugin(ReaderPlugins.comments, enabled: plugins.isEnabled(ReaderPlugins.comments),
+                           declares: [.declare(ReaderDeclarations.Comments.self, true)]) {}
+        mediaNodes(plugins, readerPlugins: readerPlugins, kinds: kinds, at: .localRoot)
+        FeatureNode.realm("remote") {
+            mediaNodes(plugins, readerPlugins: readerPlugins, kinds: kinds, at: .remoteRealm)
+            FeatureNode.plugin(ReaderPlugins.comments, enabled: plugins.isEnabled(ReaderPlugins.comments),
+                               declares: [.declare(ReaderDeclarations.Comments.self, true)]) {}
+        }
+    }
+
+    /// The reader's placements as they will be when it is mounted under the node at `path`: what an app's Plugins
+    /// screen lists for the reader while no reader runs.
+    @MainActor
+    public static func declaredPlacements(_ plugins: PluginChoices, readerPlugins: [ReaderPlugin],
+                                          at path: String?) -> [PluginPlacement] {
+        tree(placing: plugins, readerPlugins: readerPlugins).pluginPlacements.map { placement in
+            PluginPlacement(plugin: placement.plugin, realm: placement.realm.map { realm in path.map { "\($0)/\(realm)" } ?? realm },
+                            isEnabled: placement.isEnabled, isActive: placement.isActive,
+                            declarations: placement.declarations)
+        }
     }
 
     /// The whole tree, decided in one place from the preference document and whether the catalog is open.
@@ -607,7 +646,7 @@ public final class ReaderComposition: ObservableObject {
                            declares: [.declare(ReaderDeclarations.Comments.self, true)]) {
             FeatureNode("comments") { CommentsFeature(makeStorage: storage) }
         }
-        mediaNodes(document, plugins)
+        mediaNodes(document, plugins, at: .localRoot)
 
         if let fixedSession {
             FeatureNode("relay.link") { FixedSessionFeature(fixed: fixedSession) }
@@ -617,7 +656,7 @@ public final class ReaderComposition: ObservableObject {
         FeatureNode("remote.access") { RemoteAccessFeature() }
         FeatureNode.realm("remote", isolating: ReaderServices.isolatedInRemoteRealm) {
             FeatureNode("source") { RemoteSourceFeature() }
-            mediaNodes(document, plugins)
+            mediaNodes(document, plugins, at: .remoteRealm)
             FeatureNode("metadata-helper") { HelperMetadataFeature(operations: operations) }
             FeatureNode("originals") { OriginalsFeature() }
             FeatureNode("library") { RemoteLibraryFeature() }

@@ -119,7 +119,7 @@ final class KernelReviewTests: XCTestCase {
                 || reason.contains("also given by a"), reason)
             XCTAssertEqual(runtime.contributions(Tools.self).all.map(\.contributor), ["a"])
 
-            let composer = PluginComposer(runtime: runtime, plugins: [early, late], isEnabled: { _ in true },
+            let composer = PluginComposer(runtime: runtime, isEnabled: { _ in true },
                                           setEnabled: { _, _ in })
             XCTAssertNil(composer.trouble(of: early))
             XCTAssertEqual(composer.trouble(of: late)?.id, "b", "The refused plugin shows its failure")
