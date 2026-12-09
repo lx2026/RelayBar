@@ -163,13 +163,13 @@ struct StartPageView: View {
         Button("Clear Recent Locations…", role: .destructive) { clearingRecents = true }
       }
       if case .host(let source) = row.destination {
-        Button("Add Path…") { store.presentAddPath(host: source) }.disabled(store.mutations.isFileOperation)
+        Button("Add Path…") { store.presentAddPath(host: source) }.disabled(store.fileWork.isFileOperation)
         if !store.remoteLocations.isEmpty {
           Button("Clear Recent Locations…", role: .destructive) { clearingRecents = true }
         }
         if store.removableHosts.contains(source.id) {
           Divider()
-          Button("Remove Saved Host…", role: .destructive) { removal = source }.disabled(store.mutations.isFileOperation)
+          Button("Remove Saved Host…", role: .destructive) { removal = source }.disabled(store.fileWork.isFileOperation)
         }
       }
     }
@@ -209,7 +209,7 @@ struct StartPageView: View {
   private func enabled(_ row: QuickOpenRow) -> Bool {
     switch row.destination {
     case .recent, .recentFile(.local, _): store.canOpenLocalFolder
-    default: !store.mutations.isFileOperation
+    default: !store.fileWork.isFileOperation
     }
   }
   private func selectFirst() { selection = content.firstSelection }
@@ -336,7 +336,7 @@ struct AddPathSheet: View {
   private var selection: String? { list.flatMap { StartPage.pathSelection($0, chosen: chosen) } }
   private var target: String { StartPage.pathToOpen(path, selected: selection) }
   /// Open is enabled only for a host and an absolute path.
-  var canOpen: Bool { StartPage.canAddPath(source, target) && !store.mutations.isFileOperation && opening == nil }
+  var canOpen: Bool { StartPage.canAddPath(source, target) && !store.fileWork.isFileOperation && opening == nil }
 
   var body: some View {
     VStack(alignment: .leading, spacing: 17) {
@@ -357,7 +357,7 @@ struct AddPathSheet: View {
                 if !sources.contains(where: { $0.id == host }) { host = sources.first?.id }
               }
           }
-          Button("Add Host…") { addingHost = true }.disabled(store.mutations.isFileOperation)
+          Button("Add Host…") { addingHost = true }.disabled(store.fileWork.isFileOperation)
         }
       }
       VStack(alignment: .leading, spacing: 6) {

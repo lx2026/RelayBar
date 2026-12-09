@@ -260,7 +260,7 @@ final class LibrarySearchEngineTests: XCTestCase {
     let quickMeter = StallMeter()
     quickMeter.start()
     let quickStart = ContinuousClock.now
-    let quick = try await store.quickOpenRows("fl9999", files: .init(lists: [files], rootID: rootID))
+    let quick = try await store.searchState.quickOpenRows("fl9999", files: .init(lists: [files], rootID: rootID))
     await quickMeter.stop()
     XCTAssertLessThan(quickStart.duration(to: .now), .seconds(4))
     XCTAssertLessThan(elapsed, .seconds(5))

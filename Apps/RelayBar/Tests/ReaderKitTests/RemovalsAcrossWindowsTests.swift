@@ -90,7 +90,7 @@ final class RemovalsAcrossWindowsTests: XCTestCase {
     XCTAssertTrue(store.mutations.canDelete)
     store.mutations.deleteSelected()
     try await waitUntil(seconds: 60, failing: "the delete did not finish") {
-      !store.mutations.isFileOperation && store.mutations.deletionHidden.isEmpty && store.notice?.message == "1 deleted"
+      !store.fileWork.isFileOperation && store.mutations.deletionHidden.isEmpty && store.notice?.message == "1 deleted"
     }
   }
 
@@ -122,7 +122,7 @@ final class RemovalsAcrossWindowsTests: XCTestCase {
     XCTAssertEqual(b.folderFileCount, 3, "its count")
     XCTAssertEqual(b.kindCounts.values.reduce(0, +) > 0, true)
     XCTAssertFalse(b.searchState.searchFiles().lists.joined().contains { $0.name == "x.md" }, "what search reads")
-    let rows = try await b.quickOpenRows("x.md")
+    let rows = try await b.searchState.quickOpenRows("x.md")
     XCTAssertFalse(rows.contains { $0.title == "x.md" }, "Quick Open")
     var seen: Set<String> = []
     for _ in 0..<6 { b.navigate(by: 1); seen.insert(b.selectedPhoto?.name ?? "") }
@@ -146,16 +146,16 @@ final class RemovalsAcrossWindowsTests: XCTestCase {
     b.selectFolder("/r/b")
     try await waitUntil(seconds: 60, failing: "B did not show /r/b") { b.visiblePhotos.map(\.name) == ["y.md"] }
     await b.searchState.prepareQuickOpen()
-    let before = try await b.quickOpenRows("x.md")
+    let before = try await b.searchState.quickOpenRows("x.md")
     XCTAssertTrue(before.contains { $0.title == "x.md" }, "B's Quick Open offers the host's file")
 
     let a = await window(library, catalog: catalog, path: "/r/a")
     try await delete("x.md", in: a)
     host.set("/r/a", files: [])
     await b.searchState.prepareQuickOpen()
-    let after = try await b.quickOpenRows("x.md")
+    let after = try await b.searchState.quickOpenRows("x.md")
     XCTAssertFalse(after.contains { $0.title == "x.md" }, "nor after A deleted it, though the names are still kept")
-    let other = try await b.quickOpenRows("y.md")
+    let other = try await b.searchState.quickOpenRows("y.md")
     XCTAssertTrue(other.contains { $0.title == "y.md" }, "The other names stay")
     withExtendedLifetime(catalog) {}
   }

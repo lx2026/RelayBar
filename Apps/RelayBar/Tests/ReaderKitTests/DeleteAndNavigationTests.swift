@@ -118,12 +118,12 @@ final class DeleteAndNavigationTests: XCTestCase {
       store.updateGridSelection([photo.id], currentID: photo.id)
       store.mutations.deleteSelected()
       try await gate.waitFor()
-      XCTAssertTrue(store.mutations.isFileOperation)
+      XCTAssertTrue(store.fileWork.isFileOperation)
       store.showStartPage()
       XCTAssertEqual(store.remotePath, "/photos")
-      XCTAssertTrue(store.mutations.isFileOperation)
+      XCTAssertTrue(store.fileWork.isFileOperation)
       await gate.releaseAll()
-      try await waitUntil { !store.mutations.isFileOperation }
+      try await waitUntil { !store.fileWork.isFileOperation }
     }
   }
 
@@ -148,7 +148,7 @@ final class DeleteAndNavigationTests: XCTestCase {
       XCTAssertEqual(calls, 0)
       await clock.fire()
       for _ in 0..<400 {
-        if await fixture.deleteCalls == 1, !store.mutations.isFileOperation { break }
+        if await fixture.deleteCalls == 1, !store.fileWork.isFileOperation { break }
         try await Task.sleep(for: .milliseconds(5))
       }
       let actions = await fixture.actions, files = await fixture.files
@@ -210,7 +210,7 @@ final class DeleteAndNavigationTests: XCTestCase {
       XCTAssertEqual(store.notice?.message, "Deleting 2 files…")
       await clock.fire()
       for _ in 0..<400 {
-        if await fixture.deleteCalls == 1, !store.mutations.isFileOperation { break }
+        if await fixture.deleteCalls == 1, !store.fileWork.isFileOperation { break }
         try await Task.sleep(for: .milliseconds(5))
       }
       let calls = await fixture.deleteCalls, actions = await fixture.actions

@@ -7,20 +7,48 @@ import RemoteHostContracts
 
 /// The library search behind the column's field: its query and results after the kind and pinned filters, the text
 /// it has read, the focus requests of the field and the results list, the result being opened, and the names Quick
-/// Open finds on a host. What it needs of the window it asks through `LibrarySearchContext`.
+/// Open finds on a host, and the rows Quick Open offers. What it needs of the window it asks through
+/// `LibrarySearchContext`. A call that arrives after the window has gone does nothing.
 @MainActor public final class LibrarySearchState: ObservableObject {
-  private weak var context: (any LibrarySearchContext)?
-  private var host: any LibrarySearchContext { context! }
-  private weak var operationState: (any DeletionVisibility)?
-  /// The file operations: a search waits while one runs, and leaves out what a remote Delete is waiting to send.
-  private var operations: any DeletionVisibility { operationState! }
-  private weak var scanState: (any SearchScans)?
-  /// The scans: a search on this Mac needs the whole-library scan, reads what its index found, and says how far it got.
-  private var scans: any SearchScans { scanState! }
-  init() {}
-  func attach(_ context: any LibrarySearchContext, operations: any DeletionVisibility, scans: any SearchScans) {
-    self.context = context; operationState = operations; scanState = scans
+  private(set) weak var context: (any LibrarySearchContext)?
+  /// The file operations' busy state: a search waits while one runs.
+  private let work: FileWork
+  private weak var deletionState: (any DeletionVisibility)?
+  private(set) weak var scanState: (any SearchScans)?
+  init(work: FileWork) { self.work = work }
+  /// `deletions`: a search leaves out what a remote Delete is waiting to send. `scans`: a search on this Mac needs the
+  /// whole-library scan, reads what its index found, and says how far it got.
+  func attach(_ context: any LibrarySearchContext, deletions: any DeletionVisibility, scans: any SearchScans) {
+    self.context = context; deletionState = deletions; scanState = scans
     search.onChange = { [weak self] in self?.searchChanged() }
+    scanFinished = scans.finishedLibraryScans.sink { [weak self] in self?.prepareForSearch() }
+  }
+  private var scanFinished: AnyCancellable?
+  /// Whether the scans were last told a search is active.
+  private var toldScansActive = false
+  /// Whether a query is typed; the scans and the window ask it.
+  var isSearchActive: Bool { search.isActive }
+  /// The library's files changed: the search takes the change in.
+  func filesChanged() { search.filesChanged() }
+  /// The library on show was listed again: the query runs again over it.
+  func searchAgain() {
+    guard search.isActive else { return }
+    search.setQuery(search.query, provider: currentSearchProvider())
+  }
+  /// What the host can tell changed: the search reads the library again.
+  func restartSearch() { search.restart() }
+  /// The window closes: the search ends.
+  func endSearch() { search.clear() }
+  /// While a search is active, every file it found, before the filters.
+  var foundFiles: [PhotoItem] {
+    guard search.isActive else { return [] }
+    let progress = search.state.progress
+    return (progress.nameHits + progress.textHits).map(\.photo)
+  }
+  /// The whole-library scan finished: the reading a search needs is made ready, unless a search runs.
+  func prepareForSearch() {
+    guard !search.isActive else { return }
+    (currentSearchProvider() as? FileListSearch)?.prepare()
   }
   /// The filters, the pinned files or the library changed: the results are filtered again when next asked for.
   func invalidateResults() { searchResultsCache = nil }
@@ -41,7 +69,7 @@ import RemoteHostContracts
   public let search = LibrarySearch()
   /// The names a host's index gave Quick Open, with when they were asked for (`asked`) and the time their freshness is
   /// counted from (`time`).
-  var hostNames: (grant: UUID, time: Date, asked: Date, index: HostNames, files: [QuickName], folders: [QuickName], paths: Set<String>)?
+  private(set) var hostNames: (grant: UUID, time: Date, asked: Date, index: HostNames, files: [QuickName], folders: [QuickName], paths: Set<String>)?
   @Published public internal(set) var namesRevision = 0
   @Published public internal(set) var namesIssue: String?
   @Published public internal(set) var fetchingNames = false
@@ -53,7 +81,10 @@ import RemoteHostContracts
   /// True while a query is typed: the results list replaces the tree.
   public var isSearching: Bool { search.isActive }
   /// True while a library is on show, so there is something to search.
-  public var isSearchAvailable: Bool { !host.isClosing && host.activeRootID != nil && !host.rootUnavailable }
+  public var isSearchAvailable: Bool {
+    guard let host = context else { return false }
+    return !host.isClosing && host.activeRootID != nil && !host.rootUnavailable
+  }
   /// Increases each time the search field is asked to take the keyboard focus.
   @Published public private(set) var searchFocusRequests = 0
   /// Increases each time the results list is asked to take the keyboard focus, as Down Arrow in the field does.
@@ -70,7 +101,7 @@ import RemoteHostContracts
   var resultToken = UUID()
   @Published var openedSearchResult: PhotoItem.ID?
   public var searchRevealRequest: UUID? {
-    openedSearchResult != nil && openedSearchResult == host.selectionID ? resultToken : nil
+    openedSearchResult != nil && openedSearchResult == context?.selectionID ? resultToken : nil
   }
 
   /// The ids of the text sources library search last read from; text from one that has gone leaves memory.
@@ -82,6 +113,7 @@ import RemoteHostContracts
   public var searchResultCount: Int { searchResultSet.count }
   var searchResultSet: (hits: [SearchHit], count: Int, kinds: [FileTypeFilter: Int]) {
     if let searchResultsCache { return searchResultsCache }
+    guard let host = context else { return ([], 0, [:]) }
     let stage = ReaderStage.start()
     defer { ReaderStage.end("filteredCounts", stage) }
     let progress = search.state.progress, limit = Self.searchResultLimit
@@ -99,7 +131,7 @@ import RemoteHostContracts
     let index = host.folderIndex
     lists: for list in [progress.nameHits, progress.textHits].map({ index?.leavingOutRemovals($0) { $0.photo } ?? $0 }) {
       for found in list {
-        if !operations.deletionHidden.isEmpty, operations.isHiddenForDeletion(found.photo) { continue }
+        if let deletions = deletionState, !deletions.deletionHidden.isEmpty, deletions.isHiddenForDeletion(found.photo) { continue }
         let photo = host.displayed(found.photo)
         if let pinned, host.favorites.contains(photo.favoriteID) != pinned { continue }
         if totals == nil {
@@ -119,13 +151,13 @@ import RemoteHostContracts
   /// previous results kept until the new ones arrive. Typing never changes the file on show. An empty query ends the
   /// search. The first search of a library on this Mac starts the whole-library scan if it has not run.
   public func setSearchQuery(_ query: String) {
-    guard !host.isClosing, !operations.isFileOperation, query != searchQuery, isSearchAvailable else { return }
+    guard let host = context, !host.isClosing, !work.isFileOperation, query != searchQuery, isSearchAvailable else { return }
     guard !query.isEmpty else { clearSearch(); return }
     openedSearchResult = nil
     resultToken = UUID()
     let starting = !search.isActive
     search.setQuery(query, provider: currentSearchProvider(), remote: host.isRemote)
-    if starting, !host.isRemote { scans.requestLibraryScan() }
+    if starting, !host.isRemote { scanState?.requestLibraryScan() }
   }
   /// Ends the search: the results list gives way to the tree, which marks the file on show.
   public func clearSearch() {
@@ -133,7 +165,7 @@ import RemoteHostContracts
     resultToken = UUID()
     openedSearchResult = nil
     search.clear()
-    host.ensureValidSelection(reload: false)
+    context?.ensureValidSelection(reload: false)
   }
   /// Asks the search field to take the keyboard focus.
   public func focusSearch() {
@@ -149,7 +181,7 @@ import RemoteHostContracts
   /// link between documents: its folder is listed in the tree first, which also works for a folder the tree has not
   /// listed yet, so the tree marks the file when the search ends.
   public func openSearchResult(_ hit: SearchHit) {
-    host.openSearchFile(id: hit.id, folder: hit.photo.folderRelativePath, fallback: hit.photo, missing: nil)
+    context?.openSearchFile(id: hit.id, folder: hit.photo.folderRelativePath, fallback: hit.photo, missing: nil)
   }
 
 
@@ -158,6 +190,7 @@ import RemoteHostContracts
   /// the list shows, the line under it.
   public var searchSummary: SearchSummary {
     let state = search.state, count = searchResultCount
+    guard let host = context, let scans = scanState else { return SearchSummary(line: "", notices: [], more: nil) }
     let results = count == 1 ? "1 result" : "\(count.formatted()) results"
     let growing = host.isRemote ? scans.isScanningSubfolders : scans.libraryScan.isScanning && scans.libraryScan.rootID == host.activeRootID
     let line: String
@@ -197,13 +230,14 @@ import RemoteHostContracts
   }
   /// What a result at the library's top level shows for its folder: the library's name, as the tree's root row does.
   public var searchRootLabel: String {
+    guard let host = context else { return "" }
     guard let tree = host.remoteFolders else { return host.rootName }
     return tree.rootPath == "/" ? "/" : (tree.rootPath as NSString).lastPathComponent
   }
   /// While a search is active and the file on show is one of its text matches: the query's words and the line of
   /// the file's first match, for the document view to mark and scroll to. Nil otherwise.
   public var searchMarks: SearchMarks? {
-    guard search.isActive, let id = host.selectionID, let hit = search.textHit(id), case .text(_, let line) = hit.match else { return nil }
+    guard search.isActive, let id = context?.selectionID, let hit = search.textHit(id), case .text(_, let line) = hit.match else { return nil }
     return SearchMarks(words: search.query.split(whereSeparator: \.isWhitespace).map(String.init), line: line)
   }
 
@@ -214,15 +248,20 @@ import RemoteHostContracts
   /// The search's query or results changed: the list is recomputed. Neither the file on show nor the checked files
   /// change here; the actions reach only the checked files the results show.
   func searchChanged() {
+    if search.isActive != toldScansActive {
+      toldScansActive = search.isActive
+      scanState?.searchActivityChanged(toldScansActive)
+    }
     if shownResultRevision != search.resultRevision {
       shownResultRevision = search.resultRevision
-      host.searchResultsChanged()
+      context?.searchResultsChanged()
       searchResultsCache = nil
     }
     objectWillChange.send()
   }
   /// Reuse the provider until the library or its host grant changes.
   func currentSearchProvider() -> any LibrarySearchProvider {
+    guard let host = context else { return FileListSearch(cache: searchText, files: { .init(lists: []) }, sources: { SearchSources() }) }
     let locationKey = "\(host.isRemote ? "remote" : "local")|\(host.activeRootID?.uuidString ?? "")"
     let library = host.remoteFolders?.reviewLibrary
     let key = locationKey + (library?.id.uuidString ?? "")
@@ -239,18 +278,22 @@ import RemoteHostContracts
   /// Every file of the library the store knows: on this Mac what the tree listed and the whole-library scan found;
   /// remotely the folder on show, a Subfolders scan's files and every folder listing still cached.
   func searchFiles() -> FileListSearch.Files {
+    guard let host = context else { return .init(lists: []) }
     if let tree = host.remoteFolders {
       return .init(lists: [host.photos] + tree.cachedListings, root: tree.rootPath, rootID: host.activeRootID)
     }
-    return .init(lists: [host.photos], rootID: host.activeRootID, skipped: scans.scanIndex.rootID == host.activeRootID ? scans.scanIndex.skipped : [])
+    let index = scanState?.scanIndex
+    return .init(lists: [host.photos], rootID: host.activeRootID, skipped: index?.rootID == host.activeRootID ? index?.skipped ?? [] : [])
   }
   /// The text search reads besides names: Markdown and plain text, and with Prompt Search on an image's companions
   /// and PNG text. A capable host reads its own documents during the walk.
   private func searchSources() -> SearchSources {
-    searchSources(remote: host.isRemote, reviewLibrary: host.remoteFolders?.reviewLibrary != nil)
+    guard let host = context else { return SearchSources() }
+    return searchSources(remote: host.isRemote, reviewLibrary: host.remoteFolders?.reviewLibrary != nil)
   }
   /// The sources for a library on this Mac, or on a host, which reads text only when it can review its files.
   func searchSources(remote: Bool, reviewLibrary: Bool) -> SearchSources {
+    guard let host = context else { return SearchSources() }
     if remote {
       guard reviewLibrary else { return SearchSources() }
       return host.previews.runtime.service(ReaderServices.Search.self, realm: host.previews.remoteRealm)?.current ?? SearchSources()
@@ -259,7 +302,7 @@ import RemoteHostContracts
   }
   /// A text source came, went or was replaced. Text from a source that has gone is dropped from memory.
   func searchSourcesChanged(_ ids: [String]) {
-    guard !host.isClosing else { return }
+    guard let host = context, !host.isClosing else { return }
     let current = Set(ids)
     for gone in searchTextSources.subtracting(current) { searchText.removeAll(from: gone) }
     searchTextSources = current
@@ -270,13 +313,13 @@ import RemoteHostContracts
     invalidateQuickNames()
     resultToken = UUID()
     openedSearchResult = nil
-    if search.isActive { host.documentRenderer.find.clearLibraryMarks() }
+    if search.isActive { context?.documentRenderer.find.clearLibraryMarks() }
     search.clear()
     searchProvider = nil
   }
   /// Files the reader removed are dropped from the results at once, before the search takes the change in.
   func dropFromSearch(_ ids: Set<PhotoItem.ID>) {
-    if host.isRemote && !ids.isEmpty { invalidateQuickNames() }
+    if context?.isRemote == true && !ids.isEmpty { invalidateQuickNames() }
     guard search.isActive, !ids.isEmpty else { return }
     search.drop(ids)
     if search.provider is HostLibrarySearch { search.restart() }
@@ -292,7 +335,8 @@ import RemoteHostContracts
   }
 
   public func prepareQuickOpen(now: Date = Date()) async {
-    guard host.isRemote else { scans.requestLibraryScan(); return }
+    guard let host = context else { return }
+    guard host.isRemote else { scanState?.requestLibraryScan(); return }
     guard let grant = host.remoteFolders?.reviewLibrary,
           let feature = host.previews.remoteLibrary.feature else { return }
     if let cache = hostNames, cache.grant == grant.id, now.timeIntervalSince(cache.time) < 300 { return }
@@ -318,17 +362,18 @@ import RemoteHostContracts
     repeat {
       await prepareQuickOpen()
       guard !Task.isCancelled, namesIssue == nil, let cache = hostNames,
-            cache.grant == host.remoteFolders?.reviewLibrary?.id else { return }
+            cache.grant == context?.remoteFolders?.reviewLibrary?.id else { return }
       let remaining = max(0, cache.time.addingTimeInterval(300).timeIntervalSinceNow)
       do { try await Task.sleep(for: .seconds(remaining)) } catch { return }
-    } while host.showsOpenChooser
+    } while context?.showsOpenChooser == true
   }
 
 
 }
 
 /// What `LibrarySearchState` needs of the window: whether a library is on show and where, its files and filters to
-/// search and filter the results by, the scan that grows what a search covers, and to open a result's file.
+/// search and filter the results by, to open a result's file, to tell the window its list changed, and the places
+/// Quick Open offers besides the library's files.
 @MainActor protocol LibrarySearchContext: AnyObject {
   var isClosing: Bool { get }
   var previews: ReaderComposition { get }
@@ -338,6 +383,7 @@ import RemoteHostContracts
   var rootName: String { get }
   var rootUnavailable: Bool { get }
   var remoteFolders: RemoteFolderIndex? { get }
+  var localFolders: LocalFolderIndex? { get }
   var folderIndex: (any FolderIndex)? { get }
   var showsOpenChooser: Bool { get }
   var photos: [PhotoItem] { get }
@@ -351,14 +397,14 @@ import RemoteHostContracts
   func openSearchFile(id: PhotoItem.ID, folder: String, fallback: PhotoItem?, missing: PhotoItem?)
   /// The search's results changed: the list the views show is built again when next asked for.
   func searchResultsChanged()
+  /// What Quick Open offers that is not the library's files: the window's recent files and libraries.
+  func quickOpenPlaces() -> QuickOpenPlaces
 }
 
-/// What a search needs of the file operations: it waits while one runs, and leaves out what a remote Delete is
-/// waiting to send.
-@MainActor protocol DeletionVisibility: FileOperationState {
+/// What a search needs of the file operations: it leaves out what a remote Delete is waiting to send.
+@MainActor protocol DeletionVisibility: AnyObject {
   var deletionHidden: Set<String> { get }
   func isHiddenForDeletion(_ photo: PhotoItem) -> Bool
 }
 
 extension FileMutations: DeletionVisibility {}
-extension LibrarySearchState: SearchRemoval {}

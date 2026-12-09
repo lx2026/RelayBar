@@ -514,7 +514,7 @@ private struct ReaderSettingsSection: View {
 private struct BusyReader<Content: View>: View {
     @ObservedObject var reader: LibraryStore
     @ViewBuilder let content: (Bool) -> Content
-    var body: some View { content(reader.mutations.isFileOperation) }
+    var body: some View { content(reader.fileWork.isFileOperation) }
 }
 
 /// The leading edge of the first preview pop-up.

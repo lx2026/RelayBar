@@ -310,7 +310,7 @@ extension RemoteFilesWindowParityTests {
                                 chooseFolderDownload: { _ in destination }, chooseExportFile: { _ in nil },
                                 chooseExportFolder: { _ in nil }, confirmExportReplacement: { _ in false })
     tree.rowActions(folder)[1].run()
-    try await waitUntil { store.transfers.transfer == nil && !store.mutations.isFileOperation && store.notice?.message == "Downloaded sub" }
+    try await waitUntil { store.transfers.transfer == nil && !store.fileWork.isFileOperation && store.notice?.message == "Downloaded sub" }
     let downloads = await host.downloads
     XCTAssertEqual(downloads, ["/photos/sub/"])
     // Delete on a row shows it, then deletes it with Undo; when it reaches the host VoiceOver hears it.

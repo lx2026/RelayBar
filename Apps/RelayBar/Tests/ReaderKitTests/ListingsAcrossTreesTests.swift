@@ -167,7 +167,7 @@ final class ListingsAcrossTreesTests: XCTestCase {
     XCTAssertTrue(a.store.mutations.canDelete)
     a.store.mutations.deleteSelected()
     try await waitUntil(seconds: 10, failing: "A's delete did not finish") {
-      !a.store.mutations.isFileOperation && a.store.mutations.deletionHidden.isEmpty && a.store.notice?.message == "1 deleted"
+      !a.store.fileWork.isFileOperation && a.store.mutations.deletionHidden.isEmpty && a.store.notice?.message == "1 deleted"
     }
     let sent = await a.deleted.paths
     XCTAssertEqual(sent, ["/a/x.md"])

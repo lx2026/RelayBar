@@ -16,14 +16,14 @@ import WebKit
     let (store, catalog) = try await openSearchStore(self, root, composition: composition)
     defer { withExtendedLifetime(catalog) {} }
     await store.refreshRemoteLocations()
-    let choices = try await store.quickOpenRows("")
+    let choices = try await store.searchState.quickOpenRows("")
     let location = try XCTUnwrap(choices.first { $0.id == "remote:" + UUID.named("docs").uuidString })
     store.openQuickRow(location)
     try await waitUntil { store.remoteFolders?.reviewLibrary != nil && !store.scans.isScanning }
 
     let now = Date()
     await store.searchState.prepareQuickOpen(now: now)
-    XCTAssertEqual(store.quickOpenStatus, "Folder limit reached.")
+    XCTAssertEqual(store.searchState.quickOpenStatus, "Folder limit reached.")
     await store.searchState.prepareQuickOpen(now: now.addingTimeInterval(299))
     let first = await peer.namesCount
     XCTAssertEqual(first, 1)
@@ -36,7 +36,7 @@ import WebKit
     let third = await peer.namesCount
     XCTAssertEqual(third, 3)
     let start = ContinuousClock.now
-    let rows = try await store.quickOpenRows("plmd")
+    let rows = try await store.searchState.quickOpenRows("plmd")
     print("096 host palette", start.duration(to: .now))
     XCTAssertLessThan(start.duration(to: .now), .milliseconds(100))
     let file = try XCTUnwrap(rows.first)
@@ -45,7 +45,7 @@ import WebKit
     store.openQuickRow(file)
     try await waitUntil { store.selectedPhoto?.relativePath == "/docs/one/two/three/plan.md" }
     store.noteDisplayed(try XCTUnwrap(store.selectedPhoto))
-    let empty = try await store.quickOpenRows("")
+    let empty = try await store.searchState.quickOpenRows("")
     XCTAssertEqual(empty.first?.title, "plan.md")
   }
 
@@ -63,7 +63,7 @@ import WebKit
     defer { window.orderOut(nil); window.contentView = nil }
     XCTAssertNil(store.remoteFolders?.cachedFiles(at: "/docs/nested"))
     await store.searchState.prepareQuickOpen()
-    XCTAssertEqual(store.quickOpenStatus, "Folder limit reached.")
+    XCTAssertEqual(store.searchState.quickOpenStatus, "Folder limit reached.")
     XCTAssertEqual(store.searchState.search.hostWait, .milliseconds(400))
     for typed in ["a", "7"] {
       try await searchAndSettle(store, typed)

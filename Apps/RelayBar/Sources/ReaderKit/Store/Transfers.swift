@@ -134,29 +134,33 @@ public struct ReaderPanels {
 }
 
 /// Upload…, Download Folder… and Export Exact Copy…: the strip of the transfer on show, its Retry and Cancel, and the
-/// panels behind them. What it needs of the window it asks through `TransfersContext`.
+/// panels behind them. It holds the busy state every other command waits on (`FileWork`) while a copy runs. What it
+/// needs of the window it asks through `TransfersContext`; it writes no state of the window's. A call that arrives
+/// after the window has gone does nothing.
 @MainActor public final class Transfers: ObservableObject {
   private weak var context: (any TransfersContext)?
-  private var host: any TransfersContext { context! }
-  private weak var operationState: (any FileOperationState)?
   /// The busy state shared with the file operations: a copy holds it while it runs, and waits while another holds it.
-  private var operations: any FileOperationState { operationState! }
+  private let work: FileWork
   private weak var scanState: (any ScanActivity)?
-  /// The read of the folder on show: no copy starts while it runs.
-  private var scans: any ScanActivity { scanState! }
-  init() {}
-  func attach(_ context: any TransfersContext, operations: any FileOperationState, scans: any ScanActivity) {
-    self.context = context; operationState = operations; scanState = scans
+  private var began: AnyCancellable?
+  init(work: FileWork) {
+    self.work = work
+    // A file operation that begins clears the strip of a copy that failed.
+    began = work.operationBegan.sink { [weak self] in self?.dismissTransfer() }
+  }
+  /// `scans`: no copy starts while the folder on show is being read.
+  func attach(_ context: any TransfersContext, scans: any ScanActivity) {
+    self.context = context; scanState = scans
   }
   /// Ends the transfer that is running, as the window closes.
   func stop() { transferTask?.cancel() }
 
   /// An upload or a download: what the strip shows while it runs, and after it failed until Retry or Dismiss.
   @Published public internal(set) var transfer: FileTransfer?
-  var transferID: UUID?
-  var transferTask: Task<Void, Never>?
+  private var transferID: UUID?
+  private var transferTask: Task<Void, Never>?
   /// Retry for the failed transfer on show, with the reason the host gave for the failure.
-  var transferRetry: (@MainActor () -> Void)?
+  private var transferRetry: (@MainActor () -> Void)?
   /// The panels and alerts the reader's file commands show; tests answer them instead.
   public var panels = ReaderPanels.live
   /// Reveal in Finder, after an export or a download; replaceable so tests leave Finder alone.
@@ -164,24 +168,26 @@ public struct ReaderPanels {
   @Published public internal(set) var isExporting = false
 
   public var canExport: Bool {
-    host.previews.files.canExport && host.hasAvailableSelection && host.visibleSelectedPhoto != nil && (!host.isRemote || (host.hasRemoteAuthority && host.previews.files.canRemoteTransfer)) && host.selectedPhoto?.companionOwnerID == nil && !isExporting &&
+    guard let host = context else { return false }
+    return host.previews.files.canExport && host.hasAvailableSelection && host.visibleSelectedPhoto != nil && (!host.isRemote || (host.hasRemoteAuthority && host.previews.files.canRemoteTransfer)) && host.selectedPhoto?.companionOwnerID == nil && !isExporting &&
       (host.viewMode == .inspect || (host.batchSelection.ids.count == 1 && host.batchSelection.ids.contains(host.selectionID ?? "")))
   }
 
   /// The remote folder on show: where Upload… puts a file and what Download Folder… copies.
   public var transferFolder: String? {
-    guard host.isRemote, let tree = host.remoteFolders else { return nil }
+    guard let host = context, host.isRemote, let tree = host.remoteFolders else { return nil }
     let folder = host.selectedFolderPath.isEmpty ? host.remotePath : host.selectedFolderPath
     return RemoteFolderIndex.contains(folder, in: tree.rootPath) ? folder : nil
   }
   private var canTransfer: Bool { canTransferNow && transferFolder != nil }
   private var canTransferNow: Bool {
-    !host.isClosing && host.isRemote && host.hasRemoteAuthority && host.previews.files.canRemoteTransfer
-      && !scans.isScanning && !operations.isFileOperation && !isExporting && host.filter != .archive && !host.showsOpenChooser
+    guard let host = context else { return false }
+    return !host.isClosing && host.isRemote && host.hasRemoteAuthority && host.previews.files.canRemoteTransfer
+      && scanState?.isScanning != true && !work.isFileOperation && !isExporting && host.filter != .archive && !host.showsOpenChooser
   }
   /// Download Folder… on a folder row of the tree, which need not be the folder on show (Task 109).
   public func canDownloadFolder(at folder: String) -> Bool {
-    guard canTransferNow, let tree = host.remoteFolders else { return false }
+    guard canTransferNow, let tree = context?.remoteFolders else { return false }
     return folder != "/" && RemoteFolderIndex.contains(folder, in: tree.rootPath)
   }
   /// Upload…, for the remote folder on show. Absent for a folder on this Mac.
@@ -197,10 +203,10 @@ public struct ReaderPanels {
   }
 
   func upload(_ file: URL) {
-    guard canUpload, let source = host.remoteSource, let folder = transferFolder, let tree = host.remoteFolders else { return }
+    guard let host = context, canUpload, let source = host.remoteSource, let folder = transferFolder, let tree = host.remoteFolders else { return }
     let name = file.lastPathComponent
     if tree.nodes[folder]?.children.contains(where: { ($0 as NSString).lastPathComponent == name }) == true {
-      host.errorMessage = "RelayBar will not replace a remote folder or symbolic link."
+      host.showError("RelayBar will not replace a remote folder or symbolic link.")
       return
     }
     var replacing = false
@@ -212,14 +218,14 @@ public struct ReaderPanels {
   }
 
   private func startUpload(_ file: URL, source: HostSource, folder: String, replacing: Bool) {
-    guard let feature = host.previews.files.remoteTransfers else { return }
+    guard let feature = context?.previews.files.remoteTransfers else { return }
     let name = file.lastPathComponent
     let size = (try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize).map(Int64.init)
     runTransfer(FileTransfer(kind: .upload, name: name, progress: RemoteTransferProgress(completed: 0, total: size)),
       retry: { [weak self] reason in
         guard let self, let host = self.context else { return }
         guard host.remoteSource == source, host.remoteFolders != nil else {
-          host.errorMessage = "Return to the original remote folder and choose Upload again."
+          host.showError("Return to the original remote folder and choose Upload again.")
           return
         }
         // Someone made a file of that name meanwhile: the window asked before replacing it, and so does Retry.
@@ -236,13 +242,13 @@ public struct ReaderPanels {
 
   /// After an upload: the folder is listed again and the file selected.
   private func showUploaded(_ name: String, source: HostSource, folder: String) async {
-    guard !host.isClosing, host.remoteSource == source, let tree = host.remoteFolders else { return }
+    guard let host = context, !host.isClosing, host.remoteSource == source, let tree = host.remoteFolders else { return }
     tree.invalidate(folder)
     do {
       let result = try await tree.load(folder)
       guard !host.isClosing, host.remoteSource == source, host.remoteFolders === tree else { return }
       host.installDirectory(folder, result)
-    } catch { host.errorMessage = error.localizedDescription }
+    } catch { host.showError(error.localizedDescription) }
     let path = (folder == "/" ? "" : folder) + "/" + name
     if let item = host.photos.first(where: { $0.relativePath == path }) ?? host.files(in: folder).first(where: { $0.relativePath == path }) {
       host.selectFile(item, keepingSelection: false)
@@ -252,7 +258,7 @@ public struct ReaderPanels {
 
   /// Download Folder…: the folder on show, copied whole to a place chosen on this Mac.
   public func downloadFolder(_ chosen: String? = nil) {
-    guard chosen.map(canDownloadFolder(at:)) ?? canDownloadFolder, let source = host.remoteSource,
+    guard let host = context, chosen.map(canDownloadFolder(at:)) ?? canDownloadFolder, let source = host.remoteSource,
           let folder = chosen ?? transferFolder, let feature = host.previews.files.remoteTransfers else { return }
     let name = (folder as NSString).lastPathComponent
     guard let destination = panels.chooseFolderDownload(name) else { return }
@@ -264,7 +270,7 @@ public struct ReaderPanels {
   /// Export Exact Copy… of a remote file: copied straight from the host to the chosen place, whatever its size.
   /// With its companions, into a chosen folder.
   func exportRemote(_ photo: PhotoItem) {
-    guard canExport, let remote = photo.remote, let feature = host.previews.files.remoteTransfers else { return }
+    guard canExport, let remote = photo.remote, let feature = context?.previews.files.remoteTransfers else { return }
     let members = [remote.entry] + remote.companions
     let files: [(String, URL, Int64?)]
     let notice: String
@@ -302,29 +308,30 @@ public struct ReaderPanels {
         }
         before += file.size ?? 0
       }
-    }, done: { [weak self] in self?.host.showNotice(notice, action: nil, reveal: reveal) })
+    }, done: { [weak self] in self?.context?.showNotice(notice, action: nil, reveal: reveal) })
   }
 
   /// Runs one transfer behind the strip: its bytes while it runs; on success `done`; on Cancel the strip goes and
   /// the notice says so; on failure the strip stays with the reason, Retry and Dismiss.
   private func runTransfer(_ value: FileTransfer, retry: @escaping @MainActor (HostError.Reason?) -> Void,
-                           work: @escaping @MainActor (_ progress: @escaping @Sendable (RemoteTransferProgress) -> Void) async throws -> Void,
+                           work copy: @escaping @MainActor (_ progress: @escaping @Sendable (RemoteTransferProgress) -> Void) async throws -> Void,
                            done: @escaping @MainActor () async -> Void) {
+    guard let host = context else { return }
     let id = UUID()
     transferID = id; transfer = value; transferRetry = nil
-    operations.isFileOperation = true
+    work.beginCopy()
     let report: @Sendable (RemoteTransferProgress) -> Void = { [weak self] progress in
       Task { @MainActor in self?.transferProgressed(id, progress) }
     }
     transferTask = try? host.presentation.task { [weak self] in
       do {
-        try await work(report)
+        try await copy(report)
         guard let self, let host = self.context, transferID == id else { return }
-        operations.isFileOperation = false; transfer = nil; transferRetry = nil; transferTask = nil
+        work.end(); transfer = nil; transferRetry = nil; transferTask = nil
         if !host.isClosing { await done() }
       } catch {
         guard let self, let host = self.context, transferID == id else { return }
-        operations.isFileOperation = false; transferTask = nil
+        work.end(); transferTask = nil
         let cancelled = transfer?.phase == .cancelling || error is CancellationError
         if host.isClosing || cancelled {
           transfer = nil; transferRetry = nil
@@ -336,7 +343,7 @@ public struct ReaderPanels {
         }
       }
     }
-    if transferTask == nil { operations.isFileOperation = false; transfer = nil; transferRetry = nil }
+    if transferTask == nil { work.end(); transfer = nil; transferRetry = nil }
   }
 
   private func transferProgressed(_ id: UUID, _ progress: RemoteTransferProgress) {
@@ -366,16 +373,18 @@ public struct ReaderPanels {
   }
 
   public func canExport(_ photo: PhotoItem) -> Bool {
-    host.canActOnRow && host.previews.files.canExport && photo.companionOwnerID == nil && (!host.isRemote || host.previews.files.canRemoteTransfer)
+    guard let host = context else { return false }
+    return host.canActOnRow && host.previews.files.canExport && photo.companionOwnerID == nil && (!host.isRemote || host.previews.files.canRemoteTransfer)
   }
   /// Export Exact Copy… on a row.
   public func exportFile(_ photo: PhotoItem) {
-    guard canExport(photo) else { return }
+    guard let host = context, canExport(photo) else { return }
     host.showFile(photo, keepingSelection: false)
     exportSelected()
   }
 
   public func exportSelected() {
+    guard let host = context else { return }
     host.validateSourceAvailability()
     guard canExport, let photo = host.selectedPhoto else { return }
     if photo.remote != nil { exportRemote(photo); return }
@@ -383,7 +392,7 @@ public struct ReaderPanels {
   }
 
   private func presentExport(_ photo: PhotoItem) {
-    guard !host.isClosing, host.previews.files.canExport else { return }
+    guard let host = context, !host.isClosing, host.previews.files.canExport else { return }
     if !photo.companions.isEmpty { exportPaired(photo); return }
     let panel = NSSavePanel()
     panel.title = "Export"
@@ -400,7 +409,7 @@ public struct ReaderPanels {
   }
 
   private func exportPaired(_ photo: PhotoItem) {
-    guard !host.isClosing, !isExporting else { return }
+    guard let host = context, !host.isClosing, !isExporting else { return }
     let panel = NSOpenPanel()
     panel.title = "Export"
     panel.message = "Includes \(photo.companions.count) companion files."
@@ -428,15 +437,15 @@ public struct ReaderPanels {
           guard !host.isClosing else { return }
           try await feature.export(plan, root: sourceRoot)
           if !host.isClosing { host.showNotice("Exported to \(destination.lastPathComponent)", action: nil, reveal: destination) }
-        } catch { if !host.isClosing { host.errorMessage = error.localizedDescription } }
+        } catch { if !host.isClosing { host.showError(error.localizedDescription) } }
       }
-    } catch { isExporting = false; if !host.isClosing { host.errorMessage = error.localizedDescription } }
+    } catch { isExporting = false; if !host.isClosing { host.showError(error.localizedDescription) } }
   }
 
   /// Exports an exact copy. Only the file the person agreed to replace may be replaced; any other file found at the
   /// name is reported, not replaced.
   public func export(_ photo: PhotoItem, to destination: ExportDestination) async {
-    guard !host.isClosing, !isExporting else { return }
+    guard let host = context, !host.isClosing, !isExporting else { return }
     isExporting = true
     let sourceRoot = host.rootURL
     defer { isExporting = false }
@@ -445,18 +454,16 @@ public struct ReaderPanels {
       guard !host.isClosing, let feature = host.previews.files.exporter else { return }
       try await feature.copy(photo, root: sourceRoot, to: destination.url, replacing: destination.replacing)
       if !host.isClosing { host.showNotice("Exported exact copy to \(destination.url.lastPathComponent)", action: nil, reveal: destination.url) }
-    } catch { if !host.isClosing { host.errorMessage = "Could not export \(photo.name): \(error.localizedDescription)" } }
+    } catch { if !host.isClosing { host.showError("Could not export \(photo.name): \(error.localizedDescription)") } }
   }
 }
 
 /// What `Transfers` needs of the window: whether it may act, where the library is and what is selected, to list a
-/// folder again and select the uploaded file, to show a notice or an error, and to mark the window busy while a
-/// copy runs.
+/// folder again and select the uploaded file, and to show a notice or an error.
 @MainActor protocol TransfersContext: AnyObject {
   var isClosing: Bool { get }
   var previews: ReaderComposition { get }
   var presentation: EffectScope { get }
-  var errorMessage: String? { get set }
   var showsOpenChooser: Bool { get }
   var isRemote: Bool { get }
   var hasRemoteAuthority: Bool { get }
@@ -479,5 +486,6 @@ public struct ReaderPanels {
   func selectFile(_ photo: PhotoItem, keepingSelection: Bool)
   func showFile(_ photo: PhotoItem, keepingSelection: Bool)
   func showNotice(_ message: String, action: String?, reveal: URL?)
+  func showError(_ message: String)
   func validateSourceAvailability()
 }

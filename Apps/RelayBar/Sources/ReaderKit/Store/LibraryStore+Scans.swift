@@ -8,7 +8,7 @@ extension LibraryStore {
     let stage = ReaderStage.start()
     defer { ReaderStage.end("append", stage) }
     guard !added.isEmpty else {
-      if !scopeStable { scopeChanged(); searchState.search.filesChanged() }
+      if !scopeStable { scopeChanged(); searchState.filesChanged() }
       return
     }
     var indexes = photoIndexCache
@@ -61,7 +61,7 @@ extension LibraryStore {
   /// Cancel, once "Reading folder…" has lasted a while: back to the library and folder shown before, or to the
   /// Quick Open palette when there is none.
   public func cancelReading() {
-    guard !isClosing, !mutations.isFileOperation, isReadingFolder else { return }
+    guard !isClosing, !fileWork.isFileOperation, isReadingFolder else { return }
     returnToShownBefore()
   }
   /// The recent remote folder that failed to open, for Remove from Recents beside Retry (Task 109).
@@ -78,13 +78,13 @@ extension LibraryStore {
   }
   /// Dismiss, beside Retry on a folder that failed to open: back to the folder shown before, or to the start page.
   public func dismissFolderError() {
-    guard !isClosing, !mutations.isFileOperation, remoteError != nil else { return }
+    guard !isClosing, !fileWork.isFileOperation, remoteError != nil else { return }
     returnToShownBefore()
   }
   /// Remove from Recents on a recent folder of this Mac that is unavailable: it leaves the list and the start page
   /// shows.
   public func removeUnavailableFromRecents() {
-    guard !isClosing, !mutations.isFileOperation, rootUnavailable, let id = activeRootID else { return }
+    guard !isClosing, !fileWork.isFileOperation, rootUnavailable, let id = activeRootID else { return }
     removeRecent(id)
     closeLibrary()
     presentOpenChooser()

@@ -54,14 +54,14 @@ private struct IconsRow: View {
       Spacer(minLength: 12)
       subfolders
       Button(store.isSelecting ? "Done" : "Select", action: store.toggleSelectMode)
-        .buttonStyle(TextButtonStyle(isOn: store.isSelecting)).disabled(store.visiblePhotos.isEmpty || store.mutations.isFileOperation)
+        .buttonStyle(TextButtonStyle(isOn: store.isSelecting)).disabled(store.visiblePhotos.isEmpty || store.fileWork.isFileOperation)
       // Rounded by hand: a stepped slider draws a tick for every step.
       Slider(value: Binding(get: { store.thumbnailWidth }, set: { value in
         Task { await store.setThumbnailWidth((value / 10).rounded() * 10) }
       }), in: ContactSheetMetrics.thumbnailRange)
         .controlSize(.small).frame(width: 84).padding(.leading, 4)
         .accessibilityLabel("Thumbnail size")
-        .accessibilityValue("\(Int(store.thumbnailWidth)) points").disabled(store.mutations.isFileOperation)
+        .accessibilityValue("\(Int(store.thumbnailWidth)) points").disabled(store.fileWork.isFileOperation)
       if !store.actionPhotos.isEmpty {
         Hairline(vertical: true).frame(height: 18).padding(.horizontal, 6)
         if let count = store.selectionCountLabel {
@@ -103,7 +103,7 @@ private struct IconsRow: View {
     if store.filter != .archive, !store.searchState.isSearching {
       HStack(spacing: 6) {
         Toggle("Subfolders", isOn: Binding(get: { store.scans.includesSubfolders }, set: { value in Task { await store.scans.setIncludesSubfolders(value) } }))
-          .toggleStyle(.checkbox).controlSize(.small).disabled(store.mutations.isFileOperation).fixedSize()
+          .toggleStyle(.checkbox).controlSize(.small).disabled(store.fileWork.isFileOperation).fixedSize()
         if store.scans.isScanningSubfolders {
           ProgressView().controlSize(.mini)
           Button("Stop", action: store.scans.stopSubfolderScan).buttonStyle(.plain).help("Stop scanning (Escape)")
@@ -135,7 +135,7 @@ private struct KindChips: View {
       chip(.images, "Images", counts[.images] ?? 0)
       chip(.videos, "Video", counts[.videos] ?? 0)
     }
-    .disabled(store.mutations.isFileOperation)
+    .disabled(store.fileWork.isFileOperation)
   }
   @ViewBuilder private func chip(_ kind: FileTypeFilter, _ title: String, _ count: Int) -> some View {
     let isOn = store.fileTypeFilter == kind
@@ -269,7 +269,7 @@ struct NativeContactSheet: NSViewRepresentable {
     if photos != coordinator.photos || folders != coordinator.folders {
       coordinator.apply(photos, folders: folders, preservingViewport: !coordinator.restoreScroll)
     }
-    grid.blocked = store.mutations.isFileOperation
+    grid.blocked = store.fileWork.isFileOperation
     grid.selectionMode = store.isSelecting
     grid.preferredThumbnailWidth = store.thumbnailWidth
     coordinator.synchronizeSelection()
@@ -436,7 +436,7 @@ struct NativeContactSheet: NSViewRepresentable {
       for path in grid.indexPathsForVisibleItems() { configure(grid.item(at: path) as? MediaCell, at: path.item) }
     }
     func syncSelection() {
-      guard !synchronizing, !applyingSnapshot, let grid, !store.mutations.isFileOperation else { return }
+      guard !synchronizing, !applyingSnapshot, let grid, !store.fileWork.isFileOperation else { return }
       let offset = offset
       let ids = Set(grid.selectionIndexPaths.compactMap { path -> String? in
         photos.indices.contains(path.item - offset) ? photos[path.item - offset].id : nil

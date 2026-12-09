@@ -133,7 +133,7 @@ public final class ReaderMenus: NSObject, NSMenuItemValidation, NSMenuDelegate {
     let store = store, comments = store.previews.comments, find = store.documentRenderer.find
     item.isHidden = false
     switch command {
-    case .openQuickly: return !store.mutations.isFileOperation
+    case .openQuickly: return !store.fileWork.isFileOperation
     case .openFolder: return store.canChooseLocalFolder
     case .undo:
       // While a comment is being typed, Command-Z undoes the typing and never the last Trash.
@@ -154,7 +154,7 @@ public final class ReaderMenus: NSObject, NSMenuItemValidation, NSMenuDelegate {
       item.title = store.allActionPhotosFavorite ? "Unpin and Next (F)" : "Pin and Next (F)"
       return store.canFavorite
     case .contactSheet:
-      return !(store.visiblePhotos.isEmpty || store.scans.isScanning || store.mutations.isFileOperation
+      return !(store.visiblePhotos.isEmpty || store.scans.isScanning || store.fileWork.isFileOperation
                || (store.viewMode == .contactSheet && store.batchSelection.ids.isEmpty))
     case .openViewer, .fullScreen: return store.canInspect
     case .play:
@@ -169,7 +169,7 @@ public final class ReaderMenus: NSObject, NSMenuItemValidation, NSMenuDelegate {
     case .export: return store.transfers.canExport
     case .parentFolder:
       item.isHidden = !store.isRemote
-      return store.isRemote && store.remotePath != "/" && !store.mutations.isFileOperation
+      return store.isRemote && store.remotePath != "/" && !store.fileWork.isFileOperation
     case .refresh: return store.canRefresh
     case .addPath:
       item.isHidden = !store.showsRemoteFolders

@@ -113,7 +113,7 @@ final class RemoteTransferTests: XCTestCase {
     XCTAssertTrue(store.transfers.canDownloadFolder)
     store.transfers.uploadFile()
     XCTAssertEqual(store.transfers.transfer?.title, "Uploading new.png")
-    try await waitUntil { store.transfers.transfer == nil && !store.mutations.isFileOperation && store.selectedPhoto?.name == "new.png" }
+    try await waitUntil { store.transfers.transfer == nil && !store.fileWork.isFileOperation && store.selectedPhoto?.name == "new.png" }
     XCTAssertEqual(store.notice?.message, "Uploaded new.png")
     let uploads = await host.uploads
     XCTAssertEqual(uploads, ["new.png"])
@@ -128,7 +128,7 @@ final class RemoteTransferTests: XCTestCase {
     XCTAssertNil(store.transfers.transfer, "Declining the replace alert uploads nothing")
     answers.replace = true
     store.transfers.uploadFile()
-    try await waitUntil { store.transfers.transfer == nil && !store.mutations.isFileOperation }
+    try await waitUntil { store.transfers.transfer == nil && !store.fileWork.isFileOperation }
     answers.upload = try local("sub")
     store.transfers.uploadFile()
     XCTAssertEqual(store.errorMessage, "RelayBar will not replace a remote folder or symbolic link.")
@@ -150,7 +150,7 @@ final class RemoteTransferTests: XCTestCase {
     store.transfers.cancelTransfer()
     XCTAssertEqual(store.transfers.transfer?.title, "Canceling slow.bin")
     await gate.releaseAll()
-    try await waitUntil { store.transfers.transfer == nil && !store.mutations.isFileOperation }
+    try await waitUntil { store.transfers.transfer == nil && !store.fileWork.isFileOperation }
     XCTAssertEqual(store.notice?.message, "Canceled slow.bin")
     let files = await host.files
     XCTAssertNil(files["slow.bin"])
@@ -165,7 +165,7 @@ final class RemoteTransferTests: XCTestCase {
     try await waitUntil { store.transfers.transfer?.failure != nil }
     XCTAssertEqual(store.transfers.transfer?.title, "Couldn’t upload retry.txt")
     XCTAssertEqual(store.transfers.transfer?.failure, "Permission denied")
-    XCTAssertFalse(store.mutations.isFileOperation)
+    XCTAssertFalse(store.fileWork.isFileOperation)
     store.transfers.retryTransfer()
     try await waitUntil { store.transfers.transfer == nil && store.selectedPhoto?.name == "retry.txt" }
     let uploads = await host.uploads
@@ -222,7 +222,7 @@ final class RemoteTransferTests: XCTestCase {
     XCTAssertNil(store.transfers.transfer?.progress.total)
     XCTAssertEqual(store.transfers.transfer?.bytes, "4 KB")
     await gate.releaseAll()
-    try await waitUntil { store.transfers.transfer == nil && !store.mutations.isFileOperation }
+    try await waitUntil { store.transfers.transfer == nil && !store.fileWork.isFileOperation }
     XCTAssertEqual(store.notice?.message, "Downloaded photos")
     // The notice offers Reveal in Finder for what was downloaded, as the Remote Files window did (Task 109).
     XCTAssertEqual(store.notice?.actionTitle, "Reveal in Finder")
@@ -267,7 +267,7 @@ final class RemoteTransferTests: XCTestCase {
     store.selectFile(take)
     XCTAssertTrue(store.transfers.canExport)
     store.transfers.exportSelected()
-    try await waitUntil { store.transfers.transfer == nil && !store.mutations.isFileOperation }
+    try await waitUntil { store.transfers.transfer == nil && !store.fileWork.isFileOperation }
     XCTAssertEqual(store.notice?.message, "Exported exact copy to take.mov")
     XCTAssertEqual(store.notice?.actionTitle, "Reveal in Finder")
     var revealed: [URL] = []

@@ -121,11 +121,11 @@ final class SettingsWindowTests: XCTestCase {
         XCTAssertEqual(switches().count, 2 + 1 + ReaderComposition.descriptors.count)
         try format("image").performClick(nil)
         try await assertEventually(seconds: 2, "Timed out") { composition.readerPreferences.isEnabled("image") }
-        reader.store.mutations.isFileOperation = true
+        reader.store.fileWork.isFileOperation = true
         _ = try settle(window)
         XCTAssertFalse(remote().isEnabled)
         XCTAssertTrue(try format("image").isEnabled)
-        reader.store.mutations.isFileOperation = false
+        reader.store.fileWork.isFileOperation = false
         _ = try settle(window)
         XCTAssertTrue(remote().isEnabled)
         remote().performClick(nil)

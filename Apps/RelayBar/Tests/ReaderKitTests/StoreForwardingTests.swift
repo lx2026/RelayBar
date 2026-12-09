@@ -55,7 +55,7 @@ final class StoreForwardingTests: XCTestCase {
   func testItLeavesAMemberThatDoesMoreThanForward() {
     let kept = """
       public var hasAvailableSelection: Bool {
-        !isClosing && selectedPhoto != nil && !scans.isScanning && !mutations.isFileOperation
+        !isClosing && selectedPhoto != nil && !scans.isScanning && !fileWork.isFileOperation
       }
       public func performNoticeAction() {
         if mutations.canUndoPendingDeletion { mutations.undoPendingDeletion() }

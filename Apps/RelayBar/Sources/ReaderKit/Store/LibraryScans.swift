@@ -8,17 +8,14 @@ import RemoteHostContracts
 
 /// The Subfolders scans, on this Mac and on a host: the whole-library scan and its index, keeping it current as files
 /// change, the Subfolders settings, the generation that ends a superseded read, and the folders' baselines and
-/// opened times behind the changed marks. What it needs of the window it asks through `LibraryScansContext`.
+/// opened times behind the changed marks. What it needs of the window it asks through `LibraryScansContext`, and
+/// what a scan found it reports there: the window's files are the window's to change. A call that arrives after the
+/// window has gone does nothing.
 @MainActor public final class LibraryScans: ObservableObject {
   private weak var context: (any LibraryScansContext)?
-  private var host: any LibraryScansContext { context! }
-  private weak var operationState: (any FileOperationState)?
-  /// The file operations: a scan does not start while one runs.
-  private var operations: any FileOperationState { operationState! }
-  private weak var searchState: (any ScanSearch)?
-  /// The library search: it needs the whole-library scan, and reads what each batch adds.
-  private var search: any ScanSearch { searchState! }
-  init(localIncludesSubfolders: Bool) { self.localIncludesSubfolders = localIncludesSubfolders }
+  /// The file operations' busy state: a scan does not start while one runs.
+  private let work: FileWork
+  init(localIncludesSubfolders: Bool, work: FileWork) { self.localIncludesSubfolders = localIncludesSubfolders; self.work = work }
   /// A library was left or opened: the whole-library scan of the one before is forgotten.
   func forgetLibraryScan(rootID: UUID?) {
     scanIndex.reset(rootID: rootID); libraryScan = LibraryScanStatus(); staleScanFolders = []; wholeScanRootID = nil
@@ -45,12 +42,12 @@ import RemoteHostContracts
   func folderListed(_ folder: String) { staleScanFolders.remove(folder); looseFolders.remove(folder) }
   /// Subfolders on this Mac changed in Settings.
   func applyLocalIncludesSubfolders(_ value: Bool) {
-    guard localIncludesSubfolders != value else { return }
+    guard let host = context, localIncludesSubfolders != value else { return }
     localIncludesSubfolders = value
     if !host.isRemote {
       if value { scanIfNeeded(force: true) }
       // A search still needs the scan, whatever Subfolders shows.
-      else { if !search.isSearchActive { endLocalScan(.stopped) }; subfolderScanIssue = nil }
+      else { if !searchNeedsLibrary { endLocalScan(.stopped) }; subfolderScanIssue = nil }
       host.ensureValidSelection(reload: false)
     }
   }
@@ -61,13 +58,26 @@ import RemoteHostContracts
   }
   /// The window closes: the read of a folder on a host and the Subfolders scan there end.
   func cancelReads() { remoteTask?.cancel(); remoteScanTask?.cancel() }
+  /// The folder on a host that was being read is left.
+  func cancelRemoteRead() { remoteTask?.cancel() }
+  /// The window closes: every read ends, as `endScan`. Returns the scan of a library on this Mac, to wait for.
+  func endScanForClosing() -> Task<Void, Never>? {
+    let local = localScanTask
+    endScan()
+    return local
+  }
   /// Waits for the read of a folder on a host to end, as the window closes.
   func joinRemoteRead() async { _ = try? await remoteTask?.value }
   /// Waits for the Subfolders scan on a host to end, as the window closes.
   func joinRemoteScan() async { await remoteScanTask?.value }
-  func attach(_ context: any LibraryScansContext, operations: any FileOperationState, search: any ScanSearch) {
-    self.context = context; operationState = operations; searchState = search
-  }
+  func attach(_ context: any LibraryScansContext) { self.context = context }
+  /// A search is active, as the search says when it starts or ends: it needs the whole library, whatever Subfolders
+  /// shows.
+  private var searchNeedsLibrary = false
+  func searchActivityChanged(_ isActive: Bool) { searchNeedsLibrary = isActive }
+  private let libraryScanEnded = PassthroughSubject<Void, Never>()
+  /// Sent when the whole-library scan finishes, so a search can have its reading ready.
+  var finishedLibraryScans: AnyPublisher<Void, Never> { libraryScanEnded.eraseToAnyPublisher() }
 
   /// Each listed folder's baseline by path, and the modification time each file had when it was last shown in
   /// Files mode, keyed like favourites.
@@ -77,13 +87,13 @@ import RemoteHostContracts
   var tracksChanges = false
   /// True for a file modified after its folder's baseline and after it was last shown in Files mode.
   public func isChanged(_ photo: PhotoItem) -> Bool {
-    guard photo.archiveID == nil, photo.rootID == host.activeRootID else { return false }
+    guard let host = context, photo.archiveID == nil, photo.rootID == host.activeRootID else { return false }
     return ChangeTracking.isChanged(modified: ChangeTracking.modificationDate(of: photo),
       baseline: folderBaselines[photo.folderRelativePath], opened: openedTimes[photo.favoriteID])
   }
 
-  @Published public private(set) var localIncludesSubfolders: Bool { didSet { host.scopeChanged() } }
-  @Published public private(set) var remoteIncludesSubfolders = false { didSet { host.scopeChanged() } }
+  @Published public private(set) var localIncludesSubfolders: Bool { didSet { context?.scopeChanged() } }
+  @Published public private(set) var remoteIncludesSubfolders = false { didSet { context?.scopeChanged() } }
 
   /// True while the Subfolders scan runs, for a local or a remote library. It never makes the folder "reading".
   @Published public internal(set) var isScanningSubfolders = false
@@ -95,13 +105,13 @@ import RemoteHostContracts
   @Published public internal(set) var libraryScan = LibraryScanStatus()
   /// The files the local whole-library scan found for the library on show, by folder.
   public let scanIndex = LibraryScanIndex()
-  public var includesSubfolders: Bool { host.isRemote ? remoteIncludesSubfolders : localIncludesSubfolders }
+  public var includesSubfolders: Bool { context?.isRemote == true ? remoteIncludesSubfolders : localIncludesSubfolders }
 
   @Published public internal(set) var isScanning = false
 
-  var localScanTask: Task<Void, Never>?
-  var localScanToken = UUID()
-  var localScanInbox: LibraryScanInbox?
+  private var localScanTask: Task<Void, Never>?
+  private var localScanToken = UUID()
+  private var localScanInbox: LibraryScanInbox?
   /// Folders whose files in `photos` came from an earlier scan of this library; a new scan's batch replaces them.
   var staleScanFolders: Set<String> = []
   /// Folders with single entries added outside any listing (a file chosen by link); a scan's batch replaces them.
@@ -114,32 +124,32 @@ import RemoteHostContracts
   /// Where the local scan stops; tests lower it.
   var scanLimits = LibraryScanLimits.standard
 
-  var remoteTask: Task<ScanResult, Error>?
+  private var remoteTask: Task<ScanResult, Error>?
 
   private var remoteScanTask: Task<Void, Never>?
   private var remoteScanGeneration = UUID()
 
-  var scanGeneration = UUID()
+  private(set) var scanGeneration = UUID()
 
   public func setIncludesSubfolders(_ value: Bool) async {
-    guard !host.isClosing, !operations.isFileOperation, host.filter != .archive else { return }
+    guard let host = context, !host.isClosing, !work.isFileOperation, host.filter != .archive else { return }
     if host.isRemote {
       remoteIncludesSubfolders = value
       cancelRemoteScan()
       if value { startRemoteScan() }
       else {
-        host.photos = host.photos.filter { $0.folderRelativePath == host.remotePath }
+        host.subfoldersTurnedOff()
         host.ensureValidSelection(reload: false)
       }
     } else {
       do { try await host.previews.updatePreferences { $0.localIncludesSubfolders = value } }
-      catch { host.errorMessage = error.localizedDescription }
+      catch { host.showError(error.localizedDescription) }
     }
   }
 
   /// Stop, or Escape in Icons mode: ends the Subfolders scan and keeps what it has found.
   public func stopSubfolderScan() {
-    guard isScanningSubfolders else { return }
+    guard let host = context, isScanningSubfolders else { return }
     if host.isRemote { cancelRemoteScan() } else { endLocalScan(.stopped) }
     subfolderScanIssue = "Stopped. Showing folders loaded so far."
   }
@@ -148,7 +158,7 @@ import RemoteHostContracts
     isScanningSubfolders = false; subfolderScanIssue = nil; scannedFolderCount = 0
   }
   func startRemoteScan() {
-    guard !host.isClosing, let tree = host.remoteFolders, remoteIncludesSubfolders, !isScanning,
+    guard let host = context, !host.isClosing, let tree = host.remoteFolders, remoteIncludesSubfolders, !isScanning,
           let feature = host.previews.remoteLibrary.feature, feature.isActive else { return }
     cancelRemoteScan()
     let token = UUID(); remoteScanGeneration = token
@@ -159,7 +169,7 @@ import RemoteHostContracts
         try await feature.scan(tree, path: path) { [weak self] snapshot in
           guard let self, let host = self.context, self.remoteScanGeneration == token else { return }
           let wasEmpty = host.photos.isEmpty
-          host.photos = snapshot.files
+          host.scanListed(snapshot.files)
           self.scannedFolderCount = snapshot.folders
           let issues = snapshot.issues + [Self.skippedNotice(snapshot.skipped)].compactMap { $0 }
           self.subfolderScanIssue = issues.isEmpty ? nil : issues.joined(separator: "\n")
@@ -206,18 +216,22 @@ import RemoteHostContracts
   }
 
   /// A local library in Icons mode with Subfolders on: the folder on show needs the whole-library scan.
-  private var needsSubfolderScan: Bool { host.viewMode == .contactSheet && localIncludesSubfolders && host.filter != .archive }
+  private var needsSubfolderScan: Bool {
+    guard let host = context else { return false }
+    return host.viewMode == .contactSheet && localIncludesSubfolders && host.filter != .archive
+  }
   /// The whole-library scan is needed for Subfolders, or for a search, which covers the whole library in either mode
   /// and with Subfolders on or off.
   private var needsLocalScan: Bool {
-    !host.isClosing && !host.isRemote && (needsSubfolderScan || search.isSearchActive)
-      && host.rootURL != nil && host.activeRootID != nil && !host.rootUnavailable && !operations.isFileOperation
+    guard let host = context else { return false }
+    return !host.isClosing && !host.isRemote && (needsSubfolderScan || searchNeedsLibrary)
+      && host.rootURL != nil && host.activeRootID != nil && !host.rootUnavailable && !work.isFileOperation
   }
 
   /// For features that need every file of the library, such as a search across it: starts the whole-library scan
   /// unless one has run or is running for the library on show. A local library only.
   public func requestLibraryScan() {
-    guard !host.isClosing, !host.isRemote, !host.rootUnavailable, let rootURL = host.rootURL, let rootID = host.activeRootID,
+    guard let host = context, !host.isClosing, !host.isRemote, !host.rootUnavailable, let rootURL = host.rootURL, let rootID = host.activeRootID,
           wholeScanRootID != rootID, let scanning = host.previews.library.scanning, scanning.isActive else { return }
     startWholeScan(rootURL: rootURL, rootID: rootID, scanning: scanning)
   }
@@ -226,10 +240,10 @@ import RemoteHostContracts
   /// it, Refresh and entering Icons mode do. Otherwise only a folder no scan has listed or will reach is scanned, on
   /// its own, and what earlier scans found is kept: a running scan is pointed at it, so it comes next.
   func scanIfNeeded(force: Bool = false) {
-    guard needsLocalScan, let rootURL = host.rootURL, let rootID = host.activeRootID,
+    guard let host = context, needsLocalScan, let rootURL = host.rootURL, let rootID = host.activeRootID,
           let scanning = host.previews.library.scanning, scanning.isActive else { return }
     // Subfolders scans again when forced, as before; a search only needs a scan that did not finish to run again.
-    let again = force && (needsSubfolderScan || (search.isSearchActive && !libraryScan.isScanning && libraryScan.phase != .finished))
+    let again = force && (needsSubfolderScan || (searchNeedsLibrary && !libraryScan.isScanning && libraryScan.phase != .finished))
     if again || scanIndex.rootID != rootID { startWholeScan(rootURL: rootURL, rootID: rootID, scanning: scanning); return }
     let folder = host.selectedFolderPath
     guard !scanIndex.hasListed(folder) else { return }
@@ -243,6 +257,7 @@ import RemoteHostContracts
   }
 
   private func startWholeScan(rootURL: URL, rootID: UUID, scanning: ReaderScanningFeature) {
+    guard let host = context else { return }
     // The new scan lists everything again.
     pendingScanRefresh = []
     endLocalScan(nil)
@@ -307,7 +322,7 @@ import RemoteHostContracts
   private func applyScanBatch(_ batch: LibraryScanBatch, rootURL: URL) {
     let stage = ReaderStage.start()
     defer { ReaderStage.end("storeMerge", stage) }
-    guard !host.isClosing, let rootID = host.activeRootID, scanIndex.rootID == rootID, self.host.rootURL == rootURL else {
+    guard let host = context, !host.isClosing, let rootID = host.activeRootID, scanIndex.rootID == rootID, host.rootURL == rootURL else {
       // The library changed under the scan without ending it: end it now rather than leave its state behind.
       endLocalScan(.stopped)
       return
@@ -330,24 +345,16 @@ import RemoteHostContracts
       replaced.formUnion(staleScanFolders); staleScanFolders = []
     }
     if !added.isEmpty || !replaced.isEmpty || batch.archive != nil || !batch.recovered.isEmpty {
-      if replaced.isEmpty && (batch.archive == nil || batch.archive?.isEmpty == true && !host.photos.contains(where: { $0.archiveID != nil })) && batch.recovered.isEmpty {
-        host.appendScanFiles(added, scopeStable: batch.skipped.isEmpty && batch.packages.isEmpty)
-      } else {
-        var next = host.photos
-        if !replaced.isEmpty { next.removeAll { $0.archiveID == nil && replaced.contains($0.folderRelativePath) } }
-        if let archive = batch.archive { next.removeAll { $0.archiveID != nil }; next += archive }
-        next += added
-        if !batch.recovered.isEmpty { next.removeAll { $0.archiveID == nil && batch.recovered.contains($0.url) } }
-        host.photos = next
-      }
-    } else if !batch.skipped.isEmpty || !batch.packages.isEmpty { host.scopeChanged(); search.filesChanged() }
+      host.scanFound(ScannedFiles(added: added, replacedFolders: replaced, archive: batch.archive, recovered: batch.recovered,
+                                  scopeStable: batch.skipped.isEmpty && batch.packages.isEmpty))
+    } else if !batch.skipped.isEmpty || !batch.packages.isEmpty { host.scanSkippedFolders() }
     var status = libraryScan
     status.folders = scanIndex.listedFolders.count; status.files = scanIndex.fileCount
     status.skipped += batch.skipped; status.unreadable = scanIndex.unreadable.count; status.revision += 1
     scannedFolderCount = status.folders
     if batch.finished {
       status.phase = .finished; status.limit = batch.limit
-      if let tree = batch.rootFolder { host.rootFolder = tree }
+      if let tree = batch.rootFolder { host.scanBuiltTree(tree) }
     }
     libraryScan = status
     if host.selectionID == nil { host.ensureValidSelection(reload: false) }
@@ -360,9 +367,9 @@ import RemoteHostContracts
     localScanTask = nil; localScanInbox = nil; localScanToken = UUID()
     isScanningSubfolders = false
     subfolderScanIssue = scanNotice(libraryScan)
-    if !batch.warnings.isEmpty { host.errorMessage = batch.warnings.prefix(8).joined(separator: "\n\n") }
+    if !batch.warnings.isEmpty { context?.showError(batch.warnings.prefix(8).joined(separator: "\n\n")) }
     logScan("finished")
-    if !search.isSearchActive { search.prepareForSearch() }
+    libraryScanEnded.send()
     // A folder chosen while the scan ran that it did not reach is scanned on its own now.
     scanIfNeeded()
     refreshScanFolders()
@@ -375,7 +382,7 @@ import RemoteHostContracts
     libraryScan.phase = cancelled ? .stopped : .failed
     logScan(cancelled ? "ended" : "failed")
     refreshScanFolders()
-    guard !cancelled, host.activeRootID == rootID else { return }
+    guard let host = context, !cancelled, host.activeRootID == rootID else { return }
     if host.previews.library.canScan, let record = host.record(rootID) { host.makeUnavailable(record: record, url: rootURL) }
     else { subfolderScanIssue = error.localizedDescription }
   }
@@ -396,7 +403,7 @@ import RemoteHostContracts
   /// Commit each group before publishing the batch. A superseding scan sees the committed
   /// first-listing dates and can discover the remaining folders in its own generation.
   private func recordScanBaselines(_ batch: LibraryScanBatch, rootID: UUID, token: UUID) async {
-    guard tracksChanges, let feature = host.previews.library.favorites else { return }
+    guard let host = context, tracksChanges, let feature = host.previews.library.favorites else { return }
     var chunk: [String: Date] = [:], committed: [String: Date] = [:]
     var writeTime = Duration.zero
     defer {
@@ -468,7 +475,7 @@ import RemoteHostContracts
   /// actor, new folders below them walked and gone ones dropped, so Subfolders and search stay current. The tree's
   /// own folders are listed again by the tree, as before.
   func scanFoldersChanged(_ paths: Set<String>, all: Bool) {
-    guard !host.isRemote, let rootID = host.activeRootID, scanIndex.rootID == rootID, !scanIndex.listedFolders.isEmpty else { return }
+    guard let host = context, !host.isRemote, let rootID = host.activeRootID, scanIndex.rootID == rootID, !scanIndex.listedFolders.isEmpty else { return }
     if all {
       // The file system could not say what changed below the root: a scan that is needed runs again.
       if needsLocalScan, localScanTask == nil, let rootURL = host.rootURL, let scanning = host.previews.library.scanning, scanning.isActive {
@@ -486,12 +493,12 @@ import RemoteHostContracts
   }
   /// Waits while a scan runs, which may still reach those folders itself, and runs when it ends.
   private func refreshScanFolders() {
-    guard scanRefreshTask == nil, localScanTask == nil, !pendingScanRefresh.isEmpty else { return }
+    guard let host = context, scanRefreshTask == nil, localScanTask == nil, !pendingScanRefresh.isEmpty else { return }
     scanRefreshTask = try? host.presentation.task { [weak self] in
       while let self, let host = self.context, !host.isClosing, !self.pendingScanRefresh.isEmpty {
         let folders = Array(self.pendingScanRefresh)
         self.pendingScanRefresh = []
-        guard let rootURL = self.host.rootURL, let rootID = host.activeRootID, self.scanIndex.rootID == rootID,
+        guard let rootURL = host.rootURL, let rootID = host.activeRootID, self.scanIndex.rootID == rootID,
               let scanning = host.previews.library.scanning, scanning.isActive else { break }
         let index = self.scanIndex, generation = index.generation
         let known = Set(index.listedFolders)
@@ -507,6 +514,7 @@ import RemoteHostContracts
   }
   /// A relisting replaces those folders' files where the tree does not list them, and drops what has gone.
   private func applyScanRefresh(_ batch: LibraryScanBatch) {
+    guard let host = context else { return }
     let tree = host.localFolders
     var replaced = Set<String>(), added: [PhotoItem] = []
     for path in batch.gone {
@@ -522,9 +530,7 @@ import RemoteHostContracts
     }
     replaced = replaced.filter { tree?.results[$0] == nil }
     if !replaced.isEmpty {
-      var next = host.photos
-      next.removeAll { $0.archiveID == nil && replaced.contains($0.folderRelativePath) }
-      host.photos = next + added
+      host.scanFound(ScannedFiles(added: added, replacedFolders: replaced, archive: nil, recovered: [], scopeStable: false))
     }
     var status = libraryScan
     status.folders = scanIndex.listedFolders.count; status.files = scanIndex.fileCount; status.revision += 1
@@ -534,13 +540,13 @@ import RemoteHostContracts
 
   func loadChangeState(rootID: UUID) {
     folderBaselines = [:]; openedTimes = [:]; tracksChanges = false
-    guard let feature = host.previews.library.favorites, feature.isActive,
+    guard let feature = context?.previews.library.favorites, feature.isActive,
           let state = try? feature.changeState(rootID: rootID) else { return }
     folderBaselines = state.baselines; openedTimes = state.opened; tracksChanges = true
   }
   /// A folder's first listing sets its baseline from the files in it.
   private func recordBaseline(folder: String, files: [PhotoItem]) {
-    guard tracksChanges, folderBaselines[folder] == nil, let rootID = host.activeRootID,
+    guard let host = context, tracksChanges, folderBaselines[folder] == nil, let rootID = host.activeRootID,
           let feature = host.previews.library.favorites, feature.isActive,
           let baseline = try? feature.recordBaseline(rootID: rootID, folder: folder, baseline: ChangeTracking.baseline(of: files)) else { return }
     folderBaselines[folder] = baseline
@@ -550,14 +556,14 @@ import RemoteHostContracts
   func recordListing(folder: String, files: [PhotoItem]) {
     let listed = files.filter { $0.archiveID == nil && $0.folderRelativePath == folder }
     recordBaseline(folder: folder, files: listed)
-    guard let rootID = host.activeRootID, !openedTimes.isEmpty, let feature = host.previews.library.favorites, feature.isActive,
+    guard let host = context, let rootID = host.activeRootID, !openedTimes.isEmpty, let feature = host.previews.library.favorites, feature.isActive,
           let dropped = try? feature.pruneOpened(rootID: rootID, folder: folder, keeping: Set(listed.map(\.relativePath))) else { return }
     for key in dropped { openedTimes.removeValue(forKey: key) }
   }
   // A whole-library scan sets baselines for folders not listed before, written when it ends (see
   // `flushScanBaselines`). It never drops opened times: it skips folders the tree shows, so absence proves nothing.
   func recordRemoteBaselines() {
-    guard tracksChanges, !host.isClosing, let tree = host.remoteFolders, let rootID = host.activeRootID,
+    guard let host = context, tracksChanges, !host.isClosing, let tree = host.remoteFolders, let rootID = host.activeRootID,
           let feature = host.previews.library.favorites, feature.isActive else { return }
     var missing: [String: Date] = [:]
     for (path, node) in tree.nodes where node.isLoaded && folderBaselines[path] == nil {
@@ -570,13 +576,13 @@ import RemoteHostContracts
   }
   /// Keeps the opened times of files the reader is about to move to the Trash or the Archive.
   func holdOpened(_ targets: [PhotoItem]) {
-    guard tracksChanges, let feature = host.previews.library.favorites, feature.isActive else { return }
+    guard tracksChanges, let feature = context?.previews.library.favorites, feature.isActive else { return }
     try? feature.holdOpened(keys: trackingKeys(targets).intersection(openedTimes.keys))
   }
   /// The keys files' opened times are kept under. An archived remote file's companions keep the paths they had
   /// before it was archived, as Archive held them under those.
   private func trackingKeys(_ photos: [PhotoItem]) -> Set<String> {
-    Set(host.photos.flatMap { photo in
+    Set(photos.flatMap { photo in
       let originals = photo.remote?.originals.dropFirst() ?? []
       let paths = originals.count == photo.companions.count && !originals.isEmpty ? Array(originals) : photo.companions.map(\.relativePath)
       return [photo.favoriteID] + paths.map { FavoriteRecord.makeKey(rootID: photo.rootID, relativePath: $0) }
@@ -585,7 +591,7 @@ import RemoteHostContracts
   /// Drops the opened times of files a remote Delete removed for good. An archived file's entry, held since it was
   /// archived, goes too unless a file listed at its path since has taken it over.
   func forgetOpened(_ deleted: [PhotoItem]) {
-    guard tracksChanges, let feature = host.previews.library.favorites, feature.isActive else { return }
+    guard tracksChanges, let feature = context?.previews.library.favorites, feature.isActive else { return }
     guard let dropped = try? feature.forgetOpened(keys: trackingKeys(deleted.filter { $0.archiveID == nil }),
                                                   heldKeys: trackingKeys(deleted.filter { $0.archiveID != nil })) else { return }
     for key in dropped { openedTimes.removeValue(forKey: key) }
@@ -593,14 +599,27 @@ import RemoteHostContracts
 
 }
 
-/// What `LibraryScans` needs of the window: where the library is and which folder is on show, its trees, to add what
-/// a scan found to its files and keep the selection valid, to mark a library unavailable when its scan finds it gone,
-/// and to show an error.
+/// What a scan found, as `LibraryScans` reports it to the window that owns the list of files.
+struct ScannedFiles {
+  /// Files to add.
+  let added: [PhotoItem]
+  /// Folders whose files outside the Archive the added ones replace.
+  let replacedFolders: Set<String>
+  /// The library's archived files, which replace those held; nil leaves them.
+  let archive: [PhotoItem]?
+  /// Files back from an interrupted operation, which leave the files outside the Archive.
+  let recovered: Set<URL>
+  /// The batch skipped no folder and no package, so what the views show is only added to.
+  let scopeStable: Bool
+}
+
+/// What `LibraryScans` needs of the window: where the library is and which folder is on show, its trees, whether a
+/// search needs the whole library, to be told what a scan found and to keep the selection valid, to mark a library
+/// unavailable when its scan finds it gone, and to show an error.
 @MainActor protocol LibraryScansContext: AnyObject {
   var isClosing: Bool { get }
   var previews: ReaderComposition { get }
   var presentation: EffectScope { get }
-  var errorMessage: String? { get set }
   var isRemote: Bool { get }
   var rootURL: URL? { get }
   var activeRootID: UUID? { get }
@@ -612,13 +631,22 @@ import RemoteHostContracts
   var viewMode: ReaderViewMode { get }
   var filter: PhotoFilter { get }
   var selectionID: PhotoItem.ID? { get }
-  var photos: [PhotoItem] { get set }
-  var rootFolder: FolderNode? { get set }
+  var photos: [PhotoItem] { get }
   func scopeChanged()
-  func appendScanFiles(_ added: [PhotoItem], scopeStable: Bool)
+  /// A Subfolders scan on a host listed these files: they are the library's files now.
+  func scanListed(_ files: [PhotoItem])
+  /// Subfolders was turned off on a host: only the folder on show's files stay.
+  func subfoldersTurnedOff()
+  /// A scan of the library on this Mac found these files.
+  func scanFound(_ found: ScannedFiles)
+  /// A batch skipped folders or packages and added no file: what the views show changed all the same.
+  func scanSkippedFolders()
+  /// The whole-library scan built the library's folder tree.
+  func scanBuiltTree(_ tree: FolderNode)
   func ensureValidSelection(reload: Bool)
   func record(_ id: UUID) -> LibraryRootInfo?
   func makeUnavailable(record: LibraryRootInfo, url: URL?)
+  func showError(_ message: String)
 }
 
 /// What a transfer needs of the scans: whether the folder on show is being read.
@@ -642,21 +670,10 @@ import RemoteHostContracts
   var libraryScan: LibraryScanStatus { get }
   var scanIndex: LibraryScanIndex { get }
   var isScanningSubfolders: Bool { get }
+  var finishedLibraryScans: AnyPublisher<Void, Never> { get }
   func requestLibraryScan()
+  /// A search started or ended: while one is active the scans keep the whole library.
+  func searchActivityChanged(_ isActive: Bool)
 }
 
 extension LibraryScans: ScanControl, SearchScans {}
-
-/// What a scan needs of the library search: whether one is active, as it needs the whole library; to tell it the
-/// files changed; and to have its reading ready once a scan ends.
-@MainActor protocol ScanSearch: AnyObject {
-  var isSearchActive: Bool { get }
-  func filesChanged()
-  func prepareForSearch()
-}
-
-extension LibrarySearchState: ScanSearch {
-  var isSearchActive: Bool { search.isActive }
-  func filesChanged() { search.filesChanged() }
-  func prepareForSearch() { (currentSearchProvider() as? FileListSearch)?.prepare() }
-}

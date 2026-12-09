@@ -210,7 +210,7 @@ final class BatchSelectionTests: XCTestCase {
     store.inspect(photos[1])
     let operation = Task { await store.mutations.deleteSelection() }
     await Task.yield()
-    if store.mutations.isFileOperation {
+    if store.fileWork.isFileOperation {
       let current = store.selectionID
       store.navigate(by: 1)
       XCTAssertEqual(store.selectionID, current)

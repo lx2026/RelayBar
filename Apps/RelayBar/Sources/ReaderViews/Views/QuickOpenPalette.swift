@@ -78,7 +78,7 @@ struct QuickOpenPalette: View {
         ScrollViewReader { proxy in
           ScrollView {
             LazyVStack(alignment: .leading, spacing: 2) {
-              if let status = store.quickOpenStatus { Text(status).font(.caption).foregroundStyle(.secondary).padding(6) }
+              if let status = store.searchState.quickOpenStatus { Text(status).font(.caption).foregroundStyle(.secondary).padding(6) }
               if store.showsRemoteFolders && store.isLoadingRemoteLocations {
                 Text("Loading remote locations…").font(.caption).padding(6)
               } else if store.showsRemoteFolders, let error = store.remoteCatalogError {
@@ -129,7 +129,7 @@ struct QuickOpenPalette: View {
     defer { if matchID == token { matchID = nil } }
     repeat {
       let start = revision
-      guard let result = try? await store.quickOpenRows(query), !Task.isCancelled else { return }
+      guard let result = try? await store.searchState.quickOpenRows(query), !Task.isCancelled else { return }
       guard start.query == query, start.root == store.activeRootID else { return }
       if appliedQuery != query || !result.contains(where: { $0.id == selection && enabled($0) }) {
         selection = result.first(where: enabled)?.id

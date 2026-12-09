@@ -267,7 +267,7 @@ struct ModeSwitch: View {
     .padding(2)
     .background(ReaderPalette.fill, in: RoundedRectangle(cornerRadius: ReaderMetrics.radius, style: .continuous))
     .animation(Motion.fade(Motion.state), value: store.viewMode)
-    .disabled(store.activeRootID == nil || store.mutations.isFileOperation)
+    .disabled(store.activeRootID == nil || store.fileWork.isFileOperation)
     .accessibilityElement(children: .contain).accessibilityLabel("View")
   }
   private func segment(_ title: String, systemImage: String, mode: ReaderViewMode, titled: Bool) -> some View {

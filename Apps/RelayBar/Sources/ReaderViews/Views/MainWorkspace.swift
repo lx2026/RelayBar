@@ -21,7 +21,7 @@ struct ReaderColumn: View {
   let leading: LeadingControls
 
   var body: some View {
-    let strip = store.mutations.isFileOperation || store.transfers.transfer != nil
+    let strip = store.fileWork.isFileOperation || store.transfers.transfer != nil
     VStack(spacing: 0) {
       content
       if strip {
@@ -50,7 +50,7 @@ struct ReaderColumn: View {
         HStack(spacing: 10) {
           Button("Locate Folder…", action: store.locateRoot).buttonStyle(FilledButtonStyle()).disabled(!store.canOpenLocalFolder)
           Button("Remove from Recents", action: store.removeUnavailableFromRecents)
-            .buttonStyle(FilledButtonStyle(prominent: false)).disabled(store.mutations.isFileOperation)
+            .buttonStyle(FilledButtonStyle(prominent: false)).disabled(store.fileWork.isFileOperation)
         }
       }
     } else if store.isReadingFolder {
@@ -85,10 +85,10 @@ struct FailedFolderActions: View {
       Button(RemoteFolderFailure.retry, action: store.refresh).buttonStyle(FilledButtonStyle())
       if store.failedRecentLocation != nil {
         Button(RemoteFolderFailure.removeFromRecents) { Task { await store.removeFailedFromRecents() } }
-          .buttonStyle(FilledButtonStyle(prominent: false)).disabled(store.mutations.isFileOperation)
+          .buttonStyle(FilledButtonStyle(prominent: false)).disabled(store.fileWork.isFileOperation)
       }
       Button(RemoteFolderFailure.dismiss, action: store.dismissFolderError).buttonStyle(FilledButtonStyle(prominent: false))
-        .disabled(store.mutations.isFileOperation)
+        .disabled(store.fileWork.isFileOperation)
     }
   }
 }
@@ -183,7 +183,7 @@ private struct FileRow: View {
       }
       if store.isSelecting {
         Button("Done", action: store.toggleSelectMode).buttonStyle(TextButtonStyle(isOn: true))
-          .disabled(store.mutations.isFileOperation)
+          .disabled(store.fileWork.isFileOperation)
         Button(action: store.toggleCurrentSelection) {
           Image(systemName: store.batchSelection.ids.contains(photo.id) ? "checkmark.circle.fill" : "circle")
         }.buttonStyle(IconButtonStyle())

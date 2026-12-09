@@ -99,7 +99,7 @@ final class LocalSpellingTests: XCTestCase {
       try await waitUntil(seconds: 10) { store.selectedPhoto?.name == "alpha\(folder.tag).md" }
       store.selectFolder("")
       try await waitUntil(seconds: 10) { !store.scans.isScanningSubfolders }
-      let rows = try await store.quickOpenRows(folder.typed).filter { $0.section == "Folders" && $0.title == folder.typed }
+      let rows = try await store.searchState.quickOpenRows(folder.typed).filter { $0.section == "Folders" && $0.title == folder.typed }
       XCTAssertEqual(rows.count, 1, "\(folder.tag): \(rows.map(\.id))")
     }
   }

@@ -267,6 +267,38 @@ final class ReviewAidsTests: XCTestCase {
     await store.shutdown()
   }
 
+  /// Deleting or archiving one file keeps or drops that file's opened time only: the other files' entries stay as
+  /// they were. (After the store was first split, the keys came from every file on show instead.)
+  func testDeletingOrArchivingOneFileLeavesTheOtherFilesOpenedTimes() async throws {
+    let fixture = MarkerFixture(), container = try catalog()
+    await fixture.set("a.png", modified: early); await fixture.set("b.png", modified: early); await fixture.set("c.png", modified: early)
+    let store = await remoteStore(container, fixture)
+    await store.openRemote(fixture.source, path: "/photos")
+    for name in ["a.png", "b.png", "c.png"] { await fixture.set(name, modified: late) }
+    await store.openRemote(fixture.source, path: "/photos", preserveSelection: true)
+    var keys: [String: String] = [:]
+    for name in ["a.png", "b.png", "c.png"] {
+      let shown = try file(store, name, in: "/photos")
+      store.showFile(shown); store.noteDisplayed(shown)
+      keys[name] = shown.favoriteID
+    }
+    XCTAssertEqual(Set(store.scans.openedTimes.keys), Set(keys.values))
+
+    store.showFile(try file(store, "a.png", in: "/photos"))
+    await store.mutations.deleteSelection()
+    XCTAssertEqual(store.notice?.message, "1 deleted")
+    XCTAssertEqual(Set(store.scans.openedTimes.keys), [keys["b.png"]!, keys["c.png"]!], "Only the deleted file's entry goes")
+    let stored = try container.mainContext.fetch(FetchDescriptor<OpenedFileRecord>())
+    XCTAssertEqual(Set(stored.map(\.key)), [keys["b.png"]!, keys["c.png"]!])
+    XCTAssertFalse(stored.contains { $0.held }, "Nothing was archived yet")
+
+    store.showFile(try file(store, "b.png", in: "/photos"))
+    await store.mutations.archiveSelection()
+    let held = try container.mainContext.fetch(FetchDescriptor<OpenedFileRecord>()).filter(\.held).map(\.key)
+    XCTAssertEqual(held, [keys["b.png"]!], "Archive holds the archived file's entry only")
+    await store.shutdown()
+  }
+
   func testAnArchivedGroupsSidecarLosesItsOpenedTimeWhenDeletedForGood() async throws {
     let fixture = MarkerFixture(), container = try catalog()
     await fixture.set("a.png", modified: early); await fixture.set("a.png.json", modified: early)

@@ -242,7 +242,7 @@ final class FolderOpeningTests: XCTestCase {
       let start = ContinuousClock.now, meter = StallMeter()
       meter.start(trace: true)
       await Task.yield()
-      _ = try await store.quickOpenRows(typed)
+      _ = try await store.searchState.quickOpenRows(typed)
       let elapsed = ms(start.duration(to: .now))
       await meter.stop()
       print("096 palette ms=\(elapsed) hold=\(ms(meter.longest)) stages=[\(meter.stages)]")
@@ -347,7 +347,7 @@ final class FolderOpeningTests: XCTestCase {
     XCTAssertGreaterThan(store.searchState.search.state.progress.nameHits.count, 0)
     XCTAssertLessThan(nameQuery.duration(to: .now), .seconds(30))
     let palette = ContinuousClock.now
-    let rows = try await store.quickOpenRows("image 0-1")
+    let rows = try await store.searchState.quickOpenRows("image 0-1")
     XCTAssertFalse(rows.isEmpty)
     XCTAssertLessThan(palette.duration(to: .now), .seconds(4))
     let quit = ContinuousClock.now

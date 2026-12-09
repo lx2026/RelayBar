@@ -9,7 +9,7 @@ extension LibraryStore {
   /// A row in the tree acts on itself from its right-click menu and its accessibility actions, as a row of the Remote
   /// Files window did: it is shown first, then the action runs on it (Task 109).
   var canActOnRow: Bool {
-    !isClosing && !mutations.isFileOperation && !transfers.isExporting && !showsOpenChooser && !rootUnavailable && !scans.isScanning
+    !isClosing && !fileWork.isFileOperation && !transfers.isExporting && !showsOpenChooser && !rootUnavailable && !scans.isScanning
       && (!isRemote || hasRemoteAuthority)
   }
   /// Whether a file has nothing to show in the reader, so opening it offers Export Exact Copy… instead. A notebook
@@ -55,7 +55,7 @@ extension LibraryStore {
     return hasNoPreview(photo)
   }
   public func performNoticeAction() {
-    if let id = mutations.pendingDeletion?.noticeID, notice?.id == id { mutations.undoPendingDeletion() }
+    if mutations.offersUndo(on: notice?.id) { mutations.undoPendingDeletion() }
     else if notice?.actionTitle == "Undo" { mutations.undoTrash() }
     else if let url = notice?.reveal { transfers.revealInFinder(url) }
   }
