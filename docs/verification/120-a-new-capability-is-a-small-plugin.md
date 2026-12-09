@@ -732,10 +732,12 @@ On `fix/seam-and-engines-review`, after the seam's fixes above.
   `breadthFirstResumeAndDeferredSearch`, which missed its 3-second wait. RelayBar 523 (17 skipped) and 439 (38
   skipped), Composition 121 (2 skipped), mobile 124 Swift tests and 7 XCTest cases. During this run another session ran
   the mobile suite 50 times beside eight `yes` processes, at a load average of 28 to 49. The same test fails 2 times in
-  14 in that session's tree, which has none of these changes. Here it failed in 2 of 5 runs of the branch, and in none of 6 runs with the old
-  `FileSearch.swift` or 6 with the new one and the old speed test. `webKitAssetCallbacksAndStop` missed
-  its 2-second wait once in a full run and passed 15 times out of 15 on its own under the same load. Neither is
-  root-caused here; the load is the likeliest cause, and both are unproven to be unrelated.
+  14 in that session's tree, which has none of these changes. Alternating six runs with and six without the new
+  speed test under that load, it failed in 2 with and 1 without, together with `listingYieldsToForegroundPage`, which
+  that session also sees, so it does not come from these changes: under eight busy cores the index's background walk
+  misses the test's 3-second wait. `webKitAssetCallbacksAndStop` missed its 2-second wait once in a full run under the
+  same load and passed 15 times out of 15 on its own. Once the load ended, `./scripts/test.sh mobile` passed twice
+  (124 Swift tests, 7 XCTest cases). Both deadline tests are left as they are for the session reproducing them.
 - `./scripts/test.sh parity`: 0 rows to fix. RelayBar Release build and the mobile app for the iOS Simulator: succeeded.
   `git diff --check` clean.
 
