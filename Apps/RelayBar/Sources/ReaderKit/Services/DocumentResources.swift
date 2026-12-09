@@ -22,7 +22,9 @@ public actor DocumentResources: DocumentResourceSource {
   private let client: (any RemoteDocumentReading)?
   private struct Cached { let data: Data; let stamp: String }
   private var cache: [String: Cached] = [:]
-  private var directories: [String: ScanResult] = [:]
+  /// Folder listings are taken from the session when made at or after this time: since the document was opened
+  /// again or a resource it shows changed.
+  private var listedSince = Date()
   private var directoryTasks: [String: Task<ScanResult, Error>] = [:]
   private var loaded: Set<String> = []
   private var generation = UUID()
@@ -34,14 +36,14 @@ public actor DocumentResources: DocumentResourceSource {
     _ = try await refresh()
     loaded = []; generation = UUID()
     for task in directoryTasks.values { task.cancel() }; directoryTasks.removeAll()
-    directories.removeAll()
+    listedSince = Date()
   }
 
   public func clear() async {
     generation = UUID()
     let pending = Array(directoryTasks.values)
     for task in pending { task.cancel() }
-    directoryTasks.removeAll(); directories.removeAll(); cache.removeAll(); loaded.removeAll()
+    directoryTasks.removeAll(); listedSince = Date(); cache.removeAll(); loaded.removeAll()
     for task in pending { _ = try? await task.value }
   }
   public static func normalized(_ path: String) throws -> String {
@@ -78,22 +80,17 @@ public actor DocumentResources: DocumentResourceSource {
       let absolute = (root == "/" ? "" : root) + "/" + path
       let parent = (absolute as NSString).deletingLastPathComponent
       let result: ScanResult
-      if let current = directories[parent] { result = current }
+      let task: Task<ScanResult, Error>
+      if let pending = directoryTasks[parent] { task = pending }
       else {
-        let task: Task<ScanResult, Error>
-        if let pending = directoryTasks[parent] { task = pending }
-        else {
-          let client = client
-          task = Task { try await client.list(source: source, path: parent) }
-          directoryTasks[parent] = task
-        }
-        do { result = try await withTaskCancellationHandler { try await task.value } onCancel: { task.cancel() } }
-        catch { if generation == token { directoryTasks.removeValue(forKey: parent) }; throw error }
-        guard generation == token else { throw CancellationError() }
-        directoryTasks.removeValue(forKey: parent)
-        if directories.count >= 64 || directories.values.reduce(0, { $0 + $1.files.count }) + result.files.count > 20_000 { directories.removeAll() }
-        directories[parent] = result
+        let client = client, since = listedSince
+        task = Task { try await client.listing(source: source, path: parent, notBefore: since) }
+        directoryTasks[parent] = task
       }
+      do { result = try await withTaskCancellationHandler { try await task.value } onCancel: { task.cancel() } }
+      catch { if generation == token { directoryTasks.removeValue(forKey: parent) }; throw error }
+      guard generation == token else { throw CancellationError() }
+      directoryTasks.removeValue(forKey: parent)
       guard let item = result.files.first(where: { $0.relativePath == absolute }), item.fileSize <= limit else {
         throw HostError("File missing or exceeds the preview limit.")
       }
@@ -145,7 +142,7 @@ public actor DocumentResources: DocumentResourceSource {
     for path in paths where cache[path]?.stamp != stamps[path] {
       cache.removeValue(forKey: path); changed = true
     }
-    if changed { directories.removeAll() }
+    if changed { listedSince = Date() }
     return (changed, commentPath.flatMap { stamps[$0] })
   }
   /// Opens `path` below `root` for reading, each component with O_NOFOLLOW and the last with O_NONBLOCK, so a symbolic

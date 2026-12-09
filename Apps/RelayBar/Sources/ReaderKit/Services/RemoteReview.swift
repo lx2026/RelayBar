@@ -53,7 +53,7 @@ extension RelayRemoteClient: RemoteReviewing {
       else if hit.rank == 4, let snippet = hit.snippet, snippet.count <= 160, let line = hit.line, line >= 1 {
         match = .text(snippet: snippet, line: line)
       } else { throw HostError("Invalid remote match.") }
-      let modified = ChangeTracking.parse(entry.modified)
+      let modified = entry.date
       var photo = PhotoItem(id: FavoriteRecord.makeKey(rootID: rootID, relativePath: path), rootID: rootID,
         url: Self.remoteURL(source: library.source.id, path: path), relativePath: path, folderRelativePath: folder,
         name: entry.name, kind: kinds.facts(forName: entry.name),

@@ -582,8 +582,10 @@ final class RemoteFileBroker {
         return (kept.map { hostEntry($0, dates) }, Dictionary(kept.map { ($0.path.pathKey, $0) }, uniquingKeysWith: { first, _ in first }))
     }
     nonisolated private static func hostEntry(_ entry: RemoteFileEntry, _ dates: SFTPListingParser.ListingDates) -> HostEntry {
-        HostEntry(name: entry.name, path: entry.path, directory: entry.isDirectory, size: entry.isDirectory ? 0 : entry.size ?? 0,
-                    modified: dates.date(entry.modificationText)?.formatted(.iso8601) ?? "")
+        // The listing's date is kept as a date, to the second its text gives.
+        let date = dates.date(entry.modificationText).map { Date(timeIntervalSince1970: ($0.timeIntervalSince1970).rounded(.down)) }
+        return HostEntry(name: entry.name, path: entry.path, directory: entry.isDirectory, size: entry.isDirectory ? 0 : entry.size ?? 0,
+                         modified: date?.formatted(.iso8601) ?? "", date: date)
     }
     /// The SFTP stat that stands in for the helper's: the file is still a regular file of the size and time listed.
     nonisolated private static func sftpUnchanged(_ service: any RemoteFileServing, _ server: RemoteServer, _ listed: RemoteFileEntry,

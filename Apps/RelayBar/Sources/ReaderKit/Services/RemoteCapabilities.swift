@@ -2,6 +2,8 @@ import RemoteHostContracts
 import Foundation
 
 public protocol RemoteLibraryServing: Sendable {
+    /// What the session last listed in each folder, shared by everything that reads its listings.
+    var listings: RemoteListings { get }
     func catalog() async throws -> HostCatalog
     func list(source: HostSource, path: String) async throws -> ScanResult
     /// The login's home folder on `source`, as an absolute path.
@@ -41,9 +43,20 @@ public protocol RemoteActionServing: Sendable {
 
 /// What a remote page is read with: a folder's listing, a file's bytes and a batch of stats.
 public protocol RemoteDocumentReading: Sendable {
-    func list(source: HostSource, path: String) async throws -> ScanResult
+    /// The session's listing of `path` if it was made at or after `date`, otherwise the host's, which is kept.
+    func listing(source: HostSource, path: String, notBefore date: Date) async throws -> ScanResult
     func resolve(_ photo: PhotoItem, allowVideo: Bool) async throws -> PhotoItem
     func documentStats(source: HostSource, root: String, paths: [String]) async throws -> [HostEntry]
+}
+
+extension RemoteLibraryServing {
+    /// The session's listing of `path` if it was made at or after `date`, otherwise the host's, which is kept.
+    public func listing(source: HostSource, path: String, notBefore date: Date) async throws -> ScanResult {
+        if let kept = listings.listing(source: source.id, path: path, notBefore: date) { return kept }
+        let result = try await list(source: source, path: path)
+        listings.record(result, source: source.id, path: path)
+        return result
+    }
 }
 
 extension RelayRemoteClient: RemoteDocumentReading {

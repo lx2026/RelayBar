@@ -57,6 +57,7 @@ extension ComposedRemoteAccess {
     if access.value == nil { try await link.connect() }
     return try await use { try await $0.library.catalog() }
   }
+  func list(source: HostSource, path: String) async throws -> ScanResult { try await use { try await $0.library.list(source: source, path: path) } }
   func home(_ source: HostSource) async throws -> String { try await use { try await $0.library.home(source) } }
   func recheckHelper(_ source: HostSource) async { try? await use { await $0.library.recheckHelper(source) } }
   func resolve(_ photo: PhotoItem, includeCompanions: Bool, allowVideo: Bool, priority: Int) async throws -> PhotoItem {

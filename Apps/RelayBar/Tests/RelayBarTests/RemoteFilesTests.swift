@@ -2201,6 +2201,20 @@ final class SFTPRemoteFileServiceTests: XCTestCase {
         )
     }
 
+    /// Callers decide by the kind of failure, never by the sentence a person reads.
+    func testFailuresAreClassifiedByKind() {
+        XCTAssertEqual(SFTPRemoteFileService.failure(from: "Host key verification failed.\n"), .connection(.hostKeyNotTrusted))
+        XCTAssertEqual(SFTPRemoteFileService.failure(from: "user@host: Permission denied (publickey).\n"), .connection(.signInRefused))
+        XCTAssertEqual(SFTPRemoteFileService.failure(from: "Permission denied\n"), .permissionDenied)
+        XCTAssertEqual(SFTPRemoteFileService.failure(from: "stat /x: No such file or directory\n"), .notFound)
+        XCTAssertEqual(SFTPRemoteFileService.failure(from: "debug1: probe\n"), .unexplained)
+        XCTAssertEqual(SFTPRemoteFileService.failure(from: "Something odd\n"), .detail("Something odd"))
+        XCTAssertEqual(SFTPRemoteFileService.failure(from: "Something odd\n").message, "Something odd")
+        XCTAssertEqual(SFTPRemoteFileService.failure(from: "").message, "The remote operation failed.")
+        // A tool that happens to print the generic sentence is still its own detail, not an unexplained failure.
+        XCTAssertEqual(SFTPRemoteFileService.failure(from: "The remote operation failed.\n"), .detail("The remote operation failed."))
+    }
+
     func testRejectsProcessOutputBeyondTheConfiguredLimit() async {
         let service = SFTPRemoteFileService(
             executableURL: URL(fileURLWithPath: "/bin/echo"),

@@ -359,9 +359,9 @@ final class SFTPRemoteFileService: RemoteFileServing, @unchecked Sendable {
         guard !result.exceededOutputLimit else { throw HostError("Remote preview exceeded its output limit.") }
         guard result.status == 0 else {
             if ReaderRemoteHelper.lacksPython(status: result.status, diagnostics: result.error) { throw ReaderHelperMissing() }
-            let message = Self.friendlyMessage(from: result.error)
-            if ConnectionFailure.allCases.contains(where: { $0.message == message }) { throw HostError(message) }
-            throw HostError("Remote helper failed. Python 3 is required on this host. " + message)
+            let failure = Self.failure(from: result.error)
+            if case .connection = failure { throw HostError(failure.message) }
+            throw HostError("Remote helper failed. Python 3 is required on this host. " + failure.message)
         }
         let response = try JSONDecoder().decode(HostAssetResult.self, from: Data(result.output.utf8))
         if let error = response.error { throw HostError(error, resolvedFolder: response.resolvedFolder) }
@@ -1351,19 +1351,41 @@ final class SFTPRemoteFileService: RemoteFileServing, @unchecked Sendable {
 
     /// Ordered: the first entry whose text appears in the detail wins, so
     /// overlapping matches resolve the same way they did as a branch chain.
-    private static let messageTable: [(matches: [String], message: String)] = [
-        (["remote host identification has changed", "offending key"], ConnectionFailure.hostKeyChanged.message),
-        (["host key verification failed"], ConnectionFailure.hostKeyNotTrusted.message),
-        (["permission denied ("], ConnectionFailure.signInRefused.message),
-        (["permission denied"], "Permission was denied for this server or path."),
-        (["could not resolve hostname"], ConnectionFailure.hostNotFound.message),
-        (["no such file", "not found"], "The remote path wasn’t found."),
-        (["operation timed out", "connection timed out"], ConnectionFailure.timedOut.message),
-        (["connection refused"], ConnectionFailure.connectionRefused.message),
-        (["connection closed", "connection reset", "broken pipe"], ConnectionFailure.connectionLost.message)
+    private static let messageTable: [(matches: [String], failure: SSHFailure)] = [
+        (["remote host identification has changed", "offending key"], .connection(.hostKeyChanged)),
+        (["host key verification failed"], .connection(.hostKeyNotTrusted)),
+        (["permission denied ("], .connection(.signInRefused)),
+        (["permission denied"], .permissionDenied),
+        (["could not resolve hostname"], .connection(.hostNotFound)),
+        (["no such file", "not found"], .notFound),
+        (["operation timed out", "connection timed out"], .connection(.timedOut)),
+        (["connection refused"], .connection(.connectionRefused)),
+        (["connection closed", "connection reset", "broken pipe"], .connection(.connectionLost))
     ]
 
-    static func friendlyMessage(from errorOutput: String) -> String {
+    /// What `ssh` or `sftp` reported, by kind, so a caller never has to recognise the sentence a person reads.
+    enum SSHFailure: Equatable {
+        case connection(ConnectionFailure)
+        case permissionDenied, notFound
+        /// The tool's own last lines, cleaned of control characters.
+        case detail(String)
+        /// Nothing the tool said explains the failure.
+        case unexplained
+
+        var message: String {
+            switch self {
+            case .connection(let failure): failure.message
+            case .permissionDenied: "Permission was denied for this server or path."
+            case .notFound: "The remote path wasn’t found."
+            case .detail(let detail): detail
+            case .unexplained: "The remote operation failed."
+            }
+        }
+    }
+
+    static func friendlyMessage(from errorOutput: String) -> String { failure(from: errorOutput).message }
+
+    static func failure(from errorOutput: String) -> SSHFailure {
         let lines = errorOutput
             .split(whereSeparator: \.isNewline)
             .map(String.init)
@@ -1383,8 +1405,8 @@ final class SFTPRemoteFileService: RemoteFileServing, @unchecked Sendable {
         let match = Self.messageTable.first { entry in
             entry.matches.contains { pattern in lines.contains { $0.localizedCaseInsensitiveContains(pattern) } }
         }
-        if let match { return match.message }
-        return detail.isEmpty ? "The remote operation failed." : detail
+        if let match { return match.failure }
+        return detail.isEmpty ? .unexplained : .detail(detail)
     }
 
     /// Progress polling scales with how much of the tree each walk has to visit.

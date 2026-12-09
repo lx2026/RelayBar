@@ -87,7 +87,7 @@ final class ReaderRemoteLibraryFeature {
         guard let context, !closed else { throw CompositionError("Remote library is unavailable.") }
         try context.checkActive()
         let session = session, review = review
-        let index = RemoteFolderIndex(source: source, path: path, authorize: { [weak context] in
+        let index = RemoteFolderIndex(source: source, path: path, listings: session.listings, authorize: { [weak context] in
             guard let context else { throw CancellationError() }
             try context.checkActive()
         }, rootLoader: { source, path in

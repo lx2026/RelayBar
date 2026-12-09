@@ -484,13 +484,13 @@ final class RemoteFileSSHSession: @unchecked Sendable {
         guard masters[master.identity] === master else { return }
         masters[master.identity] = nil
         guard !master.isReady || waiters.contains(where: { $0.identity == master.identity }) else { return }
-        let message = SFTPRemoteFileService.friendlyMessage(from: errorOutput)
+        let failure = SFTPRemoteFileService.failure(from: errorOutput)
         resumeWaiters(
             for: master.identity,
             throwing: RemoteFileError.commandFailed(
-                status == 0 && message == "The remote operation failed."
+                status == 0 && failure == .unexplained
                     ? "The SSH connection closed before it was ready."
-                    : message
+                    : failure.message
             )
         )
     }

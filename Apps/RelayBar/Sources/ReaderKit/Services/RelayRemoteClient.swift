@@ -33,19 +33,23 @@ public struct RemoteAssetReference: Hashable, Sendable {
   @Published public var messages: [String: String] = [:]
 }
 
-private actor RemoteReadSlots {
-  private let limit: Int
-  private var active = 0
-  private var queue: [(Int, CheckedContinuation<Void, Never>)] = []
-  init(limit: Int = 2) { self.limit = limit }
-  func acquire(priority: Int) async {
-    if active < limit { active += 1; return }
+/// How many of the client's calls run at once: two reads of files or previews and one listing, each lane served in
+/// order of priority, lower first.
+private actor RemoteGate {
+  enum Lane { case reads, listings }
+  private var active: [Lane: Int] = [:]
+  private var queues: [Lane: [(Int, CheckedContinuation<Void, Never>)]] = [:]
+  private static func limit(_ lane: Lane) -> Int { lane == .reads ? 2 : 1 }
+  func acquire(_ lane: Lane, priority: Int) async {
+    if active[lane, default: 0] < Self.limit(lane) { active[lane, default: 0] += 1; return }
     await withCheckedContinuation { continuation in
-      let index = queue.firstIndex { $0.0 > priority } ?? queue.count
-      queue.insert((priority, continuation), at: index)
+      let index = queues[lane, default: []].firstIndex { $0.0 > priority } ?? queues[lane, default: []].count
+      queues[lane, default: []].insert((priority, continuation), at: index)
     }
   }
-  func release() { if queue.isEmpty { active -= 1 } else { queue.removeFirst().1.resume() } }
+  func release(_ lane: Lane) {
+    if queues[lane, default: []].isEmpty { active[lane, default: 0] -= 1 } else { queues[lane]!.removeFirst().1.resume() }
+  }
 }
 
 public actor RelayRemoteClient: RemoteLibraryServing, RemoteFileReading, RemotePreviewServing, RemoteActionServing {
@@ -67,9 +71,8 @@ public actor RelayRemoteClient: RemoteLibraryServing, RemoteFileReading, RemoteP
   private var stopped = false
   private var shutdownTask: Task<Void, Never>?
   private var draining: [UUID: Task<Void, Never>] = [:]
-  private let slots = RemoteReadSlots()
-  private let listingSlots = RemoteReadSlots(limit: 1)
-  private var latestListings: [String: (ScanResult, Date)] = [:]
+  private let gate = RemoteGate()
+  public nonisolated let listings = RemoteListings()
   private struct Renewal { let id: UUID; let task: Task<ScanResult, Error>; var consumers: Set<UUID> }
   private var renewals: [String: Renewal] = [:]
   private var cache: [String: (AssetFile, Date)] = [:]
@@ -127,19 +130,10 @@ public actor RelayRemoteClient: RemoteLibraryServing, RemoteFileReading, RemoteP
   func list(source: HostSource, path: String, openLibrary: Bool) async throws -> ScanResult {
     guard RemoteFileRules.validSource(source), RemoteFileRules.validPath(path) else { throw HostError("Choose a saved host and enter an absolute remote folder path.") }
     guard !ReaderReservedNames.isReserved(path: path) else { throw HostError("This folder stores comments. Choose a document folder.") }
-    await listingSlots.acquire(priority: 0)
-    do {
+    return try await gated(.listings) {
       try Task.checkCancellation()
-      let result = try await listDirectory(source: source, path: path, openLibrary: openLibrary)
-      latestListings[source.id + "|" + path] = (result, .now)
-      var retainedAssets = latestListings.values.reduce(0) { $0 + $1.0.files.count }
-      for key in latestListings.keys.sorted(by: { latestListings[$0]!.1 < latestListings[$1]!.1 })
-        where key != source.id + "|" + path && (latestListings.count > 32 || retainedAssets > 20_000) {
-        if let removed = latestListings.removeValue(forKey: key) { retainedAssets -= removed.0.files.count }
-      }
-      await listingSlots.release()
-      return result
-    } catch { await listingSlots.release(); throw error }
+      return try await listDirectory(source: source, path: path, openLibrary: openLibrary)
+    }
   }
   private func listDirectory(source: HostSource, path: String, openLibrary: Bool = false) async throws -> ScanResult {
     let recheck = rechecks.remove(source.id) != nil
@@ -164,11 +158,11 @@ public actor RelayRemoteClient: RemoteLibraryServing, RemoteFileReading, RemoteP
       return PhotoItem(id: FavoriteRecord.makeKey(rootID: rootID, relativePath: entry.path), rootID: rootID,
         url: Self.remoteURL(source: source.id, path: entry.path), relativePath: entry.path,
         folderRelativePath: expectedParent, name: entry.name, kind: facts, fileSize: entry.size,
-        createdAt: nil, modifiedAt: ChangeTracking.parse(entry.modified), fileIdentifier: nil)
+        createdAt: nil, modifiedAt: entry.date, fileIdentifier: nil)
     }
     let companions = files.filter { !AssetCompanionNames.isMedia($0.name) }.map {
       AssetFile(url: Self.remoteURL(source: source.id, path: $0.path), relativePath: $0.path,
-                size: $0.size, modifiedAt: ChangeTracking.parse($0.modified), identifier: nil)
+                size: $0.size, modifiedAt: $0.date, identifier: nil)
     }
     photos = AssetPairing.pair(photos, sidecars: companions).map { photo in
       var photo = photo
@@ -179,8 +173,8 @@ public actor RelayRemoteClient: RemoteLibraryServing, RemoteFileReading, RemoteP
       return photo
     }.sorted(by: FileScanner.newestFirst)
     let folders = listed.filter(\.directory).sorted {
-      FolderListing.precedes(($0.name, true, ChangeTracking.parse($0.modified)?.timeIntervalSince1970),
-                             ($1.name, true, ChangeTracking.parse($1.modified)?.timeIntervalSince1970))
+      FolderListing.precedes(($0.name, true, $0.date?.timeIntervalSince1970),
+                             ($1.name, true, $1.date?.timeIntervalSince1970))
     }
       .map { FolderNode(id: $0.path, name: $0.name, relativePath: $0.path, photoCount: 0, children: []) }
     let extraFiles = companions.filter { !AssetCompanionNames.isPrimary($0.relativePath) }
@@ -296,12 +290,7 @@ public actor RelayRemoteClient: RemoteLibraryServing, RemoteFileReading, RemoteP
     if let value = cache[key], (try? value.0.validate()) != nil { cache[key]?.1 = .now; return value.0 }
     let limit = Int64(PreviewLimits.original(named: entry.name))
     guard entry.size <= limit else { throw HostError("\(entry.name) exceeds the remote viewer limit. Use Export Exact Copy… instead.") }
-    await slots.acquire(priority: priority)
-    do {
-      let file = try await fetch(photo, entry: entry, key: key, limit: limit)
-      await slots.release()
-      return file
-    } catch { await slots.release(); throw error }
+    return try await gated(.reads, priority: priority) { try await fetch(photo, entry: entry, key: key, limit: limit) }
   }
   /// Fetches an original straight into a new private folder of this client's cache.
   private func fetch(_ photo: PhotoItem, entry: HostEntry, key: String, limit: Int64) async throws -> AssetFile {
@@ -340,7 +329,7 @@ public actor RelayRemoteClient: RemoteLibraryServing, RemoteFileReading, RemoteP
       }
       return current.listingID
     }
-    let id = try latestListings[key].map { try listingID(in: $0.0) } ?? remote.listingID
+    let id = try listings.latest(source: remote.source.id, path: path).map { try listingID(in: $0) } ?? remote.listingID
     do { return try await call { try await body($0, id) } }
     catch let error as HostError where error.reason == .staleDownload {
       try Task.checkCancellation()
@@ -363,8 +352,7 @@ public actor RelayRemoteClient: RemoteLibraryServing, RemoteFileReading, RemoteP
       task = flight.task; previewFlights[flightKey]?.consumers.insert(consumer)
     } else {
       task = Task {
-        await self.slots.acquire(priority: priority)
-        do {
+        try await self.gated(.reads, priority: priority) {
           try Task.checkCancellation()
           let cached = await self.previews.read(key)
           let entry = remote.entry, fingerprint = cached?.fingerprint
@@ -383,9 +371,8 @@ public actor RelayRemoteClient: RemoteLibraryServing, RemoteFileReading, RemoteP
           }
           self.validatedPreviews[key] = validation
           if self.validatedPreviews.count > 5_000 { self.validatedPreviews = [key: validation] }
-          await self.slots.release()
           return result
-        } catch { await self.slots.release(); throw error }
+        }
       }
       previewFlights[flightKey] = PreviewFlight(task: task, consumers: [consumer])
     }
@@ -421,7 +408,7 @@ public actor RelayRemoteClient: RemoteLibraryServing, RemoteFileReading, RemoteP
       }
     }
     var listingID = remote.listingID
-    if change != .restore, let latest = latestListings[listingKey] { listingID = try currentListing(latest.0) }
+    if change != .restore, let latest = listings.latest(source: remote.source.id, path: parent) { listingID = try currentListing(latest) }
     let record: UUID?
     do { record = try await send(listingID) }
     catch let error as HostError where error.reason == .staleDownload && change != .restore {
@@ -521,7 +508,11 @@ public actor RelayRemoteClient: RemoteLibraryServing, RemoteFileReading, RemoteP
     if let pending = renewals[key] {
       renewal = pending; renewals[key]?.consumers.insert(consumer)
     } else {
-      renewal = Renewal(id: UUID(), task: Task { try await self.list(source: source, path: path) }, consumers: [consumer])
+      renewal = Renewal(id: UUID(), task: Task {
+        let result = try await self.list(source: source, path: path)
+        self.listings.record(result, source: source.id, path: path)
+        return result
+      }, consumers: [consumer])
       renewals[key] = renewal
     }
     return try await withTaskCancellationHandler {
@@ -563,9 +554,18 @@ public actor RelayRemoteClient: RemoteLibraryServing, RemoteFileReading, RemoteP
     for flight in flights.values { retire(flight.task) }; flights.removeAll()
     for renewal in renewals.values { retire(renewal.task) }; renewals.removeAll()
     while !draining.isEmpty { for task in Array(draining.values) { await task.value } }
-    cache.removeAll(); validatedPreviews.removeAll(); latestListings.removeAll(); pinnedPrefix = nil
+    cache.removeAll(); validatedPreviews.removeAll(); listings.clear(); pinnedPrefix = nil
     try? FileManager.default.removeItem(at: cacheRoot)
     await previews.clear()
+  }
+  /// Runs `body` once its lane has room, and makes room for the next when it ends, however it ends.
+  private func gated<Value: Sendable>(_ lane: RemoteGate.Lane, priority: Int = 0, _ body: () async throws -> Value) async throws -> Value {
+    await gate.acquire(lane, priority: priority)
+    do {
+      let value = try await body()
+      await gate.release(lane)
+      return value
+    } catch { await gate.release(lane); throw error }
   }
   /// One call to the session. An error that says the session ended is told to the link; a change that is cancelled
   /// says so, since some of it may have happened. Every call that reaches a host is bounded by the client's deadline,

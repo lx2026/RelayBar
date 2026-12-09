@@ -130,6 +130,8 @@ private struct SessionDoublesFeature: Feature {
 private struct MissingCapabilities: RemoteLibraryServing, RemoteFileReading, RemotePreviewServing, RemoteActionServing,
                                     RemoteTransferring, RemoteHostServing, RemoteReviewing {
     let library: (any RemoteLibraryServing)?
+    private let kept = RemoteListings()
+    var listings: RemoteListings { library?.listings ?? kept }
     private func missing(_ what: String) -> HostError { HostError("\(what) is unavailable.") }
 
     func catalog() async throws -> HostCatalog { throw missing("Remote library") }

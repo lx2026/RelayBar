@@ -13,13 +13,53 @@ public struct HostLocation: Codable, Hashable, Identifiable, Sendable {
   public let path: String
 }
 public struct HostEntry: Codable, Hashable, Sendable {
-  public init(name: String, path: String, directory: Bool, size: Int64, modified: String, fingerprint: String? = nil) { self.name = name; self.path = path; self.directory = directory; self.size = size; self.modified = modified; self.fingerprint = fingerprint }
+  public init(name: String, path: String, directory: Bool, size: Int64, modified: String, fingerprint: String? = nil) {
+    self.init(name: name, path: path, directory: directory, size: size, modified: modified, date: HostTime.parse(modified), fingerprint: fingerprint)
+  }
+  /// An entry whose time is already a date: the text shown and the date compared are made together, not parsed back.
+  public init(name: String, path: String, directory: Bool, size: Int64, modified: String, date: Date?, fingerprint: String? = nil) {
+    self.name = name; self.path = path; self.directory = directory; self.size = size; self.modified = modified
+    self.date = date; self.fingerprint = fingerprint
+  }
+  public init(from decoder: any Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.init(name: try container.decode(String.self, forKey: .name), path: try container.decode(String.self, forKey: .path),
+              directory: try container.decode(Bool.self, forKey: .directory), size: try container.decode(Int64.self, forKey: .size),
+              modified: try container.decode(String.self, forKey: .modified),
+              fingerprint: try container.decodeIfPresent(String.self, forKey: .fingerprint))
+  }
+  private enum CodingKeys: String, CodingKey { case name, path, directory, size, modified, fingerprint }
   public let name: String
   public let path: String
   public let directory: Bool
   public let size: Int64
+  /// The host's time as text, shown as it came.
   public let modified: String
+  /// The same time as a date, parsed once when the entry was made; nil when the text is not an ISO 8601 time.
+  public let date: Date?
   public var fingerprint: String? = nil
+}
+
+/// Remote listings give ISO 8601 times, with or without fractional seconds; six-digit fractions are read to the
+/// millisecond.
+public enum HostTime {
+  public static func parse(_ text: String) -> Date? {
+    if let date = fractional.date(from: text) { return date }
+    if let date = whole.date(from: text) { return date }
+    guard let dot = text.firstIndex(of: "."), let end = text[dot...].firstIndex(where: { !$0.isNumber && $0 != "." }) else { return nil }
+    let digits = text[text.index(after: dot)..<end]
+    return fractional.date(from: String(text[..<dot]) + "." + String(digits.prefix(3)) + String(text[end...]))
+  }
+  private static let fractional: ISO8601DateFormatter = {
+    let formatter = ISO8601DateFormatter()
+    formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+    return formatter
+  }()
+  private static let whole: ISO8601DateFormatter = {
+    let formatter = ISO8601DateFormatter()
+    formatter.formatOptions = [.withInternetDateTime]
+    return formatter
+  }()
 }
 public struct HostSearchHit: Codable, Sendable {
   public var entry: HostEntry

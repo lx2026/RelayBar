@@ -35,11 +35,11 @@ import Foundation
   public private(set) var limitedHost = false
   private let rootLoader: Loader?
   private let loader: Loader
-  private struct Cached { let result: ScanResult; let date: Date; var used: Date }
   private struct Flight { let id: UUID; let task: Task<ScanResult, Error>; var consumers: Set<UUID> }
-  // Listings and loads in flight are keyed by a folder's bytes: two folders whose names differ only in Unicode
-  // spelling are two folders on the host, and one must never be served the other's listing.
-  private var cache: [PathKey: Cached] = [:]
+  /// The session's listings: a folder listed within the last minute is shown from there.
+  private let listings: RemoteListings
+  // Loads in flight are keyed by a folder's bytes: two folders whose names differ only in Unicode spelling are two
+  // folders on the host, and one must never be served the other's listing.
   private var flights: [PathKey: Flight] = [:]
   private let work = EffectScope()
   private let authorize: @MainActor () throws -> Void
@@ -47,8 +47,9 @@ import Foundation
   public private(set) var isStopped = false
   var didShutdown: (() -> Void)?
 
-  public init(source: HostSource, path: String, authorize: @escaping @MainActor () throws -> Void = {}, rootLoader: Loader? = nil, loader: @escaping Loader) {
-    self.source = source; rootPath = Self.normalize(path); self.loader = loader
+  public init(source: HostSource, path: String, listings: RemoteListings = RemoteListings(), authorize: @escaping @MainActor () throws -> Void = {},
+              rootLoader: Loader? = nil, loader: @escaping Loader) {
+    self.source = source; rootPath = Self.normalize(path); self.loader = loader; self.listings = listings
     self.authorize = authorize
     self.rootLoader = rootLoader
     nodes[rootPath] = Node(path: rootPath)
@@ -65,11 +66,14 @@ import Foundation
   }
   public func files(at path: String) -> [PhotoItem] { cachedFiles(at: path) ?? [] }
   /// The files of the listing cached for `path`: empty for an empty folder, nil when no listing is cached.
-  public func cachedFiles(at path: String) -> [PhotoItem]? { cache[path.pathKey]?.result.files }
+  public func cachedFiles(at path: String) -> [PhotoItem]? {
+    nodes[path]?.isLoaded == true ? listings.listing(source: source.id, path: path, notBefore: .distantPast, shown: true)?.files : nil
+  }
   /// The files of every listing still cached, folder by folder: what a search can know of the library.
-  public var cachedListings: [[PhotoItem]] { cache.values.map(\.result.files) }
+  public var cachedListings: [[PhotoItem]] { listed(since: .distantPast).compactMap(cachedFiles(at:)) }
+  /// The folders this tree loaded whose listing was made at or after `date`.
   func listed(since date: Date) -> Set<String> {
-    Set(cache.compactMap { $0.value.date >= date ? String(decoding: $0.key.bytes, as: UTF8.self) : nil })
+    Set(listings.folders(source: source.id, listedSince: date).filter { nodes[$0]?.isLoaded == true })
   }
   /// Moving up extends the existing tree rather than discarding its hierarchy.
   public func reveal(_ path: String) {
@@ -94,7 +98,7 @@ import Foundation
   }
   public func invalidate(_ path: String) {
     revision += 1
-    for key in Array(cache.keys) where Self.contains(String(decoding: key.bytes, as: UTF8.self), in: path) { cache.removeValue(forKey: key) }
+    listings.setAside(source: source.id, under: path, where: { Self.contains($0, in: $1) })
     for key in Array(flights.keys) where Self.contains(String(decoding: key.bytes, as: UTF8.self), in: path) {
       flights.removeValue(forKey: key)?.task.cancel(); loading.remove(String(decoding: key.bytes, as: UTF8.self))
     }
@@ -106,14 +110,7 @@ import Foundation
     for path in Array(flights.keys) where folders.contains(path) {
       flights.removeValue(forKey: path)?.task.cancel(); loading.remove(String(decoding: path.bytes, as: UTF8.self))
     }
-    for path in Array(cache.keys) {
-      guard let old = cache[path] else { continue }
-      let photos = old.result.photos.filter { !paths.contains($0.relativePath.pathKey) }
-      let files = old.result.files.filter { !paths.contains($0.relativePath.pathKey) }
-      var result = ScanResult(photos: photos, rootFolder: old.result.rootFolder, files: files)
-      result.reviewLibrary = old.result.reviewLibrary; result.limitedHost = old.result.limitedHost
-      cache[path] = Cached(result: result, date: old.date, used: old.used)
-    }
+    listings.remove(paths, source: source.id)
     objectWillChange.send()
   }
   public func cancelAll() {
@@ -141,9 +138,11 @@ import Foundation
       throw HostError("Choose a folder within this tree.")
     }
     let key = path.pathKey
-    if let cached = cache[key], cached.date.timeIntervalSinceNow > -60 {
-      cache[key]?.used = .now
-      return cached.result
+    // A folder this tree loaded is shown again from the session's listing of it if that was made within the last
+    // minute. The tree keeps what its own load installed, such as the library opened at its root.
+    if nodes[path]?.isLoaded == true,
+       let cached = listings.listing(source: source.id, path: path, notBefore: Date(timeIntervalSinceNow: -60), shown: true) {
+      return cached
     }
     let consumer = UUID(), flight: Flight
     if let current = flights[key] {
@@ -198,11 +197,6 @@ import Foundation
     for child in result.rootFolder.children where nodes[child.relativePath] == nil {
       nodes[child.relativePath] = Node(path: child.relativePath, prepared: child.quickName)
     }
-    cache[path.pathKey] = Cached(result: result, date: .now, used: .now)
-    var assets = cache.values.reduce(0) { $0 + $1.result.files.count }
-    for key in cache.keys.sorted(by: { cache[$0]!.used < cache[$1]!.used })
-      where key != path.pathKey && (cache.count > 64 || assets > Self.maximumAssets) {
-      if let removed = cache.removeValue(forKey: key) { assets -= removed.result.files.count }
-    }
+    listings.record(result, source: source.id, path: path)
   }
 }

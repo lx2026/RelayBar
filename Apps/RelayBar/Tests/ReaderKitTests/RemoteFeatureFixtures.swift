@@ -4,6 +4,7 @@ import XCTest
 @testable import ReaderKit
 
 struct FixtureRemoteLibrary: RemoteLibraryServing {
+    let listings = RemoteListings()
     var readCatalog: @Sendable () async throws -> HostCatalog = { .fixture() }
     var loader: RemoteFolderIndex.Loader = { _, _ in
         XCTFail("Unexpected fixture listing"); throw HostError("Fixture listing unavailable")

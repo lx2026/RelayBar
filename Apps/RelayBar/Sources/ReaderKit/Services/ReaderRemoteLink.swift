@@ -129,8 +129,8 @@ public final class ComposedRemoteAccess: RemoteDocumentReading {
         guard let access = access.value else { throw HostError(link.message, reason: .ended) }
         return try await access.perform(body)
     }
-    public func list(source: HostSource, path: String) async throws -> ScanResult {
-        try await use { try await $0.library.list(source: source, path: path) }
+    public func listing(source: HostSource, path: String, notBefore date: Date) async throws -> ScanResult {
+        try await use { try await $0.library.listing(source: source, path: path, notBefore: date) }
     }
     public func resolve(_ photo: PhotoItem, allowVideo: Bool) async throws -> PhotoItem {
         if photo.remote == nil { return photo }

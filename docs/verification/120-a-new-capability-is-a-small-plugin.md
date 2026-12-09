@@ -160,6 +160,52 @@ unchanged.
 - Results: reader bundle 490 (17 skipped), RelayBar bundle 433 (38 skipped), 0 failures; parity 0 rows to fix;
   `git diff --check` clean.
 
+**5. One listing authority, the time as a date, one gate, failures by kind.** The audit counts four listing caches:
+`RemoteFileBroker.listings`, `RelayRemoteClient.latestListings`, `RemoteFolderIndex.cache` and
+`DocumentResources.directories`. The broker's is the record every call is checked against and stays. The reader's
+three are one store, `RemoteListings` (`ReaderKit/Services/RemoteListings.swift`), owned by the session's client and
+handed to each tree (`ReaderRemoteLibrary.makeIndex`) and, through `RemoteDocumentReading.listing(source:path:notBefore:)`,
+to a document's resources.
+- Who writes: a tree after it installs a folder, a document's resources after they list one, and the client after it
+  lists a folder again for a listing RelayBar forgot. Who reads: a tree (a folder it loaded, made within the last
+  minute, less files a person removed), a document's resources (made since the document began or a resource changed),
+  and the client's check before a download, preview or change (the latest listing, however old).
+- Kept as before: freshness of one minute for a tree, in-flight loads shared per folder, Refresh drops what a tree
+  shows (now "set aside", still read by the download check as `latestListings` kept it), removal hides files from a
+  tree's listing until the folder is listed again, folders keyed by bytes. The bound is 128 folders or 40,000 files
+  (least recently used first, newest kept) in place of 64/20,000 for a tree, 64/20,000 for a document (cleared whole)
+  and 32/20,000 for the client: less held at worst than the three together, and each reader keeps what it had.
+- A tree is shown again only folders it loaded itself, so a second tree of the same host still adds its own nodes
+  (the first build of this commit served a new tree another tree's listing without adding nodes, and
+  `StartPageTests.testFileOpensInsideItsLibraryAndVanishedFileShowsMissing` caught it).
+- What changes for a person: nothing to see. A document's picture whose folder a tree listed since the document began
+  is not listed a second time; a folder listed only for a path field's completion is no longer kept for the download
+  check, which then uses the item's own listing as for any folder not kept.
+- The time: `HostEntry` gains `date`, parsed once in its initialiser or when decoded from the helper's JSON (never
+  written); the text stays for "Remote modified". RelayBar's SFTP listing passes its parsed date (to the second, as the
+  text it formats) with the text instead of formatting it for the reader to parse back. `ChangeTracking.parse` and its
+  memo table go; `HostTime.parse` (in `RemoteHostContracts`) holds the same rules. The sort of folders reads the date in
+  place of parsing two texts per comparison.
+- One gate: the client's two `RemoteReadSlots` (two reads, one listing) are one `RemoteGate` with two lanes, and the
+  three hand-written acquire/release blocks are one `gated` helper. Kept, with their reasons: the client's deadline
+  race (`within` and `ReplyRace`), which must answer at the deadline while the call it gives up on drains, which a
+  structured task group cannot; the broker's four-call limit, which bounds RelayBar as a whole rather than one reader
+  client; and the SSH and SFTP process timeouts, which stop a stuck process. A person's deadlines are unchanged.
+- Failures by kind: `SFTPRemoteFileService.failure(from:)` reads what `ssh` or `sftp` printed into `SSHFailure`. Two
+  places compared our own sentences: the helper's "is this a connection failure" test
+  (`ConnectionFailure.allCases.contains { $0.message == message }`) and the master's exit test
+  (`message == "The remote operation failed."`). Both now decide by kind; every message is the same.
+- Tests: `ReviewAidsTests.testRemoteListingTimesAreRead` asserts `HostTime.parse` on the same four texts (the memo
+  equality assertion went with the memo table) and adds that an entry parses its time once, round-trips through JSON
+  and never writes the date. New: `RemoteListingsTests` (7 tests: freshness, byte keys, set aside, removal and relisting,
+  least recently used with the newest kept, trees sharing the store but loading their own nodes, a document served a
+  kept listing or listing and recording), `SFTPRemoteFileServiceTests.testFailuresAreClassifiedByKind`. Tests that
+  called `ComposedRemoteAccess.list` call a test-only `list` beside the other test-only calls in `ReaderTestHost`.
+  No assertion was removed apart from the memo equality.
+- Results (`./scripts/test.sh all`, exit 0): transport and shared packages pass; RelayBar bundle 434 (38 skipped),
+  reader bundle 497 (17 skipped), 0 failures; the mobile package and its WebKit check pass; parity 0 rows to fix;
+  `git diff --check` clean.
+
 ## Work item 5, first part: golden answers, ReaderCore and the built-in kinds
 
 Branch `feat/reader-core`, from `1f25eb1`. Built from the ReaderCore design's sections 1 and 3 (steps 0 and 1) and its
