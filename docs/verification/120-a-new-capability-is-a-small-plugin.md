@@ -639,7 +639,9 @@ keeps as a parameter, are in [Composition](../system-specs/shared/composition.md
   `IndexedBody` keeps only its saved shape; a test reads a file in the shape build 44 wrote. The mobile index keeps
   texts uncompressed (`compact: false`): compressed, its name-query median rose from about 60 ms to 105–110 ms and
   failed `FileSearchPerformanceTests`; uncompressed it measured 48 ms (names) and 46 ms (texts) against 100 ms and
-  300 ms targets. Commit `e12cbb5`'s message still says the mobile index compresses; `b9b90dd` undid that.
+  300 ms targets. On the working branch the shared cache is `dcf99a3`, which on its own compresses the mobile texts and
+  fails `FileSearchPerformanceTests`; `f2b05f2`, two commits later, keeps them uncompressed and passes (corrected in
+  the review fixes below: this line first cited `e12cbb5` and `b9b90dd`, which are not on the branch).
 - **6.6 Image details** (`PreviewSupport/ImageFileDetails.swift`). `ImageMetadataReader`, the prompt search, the remote
   client's companion texts and the mobile reader read size, camera fields and companions through it.
 - **6.8 Website probe** (`PreviewSupport/HTTPServiceProbe.swift`). RelayBar's loopback probe and the mobile title fetch;
@@ -662,9 +664,10 @@ keeps as a parameter, are in [Composition](../system-specs/shared/composition.md
   tests call. Reading bytes as text and the messages stay each app's. The design's `build(bytes:ext:kind:options)`
   takes the text as well and no extension: RelayBar maps the extension to a kind (the shared file types live in
   `PreviewSupport`, which `DocumentReview` does not import), the mobile app its format.
-- **6.4 Scheme handler** (`DocumentReview/DocumentSchemeHandler.swift`). The request check, the task map, stopping and
+- **6.4 Scheme handler** (`DocumentReview/DocumentSchemeHandler.swift`). The task map, stopping and
   cancelling, a failure hook, `SchemePolicy` (scheme, headers, meta policy, budget, response) and
-  `DocumentResourceSource`. RelayBar's renderer answers through a subclass that holds it weakly, in place of its weak
+  `DocumentResourceSource`. As first built, the request check and the budget stayed in each app and the policy's
+  budget was read by nothing; the review fixes below moved both into the handler. RelayBar's renderer answers through a subclass that holds it weakly, in place of its weak
   wrapper; the mobile handler is a subclass with the same initializer. Each app's content security policy is
   unchanged, byte for byte.
 
@@ -693,3 +696,48 @@ The shared copies are longer than either app's because they carry both apps' rul
 Not exercised in a running app: nothing was launched or installed and no live host was used. The find bar, the
 pages, the scheme's answers and the website labels on screen in either app are unproven for this piece; the mobile app
 was built, not run.
+
+### The engines review's fixes
+
+On `fix/seam-and-engines-review`, after the seam's fixes above.
+
+1. **Scheme budget and resource source** (`bcac30a`). `DocumentSchemeHandler` now holds the app's `SchemePolicy`. It
+   checks each request against the page's source (scheme, source host, no user, password or port, GET, and a path the
+   source accepts through `DocumentResourceSource.path(of:)`), and reads every file through the source within
+   `policy.budget`: a file asked for again counts once, a read may take no more than the bytes left, a new page
+   (`beginPage()`) starts afresh. Gone: RelayBar's count and 64 MiB guards in `DocumentResources.data` and its request
+   check in `DocumentRenderer`, and the mobile `DocumentScheme.response` with its count and byte checks. RelayBar's
+   document read before the page is shown goes through the same budget, as it did. Kept as they were: each app's
+   limits (128 files, 64 MiB), headers, status codes and content security policy. The mobile Markdown page, which had
+   no budget, keeps none (`MobileScheme.markdownPolicy`). The refusal for an over-budget request is now the shared
+   `PageBudgetExceeded` in both apps (the mobile app's was `URLError(.dataLengthExceedsMaximum)`); WebKit fails the
+   request either way and neither app shows it. Tests: `DocumentSchemeHandlerTests.testThePolicysBudgetIsWhatLimitsAPage`
+   (the same requests pass or fail as each budget says), `testARequestIsCheckedAgainstThePagesSourceBeforeItIsRead`,
+   RelayBar's `SchemePolicyTests` and the mobile `theMobileSchemeKeepsItsPolicyAndPlainAnswers` (policy, headers and
+   answers byte for byte).
+2. **Find** (`752bc0a`). RelayBar's rule runs WebKit's own find only while the page has the bar. Test:
+   `DocumentFindRulesTests`, which fails with the rule left open.
+3. **Mobile speed** (`3739b43`, `ec1c42f`). Each document's text is folded in the task that read it. Test:
+   `FileSearchPerformanceTests.testFileSearchAnswersQuicklyWhileTheFirstIndexReadsText` queries every few milliseconds
+   while the first index reads sixteen 2 MiB documents; 90% of queries must take under 50 ms. Fixed: slowest 15–22 ms
+   over six runs. Old code: 90th percentile 83 ms, failed.
+4. **RelayBar speed** (`64f304c`). The page text for a library mark's line is decoded in a detached task again.
+5. **Record.** Corrected above: the commits cited, and the shared cache's first commit failing the speed test on its
+   own. `FileSearch.swift`'s comment now says the texts are kept uncompressed. Still untested, as before this piece: the
+   mobile title fetch and `enrichmentCountsFileBytes`.
+
+### Checks run on the branch
+
+- `./scripts/test.sh all`: every package passed except one mobile Swift Testing test,
+  `breadthFirstResumeAndDeferredSearch`, which missed its 3-second wait. RelayBar 523 (17 skipped) and 439 (38
+  skipped), Composition 121 (2 skipped), mobile 124 Swift tests and 7 XCTest cases. During this run another session ran
+  the mobile suite 50 times beside eight `yes` processes, at a load average of 28 to 49. The same test fails 2 times in
+  14 in that session's tree, which has none of these changes. Here it failed in 2 of 5 runs of the branch, and in none of 6 runs with the old
+  `FileSearch.swift` or 6 with the new one and the old speed test. `webKitAssetCallbacksAndStop` missed
+  its 2-second wait once in a full run and passed 15 times out of 15 on its own under the same load. Neither is
+  root-caused here; the load is the likeliest cause, and both are unproven to be unrelated.
+- `./scripts/test.sh parity`: 0 rows to fix. RelayBar Release build and the mobile app for the iOS Simulator: succeeded.
+  `git diff --check` clean.
+
+Not exercised in a running app: nothing was launched or installed. The scheme's answers to a real WebKit page, the
+find bar over a PDF, "RelayBar is closing." and the Plugins window's wording on screen are unproven.
