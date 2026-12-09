@@ -1,3 +1,5 @@
+import Composition
+import CompositionUI
 import Foundation
 import ReaderCore
 import SwiftData
@@ -107,9 +109,105 @@ final class TestPluginMountTests: XCTestCase {
     XCTAssertEqual(row.last?.separatorBefore, true)
     XCTAssertFalse(tree.rowActions(node(plain)).contains { $0.title == "Sample Action" })
 
+    // The viewer's top row and More draw it, and S in the viewer runs it, through the views' own lists and keys.
+    store.showFile(sample)
+    let bar = PlacedActions.shown(store, at: .viewerBar(order: 0))
+    XCTAssertEqual(bar.last?.action.id, SampleKindPlugin.action.id, "the top row, after the app's own")
+    XCTAssertEqual(bar.last.map { $0.action.symbol?($0.context) }, "testtube.2")
+    let more = PlacedActions.shown(store, at: .viewerMenu(order: 0, separatorBefore: false, keyed: false))
+    XCTAssertEqual(more.last?.action.id, SampleKindPlugin.action.id, "More, after the app's own")
+    XCTAssertEqual(more.last?.placement.separatorBefore, true)
+    let key = try XCTUnwrap(LibraryActionHost(store: store).viewerKey("s"))
+    XCTAssertEqual(key.action.id, SampleKindPlugin.action.id)
+    key.action.start(key.context)
+    XCTAssertEqual(SampleKindPlugin.runs, before + 2)
+    store.showFile(plain)
+    XCTAssertFalse(PlacedActions.shown(store, at: .viewerBar(order: 0)).contains { $0.action.id == SampleKindPlugin.action.id })
+    XCTAssertNil(LibraryActionHost(store: store).viewerKey("s"), "not for a file of another kind")
+
     let without = try await openLibrary(plugins: BuiltInKinds.plugins, files: files)
     try await waitUntil(seconds: 10) { without.photos.contains { $0.name == name } }
     let others = ReaderMenus(store: without).menus().compactMap(\.submenu).flatMap(\.items)
     XCTAssertFalse(others.contains { $0.representedObject as? String == SampleKindPlugin.action.id })
   }
+
+  /// Two actions that would answer one key in one place clash, as an id given twice does: the plugin that comes later
+  /// fails, its reason is the trouble the Plugins screen shows under it, and the app's own action keeps the key. One
+  /// clash for a menu's key equivalent (⌘F, Find's), one for a viewer's key (G, the contact sheet's).
+  func testAPluginWhoseActionTakesAKeyAnotherHoldsFailsWithItsReason() async throws {
+    for clash in ClashingActionPlugin.allCases {
+      let store = try await openLibrary(plugins: BuiltInKinds.plugins + [clash.plugin], files: ["plain.txt": Data("text".utf8)])
+      try await waitUntil(seconds: 10) { store.photos.contains { $0.name == "plain.txt" } }
+      let runtime = store.previews.runtime
+      await runtime.settled()
+      let composer = PluginComposer(runtime: runtime, plugins: [clash.descriptor], isEnabled: { _ in true },
+                                    setEnabled: { _, _ in })
+      let trouble = try XCTUnwrap(composer.trouble(of: clash.descriptor), "\(clash): the Plugins screen shows trouble")
+      guard case .failed(let reason) = trouble.phase else { return XCTFail("\(clash): \(trouble.phase)") }
+      XCTAssertTrue(reason.contains(clash.claim) && reason.contains("is already given by"), reason)
+      XCTAssertFalse(store.previews.fileActions(remote: false).entries.contains { $0.id == clash.action.id })
+
+      let plain = try XCTUnwrap(store.photos.first { $0.name == "plain.txt" })
+      store.showFile(plain)
+      switch clash {
+      case .menuKeyEquivalent:
+        let items = ReaderMenus(store: store).menus().compactMap(\.submenu).flatMap(\.items)
+          .filter { $0.keyEquivalent == "f" && $0.keyEquivalentModifierMask == .command }
+        XCTAssertEqual(items.map { $0.representedObject as? String }, ["find"], "Find keeps ⌘F")
+      case .viewerKey:
+        store.viewMode = .contactSheet
+        XCTAssertEqual(LibraryActionHost(store: store).viewerKey("g")?.action.id, "contact-sheet", "the contact sheet keeps G")
+      }
+    }
+  }
+
+  /// No two items of the app's menus that can be enabled together answer one key equivalent.
+  func testNoTwoMenuItemsShareAKeyEquivalent() async throws {
+    let store = try await openLibrary(plugins: BuiltInKinds.plugins + [SampleKindPlugin.plugin], files: ["plain.txt": Data("text".utf8)])
+    try await waitUntil(seconds: 10) {
+      store.previews.fileActions(remote: false).entries.contains { $0.id == SampleKindPlugin.action.id }
+    }
+    var seen: [String: String] = [:]
+    for item in ReaderMenus(store: store).menus().compactMap(\.submenu).flatMap(\.items) where !item.keyEquivalent.isEmpty {
+      let key = "\(item.keyEquivalentModifierMask.rawValue) \(item.keyEquivalent)"
+      XCTAssertNil(seen[key], "\(item.title) and \(seen[key] ?? "") answer one key equivalent")
+      seen[key] = item.title
+    }
+    XCTAssertFalse(seen.isEmpty)
+  }
+}
+
+/// A test-only plugin whose action takes a key one of the app's own actions holds.
+enum ClashingActionPlugin: CaseIterable {
+  case menuKeyEquivalent, viewerKey
+
+  var descriptor: PluginDescriptor {
+    PluginDescriptor(id: "test-clash-\(self)", title: "Clash", summary: "Takes a key the app holds.", symbol: "testtube.2",
+                     isOnByDefault: true, group: "Test")
+  }
+  /// The claim the kernel names in its reason.
+  var claim: String { self == .menuKeyEquivalent ? "shortcut ⌘F" : "key G at viewer" }
+  var action: FileActionContribution {
+    switch self {
+    case .menuKeyEquivalent:
+      FileActionContribution(id: "test-clash-menu", placements: [.appMenu(.edit, group: 9, order: 0)],
+                             shortcut: KeyShortcut("f", modifiers: [.command]), title: { _ in "Clash" }, act: { _ in })
+    case .viewerKey:
+      FileActionContribution(id: "test-clash-viewer", placements: [.viewerBar(order: 9)],
+                             keys: [ActionKey("g", at: .viewer)], title: { _ in "Clash" }, act: { _ in })
+    }
+  }
+  var plugin: ReaderPlugin {
+    let descriptor = descriptor, which = self
+    return ReaderPlugin(shared: ReaderExtension(id: descriptor.id), appFeatures: { place in
+      place == .localRoot ? [.plugin(descriptor, enabled: true) { FeatureNode("\(descriptor.id).action") { ClashingActionFeature(which: which) } }] : []
+    })
+  }
+}
+
+/// Gives a clashing plugin's action.
+struct ClashingActionFeature: Feature {
+  let which: ClashingActionPlugin
+  @Contribute(ReaderKeys.FileActions.self) var actions
+  func run(_ context: FeatureContext) async throws { try actions.add(which.action.offered(by: context)) }
 }

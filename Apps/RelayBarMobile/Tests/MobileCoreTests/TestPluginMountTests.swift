@@ -1,3 +1,5 @@
+import Composition
+import CompositionUI
 import Foundation
 import ReaderCore
 import Testing
@@ -83,6 +85,76 @@ import Testing
     }
     await core.runtime.shutdown()
   }
+}
+
+/// Two actions that would answer one key in one place clash, as an id given twice does: the plugin that comes later
+/// fails, its reason is the trouble the Plugins screen shows under it, and the app's own action keeps the key. One
+/// clash for a menu's key equivalent (⌘F, Find's, which the reader's More takes on iPad), one for a viewer's key (⇧F in
+/// the document, Find's).
+@Test(.timeLimit(.minutes(1)), arguments: ClashingActionPlugin.allCases)
+@MainActor func aPluginWhoseActionTakesAKeyAnotherHoldsFailsWithItsReason(_ clash: ClashingActionPlugin) async throws {
+  let directory = URL.temporaryDirectory.appending(path: UUID().uuidString)
+  defer { try? FileManager.default.removeItem(at: directory) }
+  let demo = try DemoHost()
+  let core = try MobileComposition(
+    directory: directory, cache: directory.appending(path: "cache"),
+    readerPlugins: MobileComposition.readerPlugins + [clash.plugin], keys: DemoKeys()
+  ) { _, _, _ in demo }
+  let profile = try await demo.install(in: core)
+  core.demand.show(profile.id, in: UUID())
+  await core.runtime.settled()
+  let composer = PluginComposer(runtime: core.runtime, plugins: [clash.descriptor], isEnabled: { _ in true },
+                                setEnabled: { _, _ in })
+  let trouble = try #require(composer.trouble(of: clash.descriptor), "the Plugins screen shows trouble")
+  guard case .failed(let reason) = trouble.phase else { Issue.record("\(trouble.phase)"); return }
+  #expect(reason.contains(clash.claim) && reason.contains("is already given by"), "\(reason)")
+  let registry = FileActionRegistry(core.runtime.contributions(ReaderKeys.FileActions.self, realm: profile.realm).entries)
+  #expect(!registry.actions.contains { $0.id == clash.action.id })
+  switch clash {
+  case .menuKeyEquivalent:
+    let owners = registry.actions.filter { $0.shortcut == KeyShortcut("f", modifiers: .command) }
+    #expect(owners.map(\.id) == ["find"], "Find keeps ⌘F")
+  case .viewerKey:
+    let owners = registry.actions.filter { $0.keys.contains(ActionKey("f", modifiers: .shift, at: .document)) }
+    #expect(owners.map(\.id) == ["find"], "Find keeps ⇧F")
+  }
+  await core.runtime.shutdown()
+}
+
+/// A test-only plugin whose action takes a key one of the app's own actions holds.
+enum ClashingActionPlugin: CaseIterable, Sendable {
+  case menuKeyEquivalent, viewerKey
+
+  var descriptor: PluginDescriptor {
+    PluginDescriptor(id: "test-clash-\(self)", title: "Clash", summary: "Takes a key the app holds.", symbol: "testtube.2",
+                     isOnByDefault: true, group: "Test")
+  }
+  /// The claim the kernel names in its reason.
+  var claim: String { self == .menuKeyEquivalent ? "shortcut ⌘F" : "key ⇧F at document" }
+  var action: FileActionContribution {
+    switch self {
+    case .menuKeyEquivalent:
+      FileActionContribution(id: "test-clash-menu", placements: [.viewerMenu(order: 20, separatorBefore: false, keyed: true)],
+                             shortcut: KeyShortcut("f", modifiers: .command), title: { _ in "Clash" }, act: { _ in })
+    case .viewerKey:
+      FileActionContribution(id: "test-clash-viewer", placements: [.viewerBar(order: 9)],
+                             keys: [ActionKey("f", modifiers: .shift, at: .document)], title: { _ in "Clash" }, act: { _ in })
+    }
+  }
+  var plugin: ReaderPlugin {
+    let descriptor = descriptor, which = self
+    return ReaderPlugin(shared: ReaderExtension(id: descriptor.id), appFeatures: { place in
+      place == .localRoot
+        ? [.plugin(descriptor, enabled: true) { FeatureNode("\(descriptor.id).action") { ClashingActionFeature(which: which) } }] : []
+    })
+  }
+}
+
+/// Gives a clashing plugin's action.
+struct ClashingActionFeature: Feature {
+  let which: ClashingActionPlugin
+  @Contribute(ReaderKeys.FileActions.self) var actions
+  func run(_ context: FeatureContext) async throws { try actions.add(which.action.offered(by: context)) }
 }
 
 private let sources = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
