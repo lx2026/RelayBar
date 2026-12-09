@@ -743,3 +743,74 @@ On `fix/seam-and-engines-review`, after the seam's fixes above.
 
 Not exercised in a running app: nothing was launched or installed. The scheme's answers to a real WebKit page, the
 find bar over a PDF, "RelayBar is closing." and the Plugins window's wording on screen are unproven.
+
+## Items 4 and 7: second round of review fixes
+
+On `fix/seam-and-engines-review-2`, from `fix/seam-and-engines-review`. "Before" means `8e6d4d5`.
+
+- **S1, mobile speed test** (`90811c1`). Found: the test asserted a wall-clock 90th percentile, which a loaded Mac can
+  fail at random. Changed: `NameIndex` takes its folding step as a parameter (default: the same folding as before).
+  `FileSearchPerformanceTests.testANameQueryIsAnsweredWhileADocumentIsBeingFolded` passes a fold that blocks its
+  thread on a gate, waits until the fold is reached, sends a name query with the gate closed and requires the answer
+  (the hit and "Indexing…"); folding on the index would leave the query waiting until a 120-second guard. The timing
+  is kept as a printed figure only (`testMeasureNameQueriesWhileTheFirstIndexReadsText`); one run on this Mac: 176
+  queries during the first index, median 0.16 ms, 90th percentile 10.9 ms, slowest 21.2 ms.
+- **S2, deadline tests** (`90811c1`). `breadthFirstResumeAndDeferredSearch` now waits for the fixture to say the paused
+  folder was asked for (`SearchFixture.waitUntilListed`), and `webKitAssetCallbacksAndStop` for the task's own finish
+  or failure callback (`AssetTask.done`); each has only a 60-second guard against a hang. Runs: see Checks below.
+- **S3, a deleted file in a second window** (`5527d3b`). Found: the removal guarantee held within one tree only. A
+  second window's load asked before a delete and landing after it brought the file back; and `RemoteListings.clear()`
+  forgot removals. `clear()` runs only from the client's `shutdown()`, while windows can still be open. Also found: a
+  Refresh in one window set the folder aside for every window, emptying another window's folder, a regression from
+  before, where each tree kept its own listings. Changed: every load registers the time it was asked
+  (`RemoteListings.asking`, settled when its flight lands or is cancelled); a removal is kept while any load of its
+  folder asked before it is in flight, also across `clear()`; a removal evicted past the cap raises a floor below which
+  no older listing is shown; Refresh sets aside only that window's listing. Tests, written failing first:
+  `RemoteListingsTests.testADeletedFileStaysOutOfASecondWindowWhoseLoadWasInFlight`,
+  `testRefreshingInOneWindowLeavesAnotherWindowsFolderShown`,
+  `testARemovalHoldsAcrossClearingTheListingsWhileALoadIsInFlight`, `testARemovalIsForgottenOnlyOnceNoOlderLoadIsInFlight`.
+- **S4, the budget's words.** Found: the spec said an over-budget page fails with "Page resources exceed 64 MiB.".
+  `read` passes the smaller of the file's limit and the bytes left as the source's limit, so the source refuses first,
+  in its own words. Changed: [Composition](../system-specs/shared/composition.md#shared-engines) names each source's
+  words and calls the handler's sentence a backstop. No code changed.
+- **S5, one gate** (`60e3725`). Changed: `RemoteCallGate.pass` is the one entry: it waits untimed for room in the lane,
+  then races the call against the deadline on an injected clock. Kept: 75 seconds for a listing and the home folder,
+  180 for other calls, none for transfers, two reads and one listing at once, and the broker's four calls. Tests on a
+  `ManualClock`, with no sleeping: `RemoteCallGateTests` (both deadlines, queued time untimed, no deadline for a
+  transfer).
+- **S6, a ninth host** (`ea48ee0`). Before: with eight services and a call running, a ninth host was refused with
+  "Remote viewer is busy. Retry shortly."; with no call running all eight were retired and the ninth was served. After
+  the reorganisation a ninth started past the limit when every master was held. Now: an idle master is replaced (the
+  least recently used), so a ninth is served while other work runs, a change a person can notice; with all eight held
+  or starting the new host is refused in the same words with the reason `busy`, and nothing is started. Through the
+  broker at most four calls run, so all eight held cannot arise there today. Tests on the real SSH session type with
+  the fake `ssh`: `SFTPRemoteFileServiceTests.testWithEveryMasterHeldANewHostIsRefusedAsBusyAndServedOnceOneIsReleased`;
+  through the broker: `ReaderHostLifecycleTests.testAHostTheSSHSessionHasNoRoomForIsRefusedAsBusy`.
+- **S7, idle masters across steps** (`ea48ee0`).
+  `SFTPRemoteFileServiceTests.testAFetchKeepsItsMasterAcrossItsStepsAndUnheldStepsReconnectAfterAnEviction`: a fetch
+  holds its master across its steps while other hosts come and go, and an unheld master evicted between steps is
+  connected again.
+- **S8, "RelayBar is closing."** (`2f2f1bc`). Before: the words appeared at once when RelayBar stopped the broker, which
+  told each open session it had ended; no call was needed. After the reorganisation they appeared only once a call
+  was refused. Now: when RelayBar withdraws the session while the reader is not stopping, the link says "RelayBar is
+  closing." at once. Test: `RemoteCompositionTests.testRelayBarWithdrawingTheSessionIsShownAtOnceInItsWords`.
+- **S9, "Connecting…"** (`66d91ca`). Before: "Connecting…" was the link's message only while its first catalog probe ran,
+  answered from RelayBar's own records in milliseconds; a person could see it only as the detail of a failure in that
+  moment. With no session, "Remote folders are unavailable.". Now: the link says "Connecting…" while it waits for its
+  session and "Remote folders are unavailable." when RelayBar offers none. Tests: the S8 test records the states
+  (unavailable, connecting, connected); `testASessionRelayBarEndsIsShownInRelayBarsWords`.
+- **S10, layers** (`e0f2be8`). Removed: `ComposedRemoteAccess` and `RemoteAccessFeature` (the session feature offers
+  `RemoteAccess`, so each document read is its own work and drains before the client shuts down; the link answers the
+  renderer); `validSource` in the client's `home`, `list`, `upload` and `download` (the source is RelayBar's own catalog
+  value, built only in `RemoteFileBroker`; the path checks stay); `LocationRecord` (`RemoteLocation` is `Codable` with
+  `openedAt`, same JSON keys). Not removed: the broker's ISO-8601 formatting (`RemoteFileBroker`, `modified`). It is the
+  "Remote modified" text the image info panel shows for a host without Python, the same text build 44 showed, and the
+  cache key's version for an entry with no fingerprint. The parse back to a date was already gone (`HostEntry.date`).
+  Build 44's saved folders: `testHostsAndFoldersSavedByEarlierBuildsStillLoad`, with a folder saved without
+  `openedAt`.
+- **S11, untested shared behaviour** (`9e1c9cf`). `WebsiteTitleTests.aWebsiteTitleComesOnlyFromAWholeSuccessfulHTMLAnswer`
+  (mobile, loopback fixture): a 2xx HTML title is named; a redirect is not followed; a 404, a non-HTML answer, a body
+  cut short and a title carrying the app's user-agent token name nothing; the user agent is sent.
+  `DocumentPageBuilderTests.testEnrichmentCountsTheFileBytesOnlyWhenAsked`: a Markdown file whose text is at the limit
+  with a byte order mark is enriched when the text is counted (RelayBar) and plain when the file is (mobile). Both
+  pin what the code did before; neither file changed since then.
