@@ -68,6 +68,9 @@ public enum PreviewPlugins {
         realmRelativeFeatures: ["preview.table"])
     public static let websiteTitle = "Website Labels"
     public static let websiteSummary = "Show the product name or page title of a website."
-    public static let searchTitle = "Prompt Search"
-    public static let searchSummary = "Lets search find images by the words in their prompts and notes."
+    /// Image text for search, in both apps; each mounts its own features for it.
+    public static let promptSearch = PluginDescriptor(
+        id: "prompt-search", title: "Prompt Search",
+        summary: "Lets search find images by the words in their prompts and notes.",
+        symbol: "text.magnifyingglass", isOnByDefault: true)
 }

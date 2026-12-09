@@ -10,19 +10,12 @@ public enum ReaderPlugins {
     public static let table = rendering(PreviewPlugins.table, feature: "preview.table")
 
     private static func rendering(_ plugin: PluginDescriptor, feature: String) -> PluginDescriptor {
-        PluginDescriptor(id: plugin.id, title: plugin.title, summary: plugin.summary, symbol: plugin.symbol,
-                         isOnByDefault: plugin.isOnByDefault, features: [feature, "remote/" + feature])
+        plugin.mounted(features: [feature, "remote/" + feature])
     }
 
-    /// Lets library search find images and videos by the words in their companions and a PNG's text.
-    public static let promptSearch = PluginDescriptor(
-        id: "prompt-search",
-        title: PreviewPlugins.searchTitle,
-        summary: PreviewPlugins.searchSummary,
-        symbol: "text.magnifyingglass",
-        isOnByDefault: true,
-        features: ["prompt-search", "remote/prompt-search"]
-    )
+    /// Lets library search find images and videos by the words in their companions and a PNG's text, as the mobile
+    /// app's Prompt Search does (`PreviewPlugins`).
+    public static let promptSearch = PreviewPlugins.promptSearch.mounted(features: ["prompt-search", "remote/prompt-search"])
 
     /// Comments attached to passages of documents, kept beside each document.
     public static let comments = PluginDescriptor(

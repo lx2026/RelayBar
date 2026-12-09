@@ -22,6 +22,13 @@ public struct PluginDescriptor: Identifiable, Equatable, Sendable {
         return realmRelativeFeatures.contains { feature == "\(realm)/\($0)" }
     }
 
+    /// The same plugin, with the features one app mounts for it: its id, title, summary, symbol and default stay
+    /// those of the one definition both apps share.
+    public func mounted(features: [String] = [], realmRelativeFeatures: [String] = []) -> PluginDescriptor {
+        PluginDescriptor(id: id, title: title, summary: summary, symbol: symbol, isOnByDefault: isOnByDefault,
+                         features: features, realmRelativeFeatures: realmRelativeFeatures)
+    }
+
     /// Declares a plugin.
     public init(id: String, title: String, summary: String, symbol: String, isOnByDefault: Bool, features: [String] = [], realmRelativeFeatures: [String] = []) {
         self.id = id

@@ -108,8 +108,8 @@ final class PromptSearchTests: XCTestCase {
     }
 
     func testTheSharedDescriptionSaysThePluginAddsTheTextOfImages() {
-        XCTAssertEqual(ReaderPlugins.promptSearch.summary, PreviewPlugins.searchSummary)
-        XCTAssertEqual(PreviewPlugins.searchSummary, "Lets search find images by the words in their prompts and notes.")
+        XCTAssertEqual(ReaderPlugins.promptSearch.summary, PreviewPlugins.promptSearch.summary)
+        XCTAssertEqual(PreviewPlugins.promptSearch.summary, "Lets search find images by the words in their prompts and notes.")
         XCTAssertEqual(ReaderPlugins.promptSearch.features, ["prompt-search", "remote/prompt-search"])
     }
 

@@ -231,20 +231,14 @@ struct ReaderFeature: Feature {
       symbol: "pin",
       isOnByDefault: true, realmRelativeFeatures: ["saved-files"]
     ),
-    .init(
-      id: "prompt-search", title: PreviewPlugins.searchTitle, summary: PreviewPlugins.searchSummary,
-      symbol: "magnifyingglass",
-      isOnByDefault: true, realmRelativeFeatures: ["search-prompts"]),
+    PreviewPlugins.promptSearch.mounted(realmRelativeFeatures: ["search-prompts"]),
     fileSearchPlugin, logPlugin, localhostPlugin, networkPlugin, labelsPlugin,
     .init(
       id: "data-saver", title: "Data Saver", summary: "Reduce remote data use.", symbol: "leaf",
       isOnByDefault: true, realmRelativeFeatures: ["thumbnail-budget"]),
     deletePlugin,
-    .init(
-      id: PaperAppearance.plugin.id, title: PaperAppearance.plugin.title,
-      summary: PaperAppearance.plugin.summary,
-      symbol: PaperAppearance.plugin.symbol, isOnByDefault: true, features: ["paper-appearance"],
-      realmRelativeFeatures: ["appearance.paper"]),
+    PaperAppearance.plugin.mounted(
+      features: ["paper-appearance"], realmRelativeFeatures: ["appearance.paper"]),
   ]
 
   package lazy var composer = PluginComposer(

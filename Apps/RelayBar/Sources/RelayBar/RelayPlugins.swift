@@ -39,9 +39,7 @@ enum RelayPlugins {
     static let all = [recovery, services, paperAppearance, PreviewPlugins.moreImages, notebook, table, promptSearch, comments]
 
     private static func mountedInReader(_ plugin: PluginDescriptor) -> PluginDescriptor {
-        PluginDescriptor(id: plugin.id, title: plugin.title, summary: plugin.summary, symbol: plugin.symbol,
-                         isOnByDefault: plugin.isOnByDefault,
-                         features: plugin.features.map { "\(RelayBarComposition.readerID)/\($0)" })
+        plugin.mounted(features: plugin.features.map { "\(RelayBarComposition.readerID)/\($0)" })
     }
 }
 

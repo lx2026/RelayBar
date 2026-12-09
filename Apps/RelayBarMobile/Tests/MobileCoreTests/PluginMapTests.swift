@@ -1,6 +1,7 @@
 import Composition
 import CompositionUI
 import Foundation
+import HouseStyle
 import PreviewSupport
 import Testing
 
@@ -72,4 +73,19 @@ private func changed(_ before: [String: UInt64], _ after: [String: UInt64]) -> S
       }
     }
   }
+}
+
+/// A plugin both apps offer has one title, summary, icon and default, from one definition; Prompt Search has the
+/// Mac's icon.
+@Test func aPluginBothAppsOfferHasOneTitleSummaryAndIcon() throws {
+  let shared = [
+    PreviewPlugins.notebook, PreviewPlugins.table, PreviewPlugins.moreImages, PreviewPlugins.promptSearch,
+    PaperAppearance.plugin,
+  ]
+  for plugin in shared {
+    let mine = try #require(MobileComposition.plugins.first { $0.id == plugin.id })
+    #expect([mine.title, mine.summary, mine.symbol] == [plugin.title, plugin.summary, plugin.symbol])
+    #expect(mine.isOnByDefault == plugin.isOnByDefault)
+  }
+  #expect(MobileComposition.plugins.first { $0.id == "prompt-search" }?.symbol == "text.magnifyingglass")
 }

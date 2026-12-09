@@ -703,6 +703,14 @@ final class PluginTests: XCTestCase {
             XCTAssertEqual(plugin.features, ["reader/\(feature)", "reader/remote/\(feature)"])
         }
         XCTAssertEqual(RelayPlugins.promptSearch.features, ["reader/prompt-search", "reader/remote/prompt-search"])
+        // Every plugin the mobile app also offers has one title, summary, icon and default, from one definition.
+        for (plugin, shared) in [(RelayPlugins.promptSearch, PreviewPlugins.promptSearch),
+                                 (RelayPlugins.paperAppearance, PaperAppearance.plugin),
+                                 (RelayPlugins.all[3], PreviewPlugins.moreImages)] {
+            XCTAssertEqual([plugin.id, plugin.title, plugin.summary, plugin.symbol], [shared.id, shared.title, shared.summary, shared.symbol])
+            XCTAssertEqual(plugin.isOnByDefault, shared.isOnByDefault)
+        }
+        XCTAssertEqual(RelayPlugins.promptSearch.symbol, "text.magnifyingglass")
         XCTAssertEqual(RelayPlugins.comments.features, ["reader/comments", "reader/remote/comments"])
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("RelayPluginCatalog-\(UUID())")
         defer { try? FileManager.default.removeItem(at: root) }
