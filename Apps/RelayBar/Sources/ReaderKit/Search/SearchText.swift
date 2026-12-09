@@ -3,6 +3,7 @@ import Foundation
 import os
 import PreviewSupport
 import ReaderCore
+import RemoteFileProtocol
 
 /// The library's search text cache, keyed by file. One copy in `PreviewSupport` serves both apps.
 public typealias SearchTextCache = KeyedSearchTextCache<PhotoItem.ID>
@@ -73,6 +74,7 @@ final class LibrarySearchAccess: SearchTextAccess, @unchecked Sendable {
   }
   private let admitted = OSAllocatedUnfairLock(initialState: Admitted())
   private let remote: (any RemoteFileReading)?
+  private let scratch = ScratchRegions()
 
   init(remote: (any RemoteFileReading)?) { self.remote = remote }
 
@@ -118,12 +120,40 @@ final class LibrarySearchAccess: SearchTextAccess, @unchecked Sendable {
     return found
   }
 
+  /// The file's bytes, read below its library's folder with every folder between checked and no link followed. A file
+  /// that fits is read into one of this search's scratch regions, given back when the bytes are dropped.
   func bytes(of file: ViewerFile, limit: Int) async throws -> Data {
     let (asset, owner) = try local(file)
     try SearchReadTiming.measure("validation") { try asset.validate() }
     let place: (root: URL, path: String) = asset == owner.mediaFile ? PDFFileRead.place(of: owner)
       : (asset.url.deletingLastPathComponent(), asset.url.lastPathComponent)
-    return try SearchReadTiming.measure("read") { try PDFFileRead.read(root: place.root, path: place.path, limit: limit, title: "search") }
+    return try SearchReadTiming.measure("read") {
+      let fd = try DocumentResources.descriptor(root: place.root, path: place.path)
+      defer { close(fd) }
+      let before = try DocumentResources.stamp(fd)
+      guard before.1 <= limit else { throw CompositionError("This file exceeds the search limit.") }
+      guard before.1 > 0 else { return Data() }
+      guard before.1 <= ScratchRegions.capacity else {
+        return try PDFFileRead.read(root: place.root, path: place.path, limit: limit, title: "search")
+      }
+      let region = try scratch.take()
+      do {
+        var offset = 0
+        while offset < before.1 {
+          try Task.checkCancellation()
+          let count = Darwin.read(fd, region + offset, before.1 - offset)
+          if count < 0, errno == EINTR { continue }
+          guard count > 0 else { throw AssetError("File could not be read completely.") }
+          offset += count
+        }
+        guard try DocumentResources.stamp(fd).0 == before.0 else { throw HostError("File is changing. Retry shortly.") }
+      } catch {
+        scratch.give(region)
+        throw error
+      }
+      let scratch = scratch
+      return Data(bytesNoCopy: region, count: before.1, deallocator: .custom { _, _ in scratch.give(region) })
+    }
   }
 
   func text(of file: ViewerFile) async throws -> String? {
@@ -139,6 +169,24 @@ final class LibrarySearchAccess: SearchTextAccess, @unchecked Sendable {
       if text == RelayRemoteClient.oversizedCompanionText || text == SidecarReader.binaryCompanionText { return nil }
       return .some(text)
     }
+  }
+}
+
+/// Scratch regions for one search's reads, each lent to one read at a time and taken back when its bytes are dropped,
+/// so a search reads its files without a new allocation per file. A read touches only the pages it fills; the regions
+/// are unmapped once the search and the last of its bytes are gone.
+private final class ScratchRegions: @unchecked Sendable {
+  static let capacity = 32 << 20
+  private let free = OSAllocatedUnfairLock(uncheckedState: [UnsafeMutableRawPointer]())
+  func take() throws -> UnsafeMutableRawPointer {
+    if let region = free.withLockUnchecked({ $0.popLast() }) { return region }
+    let address = mmap(nil, Self.capacity, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0)
+    guard let address, address != MAP_FAILED else { throw POSIXError(.ENOMEM) }
+    return address
+  }
+  func give(_ region: UnsafeMutableRawPointer) { free.withLockUnchecked { $0.append(region) } }
+  deinit {
+    for region in free.withLockUnchecked({ $0 }) { munmap(region, Self.capacity) }
   }
 }
 
