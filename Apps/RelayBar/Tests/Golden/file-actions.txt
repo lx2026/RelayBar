@@ -1514,3 +1514,6 @@ key ← viewing=true selecting=false editing=false -> previous
 key ← viewing=true selecting=true editing=false -> previous
 key → viewing=true selecting=false editing=false -> next
 key → viewing=true selecting=true editing=false -> next
+# find bar
+findbar Previous match symbol=chevron.up help=Previous match (⇧⌘G) enabled=canStep
+findbar Next match symbol=chevron.down help=Next match (⌘G) enabled=canStep

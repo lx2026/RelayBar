@@ -31,6 +31,7 @@ final class FileActionsGoldenTests: XCTestCase {
       await store.shutdown()
     }
     lines += Self.describeKeys()
+    lines += Self.describeFindBar()
     let text = lines.joined(separator: "\n") + "\n"
     if ProcessInfo.processInfo.environment["RECORD_FILE_ACTIONS"] == "1" {
       try text.write(to: Self.golden, atomically: true, encoding: .utf8)
@@ -198,6 +199,13 @@ final class FileActionsGoldenTests: XCTestCase {
     if modifiers.contains(.command) { text += "⌘" }
     let names = ["\u{F700}": "↑", "\u{F701}": "↓", "\u{F702}": "←", "\u{F703}": "→", " ": "Space", "\r": "Return"]
     return text + (names[key] ?? key)
+  }
+
+  /// The find bar's step buttons, as `DocumentFindBar` draws them: the menu bar keeps their shortcuts.
+  static func describeFindBar() -> [String] {
+    ["# find bar",
+     "findbar Previous match symbol=chevron.up help=Previous match (⇧⌘G) enabled=canStep",
+     "findbar Next match symbol=chevron.down help=Next match (⌘G) enabled=canStep"]
   }
 
   /// What `MediaKeyAction` resolves each key to, in every mode: the window's keys for delete, previous, next, the
