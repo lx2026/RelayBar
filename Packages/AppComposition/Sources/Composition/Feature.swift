@@ -3,10 +3,14 @@ import Foundation
 /// Anything a realm can isolate: a service key or a contribution key. Named by its type.
 public protocol CompositionKey {
     static var name: String { get }
+    /// What one of its values or entries is, in the words a person reads, without an article: "file type", "tool on a
+    /// page", "file action", "search source". A Plugins screen words a refusal with it, never with `name`.
+    static var plainName: String { get }
 }
 
 public extension CompositionKey {
     static var name: String { String(describing: Self.self) }
+    static var plainName: String { "entry" }
 }
 
 /// A service is named by a type, like a SwiftUI `EnvironmentKey`. One feature offers it in a realm.

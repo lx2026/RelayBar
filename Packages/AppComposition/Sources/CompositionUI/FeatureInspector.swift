@@ -35,7 +35,8 @@ struct FeatureInspector<Link: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            FeatureStatus(node: node, displayID: displayID(node.id), idFirst: true, style: style) {
+            FeatureStatus(node: node, state: composer.state(of: node), displayID: displayID(node.id), idFirst: true,
+                          style: style) {
                 composer.retry(node.id)
             }
             link
@@ -46,9 +47,12 @@ struct FeatureInspector<Link: View>: View {
     }
 }
 
-/// A feature's state: its id, mark and word, the reason, and Retry while it has failed. Its text can be selected.
+/// A feature's state: its id, mark and word, the reason in plain words, for a refusal the technical reason beneath in
+/// the node names' monospaced style, and Retry while pressing it can change the outcome. Its text can be selected.
 struct FeatureStatus: View {
     let node: FeatureGraph.Node
+    /// Its state as the report words it (`PluginComposer.state(of:)`).
+    let state: PluginReport.NodeState
     var title: String?
     var displayID: String?
     var idFirst = false
@@ -57,29 +61,33 @@ struct FeatureStatus: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: style.spacing) {
-            state
-            if node.phase.kind == .failed, let retry {
-                // A failure, an entry refused or not: Retry loads it again.
+            stateView
+            if state.canRetry, let retry {
+                // A failure: Retry loads it again. A refusal has none: the runtime tries it again by itself once the
+                // other entry goes, and pressing it while that entry stands would only be refused again.
                 Button("Retry", action: retry)
                     .controlSize(.small)
             }
         }
     }
 
-    @ViewBuilder private var state: some View {
+    @ViewBuilder private var stateView: some View {
         let words = VStack(alignment: .leading, spacing: style.spacing) {
             if let title { Text(title).font(.headline) }
             if idFirst {
                 fullHeight(Text(displayID ?? node.id).font(style.idFont).textSelection(.enabled))
             }
             HStack(spacing: 5) {
-                StatusMark(kind: node.phase.kind)
-                // A feature refused an entry is a failure whose word says so.
-                Text(PluginReport.NodeState(node).word)
+                StatusMark(kind: node.kind)
+                Text(state.word)
                     .font(style.wordFont)
             }
-            if let reason = node.phase.reason {
+            if let reason = state.reason {
                 fullHeight(Text(reason).font(style.reasonFont).foregroundStyle(HouseColor.muted).textSelection(.enabled))
+            }
+            if let detail = state.detail {
+                fullHeight(Text(detail).font(.caption.monospaced()).foregroundStyle(HouseColor.muted)
+                    .textSelection(.enabled))
             }
             if !idFirst {
                 Text(node.id).font(.caption.monospaced()).foregroundStyle(HouseColor.muted).textSelection(.enabled)

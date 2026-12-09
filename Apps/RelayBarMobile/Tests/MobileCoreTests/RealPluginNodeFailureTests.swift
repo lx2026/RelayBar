@@ -128,7 +128,7 @@ private let reason = "Failed for this check."
     PreviewPlugins.notebook, node: "preview.notebook", files: [path: Data(#"{"cells":[]}"#.utf8)])
   defer { try? FileManager.default.removeItem(at: directory) }
   expectReport(core, PreviewPlugins.notebook, node: "preview.notebook", profile: profile, still: nil,
-               notWorking: "Not working until fixed: Shows notebook files (Failed: \(reason))")
+               notWorking: "Not working until fixed: Shows .ipynb files (Failed: \(reason))")
   #expect(core.placeKinds(for: profile).facts(forName: path).id == "notebook", "listed as a notebook")
   let reader = try #require(core.runtime.service(Readers.self, realm: profile.realm))
   await #expect(throws: (any Error).self) { try await reader.open(path) }
@@ -141,7 +141,7 @@ private let reason = "Failed for this check."
     PreviewPlugins.table, node: "preview.table", files: [path: Data("a,b\n1,2\n".utf8)])
   defer { try? FileManager.default.removeItem(at: directory) }
   expectReport(core, PreviewPlugins.table, node: "preview.table", profile: profile, still: nil,
-               notWorking: "Not working until fixed: Shows table files (Failed: \(reason))")
+               notWorking: "Not working until fixed: Shows .csv, .tsv files (Failed: \(reason))")
   #expect(core.placeKinds(for: profile).facts(forName: path).id == "table", "listed as a table")
   let reader = try #require(core.runtime.service(Readers.self, realm: profile.realm))
   await #expect(throws: (any Error).self) { try await reader.open(path) }
@@ -152,7 +152,7 @@ private let reason = "Failed for this check."
   let (core, profile, directory) = try await failing(PreviewPlugins.moreImages, node: "preview.more-images")
   defer { try? FileManager.default.removeItem(at: directory) }
   expectReport(core, PreviewPlugins.moreImages, node: "preview.more-images", profile: profile,
-               still: "Still in effect: Adds file types (more-images)", notWorking: nil)
+               still: "Still in effect: Adds file types .bmp, .gif, .heic, .heif, .tif, .tiff, .webp", notWorking: nil)
   #expect(core.placeKinds(for: profile).facts(forName: "photo.webp").id == "image")
   let formats = try #require(core.runtime.service(Formats.self, realm: profile.realm))
   #expect(formats.descriptor(for: "photo.webp")?.id == "image", "a WebP file opens as an image")

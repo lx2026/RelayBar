@@ -100,12 +100,13 @@ public final class Contributions<Entry>: ObservableObject {
 public final class Contributor<Entry> {
     let key: ObjectIdentifier
     let name: String
+    let plainName: String
     let claims: (Entry) -> Set<String>
     weak var runtime: FeatureRuntime?
     var owner: String?
     var generation: UInt64 = 0
-    init(key: ObjectIdentifier, name: String, claims: @escaping (Entry) -> Set<String>) {
-        self.key = key; self.name = name; self.claims = claims
+    init(key: ObjectIdentifier, name: String, plainName: String, claims: @escaping (Entry) -> Set<String>) {
+        self.key = key; self.name = name; self.plainName = plainName; self.claims = claims
     }
 
     /// Gives an entry. A collector lists entries by `order`, then by id. Throws when the feature is not running, or
@@ -119,7 +120,8 @@ public final class Contributor<Entry> {
     @MainActor public func add(_ value: Entry, id: String, order: Int = 0, replacesOuter: Bool = false,
                                replaceableBy: Set<String> = []) throws {
         guard let runtime else { throw CompositionError("\(name) was given an entry before its feature loaded.") }
-        try runtime.contribute(owner: owner, generation: generation, key: key, name: name, id: id, order: order,
+        try runtime.contribute(owner: owner, generation: generation, key: key, name: name, plainName: plainName,
+                               id: id, order: order,
                                claims: claims(value), value: value,
                                replacing: .init(replacesOuter: replacesOuter, replaceableBy: replaceableBy))
     }
@@ -150,7 +152,8 @@ protocol AnyContribute {
 public struct Contribute<K: ContributionKey>: Equatable, AnyContribute {
     private let contributor: Contributor<K.Entry>
     public init(_ key: K.Type) {
-        contributor = Contributor(key: ObjectIdentifier(K.self), name: K.name, claims: { K.claims(of: $0) })
+        contributor = Contributor(key: ObjectIdentifier(K.self), name: K.name, plainName: K.plainName,
+                                  claims: { K.claims(of: $0) })
     }
     public var wrappedValue: Contributor<K.Entry> { contributor }
     public static func == (lhs: Contribute, rhs: Contribute) -> Bool { true }

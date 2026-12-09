@@ -7,18 +7,37 @@ import Foundation
 /// read before any feature loads, because a listing on any thread, Settings > Previews with the reader closed, the
 /// interface check and the gallery need them.
 public enum ReaderKeys {
-    public enum FileViewers: ContributionKey { public typealias Entry = FileViewerDefinition }
-    public enum ViewerViews: ContributionKey { public typealias Entry = ViewerViewContribution }
-    public enum PageTools: ContributionKey { public typealias Entry = PageToolContribution }
+    public enum FileViewers: ContributionKey {
+        public typealias Entry = FileViewerDefinition
+        public static let plainName = "file viewer"
+    }
+    public enum ViewerViews: ContributionKey {
+        public typealias Entry = ViewerViewContribution
+        public static let plainName = "file viewer"
+    }
+    public enum PageTools: ContributionKey {
+        public typealias Entry = PageToolContribution
+        public static let plainName = "tool on a page"
+    }
     /// A host's realm sees its own actions first, then the app's.
-    public enum FileActions: ContributionKey { public typealias Entry = FileActionContribution }
+    public enum FileActions: ContributionKey {
+        public typealias Entry = FileActionContribution
+        public static let plainName = "file action"
+    }
     /// Each place reads its own: this Mac's sources are not a host's, and a host's are not another's.
     public enum SearchTextSources: ContributionKey {
         public typealias Entry = SearchTextSourceContribution
+        public static let plainName = "search source"
         public static let inherits = false
     }
-    public enum DetailsSections: ContributionKey { public typealias Entry = DetailsSectionContribution }
-    public enum TypingFields: ContributionKey { public typealias Entry = TypingFieldEntry }
+    public enum DetailsSections: ContributionKey {
+        public typealias Entry = DetailsSectionContribution
+        public static let plainName = "details section"
+    }
+    public enum TypingFields: ContributionKey {
+        public typealias Entry = TypingFieldEntry
+        public static let plainName = "text field"
+    }
 }
 
 /// A row of the Mac's Settings > Previews: on or off and a size limit, kept in the reader's preferences under `id`.
@@ -57,11 +76,22 @@ public struct ReaderExtension: PluginPart, Identifiable {
     }
 
     /// Its kinds and kind additions as a plugin declares them where it is placed, each holding from the declaration
-    /// alone, or a kind needing `viewerNode` when one is named: the node that shows it.
+    /// alone, or a kind needing `viewerNode` when one is named: the node that shows it. Each is described by the
+    /// extensions a person knows, "Shows .ipynb files", "Adds file types .heic, .webp", never by an id.
     public func declarations(kindsNeed viewerNode: String? = nil) -> [PluginDeclaration] {
-        kinds.map { kind in viewerNode.map { .declare(ReaderDeclarations.Kinds.self, kind.id, needs: $0) }
-            ?? .declare(ReaderDeclarations.Kinds.self, kind.id) }
-            + additions.map { .declare(ReaderDeclarations.KindAdditions.self, $0.id) }
+        kinds.map { kind in
+            .declare(ReaderDeclarations.Kinds.self, kind.id, describedAs: "Shows \(Self.listed(kind.extensions)) files",
+                     needs: viewerNode)
+        }
+            + additions.map {
+                .declare(ReaderDeclarations.KindAdditions.self, $0.id,
+                         describedAs: "Adds file types \(Self.listed($0.extensions))")
+            }
+    }
+
+    /// ".heic, .webp": extensions in order, each with its dot.
+    private static func listed(_ extensions: Set<String>) -> String {
+        extensions.sorted().map { "." + $0 }.joined(separator: ", ")
     }
 }
 

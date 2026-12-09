@@ -52,6 +52,7 @@ public struct PluginsWorkspace: View {
     @ObservedObject private var composer: PluginComposer
     private let layout: PluginsLayout
     private let realmTitle: (String) -> String
+    @Environment(\.pluginHostRealms) private var hostRealms
 
     /// `realmTitle` names a realm by its full id, such as a host's name; by default its last path component.
     public init(composer: PluginComposer, layout: PluginsLayout,
@@ -68,18 +69,22 @@ public struct PluginsWorkspace: View {
         case .columns:
             PluginColumns(composer: composer, style: .columns, realmTitle: realmTitle)
         case .stack:
-            PluginsList(composer: composer, style: .stack, realmTitle: realmTitle)
-                .background(HouseColor.paper)
+            stack
         case .touch:
             GeometryReader { geometry in
                 if geometry.size.width >= 760 {
                     PluginColumns(composer: composer, style: .columns, realmTitle: realmTitle)
                 } else {
-                    PluginsList(composer: composer, style: .stack, realmTitle: realmTitle)
-                        .background(HouseColor.paper)
+                    stack
                 }
             }
         }
+    }
+
+    private var stack: some View {
+        PluginsList(composer: composer, groups: composer.rows(hostRealms: hostRealms, realmTitle: realmTitle),
+                    style: .stack, realmTitle: realmTitle)
+            .background(HouseColor.paper)
     }
 }
 
@@ -90,14 +95,15 @@ private struct PluginColumns: View {
     let realmTitle: (String) -> String
     @State private var host: String?
     @State private var detail: PluginDescriptor?
+    @Environment(\.pluginHostRealms) private var hostRealms
 
     var body: some View {
         let graph = composer.graph.filtered(to: host)
         GeometryReader { geometry in
             HStack(spacing: 0) {
-                PluginsList(composer: composer, style: style, realmTitle: realmTitle) { plugin in
-                    show(plugin, in: graph)
-                }
+                PluginsList(composer: composer, groups: composer.rows(hostRealms: hostRealms, realmTitle: realmTitle),
+                            style: style, realmTitle: realmTitle, show: { show($0, in: graph) },
+                            isShown: { plugin in graph.nodes.contains { !$0.isContainer && composer.owns(plugin, $0) } })
                 .frame(width: style.isWindow ? 248 : min(320, geometry.size.width * 0.27))
                 .background(HouseColor.panel)
                 HouseDivider()

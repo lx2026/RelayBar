@@ -34,13 +34,15 @@ public struct FeatureGraph: Equatable, Sendable {
         public let fallbackOf: String?
         /// For a feature that failed because an entry it gave was refused: the feature whose entry stands in its place.
         /// The runtime tries it again once that feature no longer stands there.
-        public let refusedBy: String?
+        public var refusedBy: String? { refusal?.by }
+        /// For a feature that failed because an entry it gave was refused: the facts of the refusal.
+        public let refusal: Refusal?
 
         /// Describes a node directly, for previews and fixtures.
         public init(id: String, name: String, parent: String?, container: String?, isContainer: Bool,
                     phase: FeaturePhase, generation: UInt64, needs: [String], offers: [String],
                     optionalNeeds: [String] = [], contributes: [String] = [], collects: [String] = [],
-                    plugin: String? = nil, fallbackOf: String? = nil, refusedBy: String? = nil) {
+                    plugin: String? = nil, fallbackOf: String? = nil, refusal: Refusal? = nil) {
             self.id = id
             self.name = name
             self.parent = parent
@@ -55,7 +57,26 @@ public struct FeatureGraph: Equatable, Sendable {
             self.collects = collects
             self.plugin = plugin
             self.fallbackOf = fallbackOf
-            self.refusedBy = refusedBy
+            self.refusal = refusal
+        }
+    }
+
+    /// Why a feature's entry was refused, as facts a screen words in plain language: whose entry stands, and what kind
+    /// of thing both gave. The technical sentence is the feature's failure reason.
+    public struct Refusal: Equatable, Sendable {
+        /// The full id of the feature whose entry stands.
+        public let by: String
+        /// The plugin that feature belongs to, as the runtime stamped it; nil for the app's own.
+        public let byPlugin: String?
+        /// The key's name, such as `TypingFields`.
+        public let key: String
+        /// What the key's entries are, in plain words, such as "file action" (`CompositionKey.plainName`).
+        public let plainName: String
+        /// The refused entry's id.
+        public let entry: String
+
+        public init(by: String, byPlugin: String?, key: String, plainName: String, entry: String) {
+            self.by = by; self.byPlugin = byPlugin; self.key = key; self.plainName = plainName; self.entry = entry
         }
     }
 
@@ -106,9 +127,10 @@ public struct FeatureGraph: Equatable, Sendable {
 
 extension FeatureGraph {
     /// The feature whose entry stands, while this one has failed because its own entry was refused.
-    static func refuser(_ fiber: FeatureRuntime.Fiber) -> String? {
-        guard case .failed = fiber.phase else { return nil }
-        return fiber.failure?.rival?.owner
+    static func refusal(_ fiber: FeatureRuntime.Fiber, plans: [String: FeatureRuntime.Plan]) -> Refusal? {
+        guard case .failed = fiber.phase, let rival = fiber.failure?.rival else { return nil }
+        return Refusal(by: rival.rival, byPlugin: plans[rival.rival]?.plugin, key: rival.key, plainName: rival.plainName,
+                       entry: rival.entry)
     }
 
     /// Reads the runtime's own bookkeeping; nothing here is tracked separately.
@@ -131,7 +153,7 @@ extension FeatureGraph {
                               needs: plan.needs.map(\.name), offers: plan.offers.map(\.name),
                               optionalNeeds: plan.optionals.map(\.name), contributes: plan.contributes.map(\.name),
                               collects: plan.collects.map(\.name), plugin: plan.plugin, fallbackOf: plan.fallbackOf,
-                              refusedBy: fiber.flatMap(Self.refuser)))
+                              refusal: fiber.flatMap { Self.refusal($0, plans: plans) }))
             for need in plan.needs {
                 edges.append(Edge(service: need.name, provider: providers[need.slot], consumer: id,
                                   isSatisfied: table[need.slot]?.live == true))

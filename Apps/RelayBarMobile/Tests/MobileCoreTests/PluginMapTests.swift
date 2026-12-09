@@ -437,7 +437,10 @@ private let orderAt8e6d4d5: [(String, [String])] = [
     #expect(prefs.value.hostPlugins?[profile.id]?.overrides[MobileScreenTestPlugins.failing.id] == true)
     try await settle(core.runtime)
     let title: (String) -> String = { $0 == profile.realm ? profile.host : $0 }
-    for (layout, size) in [(PluginsLayout.stack, NSSize(width: 390, height: 844)), (.columns, NSSize(width: 1376, height: 1032))] {
+    // Each layout the app shows: the touch layout Settings hosts, at an iPhone's and an iPad's width, and the stack
+    // and columns it resolves to.
+    for (layout, size) in [(PluginsLayout.touch, NSSize(width: 390, height: 844)), (.touch, NSSize(width: 1376, height: 1032)),
+                           (.stack, NSSize(width: 390, height: 844)), (.columns, NSSize(width: 1376, height: 1032))] {
       let drawn = drawPlugins(core, layout: layout, size: size, realmTitle: title)
       #expect(drawn.groups.map(\.title) == composer.groups.map(\.title))
       #expect(drawn.groups.flatMap(\.rows).map(\.id) == composer.plugins.map(\.id))
@@ -467,12 +470,16 @@ private let orderAt8e6d4d5: [(String, [String])] = [
       }
       let rows = Dictionary(uniqueKeysWithValues: drawn.groups.flatMap(\.rows).map { ($0.id, $0) })
       // A failure beside a host's own choice: both are shown, with the reason, Retry and what is still in effect.
+      // V1, V2: a refusal in plain words with its own mark and no Retry.
+      let refused = try #require(rows[MobileScreenTestPlugins.rival.id]?.status)
+      #expect(refused.text == "Refused on \(profile.host) · Sample Switch already gives the same text field.")
+      #expect(refused.retry == nil)
       let failing = try #require(rows[MobileScreenTestPlugins.failing.id])
       #expect(failing.exceptions == "On for \(profile.host) only")
       #expect(failing.status?.kind == .failed)
       #expect(failing.status?.text == "Failed on \(profile.host) · " + MobileScreenTestPlugins.reason)
       #expect(failing.status?.retry == profile.realm + "/mobile-screen-test.failing")
-      #expect(failing.status?.stillInEffect?.hasPrefix("Still in effect: ") == true)
+      #expect(failing.status?.stillInEffect == "Still in effect: Adds file types .mscrtst")
       #expect(rows[MobileScreenTestPlugins.rival.id]?.status?.kind == .refused)
       #expect(rows[SampleKindPlugin.switchable.id]?.status?.text == "Running on " + profile.host)
       #expect(rows[MobileScreenTestPlugins.failing.id]?.accessibilityLabel.contains("Failed on") == true)
@@ -513,6 +520,9 @@ private let orderAt8e6d4d5: [(String, [String])] = [
       })),
       ("trouble-detail", NSSize(width: 390, height: 844), AnyView(NavigationStack {
         PluginDetail(composer: composer, plugin: MobileScreenTestPlugins.failing, realmTitle: title)
+      })),
+      ("refused-detail", NSSize(width: 390, height: 844), AnyView(NavigationStack {
+        PluginDetail(composer: composer, plugin: MobileScreenTestPlugins.rival, realmTitle: title)
       })),
       ("trouble-pad", NSSize(width: 1376, height: 1032), AnyView(
         PluginsWorkspace(composer: composer, layout: .columns, realmTitle: title))),

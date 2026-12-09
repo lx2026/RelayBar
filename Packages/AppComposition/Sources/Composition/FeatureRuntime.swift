@@ -111,7 +111,13 @@ public final class FeatureRuntime: ObservableObject {
         let against: [ObjectIdentifier?]
         /// For a feature refused an entry: the slot and the feature that gave the entry first. It is tried again once
         /// that feature no longer stands there.
-        var rival: (slot: SlotID, owner: String)?
+        var rival: Refusal?
+    }
+
+    /// Why a feature's entry was refused: the technical reason, the slot, the feature whose entry stands, and the facts a
+    /// screen words in plain language (the key's name and plain name, and the refused entry's id).
+    struct Refusal {
+        let reason: String, slot: SlotID, rival: String, key: String, plainName: String, entry: String
     }
 
     final class Fiber {
@@ -129,7 +135,7 @@ public final class FeatureRuntime: ObservableObject {
         var failure: Failure?
         var retryRequested = false
         /// Why an entry this load gave was refused, and to whom; the load fails with it.
-        var refusal: (reason: String, slot: SlotID, rival: String)?
+        var refusal: Refusal?
         /// The mounted subtree the feature belongs to, as its plan last said.
         var mount: String?
         /// Set while a load waits for an optional need's provider: which wait, and whether it is over.
@@ -533,7 +539,8 @@ public final class FeatureRuntime: ObservableObject {
 
     // MARK: Contributions
 
-    func contribute(owner: String?, generation: UInt64, key: ObjectIdentifier, name: String, id: String, order: Int,
+    func contribute(owner: String?, generation: UInt64, key: ObjectIdentifier, name: String, plainName: String,
+                    id: String, order: Int,
                     claims: Set<String>, value: Any, replacing: Replacing) throws {
         guard let owner, let fiber = fibers[owner], fiber.generation == generation, !fiber.cancelled,
               let plan = fiber.loaded, let context = fiber.context, context.isActive,
@@ -546,19 +553,23 @@ public final class FeatureRuntime: ObservableObject {
         // One rule, whenever each entry was given: of two entries of a realm that share an id or a claim, the one whose
         // feature comes first in the tree stands, and the other feature fails, saying why.
         if let own = fiber.contributed.first(where: { $0.slot == declared.slot && !$0.claims.isDisjoint(with: entry.claims) }) {
-            throw CompositionError("\(name) entry \(id) \(Self.overlap(own, entry)) is given twice by \(owner).")
+            throw CompositionError(Self.words("\(name) entry \(id)", Self.overlap(own, entry), "is given twice by \(owner)."))
+        }
+        func refusal(_ reason: String, _ slot: SlotID, by rival: String, entry: String) -> Refusal {
+            Refusal(reason: reason, slot: slot, rival: rival, key: name, plainName: plainName, entry: entry)
         }
         let rivals = standing(declared.slot).filter { $0.owner != owner && !$0.claims.isDisjoint(with: entry.claims) }
         let place = positions[owner] ?? .max
         if let first = rivals.first(where: { (positions[$0.owner] ?? .max) < place }) {
-            let reason = "\(name) entry \(id) \(Self.overlap(first, entry)) is already given by \(first.owner)."
-            refuse(fiber, reason: reason, slot: declared.slot, rival: first.owner)
+            let reason = Self.words("\(name) entry \(id)", Self.overlap(first, entry), "is already given by \(first.owner).")
+            refuse(fiber, refusal(reason, declared.slot, by: first.owner, entry: id))
             throw CompositionError(reason)
         }
         for rival in rivals {
             guard let other = fibers[rival.owner], other.refusal == nil else { continue }
-            refuse(other, reason: "\(name) entry \(rival.id) \(Self.overlap(rival, entry)) is also given by \(owner), which comes first.",
-                   slot: declared.slot, rival: owner)
+            refuse(other, refusal(Self.words("\(name) entry \(rival.id)", Self.overlap(rival, entry),
+                                             "is also given by \(owner), which comes first."),
+                                  declared.slot, by: owner, entry: rival.id))
         }
         // Across realms, for a key whose collectors see enclosing realms: a nearer entry with an enclosing one's id
         // hides it only where it says it replaces it and may; otherwise the nearer entry's feature fails.
@@ -566,14 +577,14 @@ public final class FeatureRuntime: ObservableObject {
             let enclosing = Set(Self.chain(declared.slot, plans: plans).dropFirst())
             for outer in allStanding(key) where enclosing.contains(outer.slot) && outer.id == id && !Self.mayReplace(entry, outer) {
                 let reason = "\(name) entry \(id) is already given by \(outer.owner) in an enclosing place."
-                refuse(fiber, reason: reason, slot: outer.slot, rival: outer.owner)
+                refuse(fiber, refusal(reason, outer.slot, by: outer.owner, entry: id))
                 throw CompositionError(reason)
             }
             for inner in allStanding(key) where inner.slot != declared.slot && inner.id == id
                 && Self.chain(inner.slot, plans: plans).dropFirst().contains(declared.slot) && !Self.mayReplace(inner, entry) {
                 guard let other = fibers[inner.owner], other.refusal == nil else { continue }
-                refuse(other, reason: "\(name) entry \(id) is already given by \(owner) in an enclosing place.",
-                       slot: declared.slot, rival: owner)
+                refuse(other, refusal("\(name) entry \(id) is already given by \(owner) in an enclosing place.",
+                                      declared.slot, by: owner, entry: id))
             }
         }
         entry.effect = try context.effect("\(name) \(id)", cancel: { [weak self] in self?.revoke(entry) }) {
@@ -627,6 +638,9 @@ public final class FeatureRuntime: ObservableObject {
         return nearer.plugin == outer.plugin || nearer.plugin.map(outer.replacing.replaceableBy.contains) == true
     }
 
+    /// Words joined by single spaces, leaving out an empty part.
+    private static func words(_ parts: String...) -> String { parts.filter { !$0.isEmpty }.joined(separator: " ") }
+
     private static func overlap(_ held: Entry, _ given: Entry) -> String {
         let shared = held.claims.intersection(given.claims).filter { $0.hasPrefix("claim:") }.map { String($0.dropFirst(6)) }
         return shared.isEmpty ? "" : "(claiming \(shared.sorted().joined(separator: ", ")))"
@@ -634,9 +648,9 @@ public final class FeatureRuntime: ObservableObject {
 
     /// Fails a feature whose entry gave way to an earlier feature's: a loading one when it lands, a running one now.
     /// Its entries and offers go at once, as on any withdrawal.
-    private func refuse(_ fiber: Fiber, reason: String, slot: SlotID, rival: String) {
+    private func refuse(_ fiber: Fiber, _ refusal: Refusal) {
         guard fiber.refusal == nil else { return }
-        fiber.refusal = (reason, slot, rival)
+        fiber.refusal = refusal
         for entry in fiber.contributed where entry.live { entry.live = false }
         if fiber.phase == .active {
             retire(fiber)
@@ -744,7 +758,7 @@ public final class FeatureRuntime: ObservableObject {
         for fiber in fibers.values where fiber.phase == .draining && !hasDependents(fiber) {
             if let refusal = fiber.refusal, let plan = fiber.loaded, plans[fiber.id] != nil {
                 fiber.failure = Failure(template: plan.template, against: against(plan),
-                                        rival: (refusal.slot, refusal.rival))
+                                        rival: refusal)
                 unload(fiber, then: .failed(refusal.reason))
             } else {
                 unload(fiber, then: .pending("Unloaded"))
@@ -841,7 +855,7 @@ public final class FeatureRuntime: ObservableObject {
     private func shouldRetry(_ fiber: Fiber) -> Bool {
         guard let failure = fiber.failure, let plan = plans[fiber.id] else { return false }
         if fiber.retryRequested || !failure.template.isEqual(to: plan.template) { return true }
-        if let rival = failure.rival, !standing(rival.slot).contains(where: { $0.owner == rival.owner }) { return true }
+        if let rival = failure.rival, !standing(rival.slot).contains(where: { $0.owner == rival.rival }) { return true }
         return against(plan) != failure.against
     }
 
@@ -947,7 +961,7 @@ public final class FeatureRuntime: ObservableObject {
         for entry in fiber.contributed { entry.live = false }
         if let failure, !fiber.cancelled {
             fiber.failure = Failure(template: plan.template, against: against(plan),
-                                    rival: fiber.refusal.map { ($0.slot, $0.rival) })
+                                    rival: fiber.refusal)
             unload(fiber, then: .failed(failure))
         } else {
             unload(fiber, then: .pending("Cancelled while loading"))

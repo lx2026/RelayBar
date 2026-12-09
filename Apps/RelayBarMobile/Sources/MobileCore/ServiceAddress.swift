@@ -72,6 +72,7 @@ package enum WebRoute: String, Identifiable, Sendable {
 }
 package enum WebRoutes: ContributionKey {
   package typealias Entry = WebRoute
+  package static let plainName = "way to reach a website"
   package static let inherits = false
 }
 package enum WebUpstream: ServiceKey { package typealias Value = any RouteStreamOpener }

@@ -9,44 +9,60 @@ public extension EnvironmentValues {
     @Entry var pluginsDrawing: PluginsDrawing? = nil
 }
 
-/// What the Plugins screen drew: the groups and rows of its list and, for each plugin page or inspector, the offers it
-/// listed. A test sets one in the environment and compares it with what the runtime reports.
+/// What the Plugins screen drew: the groups and rows of its list, each recorded as the list draws that row, and, for
+/// each plugin page or inspector, the offers it listed. A test sets one in the environment and compares it with what
+/// the runtime reports.
 @MainActor
 public final class PluginsDrawing {
-    public private(set) var groups: [PluginRowGroup] = []
+    private var drawn: [Int: (title: String, rows: [Int: PluginRow])] = [:]
     /// The offers listed under Offers, by the ids of the features they were listed for.
     public private(set) var offers: [[String]: [PluginReport.Offer]] = [:]
 
     public init() {}
 
-    func record(_ groups: [PluginRowGroup]) { self.groups = groups }
+    /// The groups as drawn, in the order the list drew them, each with the rows it drew.
+    public var groups: [PluginRowGroup] {
+        drawn.keys.sorted().compactMap { index in
+            drawn[index].map { group in
+                PluginRowGroup(title: group.title, rows: group.rows.keys.sorted().compactMap { group.rows[$0] })
+            }
+        }
+    }
+
+    func begin() { drawn = [:] }
+    func record(_ row: PluginRow, at index: Int, inGroup group: Int, titled title: String) {
+        drawn[group, default: (title, [:])].rows[index] = row
+    }
     func record(offers: [PluginReport.Offer], of nodes: [String]) { self.offers[nodes] = offers }
 }
 
 /// The plugins under their groups, one row each: the plugin's tile, title, summary, the hosts whose choice differs, its
-/// status with its mark, what is still in effect while it fails, Retry, and its switch. Every row is a `PluginRow` the
-/// composer reads from the runtime's placements and the plugin's report.
+/// status with its mark, what is still in effect while it fails, Retry, and its switch. The rows are its only source:
+/// each is a `PluginRow` the composer read from the runtime's placements and the plugin's report, and everything a row
+/// shows is drawn from that row.
 struct PluginsList: View {
     @ObservedObject var composer: PluginComposer
+    /// The list as drawn (`PluginComposer.rows(hostRealms:realmTitle:)`).
+    let groups: [PluginRowGroup]
     let style: PluginsStyle
     let realmTitle: (String) -> String
     /// Beside a map: the row shows the plugin there, or opens its page when it has nothing there. Nil in the stack,
     /// where the row opens the plugin's page.
     var show: ((PluginDescriptor) -> Void)?
-    @Environment(\.pluginHostRealms) private var hostRealms
+    /// Beside a map: whether the plugin has a feature on the map as shown, so "Show on Map" can show it.
+    var isShown: ((PluginDescriptor) -> Bool)?
     @Environment(\.pluginsDrawing) private var drawing
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        let groups = composer.rows(hostRealms: hostRealms, realmTitle: realmTitle)
-        let _ = drawing?.record(groups)
+        let _ = drawing?.begin()
         if style.isWindow {
             // The Mac window: the heading stays put above the list, and a storage error below it, in sight wherever
             // the list is scrolled.
             VStack(alignment: .leading, spacing: 0) {
                 header.padding(16)
                 ScrollView(.vertical) {
-                    rows(groups).padding(.horizontal, 8).padding(.bottom, 8)
+                    rows.padding(.horizontal, 8).padding(.bottom, 8)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 if let message = composer.errorMessage {
@@ -63,7 +79,7 @@ struct PluginsList: View {
                     if let message = composer.errorMessage {
                         Text(message).foregroundStyle(HouseColor.failure)
                     }
-                    rows(groups)
+                    rows
                 }
                 .padding(style.listPadding)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -84,14 +100,16 @@ struct PluginsList: View {
         }
     }
 
-    private func rows(_ groups: [PluginRowGroup]) -> some View {
+    private var rows: some View {
         VStack(alignment: .leading, spacing: style.groupSpacing) {
-            ForEach(groups) { group in
+            ForEach(Array(groups.enumerated()), id: \.element.id) { groupIndex, group in
                 VStack(alignment: .leading, spacing: style.isWindow ? 2 : 5) {
                     PluginSectionTitle(title: group.title, inset: style.isWindow ? 8 : 14)
-                    VStack(spacing: style.isWindow ? 0 : 0) {
-                        ForEach(group.rows) { row in
-                            if style.cards, row.id != group.rows.first?.id {
+                    VStack(spacing: 0) {
+                        ForEach(Array(group.rows.enumerated()), id: \.element.id) { index, row in
+                            // Recorded as it is drawn: what a test reads is what the list iterates.
+                            let _ = drawing?.record(row, at: index, inGroup: groupIndex, titled: group.title)
+                            if style.cards, index > 0 {
                                 HouseDivider().padding(.leading, 62)
                             }
                             self.row(row)
@@ -127,16 +145,11 @@ struct PluginsList: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(row.accessibilityLabel)
-                    .accessibilityActions {
-                        // A plugin that has no place in the tree has nothing on the map to show.
-                        if let show, composer.isOnMap(plugin) {
-                            Button("Show on Map") { show(plugin) }
-                        }
-                    }
-                    PluginSwitch(composer: composer, plugin: plugin, native: false)
+                    .accessibilityActions { showOnMap(plugin) }
+                    PluginSwitch(composer: composer, plugin: plugin, title: row.plugin.title, native: false)
                 }
             }
-            // Retry sits under the row, outside the button the row is, while its feature failed or was refused.
+            // Retry sits under the row, outside the button the row is, while its feature failed.
             if let retry = row.status?.retry {
                 Button("Retry") { composer.retry(retry) }
                     .controlSize(.small)
@@ -151,50 +164,72 @@ struct PluginsList: View {
         }
     }
 
-    /// The Mac window's row: the switch on the title's line, the summary and status beneath. The icon, title, summary
-    /// and status are one element that shows the plugin on the map; the switch sits beside them, never inside.
+    /// "Show on Map", offered only beside a map and only while the plugin has a feature on it as shown: it selects that
+    /// feature and never opens anything else.
+    @ViewBuilder private func showOnMap(_ plugin: PluginDescriptor) -> some View {
+        if let show, isShown?(plugin) == true {
+            Button("Show on Map") { show(plugin) }
+        }
+    }
+
+    /// The Mac window's row, as at `8e6d4d5`: the switch on the title's line; the icon, title and summary select the
+    /// plugin on the map (or open its page when it has nothing there), the status lines beneath do not, so their
+    /// text can be selected. VoiceOver reads the row as one element with the combined label, and the switch, named by
+    /// the title, beside it.
     private func windowRow(_ row: PluginRow, show: @escaping (PluginDescriptor) -> Void) -> some View {
         let plugin = row.plugin
+        let inline = row.exceptions == nil && row.status?.kind == .running
         return HStack(alignment: .top, spacing: 10) {
             PluginTile(symbol: plugin.symbol, size: style.tileSize, accent: true)
+                .contentShape(Rectangle())
+                .onTapGesture { show(plugin) }
             VStack(alignment: .leading, spacing: 2) {
-                Text(plugin.title)
-                    .font(style.titleFont)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.85)
-                    .padding(.trailing, 48)
-                // A plain Running follows the summary on its line, so every row fits the window as before the
-                // groups and status lines; any other state, or a host's own choice, keeps its own lines.
-                if row.exceptions == nil, let status = row.status, status.kind == .running {
-                    let summary = Text(plugin.summary).foregroundStyle(HouseColor.muted)
-                    let dot = Text(Image(systemName: "circle.fill")).font(.system(size: 7))
-                        .foregroundStyle(HouseColor.running).baselineOffset(1)
-                    let state = Text(verbatim: "\u{00A0}" + status.text).font(style.statusFont)
-                        .foregroundStyle(HouseColor.muted)
-                    Text("\(summary)  \(dot)\(state)")
-                        .font(.system(size: 11))
-                        .fixedSize(horizontal: false, vertical: true)
-                } else {
-                    Text(plugin.summary)
-                        .font(.system(size: 11))
-                        .foregroundStyle(HouseColor.muted)
-                        .fixedSize(horizontal: false, vertical: true)
+                // The title beside the switch, laid out as at `8e6d4d5`, so a long title shrinks as it did then; the
+                // line keeps the title's own height, so the switch does not make the row taller.
+                HStack(spacing: 8) {
+                    Text(plugin.title)
+                        .font(style.titleFont)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
+                        .contentShape(Rectangle())
+                        .onTapGesture { show(plugin) }
+                    Spacer(minLength: 0)
+                    PluginSwitch(composer: composer, plugin: plugin, title: plugin.title, native: true)
+                }
+                .frame(height: 16)
+                // A plain Running follows the summary on its line, so every row fits the window; any other state, or a
+                // host's own choice, keeps its own lines. The summary is cut at four lines, as at `8e6d4d5`; with
+                // Running after it, one line more, so a four-line summary is never cut to make room for the status.
+                Group {
+                    if inline, let status = row.status {
+                        let summary = Text(plugin.summary).foregroundStyle(HouseColor.muted)
+                        let dot = Text(Image(systemName: "circle.fill")).font(.system(size: 7))
+                            .foregroundStyle(HouseColor.running).baselineOffset(1)
+                        let state = Text(verbatim: "\u{00A0}" + status.text).font(style.statusFont)
+                            .foregroundStyle(HouseColor.muted)
+                        Text("\(summary)  \(dot)\(state)")
+                    } else {
+                        Text(plugin.summary).foregroundStyle(HouseColor.muted)
+                    }
+                }
+                .font(.system(size: 11))
+                .lineLimit(inline ? 5 : 4)
+                .fixedSize(horizontal: false, vertical: true)
+                .contentShape(Rectangle())
+                .onTapGesture { show(plugin) }
+                if !inline {
                     states(row).padding(.top, 2)
                 }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .contentShape(Rectangle())
-        .onTapGesture { show(plugin) }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(row.accessibilityLabel)
-        .accessibilityAddTraits(.isButton)
-        .accessibilityAction { show(plugin) }
-        .accessibilityActions {
-            if composer.isOnMap(plugin) { Button("Show on Map") { show(plugin) } }
-        }
-        .overlay(alignment: .topTrailing) {
-            PluginSwitch(composer: composer, plugin: plugin, native: true)
+        .accessibilityElement(children: .contain)
+        .accessibilityRepresentation {
+            // One element with the combined label that shows the plugin, and the switch beside it.
+            Button(row.accessibilityLabel) { show(plugin) }
+                .accessibilityActions { showOnMap(plugin) }
+            Toggle(plugin.title, isOn: Binding(get: { composer.isEnabled(plugin) },
+                                               set: { composer.setEnabled(plugin, $0) }))
         }
     }
 
@@ -256,8 +291,7 @@ struct PluginStatusLine: View {
     }
 }
 
-/// A row state's mark: the five states' own marks from the legend, the failed mark for a refused entry (its word says
-/// which), and a short bar for Off.
+/// A row state's mark: each state's own mark from the legend, Refused included, and a short bar for Off.
 struct PluginStatusMark: View {
     let kind: PluginRowStatus.Kind
 
@@ -266,7 +300,8 @@ struct PluginStatusMark: View {
         case .running: StatusMark(kind: .running)
         case .waiting: StatusMark(kind: .waiting)
         case .changing: StatusMark(kind: .changing)
-        case .failed, .refused: StatusMark(kind: .failed)
+        case .failed: StatusMark(kind: .failed)
+        case .refused: StatusMark(kind: .refused)
         case .stuck: StatusMark(kind: .stuck)
         case .off:
             Capsule().fill(HouseColor.muted).frame(width: 8, height: 1.5)
@@ -281,13 +316,14 @@ struct PluginStatusMark: View {
 struct PluginSwitch: View {
     @ObservedObject var composer: PluginComposer
     let plugin: PluginDescriptor
+    var title: String?
     var native = false
 
     var body: some View {
         let on = composer.isEnabled(plugin)
         let binding = Binding(get: { composer.isEnabled(plugin) }, set: { composer.setEnabled(plugin, $0) })
         if native {
-            Toggle(plugin.title, isOn: binding)
+            Toggle(title ?? plugin.title, isOn: binding)
                 .toggleStyle(.switch)
                 .controlSize(.small)
                 .labelsHidden()

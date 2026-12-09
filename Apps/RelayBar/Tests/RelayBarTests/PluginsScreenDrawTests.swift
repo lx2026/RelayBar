@@ -28,6 +28,10 @@ enum ScreenTestPlugins {
                                           summary: "Its feature cannot start.", symbol: "testtube.2",
                                           isOnByDefault: true, group: heading, position: 30)
     static let reason = "The sample feature could not start."
+    /// Runs on this Mac and fails in the remote place: its nodes' states differ between places.
+    static let split = PluginDescriptor(id: "screen-test-split", title: "Split Sample",
+                                        summary: "Runs here and fails on the remote side.", symbol: "testtube.2",
+                                        isOnByDefault: true, group: heading, position: 40)
     static let failingExtension = ReaderExtension(
         id: "screen-test-failing", additions: [KindAddition(id: "screen-test-addition", kind: "image", extensions: ["scrtst"])])
 
@@ -42,6 +46,10 @@ enum ScreenTestPlugins {
                nodes: [.at(ReaderSite.self) { place in
                    place == .localRoot ? [FeatureNode("screen-test.failing") { Failing() }] : []
                }]),
+        Plugin(describedBy: split, nodes: [.at(ReaderSite.self) { place in
+            [place == .localRoot ? FeatureNode("screen-test.split") { Field(id: "screen-test-split") }
+                                 : FeatureNode("screen-test.split") { Failing() }]
+        }]),
     ]
 
     struct Field: Feature {
@@ -83,15 +91,20 @@ final class PluginsScreenDrawTests: XCTestCase {
     }
 
     /// The row a plugin's report gives: the screen's rows must equal these, for every plugin.
-    private func expectedStatus(_ composer: PluginComposer, _ plugin: PluginDescriptor) -> (PluginRowStatus.Kind, String)? {
+    private func expectedStatus(_ composer: PluginComposer, _ plugin: PluginDescriptor)
+        -> (kind: PluginRowStatus.Kind, text: String, node: PluginReport.NodeState?)? {
         let report = composer.report(of: plugin)
         let nodes = report.places.flatMap(\.nodes)
         let chosen = nodes.first { $0.state == .failed || $0.state == .refused } ?? nodes.first { $0.state == .stuck }
             ?? (nodes.contains { $0.state == .running } ? nil : nodes.first { $0.state == .waiting })
             ?? nodes.first { $0.state == .running } ?? nodes.first
-        guard let node = chosen else { return composer.isEnabled(plugin) ? nil : (.off, "Off") }
-        // RelayBar keeps no host: no "on …" in its words.
-        return (node.state.rowKind, [node.word, node.reason].compactMap { $0 }.joined(separator: " · "))
+        guard let node = chosen else { return composer.isEnabled(plugin) ? nil : (.off, "Off", nil) }
+        // RelayBar keeps no host: its words name a place only where the plugin's places differ in state.
+        let places = report.places.filter { !$0.nodes.isEmpty }
+        let differ = places.count > 1 && Set(places.flatMap(\.nodes).map(\.state)).count > 1
+        let realm = places.first { $0.nodes.contains(node) }?.realm
+        let place = differ ? realm.map { " on " + ($0.split(separator: "/").last.map(String.init) ?? $0) } ?? " app-wide" : ""
+        return (node.state.rowKind, [node.word + place, node.reason].compactMap { $0 }.joined(separator: " · "), node)
     }
 
     private func assertDrawn(_ drawing: PluginsDrawing, equalsReportOf composer: PluginComposer,
@@ -106,13 +119,19 @@ final class PluginsScreenDrawTests: XCTestCase {
                        placed.sorted(by: PluginComposer.declaredOrder), file: file, line: line)
         for row in drawing.groups.flatMap(\.rows) {
             let expected = expectedStatus(composer, row.plugin)
-            XCTAssertEqual(row.status?.kind, expected?.0, row.id, file: file, line: line)
-            XCTAssertEqual(row.status?.text, expected?.1, row.id, file: file, line: line)
+            XCTAssertEqual(row.status?.kind, expected?.kind, row.id, file: file, line: line)
+            XCTAssertEqual(row.status?.text, expected?.text, row.id, file: file, line: line)
             let report = composer.report(of: row.plugin)
-            let failing = report.failing.first
-            XCTAssertEqual(row.status?.retry, row.status?.kind == .failed || row.status?.kind == .refused ? failing?.id : nil,
+            // Retry only where pressing it can change the outcome: a failure, never a refusal.
+            XCTAssertEqual(row.status?.retry, expected?.node?.state == .failed ? expected?.node?.id : nil,
                            row.id, file: file, line: line)
-            XCTAssertEqual(row.status?.stillInEffect, failing == nil ? nil : report.stillInEffect, row.id, file: file, line: line)
+            XCTAssertEqual(row.status?.stillInEffect, expected?.node?.isFailing == true ? report.stillInEffect : nil,
+                           row.id, file: file, line: line)
+            // No id, key or node path in a row's words.
+            for words in [row.status?.text, row.status?.stillInEffect, row.status?.notWorking].compactMap({ $0 }) {
+                XCTAssertFalse(words.contains("/") || words.contains("  ") || words.contains("TypingFields"),
+                               "\(row.id): \(words)", file: file, line: line)
+            }
             XCTAssertEqual(row.isOn, composer.isEnabled(row.plugin), row.id, file: file, line: line)
         }
     }
@@ -138,14 +157,24 @@ final class PluginsScreenDrawTests: XCTestCase {
         XCTAssertEqual(rows[ScreenTestPlugins.sample.id]?.status?.text, "Running")
         let failed = try XCTUnwrap(rows[ScreenTestPlugins.failing.id]?.status)
         XCTAssertEqual(failed.kind, .failed)
-        XCTAssertEqual(failed.text, "Failed · " + ScreenTestPlugins.reason, "the Mac's words: no realm named")
+        XCTAssertEqual(failed.text, "Failed · " + ScreenTestPlugins.reason, "one place only: no place named")
         XCTAssertEqual(failed.retry, "reader/screen-test.failing")
-        XCTAssertNotNil(failed.stillInEffect)
-        XCTAssertTrue(failed.stillInEffect?.hasPrefix("Still in effect: ") == true)
+        XCTAssertEqual(failed.stillInEffect, "Still in effect: Adds file types .scrtst", "the extension, never the id")
+        // V1, V2: a refusal in plain words, naming the other plugin by its title, with its own mark and no Retry.
         let refused = try XCTUnwrap(rows[ScreenTestPlugins.rival.id]?.status)
         XCTAssertEqual(refused.kind, .refused)
-        XCTAssertTrue(refused.text.hasPrefix("Refused · "), refused.text)
-        XCTAssertEqual(refused.retry, "reader/screen-test.rival")
+        XCTAssertEqual(refused.text, "Refused · Sample Switch already gives the same text field.")
+        XCTAssertNil(refused.retry)
+        // The technical reason stays on the plugin's page, under the node.
+        let rivalNode = try XCTUnwrap(composer.node("reader/screen-test.rival"))
+        let detail = try XCTUnwrap(composer.state(of: rivalNode).detail)
+        XCTAssertTrue(detail.hasPrefix("TypingFields entry screen-test-field is "), detail)
+        XCTAssertTrue(detail.contains("given by reader/screen-test.field"), detail)
+        XCTAssertFalse(detail.contains("  "), "no double space: \(detail)")
+        // V4: running here and failing on the remote side, the place of the failure is named.
+        let split = try XCTUnwrap(rows[ScreenTestPlugins.split.id]?.status)
+        XCTAssertEqual(split.text, "Failed on remote · " + ScreenTestPlugins.reason)
+        XCTAssertEqual(split.retry, "reader/remote/screen-test.split")
         XCTAssertEqual(rows[PreviewPlugins.websiteLabels.id]?.status?.kind, .off, "Website Labels is off by default")
 
         // The offers the inspector lists for each plugin's features are those its report gives.
@@ -267,6 +296,9 @@ final class PluginsScreenDrawTests: XCTestCase {
                   size: NSSize(width: 460, height: 500), to: directory.appendingPathComponent("relaybar-plugins-sheet-light.png"))
         try write(PluginSheet(composer: before, plugin: ReaderPlugins.comments, realmTitle: { $0 }, nativeSwitch: true) {},
                   size: NSSize(width: 460, height: 420), to: directory.appendingPathComponent("relaybar-plugins-sheet-minimum-light.png"))
+        try write(PluginSheet(composer: before, plugin: ReaderPlugins.comments, realmTitle: { $0 }, nativeSwitch: true) {},
+                  size: NSSize(width: 460, height: 500), appearance: .darkAqua,
+                  to: directory.appendingPathComponent("relaybar-plugins-sheet-dark.png"))
         await app.startReaderClosed()
         await app.runtime.settled()
         let composer = app.makePluginComposer()
@@ -278,6 +310,14 @@ final class PluginsScreenDrawTests: XCTestCase {
         composer.selection = nil
         try write(PluginsWorkspace(composer: composer, layout: .window), size: NSSize(width: 1180, height: 720),
                   to: directory.appendingPathComponent("relaybar-plugins-trouble-default-light.png"))
+        // The page of a refused plugin and of one failing in one place, with the reader running.
+        for (name, plugin) in [("refused", ScreenTestPlugins.rival), ("split", ScreenTestPlugins.split)] {
+            for (look, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
+                try write(PluginSheet(composer: composer, plugin: plugin, realmTitle: { $0 }, nativeSwitch: true) {},
+                          size: NSSize(width: 460, height: 700), appearance: appearance,
+                          to: directory.appendingPathComponent("relaybar-plugins-sheet-\(name)-\(look).png"))
+            }
+        }
 
         // A choice that cannot be saved: the message stays below the list, in sight wherever the list is scrolled.
         let failingSave = PluginComposer(runtime: app.runtime, placements: app.listedPlacements(),
