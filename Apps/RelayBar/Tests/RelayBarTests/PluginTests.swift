@@ -694,11 +694,20 @@ final class PluginTests: XCTestCase {
 
     // MARK: One catalog
 
+    /// The switchable plugins RelayBar shipped with this round, in the order its Plugins window lists them. Each keeps
+    /// its id and its place relative to the others; a plugin added later goes anywhere without changing this list.
+    static let shipped = ["recovery", "service-labels", "paper", "more-images", "notebook-preview", "table-preview", "prompt-search", "comments"]
+
+    /// The ids of `ids` that are in `shipped`, in their order: equal to `shipped` when every shipped plugin is there,
+    /// once, in its order.
+    static func shippedOrder(_ ids: [String]) -> [String] { ids.filter(shipped.contains) }
+
     /// RelayBar's plugins and the reader's are one list with one stored choice each; a choice stored for a plugin
     /// outside the catalog is ignored.
     func testOneCatalogOfEightPluginsWithOneStoredChoiceEach() async throws {
-        let ids = ["recovery", "service-labels", "paper", "more-images", "notebook-preview", "table-preview", "prompt-search", "comments"]
-        XCTAssertEqual(RelayBarComposition.plugins.descriptors.map(\.id), ids)
+        let ids = RelayBarComposition.plugins.descriptors.map(\.id)
+        XCTAssertEqual(Self.shippedOrder(ids), Self.shipped)
+        XCTAssertEqual(Set(ids).count, ids.count, "one stored choice each")
         // Notebook Preview and Table Preview are the mobile app's, by one definition, with the reader's feature ids.
         for (plugin, shared, feature) in [(PreviewPlugins.notebook, PreviewPlugins.notebook, "preview.notebook"),
                                           (PreviewPlugins.table, PreviewPlugins.table, "preview.table")] {
@@ -709,7 +718,8 @@ final class PluginTests: XCTestCase {
         // Every plugin the mobile app also offers has one title, summary, icon and default, from one definition.
         for (plugin, shared) in [(PreviewPlugins.promptSearch, PreviewPlugins.promptSearch),
                                  (PaperAppearance.plugin, PaperAppearance.plugin),
-                                 (RelayBarComposition.plugins.descriptors[3], PreviewPlugins.moreImages),
+                                 (try XCTUnwrap(RelayBarComposition.plugins.descriptors.first { $0.id == "more-images" }),
+                                  PreviewPlugins.moreImages),
                                  (PreviewPlugins.websiteLabels, PreviewPlugins.websiteLabels)] {
             XCTAssertEqual([plugin.id, plugin.title, plugin.summary, plugin.symbol], [shared.id, shared.title, shared.summary, shared.symbol])
             XCTAssertEqual(plugin.isOnByDefault, shared.isOnByDefault)
@@ -800,7 +810,7 @@ final class PluginTests: XCTestCase {
         try await assertSwitchChangesWhatItNames(PaperAppearance.plugin)
     }
 
-    /// The nodes the runtime stamps with each plugin while it is on, the reader's included.
+    /// The nodes the runtime stamps with each shipped plugin while it is on, the reader's included.
     static let nodes: [String: [String]] = [
         "recovery": ["recovery"], "service-labels": ["service-labels"], "paper": ["paper-appearance"],
         "more-images": ["reader/preview.more-images", "reader/remote/preview.more-images"],
@@ -810,7 +820,8 @@ final class PluginTests: XCTestCase {
         "comments": ["reader/comments", "reader/remote/comments"]
     ]
 
-    /// Every feature a plugin declares is on the map while the plugin is on, the reader's included.
+    /// Every feature a shipped plugin declares is on the map while the plugin is on, the reader's included, under the
+    /// same ids; a plugin added later is checked by `FailedNodeTests` and leaves this map as it is.
     func testEveryFeatureAPluginDeclaresIsMountedWhileItIsOn() async throws {
         let fixture = try HostFixture(showsWindows: false)
         addTeardownBlock { await fixture.close() }
@@ -820,7 +831,7 @@ final class PluginTests: XCTestCase {
         await fixture.app.runtime.settled()
         func stamped() -> [String: Set<String>] {
             Dictionary(grouping: fixture.app.runtime.graph.nodes.filter { $0.plugin != nil }, by: { $0.plugin! })
-                .mapValues { Set($0.map(\.id)) }
+                .mapValues { Set($0.map(\.id)) }.filter { Self.nodes[$0.key] != nil }
         }
         let expected = Self.nodes.mapValues(Set.init)
         let mounted = await waitUntil(seconds: 4) { stamped() == expected }
