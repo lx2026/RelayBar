@@ -598,7 +598,7 @@ final class TunnelStoreIntegrationTests: XCTestCase {
         guard case .failed(let message) = store.phase(for: failing) else {
             return XCTFail("Expected the failing member to surface its error.")
         }
-        XCTAssertTrue(message.contains("fake forwarding failure"))
+        XCTAssertTrue(message.contains("fake forwarding failure"), message)
     }
 
     func testTagMutationKeepsAutomaticRuntimePortAndConnectionEditStillStops() async throws {
