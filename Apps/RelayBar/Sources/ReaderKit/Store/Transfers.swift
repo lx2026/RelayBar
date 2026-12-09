@@ -167,33 +167,40 @@ public struct ReaderPanels {
   public var revealInFinder: @MainActor (URL) -> Void = { NSWorkspace.shared.activateFileViewerSelecting([$0]) }
   @Published public internal(set) var isExporting = false
 
+  /// Whether the library's files are copied through its host.
+  private var throughHost: Bool { context?.folderIndex?.capabilities.transfersThroughHost == true }
+
   public var canExport: Bool {
     guard let host = context else { return false }
-    return host.previews.files.canExport && host.hasAvailableSelection && host.visibleSelectedPhoto != nil && (!host.isRemote || (host.hasRemoteAuthority && host.previews.files.canRemoteTransfer)) && host.selectedPhoto?.companionOwnerID == nil && !isExporting &&
+    return host.previews.files.canExport && host.hasAvailableSelection && host.visibleSelectedPhoto != nil && (!throughHost || (host.libraryIsReachable && host.previews.files.canRemoteTransfer)) && host.selectedPhoto?.companionOwnerID == nil && !isExporting &&
       (host.viewMode == .inspect || (host.batchSelection.ids.count == 1 && host.batchSelection.ids.contains(host.selectionID ?? "")))
   }
 
-  /// The remote folder on show: where Upload… puts a file and what Download Folder… copies.
+  /// The folder on show of a library copied through its host: where Upload… puts a file and what Download Folder…
+  /// copies.
   public var transferFolder: String? {
-    guard let host = context, host.isRemote, let tree = host.remoteFolders else { return nil }
-    let folder = host.selectedFolderPath.isEmpty ? host.remotePath : host.selectedFolderPath
-    return RemoteFolderIndex.contains(folder, in: tree.rootPath) ? folder : nil
+    guard let host = context, let index = host.folderIndex, index.capabilities.transfersThroughHost else { return nil }
+    let folder = host.selectedFolderPath.isEmpty ? host.folderOnShow : host.selectedFolderPath
+    return index.contains(folder) ? folder : nil
   }
   private var canTransfer: Bool { canTransferNow && transferFolder != nil }
   private var canTransferNow: Bool {
     guard let host = context else { return false }
-    return !host.isClosing && host.isRemote && host.hasRemoteAuthority && host.previews.files.canRemoteTransfer
+    return !host.isClosing && throughHost && host.libraryIsReachable && host.previews.files.canRemoteTransfer
       && scanState?.isScanning != true && !work.isFileOperation && !isExporting && host.filter != .archive && !host.showsOpenChooser
   }
   /// Download Folder… on a folder row of the tree, which need not be the folder on show (Task 109).
   public func canDownloadFolder(at folder: String) -> Bool {
-    guard canTransferNow, let tree = context?.remoteFolders else { return false }
-    return folder != "/" && RemoteFolderIndex.contains(folder, in: tree.rootPath)
+    guard canTransferNow, let index = context?.folderIndex else { return false }
+    return !index.isTopOfDisk(folder) && index.contains(folder)
   }
-  /// Upload…, for the remote folder on show. Absent for a folder on this Mac.
+  /// Upload…, for the folder on show of a library on a host. Absent for a folder on this Mac.
   public var canUpload: Bool { canTransfer }
-  /// Download Folder…, for the remote folder on show, unless it is the host's root.
-  public var canDownloadFolder: Bool { canTransfer && transferFolder != "/" }
+  /// Download Folder…, for the folder on show of a library on a host, unless it is the top of the host's disk.
+  public var canDownloadFolder: Bool {
+    guard canTransfer, let folder = transferFolder, let index = context?.folderIndex else { return false }
+    return !index.isTopOfDisk(folder)
+  }
 
   /// Upload…: one file chosen on this Mac goes into the folder on show. A file of the same name is replaced only
   /// after the window's confirmation; a folder of that name is never replaced.
@@ -203,14 +210,15 @@ public struct ReaderPanels {
   }
 
   func upload(_ file: URL) {
-    guard let host = context, canUpload, let source = host.remoteSource, let folder = transferFolder, let tree = host.remoteFolders else { return }
+    guard let host = context, canUpload, let index = host.folderIndex, let source = index.place.source,
+          let folder = transferFolder else { return }
     let name = file.lastPathComponent
-    if tree.nodes[folder]?.children.contains(where: { ($0 as NSString).lastPathComponent == name }) == true {
+    if index.childFolders(at: folder).contains(where: { ($0 as NSString).lastPathComponent == name }) {
       host.showError("RelayBar will not replace a remote folder or symbolic link.")
       return
     }
     var replacing = false
-    if tree.files(at: folder).contains(where: { $0.name == name }) {
+    if (index.cachedFiles(at: folder) ?? []).contains(where: { $0.name == name }) {
       guard panels.confirmUploadReplacement(name) else { return }
       replacing = true
     }
@@ -224,7 +232,7 @@ public struct ReaderPanels {
     runTransfer(FileTransfer(kind: .upload, name: name, progress: RemoteTransferProgress(completed: 0, total: size)),
       retry: { [weak self] reason in
         guard let self, let host = self.context else { return }
-        guard host.remoteSource == source, host.remoteFolders != nil else {
+        guard host.folderIndex?.place.source == source else {
           host.showError("Return to the original remote folder and choose Upload again.")
           return
         }
@@ -242,11 +250,10 @@ public struct ReaderPanels {
 
   /// After an upload: the folder is listed again and the file selected.
   private func showUploaded(_ name: String, source: HostSource, folder: String) async {
-    guard let host = context, !host.isClosing, host.remoteSource == source, let tree = host.remoteFolders else { return }
-    tree.invalidate(folder)
+    guard let host = context, !host.isClosing, let index = host.folderIndex, index.place.source == source else { return }
     do {
-      let result = try await tree.load(folder)
-      guard !host.isClosing, host.remoteSource == source, host.remoteFolders === tree else { return }
+      let result = try await index.list(folder, force: true)
+      guard !host.isClosing, host.folderIndex === index else { return }
       host.installDirectory(folder, result)
     } catch { host.showError(error.localizedDescription) }
     let path = (folder == "/" ? "" : folder) + "/" + name
@@ -258,7 +265,7 @@ public struct ReaderPanels {
 
   /// Download Folder…: the folder on show, copied whole to a place chosen on this Mac.
   public func downloadFolder(_ chosen: String? = nil) {
-    guard let host = context, chosen.map(canDownloadFolder(at:)) ?? canDownloadFolder, let source = host.remoteSource,
+    guard let host = context, chosen.map(canDownloadFolder(at:)) ?? canDownloadFolder, let source = host.folderIndex?.place.source,
           let folder = chosen ?? transferFolder, let feature = host.previews.files.remoteTransfers else { return }
     let name = (folder as NSString).lastPathComponent
     guard let destination = panels.chooseFolderDownload(name) else { return }
@@ -374,7 +381,7 @@ public struct ReaderPanels {
 
   public func canExport(_ photo: PhotoItem) -> Bool {
     guard let host = context else { return false }
-    return host.canActOnRow && host.previews.files.canExport && photo.companionOwnerID == nil && (!host.isRemote || host.previews.files.canRemoteTransfer)
+    return host.canActOnRow && host.previews.files.canExport && photo.companionOwnerID == nil && (!throughHost || host.previews.files.canRemoteTransfer)
   }
   /// Export Exact Copy… on a row.
   public func exportFile(_ photo: PhotoItem) {
@@ -465,11 +472,11 @@ public struct ReaderPanels {
   var previews: ReaderComposition { get }
   var presentation: EffectScope { get }
   var showsOpenChooser: Bool { get }
-  var isRemote: Bool { get }
-  var hasRemoteAuthority: Bool { get }
-  var remoteSource: HostSource? { get }
-  var remoteFolders: RemoteFolderIndex? { get }
-  var remotePath: String { get }
+  var folderIndex: (any FolderIndex)? { get }
+  /// The library can be acted on: on this Mac always, on a host while RelayBar offers it.
+  var libraryIsReachable: Bool { get }
+  /// The folder on show, in the index's form of path.
+  var folderOnShow: String { get }
   var rootURL: URL? { get }
   var filter: PhotoFilter { get }
   var selectedFolderPath: String { get }

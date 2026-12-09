@@ -30,7 +30,7 @@ extension LibraryStore: FileMutationsContext {
     photos.removeAll { (!removed.keepsArchived || $0.archiveID == nil)
       && (removed.ids.contains($0.id) || removed.paths.contains($0.relativePath)) }
     searchState.dropFromSearch(removed.ids)
-    remoteFolders?.remove(removed.items)
+    folderIndex?.filesRemoved(removed.items)
     if removed.rebuildsTree, let rootURL { rootFolder = FolderTreeBuilder.build(rootURL: rootURL, photos: photos) }
   }
   func selectAfterChange(_ id: PhotoItem.ID?) {

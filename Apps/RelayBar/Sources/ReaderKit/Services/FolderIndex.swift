@@ -29,15 +29,24 @@ public struct FolderIndexCapabilities: Equatable, Sendable {
   public var scansOnThisMac: Bool
   /// The library's files change under it and are watched for changes.
   public var watchesChanges: Bool
+  /// Delete, Archive and Restore run as the host's own commands on the files' paths there, rather than through the
+  /// Trash and the Archive on this Mac.
+  public var changesThroughHost: Bool
+  /// The files and their text are read through the host: a search waits longer after typing and reads the host's
+  /// text sources, and Quick Open asks the host for its names.
+  public var readsThroughHost: Bool
 
   public static let local = FolderIndexCapabilities(deletion: .trash, transfersThroughHost: false, scansOnThisMac: true,
-                                                    watchesChanges: true)
+                                                    watchesChanges: true, changesThroughHost: false, readsThroughHost: false)
   public static let host = FolderIndexCapabilities(deletion: .permanentAfterDelay, transfersThroughHost: true,
-                                                   scansOnThisMac: false, watchesChanges: false)
+                                                   scansOnThisMac: false, watchesChanges: false, changesThroughHost: true,
+                                                   readsThroughHost: true)
 }
 
 /// The folder tree of an open library, on this Mac or on a host. Folder paths are the index's own: relative to the
-/// root ("" is the root) on this Mac, absolute on a host.
+/// root ("" is the root) on this Mac, absolute on a host. A caller never reads that form: it hands back the paths the
+/// index and the library's files gave it, and asks the index what a path is (`contains`, `isTopOfDisk`,
+/// `childFolders`).
 @MainActor public protocol FolderIndex: AnyObject {
   var place: LibraryPlace { get }
   var capabilities: FolderIndexCapabilities { get }
@@ -63,6 +72,23 @@ public struct FolderIndexCapabilities: Equatable, Sendable {
   func leavingOutRemovals<Item>(_ items: [Item], listedAt asked: Date, path: (Item) -> String) -> [Item]
   /// Lists the folder, from what is held unless `force`.
   @discardableResult func list(_ folder: String, force: Bool) async throws -> ScanResult
+  /// Whether the folder is the library's root or inside it.
+  func contains(_ folder: String) -> Bool
+  /// Whether the folder is the top of the disk it is on, which no command copies whole.
+  func isTopOfDisk(_ folder: String) -> Bool
+  /// The subfolders the listing held for the folder names, by path; empty when none is held.
+  func childFolders(at folder: String) -> [String]
+  /// What a result at the library's top level shows for its folder, nil for the window's own name of the library.
+  var rootLabel: String? { get }
+  /// The listings a search reads besides the window's files: on a host every listing still held; on this Mac none,
+  /// as the whole-library scan covers the library.
+  var searchListings: [[PhotoItem]] { get }
+  /// The folders the tree has listed or named, for Quick Open to offer.
+  var listedFolderNames: [QuickName] { get }
+  /// The folders listed at or after `date`, whose listing is newer than names the host gave then.
+  func foldersListed(since date: Date) -> Set<String>
+  /// The reader removed these files: listings held anywhere leave them out from now on.
+  func filesRemoved(_ files: [PhotoItem])
   /// The host's search and comment access for this library, nil on this Mac.
   var reviewLibrary: RemoteReviewLibrary? { get }
   /// The host has no Python 3, as its latest listing said; false on this Mac.
@@ -92,6 +118,15 @@ extension LocalFolderIndex: FolderIndex {
   public func list(_ folder: String, force: Bool) async throws -> ScanResult { try await load(folder, force: force) }
   public var reviewLibrary: RemoteReviewLibrary? { nil }
   public var limitedHost: Bool { false }
+  public func contains(_ folder: String) -> Bool { !folder.hasPrefix("/") && !folder.pathParts().contains("..") }
+  public func isTopOfDisk(_ folder: String) -> Bool { folder.isEmpty && root.path == "/" }
+  public func childFolders(at folder: String) -> [String] { results[folder]?.rootFolder.children.map(\.relativePath) ?? [] }
+  public var rootLabel: String? { nil }
+  public var searchListings: [[PhotoItem]] { [] }
+  public var listedFolderNames: [QuickName] { results.values.flatMap { $0.rootFolder.children.map(\.quickName) } }
+  public func foldersListed(since date: Date) -> Set<String> { [] }
+  /// The Trash and the Archive change the folders on disk, which the tree is told of by the file system.
+  public func filesRemoved(_ files: [PhotoItem]) {}
 }
 
 extension RemoteFolderIndex: FolderIndex {
@@ -106,4 +141,12 @@ extension RemoteFolderIndex: FolderIndex {
     if force { invalidate(folder) }
     return try await load(folder)
   }
+  public func contains(_ folder: String) -> Bool { Self.contains(folder, in: rootPath) }
+  public func isTopOfDisk(_ folder: String) -> Bool { folder == "/" }
+  public func childFolders(at folder: String) -> [String] { nodes[folder]?.children ?? [] }
+  public var rootLabel: String? { rootPath == "/" ? "/" : (rootPath as NSString).lastPathComponent }
+  public var searchListings: [[PhotoItem]] { cachedListings }
+  public var listedFolderNames: [QuickName] { nodes.values.map(\.quickName) }
+  public func foldersListed(since date: Date) -> Set<String> { listed(since: date) }
+  public func filesRemoved(_ files: [PhotoItem]) { remove(files) }
 }

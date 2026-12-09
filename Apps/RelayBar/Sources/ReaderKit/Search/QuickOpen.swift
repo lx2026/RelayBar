@@ -50,7 +50,8 @@ public struct QuickOpenRow: Identifiable, Sendable {
   }
 }
 
-struct QuickName: Hashable, Sendable {
+/// A folder's or a file's name as Quick Open matches it, prepared once.
+public struct QuickName: Hashable, Sendable {
   let path: String
   let name: String
   let prepared: SearchMatching.Candidate
