@@ -107,6 +107,9 @@ package enum Format: String, CaseIterable, Sendable {
     case .pdf: .pdf
     }
   }
+  /// The most of this format kept in the offline cache, when less than what it may read: a PDF over 64 MiB opens while
+  /// connected but is not saved, so one file cannot push nearly every other saved document out of the 256 MiB cache.
+  package var offlineLimit: Int? { self == .pdf ? 64 << 20 : nil }
   package static func isDocument(_ name: String) -> Bool {
     let ext = (name as NSString).pathExtension.lowercased()
     return markdown.descriptor.extensions.contains(ext) || text.descriptor.extensions.contains(ext)
@@ -293,7 +296,9 @@ struct ReadRequest {
     if descriptor.id == Format.video.rawValue {
       entry = CachedFile(stamp: try await files.stat(path), data: Data(), date: Date())
     } else {
-      entry = try await cache.load(key, files: files, limit: Int(descriptor.maximumBytes))
+      entry = try await cache.load(
+        key, files: files, limit: Int(descriptor.maximumBytes),
+        keepsAtMost: Format(rawValue: descriptor.id)?.offlineLimit)
     }
     let preview = try await registry.open(
       filename: path, bytes: Int64(entry.data.count),

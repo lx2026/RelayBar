@@ -53,6 +53,8 @@ package actor DocumentCache {
     {
       records = saved
     }
+    // A temporary file left by a reader that stopped before removing it.
+    try? FileManager.default.removeItem(at: directory.appending(path: "transient"))
     let live = Set(records.values.map { $0.name.uuidString })
     for url
       in (try? FileManager.default.contentsOfDirectory(
@@ -158,7 +160,10 @@ package actor DocumentCache {
     }
   }
 
-  func load(_ key: CacheIdentity, files: any RemoteFiles, limit: Int) async throws -> CachedFile {
+  /// Reads the file at `key`, from the cache when its stamp still matches. A file larger than `keepsAtMost` opens but
+  /// is not kept for offline reading: its bytes are put in a temporary file that is mapped and removed at once, so
+  /// its space is given back when the reader lets go of it.
+  func load(_ key: CacheIdentity, files: any RemoteFiles, limit: Int, keepsAtMost: Int? = nil) async throws -> CachedFile {
     let generation = generations[key.profile, default: 0]
     let stamp = try await files.stat(key.path)
     guard !stamp.directory, stamp.size ?? 0 <= UInt64(limit) else {
@@ -173,12 +178,26 @@ package actor DocumentCache {
       stamp.size.map({ $0 == data.count }) ?? true
     else { throw CompositionError("The file changed while it was being read. Open it again.") }
     try Task.checkCancellation()
+    if let keepsAtMost, data.count > keepsAtMost {
+      if records[identifier] != nil { try? commit(records.filter { $0.key != identifier }) }
+      return CachedFile(stamp: stamp, data: (try? transient(data)) ?? data, date: Date())
+    }
     let file = CachedFile(stamp: stamp, data: data, date: Date())
     // Caching is best effort: a full disk must not stop a document that has arrived from opening.
     if generation == generations[key.profile, default: 0] {
       try? store(file, key: identifier, profile: key.profile)
     }
     return file
+  }
+
+  /// `data` as a mapped temporary file, removed from the folder at once; the bytes stay readable until let go.
+  private func transient(_ data: Data) throws -> Data {
+    let folder = directory.deletingLastPathComponent().appending(path: "transient")
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    let url = folder.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: url) }
+    try data.write(to: url)
+    return try Data(contentsOf: url, options: .alwaysMapped)
   }
 
   private func cancelPreview(_ id: UUID) {

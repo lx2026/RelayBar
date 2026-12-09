@@ -15,8 +15,11 @@ private actor PDFFiles: RemoteFiles {
   static let report = "/papers/report.pdf"
   static let locked = "/papers/locked.pdf"
   static let huge = "/papers/huge.pdf"
+  /// Over the 64 MiB a PDF may take in the offline cache, and within the 100 MiB it may be read.
+  static let big = "/papers/big.pdf"
   let files: [String: Data] = [
     report: PDFFixtures.make(), locked: PDFFixtures.make(password: "fixture"),
+    big: PDFFixtures.make() + Data(count: (64 << 20) + 1 - PDFFixtures.make().count),
   ]
   var reads: [String] = []
   func home() -> String { "/" }
@@ -120,10 +123,15 @@ private struct PDFConnection: HostConnection {
     await lockedModel.load(locked, find: ReaderFind())
     #expect(lockedModel.failure == "This PDF is protected by a password." && lockedModel.reading == nil)
 
+    // A PDF over 64 MiB opens while connected but is not kept for offline reading.
+    let big = try await reader.open(PDFFiles.big)
+    #expect(big.viewer == .pdf && big.file.data == remote.files[PDFFiles.big])
+
     demand.show(nil, in: screen)
     await core.runtime.settled()
     let offline = try #require(try await core.savedDocument(PDFFiles.report, profile: profile))
     #expect(offline.viewer == .pdf && offline.file.data == doc.file.data, "a saved PDF opens offline")
+    #expect(try await core.savedDocument(PDFFiles.big, profile: profile) == nil, "a PDF over 64 MiB is not saved")
     let damaged = ReaderPDF()
     await damaged.load(
       ReadDocument(path: "/papers/broken.pdf", format: .pdf,
