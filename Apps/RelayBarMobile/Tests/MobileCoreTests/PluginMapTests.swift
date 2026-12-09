@@ -151,3 +151,7 @@ private func changed(_ before: [String: UInt64], _ after: [String: UInt64]) -> S
 @Test func switchingTablePreviewChangesWhatItsPageNames() async throws {
   try await expectSwitchChangesWhatItNames(PreviewPlugins.table.id)
 }
+
+@Test func switchingPaperAppearanceChangesWhatItsPageNames() async throws {
+  try await expectSwitchChangesWhatItNames(PaperAppearance.plugin.id)
+}

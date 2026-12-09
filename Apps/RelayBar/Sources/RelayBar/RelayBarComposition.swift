@@ -101,6 +101,12 @@ struct AutomaticUpdateSetting: Feature {
     func run(_ context: FeatureContext) async throws { updates.setAutomaticallyChecksForUpdates(enabled) }
 }
 
+/// Paper Appearance on the map, while it is on. The palette itself is applied by the composition, before the first window
+/// and after every change, so this feature holds nothing.
+struct PaperAppearanceFeature: Feature {
+    func run(_ context: FeatureContext) async throws {}
+}
+
 struct LoginFeature: Feature {
     @Constant var environment: RelayBarEnvironment
     @Offer(RelayServices.Login.self) var login
@@ -249,6 +255,9 @@ final class RelayBarComposition: ObservableObject {
         }
         if chosen.plugins.isEnabled(RelayPlugins.services) {
             FeatureNode("services") { ServiceLabelsFeature(probe: environment.serviceProbe) }
+        }
+        if chosen.plugins.isEnabled(RelayPlugins.paperAppearance) {
+            FeatureNode("paper-appearance") { PaperAppearanceFeature() }
         }
         FeatureNode("updates") { UpdatesFeature(environment: environment) }
         FeatureNode("updates.schedule") { AutomaticUpdateSetting(enabled: chosen.automaticallyChecksForUpdates) }

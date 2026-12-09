@@ -27,8 +27,9 @@ enum RelayPlugins {
         features: ["services"]
     )
 
-    /// The palette's form, for the popover, the windows and the reader's documents.
-    static let paperAppearance = PaperAppearance.plugin
+    /// The palette's form, for the popover, the windows and the reader's documents. The palette is applied by the
+    /// composition before the first window and after every change; the feature puts the plugin on the map.
+    static let paperAppearance = PaperAppearance.plugin.mounted(features: ["paper-appearance"])
 
     /// The reader's plugins, with their features where the reader's subtree is mounted.
     static let promptSearch = mountedInReader(ReaderPlugins.promptSearch)

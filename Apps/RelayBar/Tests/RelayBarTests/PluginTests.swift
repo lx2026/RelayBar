@@ -81,8 +81,8 @@ final class PluginTests: XCTestCase {
 
     // MARK: Paper Appearance
 
-    /// On by default; switching it changes what every token draws at once, tells open windows to redraw, reloads
-    /// no feature, and is stored like any other choice, so the next launch starts in the chosen form.
+    /// On by default; switching it changes what every token draws at once, tells open windows to redraw, adds or removes
+    /// only its own feature, and is stored like any other choice, so the next launch starts in the chosen form.
     func testPaperAppearanceSwitchesThePaletteAtOnceAndTheChoiceSurvivesARestart() async throws {
         defer { HousePalette.apply(.paper) }
         HousePalette.apply(.standard)
@@ -107,7 +107,8 @@ final class PluginTests: XCTestCase {
         await fulfillment(of: [redraw], timeout: 1)
         XCTAssertEqual(HousePalette.form, .standard)
         XCTAssertEqual(popover(), NSColor.windowBackgroundColor.usingColorSpace(.sRGB, in: light))
-        XCTAssertEqual(app.runtime.statuses.map(\.id), ids, "no feature comes or goes")
+        XCTAssertEqual(app.runtime.statuses.map(\.id), ids.filter { $0 != "paper-appearance" }, "only its own feature goes")
+        XCTAssertTrue(ids.contains("paper-appearance"))
         let stored = try String(contentsOf: url, encoding: .utf8)
         XCTAssertTrue(stored.contains(#""paper" : false"#), stored)
         await app.stop()
@@ -753,6 +754,10 @@ final class PluginTests: XCTestCase {
 
     func testSwitchingTablePreviewChangesWhatTheWindowNames() async throws {
         try await assertSwitchChangesWhatItNames(RelayPlugins.table)
+    }
+
+    func testSwitchingPaperAppearanceChangesWhatTheWindowNames() async throws {
+        try await assertSwitchChangesWhatItNames(RelayPlugins.paperAppearance)
     }
 
     /// Every feature a plugin declares is on the map while the plugin is on, the reader's included.

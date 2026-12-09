@@ -102,7 +102,7 @@ final class TunnelCompositionTests: XCTestCase {
         XCTAssertNil(fixture.app.errorMessage)
         let store = try XCTUnwrap(fixture.app.store)
         XCTAssertEqual(fixture.app.runtime.statuses.map(\.id),
-                       ["tunnels", "tunnels.retry-limit", "recovery", "updates", "updates.schedule", "login"],
+                       ["tunnels", "tunnels.retry-limit", "recovery", "paper-appearance", "updates", "updates.schedule", "login"],
                        "Profiles and groups are data in the store, not features")
         let parent = try XCTUnwrap(fixture.app.runtime.status("tunnels")?.generation)
         let savedPreferences = try Data(contentsOf: fixture.preferencesURL)
