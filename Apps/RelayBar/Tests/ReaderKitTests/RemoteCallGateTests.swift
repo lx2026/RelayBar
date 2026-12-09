@@ -11,11 +11,21 @@ final class RemoteCallGateTests: XCTestCase {
   private actor Silent {
     private(set) var asked: [String] = []
     private(set) var cancelled = 0
+    private var waiters: [(count: Int, wake: CheckedContinuation<Void, Never>)] = []
     func hold(_ what: String) async throws -> Never {
       asked.append(what)
+      let ready = waiters.filter { $0.count <= asked.count }
+      waiters.removeAll { $0.count <= asked.count }
+      ready.forEach { $0.wake.resume() }
       await Self.forever()
       cancelled += 1
       throw CancellationError()
+    }
+    /// Returns once `count` calls have reached the host. The gate starts a call and its timer together, so a timer
+    /// on the clock does not yet mean the call has asked.
+    func waitUntilAsked(_ count: Int) async {
+      guard asked.count < count else { return }
+      await withCheckedContinuation { waiters.append((count, $0)) }
     }
     /// Suspends until the task is cancelled, without any timer.
     private static func forever() async {
@@ -46,6 +56,7 @@ final class RemoteCallGateTests: XCTestCase {
         }
       }
       await clock.waitUntilSleeping(1)
+      await silent.waitUntilAsked(1)
       let limit: Duration = call == "stats" ? .seconds(180) : .seconds(75)
       clock.advance(by: limit - .milliseconds(1))
       XCTAssertEqual(clock.sleeping, 1, "\(call): still waiting a millisecond before its deadline")
@@ -64,6 +75,7 @@ final class RemoteCallGateTests: XCTestCase {
     let source = source
     let first = Task { try await client.list(source: source, path: "/one") }
     await clock.waitUntilSleeping(1)
+    await silent.waitUntilAsked(1)
     let second = Task { try await client.list(source: source, path: "/two") }
     // The second is queued: the first's is the only timer, and the second never reached the host.
     clock.advance(by: .seconds(74))
@@ -75,6 +87,7 @@ final class RemoteCallGateTests: XCTestCase {
     catch { XCTAssertEqual(error.localizedDescription, Self.timedOut) }
     // Its turn now come after 75 seconds queued, the second has its own full 75 seconds.
     await clock.waitUntilSleeping(1)
+    await silent.waitUntilAsked(2)
     asked = await silent.asked
     XCTAssertEqual(asked, ["/one", "/two"])
     clock.advance(by: .seconds(74))

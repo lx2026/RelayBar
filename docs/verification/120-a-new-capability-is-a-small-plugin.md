@@ -830,4 +830,16 @@ On `fix/seam-and-engines-review-2`, from `fix/seam-and-engines-review`. "Before"
   the waits in `listingYieldsToForegroundPage`, `ReaderFindTests.until` and the service browser test keep only a
   60-second guard. Second set with these changes, 50 runs under the same load: 50 passed.
 - RelayBar Release build: succeeded (20 times as the load above). Mobile app for the iOS Simulator: succeeded.
+- `./scripts/test.sh all`, warnings as errors: passed. Transport 54 and 48 Swift tests; Composition 121 (2 skipped) and
+  59 (2 skipped); RelayBar 441 (38 skipped) and 529 (17 skipped), with the one expected failure
+  (`TestPluginMountTests`, the stage step); mobile 125 Swift tests with the one known issue (the same step) and 8
+  XCTest cases; WebViewCheck passed. A first run had `RemoteCallGateTests.testTimeQueuedInALaneDoesNotCountTowardTheDeadline`
+  fail once: the gate starts a call and its timer together, so the test saw the timer before the host double had
+  recorded the call. The tests now also wait for the double's own record (`Silent.waitUntilAsked`); 10 runs of the
+  suite on its own then passed. `./scripts/test.sh parity`: 0 rows to fix. Both `Tests/Golden/viewer-answers.jsonl`
+  files unchanged. `git diff --check` clean.
+
+Not exercised in a running app or against a live host: nothing was launched or installed and no real host was used.
+"Connecting…", "RelayBar is closing.", the busy refusal for a ninth host, a second window's folder after a delete or
+a Refresh, and a website title in the mobile service browser are proven only by tests.
 
