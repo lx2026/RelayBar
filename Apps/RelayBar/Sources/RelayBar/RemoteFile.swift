@@ -172,6 +172,8 @@ enum RemoteFileError: LocalizedError, Equatable {
     case previewTooLarge
     case malformedListing
     case commandFailed(String)
+    /// `ssh` or `sftp` said the path is not there. Callers decide by this case, never by the sentence it reads as.
+    case notFound
     case missingDownload
     case invalidUploadSource
     case uploadConflict
@@ -201,6 +203,8 @@ enum RemoteFileError: LocalizedError, Equatable {
             return "RelayBar could not read this folder listing."
         case .commandFailed(let message):
             return message
+        case .notFound:
+            return SFTPRemoteFileService.SSHFailure.notFound.message
         case .missingDownload:
             return "The transfer finished without creating the requested item."
         case .invalidUploadSource:

@@ -1315,7 +1315,8 @@ final class SFTPRemoteFileService: RemoteFileServing, @unchecked Sendable {
             throw RemoteFileError.responseTooLarge
         }
         guard result.status == 0 else {
-            throw RemoteFileError.commandFailed(Self.friendlyMessage(from: result.error))
+            let failure = Self.failure(from: result.error)
+            throw failure == .notFound ? RemoteFileError.notFound : RemoteFileError.commandFailed(failure.message)
         }
     }
 

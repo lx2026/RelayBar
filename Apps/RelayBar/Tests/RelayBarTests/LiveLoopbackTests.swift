@@ -199,7 +199,7 @@ final class LiveLoopbackTests: XCTestCase {
             session.close(); broker.stop(); service.shutdown()
         }
         XCTAssertEqual(outcomes["sftp-locale-fixture"], outcomes["sftp-fixture"])
-        XCTAssertEqual(outcomes["sftp-fixture"]?.first, String(describing: RemoteFileError.commandFailed("The remote path wasn’t found.")))
+        XCTAssertEqual(outcomes["sftp-fixture"]?.first, String(describing: RemoteFileError.notFound))
         // The host side saw the character type the sftp child was given: the command line cannot stop SendEnv.
         let seen = try String(contentsOf: hostEnvironment, encoding: .utf8)
         XCTAssertTrue(seen.contains("LC_CTYPE=C.UTF-8"), seen)

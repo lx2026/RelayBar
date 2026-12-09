@@ -2181,7 +2181,8 @@ final class SFTPRemoteFileServiceTests: XCTestCase {
             )
             XCTFail("Expected the missing path to fail.")
         } catch let error as RemoteFileError {
-            XCTAssertEqual(error, .commandFailed("The remote path wasn’t found."))
+            XCTAssertEqual(error, .notFound)
+            XCTAssertEqual(error.localizedDescription, "The remote path wasn’t found.")
         } catch {
             XCTFail("Unexpected error: \(error)")
         }

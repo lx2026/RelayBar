@@ -606,7 +606,7 @@ final class RemoteFileBroker {
                     throw HostError("Only regular files are supported.")
                 }
                 entries.append(hostEntry(entry, dates))
-            } catch let error as RemoteFileError where error == .commandFailed("The remote path wasn’t found.") {
+            } catch RemoteFileError.notFound {
                 continue
             } catch {
                 if ReaderReservedNames.isReserved(path: path) { continue }

@@ -139,6 +139,22 @@ final class NoPythonHostTests: XCTestCase {
         } catch { XCTAssertEqual(error.localizedDescription, "File changed. Refresh the folder and retry.") }
     }
 
+    /// A missing resource is left out because SFTP said it is not there, whatever sentence that reads as; a failure
+    /// whose words merely match that sentence is an error.
+    func testAMissingResourceIsKnownByItsKindNotItsWords() async throws {
+        let fixture = try fixture()
+        _ = try await fixture.client.list(source: fixture.source, path: "/docs")
+        let paths = ["/docs/notes.md", "/docs/missing.png"]
+        let stats = try await fixture.client.documentStats(source: fixture.source, root: "/docs", paths: paths)
+        XCTAssertEqual(stats.map(\.path), ["/docs/notes.md"])
+        await fixture.host.setMissingStat(.commandFailed(RemoteFileError.notFound.localizedDescription))
+        do {
+            _ = try await fixture.client.documentStats(source: fixture.source, root: "/docs", paths: paths)
+            XCTFail("A failure was taken for a missing file by its words")
+        } catch { XCTAssertEqual(error.localizedDescription, "The remote path wasn’t found.") }
+        XCTAssertEqual(RemoteFileError.notFound.localizedDescription, "The remote path wasn’t found.", "What a person reads is unchanged")
+    }
+
     func testUploadAndDownloadWorkAgainstTheSFTPListing() async throws {
         let fixture = try fixture()
         _ = try await fixture.client.list(source: fixture.source, path: "/docs")
@@ -260,6 +276,8 @@ actor NoPythonHost: RemoteFileServing {
     let folder: URL
     private var helper = Helper.missing
     private var sftpWorks = true
+    /// What a stat of a missing path throws.
+    private var missingStat = RemoteFileError.notFound
     private var actions: [String] = []
 
     init(folder: URL) throws {
@@ -275,6 +293,7 @@ actor NoPythonHost: RemoteFileServing {
 
     func setHelper(_ value: Helper) { helper = value }
     func setSFTPWorks(_ value: Bool) { sftpWorks = value }
+    func setMissingStat(_ error: RemoteFileError) { missingStat = error }
     func takeActions() -> [String] { defer { actions = [] }; return actions }
 
     func readerAsset(server: RemoteServer, input: HostAssetInput) async throws -> HostAssetResult {
@@ -310,7 +329,7 @@ actor NoPythonHost: RemoteFileServing {
         actions.append("stat " + path)
         let url = local(path)
         guard let type = try? FileManager.default.attributesOfItem(atPath: url.path)[.type] as? FileAttributeType else {
-            throw RemoteFileError.commandFailed("The remote path wasn’t found.")
+            throw missingStat
         }
         if type == .typeDirectory { return .directory(try await list(server: server, path: path)) }
         return try SFTPListingParser.parsePath(try line(url, listedAs: path), path: path)
