@@ -53,31 +53,32 @@ public enum BuiltInKinds {
         },
         presentation: .column, rail: .document,
         limits: ViewerLimits(maximumBytes: ["markdown": Int64(PreviewLimits.document), "html": Int64(PreviewLimits.document),
-                                            "text": Int64(PreviewLimits.document), .file: Int64(PreviewLimits.document)]),
+                                            "text": Int64(PreviewLimits.document), .file: Int64(PreviewLimits.document)],
+                            remoteViewing: .viewer),
         remote: RemoteLoadPolicy(fetch: .renderer, cacheVersion: .content),
-        tiles: TilePolicy(local: .page, remote: .page, chip: true),
+        tiles: { _ in TilePolicy(local: .page, remote: .page, chip: true) },
         makeSession: { _ in throw ReaderCoreError("The page viewer is not on the stage yet.") })
     public static let imageViewer = FileViewerDefinition(
         id: .image, kinds: ["image"], capabilities: { _ in [.thumbnails, .originals] }, presentation: .stage, rail: .media,
-        limits: ViewerLimits(maximumBytes: ["image": Int64(PreviewLimits.original)]),
+        limits: ViewerLimits(maximumBytes: ["image": Int64(PreviewLimits.original)], remoteViewing: .none),
         remote: RemoteLoadPolicy(fetch: .wholeOriginal, cacheVersion: .listing),
-        tiles: TilePolicy(local: .thumbnail, remote: .thumbnail),
+        tiles: { _ in TilePolicy(local: .thumbnail, remote: .thumbnail) },
         makeSession: { _ in throw ReaderCoreError("The image viewer is not on the stage yet.") })
     public static let videoViewer = FileViewerDefinition(
         id: .video, kinds: ["video"], capabilities: { _ in [.thumbnails, .playback] }, presentation: .stage,
-        readiness: .whenOpened, rail: .media,
-        limits: ViewerLimits(maximumBytes: ["video": Int64.max], remoteViewing: Int64(PreviewLimits.video)),
+        readiness: .afterWait, rail: .media,
+        limits: ViewerLimits(maximumBytes: ["video": Int64.max], remoteViewing: .fixed(Int64(PreviewLimits.video))),
         remote: RemoteLoadPolicy(fetch: .playerFile, cacheVersion: .listing),
-        tiles: TilePolicy(local: .thumbnail, remote: .thumbnail),
+        tiles: { _ in TilePolicy(local: .thumbnail, remote: .thumbnail) },
         makeSession: { _ in throw ReaderCoreError("The video viewer is not on the stage yet.") })
     /// A PDF's pages in PDFKit: its outline and its own find. A host's PDF shows the glyph on its tile, since its
     /// first page would need the whole file (Task 118).
     public static let pdfViewer = FileViewerDefinition(
         id: .pdf, kinds: ["pdf"], capabilities: { _ in [.find, .outline, .refreshReloads, .thumbnails] },
         presentation: .column, heldDrawing: .faint, rail: .outline,
-        limits: ViewerLimits(maximumBytes: ["pdf": Int64(PreviewLimits.pdf)]),
+        limits: ViewerLimits(maximumBytes: ["pdf": Int64(PreviewLimits.pdf)], remoteViewing: .settings),
         remote: RemoteLoadPolicy(fetch: .wholeOriginal, cacheVersion: .content),
-        tiles: TilePolicy(local: .thumbnail, remote: .glyph, chip: true),
+        tiles: { _ in TilePolicy(local: .thumbnail, remote: .glyph, chip: true) },
         makeSession: { _ in throw ReaderCoreError("The PDF viewer is not on the stage yet.") })
 
     // MARK: Extensions and the catalog

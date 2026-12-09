@@ -40,8 +40,12 @@ extension LibraryStore {
   /// The text search reads besides names: Markdown and plain text, and with Prompt Search on an image's companions
   /// and PNG text. A capable host reads its own documents during the walk.
   private func searchSources() -> [any LibrarySearchTextSource] {
-    if isRemote {
-      guard remoteFolders?.reviewLibrary != nil,
+    searchSources(remote: isRemote, reviewLibrary: remoteFolders?.reviewLibrary != nil)
+  }
+  /// The sources for a library on this Mac, or on a host, which reads text only when it can review its files.
+  func searchSources(remote: Bool, reviewLibrary: Bool) -> [any LibrarySearchTextSource] {
+    if remote {
+      guard reviewLibrary,
             let images = previews.runtime.service(ReaderServices.PromptSearch.self, realm: previews.remoteRealm) else { return [] }
       return [images]
     }

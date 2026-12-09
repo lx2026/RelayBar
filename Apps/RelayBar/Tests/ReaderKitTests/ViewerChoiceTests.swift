@@ -32,5 +32,6 @@ final class ViewerChoiceTests: XCTestCase {
     }
   }
 
-  static let expectedSites = 14
+  // 15 since the held picture's readiness became a named answer (Task 120), so it can be recorded.
+  static let expectedSites = 15
 }

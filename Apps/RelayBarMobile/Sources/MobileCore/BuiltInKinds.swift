@@ -64,22 +64,25 @@ package enum BuiltInKinds {
       "notebook": Int64(StructuredPreview.limit), "table": Int64(StructuredPreview.limit),
     ]),
     remote: RemoteLoadPolicy(fetch: .wholeOriginal, cacheVersion: .content),
-    // A folder row shows a document's glyph.
-    tiles: TilePolicy(local: .glyph, remote: .glyph),
+    // A folder's grid shows a Markdown or text file's excerpt, and any other page's glyph.
+    tiles: { kind in
+      let picture: TilePolicy.Picture = kind == "markdown" || kind == "text" ? .page : .glyph
+      return TilePolicy(local: picture, remote: picture)
+    },
     makeSession: { _ in throw ReaderCoreError("The page viewer is not on the stage yet.") })
   static let imageViewer = FileViewerDefinition(
     id: .image, kinds: ["image"], capabilities: { _ in [.thumbnails] }, presentation: .stage, rail: .media,
     limits: ViewerLimits(maximumBytes: ["image": Int64(PreviewLimits.original)]),
     remote: RemoteLoadPolicy(fetch: .wholeOriginal, cacheVersion: .content),
     // A host's image up to the thumbnail source limit shows a small picture of itself.
-    tiles: TilePolicy(local: .thumbnail, remote: .thumbnail, remoteThumbnailLimit: Int64(DocumentCache.thumbnailSourceLimit)),
+    tiles: { _ in TilePolicy(local: .thumbnail, remote: .thumbnail, remoteThumbnailLimit: Int64(DocumentCache.thumbnailSourceLimit)) },
     makeSession: { _ in throw ReaderCoreError("The image viewer is not on the stage yet.") })
   /// A video is not read into the cache: it is fetched for the player, by its own limit.
   static let videoViewer = FileViewerDefinition(
     id: .video, kinds: ["video"], capabilities: { _ in [.playback] }, presentation: .stage, readiness: .whenOpened,
     rail: .media, limits: ViewerLimits(maximumBytes: ["video": Int64(StructuredPreview.limit)]),
     remote: RemoteLoadPolicy(fetch: .playerFile, cacheVersion: .content),
-    tiles: TilePolicy(local: .glyph, remote: .glyph),
+    tiles: { _ in TilePolicy(local: .glyph, remote: .glyph) },
     makeSession: { _ in throw ReaderCoreError("The video viewer is not on the stage yet.") })
   /// A PDF over 64 MiB opens while connected but is not saved, so one file cannot push nearly every other saved
   /// document out of the 256 MiB cache.
@@ -87,7 +90,7 @@ package enum BuiltInKinds {
     id: .pdf, kinds: ["pdf"], capabilities: { _ in [.find, .outline] }, presentation: .column, heldDrawing: .faint,
     rail: .outline, limits: ViewerLimits(maximumBytes: ["pdf": Int64(PreviewLimits.pdf)]),
     remote: RemoteLoadPolicy(fetch: .wholeOriginal, cacheVersion: .content, keepsOfflineAtMost: 64 << 20),
-    tiles: TilePolicy(local: .glyph, remote: .glyph),
+    tiles: { _ in TilePolicy(local: .glyph, remote: .glyph) },
     makeSession: { _ in throw ReaderCoreError("The PDF viewer is not on the stage yet.") })
 
   // MARK: Extensions and the catalog

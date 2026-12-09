@@ -204,6 +204,8 @@ struct ReadRequest {
 }
 
 @MainActor package struct Reader {
+  /// A video is not read into the document cache: it is fetched for the player when it plays.
+  nonisolated static func readsForPlayer(_ formatID: String) -> Bool { formatID == Format.video.rawValue }
   package var extendedImages: Bool { prefs.value.enabled(PreviewPlugins.moreImages, host: profile.id) }
   let files: any RemoteFiles
   let cache: DocumentCache
@@ -251,7 +253,7 @@ struct ReadRequest {
     let key = CacheIdentity(
       profile: profile.id, account: profile.account, fingerprint: identity.fingerprint, path: path)
     let entry: CachedFile
-    if descriptor.id == Format.video.rawValue {
+    if Self.readsForPlayer(descriptor.id) {
       entry = CachedFile(stamp: try await files.stat(path), data: Data(), date: Date())
     } else {
       entry = try await cache.load(

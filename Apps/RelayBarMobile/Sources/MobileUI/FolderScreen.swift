@@ -18,6 +18,15 @@ func displayPath(_ path: String, home: String?) -> String {
   return path.hasPathPrefix(prefix) ? "~/" + path.droppingPathPrefix(prefix) : path
 }
 
+/// What a file's card in a folder's grid shows: a small picture of an image, a page's excerpt for a Markdown or text
+/// file, or its glyph.
+enum FolderTile: String {
+  case thumbnail, page, glyph
+  init(_ name: String, extended: Bool) {
+    self = imageFile(name, extended: extended) ? .thumbnail : FileKind(name, extended: extended) == .document ? .page : .glyph
+  }
+}
+
 enum FileKind: Int {
   case document, html, data, image, video, other, pdf
   init(_ name: String, extended: Bool = true) {
@@ -533,13 +542,14 @@ private struct FolderLine: View {
     return Group {
       if cards && !row.stamp.directory {
         Button(action: open) {
-          if imageFile(child, extended: reader?.extendedImages ?? true), let img = facts[child]?.image ?? image, limit > 0 {
+          let tile = FolderTile(child, extended: reader?.extendedImages ?? true)
+          if tile == .thumbnail, let img = facts[child]?.image ?? image, limit > 0 {
             VStack(alignment: .leading) {
               Image(decorative: img, scale: 1).resizable().scaledToFit().frame(maxWidth: .infinity)
                 .frame(height: 152).background(HouseColor.stage)
               Text(row.name).mobileFont(15, .semibold).padding(8)
             }.card(12).transition(Motion.appearing)
-          } else if FileKind(child, extended: reader?.extendedImages ?? true) == .document {
+          } else if tile == .page {
             CanvasCard(
               title: title, excerpt: excerpt,
               detail: [row.stamp.modified.map(modifiedTime), row.name].compactMap { $0 }.joined(

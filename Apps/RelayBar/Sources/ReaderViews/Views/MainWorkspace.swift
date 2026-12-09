@@ -1,6 +1,7 @@
 import PreviewSupport
 import AVKit
 import HouseStyle
+import ReaderCore
 import ReaderKit
 import SwiftUI
 import WebKit
@@ -298,6 +299,26 @@ struct FileView: View {
     }
   }
   private func place(_ photo: PhotoItem) -> Place { Self.place(photo, previews: store.previews) }
+
+  /// How the picture held over the next viewer is taken from the viewer before: the window's own picture, with a page's
+  /// WebKit snapshot or the PDF's pages drawn into it, since `cacheDisplay` leaves both out.
+  enum HeldPicture: String { case window, pageSnapshot, pdfPages }
+  static func heldPicture(for place: Place) -> HeldPicture {
+    switch place {
+    case .reader: .pageSnapshot
+    case .stage: .window
+    case .pdf: .pdfPages
+    }
+  }
+
+  /// When the viewer of a file says it is ready, lifting the picture before: once it has drawn, or never, for a video,
+  /// whose stage the picture before covers until the wait for a spinner ends.
+  static func readiness(_ photo: PhotoItem, previews: ReaderComposition) -> ViewerReadiness {
+    switch photo.format.viewer {
+    case .page, .image, .pdf: .afterDrawing
+    case .video: .afterWait
+    }
+  }
   var body: some View {
     ZStack {
       switch place(shown) {
@@ -314,7 +335,8 @@ struct FileView: View {
           .transition(.asymmetric(insertion: .identity, removal: .opacity))
       }
     }
-    .environment(\.contentSwap, ContentSwapSlot { [holds] in release(holds) })
+    .environment(\.contentSwap, Self.readiness(shown, previews: store.previews) == .afterWait
+                 ? ContentSwapSlot(ready: {}) : ContentSwapSlot { [holds] in release(holds) })
     .background(AnchorView(anchor: anchor))
     .frame(maxWidth: .infinity, maxHeight: .infinity)
     // Being displayed here is what opening a file means for the changed marker.
@@ -338,13 +360,14 @@ struct FileView: View {
     // `cacheDisplay` leaves a page out; WebKit pictures it in a few milliseconds.
     // PDFKit draws its pages into tiled layers, which `cacheDisplay` leaves out too; the part on show is drawn as
     // PDFKit prints it.
-    if old == .pdf, let (image, frame) = Self.pdfPages(in: root) {
+    let source = Self.heldPicture(for: old)
+    if source == .pdfPages, let (image, frame) = Self.pdfPages(in: root) {
       picture.lockFocusFlipped(true)
       image.draw(in: frame.offsetBy(dx: -rect.minX, dy: -rect.minY), from: .zero, operation: .sourceOver,
                  fraction: 1, respectFlipped: true, hints: nil)
       picture.unlockFocus()
     }
-    if old == .reader, let page = store.documentRenderer.webView as WKWebView?, page.window === root.window {
+    if source == .pageSnapshot, let page = store.documentRenderer.webView as WKWebView?, page.window === root.window {
       let frame = page.convert(page.bounds, to: root)
       let snapshot: NSImage? = await withCheckedContinuation { done in
         page.takeSnapshot(with: nil) { image, _ in done.resume(returning: image) }

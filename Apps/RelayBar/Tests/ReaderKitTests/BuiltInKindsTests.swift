@@ -23,8 +23,9 @@ final class BuiltInKindsTests: XCTestCase {
                         previews: ReaderComposition(preferencesURL: preferences).startingWith(subfolders: false))
   }
 
-  /// Each viewer's declared capabilities, presentation, rail, cache key, held drawing and tiles say what the reader's
-  /// own answers say, for every extension on this Mac and on a host, with every Settings kind on.
+  /// Each viewer's declared capabilities, presentation, rail, cache key, readiness, held drawing, fetch, viewing limit
+  /// and tiles say what the reader's own answers say, for every extension on this Mac and on a host, with every
+  /// Settings kind on.
   func testEachViewerDeclaresWhatTheReaderDoes() throws {
     let store = try store()
     for ext in ViewerAnswersGoldenTests.extensions {
@@ -41,18 +42,40 @@ final class BuiltInKindsTests: XCTestCase {
         XCTAssertEqual(capabilities.contains(.sourceToggle), ReaderComposition.showsSourceSwitch(photo), label)
         XCTAssertEqual(viewer.remote.cacheVersion == .content, RelayRemoteClient.keysByContent(photo), label)
         XCTAssertEqual(viewer.presentation == .stage, FileView.place(photo, previews: store.previews) == .stage, label)
-        XCTAssertEqual(viewer.heldDrawing == .faint, FileView.place(photo, previews: store.previews) == .pdf, label)
-        XCTAssertEqual(viewer.readiness == .whenOpened, photo.format.isVideo, label)
+        // The picture held over the next viewer: PDFKit's pages are drawn into it, as a viewer that draws while held.
+        let shownIn = FileView.place(photo, previews: store.previews)
+        XCTAssertEqual(viewer.heldDrawing == .faint, FileView.heldPicture(for: shownIn) == .pdfPages, label)
+        XCTAssertEqual(viewer.readiness, FileView.readiness(photo, previews: store.previews), label)
+        // How a host's file reaches its viewer: the page fetches through its renderer, a video for the player and
+        // an image or a PDF as its whole original.
+        let route: RemoteLoadPolicy.Fetch = switch shownIn {
+        case .reader: .renderer
+        case .pdf: .wholeOriginal
+        case .stage: FileView.readiness(photo, previews: store.previews) == .afterWait ? .playerFile : .wholeOriginal
+        }
+        XCTAssertEqual(viewer.remote.fetch, route, label)
+        // Over the viewing limit, a host's file offers Export Exact Copy…; on this Mac it never does.
+        for size in ViewerAnswersGoldenTests.sizes {
+          let sized = ViewerAnswersGoldenTests.photo(ext, place: place, size: size)
+          let limit: Int64? = switch viewer.limits.remoteViewing {
+          case .none: nil
+          case .fixed(let bytes): bytes
+          case .settings: store.previews.maximumBytes(kind.rawValue)
+          case .viewer: Int64(store.documentRenderer.documentLimit)
+          }
+          XCTAssertEqual(store.exceedsViewingLimit(sized), sized.remote != nil && limit.map { size > $0 } ?? false,
+                         "\(label) \(size)")
+        }
         let rail: LibraryStore.InfoFlag = switch capabilities.contains(.outline) ? .outline : viewer.rail {
         case .outline: .documentOutline
         case .document: .documentInfo
         case .media: .mediaInfo
         }
         XCTAssertEqual(rail, store.infoFlag(for: photo), label)
-        let tile = place == .local ? viewer.tiles.local : viewer.tiles.remote
+        let tiles = viewer.tiles(kind), tile = place == .local ? tiles.local : tiles.remote
         XCTAssertEqual(tile == .page, store.previews.drawsPageTile(photo), label)
         XCTAssertEqual(tile == .glyph, store.previews.drawsGlyphTile(photo), label)
-        XCTAssertEqual(tile != .page && viewer.tiles.chip, ReaderComposition.firstTileChip(photo).map {
+        XCTAssertEqual(tile != .page && tiles.chip, ReaderComposition.firstTileChip(photo).map {
           if case .kind = $0 { true } else { false }
         } ?? false, label)
         XCTAssertEqual(BuiltInKinds.catalog.definition(kind).ownsCaptureDetails ?? "Capture", DetailsRail.captureHeader(photo),

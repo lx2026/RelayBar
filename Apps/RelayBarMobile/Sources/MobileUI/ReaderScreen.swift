@@ -149,20 +149,18 @@ struct ReaderScreen: View {
               Button {
                 openFolder((path as NSString).deletingLastPathComponent)
               } label: {
-                Text({
-                  switch doc.viewer {
-                  case .image: imageCaption(path, position: facts[path]?.position ?? position)
-                  case .page, .video, .pdf:
-                    displayPath(
+                Text(
+                  Self.captionsImage(doc)
+                    ? imageCaption(path, position: facts[path]?.position ?? position)
+                    : displayPath(
                       (path as NSString).deletingLastPathComponent,
                       home: profiles.value.homeFolders?[profile.id])
-                  }
-                }()).secondaryText().lineLimit(1).frame(minHeight: 44)
+                ).secondaryText().lineLimit(1).frame(minHeight: 44)
               }.accessibilityLabel("Open folder " + (path as NSString).deletingLastPathComponent)
             }
             Spacer()
-            switch doc.viewer {
-            case .image:
+            switch Self.barControl(doc) {
+            case .pin:
               if let actions = core.runtime.service(FileActions.self, realm: profile.realm) {
                 Entries(registry: actions) { entries in
                   if let favourite = entries.first(where: { $0.id == "favourite" }) {
@@ -178,7 +176,7 @@ struct ReaderScreen: View {
                   }
                 }
               }
-            case .pdf:
+            case .outline:
               // The outline, as a Markdown file's; a PDF has no Source switch.
               if !pad && !split && !pdf.outline.isEmpty {
                 Button {
@@ -188,7 +186,7 @@ struct ReaderScreen: View {
                 }
                 .accessibilityLabel("On this page").buttonStyle(.plain).card(22)
               }
-            case .page, .video:
+            case .sourceSwitch:
               if doc.html != nil {
                 if pad && !split && width >= 700 {
                   HStack(spacing: 0) {
@@ -226,7 +224,7 @@ struct ReaderScreen: View {
               }
             }
             if pad, width < 1000 || focused,
-              doc.viewer == .pdf ? !pdf.outline.isEmpty : doc.html != nil && !doc.isHTML && !source
+              Self.offersOutline(doc, outlineEntries: pdf.outline.count, source: source)
             {
               IconButton(label: "On this page", symbol: "list.bullet", circle: false) {
                 outline.toggle()
@@ -669,8 +667,8 @@ struct ReaderScreen: View {
         do {
           if local == nil {
             let result: URL
-            switch doc.viewer {
-            case .video:
+            switch Self.sharedFile(doc) {
+            case .playerFile:
               guard let files = files.value else { throw URLError(.notConnectedToInternet) }
               let source = try MediaSource(path: path, stamp: doc.file.stamp, files: files)
               fetched = 0
@@ -678,7 +676,7 @@ struct ReaderScreen: View {
               result = try await DownloadTracker.shared.download(
                 source, core: core, profile: profile.id
               ) { fetched = $0 }
-            case .page, .image, .pdf:
+            case .heldBytes:
               let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
               try FileManager.default.createDirectory(
                 at: folder, withIntermediateDirectories: false)
@@ -859,6 +857,31 @@ extension ReaderScreen {
     switch doc.viewer {
     case .video: true
     case .page, .image, .pdf: false
+    }
+  }
+  /// The caption under the title: an image's place among its folder's images, or else the folder.
+  static func captionsImage(_ doc: ReadDocument) -> Bool {
+    switch doc.viewer { case .image: true; case .page, .video, .pdf: false }
+  }
+  /// The control at the end of the top bar: Pin for an image, the outline for a PDF, the Source switch for a page.
+  enum BarControl: String { case pin, outline, sourceSwitch }
+  static func barControl(_ doc: ReadDocument) -> BarControl {
+    switch doc.viewer {
+    case .image: .pin
+    case .pdf: .outline
+    case .page, .video: .sourceSwitch
+    }
+  }
+  /// The iPad's On this page button: a PDF with an outline, or a rendered page that is not HTML, shown rendered.
+  static func offersOutline(_ doc: ReadDocument, outlineEntries: Int, source: Bool) -> Bool {
+    doc.viewer == .pdf ? outlineEntries > 0 : doc.html != nil && !doc.isHTML && !source
+  }
+  /// What is shared, saved or played: a video is fetched for the player; every other file is the bytes on show.
+  enum SharedFile: String { case playerFile, heldBytes }
+  static func sharedFile(_ doc: ReadDocument) -> SharedFile {
+    switch doc.viewer {
+    case .video: .playerFile
+    case .page, .image, .pdf: .heldBytes
     }
   }
 }

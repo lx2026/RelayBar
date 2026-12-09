@@ -335,7 +335,8 @@ public final class LibraryStore: ObservableObject {
     return items.map(displayed)
   }
 
-  private func displayed(_ value: PhotoItem) -> PhotoItem {
+  /// A file as the reader shows it: with More Image Formats off, an image only it adds is another file.
+  func displayed(_ value: PhotoItem) -> PhotoItem {
     guard !extendedImages, value.format == .additionalImage else { return value }
     var item = value
     item.format = .file

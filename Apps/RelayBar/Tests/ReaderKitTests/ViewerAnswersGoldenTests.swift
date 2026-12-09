@@ -106,10 +106,22 @@ final class ViewerAnswersGoldenTests: XCTestCase {
     return row
   }
 
+  /// A file of `ext` as the reader lists it under the current settings: with More Image Formats off, an image only it
+  /// adds is another file, as the store shows it.
+  static func listed(_ ext: String, place: Place, size: Int64 = 1024, store: LibraryStore) -> PhotoItem {
+    store.displayed(photo(ext, place: place, size: size))
+  }
+
+  /// The sources library search reads a file's text from, in order: none, or `documents`, `pdf` and `prompt-search`.
+  static func searchReads(_ file: PhotoItem, place: Place, store: LibraryStore) -> [String] {
+    store.searchSources(remote: place != .local, reviewLibrary: place == .host).filter { $0.rule.reads(file) }
+      .map(\.rule.source)
+  }
+
   /// What the reader does with a file of `ext` at `place` under the current settings.
   static func liveAnswers(_ ext: String, place: Place, config: String, store: LibraryStore) -> [String: Any] {
     let previews = store.previews
-    let file = photo(ext, place: place)
+    let file = listed(ext, place: place, store: store)
     let descriptor = previews.registry.descriptor(for: file.name)
     var row: [String: Any] = [
       "section": "answers", "ext": ext, "place": place.rawValue, "config": config,
@@ -125,13 +137,25 @@ final class ViewerAnswersGoldenTests: XCTestCase {
       "showsCommentsButton": previews.showsCommentsButton(file),
       "showsPageHistory": previews.showsPageHistory(file),
       "drawsPageTile": previews.drawsPageTile(file),
-      "drawsGlyphTile": previews.drawsGlyphTile(file)
+      "drawsGlyphTile": previews.drawsGlyphTile(file),
+      "readiness": String(describing: FileView.readiness(file, previews: previews)),
+      "heldPicture": FileView.heldPicture(for: FileView.place(file, previews: previews)).rawValue
     ]
     for size in sizes {
-      let sized = photo(ext, place: place, size: size)
+      let sized = listed(ext, place: place, size: size, store: store)
       row["exceedsViewingLimit@\(size >> 20)MiB"] = store.exceedsViewingLimit(sized)
       row["hasNoPreview@\(size >> 20)MiB"] = store.hasNoPreview(sized)
+      row["searchReads@\(size >> 20)MiB"] = searchReads(sized, place: place, store: store)
     }
+    // An archived file, a companion of another file and an image or video with a companion of its own.
+    var archived = file, companion = file, owner = file
+    archived.archiveID = UUID(uuidString: "00000000-0000-0000-0000-000000000003")
+    companion.companionOwnerID = "owner"
+    owner.companions = [AssetFile(url: URL(fileURLWithPath: "/golden/\(name(ext)).json"),
+                                  relativePath: "\(name(ext)).json", size: 10, modifiedAt: nil, identifier: nil)]
+    row["searchReads.archived"] = searchReads(archived, place: place, store: store)
+    row["searchReads.companion"] = searchReads(companion, place: place, store: store)
+    row["searchReads.withCompanion"] = searchReads(owner, place: place, store: store)
     return row
   }
 
@@ -151,8 +175,10 @@ final class ViewerAnswersGoldenTests: XCTestCase {
       defer { defaults.removePersistentDomain(forName: suite) }
       let preferences = FileManager.default.temporaryDirectory.appendingPathComponent("golden-\(UUID()).json")
       defer { try? FileManager.default.removeItem(at: preferences) }
-      let store = LibraryStore(defaults: defaults,
-                               previews: ReaderComposition(preferencesURL: preferences).startingWith(subfolders: false))
+      // A host's session, so the remote realm runs its features as it does once RelayBar is connected.
+      let session = FixedRemoteSession(PartialRemoteSession())
+      let store = LibraryStore(defaults: defaults, previews: ReaderComposition(preferencesURL: preferences,
+                               remoteSession: session).startingWith(subfolders: false))
       try await store.previews.start()
       await store.previews.runtime.settled()
       try await config.apply(store.previews)

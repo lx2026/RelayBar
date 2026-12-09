@@ -30,7 +30,36 @@ private func document(_ format: Format) -> ReadDocument {
     #expect((viewer.readiness == .whenOpened) == ReaderScreen.readyWhenOpened(doc), "\(format)")
     #expect((viewer.heldDrawing == .faint) == HostWorkspace.drawsWhileHeld(.document(doc.path)), "\(format)")
     #expect(viewer.remote.keepsOfflineAtMost == format.offlineLimit, "\(format)")
-    #expect((viewer.remote.fetch == .playerFile) == (format == .video), "\(format)")
+    // A video is fetched for the player, when it plays and when it is shared; every other file is read whole into
+    // the document cache, which keys it by its path and reads it again when its size or date differ.
+    #expect((viewer.remote.fetch == .playerFile) == Reader.readsForPlayer(format.rawValue), "\(format)")
+    #expect((viewer.remote.fetch == .playerFile) == (ReaderScreen.sharedFile(doc) == .playerFile), "\(format)")
+    #expect(viewer.remote.cacheVersion == .content, "\(format)")
+    #expect((viewer.presentation == .stage) == (ReaderScreen.barControl(doc) == .pin || format == .video), "\(format)")
+    #expect((viewer.id == .image) == PromptSearchFeature.recordsPrompt(doc), "\(format)")
+    #expect((viewer.id == .image) == MobileGallery.showsPicture(doc), "\(format)")
+  }
+}
+
+/// A folder's grid card is the tile picture each kind declares, with More Image Formats on and off.
+@Test @MainActor func eachKindDeclaresItsFolderTile() {
+  let extensions = PreviewFileTypes.markdown.union(PreviewFileTypes.html).union(PreviewFileTypes.json)
+    .union(PreviewFileTypes.notebook).union(PreviewFileTypes.table).union(PreviewFileTypes.text)
+    .union(PreviewFileTypes.video).union(PreviewFileTypes.pdf).union(PreviewFileTypes.images(extended: true))
+    .union(["", "xyz", "out", "JPG", "PDF"])
+  for ext in extensions {
+    let name = ext.isEmpty ? "sample" : "sample.\(ext)"
+    for extended in [true, false] {
+      let kind = BuiltInKinds.catalog.kind(forExtension: ext, extendedImages: extended)
+      let declared = BuiltInKinds.viewer(for: kind).tiles(kind).remote
+      let live: TilePolicy.Picture = switch FolderTile(name, extended: extended) {
+      case .thumbnail: .thumbnail
+      case .page: .page
+      case .glyph: .glyph
+      }
+      // A kind no viewer of this app draws, such as another file, shows its glyph.
+      #expect((kind == .file ? .glyph : declared) == live, "\(ext) \(extended)")
+    }
   }
 }
 

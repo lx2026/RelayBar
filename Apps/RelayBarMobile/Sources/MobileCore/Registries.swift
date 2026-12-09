@@ -139,6 +139,10 @@ struct FavouritesFeature: Feature {
 }
 
 struct PromptSearchFeature: Feature {
+  /// An image's prompt is kept for search when it is read; no other file has one.
+  static func recordsPrompt(_ doc: ReadDocument) -> Bool {
+    switch doc.viewer { case .image: true; case .page, .video, .pdf: false }
+  }
   let host: UUID
   @Need(Profiles.self) var preferences
   @Need(Locations.self) var locations
@@ -146,10 +150,7 @@ struct PromptSearchFeature: Feature {
   func run(_ context: FeatureContext) async throws {
     try observers.register(
       .init(id: "image-prompt") { doc, preferences in
-        switch doc.viewer {
-        case .image: break
-        case .page, .video, .pdf: return
-        }
+        guard Self.recordsPrompt(doc) else { return }
         var prompts = preferences.prompts ?? [:]
         prompts[host, default: [:]][doc.path] = doc.imagePrompt.map { String($0.prefix(4096)) }
         preferences.prompts = prompts

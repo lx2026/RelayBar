@@ -50,8 +50,9 @@ public struct ViewerCapabilities: OptionSet, Sendable, Hashable {
 
 /// Its own column (a page, a PDF) or the media stage with the details rail.
 public enum ViewerPresentation: Sendable { case column, stage }
-/// Ready once it has drawn, or as soon as it has opened (a video).
-public enum ViewerReadiness: Sendable { case afterDrawing, whenOpened }
+/// When a viewer lifts the picture of the viewer before it: once it has drawn, as soon as it has opened (a video on
+/// mobile), or never by itself, so the picture lifts when the wait for a spinner ends (a video on the Mac).
+public enum ViewerReadiness: Sendable { case afterDrawing, whenOpened, afterWait }
 /// How the picture of the viewer before covers it while it gets ready: hidden, or faint for a viewer that draws while
 /// held (a PDF).
 public enum HeldDrawing: Sendable { case hidden, faint }
@@ -86,12 +87,23 @@ public struct TilePolicy: Sendable {
     }
 }
 
+/// Over what size a host's file is not shown and Export Exact Copy… is offered instead.
+public enum RemoteViewingLimit: Sendable, Equatable {
+    /// Never: a host's file of this viewer is always shown, as an image is from its original.
+    case none
+    /// A size of the viewer's own, as a video's.
+    case fixed(Int64)
+    /// The kind's limit in Settings, as a PDF's.
+    case settings
+    /// The limit the viewer runs at now, as the page's, which follows the Settings limit of the document it shows.
+    case viewer
+}
+
 public struct ViewerLimits: Sendable {
     /// The defaults Settings may lower, by kind.
     public var maximumBytes: [FileKindID: Int64]
-    /// Over it a host's file offers Export Exact Copy… instead; nil to use the Settings limit.
-    public var remoteViewing: Int64?
-    public init(maximumBytes: [FileKindID: Int64], remoteViewing: Int64? = nil) {
+    public var remoteViewing: RemoteViewingLimit
+    public init(maximumBytes: [FileKindID: Int64], remoteViewing: RemoteViewingLimit = .settings) {
         self.maximumBytes = maximumBytes; self.remoteViewing = remoteViewing
     }
 }
@@ -118,7 +130,8 @@ public struct FileViewerDefinition: Identifiable, Sendable {
     public let rail: RailKind
     public let limits: ViewerLimits
     public let remote: RemoteLoadPolicy
-    public let tiles: TilePolicy
+    /// What a tile shows, by kind: on mobile a Markdown or text file shows its page and a JSON file its glyph.
+    public let tiles: @Sendable (FileKindID) -> TilePolicy
     public let makeSession: @MainActor @Sendable (ViewerContext) throws -> any ViewerSession
     /// The first page, a poster frame or a downsampled image; nil for a viewer whose tiles are not pictures.
     public let thumbnail: (@Sendable (ThumbnailRequest) async throws -> CGImage?)?
@@ -126,7 +139,7 @@ public struct FileViewerDefinition: Identifiable, Sendable {
     public init(id: ViewerID, kinds: [FileKindID], capabilities: @escaping @Sendable (FileKindID) -> ViewerCapabilities,
                 presentation: ViewerPresentation, readiness: ViewerReadiness = .afterDrawing,
                 heldDrawing: HeldDrawing = .hidden, rail: RailKind, limits: ViewerLimits, remote: RemoteLoadPolicy,
-                tiles: TilePolicy,
+                tiles: @escaping @Sendable (FileKindID) -> TilePolicy,
                 makeSession: @escaping @MainActor @Sendable (ViewerContext) throws -> any ViewerSession,
                 thumbnail: (@Sendable (ThumbnailRequest) async throws -> CGImage?)? = nil) {
         self.id = id; self.kinds = kinds; self.capabilities = capabilities; self.presentation = presentation

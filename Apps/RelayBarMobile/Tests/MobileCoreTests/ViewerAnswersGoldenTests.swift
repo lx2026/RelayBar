@@ -52,7 +52,24 @@ private func document(_ format: Format, _ path: String) -> ReadDocument {
     "takesComments": ReaderScreen.takesComments(doc),
     "findsText": ReaderScreen.findsText(doc),
     "readyWhenOpened": ReaderScreen.readyWhenOpened(doc),
+    "captionsImage": ReaderScreen.captionsImage(doc),
+    "barControl": ReaderScreen.barControl(doc).rawValue,
+    "sharedFile": ReaderScreen.sharedFile(doc).rawValue,
+    "galleryShowsPicture": MobileGallery.showsPicture(doc),
+    "recordsPrompt": PromptSearchFeature.recordsPrompt(doc),
+    "readsForPlayer": Reader.readsForPlayer(format.rawValue),
   ]
+  // The iPad's On this page button, for a document read with and without a page, an outline and the source on show.
+  for html in [false, true] {
+    var page = doc
+    page.html = html ? "<p>x</p>" : nil
+    for entries in [0, 3] {
+      for source in [false, true] {
+        row["offersOutline.html=\(html).entries=\(entries).source=\(source)"] =
+          ReaderScreen.offersOutline(page, outlineEntries: entries, source: source)
+      }
+    }
+  }
   for extended in [true, false] {
     let descriptor = format.descriptor(extendedImages: extended)
     row["descriptor.\(extended ? "moreImages" : "coreImages")"] = [
@@ -71,6 +88,8 @@ private func document(_ format: Format, _ path: String) -> ReadDocument {
     "glyph": FileKind(file, extended: true).glyph,
     "glyphWithoutMoreImages": FileKind(file, extended: false).glyph,
     "listsAsDocument": FileKind(file, extended: true) == .document,
+    "folderTile": FolderTile(file, extended: true).rawValue,
+    "folderTileWithoutMoreImages": FolderTile(file, extended: false).rawValue,
     "isDocument": Format.isDocument(file),
     "canFollow": canFollow(file),
     "drawsWhileHeld": HostWorkspace.drawsWhileHeld(.document(file)),

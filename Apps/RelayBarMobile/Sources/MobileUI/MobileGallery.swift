@@ -12,6 +12,10 @@
   import UniformTypeIdentifiers
 
   public enum MobileGallery {
+    /// A board draws an image's own picture, and every other file's page.
+    static func showsPicture(_ doc: ReadDocument) -> Bool {
+      switch doc.viewer { case .image: true; case .page, .video, .pdf: false }
+    }
     /// `only` names the screens to write; empty writes them all.
     @MainActor public static func write(to output: URL, only: Set<String> = []) async throws {
       QuietWindow.prepareTestProcess()
@@ -117,7 +121,7 @@
           scriptPort: core.runtime.port(HTMLScripts.self, realm: profile.realm),
           files: workspace.files, galleryHeadings: headings, galleryInternet: internet,
           galleryNotice: notice, galleryFetched: fetched,
-          galleryImage: { switch doc.viewer { case .image: image; case .page, .video, .pdf: page } }(), document: doc, comments: review, find: find)
+          galleryImage: MobileGallery.showsPicture(doc) ? image : page, document: doc, comments: review, find: find)
       }
       func chrome(_ view: some View, path: String, back: Bool = true, state: HostState = .connected)
         -> AnyView
