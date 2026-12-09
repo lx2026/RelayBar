@@ -1,4 +1,4 @@
-import RemoteFileProtocol
+import RemoteHostContracts
 import CompositionFixtures
 import PreviewSupport
 import XCTest

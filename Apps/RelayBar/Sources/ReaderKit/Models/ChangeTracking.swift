@@ -18,48 +18,7 @@ public enum ChangeTracking {
 
   /// The modification time a file's marker is judged by: the scan's on this Mac, the listing's for a remote file.
   public static func modificationDate(of photo: PhotoItem) -> Date? {
-    if let remote = photo.remote { return parse(remote.entry.modified) }
+    if let remote = photo.remote { return remote.entry.date }
     return photo.modifiedAt
-  }
-
-  private static let cache = ParsedTimes()
-
-  /// Remote listings give ISO 8601 times, with or without fractional seconds. Each text is parsed once.
-  public static func parse(_ text: String) -> Date? { cache.date(for: text) }
-
-  fileprivate static func read(_ text: String) -> Date? {
-    if let date = fractional.date(from: text) { return date }
-    if let date = whole.date(from: text) { return date }
-    // Six-digit fractions are trimmed to the milliseconds the formatter reads.
-    guard let dot = text.firstIndex(of: "."), let end = text[dot...].firstIndex(where: { !$0.isNumber && $0 != "." }) else { return nil }
-    let digits = text[text.index(after: dot)..<end]
-    return fractional.date(from: String(text[..<dot]) + "." + String(digits.prefix(3)) + String(text[end...]))
-  }
-  private static let fractional: ISO8601DateFormatter = {
-    let formatter = ISO8601DateFormatter()
-    formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-    return formatter
-  }()
-  private static let whole: ISO8601DateFormatter = {
-    let formatter = ISO8601DateFormatter()
-    formatter.formatOptions = [.withInternetDateTime]
-    return formatter
-  }()
-}
-
-/// Listing times already parsed, bounded so a long session cannot grow it without limit.
-private final class ParsedTimes: @unchecked Sendable {
-  private let lock = NSLock()
-  private var dates: [String: Date?] = [:]
-  func date(for text: String) -> Date? {
-    lock.lock()
-    if let known = dates[text] { lock.unlock(); return known }
-    lock.unlock()
-    let date = ChangeTracking.read(text)
-    lock.lock()
-    if dates.count >= 50_000 { dates.removeAll() }
-    dates[text] = date
-    lock.unlock()
-    return date
   }
 }

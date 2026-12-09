@@ -1,5 +1,5 @@
 import Foundation
-import RemoteFileProtocol
+import RemoteHostContracts
 import XCTest
 @testable import ReaderKit
 @testable import RelayBar
@@ -35,7 +35,7 @@ import XCTest
             ("/", ["\(mark)root.jpg"])
         ]
         let broker = RemoteFileBroker(catalog: catalog, tunnels: { [] }, makeService: { host })
-        let session = broker.openSession { _ in }
+        let session = broker.openSession()
         addTeardownBlock { session.close(); broker.stop() }
         return Fixture(broker: broker, session: session, source: try XCTUnwrap(session.catalog().sources.first), host: host)
     }
@@ -239,7 +239,7 @@ import XCTest
         let f = try fixture()
         let cache = FileManager.default.temporaryDirectory.appendingPathComponent("BrokerPathBytes-\(UUID())")
         addTeardownBlock { try? FileManager.default.removeItem(at: cache) }
-        let client = RelayRemoteClient(kinds: BuiltInKinds.catalog, host: f.session, cacheRoot: cache)
+        let client = RelayRemoteClient(kinds: BuiltInKinds.catalog, host: RemoteHost(f.session), cacheRoot: cache)
         addTeardownBlock { await client.shutdown() }
         _ = try await client.documentStats(source: f.source, root: "/a/b", paths: ["/a/b/\(mark)x.md"])
         for (root, path) in [(nfc, nfd + "/n.md"), ("/a/b", "/a/bc/s.md"), ("/a/b", "/a/b/../\(mark)x.md")] {
@@ -311,19 +311,10 @@ private final class ByteHost: RemoteFileServing, @unchecked Sendable {
         return result
     }
     func list(server: RemoteServer, path: String) async throws -> [RemoteFileEntry] { try entries(path) }
-    func download(server: RemoteServer, entry: RemoteFileEntry, to destination: URL,
+    func download(server: RemoteServer, entry: RemoteFileEntry, to destination: URL, maximumBytes: Int64?,
                   progress: @escaping @Sendable (Int64) -> Void) async throws {
         transfers.append(entry.path)
         try Data("byte".utf8).write(to: destination)
-    }
-    func prepareOriginal(server: RemoteServer, entry: RemoteFileEntry, maximumBytes: Int64,
-                         progress: @escaping @Sendable (Int64) -> Void) async throws -> URL {
-        transfers.append(entry.path)
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("ByteHost-\(UUID())")
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        let file = directory.appendingPathComponent(entry.name)
-        try Data("byte".utf8).write(to: file)
-        return file
     }
 }
 
@@ -341,7 +332,7 @@ private final class ByteHost: RemoteFileServing, @unchecked Sendable {
         _ = try catalog.add(name: "Fixture", sshHost: "fixture.invalid")
         let host = try NoPythonHost(folder: root.appendingPathComponent("host"))
         let broker = RemoteFileBroker(catalog: catalog, makeService: { host })
-        let session = broker.openSession { XCTFail("RelayBar ended the session: \($0.localizedDescription)") }
+        let session = broker.openSession()
         addTeardownBlock { await session.close(); await broker.shutdown() }
         let source = try XCTUnwrap(session.catalog().sources.first)
         let files = host.folder
@@ -417,14 +408,14 @@ final class SFTPListingPathBytesTests: XCTestCase {
     }
 
     func testAPathIsFoundOnlyUnderItsOwnSpellingAndARootNameIsAPath() throws {
-        XCTAssertNil(RemotePath.validationMessage(for: "/\(mark)notes.md"))
-        XCTAssertNotNil(RemotePath.validationMessage(for: "\(mark)/notes.md"))
+        XCTAssertTrue(RemotePath.isValid("/\(mark)notes.md"))
+        XCTAssertFalse(RemotePath.isValid("\(mark)/notes.md"))
         let decomposed = "/srv/cafe\u{0301}/a.md", precomposed = "/srv/caf\u{00E9}/a.md"
-        guard case .file(let entry) = try SFTPListingParser.parsePath("-rw-r--r-- 1 alice staff 4 Aug 24 12:00 \(decomposed)",
+        guard let entry = try SFTPListingParser.parseFile("-rw-r--r-- 1 alice staff 4 Aug 24 12:00 \(decomposed)",
                                                                        path: decomposed) else { return XCTFail("not a file") }
         XCTAssertEqual(entry.path, decomposed)
-        XCTAssertThrowsError(try SFTPListingParser.parsePath("-rw-r--r-- 1 alice staff 4 Aug 24 12:00 \(precomposed)", path: decomposed))
-        guard case .file(let atRoot) = try SFTPListingParser.parsePath("-rw-r--r-- 1 alice staff 4 Aug 24 12:00 /\(mark)n.md",
+        XCTAssertThrowsError(try SFTPListingParser.parseFile("-rw-r--r-- 1 alice staff 4 Aug 24 12:00 \(precomposed)", path: decomposed))
+        guard let atRoot = try SFTPListingParser.parseFile("-rw-r--r-- 1 alice staff 4 Aug 24 12:00 /\(mark)n.md",
                                                                         path: "/\(mark)n.md") else { return XCTFail("not a file") }
         XCTAssertEqual(atRoot.name, "\(mark)n.md")
     }

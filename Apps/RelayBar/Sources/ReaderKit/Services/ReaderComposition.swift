@@ -5,15 +5,15 @@ import DocumentReview
 import HouseStyle
 import PreviewSupport
 import ReaderCore
-import RemoteFileProtocol
+import RemoteHostContracts
 import SwiftData
 
 /// One WebKit document renderer follows the selection in either world.
 @MainActor
 final class DocumentRendererOwner {
-    let client: any RemoteAssetServing
+    let client: any RemoteDocumentReading
     private var current: DocumentRenderer?
-    init(client: any RemoteAssetServing) { self.client = client }
+    init(client: any RemoteDocumentReading) { self.client = client }
     var renderer: DocumentRenderer {
         if let current { return current }
         let renderer = DocumentRenderer(client: client); current = renderer; return renderer
@@ -175,7 +175,7 @@ struct PDFPreviewFormat: Feature {
             let lease: ReaderLocalAccessLease?
             if remote {
                 guard let session else { throw CompositionError("Preview location changed.") }
-                url = try await session.resolve(photo, allowVideo: false).url
+                url = try await session.files.resolve(photo, allowVideo: false).url
                 place = (url.deletingLastPathComponent(), url.lastPathComponent)
                 lease = nil
             } else {
@@ -296,7 +296,7 @@ struct VideoPlaybackFormat: Feature {
             }
             try playback.prepare(request.photo, downloadOriginal: request.downloadOriginal) { photo in
                 try context.checkActive()
-                let local = try await session?.resolve(photo, allowVideo: true) ?? photo
+                let local = try await session?.files.resolve(photo, allowVideo: true) ?? photo
                 try context.checkActive()
                 return local
             }
@@ -319,10 +319,11 @@ struct DocumentsFeature: Feature {
 
 /// The remote world's source: the session, while there is one.
 struct RemoteSourceFeature: Feature {
-    @Need(ReaderServices.RelaySession.self) var session
+    @Need(ReaderServices.SessionFiles.self) var files
+    @Need(ReaderServices.SessionPreviews.self) var previews
     @Offer(ReaderServices.MediaSource.self) var source
 
-    func run(_ context: FeatureContext) async throws { source.set(.remote(session)) }
+    func run(_ context: FeatureContext) async throws { source.set(.remote(ReaderRemoteMedia(files: files, previews: previews))) }
 }
 
 // MARK: - The reader's features
@@ -346,7 +347,6 @@ public final class ReaderComposition: ObservableObject {
     public let library: ReaderLibraryFeatures
     /// The reader's preference document, owned by the app for its whole run; this opening observes it.
     public let preferences: ReaderPreferences
-    public let client: ComposedRemoteAccess
     public let link: ReaderRemoteLink
     public let media: ReaderMediaFeatures
     public let transfers: RemoteTransferState
@@ -372,7 +372,9 @@ public final class ReaderComposition: ObservableObject {
     /// Where comments are kept; replaceable so tests can watch every write.
     var commentStorage: @Sendable (URL) -> any CommentStorage = { LocalCommentStorage(root: $0) }
     private let remoteAccess: ServicePort<ReaderRemoteAccess>
-    private let fixedSession: FixedRemoteSession?
+    /// Fixtures only: a node that offers the reader's session keys itself, mounted in place of the session made over
+    /// RelayBar's contracts. Set before `start()`.
+    var sessionFixture: FeatureNode?
     private var additionalFeatures: [FeatureNode]
     private var excluded: Set<String> = []
     private var started = false
@@ -415,19 +417,16 @@ public final class ReaderComposition: ObservableObject {
         .init(id: "file", title: "Other files", extensions: ["*"], maximumBytes: Int64(PreviewLimits.document))
     ]
 
-    /// `connector` reaches the app's remote-file service; with neither a connector nor a `link`, remote folders are
-    /// unavailable. `remoteSession` mounts a fixed session in
-    /// place of the link (fixtures). `preferences` defaults to a document of this opening's own at `preferencesURL`.
+    /// Remote folders come from RelayBar's six contracts, which the app offers through the runtime while the reader
+    /// shows them (`wantsRemoteSession`). `preferences` defaults to a document of this opening's own at `preferencesURL`.
     /// `pluginChoices` publishes the app's plugin choices, the current ones first; without it every plugin is as by default.
     /// `runtime` is the app's; the reader's features hang under the node at `path` of its tree, at the root for nil.
     /// `plugins` is the app's mounting list (`RelayBarComposition.readerPlugins`).
-    public init(runtime: FeatureRuntime, at path: String?, plugins: [ReaderPlugin], link: ReaderRemoteLink? = nil,
-                connector: ReaderRemoteLink.Connector? = nil,
+    public init(runtime: FeatureRuntime, at path: String?, plugins: [ReaderPlugin],
                 preferences: ReaderPreferences? = nil, preferencesURL: URL? = nil,
                 pluginChoices: AnyPublisher<PluginChoices, Never>? = nil,
                 fileFeatures: ReaderFileFeatures? = nil, mediaFeatures: ReaderMediaFeatures? = nil,
-                libraryFeatures: ReaderLibraryFeatures? = nil, remoteSession: FixedRemoteSession? = nil,
-                additionalFeatures: [FeatureNode] = []) {
+                libraryFeatures: ReaderLibraryFeatures? = nil, additionalFeatures: [FeatureNode] = []) {
         self.runtime = runtime
         mount = runtime.mount(at: path)
         self.plugins = plugins
@@ -441,20 +440,15 @@ public final class ReaderComposition: ObservableObject {
         let progress: @Sendable (String, String?) -> Void = { id, value in
             Task { @MainActor in transfers.messages[id] = value }
         }
-        let link = link ?? connector.map { ReaderRemoteLink(connector: $0, progress: progress) }
-            ?? ReaderRemoteLink.unavailable()
+        let link = ReaderRemoteLink(progress: progress)
         self.link = link; self.transfers = transfers
-        fixedSession = remoteSession
         self.additionalFeatures = additionalFeatures
         remoteAccess = runtime.port(ReaderServices.RemoteAccess.self)
-        let client = ComposedRemoteAccess(link: link, access: remoteAccess)
-        self.client = client
         playback = PlaybackController()
-        documentOwner = DocumentRendererOwner(client: client)
+        documentOwner = DocumentRendererOwner(client: link)
         files.attach(runtime); library.attach(runtime); media.attach(runtime, remoteRealm: mount.realm("remote"))
         remoteLibrary.attach(runtime)
         link.runtime = runtime
-        link.kinds = kinds
         library.kinds = kinds
         // A late request must never reopen a composition that has shut down; only an explicit start does.
         link.ensureStarted = { [weak self] in
@@ -609,12 +603,11 @@ public final class ReaderComposition: ObservableObject {
         }
         mediaNodes(document, plugins)
 
-        if let fixedSession {
-            FeatureNode("relay.link") { FixedSessionFeature(fixed: fixedSession) }
+        if let sessionFixture {
+            sessionFixture
         } else if document.display.showsRemoteFolders {
-            FeatureNode("relay.link") { RelayLinkFeature(link: link) }
+            FeatureNode("relay.link") { [kinds] in RemoteSessionFeature(link: link, kinds: kinds) }
         }
-        FeatureNode("remote.access") { RemoteAccessFeature() }
         FeatureNode.realm("remote", isolating: ReaderServices.isolatedInRemoteRealm) {
             FeatureNode("source") { RemoteSourceFeature() }
             mediaNodes(document, plugins)
@@ -632,12 +625,27 @@ public final class ReaderComposition: ObservableObject {
         additionalFeatures
     }
 
-    /// Sets the reader's subtree from the current state. Cheap when nothing changed; never after `stop()` begins.
+    /// Whether the reader asks for a session with RelayBar's remote files: from `start()` until `stop()`, while remote
+    /// folders are shown. The app offers its contracts while this is true, and sets its tree again each time it changes
+    /// (`remoteSessionWants`).
+    public private(set) var wantsRemoteSession = false {
+        didSet { if wantsRemoteSession != oldValue { sessionWants.send(wantsRemoteSession) } }
+    }
+    private let sessionWants = PassthroughSubject<Bool, Never>()
+
+    /// Publishes `wantsRemoteSession` after each change, once the new value is in place.
+    public var remoteSessionWants: AnyPublisher<Bool, Never> { sessionWants.eraseToAnyPublisher() }
+
+    /// Sets the reader's subtree from the current state. Cheap when nothing changed; never after `stop()` begins. The
+    /// app's contracts come before the session that needs them and go after it.
     private func reconfigure(_ document: ReaderPreferenceDocument? = nil) throws {
         guard !closing else { throw CancellationError() }
         let document = document ?? preferences.store.value
-        link.setHidden(fixedSession == nil && !document.display.showsRemoteFolders)
+        let wants = sessionFixture == nil && document.display.showsRemoteFolders
+        link.setHidden(sessionFixture == nil && !document.display.showsRemoteFolders)
+        if wants { wantsRemoteSession = true }
         try mount.set(tree(document).excluding(excluded))
+        if !wants { wantsRemoteSession = false }
     }
 
     private func apply() async throws {
@@ -679,7 +687,7 @@ public final class ReaderComposition: ObservableObject {
     public func start() async throws {
         if closing {
             guard shutdownComplete else { throw CancellationError() }
-            closing = false; shutdownComplete = false; shutdownTask = nil
+            closing = false; shutdownComplete = false; shutdownTask = nil; link.readerStopping = false
         }
         guard !started else { return }
         try preferences.load()
@@ -893,12 +901,16 @@ public final class ReaderComposition: ObservableObject {
     public func stop() async {
         if let shutdownTask { await shutdownTask.value; return }
         closing = true
+        link.readerStopping = true
         // From here a change in Settings is only stored; the next opening reads it.
         if preferences.composition === self { preferences.composition = nil }
         stopDocument(); clearPlayback()
         let document = documentRetirement, playback = playbackRetirement
         let task = Task {
+            // The reader's subtree goes first, then RelayBar's session, which the runtime closes once nothing uses it.
             let unfinished = await mount.unmount(within: .seconds(20))
+            wantsRemoteSession = false
+            _ = await runtime.settled(within: .seconds(20))
             for status in unfinished { NSLog("Reader: %@ did not finish unloading: %@", status.id, "\(status.phase)") }
             await document?.value; await playback?.value
             started = false

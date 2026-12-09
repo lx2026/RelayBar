@@ -1,5 +1,5 @@
 import PreviewSupport
-import RemoteFileProtocol
+import RemoteHostContracts
 import Foundation
 import SwiftData
 import XCTest
@@ -61,7 +61,7 @@ final class RemoteTransferTests: XCTestCase {
   }
 
   private func store(_ host: Host, panels: ReaderPanels? = nil) async throws -> LibraryStore {
-    let client = RelayRemoteClient(kinds: BuiltInKinds.catalog, host: HostFixture(list: { _, path, _, _ in await host.list(path) }))
+    let client = RelayRemoteClient(kinds: BuiltInKinds.catalog, host: RemoteHost.doubles(browsing: BrowsingDouble(list: { _, path, _, _ in await host.list(path) })))
     let container = try ModelContainer(for: LibraryRootRecord.self, FavoriteRecord.self,
                                        configurations: ModelConfiguration(isStoredInMemoryOnly: true))
     self.container = container

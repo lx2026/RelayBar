@@ -1,4 +1,4 @@
-import RemoteFileProtocol
+import RemoteHostContracts
 import Composition
 import Foundation
 
@@ -11,10 +11,10 @@ struct RemoteMutationResult: Sendable {
 @MainActor
 final class ReaderRemoteDeleteFeature {
     private weak var context: FeatureContext?
-    private let session: any RemoteAssetServing
+    private let session: any RemoteActionServing
     private let work: ReaderFeatureWork
     var isActive: Bool { work.isActive }
-    init(_ context: FeatureContext, session: any RemoteAssetServing) {
+    init(_ context: FeatureContext, session: any RemoteActionServing) {
         self.context = context; self.session = session; work = ReaderFeatureWork(context, access: nil)
     }
     func cancel() { work.cancel() }
@@ -35,10 +35,10 @@ final class ReaderRemoteDeleteFeature {
 @MainActor
 final class ReaderRemoteArchiveFeature {
     private weak var context: FeatureContext?
-    private let session: any RemoteAssetServing
+    private let session: any RemoteActionServing
     private let work: ReaderFeatureWork
     var isActive: Bool { work.isActive }
-    init(_ context: FeatureContext, session: any RemoteAssetServing) {
+    init(_ context: FeatureContext, session: any RemoteActionServing) {
         self.context = context; self.session = session; work = ReaderFeatureWork(context, access: nil)
     }
     func cancel() { work.cancel() }
@@ -79,12 +79,12 @@ final class ReaderRemoteArchiveFeature {
 @MainActor
 final class ReaderRemoteTransfersFeature {
     private weak var context: FeatureContext?
-    private let session: any RemoteSessionServing
+    private let session: any RemoteTransferring
     var isActive: Bool { context?.isActive == true }
-    init(_ context: FeatureContext, session: any RemoteSessionServing) {
+    init(_ context: FeatureContext, session: any RemoteTransferring) {
         self.context = context; self.session = session
     }
-    private func transfers() throws -> (FeatureContext, any RemoteTransferServing) {
+    private func transfers() throws -> (FeatureContext, any RemoteTransferring) {
         guard let context else { throw CompositionError("Remote transfers are unavailable.") }
         return (context, session)
     }
@@ -107,7 +107,7 @@ final class ReaderRemoteTransfersFeature {
 // The remote file actions. Each wraps session calls; none needs its local counterpart.
 
 struct RemoteDeleteFeature: Feature {
-    @Need(ReaderServices.RelaySession.self) var session
+    @Need(ReaderServices.SessionActions.self) var session
     @Offer(ReaderServices.RemoteDelete.self) var delete
 
     func run(_ context: FeatureContext) async throws {
@@ -118,7 +118,7 @@ struct RemoteDeleteFeature: Feature {
 }
 
 struct RemoteArchiveFeature: Feature {
-    @Need(ReaderServices.RelaySession.self) var session
+    @Need(ReaderServices.SessionActions.self) var session
     @Offer(ReaderServices.RemoteArchive.self) var archive
 
     func run(_ context: FeatureContext) async throws {
@@ -129,7 +129,7 @@ struct RemoteArchiveFeature: Feature {
 }
 
 struct RemoteTransfersFeature: Feature {
-    @Need(ReaderServices.RelaySession.self) var session
+    @Need(ReaderServices.SessionTransfers.self) var session
     @Offer(ReaderServices.RemoteTransfers.self) var transfers
 
     func run(_ context: FeatureContext) async throws { transfers.set(ReaderRemoteTransfersFeature(context, session: session)) }

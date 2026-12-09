@@ -6,16 +6,12 @@ import XCTest
 
 final class RemotePathTests: XCTestCase {
     func testRequiresAbsoluteSingleLinePath() {
-        XCTAssertNotNil(RemotePath.validationMessage(for: ""))
-        XCTAssertNotNil(RemotePath.validationMessage(for: "relative/path"))
-        XCTAssertNotNil(RemotePath.validationMessage(for: "/safe\nsecond-command"))
-        XCTAssertEqual(
-            RemotePath.validationMessage(
-                for: "/" + String(repeating: "a", count: RemotePath.maximumUTF8ByteCount)
-            ),
-            "The remote path is too long."
-        )
-        XCTAssertNil(RemotePath.validationMessage(for: "/srv/app/output"))
+        XCTAssertFalse(RemotePath.isValid(""))
+        XCTAssertFalse(RemotePath.isValid("relative/path"))
+        XCTAssertFalse(RemotePath.isValid("/safe\nsecond-command"))
+        XCTAssertFalse(RemotePath.isValid("/" + String(repeating: "a", count: RemotePath.maximumUTF8ByteCount)))
+        XCTAssertTrue(RemotePath.isValid("/" + String(repeating: "a", count: RemotePath.maximumUTF8ByteCount - 1)))
+        XCTAssertTrue(RemotePath.isValid("/srv/app/output"))
     }
 
     func testNormalizesAndNavigatesPaths() {
@@ -53,8 +49,8 @@ final class RemotePathTests: XCTestCase {
     // rejected these paths and had to be reverted, so the behavior is pinned.
     func testAcceptsAndQuotesPathsCarryingGlobMetacharacters() throws {
         for path in ["/srv/star*dir", "/srv/report[2026]", "/srv/draft?.md"] {
-            XCTAssertNil(
-                RemotePath.validationMessage(for: path),
+            XCTAssertTrue(
+                RemotePath.isValid(path),
                 "\(path) must remain openable"
             )
             XCTAssertEqual(try RemotePath.batchQuoted(path), "\"\(path)\"")
@@ -73,12 +69,12 @@ final class RemoteServerTests: XCTestCase {
             localPort: 4_321,
             destinationHost: "127.0.0.1",
             destinationPort: 4_321,
-            sshHost: "spark-422e.local"
+            sshHost: "example-host.local"
         )
 
         let server = RemoteServer(tunnel: tunnel)
 
-        XCTAssertEqual(server.displayName, "spark-422e.local")
+        XCTAssertEqual(server.displayName, "example-host.local")
     }
 
     func testUsesSSHHostWhenTunnelHasNoName() {
@@ -87,12 +83,12 @@ final class RemoteServerTests: XCTestCase {
             localPort: 4_321,
             destinationHost: "127.0.0.1",
             destinationPort: 4_321,
-            sshHost: "spark-422e.local"
+            sshHost: "example-host.local"
         )
 
         let server = RemoteServer(tunnel: tunnel)
 
-        XCTAssertEqual(server.displayName, "spark-422e.local")
+        XCTAssertEqual(server.displayName, "example-host.local")
     }
 
     func testPreservesAnIntentionalTunnelNameAsServerContext() {
@@ -101,12 +97,12 @@ final class RemoteServerTests: XCTestCase {
             localPort: 4_321,
             destinationHost: "127.0.0.1",
             destinationPort: 4_321,
-            sshHost: "spark-422e.local"
+            sshHost: "example-host.local"
         )
 
         let server = RemoteServer(tunnel: tunnel)
 
-        XCTAssertEqual(server.displayName, "Research Mac — spark-422e.local")
+        XCTAssertEqual(server.displayName, "Research Mac — example-host.local")
     }
 
     @MainActor
@@ -116,7 +112,7 @@ final class RemoteServerTests: XCTestCase {
             localPort: 5_902,
             destinationHost: "127.0.0.1",
             destinationPort: 5_902,
-            sshHost: "spark-422e.local",
+            sshHost: "example-host.local",
             additionalArguments: ["-p", "22"]
         )
         let dashboard = Tunnel(
@@ -124,20 +120,20 @@ final class RemoteServerTests: XCTestCase {
             localPort: 9_119,
             destinationHost: "127.0.0.1",
             destinationPort: 9_119,
-            sshHost: "spark-422e.local",
+            sshHost: "example-host.local",
             additionalArguments: ["-p", "22"]
         )
         let servers = RemoteServerCatalog().servers(from: [virtualDesktop, dashboard])
 
         XCTAssertEqual(servers.count, 1)
-        XCTAssertEqual(servers.first?.displayName, "spark-422e.local")
+        XCTAssertEqual(servers.first?.displayName, "example-host.local")
     }
 
     @MainActor
     func testMultiRuleProfilesRemainAvailableAsDeduplicatedSavedServers() {
         let profile = Tunnel(
-            name: "spark-422e.local · 2 rules",
-            sshHost: "spark-422e.local",
+            name: "example-host.local · 2 rules",
+            sshHost: "example-host.local",
             additionalArguments: ["-p", "22"],
             rules: [
                 .localTCP(
@@ -154,7 +150,7 @@ final class RemoteServerTests: XCTestCase {
         )
         let duplicateConnection = Tunnel(
             name: "SOCKS",
-            sshHost: "spark-422e.local",
+            sshHost: "example-host.local",
             additionalArguments: ["-p", "22"],
             rules: [
                 ForwardingRule(
@@ -167,7 +163,7 @@ final class RemoteServerTests: XCTestCase {
         let servers = RemoteServerCatalog().servers(from: [profile, duplicateConnection])
 
         XCTAssertEqual(servers.count, 1)
-        XCTAssertEqual(servers.first?.displayName, "spark-422e.local")
+        XCTAssertEqual(servers.first?.displayName, "example-host.local")
     }
 
     @MainActor
@@ -177,7 +173,7 @@ final class RemoteServerTests: XCTestCase {
             localPort: 9_119,
             destinationHost: "127.0.0.1",
             destinationPort: 9_119,
-            sshHost: "spark-422e.local",
+            sshHost: "example-host.local",
             additionalArguments: ["-p", "22"],
             groupTag: "Work"
         )
@@ -186,7 +182,7 @@ final class RemoteServerTests: XCTestCase {
             localPort: 9_120,
             destinationHost: "127.0.0.1",
             destinationPort: 9_120,
-            sshHost: "spark-422e.local",
+            sshHost: "example-host.local",
             additionalArguments: ["-p", "22"],
             groupTag: "Personal"
         )
@@ -195,7 +191,7 @@ final class RemoteServerTests: XCTestCase {
             localPort: 9_121,
             destinationHost: "127.0.0.1",
             destinationPort: 9_121,
-            sshHost: "spark-422e.local",
+            sshHost: "example-host.local",
             additionalArguments: ["-p", "2222"],
             groupTag: "Work"
         )
@@ -219,21 +215,21 @@ final class RemoteServerTests: XCTestCase {
             localPort: 9_119,
             destinationHost: "127.0.0.1",
             destinationPort: 9_119,
-            sshHost: "spark-422e.local"
+            sshHost: "example-host.local"
         )
         let explicitUser = Tunnel(
             name: "Dashboard",
             localPort: 9_120,
             destinationHost: "127.0.0.1",
             destinationPort: 9_119,
-            sshHost: "linxy97@spark-422e"
+            sshHost: "reader@example-host"
         )
         let alternatePort = Tunnel(
             name: "Dashboard",
             localPort: 9_121,
             destinationHost: "127.0.0.1",
             destinationPort: 9_119,
-            sshHost: "spark-422e.local",
+            sshHost: "example-host.local",
             additionalArguments: ["-p", "2222"]
         )
         let servers = RemoteServerCatalog().servers(from: [defaultConnection, explicitUser, alternatePort])
@@ -330,6 +326,44 @@ final class RemoteServerCatalogTests: XCTestCase {
         )
     }
 
+    /// The catalog stores `RemoteServer` itself; what earlier builds saved, under the same keys, still loads, and what
+    /// this build saves has the same keys.
+    func testHostsAndFoldersSavedByEarlierBuildsStillLoad() throws {
+        let suiteName = "RelayBar.RemoteServerCatalog.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let serverID = "6C1F2B7E-3D2A-4E0B-9B55-2B2E6E0B6A11", locationID = "0E4C7A52-1F7B-4D25-8C2B-5E0B9A6D3C21"
+        let server = #"{"id":"\#(serverID)","name":"Build box","sshHost":"build.example.com","additionalArguments":["-p","2222"]}"#
+        defaults.set(Data("[\(server)]".utf8), forKey: "remoteFiles.savedServers.v1")
+        defaults.set(Data("[\(server)]".utf8), forKey: "remoteFiles.recentServers.v1")
+        // A folder saved before its opening time was kept has none.
+        let olderID = "7A0B6C3D-2E4F-4A1B-8C9D-0E1F2A3B4C5D"
+        defaults.set(Data(#"[{"id":"\#(locationID)","server":\#(server),"path":"/srv/logs","openedAt":800000000},{"id":"\#(olderID)","server":\#(server),"path":"/srv/old"}]"#.utf8),
+                     forKey: "remoteFiles.recentLocations.v1")
+        let catalog = RemoteServerCatalog(defaults: defaults)
+        let servers = catalog.servers(from: [])
+        XCTAssertEqual(servers.map(\.id), [UUID(uuidString: serverID)])
+        XCTAssertEqual(servers.first?.name, "Build box")
+        XCTAssertEqual(servers.first?.additionalArguments, ["-p", "2222"])
+        let locations = catalog.recentLocations(from: [])
+        XCTAssertEqual(locations.map(\.id), [UUID(uuidString: locationID), UUID(uuidString: olderID)])
+        XCTAssertEqual(locations.map(\.path), ["/srv/logs", "/srv/old"])
+        XCTAssertEqual(locations.first?.server.sshHost, "build.example.com")
+        XCTAssertNotNil(catalog.recentLocationOpenedDates()[try XCTUnwrap(UUID(uuidString: locationID))])
+        XCTAssertEqual(catalog.recentLocationOpenedDates().count, 1, "the older folder has no opening time")
+        catalog.recordSuccessfulOpen(servers[0], path: "/srv/new")
+        let folders = try XCTUnwrap(defaults.data(forKey: "remoteFiles.recentLocations.v1"))
+        let written = try XCTUnwrap(try JSONSerialization.jsonObject(with: folders) as? [[String: Any]])
+        XCTAssertEqual(written.map { Set($0.keys) }, [["id", "server", "path", "openedAt"], ["id", "server", "path", "openedAt"],
+                                                      ["id", "server", "path"]], "saved folders keep their keys")
+
+        _ = try catalog.add(name: "Second", sshHost: "second.example.com")
+        let saved = try XCTUnwrap(defaults.data(forKey: "remoteFiles.savedServers.v1"))
+        let records = try XCTUnwrap(try JSONSerialization.jsonObject(with: saved) as? [[String: Any]])
+        XCTAssertEqual(records.count, 2)
+        XCTAssertEqual(records.map { Set($0.keys) }, Array(repeating: ["id", "name", "sshHost", "additionalArguments"], count: 2))
+    }
+
     func testPersistsStandaloneHostsAndRemovalAlsoDropsTheirRecentEntry() throws {
         let suiteName = "RelayBar.RemoteServerCatalog.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
@@ -414,6 +448,33 @@ final class RemoteServerCatalogTests: XCTestCase {
         XCTAssertEqual(opened.count, 16)
         let dates = locations.compactMap { opened[$0.id] }
         XCTAssertEqual(dates, dates.sorted(by: >))
+    }
+
+    /// A saved folder loads by the reader's rule, the one it was recorded by: a path changed outside RelayBar to one
+    /// the reader would refuse is left out, and the rest still load.
+    func testASavedFolderLoadsOnlyByTheReadersPathRule() throws {
+        let suiteName = "RelayBar.RemoteLocations.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let server = RemoteServer(id: UUID(), name: "Development", sshHost: "devbox", additionalArguments: [])
+        RemoteServerCatalog(defaults: defaults).recordSuccessfulOpen(server, path: "/srv/project")
+        let key = "remoteFiles.recentLocations.v1"
+        var records = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(defaults.data(forKey: key))) as? [[String: Any]])
+        XCTAssertEqual(records.count, 1)
+        let refused = ["/srv/../etc", "/srv/./project", "/" + String(repeating: "a", count: 16_384)]
+        XCTAssertTrue(refused.allSatisfy(RemotePath.isValid), "Each is a path the older rule let load")
+        for path in refused {
+            var record = records[0]
+            record["id"] = UUID().uuidString
+            record["path"] = path
+            records.append(record)
+        }
+        defaults.set(try JSONSerialization.data(withJSONObject: records), forKey: key)
+
+        let catalog = RemoteServerCatalog(defaults: defaults)
+        XCTAssertEqual(catalog.recentLocations(from: []).map(\.path), ["/srv/project"])
+        catalog.recordSuccessfulOpen(server, path: "/srv/../etc")
+        XCTAssertEqual(catalog.recentLocations(from: []).map(\.path), ["/srv/project"])
     }
 
     func testRemovingSavedHostAlsoDropsMatchingLocations() throws {
@@ -937,18 +998,18 @@ final class ProgressPollingIntervalTests: XCTestCase {
 
 final class SFTPListingParserTests: XCTestCase {
     func testResolvesAnExactAbsoluteFilePath() throws {
-        let path = "/home/linxy97/workspace/2026/youtube-video-transcript/TRANSCRIPTION_LEARNINGS.md"
-        let output = "-rw-r--r-- 1 linxy97 staff 4096 Aug 3 20:30 \(path)"
+        let path = "/home/reader/workspace/2026/notes/PROJECT_LEARNINGS.md"
+        let output = "-rw-r--r-- 1 reader staff 4096 Aug 3 20:30 \(path)"
 
         XCTAssertEqual(
-            try SFTPListingParser.parsePath(output, path: path),
-            .file(RemoteFileEntry(
-                name: "TRANSCRIPTION_LEARNINGS.md",
+            try SFTPListingParser.parseFile(output, path: path),
+            RemoteFileEntry(
+                name: "PROJECT_LEARNINGS.md",
                 path: path,
                 kind: .file,
                 size: 4_096,
                 modificationText: "Aug 3 20:30"
-            ))
+            )
         )
     }
 
@@ -958,16 +1019,10 @@ final class SFTPListingParserTests: XCTestCase {
         drwxr-xr-x 3 alice staff 96 Aug 3 20:30 ..
         -rw-r--r-- 1 alice staff 128 Aug 3 20:30 app
         """
-        XCTAssertEqual(
-            try SFTPListingParser.parsePath(directoryOutput, path: "/srv/app"),
-            .directory([RemoteFileEntry(
-                name: "app",
-                path: "/srv/app/app",
-                kind: .file,
-                size: 128,
-                modificationText: "Aug 3 20:30"
-            )])
-        )
+        XCTAssertNil(try SFTPListingParser.parseFile(directoryOutput, path: "/srv/app"),
+                     "A folder's file of the same name is not the path asked for")
+        XCTAssertThrowsError(try SFTPListingParser.parseFile(String(repeating: "x", count: 70_000), path: "/srv/app"),
+                             "A folder's listing RelayBar cannot read is refused")
     }
 
     // A host's home folder is the one sftp starts in, read from its `pwd` and nothing else.
@@ -1138,22 +1193,22 @@ final class SFTPListingParserTests: XCTestCase {
 final class SFTPRemoteFileServiceTests: XCTestCase {
     func testLoadsAnExactRemoteFileWithoutTreatingItAsADirectory() async throws {
         let service = makeFixtureService()
-        let path = "/home/linxy97/workspace/2026/youtube-video-transcript/TRANSCRIPTION_LEARNINGS.md"
+        let path = "/home/reader/workspace/2026/notes/PROJECT_LEARNINGS.md"
 
-        let result = try await service.loadPath(
+        let result = try await service.statFile(
             server: makeFixtureServer(host: "directfile"),
             path: path
         )
 
         XCTAssertEqual(
             result,
-            .file(RemoteFileEntry(
-                name: "TRANSCRIPTION_LEARNINGS.md",
+            RemoteFileEntry(
+                name: "PROJECT_LEARNINGS.md",
                 path: path,
                 kind: .file,
                 size: 4_096,
                 modificationText: "Aug 3 20:30"
-            ))
+            )
         )
     }
 
@@ -1278,14 +1333,14 @@ final class SFTPRemoteFileServiceTests: XCTestCase {
         let localFile = try makeUploadFile(named: "release.zip")
         defer { try? FileManager.default.removeItem(at: localFile.deletingLastPathComponent()) }
         let service = makeFixtureService()
-        let phases = OSAllocatedUnfairLock(initialState: [RemoteUploadPhase]())
+        let updates = OSAllocatedUnfairLock(initialState: [RemoteUploadUpdate]())
 
         try await service.uploadWithProgress(
             server: fixture.server,
             localFile: localFile,
             remoteDirectory: "/srv/releases",
             replaceExisting: false,
-            update: { update in phases.withLock { if $0.last != update.phase { $0.append(update.phase) } } }
+            update: { update in updates.withLock { $0.append(update) } }
         )
 
         let commands = try uploadCommands(for: fixture)
@@ -1293,7 +1348,10 @@ final class SFTPRemoteFileServiceTests: XCTestCase {
         XCTAssertTrue(commands[2].contains(".relaybar-upload-"))
         XCTAssertTrue(commands[4].hasSuffix(" \"/srv/releases/release.zip\""))
         XCTAssertFalse(FileManager.default.fileExists(atPath: fixture.stateURL.path))
-        XCTAssertEqual(phases.withLock { $0 }, [.staging, .publishing, .cleaningUp])
+        // Bytes only grow, and the last update says the whole file reached the host before it was published.
+        let bytes = updates.withLock { $0 }.map(\.completedBytes)
+        XCTAssertEqual(bytes, bytes.sorted())
+        XCTAssertEqual(updates.withLock { $0 }.last, RemoteUploadUpdate(completedBytes: 7, totalBytes: 7))
     }
 
     func testUploadMeasuresExactStagingPathAndCompletesAtOneHundredAfterPut()
@@ -1314,12 +1372,11 @@ final class SFTPRemoteFileServiceTests: XCTestCase {
             update: { update in updates.withLock { $0.append(update) } }
         )
 
-        let staging = updates.withLock { $0 }.filter { $0.phase == .staging }
+        let staging = updates.withLock { $0 }
         XCTAssertEqual(staging.first?.completedBytes, 0)
-        XCTAssertTrue(staging.contains { $0.completedBytes == 3 && !$0.isStagingComplete })
+        XCTAssertTrue(staging.contains { $0.completedBytes == 3 })
         XCTAssertEqual(staging.last?.completedBytes, 7)
-        XCTAssertEqual(staging.last?.isStagingComplete, true)
-        XCTAssertTrue(updates.withLock { $0 }.contains { $0.phase == .publishing })
+        XCTAssertEqual(staging.filter { $0.completedBytes == 7 }.count, 1, "The whole file is reported once, when the put ends")
 
         let commands = try uploadCommands(for: fixture)
         let stagingMeasurements = commands.filter {
@@ -1345,9 +1402,8 @@ final class SFTPRemoteFileServiceTests: XCTestCase {
             update: { update in updates.withLock { $0.append(update) } }
         )
 
-        let staging = updates.withLock { $0 }.filter { $0.phase == .staging }
+        let staging = updates.withLock { $0 }
         XCTAssertEqual(staging.map(\.completedBytes), [0, 7])
-        XCTAssertEqual(staging.last?.isStagingComplete, true)
         XCTAssertTrue(
             try uploadCommands(for: fixture).contains {
                 $0.hasPrefix("ls ") && $0.contains(".relaybar-upload-")
@@ -1374,7 +1430,7 @@ final class SFTPRemoteFileServiceTests: XCTestCase {
         }
         try await assertEventually(seconds: 2, every: .milliseconds(20)) {
             updates.withLock { $0 }.contains {
-                $0.phase == .staging && $0.completedBytes == 3
+                $0.completedBytes == 3
             }
         }
         task.cancel()
@@ -1385,12 +1441,9 @@ final class SFTPRemoteFileServiceTests: XCTestCase {
             // Expected after exact staging cleanup finishes.
         }
 
-        let cleanup = try XCTUnwrap(
-            updates.withLock { $0 }.last(where: { $0.phase == .cleaningUp })
-        )
-        XCTAssertEqual(cleanup.completedBytes, 3)
-        XCTAssertEqual(cleanup.totalBytes, 7)
-        XCTAssertFalse(cleanup.isStagingComplete)
+        let last = try XCTUnwrap(updates.withLock { $0 }.last)
+        XCTAssertEqual(last.completedBytes, 3, "Cancelling never reports the whole file")
+        XCTAssertEqual(last.totalBytes, 7)
     }
 
     func testUploadReplacesAnApprovedRegularFileWithPOSIXRename() async throws {
@@ -1789,7 +1842,7 @@ final class SFTPRemoteFileServiceTests: XCTestCase {
             let sshHost = environment["RELAYBAR_LIVE_SSH_HOST"],
             !sshHost.isEmpty,
             let remotePath = environment["RELAYBAR_LIVE_REMOTE_PATH"],
-            RemotePath.validationMessage(for: remotePath) == nil
+            RemotePath.isValid(remotePath)
         else {
             throw XCTSkip(
                 "Set RELAYBAR_REMOTE_FILES_LIVE_TEST=1, RELAYBAR_LIVE_SSH_HOST, and RELAYBAR_LIVE_REMOTE_PATH to run the live SFTP test."
@@ -1807,20 +1860,19 @@ final class SFTPRemoteFileServiceTests: XCTestCase {
             } ?? []
         )
 
-        let result = try await service.loadPath(server: server, path: remotePath)
         if environment["RELAYBAR_LIVE_REMOTE_EXPECT_FILE"] == "1" {
-            guard case .file(let entry) = result else {
+            guard let entry = try await service.statFile(server: server, path: remotePath) else {
                 return XCTFail("Expected the configured live path to resolve as a file.")
             }
             XCTAssertEqual(entry.path, RemotePath.normalized(remotePath))
-            let original = try await service.prepareOriginal(server: server, entry: entry,
+            let original = try await RemoteFileBroker.original(service, server: server, entry: entry,
                                                              maximumBytes: Int64(PreviewLimits.original)) { _ in }
             defer { try? FileManager.default.removeItem(at: original.deletingLastPathComponent()) }
             XCTAssertFalse(try Data(contentsOf: original).isEmpty)
         } else if environment["RELAYBAR_LIVE_REMOTE_EXPECT_NONEMPTY"] == "1" {
-            guard case .directory(let entries) = result else {
-                return XCTFail("Expected the configured live path to resolve as a folder.")
-            }
+            let file = try await service.statFile(server: server, path: remotePath)
+            XCTAssertNil(file, "Expected the configured live path to resolve as a folder.")
+            let entries = try await service.list(server: server, path: remotePath)
             XCTAssertFalse(entries.isEmpty)
         }
     }
@@ -1871,7 +1923,8 @@ final class SFTPRemoteFileServiceTests: XCTestCase {
             size: 10,
             modificationText: "Jul 29 12:02"
         )
-        let imagePreviewURL = try await sharedSSH.service.prepareOriginal(
+        let imagePreviewURL = try await RemoteFileBroker.original(
+            sharedSSH.service,
             server: server,
             entry: image,
             maximumBytes: .max
@@ -1890,7 +1943,8 @@ final class SFTPRemoteFileServiceTests: XCTestCase {
             size: 10,
             modificationText: "Jul 29 12:02"
         )
-        let previewURL = try await sharedSSH.service.prepareOriginal(
+        let previewURL = try await RemoteFileBroker.original(
+            sharedSSH.service,
             server: server,
             entry: markdown,
             maximumBytes: .max
@@ -1983,6 +2037,182 @@ final class SFTPRemoteFileServiceTests: XCTestCase {
             1
         )
         XCTAssertTrue(partialItems(in: sharedSSH.directory).isEmpty)
+    }
+
+    /// One master per host, at most eight: a ninth host's master replaces the least recently used one, and only that.
+    func testANinthHostEvictsOnlyTheLeastRecentlyUsedMaster() async throws {
+        let sharedSSH = try makeSharedSSHFixture()
+        defer { sharedSSH.cleanup() }
+        let servers = (1...9).map { makeFixtureServer(host: "shared\($0)") }
+        func begins() throws -> Int {
+            try String(contentsOf: sharedSSH.logURL, encoding: .utf8)
+                .split(whereSeparator: \.isNewline).filter { $0 == "BEGIN" }.count
+        }
+        for server in servers.prefix(8) {
+            let entries = try await sharedSSH.service.list(server: server, path: "/srv/app")
+            XCTAssertEqual(entries.map(\.name), ["output", "report.txt"])
+        }
+        XCTAssertEqual(try begins(), 8)
+        XCTAssertEqual(try privateSessionDirectories(in: sharedSSH.directory).count, 8)
+        // Using the first host again leaves the second as the least recently used.
+        _ = try await sharedSSH.service.list(server: servers[0], path: "/srv/app")
+        XCTAssertEqual(try begins(), 8, "A host with a master reuses it")
+
+        _ = try await sharedSSH.service.list(server: servers[8], path: "/srv/app")
+        XCTAssertEqual(try begins(), 9)
+        try await assertEventually(seconds: 2, every: .milliseconds(20)) {
+            (try? self.privateSessionDirectories(in: sharedSSH.directory).count) == 8
+        }
+        _ = try await sharedSSH.service.list(server: servers[0], path: "/srv/app")
+        _ = try await sharedSSH.service.list(server: servers[8], path: "/srv/app")
+        XCTAssertEqual(try begins(), 9, "The first and the ninth host kept their masters")
+        _ = try await sharedSSH.service.list(server: servers[1], path: "/srv/app")
+        XCTAssertEqual(try begins(), 10, "The second host's master was the one that went")
+
+        sharedSSH.service.shutdown()
+        try await assertEventually(seconds: 2, every: .milliseconds(20)) {
+            (try? self.privateSessionDirectories(in: sharedSSH.directory).isEmpty) == true
+        }
+    }
+
+    /// A master an operation holds is never evicted, even when it is the least recently used: the ninth host takes the
+    /// next one, and the held operation keeps its connection.
+    func testAMasterAnOperationHoldsIsNotEvicted() async throws {
+        let sharedSSH = try makeSharedSSHFixture()
+        defer { sharedSSH.cleanup() }
+        let slow = makeFixtureServer(host: "sharedslow")
+        let others = (1...8).map { makeFixtureServer(host: "shared\($0)") }
+        func begins() throws -> Int {
+            try String(contentsOf: sharedSSH.logURL, encoding: .utf8)
+                .split(whereSeparator: \.isNewline).filter { $0 == "BEGIN" }.count
+        }
+        let destination = sharedSSH.directory.appendingPathComponent("held.txt")
+        let service = sharedSSH.service, entry = makeFileEntry()
+        let held = Task {
+            try await service.holding {
+                try await service.download(server: slow, entry: entry, to: destination) { _ in }
+            }
+        }
+        try await assertEventually(seconds: 2, every: .milliseconds(20)) {
+            !self.partialItems(in: sharedSSH.directory).isEmpty
+        }
+        for server in others { _ = try await service.list(server: server, path: "/srv/app") }
+        XCTAssertEqual(try begins(), 9)
+        try await assertEventually(seconds: 2, every: .milliseconds(20)) {
+            (try? self.privateSessionDirectories(in: sharedSSH.directory).count) == 8
+        }
+        let entries = try await service.list(server: slow, path: "/srv/app")
+        XCTAssertEqual(entries.map(\.name), ["output", "report.txt"])
+        XCTAssertEqual(try begins(), 9, "The held master is still there")
+        _ = try await service.list(server: others[0], path: "/srv/app")
+        XCTAssertEqual(try begins(), 10, "The least recently used idle master went instead")
+
+        held.cancel()
+        do { try await held.value; XCTFail("Expected cancellation.") } catch is CancellationError {}
+        service.shutdown()
+        try await assertEventually(seconds: 2, every: .milliseconds(20)) {
+            (try? self.privateSessionDirectories(in: sharedSSH.directory).isEmpty) == true
+        }
+    }
+
+    /// When every master is held, a new host is refused in the words a person read at the broker's limit, and nothing
+    /// is started for it; once a call lets go, the new host is served in place of the released, least recently used one.
+    func testWithEveryMasterHeldANewHostIsRefusedAsBusyAndServedOnceOneIsReleased() async throws {
+        let sharedSSH = try makeSharedSSHFixture(masterCapacity: 2)
+        defer { sharedSSH.cleanup() }
+        let service = sharedSSH.service
+        let servers = (1...3).map { makeFixtureServer(host: "shared\($0)") }
+        let gates = [HeldCall(), HeldCall()]
+        let held = zip(servers.prefix(2), gates).map { server, gate in
+            Task { @MainActor in
+                try await service.holding {
+                    _ = try await service.list(server: server, path: "/srv/app")
+                    await gate.wait()
+                }
+            }
+        }
+        try await assertEventually(seconds: 5, every: .milliseconds(20)) { (try? self.begins(in: sharedSSH)) == 2 }
+        do {
+            _ = try await service.list(server: servers[2], path: "/srv/app")
+            XCTFail("A third host was served with both masters held")
+        } catch let error as RemoteFileError {
+            XCTAssertEqual(error, .connectionsInUse)
+            XCTAssertEqual(error.localizedDescription, "Remote viewer is busy. Retry shortly.")
+        }
+        XCTAssertEqual(try begins(in: sharedSSH), 2, "Nothing was started for the refused host")
+        XCTAssertEqual(try privateSessionDirectories(in: sharedSSH.directory).count, 2)
+        await gates[0].open()
+        try await held[0].value
+        _ = try await service.list(server: servers[2], path: "/srv/app")
+        XCTAssertEqual(try begins(in: sharedSSH), 3)
+        try await assertEventually(seconds: 2, every: .milliseconds(20)) {
+            (try? self.privateSessionDirectories(in: sharedSSH.directory).count) == 2
+        }
+        _ = try await service.list(server: servers[0], path: "/srv/app")
+        XCTAssertEqual(try begins(in: sharedSSH, host: servers[0].sshHost), 2, "The released master was the one that went")
+        await gates[1].open()
+        try await held[1].value
+        service.shutdown()
+        try await assertEventually(seconds: 2, every: .milliseconds(20)) {
+            (try? self.privateSessionDirectories(in: sharedSSH.directory).isEmpty) == true
+        }
+    }
+
+    /// A fetch's steps (look, copy, look again) run as one held operation: other hosts called during its copy evict an
+    /// idle master, never the fetch's. The same steps run one by one, with those calls made between the first and the
+    /// second, lose their master there, and the next step connects again and still succeeds.
+    func testAFetchKeepsItsMasterAcrossItsStepsAndUnheldStepsReconnectAfterAnEviction() async throws {
+        for holds in [true, false] {
+            let sharedSSH = try makeSharedSSHFixture(masterCapacity: 2)
+            defer { sharedSSH.cleanup() }
+            let service = sharedSSH.service
+            let fetched = makeFixtureServer(host: "sharedheld-\(UUID().uuidString.prefix(8))")
+            let release = URL(fileURLWithPath: "/tmp/\(fetched.sshHost).release")
+            defer { try? FileManager.default.removeItem(at: release) }
+            let others = (1...2).map { makeFixtureServer(host: "shared\($0)") }
+            let destination = sharedSSH.directory.appendingPathComponent("fetched.txt")
+            let entry = makeFileEntry()
+            func callOthers() async throws { for server in others { _ = try await service.list(server: server, path: "/srv/app") } }
+            if holds {
+                let fetch = Task { @MainActor in
+                    try await service.holding {
+                        _ = try await service.list(server: fetched, path: "/srv/app")
+                        try await service.download(server: fetched, entry: entry, to: destination) { _ in }
+                        _ = try await service.list(server: fetched, path: "/srv/app")
+                    }
+                }
+                try await assertEventually(seconds: 5, every: .milliseconds(20)) {
+                    !self.partialItems(in: sharedSSH.directory).isEmpty
+                }
+                try await callOthers()
+                try FileManager.default.createDirectory(at: release, withIntermediateDirectories: false)
+                try await fetch.value
+                XCTAssertEqual(try begins(in: sharedSSH, host: fetched.sshHost), 1, "The fetch kept one master across its steps")
+                XCTAssertEqual(try begins(in: sharedSSH), 3)
+                _ = try await service.list(server: others[0], path: "/srv/app")
+                XCTAssertEqual(try begins(in: sharedSSH, host: others[0].sshHost), 2, "An idle master went in its place")
+            } else {
+                try FileManager.default.createDirectory(at: release, withIntermediateDirectories: false)
+                _ = try await service.list(server: fetched, path: "/srv/app")
+                try await callOthers()
+                XCTAssertEqual(try privateSessionDirectories(in: sharedSSH.directory).count, 2)
+                try await service.download(server: fetched, entry: entry, to: destination) { _ in }
+                _ = try await service.list(server: fetched, path: "/srv/app")
+                XCTAssertEqual(try begins(in: sharedSSH, host: fetched.sshHost), 2, "Evicted between steps, then connected again")
+            }
+            XCTAssertEqual(try String(contentsOf: destination, encoding: .utf8), "downloaded")
+            service.shutdown()
+            try await assertEventually(seconds: 2, every: .milliseconds(20)) {
+                (try? self.privateSessionDirectories(in: sharedSSH.directory).isEmpty) == true
+            }
+        }
+    }
+
+    /// How many masters the fake ssh started, for every host or for `host`.
+    private func begins(in fixture: SharedSSHFixture, host: String? = nil) throws -> Int {
+        try String(contentsOf: fixture.logURL, encoding: .utf8)
+            .components(separatedBy: "BEGIN\n").dropFirst()
+            .filter { record in host.map { record.contains("ARG:\($0)\n") } ?? true }.count
     }
 
     func testMasterLossWaitsForTheNextExplicitOperationToReconnect() async throws {
@@ -2081,7 +2311,8 @@ final class SFTPRemoteFileServiceTests: XCTestCase {
             )
             XCTFail("Expected the missing path to fail.")
         } catch let error as RemoteFileError {
-            XCTAssertEqual(error, .commandFailed("The remote path wasn’t found."))
+            XCTAssertEqual(error, .notFound)
+            XCTAssertEqual(error.localizedDescription, "The remote path wasn’t found.")
         } catch {
             XCTFail("Unexpected error: \(error)")
         }
@@ -2123,6 +2354,20 @@ final class SFTPRemoteFileServiceTests: XCTestCase {
             ),
             "Permission was denied for this server or path."
         )
+    }
+
+    /// Callers decide by the kind of failure, never by the sentence a person reads.
+    func testFailuresAreClassifiedByKind() {
+        XCTAssertEqual(SFTPRemoteFileService.failure(from: "Host key verification failed.\n"), .connection(.hostKeyNotTrusted))
+        XCTAssertEqual(SFTPRemoteFileService.failure(from: "user@host: Permission denied (publickey).\n"), .connection(.signInRefused))
+        XCTAssertEqual(SFTPRemoteFileService.failure(from: "Permission denied\n"), .permissionDenied)
+        XCTAssertEqual(SFTPRemoteFileService.failure(from: "stat /x: No such file or directory\n"), .notFound)
+        XCTAssertEqual(SFTPRemoteFileService.failure(from: "debug1: probe\n"), .unexplained)
+        XCTAssertEqual(SFTPRemoteFileService.failure(from: "Something odd\n"), .detail("Something odd"))
+        XCTAssertEqual(SFTPRemoteFileService.failure(from: "Something odd\n").message, "Something odd")
+        XCTAssertEqual(SFTPRemoteFileService.failure(from: "").message, "The remote operation failed.")
+        // A tool that happens to print the generic sentence is still its own detail, not an unexplained failure.
+        XCTAssertEqual(SFTPRemoteFileService.failure(from: "The remote operation failed.\n"), .detail("The remote operation failed."))
     }
 
     func testRejectsProcessOutputBeyondTheConfiguredLimit() async {
@@ -2234,7 +2479,7 @@ final class SFTPRemoteFileServiceTests: XCTestCase {
         )
 
         do {
-            _ = try await service.prepareOriginal(server: server, entry: entry, maximumBytes: 1) { _ in }
+            _ = try await RemoteFileBroker.original(service, server: server, entry: entry, maximumBytes: 1) { _ in }
             XCTFail("Expected the size limit to fail.")
         } catch let error as RemoteFileError {
             XCTAssertEqual(error, .previewTooLarge)
@@ -2477,7 +2722,8 @@ final class SFTPRemoteFileServiceTests: XCTestCase {
         suffix: Substring = UUID().uuidString.prefix(8),
         forceStopDelay: TimeInterval = 0.1,
         recordsMasterPID: Bool = false,
-        waitsForReadyFile: Bool = false
+        waitsForReadyFile: Bool = false,
+        masterCapacity: Int = 8
     ) throws -> SharedSSHFixture {
         let directory = URL(
             fileURLWithPath: "/tmp/RelayBarSSHTests-\(suffix)",
@@ -2502,7 +2748,8 @@ final class SFTPRemoteFileServiceTests: XCTestCase {
             forceStopDelay: forceStopDelay,
             sshExecutableURL: fakeSSHExecutableURL,
             sessionTemporaryDirectory: directory,
-            processEnvironment: environment
+            processEnvironment: environment,
+            masterCapacity: masterCapacity
         )
         return SharedSSHFixture(
             directory: directory,
@@ -2641,4 +2888,15 @@ private extension Array where Element == String {
         }
         return false
     }
+}
+
+/// Holds a call open until the test lets it finish.
+actor HeldCall {
+    private var waiting: CheckedContinuation<Void, Never>?
+    private var isOpen = false
+    func wait() async {
+        if isOpen { return }
+        await withCheckedContinuation { waiting = $0 }
+    }
+    func open() { isOpen = true; waiting?.resume(); waiting = nil }
 }

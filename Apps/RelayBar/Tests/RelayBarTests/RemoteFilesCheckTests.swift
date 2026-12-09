@@ -1,7 +1,7 @@
 import AssetGrouping
 import Foundation
 import PreviewSupport
-import RemoteFileProtocol
+import RemoteHostContracts
 import XCTest
 @testable import RelayBar
 
@@ -63,7 +63,7 @@ final class RemoteFilesCheckTests: XCTestCase {
     /// size or time meanwhile; which entries there are is what the check could change.
     private func entries(host: String, folder: String) async throws -> [String] {
         let broker = RemoteFileBroker(catalog: RemoteServerCatalog(defaults: nil))
-        let session = broker.openSession { _ in }
+        let session = broker.openSession()
         let source = try session.addHost(name: host, sshHost: host)
         let listing = try await session.list(sourceID: source.id, path: folder, openLibrary: false, recheck: false)
         session.close()
@@ -152,18 +152,14 @@ private final class CopyFails: RemoteFileServing, @unchecked Sendable {
         try await host.readerAsset(server: server, input: input)
     }
     func home(server: RemoteServer) async throws -> String { try await host.home(server: server) }
-    func loadPath(server: RemoteServer, path: String) async throws -> RemotePathLoadResult {
-        try await host.loadPath(server: server, path: path)
+    func statFile(server: RemoteServer, path: String) async throws -> RemoteFileEntry? {
+        try await host.statFile(server: server, path: path)
     }
     func list(server: RemoteServer, path: String) async throws -> [RemoteFileEntry] {
         try await host.list(server: server, path: path)
     }
-    func download(server: RemoteServer, entry: RemoteFileEntry, to destination: URL,
+    func download(server: RemoteServer, entry: RemoteFileEntry, to destination: URL, maximumBytes: Int64?,
                   progress: @escaping @Sendable (Int64) -> Void) async throws {
-        throw HostError("Copy refused.")
-    }
-    func prepareOriginal(server: RemoteServer, entry: RemoteFileEntry, maximumBytes: Int64,
-                         progress: @escaping @Sendable (Int64) -> Void) async throws -> URL {
         throw HostError("Copy refused.")
     }
     func uploadWithProgress(server: RemoteServer, localFile: URL, remoteDirectory: String, replaceExisting: Bool,

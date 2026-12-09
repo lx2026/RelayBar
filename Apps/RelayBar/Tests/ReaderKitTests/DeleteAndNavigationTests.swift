@@ -1,4 +1,4 @@
-import RemoteFileProtocol
+import RemoteHostContracts
 import AppKit
 import SwiftData
 import XCTest
@@ -94,7 +94,7 @@ final class DeleteAndNavigationTests: XCTestCase {
 
   @MainActor private func withRemoteStore(_ body: (LibraryStore, MutationFixture) async throws -> Void) async throws {
     let fixture = MutationFixture()
-    let client = RelayRemoteClient(kinds: BuiltInKinds.catalog, host: HostFixture(list: { _, _, _, _ in await fixture.list() }))
+    let client = RelayRemoteClient(kinds: BuiltInKinds.catalog, host: RemoteHost.doubles(browsing: BrowsingDouble(list: { _, _, _, _ in await fixture.list() })))
     let container = try ModelContainer(for: LibraryRootRecord.self, FavoriteRecord.self,
       configurations: ModelConfiguration(isStoredInMemoryOnly: true))
     let actions = FixtureRemoteActions(mutation: { photo, _, _ in XCTFail("Unexpected change of \(photo.name)"); return nil },

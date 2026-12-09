@@ -6,7 +6,7 @@ import MarkdownRendering
 import PDFKit
 import PreviewSupport
 import ReaderCore
-import RemoteFileProtocol
+import RemoteHostContracts
 import SwiftData
 import SwiftUI
 import WebKit
@@ -259,7 +259,7 @@ final class PDFViewerTests: XCTestCase {
     let fixture = DocumentBrokerFixture(root: root)
     await fixture.put("First.pdf", PDFFixtures.make())
     await fixture.put("Second.pdf", PDFFixtures.make(PDFFixtures.report.reversed()))
-    let features = ReaderComposition(link: ReaderRemoteLink(host: fixture.host))
+    let features = ReaderComposition(host: fixture.host)
     _ = try await features.client.catalog()
     let source = HostSource(id: String(repeating: "d", count: 64), name: "Documents")
     let listing = try await features.client.list(source: source, path: "/project")
@@ -405,9 +405,15 @@ final class PDFViewerTests: XCTestCase {
     let (pa, pb, pc) = (try photo("A.pdf", in: store), try photo("B.pdf", in: store), try photo("C.pdf", in: store))
     await model.load(pa, previews: store.previews, find: find)
     XCTAssertEqual(model.swap.phase, .shown)
-    // Out of the window nothing more is drawn: B waits under A's picture.
+    // Out of the window and with no room, nothing more is drawn: B waits under A's picture. Out of the window alone is
+    // not enough: PDFKit's tile pool still draws a page it has laid out, off the main thread. The room goes once A's
+    // picture is taken, as B starts to load, and before B's pages are in the view.
     window.contentView = nil
     let b = Task { await model.load(pb, previews: store.previews, find: find) }
+    for _ in 0..<100_000 where model.outgoing == nil { await Task.yield() }
+    XCTAssertNotNil(model.outgoing, "A's picture is taken as B starts to load")
+    XCTAssertNil(model.view.document, "B's pages are not in the view yet")
+    model.view.frame = .zero
     try await waitUntil(seconds: 10, failing: "B is in the view") { model.view.document?.pageCount == 3 }
     let pictureOfA = try XCTUnwrap(model.outgoing)
     XCTAssertTrue(model.covered, "B is under A's picture")
@@ -464,7 +470,7 @@ final class PDFViewerTests: XCTestCase {
     XCTAssertGreaterThan(big.count, 11 << 20)
     await fixture.put("Chart.pdf", big)
     await fixture.put("Atlas.pdf", Data(count: (100 << 20) + 1))
-    let features = ReaderComposition(link: ReaderRemoteLink(host: fixture.host))
+    let features = ReaderComposition(host: fixture.host)
     _ = try await features.client.catalog()
     let source = HostSource(id: String(repeating: "d", count: 64), name: "Documents")
     let listing = try await features.client.list(source: source, path: "/project")

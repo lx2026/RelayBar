@@ -1,5 +1,5 @@
 import AppKit
-import RemoteFileProtocol
+import RemoteHostContracts
 import Combine
 import Composition
 import ReaderCore
@@ -9,10 +9,10 @@ import ReaderCore
 @MainActor
 final class MediaRemoteAccess: RemoteFileReading, RemotePreviewServing {
     private weak var context: FeatureContext?
-    private let session: any RemoteAssetServing
-    init(_ context: FeatureContext, session: any RemoteAssetServing) { self.context = context; self.session = session }
+    private let session: ReaderRemoteMedia
+    init(_ context: FeatureContext, session: ReaderRemoteMedia) { self.context = context; self.session = session }
     // Inline, not an owned run: every caller already runs inside its feature's owned work.
-    private func use<Value>(_ body: (any RemoteAssetServing) async throws -> Value) async throws -> Value {
+    private func use<Value>(_ body: (ReaderRemoteMedia) async throws -> Value) async throws -> Value {
         guard let context else { throw CancellationError() }
         try context.checkActive()
         let value = try await body(session)
@@ -20,22 +20,22 @@ final class MediaRemoteAccess: RemoteFileReading, RemotePreviewServing {
         return value
     }
     func resolve(_ photo: PhotoItem, includeCompanions: Bool, allowVideo: Bool, priority: Int) async throws -> PhotoItem {
-        try await use { try await $0.resolve(photo, includeCompanions: includeCompanions, allowVideo: allowVideo, priority: priority) }
+        try await use { try await $0.files.resolve(photo, includeCompanions: includeCompanions, allowVideo: allowVideo, priority: priority) }
     }
     func documentStats(source: HostSource, root: String, paths: [String]) async throws -> [HostEntry] {
-        try await use { try await $0.documentStats(source: source, root: root, paths: paths) }
+        try await use { try await $0.files.documentStats(source: source, root: root, paths: paths) }
     }
     func cachedMedia(_ photo: PhotoItem) async -> PhotoItem? {
-        try? await use { await $0.cachedMedia(photo) }
+        try? await use { await $0.files.cachedMedia(photo) }
     }
     func companionText(_ photo: PhotoItem) async -> [HostCompanionText] {
-        (try? await use { await $0.companionText(photo) }) ?? []
+        (try? await use { await $0.files.companionText(photo) }) ?? []
     }
     func pin(_ photo: PhotoItem?) async {
-        try? await use { await $0.pin(photo) }
+        try? await use { await $0.files.pin(photo) }
     }
-    func preview(_ photo: PhotoItem, pixels: Int, priority: Int) async throws -> HostAssetResult {
-        try await use { try await $0.preview(photo, pixels: pixels, priority: priority) }
+    func preview(_ photo: PhotoItem, pixels: Int, priority: Int) async throws -> HostPreview {
+        try await use { try await $0.previews.preview(photo, pixels: pixels, priority: priority) }
     }
 }
 
@@ -157,9 +157,9 @@ final class ReaderPlaybackFeature {
 @MainActor
 final class ReaderOriginalsFeature {
     private weak var context: FeatureContext?
-    private let session: any RemoteAssetServing
+    private let session: any RemoteFileReading
     var isActive: Bool { context?.isActive == true }
-    init(_ context: FeatureContext, session: any RemoteAssetServing) {
+    init(_ context: FeatureContext, session: any RemoteFileReading) {
         self.context = context; self.session = session
     }
     func resolve(_ photo: PhotoItem) async throws -> PhotoItem {
@@ -219,7 +219,7 @@ struct HelperMetadataFeature: Feature {
 }
 
 struct OriginalsFeature: Feature {
-    @Need(ReaderServices.RelaySession.self) var session
+    @Need(ReaderServices.SessionFiles.self) var session
     @Offer(ReaderServices.Originals.self) var originals
 
     func run(_ context: FeatureContext) async throws {

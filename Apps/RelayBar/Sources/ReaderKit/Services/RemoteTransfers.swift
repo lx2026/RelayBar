@@ -1,4 +1,4 @@
-import RemoteFileProtocol
+import RemoteHostContracts
 import Foundation
 
 /// How far an upload or a download has got. A folder's download has no total.
@@ -9,7 +9,7 @@ public struct RemoteTransferProgress: Equatable, Sendable {
 }
 
 /// Copies between this Mac and a host, with no size limit.
-public protocol RemoteTransferServing: Sendable {
+public protocol RemoteTransferring: Sendable {
   /// Puts one regular file into `folder`. Without `replacing`, a remote item of the same name refuses the upload
   /// with `RemoteFileRules.uploadConflict`.
   func upload(_ file: URL, source: HostSource, folder: String, replacing: Bool,
@@ -33,17 +33,13 @@ public protocol RemoteHostServing: Sendable {
   func clearRecents() async throws
 }
 
-/// Everything the reader's session with RelayBar offers: what the shell reaches through its facade, and the transfers
-/// and hosts that only their own features use.
-public typealias RemoteSessionServing = RemoteAssetServing & RemoteTransferServing & RemoteHostServing
-
-extension RelayRemoteClient: RemoteTransferServing, RemoteHostServing {
+extension RelayRemoteClient: RemoteTransferring, RemoteHostServing {
   public func upload(_ file: URL, source: HostSource, folder: String, replacing: Bool,
                      progress: @escaping @Sendable (RemoteTransferProgress) -> Void) async throws {
-    guard file.isFileURL, RemoteFileRules.validName(file.lastPathComponent), RemoteFileRules.validSource(source),
+    guard file.isFileURL, RemoteFileRules.validName(file.lastPathComponent),
           RemoteFileRules.validPath(folder) else { throw HostError("Choose one local regular file to upload.") }
     try await transfer(source: source, listed: folder, stale: .staleUpload) { host in
-      try await host.upload(file, sourceID: source.id, folder: folder, replacing: replacing) {
+      try await host.transfers.upload(file, sourceID: source.id, folder: folder, replacing: replacing) {
         progress(RemoteTransferProgress(completed: $0, total: $1))
       }
     }
@@ -51,11 +47,11 @@ extension RelayRemoteClient: RemoteTransferServing, RemoteHostServing {
 
   public func download(source: HostSource, path: String, directory: Bool, to destination: URL,
                        progress: @escaping @Sendable (RemoteTransferProgress) -> Void) async throws {
-    guard destination.isFileURL, RemoteFileRules.validSource(source), RemoteFileRules.validPath(path), path != "/" || directory
+    guard destination.isFileURL, RemoteFileRules.validPath(path), path != "/" || directory
     else { throw HostError("Choose a remote file or folder to download.") }
     let parent = (path as NSString).deletingLastPathComponent
     try await transfer(source: source, listed: directory ? path : (parent.isEmpty ? "/" : parent), stale: .staleDownload) { host in
-      try await host.download(sourceID: source.id, path: path, directory: directory, to: destination) {
+      try await host.transfers.download(sourceID: source.id, path: path, directory: directory, to: destination) {
         progress(RemoteTransferProgress(completed: $0, total: $1))
       }
     }
@@ -64,11 +60,12 @@ extension RelayRemoteClient: RemoteTransferServing, RemoteHostServing {
   /// A transfer has no deadline: it reports its bytes until it ends. A listing RelayBar has forgotten is made again
   /// once, as a fetch does.
   private func transfer(source: HostSource, listed folder: String, stale: HostError.Reason,
-                        _ body: @escaping @MainActor @Sendable (any RemoteFileHost) async throws -> Void) async throws {
-    do { try await call(bounded: false, body) }
-    catch let error as HostError where error.reason == stale {
+                        _ body: @escaping @MainActor @Sendable (RemoteHost) async throws -> Void) async throws {
+    if case .failure(let refusal) = try await attempt(bounded: false, body) {
+      guard refusal.reason == stale else { throw refusal }
       try Task.checkCancellation()
-      _ = try await list(source: source, path: folder)
+      let asked = Date()
+      listings.record(try await list(source: source, path: folder), source: source.id, path: folder, askedAt: asked)
       try Task.checkCancellation()
       try await call(bounded: false, body)
     }
@@ -76,24 +73,23 @@ extension RelayRemoteClient: RemoteTransferServing, RemoteHostServing {
 
   /// RelayBar names the saved host by a digest of how it reaches it, so the source is valid by construction.
   public func addHost(name: String, sshHost: String) async throws -> HostSource {
-    try await call { try await $0.addHost(name: name, sshHost: sshHost) }
+    try await call { try await $0.catalog.addHost(name: name, sshHost: sshHost) }
   }
 
   public func removeHost(_ source: HostSource) async throws {
-    try await call { try await $0.removeHost(sourceID: source.id) }
+    try await call { try await $0.catalog.removeHost(sourceID: source.id) }
   }
 
   public func recordOpen(source: HostSource, path: String) async {
     guard RemoteFileRules.validPath(path) else { return }
-    try? await call { try await $0.recordOpen(sourceID: source.id, path: path) }
+    try? await call { try await $0.catalog.recordOpen(sourceID: source.id, path: path) }
   }
 
   public func removeRecent(_ location: HostLocation) async throws {
-    guard let id = UUID(uuidString: location.id) else { throw HostError("Invalid remote location catalog.") }
-    try await call { try await $0.removeRecent(id: id) }
+    try await call { try await $0.catalog.removeRecent(id: location.id) }
   }
 
   public func clearRecents() async throws {
-    try await call { try await $0.clearRecents() }
+    try await call { try await $0.catalog.clearRecents() }
   }
 }

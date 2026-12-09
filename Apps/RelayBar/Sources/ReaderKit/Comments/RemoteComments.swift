@@ -1,5 +1,5 @@
 import DocumentReview
-import RemoteFileProtocol
+import RemoteHostContracts
 import Composition
 import Foundation
 
@@ -13,9 +13,9 @@ import Foundation
 
 @MainActor final class ReaderRemoteComments: DocumentCommentServing {
   private let context: FeatureContext
-  private let session: any RemoteReviewServing
+  private let session: any RemoteReviewing
   var isActive: Bool { context.isActive }
-  init(context: FeatureContext, session: any RemoteReviewServing) { self.context = context; self.session = session }
+  init(context: FeatureContext, session: any RemoteReviewing) { self.context = context; self.session = session }
 
   private func readFile(_ target: DocumentComments.Target) async throws -> CommentsSnapshot {
     guard let library = target.remote else { throw CancellationError() }
@@ -59,11 +59,9 @@ import Foundation
 }
 
 struct RemoteCommentsFeature: Feature {
-  @Need(ReaderServices.RelaySession.self) var session
+  @Need(ReaderServices.SessionReview.self) var review
   @Contribute(ReaderServices.CommentStores.self) var comments
   func run(_ context: FeatureContext) async throws {
-    if let review = session as? any RemoteReviewServing {
-      try comments.add(ReaderRemoteComments(context: context, session: review), id: "comments")
-    }
+    try comments.add(ReaderRemoteComments(context: context, session: review), id: "comments")
   }
 }

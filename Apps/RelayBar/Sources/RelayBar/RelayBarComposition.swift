@@ -1,5 +1,5 @@
 import AppKit
-import RemoteFileProtocol
+import RemoteHostContracts
 import Combine
 import Composition
 import CompositionUI
@@ -116,7 +116,7 @@ struct LoginFeature: Feature {
 }
 
 /// Remote files for the reader, present while the reader runs: the hosts RelayBar knows and the SSH work behind
-/// each request. The reader reaches it through the session its link opens, never directly.
+/// each request. The reader reaches it through a session, never directly.
 struct ReaderHostFeature: Feature {
     @Constant var environment: RelayBarEnvironment
     @Need(RelayServices.Tunnels.self) var tunnels
@@ -131,6 +131,26 @@ struct ReaderHostFeature: Feature {
         } ?? RemoteFileBroker(catalog: catalog, tunnels: tunnels, available: available)
         try context.effect("reader files", cancel: { broker.stop() }) { await broker.shutdown() }
         host.set(broker)
+    }
+}
+
+/// The reader's session with the broker, present while the reader shows remote folders. Each load is a new session,
+/// so the helper is checked again and libraries start afresh, as when the reader opened one. It is offered as the six
+/// contracts and closed once the reader's features that used it have unloaded.
+struct ReaderHostSessionFeature: Feature {
+    @Need(RelayServices.Broker.self) var broker
+    @Offer(RemoteHostServices.Catalog.self) var catalog
+    @Offer(RemoteHostServices.Browsing.self) var browsing
+    @Offer(RemoteHostServices.MediaPreview.self) var previews
+    @Offer(RemoteHostServices.AssetMutation.self) var mutations
+    @Offer(RemoteHostServices.Transfer.self) var transfers
+    @Offer(RemoteHostServices.Review.self) var review
+
+    func run(_ context: FeatureContext) async throws {
+        let session = broker.openSession()
+        try context.effect("reader session") { session.close() }
+        catalog.set(session); browsing.set(session); previews.set(session)
+        mutations.set(session); transfers.set(session); review.set(session)
     }
 }
 
@@ -161,6 +181,7 @@ final class RelayBarComposition: ObservableObject {
     private var stopping = false
     private var failureReports: AnyCancellable?
     private var observations: Set<AnyCancellable> = []
+    private var readerSessionWants: AnyCancellable?
     private var storeObservation: AnyCancellable?
     private var labelsObservation: AnyCancellable?
     private let unavailableUpdates = UpdateModel(service: UnavailableUpdateService())
@@ -257,6 +278,7 @@ final class RelayBarComposition: ObservableObject {
                 ReaderWindowFeature(session: reader, window: window, showsWindow: shows)
             } children: {
                 FeatureNode("host") { ReaderHostFeature(environment: environment) }
+                if reader.composition.wantsRemoteSession { FeatureNode("host.session") { ReaderHostSessionFeature() } }
             }
         }
         additionalFeatures
@@ -328,13 +350,6 @@ final class RelayBarComposition: ObservableObject {
 
     // MARK: Reader
 
-    /// How the reader's link reaches the remote files RelayBar offers while the reader runs: a session with the
-    /// broker, or none when it is not running.
-    private var readerConnector: ReaderRemoteLink.Connector {
-        let port = hostPort
-        return { ended in port.value?.openSession(ended: ended) }
-    }
-
     /// Opens the reader and returns once its window feature is mounted; the reader's own features follow as it starts.
     /// A reader kept while its window was closed gets its window back as it was.
     func openReaderNow() async {
@@ -371,10 +386,16 @@ final class RelayBarComposition: ObservableObject {
         let session: ReaderSession
         do { session = try ReaderSession(runtime: runtime, at: Self.readerID, plugins: Self.readerPlugins, storage: environment.readerStorage,
                                          preferences: readerPreferences,
-                                         pluginChoices: preferences.$value.map(\.plugins).eraseToAnyPublisher(), connector: readerConnector) }
+                                         pluginChoices: preferences.$value.map(\.plugins).eraseToAnyPublisher()) }
         catch { errorMessage = error.localizedDescription; return nil }
         readerMountShowsWindow = showingWindow
         reader = session
+        // RelayBar's contracts are in the tree exactly while the reader asks for a session: its subtree is its own, so
+        // the tree is set again at once each time that changes, before the reader's session goes in and after it leaves.
+        readerSessionWants = session.composition.remoteSessionWants.sink { [weak self] _ in
+            guard let self, reader === session else { return }
+            do { try runtime.set(tree()) } catch { errorMessage = error.localizedDescription }
+        }
         // Open Quickly… chosen while another of RelayBar's windows is key brings the file window forward in an active app.
         session.menus.broughtForward = { [weak self] in
             self?.readerWindow.logShown(asked: .menu)

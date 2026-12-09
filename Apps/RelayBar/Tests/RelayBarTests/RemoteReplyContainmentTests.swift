@@ -1,4 +1,4 @@
-import RemoteFileProtocol
+import RemoteHostContracts
 import Foundation
 import os
 import XCTest
@@ -52,13 +52,13 @@ import XCTest
         for name in ["../../escape.md", "nested/escape.md", "", "other.md"] {
             let entry = RemoteFileEntry(name: name, path: "/srv/app/escape.md", kind: .file, size: 10, modificationText: "0")
             do {
-                let url = try await service.prepareOriginal(server: server, entry: entry, maximumBytes: .max) { _ in }
+                let url = try await RemoteFileBroker.original(service, server: server, entry: entry, maximumBytes: .max, in: box.temporary) { _ in }
                 XCTFail("Prepared \(name.debugDescription) at \(url.path)")
             } catch { XCTAssertEqual(error as? RemoteFileError, .invalidPath, name) }
         }
         assertContained(box)
         let entry = RemoteFileEntry(name: "escape.md", path: "/srv/app/escape.md", kind: .file, size: 10, modificationText: "0")
-        let url = try await service.prepareOriginal(server: server, entry: entry, maximumBytes: .max) { _ in }
+        let url = try await RemoteFileBroker.original(service, server: server, entry: entry, maximumBytes: .max, in: box.temporary) { _ in }
         XCTAssertEqual(url.lastPathComponent, "escape.md")
         XCTAssertEqual(url.deletingLastPathComponent().deletingLastPathComponent().path, box.temporary.path)
         XCTAssertEqual(try String(contentsOf: url, encoding: .utf8), "downloaded")
@@ -132,7 +132,7 @@ import XCTest
         let catalog = RemoteServerCatalog(defaults: defaults, sshConfigURL: URL(fileURLWithPath: "/nonexistent"))
         _ = try catalog.add(name: "Fixture", sshHost: "success")
         let broker = RemoteFileBroker(catalog: catalog, makeService: { service })
-        let session = broker.openSession { _ in }
+        let session = broker.openSession()
         return (broker, session, try XCTUnwrap(session.catalog().sources.first))
     }
 }

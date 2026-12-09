@@ -1,5 +1,5 @@
 import DocumentReview
-import RemoteFileProtocol
+import RemoteHostContracts
 import Foundation
 import PreviewSupport
 
@@ -10,20 +10,20 @@ public struct RemoteReviewLibrary: Equatable, Sendable {
   public let path: String
 }
 
-protocol RemoteReviewServing: Sendable {
+protocol RemoteReviewing: Sendable {
   func openReviewLibrary(source: HostSource, path: String) async throws -> ScanResult
   func names(_ library: RemoteReviewLibrary) async throws -> HostNames
   func searchLibrary(_ library: RemoteReviewLibrary, query: String) async throws -> SearchProgress
   func comments(_ library: RemoteReviewLibrary, path: String, text: String?, expected: String?) async throws -> HostComments
 }
 
-extension RelayRemoteClient: RemoteReviewServing {
+extension RelayRemoteClient: RemoteReviewing {
   func openReviewLibrary(source: HostSource, path: String) async throws -> ScanResult {
     try await list(source: source, path: path, openLibrary: true)
   }
 
   func names(_ library: RemoteReviewLibrary) async throws -> HostNames {
-    let names = try await call { try await $0.names(libraryID: library.id) }
+    let names = try await call { try await $0.review.names(libraryID: library.id) }
     guard names.files.count <= 20_000, names.folders.count <= 3_000,
           names.files.count == names.modified.count else { throw HostError("Invalid host index.") }
     var seen = Set<String>()
@@ -36,7 +36,7 @@ extension RelayRemoteClient: RemoteReviewServing {
   }
 
   func searchLibrary(_ library: RemoteReviewLibrary, query: String) async throws -> SearchProgress {
-    let result = try await call { try await $0.search(libraryID: library.id, query: query) }
+    let result = try await call { try await $0.review.search(libraryID: library.id, query: query) }
     guard result.hits.count <= 200, (0...20000).contains(result.files),
           (0...3000).contains(result.folders), result.matched >= result.hits.count, result.matched <= result.files
     else { throw HostError("Invalid remote search results.") }
@@ -53,7 +53,7 @@ extension RelayRemoteClient: RemoteReviewServing {
       else if hit.rank == 4, let snippet = hit.snippet, snippet.count <= 160, let line = hit.line, line >= 1 {
         match = .text(snippet: snippet, line: line)
       } else { throw HostError("Invalid remote match.") }
-      let modified = ChangeTracking.parse(entry.modified)
+      let modified = entry.date
       var photo = PhotoItem(id: FavoriteRecord.makeKey(rootID: rootID, relativePath: path), rootID: rootID,
         url: Self.remoteURL(source: library.source.id, path: path), relativePath: path, folderRelativePath: folder,
         name: entry.name, kind: kinds.facts(forName: entry.name),
@@ -76,6 +76,6 @@ extension RelayRemoteClient: RemoteReviewServing {
 
   func comments(_ library: RemoteReviewLibrary, path: String, text: String?, expected: String?) async throws -> HostComments {
     let document = (library.path == "/" ? "" : library.path) + "/" + (try DocumentResources.normalized(path))
-    return try await call { try await $0.comments(libraryID: library.id, document: document, text: text, expected: expected) }
+    return try await call { try await $0.review.comments(libraryID: library.id, document: document, text: text, expected: expected) }
   }
 }

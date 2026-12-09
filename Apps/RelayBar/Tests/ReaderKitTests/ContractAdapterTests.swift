@@ -100,7 +100,7 @@ final class ContractAdapterTests: XCTestCase {
     let access = ListingAccess(photos)
     // The app's own sources, as its features give them under `ReaderKeys.SearchTextSources`, read through another
     // app's access: they reach files only through the contract.
-    let composition = ReaderComposition(remoteSession: FixedRemoteSession(PartialRemoteSession()))
+    let composition = ReaderComposition(remoteSession: SessionDoubles())
     try await composition.start()
     let documents = try SearchSourceProbe(composition.runtime, "documents").source
     let prompts = try SearchSourceProbe(composition.runtime, "prompt-search").source

@@ -184,13 +184,16 @@ package actor NameIndex {
   private let identity: String
   private let fileLimit: Int
   private let folderLimit: Int
-  /// Documents' text, compressed where that saves space. The index chooses which documents it keeps, so the cache has
-  /// no bound of its own.
+  /// Documents' text and its folding, kept as read (`IndexedBody.entry`), uncompressed. The index chooses which
+  /// documents it keeps, so the cache has no bound of its own.
   private let bodies = KeyedSearchTextCache<PathKey>(limit: .max)
   private var textPending = true
   private var textLimited = false
   private let documentLimit: Int
   private let byteLimit: Int
+  /// Folds a document's text for search. It runs in the task that read the document, never on the index, so a query
+  /// is answered while a large document is folded; tests pass a fold that waits to pin that.
+  private let fold: @Sendable (IndexedBody) -> KeyedSearchTextCache<PathKey>.Entry
   private var trees: [PathKey: Tree] = [:]
   private var candidates: [PathKey: [PathKey: [NameMatcher.Candidate]]] = [:]
 
@@ -214,7 +217,8 @@ package actor NameIndex {
 
   init(
     files: any RemoteFiles, directory: URL, profile: Profile, fingerprint: String, home: String,
-    pins: [String], fileLimit: Int = 20_000, folderLimit: Int = 3_000, documentLimit: Int = 2_000, byteLimit: Int = 32 << 20
+    pins: [String], fileLimit: Int = 20_000, folderLimit: Int = 3_000, documentLimit: Int = 2_000, byteLimit: Int = 32 << 20,
+    fold: @escaping @Sendable (IndexedBody) -> KeyedSearchTextCache<PathKey>.Entry = { $0.entry }
   ) {
     self.files = files
     profileID = profile.id
@@ -227,6 +231,7 @@ package actor NameIndex {
     self.folderLimit = folderLimit
     self.documentLimit = documentLimit
     self.byteLimit = byteLimit
+    self.fold = fold
   }
 
   private static func hash(_ text: String) -> String {
@@ -473,10 +478,11 @@ package actor NameIndex {
     }
     for start in stride(from: 0, to: pending.count, by: 4) {
       guard !Task.isCancelled, !textPending else { return }
-      await withTaskGroup(of: (String, IndexedBody?).self) { group in
+      // Each document's text is folded in its own task, as it is read, so the index keeps answering queries.
+      await withTaskGroup(of: (String, KeyedSearchTextCache<PathKey>.Entry?).self) { group in
         for path in pending[start..<min(start + 4, pending.count)] {
           guard let stamp = selected[path.pathKey] else { continue }
-          group.addTask { [files] in
+          group.addTask { [files, fold] in
             do {
               try await self.yieldToPages()
               guard try await files.resolve(path).isSamePath(path) else { return (path, nil) }
@@ -485,12 +491,12 @@ package actor NameIndex {
               }
               guard stamp.size == UInt64(data.count), try await files.stat(path) == stamp else { return (path, nil) }
               let text = data.contains(0) ? "" : String(data: data, encoding: .utf8) ?? ""
-              return (path, IndexedBody(stamp: stamp, text: text))
+              return (path, fold(IndexedBody(stamp: stamp, text: text)))
             } catch { return (path, nil) }
           }
         }
-        for await (path, body) in group {
-          if let body { bodies.store(path.pathKey, body.entry, unlessCancelled: false) } else { bodies.remove(path.pathKey) }
+        for await (path, entry) in group {
+          if let entry { bodies.store(path.pathKey, entry, unlessCancelled: false) } else { bodies.remove(path.pathKey) }
         }
       }
       revision += 1

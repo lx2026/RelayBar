@@ -1,5 +1,5 @@
 import AppKit
-import RemoteFileProtocol
+import RemoteHostContracts
 import SwiftUI
 @testable import ReaderViews
 import SwiftData
@@ -78,12 +78,20 @@ final class ReviewAidsTests: XCTestCase {
     XCTAssertFalse(ChangeTracking.isChanged(modified: opened, baseline: nil, opened: nil), "No baseline, no marker")
   }
 
-  func testRemoteListingTimesAreRead() {
-    XCTAssertEqual(ChangeTracking.parse("2026-11-16T21:00:00+00:00"), Date(timeIntervalSince1970: 1_794_862_800))
-    XCTAssertEqual(ChangeTracking.parse("2026-11-16T21:00:00.250+00:00")?.timeIntervalSince1970 ?? 0, 1_794_862_800.25, accuracy: 0.001)
-    XCTAssertEqual(ChangeTracking.parse("2026-11-16T21:00:00.123456+00:00")?.timeIntervalSince1970 ?? 0, 1_794_862_800.123, accuracy: 0.001)
-    XCTAssertEqual(ChangeTracking.parse("2026-11-16T21:00:00.123456+00:00"), ChangeTracking.parse("2026-11-16T21:00:00.123456+00:00"))
-    XCTAssertNil(ChangeTracking.parse("fixture"))
+  func testRemoteListingTimesAreRead() throws {
+    XCTAssertEqual(HostTime.parse("2026-11-16T21:00:00+00:00"), Date(timeIntervalSince1970: 1_794_862_800))
+    XCTAssertEqual(HostTime.parse("2026-11-16T21:00:00.250+00:00")?.timeIntervalSince1970 ?? 0, 1_794_862_800.25, accuracy: 0.001)
+    XCTAssertEqual(HostTime.parse("2026-11-16T21:00:00.123456+00:00")?.timeIntervalSince1970 ?? 0, 1_794_862_800.123, accuracy: 0.001)
+    XCTAssertNil(HostTime.parse("fixture"))
+    // The entry parses its time once, when it is made or read from the helper's reply, and keeps the text it showed.
+    let entry = HostEntry(name: "a.md", path: "/a.md", directory: false, size: 1, modified: "2026-11-16T21:00:00.123456+00:00")
+    XCTAssertEqual(entry.date, HostTime.parse("2026-11-16T21:00:00.123456+00:00"))
+    let decoded = try JSONDecoder().decode(HostEntry.self, from: JSONEncoder().encode(entry))
+    XCTAssertEqual(decoded, entry)
+    XCTAssertEqual(decoded.modified, "2026-11-16T21:00:00.123456+00:00")
+    let fields = try XCTUnwrap(try JSONSerialization.jsonObject(with: JSONEncoder().encode(entry)) as? [String: Any])
+    XCTAssertEqual(Set(fields.keys), ["name", "path", "directory", "size", "modified"], "The date is never written; it is read from the text")
+    XCTAssertNil(HostEntry(name: "a", path: "/a", directory: false, size: 1, modified: "fixture").date)
   }
 
   func testMarkerFollowsFirstListingDisplayAndLaterChanges() async throws {
@@ -226,12 +234,12 @@ final class ReviewAidsTests: XCTestCase {
     await fixture.set("a.png", modified: early); await fixture.set("b.png", modified: early)
     let store = await remoteStore(container, fixture)
     await store.openRemote(fixture.source, path: "/photos")
-    XCTAssertEqual(store.folderBaselines["/photos"], ChangeTracking.parse(early))
+    XCTAssertEqual(store.folderBaselines["/photos"], HostTime.parse(early))
     await fixture.set("a.png", modified: late)
     await store.openRemote(fixture.source, path: "/photos", preserveSelection: true)
     let shown = try file(store, "a.png", in: "/photos"), key = shown.favoriteID
     store.showFile(shown); store.noteDisplayed(shown)
-    XCTAssertEqual(store.openedTimes[key], ChangeTracking.parse(late))
+    XCTAssertEqual(store.openedTimes[key], HostTime.parse(late))
 
     await store.deleteSelection()
     XCTAssertEqual(store.notice?.message, "1 deleted")
@@ -528,9 +536,8 @@ private actor MarkerFixture {
       HostEntry(name: $0.name, path: "/photos/Archive/\(id)/" + $0.name, directory: false, size: $0.size, modified: $0.modified)
     }, originals: members.map(\.path)))
   }
-  nonisolated var host: HostFixture {
-    HostFixture(list: { _, path, _, _ in await self.listing(path) },
-                archived: { _ in HostArchive(listingID: UUID(), records: await self.records) })
+  nonisolated var host: RemoteHost {
+    RemoteHost.doubles(browsing: BrowsingDouble(list: { _, path, _, _ in await self.listing(path) }), mutations: MutationDouble(archived: { _ in HostArchive(listingID: UUID(), records: await self.records) }))
   }
   private func listing(_ path: String) -> HostListing {
     HostListing(id: UUID(), entries: (files[path] ?? [:]).sorted { $0.key < $1.key }.map {

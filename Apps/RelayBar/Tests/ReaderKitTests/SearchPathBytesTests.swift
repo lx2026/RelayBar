@@ -1,6 +1,6 @@
 import DocumentReview
 import PreviewSupport
-import RemoteFileProtocol
+import RemoteHostContracts
 import XCTest
 @testable import ReaderKit
 
@@ -39,7 +39,7 @@ final class SearchPathBytesTests: XCTestCase {
       } else { files = []; children = [] }
       return ScanResult(photos: files, rootFolder: FolderNode(id: path, name: path, relativePath: path, photoCount: files.count, children: children))
     }
-    let session = FixedRemoteSession(PartialRemoteSession(library: FixtureRemoteLibrary(loader: custom ?? loader)))
+    let session = SessionDoubles(library: FixtureRemoteLibrary(loader: custom ?? loader))
     let store = LibraryStore(defaults: defaults, previews: ReaderComposition(remoteSession: session))
     addTeardownBlock { await store.shutdown() }
     return store

@@ -1,4 +1,4 @@
-import RemoteFileProtocol
+import RemoteHostContracts
 import Foundation
 @testable import RelayBar
 
@@ -9,8 +9,9 @@ extension RemoteFileServing {
         throw HostError("No \(input.action) expected.")
     }
     func home(server: RemoteServer) async throws -> String { throw HostError("No home folder expected.") }
-    func loadPath(server: RemoteServer, path: String) async throws -> RemotePathLoadResult {
-        .directory(try await list(server: server, path: path))
+    func statFile(server: RemoteServer, path: String) async throws -> RemoteFileEntry? {
+        _ = try await list(server: server, path: path)
+        return nil
     }
     func uploadWithProgress(server: RemoteServer, localFile: URL, remoteDirectory: String, replaceExisting: Bool,
                             update: @escaping @Sendable (RemoteUploadUpdate) -> Void) async throws {
@@ -24,10 +25,8 @@ extension RemoteFileServing {
 /// A file service for a reader that is opened but never browsed.
 final class IdleFileService: RemoteFileServing, @unchecked Sendable {
     func list(server: RemoteServer, path: String) async throws -> [RemoteFileEntry] { [] }
-    func download(server: RemoteServer, entry: RemoteFileEntry, to destination: URL,
-                  progress: @escaping @Sendable (Int64) -> Void) async throws {}
-    func prepareOriginal(server: RemoteServer, entry: RemoteFileEntry, maximumBytes: Int64,
-                         progress: @escaping @Sendable (Int64) -> Void) async throws -> URL {
-        throw RemoteFileError.previewTooLarge
+    func download(server: RemoteServer, entry: RemoteFileEntry, to destination: URL, maximumBytes: Int64?,
+                  progress: @escaping @Sendable (Int64) -> Void) async throws {
+        if maximumBytes != nil { throw RemoteFileError.previewTooLarge }
     }
 }

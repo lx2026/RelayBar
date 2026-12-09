@@ -1,5 +1,5 @@
 import PreviewSupport
-import RemoteFileProtocol
+import RemoteHostContracts
 import AssetGrouping
 import ReaderCore
 import ReaderKit

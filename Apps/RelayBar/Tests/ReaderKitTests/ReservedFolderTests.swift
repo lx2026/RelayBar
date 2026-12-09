@@ -1,5 +1,5 @@
 import DocumentReview
-import RemoteFileProtocol
+import RemoteHostContracts
 import SwiftData
 import XCTest
 @testable import ReaderKit
@@ -77,7 +77,7 @@ final class ReservedFolderTests: XCTestCase {
     let source = HostSource(id: String(repeating: "c", count: 64), name: "Fixture")
     let folders: [HostEntry] = [".relaybar", ".cache", "notes"].map { HostEntry(name: $0, path: "/docs/" + $0, directory: true, size: 0, modified: "") }
     let files: [HostEntry] = ["report.md", ".relaybar.md"].map { HostEntry(name: $0, path: "/docs/" + $0, directory: false, size: 4, modified: "") }
-    let client = RelayRemoteClient(kinds: BuiltInKinds.catalog, host: HostFixture.listing(folders + files))
+    let client = RelayRemoteClient(kinds: BuiltInKinds.catalog, host: RemoteHost.doubles(browsing: .listing(folders + files)))
     for path in ["/docs/.relaybar/comments", "/docs/.RelayBar/comments"] {
       do {
         _ = try await client.list(source: source, path: path)

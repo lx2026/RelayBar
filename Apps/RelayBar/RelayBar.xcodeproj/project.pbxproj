@@ -38,7 +38,7 @@
 		4000000000000000000000B2 /* InterfaceCheckDriver.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3000000000000000000000B2 /* InterfaceCheckDriver.swift */; };
 		4000000000000000000000A3 /* ReaderKit in Frameworks */ = {isa = PBXBuildFile; productRef = 70000000000000000000000B /* ReaderKit */; };
 		4000000000000000000000A4 /* ReaderViews in Frameworks */ = {isa = PBXBuildFile; productRef = 70000000000000000000000C /* ReaderViews */; };
-		400000000000000000000045 /* RemoteFileProtocol in Frameworks */ = {isa = PBXBuildFile; productRef = 700000000000000000000005 /* RemoteFileProtocol */; };
+		400000000000000000000045 /* RemoteHostContracts in Frameworks */ = {isa = PBXBuildFile; productRef = 700000000000000000000005 /* RemoteHostContracts */; };
 		400000000000000000000046 /* AssetGrouping in Frameworks */ = {isa = PBXBuildFile; productRef = 700000000000000000000006 /* AssetGrouping */; };
 		400000000000000000000035 /* RelayBarComposition.swift in Sources */ = {isa = PBXBuildFile; fileRef = 300000000000000000000035 /* RelayBarComposition.swift */; };
 		400000000000000000000036 /* RelayPreferences.swift in Sources */ = {isa = PBXBuildFile; fileRef = 300000000000000000000036 /* RelayPreferences.swift */; };
@@ -97,7 +97,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				400000000000000000000045 /* RemoteFileProtocol in Frameworks */,
+				400000000000000000000045 /* RemoteHostContracts in Frameworks */,
 				400000000000000000000046 /* AssetGrouping in Frameworks */,
 				400000000000000000000047 /* Composition in Frameworks */,
 				400000000000000000000048 /* PreviewSupport in Frameworks */,
@@ -212,7 +212,7 @@
 				70000000000000000000000A /* HouseStyle */,
 				700000000000000000000007 /* Composition */,
 				700000000000000000000006 /* AssetGrouping */,
-				700000000000000000000005 /* RemoteFileProtocol */,
+				700000000000000000000005 /* RemoteHostContracts */,
 				700000000000000000000004 /* Sparkle */,
 				70000000000000000000000B /* ReaderKit */,
 				70000000000000000000000C /* ReaderViews */,
@@ -362,7 +362,7 @@
 			package = 800000000000000000000004 /* XCRemoteSwiftPackageReference "Sparkle" */;
 			productName = Sparkle;
 		};
-		700000000000000000000005 /* RemoteFileProtocol */ = {isa = XCSwiftPackageProductDependency; package = 800000000000000000000005; productName = RemoteFileProtocol; };
+		700000000000000000000005 /* RemoteHostContracts */ = {isa = XCSwiftPackageProductDependency; package = 800000000000000000000006; productName = RemoteHostContracts; };
 		700000000000000000000006 /* AssetGrouping */ = {isa = XCSwiftPackageProductDependency; package = 800000000000000000000005; productName = AssetGrouping; };
 		700000000000000000000007 /* Composition */ = {isa = XCSwiftPackageProductDependency; package = 800000000000000000000005; productName = Composition; };
 		700000000000000000000008 /* PreviewSupport */ = {isa = XCSwiftPackageProductDependency; package = 800000000000000000000005; productName = PreviewSupport; };

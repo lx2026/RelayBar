@@ -1,5 +1,5 @@
 import AppKit
-import RemoteFileProtocol
+import RemoteHostContracts
 import OSLog
 import SwiftData
 import SwiftUI
@@ -793,7 +793,7 @@ final class FolderOpeningTests: XCTestCase {
 private actor NeverAnsweringList {
   private var answered = false
   func answer() { answered = true }
-  nonisolated var host: HostFixture { HostFixture(list: { _, path, _, _ in await self.list(path) }) }
+  nonisolated var host: RemoteHost { RemoteHost.doubles(browsing: BrowsingDouble(list: { _, path, _, _ in await self.list(path) })) }
   private func list(_ path: String) async -> HostListing {
     // Ignores cancellation, as a stuck connection would; only the deadline ends the wait.
     while !answered { try? await Task.sleep(for: .milliseconds(20)) }

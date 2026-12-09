@@ -1,6 +1,6 @@
 import DocumentReview
 import PreviewSupport
-import RemoteFileProtocol
+import RemoteHostContracts
 import Foundation
 import Darwin
 import UniformTypeIdentifiers
@@ -19,14 +19,16 @@ public actor DocumentResources: DocumentResourceSource {
   /// The custom-scheme host WebKit reaches this source by, and nothing else. Each source has its own, so a page
   /// loaded from one source can never be served from another.
   public nonisolated let host = UUID().uuidString.lowercased()
-  private let client: (any RemoteAssetServing)?
+  private let client: (any RemoteDocumentReading)?
   private struct Cached { let data: Data; let stamp: String }
   private var cache: [String: Cached] = [:]
-  private var directories: [String: ScanResult] = [:]
+  /// Folder listings are taken from the session when made at or after this time: since the document was opened
+  /// again or a resource it shows changed.
+  private var listedSince = Date()
   private var directoryTasks: [String: Task<ScanResult, Error>] = [:]
   private var loaded: Set<String> = []
   private var generation = UUID()
-  public init(location: DocumentLocation, client: (any RemoteAssetServing)? = nil) { self.location = location; self.client = client }
+  public init(location: DocumentLocation, client: (any RemoteDocumentReading)? = nil) { self.location = location; self.client = client }
 
   public func begin() async throws {
     // Revalidate cached bytes when returning to a document, including resources from earlier pages.
@@ -34,16 +36,18 @@ public actor DocumentResources: DocumentResourceSource {
     _ = try await refresh()
     loaded = []; generation = UUID()
     for task in directoryTasks.values { task.cancel() }; directoryTasks.removeAll()
-    directories.removeAll()
+    listedSince = Date()
   }
 
   public func clear() async {
     generation = UUID()
     let pending = Array(directoryTasks.values)
     for task in pending { task.cancel() }
-    directoryTasks.removeAll(); directories.removeAll(); cache.removeAll(); loaded.removeAll()
+    directoryTasks.removeAll(); listedSince = Date(); cache.removeAll(); loaded.removeAll()
     for task in pending { _ = try? await task.value }
   }
+  /// The path a request names, refused when it leaves this folder or names a reserved one.
+  public nonisolated func path(of url: URL) throws -> String { try Self.normalized(url.path) }
   public static func normalized(_ path: String) throws -> String {
     let parts = try components(path)
     guard !parts.contains(where: { ReaderReservedNames.isReserved($0) }) else { throw HostError("Resource outside this folder.") }
@@ -60,9 +64,9 @@ public actor DocumentResources: DocumentResourceSource {
     }
     return parts.map { String(decoding: $0, as: UTF8.self) }
   }
+  /// The page's budget is the scheme handler's; this keeps what the page read so it can be checked again.
   public func data(at path: String, limit: Int = DocumentResources.resourceLimit) async throws -> Data {
     let path = try Self.normalized(path), token = generation
-    guard loaded.contains(path) || loaded.count < PreviewLimits.requests else { throw HostError("This page requests too many files.") }
     loaded.insert(path)
     if let value = cache[path] {
       guard value.data.count <= limit else { throw HostError("File exceeds the preview limit.") }
@@ -78,22 +82,17 @@ public actor DocumentResources: DocumentResourceSource {
       let absolute = (root == "/" ? "" : root) + "/" + path
       let parent = (absolute as NSString).deletingLastPathComponent
       let result: ScanResult
-      if let current = directories[parent] { result = current }
+      let task: Task<ScanResult, Error>
+      if let pending = directoryTasks[parent] { task = pending }
       else {
-        let task: Task<ScanResult, Error>
-        if let pending = directoryTasks[parent] { task = pending }
-        else {
-          let client = client
-          task = Task { try await client.list(source: source, path: parent) }
-          directoryTasks[parent] = task
-        }
-        do { result = try await withTaskCancellationHandler { try await task.value } onCancel: { task.cancel() } }
-        catch { if generation == token { directoryTasks.removeValue(forKey: parent) }; throw error }
-        guard generation == token else { throw CancellationError() }
-        directoryTasks.removeValue(forKey: parent)
-        if directories.count >= 64 || directories.values.reduce(0, { $0 + $1.files.count }) + result.files.count > 20_000 { directories.removeAll() }
-        directories[parent] = result
+        let client = client, since = listedSince
+        task = Task { try await client.listing(source: source, path: parent, notBefore: since) }
+        directoryTasks[parent] = task
       }
+      do { result = try await withTaskCancellationHandler { try await task.value } onCancel: { task.cancel() } }
+      catch { if generation == token { directoryTasks.removeValue(forKey: parent) }; throw error }
+      guard generation == token else { throw CancellationError() }
+      directoryTasks.removeValue(forKey: parent)
       guard let item = result.files.first(where: { $0.relativePath == absolute }), item.fileSize <= limit else {
         throw HostError("File missing or exceeds the preview limit.")
       }
@@ -104,12 +103,9 @@ public actor DocumentResources: DocumentResourceSource {
     }
     try Task.checkCancellation()
     guard generation == token else { throw CancellationError() }
-    // Evict bytes unrelated to this page before enforcing its aggregate budget.
+    // The cache keeps earlier pages' bytes only while there is room for a page's budget beside them.
     if cache.count >= PreviewLimits.requests || cache.values.reduce(0, { $0 + $1.data.count }) + value.data.count > Self.sessionLimit {
       cache = cache.filter { loaded.contains($0.key) }
-    }
-    guard cache.values.reduce(0, { $0 + $1.data.count }) + value.data.count <= Self.sessionLimit else {
-      throw HostError("Page resources exceed 64 MiB.")
     }
     cache[path] = value
     return value.data
@@ -145,7 +141,7 @@ public actor DocumentResources: DocumentResourceSource {
     for path in paths where cache[path]?.stamp != stamps[path] {
       cache.removeValue(forKey: path); changed = true
     }
-    if changed { directories.removeAll() }
+    if changed { listedSince = Date() }
     return (changed, commentPath.flatMap { stamps[$0] })
   }
   /// Opens `path` below `root` for reading, each component with O_NOFOLLOW and the last with O_NONBLOCK, so a symbolic

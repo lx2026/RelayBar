@@ -9,7 +9,6 @@ let package = Package(
         .library(name: "Composition", targets: ["Composition", "CompositionUI"]),
         .library(name: "PreviewSupport", targets: ["PreviewSupport"]),
         .library(name: "CompositionFixtures", targets: ["CompositionFixtures"]),
-        .library(name: "RemoteFileProtocol", targets: ["RemoteFileProtocol"]),
         .library(name: "AssetGrouping", targets: ["AssetGrouping"]),
         .library(name: "MarkdownRendering", targets: ["MarkdownRendering"]),
         .library(name: "HouseStyle", targets: ["HouseStyle"]),
@@ -29,7 +28,6 @@ let package = Package(
         .systemLibrary(name: "CZlib"),
         .target(name: "PreviewSupport", dependencies: ["Composition", "CZlib"]),
         .target(name: "CompositionFixtures", dependencies: ["Composition", "PreviewSupport", "HouseStyle"], resources: [.copy("PNG")]),
-        .target(name: "RemoteFileProtocol", dependencies: ["DocumentReview"]),
         .target(name: "AssetGrouping", dependencies: ["PreviewSupport", "ReaderCore"]),
         .target(name: "MarkdownRendering", dependencies: [
             .product(name: "cmark-gfm", package: "swift-cmark"),
@@ -37,7 +35,7 @@ let package = Package(
             .product(name: "Highlighter", package: "HighlighterSwift"),
             .product(name: "SwiftMath", package: "SwiftMath")
         ]),
-        .testTarget(name: "CompositionTests", dependencies: ["Composition", "CompositionUI", "CompositionFixtures", "PreviewSupport", "RemoteFileProtocol", "AssetGrouping", "HouseStyle", "ReaderCore"]),
+        .testTarget(name: "CompositionTests", dependencies: ["Composition", "CompositionUI", "CompositionFixtures", "PreviewSupport", "AssetGrouping", "HouseStyle", "ReaderCore"]),
         // The reader's extension points, shared by both apps. Checked strictly for concurrency, as the mobile app is.
         .target(name: "ReaderCore", dependencies: ["Composition", "PreviewSupport", "DocumentReview", "HouseStyle"],
                 swiftSettings: [.enableExperimentalFeature("StrictConcurrency")]),

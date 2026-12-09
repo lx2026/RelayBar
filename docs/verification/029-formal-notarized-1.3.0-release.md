@@ -36,7 +36,7 @@ the project website presents the same version.
 - [GitHub Actions run 30601660334](https://github.com/lx2026/RelayBar/actions/runs/30601660334)
   passed against the tagged release commit.
 - The opt-in live Remote Files test listed `/` through the app-owned SSH
-  session against `spark-422e.local` in 5.85 seconds.
+  session against `example-host.local` in 5.85 seconds.
 
 ## Artifact verification
 

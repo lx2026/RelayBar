@@ -1,5 +1,5 @@
 import AppKit
-import RemoteFileProtocol
+import RemoteHostContracts
 import Composition
 import ReaderCore
 import XCTest
@@ -30,7 +30,7 @@ final class MediaFeatureTests: XCTestCase {
         let provider = MediaRemoteFixture(download: { _ in local }, cached: local)
         // The helper-backed readers come and go; file access and playback must not notice.
         let helperFeatures: Set<String> = ["remote/thumbnails", "remote/metadata-helper"]
-        let fixed = FixedRemoteSession(PartialRemoteSession(files: provider, previews: provider))
+        let fixed = SessionDoubles(files: provider, previews: provider)
         var operations = ReaderMediaOperations()
         operations.metadata = { photo, client, preview, reader in
             let value = await ImageMetadataReader.read(photo: photo, remoteClient: client, remotePreview: preview, videoMetadata: reader)
@@ -216,7 +216,7 @@ final class MediaFeatureTests: XCTestCase {
     /// document text, then PDF text, then prompts. Every source is taken out and put back in the reverse order.
     func testEachListBuiltFromContributionsKeepsItsDeclaredOrder() async throws {
         let provider = MediaRemoteFixture()
-        let fixed = FixedRemoteSession(PartialRemoteSession(files: provider, previews: provider))
+        let fixed = SessionDoubles(files: provider, previews: provider)
         let features = ReaderComposition(remoteSession: fixed)
         try await features.start()
         let runtime = features.runtime, remote = features.remoteRealm
@@ -238,7 +238,7 @@ final class MediaFeatureTests: XCTestCase {
     func testRemoteMetadataAndWarmThumbnailsStopAtOnceWhenTheSessionEnds() async throws {
         let gate = mediaGate(), local = try photo(), provider = MediaRemoteFixture()
         addTeardownBlock { await gate.releaseAll() }
-        let fixed = FixedRemoteSession(PartialRemoteSession(files: provider, previews: provider))
+        let fixed = SessionDoubles(files: provider, previews: provider)
         var photo = local
         photo.remote = RemoteAssetReference(source: HostSource(id: String(repeating: "a", count: 64), name: "Media fixture"),
             listingID: UUID(), entry: HostEntry(name: local.name, path: "/media/" + local.name, directory: false, size: local.fileSize, modified: "1"))
@@ -304,8 +304,8 @@ private struct MediaRemoteFixture: RemoteFileReading, RemotePreviewServing {
     func cachedMedia(_ photo: PhotoItem) async -> PhotoItem? { cached }
     func companionText(_ photo: PhotoItem) async -> [HostCompanionText] { [] }
     func pin(_ photo: PhotoItem?) async {}
-    func preview(_ photo: PhotoItem, pixels: Int, priority: Int) async throws -> HostAssetResult {
-        var result = HostAssetResult()
+    func preview(_ photo: PhotoItem, pixels: Int, priority: Int) async throws -> HostPreview {
+        var result = HostPreview()
         result.metadata = ["Dimensions": "1 × 1"]
         result.image = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl2+XQAAAAASUVORK5CYII=")!
         return result

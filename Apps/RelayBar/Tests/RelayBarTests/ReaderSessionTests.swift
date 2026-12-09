@@ -1,4 +1,4 @@
-import RemoteFileProtocol
+import RemoteHostContracts
 import Foundation
 import XCTest
 @testable import ReaderKit
@@ -31,8 +31,8 @@ final class ReaderSessionTests: XCTestCase {
     /// host RelayBar does not keep is refused.
     func testTheHomeFolderComesOverSFTPOnAHostWithTheHelper() async throws {
         let fixture = try fixture()
-        let session = fixture.broker.openSession { _ in }
-        let client = RelayRemoteClient(kinds: BuiltInKinds.catalog, host: session, cacheRoot: fixture.root.appendingPathComponent("cache"))
+        let session = fixture.broker.openSession()
+        let client = RelayRemoteClient(kinds: BuiltInKinds.catalog, host: RemoteHost(session), cacheRoot: fixture.root.appendingPathComponent("cache"))
         let home = try await client.home(fixture.source)
         XCTAssertEqual(home, "/home/fixture")
         let actions = await fixture.service.actions
@@ -41,7 +41,7 @@ final class ReaderSessionTests: XCTestCase {
             _ = try await session.home(sourceID: String(repeating: "0", count: 64))
             XCTFail("A host RelayBar does not keep was asked")
         } catch {
-            XCTAssertEqual((error as? HostError)?.message, "Choose a saved host.")
+            XCTAssertEqual(error.message, "Choose a saved host.")
         }
         await client.shutdown()
         session.close()
@@ -49,9 +49,8 @@ final class ReaderSessionTests: XCTestCase {
 
     func testTheReaderListsFetchesSearchesCommentsAndDeletesThroughTheBrokerInProcess() async throws {
         let fixture = try fixture()
-        var ended: [String] = []
-        let session = fixture.broker.openSession { ended.append($0.localizedDescription) }
-        let client = RelayRemoteClient(kinds: BuiltInKinds.catalog, host: session, cacheRoot: fixture.root.appendingPathComponent("cache"))
+        let session = fixture.broker.openSession()
+        let client = RelayRemoteClient(kinds: BuiltInKinds.catalog, host: RemoteHost(session), cacheRoot: fixture.root.appendingPathComponent("cache"))
 
         // Listing opens the library the reader searches and comments in.
         let listed = try await client.openReviewLibrary(source: fixture.source, path: "/docs")
@@ -63,8 +62,10 @@ final class ReaderSessionTests: XCTestCase {
         let local = try await client.resolve(notes)
         XCTAssertEqual(try String(contentsOf: local.url, encoding: .utf8), "# Notes")
         XCTAssertTrue(local.url.path.hasPrefix(fixture.root.appendingPathComponent("cache").path))
-        let left = try FileManager.default.subpathsOfDirectory(atPath: fixture.service.folder.path)
-        XCTAssertEqual(left, [], "the original was moved, not copied, and the service's folder for it removed")
+        let originals = await fixture.service.originals
+        let copied = try XCTUnwrap(originals.last)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: copied.deletingLastPathComponent().path),
+                       "the original was moved, not copied, and the private folder made for it removed")
 
         let found = try await client.searchLibrary(library, query: "notes")
         XCTAssertEqual(found.nameHits.map(\.photo.name), ["notes.md"])
@@ -82,15 +83,14 @@ final class ReaderSessionTests: XCTestCase {
 
         let actions = await fixture.service.actions
         XCTAssertEqual(actions.filter { $0 != "stat" }, ["list", "search", "readComments", "saveComments", "readComments", "deleteBatch"])
-        XCTAssertTrue(ended.isEmpty)
         await client.shutdown()
         session.close()
     }
 
     func testClosingTheSessionStopsItsWorkAndForgetsItsLibraries() async throws {
         let fixture = try fixture()
-        let session = fixture.broker.openSession { _ in XCTFail("The reader ended it; it is not told") }
-        let client = RelayRemoteClient(kinds: BuiltInKinds.catalog, host: session)
+        let session = fixture.broker.openSession()
+        let client = RelayRemoteClient(kinds: BuiltInKinds.catalog, host: RemoteHost(session))
         let opened = try await client.openReviewLibrary(source: fixture.source, path: "/docs")
         let library = try XCTUnwrap(opened.reviewLibrary)
         let source = fixture.source
@@ -131,6 +131,8 @@ actor ScriptedReaderService: RemoteFileServing {
     /// What the host holds after uploads, by name; an upload without replacing refuses a name that is here.
     private(set) var remoteNames: Set<String> = ["notes.md", "a.jpg"]
     private(set) var uploads: [String] = []
+    /// Where each original the reader asked for was written.
+    private(set) var originals: [URL] = []
     private var failures = 0
     private var holdsUploads = false
 
@@ -188,10 +190,19 @@ actor ScriptedReaderService: RemoteFileServing {
     }
 
     func list(server: RemoteServer, path: String) async throws -> [RemoteFileEntry] { [] }
-    func download(server: RemoteServer, entry: RemoteFileEntry, to destination: URL,
+    /// An original the reader asked for (`maximumBytes` given) is written as the file's own text; any other copy is
+    /// counted and written as a copy.
+    func download(server: RemoteServer, entry: RemoteFileEntry, to destination: URL, maximumBytes: Int64?,
                   progress: @escaping @Sendable (Int64) -> Void) async throws {
+        if maximumBytes != nil {
+            originals.append(destination)
+            try Data((entry.name == "notes.md" ? "# Notes" : "jpg").utf8).write(to: destination)
+            return
+        }
         actions.append("download")
-        if let transfers { return try await transfers.download(server: server, entry: entry, to: destination, progress: progress) }
+        if let transfers {
+            return try await transfers.download(server: server, entry: entry, to: destination, maximumBytes: nil, progress: progress)
+        }
         if entry.isDirectory {
             try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: true)
             try Data("inside".utf8).write(to: destination.appendingPathComponent("inside.txt"))
@@ -206,7 +217,7 @@ actor ScriptedReaderService: RemoteFileServing {
         let name = localFile.lastPathComponent
         actions.append("upload"); uploads.append("\(remoteDirectory)/\(name)\(replaceExisting ? " replacing" : "")")
         let size = Int64((try? localFile.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
-        update(RemoteUploadUpdate(phase: .staging, completedBytes: size / 2, totalBytes: size))
+        update(RemoteUploadUpdate(completedBytes: size / 2, totalBytes: size))
         if holdsUploads {
             holding = true
             do { try await Task.sleep(for: .seconds(60)) } catch { cancelled += 1; throw error }
@@ -214,16 +225,7 @@ actor ScriptedReaderService: RemoteFileServing {
         if failures > 0 { failures -= 1; throw RemoteFileError.commandFailed("Permission denied") }
         if remoteNames.contains(name), !replaceExisting { throw RemoteFileError.uploadConflict }
         remoteNames.insert(name)
-        update(RemoteUploadUpdate(phase: .publishing, completedBytes: size, totalBytes: size, isStagingComplete: true))
+        update(RemoteUploadUpdate(completedBytes: size, totalBytes: size))
     }
 
-    /// The original as the SFTP service leaves it: alone in a folder of its own.
-    func prepareOriginal(server: RemoteServer, entry: RemoteFileEntry, maximumBytes: Int64,
-                         progress: @escaping @Sendable (Int64) -> Void) async throws -> URL {
-        let directory = folder.appendingPathComponent(UUID().uuidString)
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        let file = directory.appendingPathComponent(entry.name)
-        try Data((entry.name == "notes.md" ? "# Notes" : "jpg").utf8).write(to: file)
-        return file
-    }
 }

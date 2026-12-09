@@ -1,7 +1,7 @@
 // Exercises the real /usr/bin/ssh and /usr/bin/sftp paths against a throwaway
 // loopback sshd. Skipped unless RELAYBAR_LOOPBACK_SSH_DIR points at that setup.
 import Foundation
-import RemoteFileProtocol
+import RemoteHostContracts
 import XCTest
 @testable import ReaderKit
 @testable import RelayBar
@@ -52,7 +52,7 @@ final class LiveLoopbackTests: XCTestCase {
         _ = try catalog.add(name: "Loopback", sshHost: "127.0.0.1")
         let broker = RemoteFileBroker(catalog: catalog, tunnels: { [] }, makeService: { service })
         defer { broker.stop() }
-        let session = broker.openSession { _ in }
+        let session = broker.openSession()
         let sourceID = try XCTUnwrap(session.catalog().sources.first?.id)
         let listing = try await session.list(sourceID: sourceID, path: root.path, openLibrary: true, recheck: false)
         let library = try XCTUnwrap(listing.libraryID, "Missing library")
@@ -86,8 +86,8 @@ final class LiveLoopbackTests: XCTestCase {
         let server = try catalog.add(name: "Loopback", sshHost: "127.0.0.1")
         let broker = RemoteFileBroker(catalog: catalog, tunnels: { [] }, makeService: { service })
         let source = broker.source(server)
-        let session = broker.openSession { _ in }
-        let client = RelayRemoteClient(kinds: BuiltInKinds.catalog, host: session, cacheRoot: root.appendingPathComponent("cache"))
+        let session = broker.openSession()
+        let client = RelayRemoteClient(kinds: BuiltInKinds.catalog, host: RemoteHost(session), cacheRoot: root.appendingPathComponent("cache"))
         defer { session.close(); broker.stop(); service.shutdown() }
         let home = try await client.home(source)
         XCTAssertTrue(home.hasPrefix("/"))
@@ -138,8 +138,8 @@ final class LiveLoopbackTests: XCTestCase {
             let server = try catalog.add(name: "Loopback", sshHost: "127.0.0.1")
             let broker = RemoteFileBroker(catalog: catalog, tunnels: { [] }, makeService: { service })
             let source = broker.source(server)
-            let session = broker.openSession { _ in }
-            let client = RelayRemoteClient(kinds: BuiltInKinds.catalog, host: session, cacheRoot: root.appendingPathComponent("cache-\(helper)"))
+            let session = broker.openSession()
+            let client = RelayRemoteClient(kinds: BuiltInKinds.catalog, host: RemoteHost(session), cacheRoot: root.appendingPathComponent("cache-\(helper)"))
             let listed = try await client.openReviewLibrary(source: source, path: root.path)
             XCTAssertEqual(listed.limitedHost, helper == "ssh-no-python-fixture")
             XCTAssertEqual(Set(listed.files.map { Array($0.name.utf8) }), onDisk, helper)
@@ -178,17 +178,17 @@ final class LiveLoopbackTests: XCTestCase {
             let server = try catalog.add(name: "Loopback", sshHost: "127.0.0.1")
             let broker = RemoteFileBroker(catalog: catalog, tunnels: { [] }, makeService: { service })
             let source = broker.source(server)
-            let session = broker.openSession { _ in }
-            let client = RelayRemoteClient(kinds: BuiltInKinds.catalog, host: session, cacheRoot: root.appendingPathComponent("cache-\(sftp)"))
+            let session = broker.openSession()
+            let client = RelayRemoteClient(kinds: BuiltInKinds.catalog, host: RemoteHost(session), cacheRoot: root.appendingPathComponent("cache-\(sftp)"))
             let listed = try await client.openReviewLibrary(source: source, path: root.path)
             XCTAssertTrue(listed.limitedHost, sftp)
             XCTAssertEqual(Set(listed.files.map { Array($0.name.utf8) }), Set(names.map { Array($0.utf8) }), sftp)
             var outcome: [String] = []
-            do { _ = try await service.loadPath(server: server, path: root.path + "/gone.md"); outcome.append("listed") }
+            do { _ = try await service.statFile(server: server, path: root.path + "/gone.md"); outcome.append("listed") }
             catch { outcome.append(String(describing: error)) }
             let doomed = root.appendingPathComponent("doomed-\(sftp).md")
             try Data("x".utf8).write(to: doomed)
-            guard case .file(let entry) = try await service.loadPath(server: server, path: doomed.path) else {
+            guard let entry = try await service.statFile(server: server, path: doomed.path) else {
                 return XCTFail("Not a file")
             }
             try FileManager.default.removeItem(at: doomed)
@@ -199,7 +199,7 @@ final class LiveLoopbackTests: XCTestCase {
             session.close(); broker.stop(); service.shutdown()
         }
         XCTAssertEqual(outcomes["sftp-locale-fixture"], outcomes["sftp-fixture"])
-        XCTAssertEqual(outcomes["sftp-fixture"]?.first, String(describing: RemoteFileError.commandFailed("The remote path wasn’t found.")))
+        XCTAssertEqual(outcomes["sftp-fixture"]?.first, String(describing: RemoteFileError.notFound))
         // The host side saw the character type the sftp child was given: the command line cannot stop SendEnv.
         let seen = try String(contentsOf: hostEnvironment, encoding: .utf8)
         XCTAssertTrue(seen.contains("LC_CTYPE=C.UTF-8"), seen)
@@ -296,7 +296,7 @@ final class LiveLoopbackTests: XCTestCase {
             let server = try catalog.add(name: "Loopback", sshHost: "127.0.0.1")
             let broker = RemoteFileBroker(catalog: catalog, tunnels: { [] }, makeService: { service })
             let source = broker.source(server)
-            let session = broker.openSession { _ in }
+            let session = broker.openSession()
             func delete(_ root: String, _ listed: String, _ path: String) async throws -> [HostDeleteOutcome] {
                 let listing = try await session.list(sourceID: source.id, path: listed, openLibrary: false, recheck: false)
                 XCTAssertEqual(listing.limited, ssh == "ssh-no-python-fixture")

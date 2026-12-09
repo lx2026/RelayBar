@@ -167,7 +167,21 @@ case "$host" in
 esac
 
 case "$host" in
-    listing|shared)
+    sharedheld-*)
+        # A copy that runs until the test creates /tmp/<host>.release, so other hosts can be called between its steps.
+        case "$command" in
+        get*)
+            mkdir -p "$(dirname "$local_path")"
+            printf 'downloaded' > "$local_path"
+            while [ ! -e "/tmp/$host.release" ]; do /bin/sleep 0.02; done
+            ;;
+        *)
+            printf '%s\n' '-rw-r--r-- 1 alice staff 12 Jul 29 12:00 report.txt'
+            printf '%s\n' 'drwxr-xr-x 2 alice staff 64 Jul 29 12:01 output'
+            ;;
+        esac
+        ;;
+    listing|shared|shared[0-9])
         case "$command" in
         get*)
             mkdir -p "$(dirname "$local_path")"
@@ -180,7 +194,7 @@ case "$host" in
         esac
         ;;
     directfile)
-        printf '%s\n' '-rw-r--r-- 1 linxy97 staff 4096 Aug 3 20:30 /home/linxy97/workspace/2026/youtube-video-transcript/TRANSCRIPTION_LEARNINGS.md'
+        printf '%s\n' '-rw-r--r-- 1 reader staff 4096 Aug 3 20:30 /home/reader/workspace/2026/notes/PROJECT_LEARNINGS.md'
         ;;
     sharedslow)
         case "$command" in

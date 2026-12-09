@@ -1,4 +1,4 @@
-import RemoteFileProtocol
+import RemoteHostContracts
 import AppKit
 import DocumentReview
 import HouseStyle
@@ -419,8 +419,8 @@ final class DocumentPreviewTests: XCTestCase {
   @MainActor func testComposedRemoteDocumentFreezesWithoutAuthorityAndReloadsAfterReconnect() async throws {
     QuietWindow.prepareTestProcess()
     let root = try root(), fixture = DocumentBrokerFixture(root: root)
-    let link = ReaderRemoteLink(host: fixture.host)
-    let features = ReaderComposition(link: link)
+    let offer = HostOffer(fixture.host)
+    let features = ReaderComposition(offer: offer), link = features.link
     _ = try await features.client.catalog()
     let source = HostSource(id: String(repeating: "d", count: 64), name: "Documents")
     let listing = try await features.client.list(source: source, path: "/project")
@@ -431,7 +431,7 @@ final class DocumentPreviewTests: XCTestCase {
     defer { window.contentView = nil }
     features.showDocument(photo, path: "report.html", location: .remote(source, "/project"))
     try await waitFor(renderer, "window.result === 42")
-    await fixture.disconnect()
+    offer.withdraw()
     await renderer.refresh()
     await link.settle()
     XCTAssertFalse(link.isConnected)
@@ -447,7 +447,7 @@ final class DocumentPreviewTests: XCTestCase {
     try await Task.sleep(for: .milliseconds(100))
     let failedRetryRetained = try await renderer.webView.evaluateJavaScript("window.result") as? Int
     XCTAssertEqual(failedRetryRetained, 42, "A failed explicit reconnect must retain the last-good page")
-    await fixture.reconnect(); await fixture.changeData()
+    offer.restore(); await fixture.changeData()
     _ = try await features.client.catalog()
     features.showDocument(photo, path: "report.html", location: .remote(source, "/project"))
     try await waitFor(renderer, "window.result === 99")
@@ -461,7 +461,7 @@ final class DocumentPreviewTests: XCTestCase {
     let root = try root(), fixture = DocumentBrokerFixture(root: root)
     await fixture.put("rows.tsv", Data("city\tcount\nHarbour\t3\n".utf8))
     await fixture.put("cells.ipynb", Data(###"{"cells":[{"cell_type":"markdown","source":["## From the host"]}]}"###.utf8))
-    let features = ReaderComposition(link: ReaderRemoteLink(host: fixture.host))
+    let features = ReaderComposition(host: fixture.host)
     _ = try await features.client.catalog()
     let source = HostSource(id: String(repeating: "d", count: 64), name: "Documents")
     let listing = try await features.client.list(source: source, path: "/project")
@@ -494,7 +494,7 @@ final class DocumentPreviewTests: XCTestCase {
     let big = Data(("a,b\n" + String(repeating: "1,2\n", count: StructuredPreview.limit / 4 + 1)).utf8)
     await fixture.put("rows.csv", small)
     await fixture.put("late.csv", small)
-    let features = ReaderComposition(link: ReaderRemoteLink(host: fixture.host))
+    let features = ReaderComposition(host: fixture.host)
     _ = try await features.client.catalog()
     let source = HostSource(id: String(repeating: "d", count: 64), name: "Documents")
     let listing = try await features.client.list(source: source, path: "/project")
@@ -587,9 +587,8 @@ private actor HandoverFixture {
   var fetches: [String] = []
   let files = ["page.html": Data("<h1>Second</h1>".utf8), "secret.txt": Data("second secret".utf8)]
   init(root: URL) { self.root = root }
-  nonisolated var host: HostFixture {
-    HostFixture(list: { _, _, _, _ in await self.listing() }, stats: { _, paths in await self.stats(paths) },
-                fetch: { _, name, _, directory, _ in try await self.fetch(name, into: directory) })
+  nonisolated var host: RemoteHost {
+    RemoteHost.doubles(browsing: BrowsingDouble(list: { _, _, _, _ in await self.listing() }, stats: { _, paths in await self.stats(paths) }), transfers: TransferDouble(fetch: { _, name, _, directory, _ in try await self.fetch(name, into: directory) }))
   }
   private func listing() -> HostListing {
     HostListing(id: UUID(), entries: files.keys.sorted().map {
@@ -640,16 +639,16 @@ actor DocumentBrokerFixture {
   func entry(_ name: String) -> HostEntry {
     HostEntry(name: name, path: "/project/" + name, directory: false, size: Int64(files[name]!.count), modified: "0", fingerprint: name + "-\(name == "data.json" ? version : versions[name, default: 0])")
   }
-  nonisolated var host: HostFixture {
-    HostFixture(catalog: {
+  nonisolated var host: RemoteHost {
+    RemoteHost.doubles(catalog: CatalogDouble(catalog: {
       try await self.online()
       return .fixture([HostSource(id: String(repeating: "d", count: 64), name: "Documents")])
-    }, list: { _, _, _, _ in
+    }), browsing: BrowsingDouble(list: { _, _, _, _ in
       try await self.online()
       return HostListing(id: UUID(), entries: await self.entries())
-    }, stats: { _, paths in try await self.stats(paths) }, fetch: { _, name, _, directory, _ in try await self.fetch(name, into: directory) })
+    }, stats: { _, paths in try await self.stats(paths) }), transfers: TransferDouble(fetch: { _, name, _, directory, _ in try await self.fetch(name, into: directory) }))
   }
-  private func online() throws { if offline { throw HostError("Disconnected", sessionFailure: .unavailable) } }
+  private func online() throws { if offline { throw HostError("Disconnected", reason: .ended) } }
   private func entries() -> [HostEntry] { files.keys.sorted().map(entry) }
   private func fetch(_ name: String, into directory: URL) async throws -> URL {
     try online()

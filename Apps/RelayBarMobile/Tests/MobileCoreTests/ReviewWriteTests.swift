@@ -77,8 +77,20 @@ private struct FixtureSigner: SSHSigner {
   let document = try await Format.html.render(path: path, file: .init(stamp: adapter.stat(path), data: bytes, date: Date()))
   let model = ReaderComments()
   let preview = try await HTMLPreview(path: path, html: document.source, files: adapter, scripts: false, internet: false, comments: model)
-  preview.onReady = { web in await model.attach(web, document: document, literal: false, files: adapter) }
+  let (attached, attaching) = AsyncStream.makeStream(of: Void.self)
+  preview.onReady = { web in
+    await model.attach(web, document: document, literal: false, files: adapter)
+    attaching.yield()
+  }
   try await preview.load()
+  // Waits for the comments script to be attached, then for the page to report the selection; the limit only catches
+  // a hang, since a loaded Mac can take WebKit several seconds.
+  let guardTask = Task {
+    try? await Task.sleep(for: .seconds(60))
+    attaching.finish()
+  }
+  for await _ in attached { break }
+  guardTask.cancel()
   while model.selection == nil {
     _ = try? await preview.web.callAsyncJavaScript("""
       const text = document.querySelector('p').firstChild;

@@ -1,6 +1,6 @@
 import DocumentReview
 import Foundation
-import RemoteFileProtocol
+import RemoteHostContracts
 
 /// `RelayBar --check-remote-files <ssh-host> <remote-folder>`: the reader's remote file work against one host, from a
 /// terminal, without starting the app. It goes through a broker session made the way the reader's is, over a host
@@ -37,7 +37,7 @@ enum RemoteFilesCheck {
                     print: @escaping (String) -> Void) async -> Bool {
         let catalog = RemoteServerCatalog(defaults: nil)
         let broker = makeService.map { RemoteFileBroker(catalog: catalog, makeService: $0) } ?? RemoteFileBroker(catalog: catalog)
-        let session = broker.openSession { _ in }
+        let session = broker.openSession()
         let local = FileManager.default.temporaryDirectory.appendingPathComponent("relaybar-check-\(UUID())", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: local) }
         var steps = Steps(print: print)
@@ -184,9 +184,9 @@ enum RemoteFilesCheck {
             String(format: "%.2f s", Date().timeIntervalSince(start))
         }
 
-        /// The error on one line: a service's message may span several.
+        /// The error on one line: a service's message may span several. RelayBar's refusals read as their message.
         private static func message(_ error: Error) -> String {
-            ((error as? HostError)?.message ?? error.localizedDescription)
+            error.localizedDescription
                 .split(whereSeparator: \.isNewline).joined(separator: " ")
         }
     }

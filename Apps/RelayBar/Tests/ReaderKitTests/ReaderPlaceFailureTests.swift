@@ -44,7 +44,7 @@ final class ReaderNearerEntryTests: XCTestCase {
   func testTheReadersTreeWithAHostRefusesNoEntry() async throws {
     let preferences = FileManager.default.temporaryDirectory.appendingPathComponent("nearer-\(UUID()).json")
     defer { try? FileManager.default.removeItem(at: preferences) }
-    let reader = ReaderComposition(preferencesURL: preferences, remoteSession: FixedRemoteSession(PartialRemoteSession()))
+    let reader = ReaderComposition(preferencesURL: preferences, remoteSession: SessionDoubles())
     try await reader.start()
     await reader.runtime.settled()
     let refused = reader.runtime.statuses.compactMap { status -> String? in
@@ -65,7 +65,7 @@ final class ReaderFirstPaintTests: XCTestCase {
   func testAdditionsAreKnownBeforeAnythingLoadsAndHoldWhileTheTreeLoads() async throws {
     let preferences = FileManager.default.temporaryDirectory.appendingPathComponent("first-paint-\(UUID()).json")
     defer { try? FileManager.default.removeItem(at: preferences) }
-    let reader = ReaderComposition(preferencesURL: preferences, remoteSession: FixedRemoteSession(PartialRemoteSession()))
+    let reader = ReaderComposition(preferencesURL: preferences, remoteSession: SessionDoubles())
     let moreImages = KindAddition.moreImages.id
     XCTAssertTrue(reader.runtime.placements.isEmpty, "nothing planned yet")
     XCTAssertTrue(reader.activeAdditions().contains(moreImages))

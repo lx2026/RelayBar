@@ -1,6 +1,6 @@
 import DocumentReview
 import AppKit
-import RemoteFileProtocol
+import RemoteHostContracts
 import SwiftUI
 import XCTest
 import WebKit
@@ -12,12 +12,12 @@ import WebKit
     let root = try makeSearchLibrary(self, [:])
     let peer = ReviewPeer(root, names: true)
     let client = RelayRemoteClient(kinds: BuiltInKinds.catalog, host: peer.host, cacheRoot: root)
-    let composition = ReaderComposition(preferencesURL: root.appendingPathComponent("prefs.json"), remoteSession: FixedRemoteSession(client))
+    let composition = ReaderComposition(preferencesURL: root.appendingPathComponent("prefs.json"), remoteSession: SessionDoubles(client))
     let (store, catalog) = try await openSearchStore(self, root, composition: composition)
     defer { withExtendedLifetime(catalog) {} }
     await store.refreshRemoteLocations()
     let choices = try await store.quickOpenRows("")
-    let location = try XCTUnwrap(choices.first { $0.id == "remote:docs" })
+    let location = try XCTUnwrap(choices.first { $0.id == "remote:" + UUID.named("docs").uuidString })
     store.openQuickRow(location)
     try await waitUntil { store.remoteFolders?.reviewLibrary != nil && !store.isScanning }
 
@@ -53,7 +53,7 @@ import WebKit
     let root = try makeSearchLibrary(self, [:])
     let fixture = ReviewPeer(root)
     let client = RelayRemoteClient(kinds: BuiltInKinds.catalog, host: fixture.host, cacheRoot: root.appendingPathComponent("cache"))
-    let session = FixedRemoteSession(client)
+    let session = SessionDoubles(client)
     let composition = ReaderComposition(preferencesURL: root.appendingPathComponent("prefs.json"), remoteSession: session)
     let (store, catalog) = try await openSearchStore(self, root, composition: composition)
     await store.openRemote(RemoteSearchTests.source, path: "/docs")
@@ -161,16 +161,14 @@ private actor ReviewPeer {
     revision += 1
   }
 
-  nonisolated var host: HostFixture {
-    HostFixture(catalog: {
+  nonisolated var host: RemoteHost {
+    RemoteHost.doubles(catalog: CatalogDouble(catalog: {
       .fixture([RemoteSearchTests.source], locations: [HostLocation(id: "docs", source: RemoteSearchTests.source, path: "/docs")])
-    }, list: { _, path, openLibrary, _ in await self.list(path, openLibrary) }, stats: { _, paths in await self.stats(paths) },
-    fetch: { _, name, _, directory, _ in
+    }), browsing: BrowsingDouble(list: { _, path, openLibrary, _ in await self.list(path, openLibrary) }, stats: { _, paths in await self.stats(paths) }), transfers: TransferDouble(fetch: { _, name, _, directory, _ in
       let file = directory.appendingPathComponent(name)
       try Data(self.doc.utf8).write(to: file)
       return file
-    }, names: { try await self.names($0) }, search: { try await self.search($0, $1) },
-    comments: { try await self.comments($0, $1, $2, $3) })
+    }), review: ReviewDouble(names: { try await self.names($0) }, search: { try await self.search($0, $1) }, comments: { try await self.comments($0, $1, $2, $3) }))
   }
   private var entry: HostEntry {
     HostEntry(name: "plan.md", path: names ? "/docs/one/two/three/plan.md" : "/docs/nested/plan.md", directory: false,

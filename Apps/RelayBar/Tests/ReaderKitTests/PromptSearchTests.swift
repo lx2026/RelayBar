@@ -1,4 +1,4 @@
-import RemoteFileProtocol
+import RemoteHostContracts
 import Composition
 import PreviewSupport
 import ReaderCore
@@ -145,7 +145,7 @@ final class PromptSearchTests: XCTestCase {
     }
 
     func testThePluginsNodesAreOnThisMacAndInTheRemoteRealm() async throws {
-        let composition = ReaderComposition(remoteSession: FixedRemoteSession(PartialRemoteSession()))
+        let composition = ReaderComposition(remoteSession: SessionDoubles())
         try await composition.start()
         await composition.runtime.settled()
         let stamped = Set(composition.runtime.graph.nodes.filter { $0.plugin == ReaderPlugins.promptSearch.id }.map(\.id))
@@ -190,7 +190,7 @@ final class PromptSearchTests: XCTestCase {
         let photos = [remotePhoto("harbor.jpg"), remotePhoto("late.jpg")]
         let files = SearchFiles(texts: [photos[0].id: "golden harbor", photos[1].id: "golden hour"], calls: SearchCalls(),
                                 hold: { photo, _ in if photo.name == "late.jpg" { await gate.wait() } })
-        let session = FixedRemoteSession(PartialRemoteSession(files: files))
+        let session = SessionDoubles(files: files)
         let composition = ReaderComposition(remoteSession: session)
         try await composition.start()
         let feature = try SearchSourceProbe(composition.runtime, realm: "remote", "prompt-search")

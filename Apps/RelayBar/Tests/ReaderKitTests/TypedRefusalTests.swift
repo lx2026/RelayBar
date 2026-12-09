@@ -1,4 +1,4 @@
-import RemoteFileProtocol
+import RemoteHostContracts
 import Foundation
 import XCTest
 @testable import ReaderKit
@@ -19,6 +19,30 @@ final class TypedRefusalTests: XCTestCase {
 
   private func client(_ host: RefusingHost) -> RelayRemoteClient {
     RelayRemoteClient(kinds: BuiltInKinds.catalog, host: host.fixture, cacheRoot: scratch.appendingPathComponent("cache"))
+  }
+
+  // MARK: The seam's one error type
+
+  /// RelayBar lets only its refusal across. A call it reports cancelled reaches the reader as the reader's own
+  /// cancellation, which it never shows; any other refusal arrives as RelayBar gave it, reason and words.
+  func testACancelledCallReachesTheReaderAsItsOwnCancellationAndARefusalKeepsItsReason() async throws {
+    let cancelled = RelayRemoteClient(kinds: BuiltInKinds.catalog, host: .doubles(browsing: BrowsingDouble(home: { _ in
+      throw CancellationError()
+    })), cacheRoot: scratch.appendingPathComponent("cancelled"))
+    do { _ = try await cancelled.home(source); XCTFail("A cancelled call has no answer") }
+    catch { XCTAssertTrue(error is CancellationError, "\(error)") }
+    await cancelled.shutdown()
+
+    let busy = RelayRemoteClient(kinds: BuiltInKinds.catalog, host: .doubles(browsing: BrowsingDouble(home: { _ in
+      throw HostError("Every lane is in use.", reason: .busy)
+    })), cacheRoot: scratch.appendingPathComponent("busy"))
+    do { _ = try await busy.home(source); XCTFail("A refused call has no answer") }
+    catch {
+      let refusal = try XCTUnwrap(error as? HostError, "\(error)")
+      XCTAssertEqual(refusal.reason, .busy)
+      XCTAssertEqual(refusal.message, "Every lane is in use.")
+    }
+    await busy.shutdown()
   }
 
   // MARK: Delete after a stale listing
@@ -193,18 +217,11 @@ private actor RefusingHost {
   var deletes: [[HostDeleteTarget]] = []
   init(refusal: HostError, change: Change = .none) { self.refusal = refusal; self.change = change }
 
-  nonisolated var fixture: HostFixture {
-    HostFixture(
-      list: { _, path, _, _ in await self.list(path) },
-      fetch: { _, name, _, directory, _ in try await self.fetch(name, into: directory) },
-      preview: { _, _, _, _ in try await self.preview() },
-      change: { _, _, _, _ in try await self.mutate() },
-      delete: { _, targets in try await self.delete(targets) },
-      upload: { _, _, _ in try await self.transfer() },
-      download: { _, destination, _ in
+  nonisolated var fixture: RemoteHost {
+    RemoteHost.doubles(browsing: BrowsingDouble(list: { _, path, _, _ in await self.list(path) }), previews: PreviewDouble(preview: { _, _, _, _ in try await self.preview() }), mutations: MutationDouble(change: { _, _, _, _ in try await self.mutate() }, delete: { _, targets in try await self.delete(targets) }), transfers: TransferDouble(fetch: { _, name, _, directory, _ in try await self.fetch(name, into: directory) }, upload: { _, _, _ in try await self.transfer() }, download: { _, destination, _ in
         try await self.transfer()
         try Data("copy".utf8).write(to: destination)
-      })
+      }))
   }
 
   private func list(_ path: String) -> HostListing {
@@ -230,10 +247,10 @@ private actor RefusingHost {
     try Data("image-bytes!".utf8).write(to: file)
     return file
   }
-  private func preview() throws -> HostAssetResult {
+  private func preview() throws -> HostPreview {
     previews += 1
     if previews == 1 { throw refusal }
-    var result = HostAssetResult(); result.image = Data([1, 2, 3]); result.fingerprint = "preview"
+    var result = HostPreview(); result.image = Data([1, 2, 3]); result.fingerprint = "preview"
     return result
   }
   private func mutate() throws -> UUID? {

@@ -1,5 +1,4 @@
 import DocumentReview
-#if os(macOS)
 import Foundation
 
 public struct HostSource: Codable, Hashable, Identifiable, Sendable {
@@ -8,19 +7,60 @@ public struct HostSource: Codable, Hashable, Identifiable, Sendable {
   public let name: String
 }
 public struct HostLocation: Codable, Hashable, Identifiable, Sendable {
-  public init(id: String, source: HostSource, path: String) { self.id = id; self.source = source; self.path = path }
-  public let id: String
+  public init(id: UUID, source: HostSource, path: String) { self.id = id; self.source = source; self.path = path }
+  /// RelayBar's id for a remembered folder; a folder the reader names itself has a new one that RelayBar does not know.
+  public let id: UUID
   public let source: HostSource
   public let path: String
 }
 public struct HostEntry: Codable, Hashable, Sendable {
-  public init(name: String, path: String, directory: Bool, size: Int64, modified: String, fingerprint: String? = nil) { self.name = name; self.path = path; self.directory = directory; self.size = size; self.modified = modified; self.fingerprint = fingerprint }
+  public init(name: String, path: String, directory: Bool, size: Int64, modified: String, fingerprint: String? = nil) {
+    self.init(name: name, path: path, directory: directory, size: size, modified: modified, date: HostTime.parse(modified), fingerprint: fingerprint)
+  }
+  /// An entry whose time is already a date: the text shown and the date compared are made together, not parsed back.
+  public init(name: String, path: String, directory: Bool, size: Int64, modified: String, date: Date?, fingerprint: String? = nil) {
+    self.name = name; self.path = path; self.directory = directory; self.size = size; self.modified = modified
+    self.date = date; self.fingerprint = fingerprint
+  }
+  public init(from decoder: any Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.init(name: try container.decode(String.self, forKey: .name), path: try container.decode(String.self, forKey: .path),
+              directory: try container.decode(Bool.self, forKey: .directory), size: try container.decode(Int64.self, forKey: .size),
+              modified: try container.decode(String.self, forKey: .modified),
+              fingerprint: try container.decodeIfPresent(String.self, forKey: .fingerprint))
+  }
+  private enum CodingKeys: String, CodingKey { case name, path, directory, size, modified, fingerprint }
   public let name: String
   public let path: String
   public let directory: Bool
   public let size: Int64
+  /// The host's time as text, shown as it came.
   public let modified: String
+  /// The same time as a date, parsed once when the entry was made; nil when the text is not an ISO 8601 time.
+  public let date: Date?
   public var fingerprint: String? = nil
+}
+
+/// Remote listings give ISO 8601 times, with or without fractional seconds; six-digit fractions are read to the
+/// millisecond.
+public enum HostTime {
+  public static func parse(_ text: String) -> Date? {
+    if let date = fractional.date(from: text) { return date }
+    if let date = whole.date(from: text) { return date }
+    guard let dot = text.firstIndex(of: "."), let end = text[dot...].firstIndex(where: { !$0.isNumber && $0 != "." }) else { return nil }
+    let digits = text[text.index(after: dot)..<end]
+    return fractional.date(from: String(text[..<dot]) + "." + String(digits.prefix(3)) + String(text[end...]))
+  }
+  private static let fractional: ISO8601DateFormatter = {
+    let formatter = ISO8601DateFormatter()
+    formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+    return formatter
+  }()
+  private static let whole: ISO8601DateFormatter = {
+    let formatter = ISO8601DateFormatter()
+    formatter.formatOptions = [.withInternetDateTime]
+    return formatter
+  }()
 }
 public struct HostSearchHit: Codable, Sendable {
   public var entry: HostEntry
@@ -65,13 +105,9 @@ public struct HostDeleteOutcome: Codable, Sendable {
   public var path: String
   public var error: String?
 }
-/// Marks an error that ends the reader's session, such as RelayBar stopping, as opposed to one about a file.
-public enum HostSessionFailure: String, Codable, Sendable {
-  case unavailable
-}
 /// The hosts RelayBar knows and the folders it remembers.
 public struct HostCatalog: Sendable {
-  public init(sources: [HostSource], removableSources: [String], locations: [HostLocation], opened: [String: Date] = [:]) {
+  public init(sources: [HostSource], removableSources: [String], locations: [HostLocation], opened: [UUID: Date] = [:]) {
     self.sources = sources; self.removableSources = removableSources; self.locations = locations; self.opened = opened
   }
   public var sources: [HostSource]
@@ -79,7 +115,7 @@ public struct HostCatalog: Sendable {
   public var removableSources: [String]
   public var locations: [HostLocation]
   /// When each of `locations` was last opened, by its id; a folder remembered before RelayBar kept the time has none.
-  public var opened: [String: Date]
+  public var opened: [UUID: Date]
 }
 /// One folder as RelayBar listed it. Later calls name the listing to say which entries they mean.
 public struct HostListing: Sendable {
@@ -105,71 +141,26 @@ public enum HostChange: String, Sendable {
   case archive, restore
 }
 
-/// What RelayBar offers one reader session, as calls in this process. Every call is checked against the hosts
-/// RelayBar keeps and the listings it made; a path the reader names must be one RelayBar listed. A call that reaches a
-/// host runs as work the session owns: cancelling the caller cancels it, and closing the session cancels all of it. An
-/// error whose `sessionFailure` is set means the session is over; any other error is about the request.
-@MainActor public protocol RemoteFileHost: AnyObject, Sendable {
-  func catalog() async throws -> HostCatalog
-  /// The login's home folder on a saved host, as an absolute path. It lists nothing and opens no library.
-  func home(sourceID: String) async throws -> String
-  /// `recheck` tries the host's helper again even though this session found the host has no Python 3 (Refresh,
-  /// Retry). `openLibrary` grants search and comments below `path`.
-  func list(sourceID: String, path: String, openLibrary: Bool, recheck: Bool) async throws -> HostListing
-  func documentStats(sourceID: String, root: String, paths: [String]) async throws -> [HostEntry]
-  /// Moves a listed file, of at most 100 MiB, into `directory` and returns where it is.
-  func fetch(listingID: UUID, name: String, path: String, into directory: URL,
-             progress: @escaping @Sendable (Int64) -> Void) async throws -> URL
-  func preview(listingID: UUID, name: String, path: String, pixels: Int, fingerprint: String?) async throws -> HostAssetResult
-  /// Returns the record an archived asset is kept under.
-  func change(_ change: HostChange, sourceID: String, root: String, listingID: UUID, name: String, path: String,
-              recordID: UUID?) async throws -> UUID?
-  func archived(sourceID: String, root: String) async throws -> HostArchive
-  func delete(sourceID: String, root: String, targets: [HostDeleteTarget]) async throws -> [HostDeleteOutcome]
-  /// Puts one regular file into a listed folder. Without `replacing`, a remote item of the same name refuses it with
-  /// `RemoteFileRules.uploadConflict`. `progress` gets the bytes sent and the total.
-  func upload(_ file: URL, sourceID: String, folder: String, replacing: Bool,
-              progress: @escaping @Sendable (Int64, Int64?) -> Void) async throws
-  /// Copies a listed file or folder to `destination`, with no size limit; a folder has no total.
-  func download(sourceID: String, path: String, directory: Bool, to destination: URL,
-                progress: @escaping @Sendable (Int64, Int64?) -> Void) async throws
-  func addHost(name: String, sshHost: String) async throws -> HostSource
-  func removeHost(sourceID: String) async throws
-  /// Records a folder the reader opened, which must have been listed, in RelayBar's one history.
-  func recordOpen(sourceID: String, path: String) async throws
-  func removeRecent(id: UUID) async throws
-  func clearRecents() async throws
-  func names(libraryID: UUID) async throws -> HostNames
-  func search(libraryID: UUID, query: String) async throws -> HostSearchResult
-  /// Reads a document's comments, or saves `text` when the file is still at `expected` ("none" for no file).
-  func comments(libraryID: UUID, document: String, text: String?, expected: String?) async throws -> HostComments
-  /// Ends the session: its libraries are forgotten and its work stops now.
-  func close()
-}
 public struct HostStoredAsset: Codable, Sendable {
   public init(id: UUID, members: [HostEntry], originals: [String]) { self.id = id; self.members = members; self.originals = originals }
   public var id: UUID
   public var members: [HostEntry]
   public var originals: [String]
 }
-public struct HostAssetResult: Codable, Sendable {
-  public var names: HostNames?
-  public var search: HostSearchResult?
-  public var comments: HostComments?
-  public var companions: [HostCompanionText]?
-  public var entries: [HostEntry]?
+/// A picture of a media file the host made, with what the helper read beside it. `unchanged` says the picture the
+/// caller named by `fingerprint` still stands, and then there are no bytes.
+public struct HostPreview: Codable, Sendable {
   public var fingerprint: String?
   public var unchanged: Bool?
   public var image: Data?
   public var metadata: [String: String]?
   public var text: [String: String]?
   public var sidecar: String?
-  public var records: [HostStoredAsset]?
-  public var recordID: UUID?
-  public var error: String?
-  public var resolvedFolder: String?
-  public var outcomes: [HostDeleteOutcome]?
-  public init() {}
+  public init(fingerprint: String? = nil, unchanged: Bool? = nil, image: Data? = nil, metadata: [String: String]? = nil,
+              text: [String: String]? = nil, sidecar: String? = nil) {
+    self.fingerprint = fingerprint; self.unchanged = unchanged; self.image = image; self.metadata = metadata
+    self.text = text; self.sidecar = sidecar
+  }
 }
 public struct HostError: LocalizedError, Sendable {
   /// Why RelayBar refused a call, for the refusals the reader answers with a retry or a question. The reader decides by
@@ -185,15 +176,42 @@ public struct HostError: LocalizedError, Sendable {
     case uploadConflict
     /// RelayBar is running all the work it takes at once.
     case busy
+    /// The session is over, as when RelayBar is closing; the error is not about the file asked for.
+    case ended
+    /// The call was cancelled: its caller went, or its session ended while it ran. The reader treats it as its own
+    /// cancellation, never as a failure to show.
+    case cancelled
   }
   public let message: String
+  /// What RelayBar says when it ends the reader's session, as when it is closing.
+  public static let closing = "RelayBar is closing."
   public let reason: Reason?
-  public let sessionFailure: HostSessionFailure?
   public let resolvedFolder: String?
-  public init(_ message: String, reason: Reason? = nil, sessionFailure: HostSessionFailure? = nil, resolvedFolder: String? = nil) {
-    self.message = message; self.reason = reason; self.sessionFailure = sessionFailure; self.resolvedFolder = resolvedFolder
+  public init(_ message: String, reason: Reason? = nil, resolvedFolder: String? = nil) {
+    self.message = message; self.reason = reason; self.resolvedFolder = resolvedFolder
   }
   public var errorDescription: String? { message }
+
+  /// What RelayBar lets across the seam for any error of its own: a refusal of its own as it is, a cancellation as
+  /// `cancelled`, and anything else (a file service's, the file system's) with the words a person read before.
+  public init(wrapping error: any Error) {
+    switch error {
+    case let refusal as HostError: self = refusal
+    case is CancellationError: self.init("The remote call was cancelled.", reason: .cancelled)
+    default: self.init(error.localizedDescription)
+    }
+  }
+
+  /// Runs `body` and lets only a `HostError` out of it, wrapping any other error.
+  public static func across<Value>(isolation: isolated (any Actor)? = #isolation,
+                                   _ body: () async throws -> Value) async throws(HostError) -> Value {
+    do { return try await body() } catch { throw HostError(wrapping: error) }
+  }
+
+  /// `across` for a call that does not wait.
+  public static func acrossNow<Value>(_ body: () throws -> Value) throws(HostError) -> Value {
+    do { return try body() } catch { throw HostError(wrapping: error) }
+  }
 }
 
 public struct HostCompanionText: Codable, Hashable, Sendable {
@@ -217,4 +235,3 @@ public enum RemoteFileRules {
       && !source.name.isEmpty && source.name.utf8.count <= 4_096
   }
 }
-#endif

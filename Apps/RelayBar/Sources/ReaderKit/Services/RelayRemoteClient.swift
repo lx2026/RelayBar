@@ -1,6 +1,6 @@
 import DocumentReview
 import PreviewSupport
-import RemoteFileProtocol
+import RemoteHostContracts
 import AssetGrouping
 import Combine
 import CryptoKit
@@ -33,22 +33,7 @@ public struct RemoteAssetReference: Hashable, Sendable {
   @Published public var messages: [String: String] = [:]
 }
 
-private actor RemoteReadSlots {
-  private let limit: Int
-  private var active = 0
-  private var queue: [(Int, CheckedContinuation<Void, Never>)] = []
-  init(limit: Int = 2) { self.limit = limit }
-  func acquire(priority: Int) async {
-    if active < limit { active += 1; return }
-    await withCheckedContinuation { continuation in
-      let index = queue.firstIndex { $0.0 > priority } ?? queue.count
-      queue.insert((priority, continuation), at: index)
-    }
-  }
-  func release() { if queue.isEmpty { active -= 1 } else { queue.removeFirst().1.resume() } }
-}
-
-public actor RelayRemoteClient: RemoteAssetServing {
+public actor RelayRemoteClient: RemoteLibraryServing, RemoteFileReading, RemotePreviewServing, RemoteActionServing {
   /// Starts the text given in place of a companion that could not be read; the reason follows.
   public static let unreadableCompanionPrefix = "Cannot preview: "
   /// The text given in place of a companion larger than a preview reads.
@@ -63,14 +48,13 @@ public actor RelayRemoteClient: RemoteAssetServing {
   public static let defaultListingDeadline: Duration = .seconds(75)
   let deadline: Duration
   let listingDeadline: Duration
-  private let host: any RemoteFileHost
-  private let sessionFailure: @Sendable (HostError) async -> Void
+  private let host: RemoteHost
   private var stopped = false
   private var shutdownTask: Task<Void, Never>?
   private var draining: [UUID: Task<Void, Never>] = [:]
-  private let slots = RemoteReadSlots()
-  private let listingSlots = RemoteReadSlots(limit: 1)
-  private var latestListings: [String: (ScanResult, Date)] = [:]
+  /// The lanes and deadline every call passes.
+  private let gate: RemoteCallGate
+  public nonisolated let listings = RemoteListings()
   private struct Renewal { let id: UUID; let task: Task<ScanResult, Error>; var consumers: Set<UUID> }
   private var renewals: [String: Renewal] = [:]
   private var cache: [String: (AssetFile, Date)] = [:]
@@ -80,26 +64,31 @@ public actor RelayRemoteClient: RemoteAssetServing {
   private struct Flight { let task: Task<AssetFile, Error>; var consumers: Set<UUID> }
   private var flights: [String: Flight] = [:]
   private let previews: RemotePreviewCache
-  private struct PreviewFlight { let task: Task<HostAssetResult, Error>; var consumers: Set<UUID> }
+  private struct PreviewFlight { let task: Task<HostPreview, Error>; var consumers: Set<UUID> }
   private var previewFlights: [String: PreviewFlight] = [:]
   private var validatedPreviews: [String: String] = [:]
   /// Hosts whose next listing asks RelayBar to try the helper again.
   private var rechecks: Set<String> = []
 
-  /// `host` is the session RelayBar opened for this reader; `sessionFailure` is told when a call says it has ended.
+  /// Told when RelayBar says this session is over, as when it is closing.
+  private let ended: @Sendable (HostError) async -> Void
+
+  /// `host` is the session RelayBar opened for this reader; `ended` is told when a call says it has ended.
   /// `kinds` is the catalog of the reader's plugins, which decides what each listed file is.
-  public init(kinds: KindCatalog, host: any RemoteFileHost, cacheRoot: URL? = nil,
+  public init(kinds: KindCatalog, host: RemoteHost, cacheRoot: URL? = nil,
               previewCache: RemotePreviewCache = RemotePreviewCache(),
               progress: @escaping @Sendable (String, String?) -> Void = { _, _ in },
-              sessionFailure: @escaping @Sendable (HostError) async -> Void = { _ in },
+              ended: @escaping @Sendable (HostError) async -> Void = { _ in },
               deadline: Duration = RelayRemoteClient.defaultDeadline,
-              listingDeadline: Duration = RelayRemoteClient.defaultListingDeadline) {
+              listingDeadline: Duration = RelayRemoteClient.defaultListingDeadline,
+              clock: any Clock<Duration> = ContinuousClock()) {
     self.kinds = kinds
+    self.gate = RemoteCallGate(clock: clock)
     self.progress = progress
+    self.ended = ended
     self.deadline = deadline
     self.listingDeadline = min(listingDeadline, deadline)
     self.host = host
-    self.sessionFailure = sessionFailure
     self.previews = previewCache
     self.cacheRoot = cacheRoot ?? RemoteSessionStorage.root.appendingPathComponent("Originals-\(UUID())")
   }
@@ -109,44 +98,31 @@ public actor RelayRemoteClient: RemoteAssetServing {
   }
   public func catalog() async throws -> HostCatalog {
     // Answered at once from RelayBar's own records, so, as before, it has no deadline.
-    let catalog = try await call(bounded: false) { try await $0.catalog() }
-    guard catalog.sources.allSatisfy(RemoteFileRules.validSource),
-          catalog.locations.allSatisfy({ RemoteFileRules.validSource($0.source) && RemoteFileRules.validPath($0.path) }) else {
-      throw HostError("Invalid remote location catalog.")
-    }
-    return catalog
+    // RelayBar's own records: sources named by its digest, paths it checked when it loaded them.
+    try await call(bounded: false) { try await $0.catalog.catalog() }
   }
   public func list(source: HostSource, path: String) async throws -> ScanResult {
     try await list(source: source, path: path, openLibrary: false)
   }
   public func recheckHelper(_ source: HostSource) async { rechecks.insert(source.id) }
+  /// `source` is one RelayBar named in its catalog, and RelayBar refuses any other; the home folder it answers is the
+  /// host's and is checked.
   public func home(_ source: HostSource) async throws -> String {
-    guard RemoteFileRules.validSource(source) else { throw HostError("Choose a saved host.") }
-    let path = try await call(deadline: listingDeadline) { try await $0.home(sourceID: source.id) }
+    let path = try await call(deadline: listingDeadline) { try await $0.browsing.home(sourceID: source.id) }
     guard RemoteFileRules.validPath(path) else { throw HostError("Invalid home folder response.") }
     return path
   }
 
   func list(source: HostSource, path: String, openLibrary: Bool) async throws -> ScanResult {
-    guard RemoteFileRules.validSource(source), RemoteFileRules.validPath(path) else { throw HostError("Choose a saved host and enter an absolute remote folder path.") }
+    // The source is RelayBar's own, from its catalog; the path is checked, since a person may have typed it.
+    guard RemoteFileRules.validPath(path) else { throw HostError("Choose a saved host and enter an absolute remote folder path.") }
     guard !ReaderReservedNames.isReserved(path: path) else { throw HostError("This folder stores comments. Choose a document folder.") }
-    await listingSlots.acquire(priority: 0)
-    do {
-      try Task.checkCancellation()
-      let result = try await listDirectory(source: source, path: path, openLibrary: openLibrary)
-      latestListings[source.id + "|" + path] = (result, .now)
-      var retainedAssets = latestListings.values.reduce(0) { $0 + $1.0.files.count }
-      for key in latestListings.keys.sorted(by: { latestListings[$0]!.1 < latestListings[$1]!.1 })
-        where key != source.id + "|" + path && (latestListings.count > 32 || retainedAssets > 20_000) {
-        if let removed = latestListings.removeValue(forKey: key) { retainedAssets -= removed.0.files.count }
-      }
-      await listingSlots.release()
-      return result
-    } catch { await listingSlots.release(); throw error }
+    try Task.checkCancellation()
+    return try await listDirectory(source: source, path: path, openLibrary: openLibrary)
   }
   private func listDirectory(source: HostSource, path: String, openLibrary: Bool = false) async throws -> ScanResult {
     let recheck = rechecks.remove(source.id) != nil
-    let listing = try await call(deadline: listingDeadline) { try await $0.list(sourceID: source.id, path: path, openLibrary: openLibrary, recheck: recheck) }
+    let listing = try await call(lane: .listings, deadline: listingDeadline) { try await $0.browsing.list(sourceID: source.id, path: path, openLibrary: openLibrary, recheck: recheck) }
     let listingID = listing.id, entries = listing.entries
     guard entries.count <= PreviewLimits.entries else { throw HostError("Invalid remote folder response.") }
     let prefix = path == "/" ? "/" : path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
@@ -167,11 +143,11 @@ public actor RelayRemoteClient: RemoteAssetServing {
       return PhotoItem(id: FavoriteRecord.makeKey(rootID: rootID, relativePath: entry.path), rootID: rootID,
         url: Self.remoteURL(source: source.id, path: entry.path), relativePath: entry.path,
         folderRelativePath: expectedParent, name: entry.name, kind: facts, fileSize: entry.size,
-        createdAt: nil, modifiedAt: ChangeTracking.parse(entry.modified), fileIdentifier: nil)
+        createdAt: nil, modifiedAt: entry.date, fileIdentifier: nil)
     }
     let companions = files.filter { !AssetCompanionNames.isMedia($0.name) }.map {
       AssetFile(url: Self.remoteURL(source: source.id, path: $0.path), relativePath: $0.path,
-                size: $0.size, modifiedAt: ChangeTracking.parse($0.modified), identifier: nil)
+                size: $0.size, modifiedAt: $0.date, identifier: nil)
     }
     photos = AssetPairing.pair(photos, sidecars: companions).map { photo in
       var photo = photo
@@ -182,8 +158,8 @@ public actor RelayRemoteClient: RemoteAssetServing {
       return photo
     }.sorted(by: FileScanner.newestFirst)
     let folders = listed.filter(\.directory).sorted {
-      FolderListing.precedes(($0.name, true, ChangeTracking.parse($0.modified)?.timeIntervalSince1970),
-                             ($1.name, true, ChangeTracking.parse($1.modified)?.timeIntervalSince1970))
+      FolderListing.precedes(($0.name, true, $0.date?.timeIntervalSince1970),
+                             ($1.name, true, $1.date?.timeIntervalSince1970))
     }
       .map { FolderNode(id: $0.path, name: $0.name, relativePath: $0.path, photoCount: 0, children: []) }
     let extraFiles = companions.filter { !AssetCompanionNames.isPrimary($0.relativePath) }
@@ -212,7 +188,7 @@ public actor RelayRemoteClient: RemoteAssetServing {
     guard paths.count <= PreviewLimits.requests, paths.allSatisfy({ RemoteFileRules.validPath($0) && $0.isPath(inside: root) }) else {
       throw HostError("Document resource limit exceeded.")
     }
-    let entries = try await call { try await $0.documentStats(sourceID: source.id, root: root, paths: paths) }
+    let entries = try await call { try await $0.browsing.documentStats(sourceID: source.id, root: root, paths: paths) }
     // At most one entry for each path asked about; callers key the reply by path.
     let asked = Set(paths.map(\.pathKey))
     guard Set(entries.map(\.path.pathKey)).count == entries.count,
@@ -299,12 +275,7 @@ public actor RelayRemoteClient: RemoteAssetServing {
     if let value = cache[key], (try? value.0.validate()) != nil { cache[key]?.1 = .now; return value.0 }
     let limit = Int64(PreviewLimits.original(named: entry.name))
     guard entry.size <= limit else { throw HostError("\(entry.name) exceeds the remote viewer limit. Use Export Exact Copy… instead.") }
-    await slots.acquire(priority: priority)
-    do {
-      let file = try await fetch(photo, entry: entry, key: key, limit: limit)
-      await slots.release()
-      return file
-    } catch { await slots.release(); throw error }
+    return try await gated(.reads, priority: priority) { try await self.fetch(photo, entry: entry, key: key, limit: limit) }
   }
   /// Fetches an original straight into a new private folder of this client's cache.
   private func fetch(_ photo: PhotoItem, entry: HostEntry, key: String, limit: Int64) async throws -> AssetFile {
@@ -317,7 +288,7 @@ public actor RelayRemoteClient: RemoteAssetServing {
       let report = progress, id = photo.id, total = entry.size
       defer { report(id, nil) }
       let fetched = try await listed(photo, entry: entry) { host, listingID in
-        try await host.fetch(listingID: listingID, name: entry.name, path: entry.path, into: directory) { done in
+        try await host.transfers.fetch(listingID: listingID, name: entry.name, path: entry.path, into: directory) { done in
           report(id, FileTransfer.describe(done, of: total))
         }
       }
@@ -332,7 +303,7 @@ public actor RelayRemoteClient: RemoteAssetServing {
   /// The broker retains 32 listings for one hour. Renew a stale listing on demand,
   /// and refuse changed media/JSON instead of downloading a different snapshot silently.
   private func listed<Value: Sendable>(_ photo: PhotoItem, entry: HostEntry,
-                                       _ body: @escaping @MainActor @Sendable (any RemoteFileHost, UUID) async throws -> Value) async throws -> Value {
+                                       _ body: @escaping @MainActor @Sendable (RemoteHost, UUID) async throws -> Value) async throws -> Value {
     guard let remote = photo.remote else { throw HostError("Remote asset unavailable.") }
     let path = (entry.path as NSString).deletingLastPathComponent
     let key = remote.source.id + "|" + path
@@ -343,9 +314,11 @@ public actor RelayRemoteClient: RemoteAssetServing {
       }
       return current.listingID
     }
-    let id = try latestListings[key].map { try listingID(in: $0.0) } ?? remote.listingID
-    do { return try await call { try await body($0, id) } }
-    catch let error as HostError where error.reason == .staleDownload {
+    let id = try listings.latest(source: remote.source.id, path: path).map { try listingID(in: $0) } ?? remote.listingID
+    switch try await attempt({ try await body($0, id) }) {
+    case .success(let value): return value
+    case .failure(let refusal) where refusal.reason != .staleDownload: throw refusal
+    case .failure:
       try Task.checkCancellation()
       let result = try await renew(source: remote.source, path: path, key: key)
       try Task.checkCancellation()
@@ -353,7 +326,7 @@ public actor RelayRemoteClient: RemoteAssetServing {
       return try await call { try await body($0, renewed) }
     }
   }
-  public func preview(_ photo: PhotoItem, pixels: Int, priority: Int = 0) async throws -> HostAssetResult {
+  public func preview(_ photo: PhotoItem, pixels: Int, priority: Int = 0) async throws -> HostPreview {
     guard let remote = photo.remote else { throw HostError("Not a remote asset.") }
     let pixels = pixels <= 512 ? 512 : 2048
     let key = [remote.source.id, remote.entry.path, remote.companions.map(\.path).joined(separator: "|"), String(pixels), "v2"].joined(separator: "|")
@@ -361,34 +334,14 @@ public actor RelayRemoteClient: RemoteAssetServing {
     if validatedPreviews[key] == validation, let result = await previews.read(key) { return result }
     let consumer = UUID()
     let flightKey = key + "|" + validation
-    let task: Task<HostAssetResult, Error>
+    let task: Task<HostPreview, Error>
     if let flight = previewFlights[flightKey] {
       task = flight.task; previewFlights[flightKey]?.consumers.insert(consumer)
     } else {
       task = Task {
-        await self.slots.acquire(priority: priority)
-        do {
-          try Task.checkCancellation()
-          let cached = await self.previews.read(key)
-          let entry = remote.entry, fingerprint = cached?.fingerprint
-          let value = try await self.listed(photo, entry: entry) { host, listingID in
-            try await host.preview(listingID: listingID, name: entry.name, path: entry.path, pixels: pixels, fingerprint: fingerprint)
-          }
-          try Task.checkCancellation()
-          let result: HostAssetResult
-          if value.unchanged == true, let cached, value.fingerprint == cached.fingerprint { result = cached }
-          else {
-            guard let image = value.image, image.count <= 4 * 1_024 * 1_024, value.fingerprint != nil else {
-              throw HostError("Remote preview unavailable.")
-            }
-            result = value
-            try await self.previews.write(result, key: key)
-          }
-          self.validatedPreviews[key] = validation
-          if self.validatedPreviews.count > 5_000 { self.validatedPreviews = [key: validation] }
-          await self.slots.release()
-          return result
-        } catch { await self.slots.release(); throw error }
+        try await self.gated(.reads, priority: priority) {
+          try await self.makePreview(photo, remote: remote, pixels: pixels, key: key, validation: validation)
+        }
       }
       previewFlights[flightKey] = PreviewFlight(task: task, consumers: [consumer])
     }
@@ -400,6 +353,29 @@ public actor RelayRemoteClient: RemoteAssetServing {
         return value
       } catch { finishPreview(flightKey, consumer: consumer); throw error }
     } onCancel: { Task { await self.finishPreview(flightKey, consumer: consumer) } }
+  }
+  /// Makes or renews `photo`'s preview, in its read's lane.
+  private func makePreview(_ photo: PhotoItem, remote: RemoteAssetReference, pixels: Int, key: String,
+                           validation: String) async throws -> HostPreview {
+    try Task.checkCancellation()
+    let cached = await previews.read(key)
+    let entry = remote.entry, fingerprint = cached?.fingerprint
+    let value = try await listed(photo, entry: entry) { host, listingID in
+      try await host.previews.preview(listingID: listingID, name: entry.name, path: entry.path, pixels: pixels, fingerprint: fingerprint)
+    }
+    try Task.checkCancellation()
+    let result: HostPreview
+    if value.unchanged == true, let cached, value.fingerprint == cached.fingerprint { result = cached }
+    else {
+      guard let image = value.image, image.count <= 4 * 1_024 * 1_024, value.fingerprint != nil else {
+        throw HostError("Remote preview unavailable.")
+      }
+      result = value
+      try await previews.write(result, key: key)
+    }
+    validatedPreviews[key] = validation
+    if validatedPreviews.count > 5_000 { validatedPreviews = [key: validation] }
+    return result
   }
   private func finishPreview(_ key: String, consumer: UUID) {
     guard previewFlights[key]?.consumers.remove(consumer) != nil else { return }
@@ -416,19 +392,21 @@ public actor RelayRemoteClient: RemoteAssetServing {
       }
       return current.listingID
     }
-    func send(_ listingID: UUID) async throws -> UUID? {
+    func send(_ listingID: UUID) async throws -> Result<UUID?, HostError> {
       let root = remote.archiveRoot ?? root
-      return try await call(change: true) {
-        try await $0.change(change, sourceID: remote.source.id, root: root, listingID: listingID, name: remote.entry.name,
+      return try await attempt(change: true) {
+        try await $0.mutations.change(change, sourceID: remote.source.id, root: root, listingID: listingID, name: remote.entry.name,
                             path: remote.entry.path, recordID: remote.recordID)
       }
     }
     var listingID = remote.listingID
-    if change != .restore, let latest = latestListings[listingKey] { listingID = try currentListing(latest.0) }
+    if change != .restore, let latest = listings.latest(source: remote.source.id, path: parent) { listingID = try currentListing(latest) }
     let record: UUID?
-    do { record = try await send(listingID) }
-    catch let error as HostError where error.reason == .staleDownload && change != .restore {
-      record = try await send(try currentListing(try await renew(source: remote.source, path: parent, key: listingKey)))
+    switch try await send(listingID) {
+    case .success(let value): record = value
+    case .failure(let refusal) where refusal.reason == .staleDownload && change != .restore:
+      record = try await send(try currentListing(try await renew(source: remote.source, path: parent, key: listingKey))).get()
+    case .failure(let refusal): throw refusal
     }
     validatedPreviews.removeAll()
     return record
@@ -452,13 +430,15 @@ public actor RelayRemoteClient: RemoteAssetServing {
         guard let source = chunk.first?.remote?.source,
               chunk.allSatisfy({ $0.remote?.source == source }) else { throw HostError("Choose assets from one remote host.") }
         let batchRoot = chunk.first?.remote?.archiveRoot ?? root
-        func send(_ photos: [PhotoItem]) async throws -> [HostDeleteOutcome] {
+        func send(_ photos: [PhotoItem]) async throws -> Result<[HostDeleteOutcome], HostError> {
           let targets = photos.compactMap { $0.remote.map { HostDeleteTarget(listingID: $0.listingID, path: $0.entry.path, recordID: $0.recordID) } }
-          return try await call(change: true) { try await $0.delete(sourceID: source.id, root: batchRoot, targets: targets) }
+          return try await attempt(change: true) { try await $0.mutations.delete(sourceID: source.id, root: batchRoot, targets: targets) }
         }
         let outcomes: [HostDeleteOutcome]
-        do { outcomes = try await send(chunk) }
-        catch let error as HostError where error.reason == .staleDelete {
+        switch try await send(chunk) {
+        case .success(let value): outcomes = value
+        case .failure(let refusal) where refusal.reason != .staleDelete: throw refusal
+        case .failure:
           // The broker rejected the entire request before starting; renew each expired directory once.
           var current: [PhotoItem] = []
           if chunk.first?.archiveID != nil { current = try await archivedAssets(source: source, root: batchRoot) }
@@ -475,7 +455,7 @@ public actor RelayRemoteClient: RemoteAssetServing {
             }
             return newer
           }
-          outcomes = try await send(renewed)
+          outcomes = try await send(renewed).get()
         }
         guard outcomes.count == chunk.count,
               Set(outcomes.map(\.path)) == Set(chunk.compactMap { $0.remote?.entry.path }) else {
@@ -492,7 +472,7 @@ public actor RelayRemoteClient: RemoteAssetServing {
     return failures
   }
   public func archivedAssets(source: HostSource, root: String) async throws -> [PhotoItem] {
-    let archive = try await call { try await $0.archived(sourceID: source.id, root: root) }
+    let archive = try await call { try await $0.mutations.archived(sourceID: source.id, root: root) }
     let records = archive.records, listingID = archive.listingID
     guard records.count <= PreviewLimits.entries else { throw HostError("Invalid archive response.") }
     // A record's id is its item's id in the list, and Delete keys members by path: neither may repeat.
@@ -524,7 +504,12 @@ public actor RelayRemoteClient: RemoteAssetServing {
     if let pending = renewals[key] {
       renewal = pending; renewals[key]?.consumers.insert(consumer)
     } else {
-      renewal = Renewal(id: UUID(), task: Task { try await self.list(source: source, path: path) }, consumers: [consumer])
+      renewal = Renewal(id: UUID(), task: Task {
+        let asked = Date()
+        let result = try await self.list(source: source, path: path)
+        self.listings.record(result, source: source.id, path: path, askedAt: asked)
+        return result
+      }, consumers: [consumer])
       renewals[key] = renewal
     }
     return try await withTaskCancellationHandler {
@@ -566,75 +551,50 @@ public actor RelayRemoteClient: RemoteAssetServing {
     for flight in flights.values { retire(flight.task) }; flights.removeAll()
     for renewal in renewals.values { retire(renewal.task) }; renewals.removeAll()
     while !draining.isEmpty { for task in Array(draining.values) { await task.value } }
-    cache.removeAll(); validatedPreviews.removeAll(); latestListings.removeAll(); pinnedPrefix = nil
+    cache.removeAll(); validatedPreviews.removeAll(); listings.clear(); pinnedPrefix = nil
     try? FileManager.default.removeItem(at: cacheRoot)
     await previews.clear()
   }
-  /// One call to the session. An error that says the session ended is told to the link; a change that is cancelled
-  /// says so, since some of it may have happened. Every call that reaches a host is bounded by the client's deadline,
-  /// except a transfer, which reports its bytes until it ends.
-  func call<Value: Sendable>(bounded: Bool = true, deadline chosen: Duration? = nil, change: Bool = false,
-                             _ body: @escaping @MainActor @Sendable (any RemoteFileHost) async throws -> Value) async throws -> Value {
+  /// Runs `body`, a read of several calls, once its lane has room, and makes room for the next when it ends.
+  private func gated<Value: Sendable>(_ lane: RemoteCallGate.Lane, priority: Int = 0,
+                                      _ body: @escaping @Sendable () async throws -> Value) async throws -> Value {
+    try await gate.pass(lane, priority: priority, body)
+  }
+  /// One call to the session, failing with RelayBar's refusal as it gave it. A change that is cancelled says so, since
+  /// some of it may have happened. Every call that reaches a host is bounded by the client's deadline, except a
+  /// transfer, which reports its bytes until it ends.
+  func call<Value: Sendable>(bounded: Bool = true, lane: RemoteCallGate.Lane? = nil, deadline chosen: Duration? = nil,
+                             change: Bool = false,
+                             _ body: @escaping @MainActor @Sendable (RemoteHost) async throws -> Value) async throws -> Value {
+    try await attempt(bounded: bounded, lane: lane, deadline: chosen, change: change, body).get()
+  }
+  /// One call to the session, with RelayBar's refusal returned as the typed value it is, so a caller can answer a
+  /// reason without a cast. A call RelayBar reports cancelled is this client's own cancellation and is thrown as such.
+  func attempt<Value: Sendable>(bounded: Bool = true, lane: RemoteCallGate.Lane? = nil, deadline chosen: Duration? = nil,
+                                change: Bool = false,
+                                _ body: @escaping @MainActor @Sendable (RemoteHost) async throws -> Value)
+    async throws -> Result<Value, HostError> {
     guard !stopped else { throw CancellationError() }
     try Task.checkCancellation()
     let host = host
-    do {
-      let value = try await within(bounded ? chosen ?? deadline : nil) { try await body(host) }
-      guard !stopped else { throw CancellationError() }
-      try Task.checkCancellation()
-      return value
-    } catch let error as HostError {
-      if error.sessionFailure != nil { await sessionFailure(error) }
-      throw error
-    } catch is CancellationError where change {
-      throw HostError("Remote change was interrupted. Refresh to check which files remain before trying again.")
+    let outcome: Result<Value, HostError>
+    do throws(HostError) {
+      let limit = bounded ? (after: chosen ?? deadline, failure: HostError(RemoteCallGate.timedOut)) : nil
+      outcome = .success(try await gate.pass(lane, deadline: limit, retire: { await self.retire($0) }) {
+        () async throws(HostError) -> Value in try await HostError.across { try await body(host) }
+      })
+    } catch { outcome = .failure(error) }
+    if case .failure(let refusal) = outcome, refusal.reason == .ended { await ended(refusal) }
+    let cancelled: Bool
+    switch outcome {
+    case .failure(let refusal): cancelled = refusal.reason == .cancelled
+    case .success: cancelled = stopped || Task.isCancelled
     }
+    guard !cancelled else {
+      if change { throw HostError("Remote change was interrupted. Refresh to check which files remain before trying again.") }
+      throw CancellationError()
+    }
+    return outcome
   }
-  /// Fails when `body` has not finished within `timeout`. Cancelling the caller cancels `body` and still waits for it,
-  /// so a withdrawal drains it; only the timeout ends the wait early, and the call it gives up on is cancelled and
-  /// drained with the client's other retired work.
-  private func within<Value: Sendable>(_ timeout: Duration?, _ body: @escaping @Sendable () async throws -> Value) async throws -> Value {
-    guard let timeout else { return try await body() }
-    let race = ReplyRace<Value>()
-    let exchange = Task {
-      do { race.finish(.success(try await body())) } catch { race.finish(.failure(error)) }
-    }
-    let timer = Task {
-      try? await Task.sleep(for: timeout)
-      guard !Task.isCancelled else { return }
-      race.finish(.failure(HostError("Remote request timed out. Retry when the host is available.")), timedOut: true)
-    }
-    let outcome = await withTaskCancellationHandler { await race.result() } onCancel: { exchange.cancel() }
-    timer.cancel()
-    if race.timedOut { retire(exchange) }
-    return try outcome.get()
-  }
-}
 
-/// The first of a reply and a timeout to arrive; the other is ignored.
-private final class ReplyRace<Value: Sendable>: @unchecked Sendable {
-  private let lock = NSLock()
-  private var outcome: Result<Value, Error>?
-  private var lost = false
-  private var waiter: CheckedContinuation<Result<Value, Error>, Never>?
-  var timedOut: Bool { lock.withLock { lost } }
-  func finish(_ value: Result<Value, Error>, timedOut: Bool = false) {
-    let waiter: CheckedContinuation<Result<Value, Error>, Never>? = lock.withLock {
-      guard outcome == nil else { return nil }
-      outcome = value; lost = timedOut
-      defer { self.waiter = nil }
-      return self.waiter
-    }
-    waiter?.resume(returning: value)
-  }
-  func result() async -> Result<Value, Error> {
-    await withCheckedContinuation { continuation in
-      let ready: Result<Value, Error>? = lock.withLock {
-        if let outcome { return outcome }
-        waiter = continuation
-        return nil
-      }
-      if let ready { continuation.resume(returning: ready) }
-    }
-  }
 }

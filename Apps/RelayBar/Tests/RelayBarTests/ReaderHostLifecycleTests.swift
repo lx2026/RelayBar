@@ -1,4 +1,4 @@
-import RemoteFileProtocol
+import RemoteHostContracts
 import Foundation
 import XCTest
 @testable import RelayBar
@@ -13,7 +13,7 @@ final class ReaderHostLifecycleTests: XCTestCase {
         let service = WaitingBrokerService()
         var available = true
         let broker = RemoteFileBroker(catalog: catalog, available: { available }, makeService: { service })
-        let session = broker.openSession { _ in }
+        let session = broker.openSession()
         let source = try XCTUnwrap(session.catalog().sources.first)
         let call = Task { try await session.list(sourceID: source.id, path: "/fixture", openLibrary: false, recheck: false) }
         for _ in 0..<100 {
@@ -47,7 +47,7 @@ final class ReaderHostLifecycleTests: XCTestCase {
         let service = CountingBrokerService()
         let (broker, defaults, suite) = try broker(service)
         defer { defaults.removePersistentDomain(forName: suite) }
-        let session = broker.openSession { _ in }
+        let session = broker.openSession()
         let source = try XCTUnwrap(session.catalog().sources.first)
         let call = Task { try await session.list(sourceID: source.id, path: "/fixture", openLibrary: false, recheck: false) }
         for _ in 0..<200 {
@@ -66,7 +66,7 @@ final class ReaderHostLifecycleTests: XCTestCase {
         let service = CountingBrokerService()
         let (broker, defaults, suite) = try broker(service)
         defer { defaults.removePersistentDomain(forName: suite) }
-        let gone = broker.openSession { _ in }, staying = broker.openSession { _ in }
+        let gone = broker.openSession(), staying = broker.openSession()
         let source = try XCTUnwrap(gone.catalog().sources.first)
         _ = try staying.catalog()
         let lost = Task { try await gone.list(sourceID: source.id, path: "/fixture", openLibrary: false, recheck: false) }
@@ -88,9 +88,10 @@ final class ReaderHostLifecycleTests: XCTestCase {
         XCTAssertEqual(all, 2, "Stopping RelayBar cancels the work left")
     }
 
-    /// With eight hosts held, a ninth is served on its first call when nothing is running: the idle eight are
-    /// retired, and their SSH masters gone, first. While work runs it answers busy, and keeps the eight (Task 115).
-    func testANinthHostListsOnTheFirstCallWhenIdleAndAnswersBusyWhileWorkRuns() async throws {
+    /// Every host goes through one service, whose SSH session keeps a master per host: a ninth and a tenth host are
+    /// served on their first call even while work runs on another, and nothing is retired for them. Which master goes
+    /// for a ninth is the SSH session's choice (`RemoteFileSSHSessionTests`).
+    func testANinthHostIsServedOnItsFirstCallEvenWhileWorkRuns() async throws {
         let suite = "ReaderNinthHost.\(UUID())", defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
         let catalog = RemoteServerCatalog(defaults: defaults)
@@ -100,14 +101,14 @@ final class ReaderHostLifecycleTests: XCTestCase {
         let broker = RemoteFileBroker(catalog: catalog, makeService: {
             made += 1; return HeldListingService(gate, ledger, made)
         })
-        let session = broker.openSession { _ in }
+        let session = broker.openSession()
         let sources = try session.catalog().sources
         XCTAssertEqual(sources.count, 10)
         func list(_ index: Int, _ path: String = "/fixture") async throws -> HostListing {
             try await session.list(sourceID: sources[index].id, path: path, openLibrary: false, recheck: false)
         }
         for index in 0..<8 { _ = try await list(index) }
-        XCTAssertEqual(made, 8)
+        XCTAssertEqual(made, 1, "One service serves every host")
 
         let running = Task { try await list(0, "/held") }
         for _ in 0..<500 {
@@ -116,29 +117,31 @@ final class ReaderHostLifecycleTests: XCTestCase {
         }
         let waiting = await gate.waiting
         XCTAssertTrue(waiting)
+        let ninth = try await list(8)
+        XCTAssertTrue(ninth.entries.isEmpty, "The ninth host is served while work runs")
+        _ = try await list(9)
+        XCTAssertEqual(made, 1, "A tenth host joins the ninth on the same service")
+        XCTAssertFalse(ledger.events.contains { $0.hasPrefix("shutdown") }, "No host retires the service")
+        await gate.release()
+        _ = try await running.value
+        await broker.shutdown()
+        XCTAssertEqual(ledger.events, ["make 1", "shutdown 1", "closed 1"], "Stopping the broker closes its one service")
+    }
+
+    /// When the SSH session has no connection to spare, every one held by a call or still starting, the host is refused
+    /// in the words and with the reason a ninth host was refused before the session kept a master per host.
+    func testAHostTheSSHSessionHasNoRoomForIsRefusedAsBusy() async throws {
+        let (broker, defaults, suite) = try broker(EveryConnectionHeld())
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let session = broker.openSession()
+        let source = try XCTUnwrap(session.catalog().sources.first)
         do {
-            _ = try await list(8)
-            XCTFail("A ninth host was served while work ran")
-        } catch let error as HostError {
+            _ = try await session.list(sourceID: source.id, path: "/fixture", openLibrary: false, recheck: false)
+            XCTFail("A host was served with no connection to spare")
+        } catch {
             XCTAssertEqual(error.message, "Remote viewer is busy. Retry shortly.")
             XCTAssertEqual(error.reason, .busy)
         }
-        XCTAssertEqual(made, 8, "Busy makes no service")
-        XCTAssertFalse(ledger.events.contains { $0.hasPrefix("shutdown") }, "Busy retires nothing while work runs")
-        await gate.release()
-        _ = try await running.value
-
-        let ninth = try await list(8)
-        XCTAssertTrue(ninth.entries.isEmpty)
-        XCTAssertEqual(made, 9, "The ninth host is served on its first call")
-        let events = ledger.events
-        let ninthMade = try XCTUnwrap(events.firstIndex(of: "make 9"))
-        for number in 1...8 {
-            let closed = try XCTUnwrap(events.firstIndex(of: "closed \(number)"), "Service \(number) was retired")
-            XCTAssertLessThan(closed, ninthMade, "Every idle master is gone before the ninth starts")
-        }
-        _ = try await list(9)
-        XCTAssertEqual(made, 10, "A tenth host joins the ninth")
         await broker.shutdown()
     }
 
@@ -146,7 +149,7 @@ final class ReaderHostLifecycleTests: XCTestCase {
         let service = CountingBrokerService()
         let (broker, defaults, suite) = try broker(service)
         defer { defaults.removePersistentDomain(forName: suite) }
-        let session = broker.openSession { _ in }
+        let session = broker.openSession()
         let source = try XCTUnwrap(session.catalog().sources.first)
         let calls = (0..<4).map { _ in
             Task { try await session.list(sourceID: source.id, path: "/fixture", openLibrary: false, recheck: false) }
@@ -193,10 +196,10 @@ private final class HeldListingService: RemoteFileServing, @unchecked Sendable {
         var result = HostAssetResult(); result.entries = []; return result
     }
     func list(server: RemoteServer, path: String) async throws -> [RemoteFileEntry] { [] }
-    func download(server: RemoteServer, entry: RemoteFileEntry, to destination: URL,
-                  progress: @escaping @Sendable (Int64) -> Void) async throws {}
-    func prepareOriginal(server: RemoteServer, entry: RemoteFileEntry, maximumBytes: Int64,
-                         progress: @escaping @Sendable (Int64) -> Void) async throws -> URL { throw CancellationError() }
+    func download(server: RemoteServer, entry: RemoteFileEntry, to destination: URL, maximumBytes: Int64?,
+                  progress: @escaping @Sendable (Int64) -> Void) async throws {
+        if maximumBytes != nil { throw CancellationError() }
+    }
     func shutdown() { ledger.note("shutdown \(number)") }
     func shutdownAndWait() async {
         try? await Task.sleep(for: .milliseconds(20))
@@ -214,9 +217,10 @@ private actor CountingBrokerService: RemoteFileServing {
         return HostAssetResult()
     }
     func list(server: RemoteServer, path: String) async throws -> [RemoteFileEntry] { [] }
-    func download(server: RemoteServer, entry: RemoteFileEntry, to destination: URL, progress: @escaping @Sendable (Int64) -> Void) async throws {}
-    func prepareOriginal(server: RemoteServer, entry: RemoteFileEntry, maximumBytes: Int64,
-                         progress: @escaping @Sendable (Int64) -> Void) async throws -> URL { throw CancellationError() }
+    func download(server: RemoteServer, entry: RemoteFileEntry, to destination: URL, maximumBytes: Int64?,
+                  progress: @escaping @Sendable (Int64) -> Void) async throws {
+        if maximumBytes != nil { throw CancellationError() }
+    }
 }
 
 private actor WaitingBrokerService: RemoteFileServing {
@@ -229,7 +233,18 @@ private actor WaitingBrokerService: RemoteFileServing {
     }
     func finish() { continuation?.resume(); continuation = nil }
     func list(server: RemoteServer, path: String) async throws -> [RemoteFileEntry] { [] }
-    func download(server: RemoteServer, entry: RemoteFileEntry, to destination: URL, progress: @escaping @Sendable (Int64) -> Void) async throws {}
-    func prepareOriginal(server: RemoteServer, entry: RemoteFileEntry, maximumBytes: Int64,
-                         progress: @escaping @Sendable (Int64) -> Void) async throws -> URL { throw CancellationError() }
+    func download(server: RemoteServer, entry: RemoteFileEntry, to destination: URL, maximumBytes: Int64?,
+                  progress: @escaping @Sendable (Int64) -> Void) async throws {
+        if maximumBytes != nil { throw CancellationError() }
+    }
+}
+
+/// A file service whose SSH session has every connection held.
+private final class EveryConnectionHeld: RemoteFileServing, @unchecked Sendable {
+    func list(server: RemoteServer, path: String) async throws -> [RemoteFileEntry] { throw RemoteFileError.connectionsInUse }
+    func readerAsset(server: RemoteServer, input: HostAssetInput) async throws -> HostAssetResult {
+        throw RemoteFileError.connectionsInUse
+    }
+    func download(server: RemoteServer, entry: RemoteFileEntry, to destination: URL, maximumBytes: Int64?,
+                  progress: @escaping @Sendable (Int64) -> Void) async throws { throw RemoteFileError.connectionsInUse }
 }

@@ -28,8 +28,23 @@ private actor SearchFixture: RemoteFiles {
     }
     self.pause = pause
   }
+  private var listedSignals: [String: [CheckedContinuation<Void, Never>]] = [:]
+  /// Returns once `path` has been asked for, or after a long guard that only catches a hang.
+  func waitUntilListed(_ path: String) async {
+    guard !listed.contains(path) else { return }
+    let guardTask = Task { [weak self] in
+      try? await Task.sleep(for: .seconds(60))
+      await self?.signal(path)
+    }
+    await withCheckedContinuation { listedSignals[path, default: []].append($0) }
+    guardTask.cancel()
+  }
+  private func signal(_ path: String) {
+    for waiter in listedSignals.removeValue(forKey: path) ?? [] { waiter.resume() }
+  }
   func list(_ path: String) async throws -> [FileRow] {
     listed.append(path)
+    signal(path)
     if let interruption { throw interruption }
     if unreadable.contains(path) { throw CocoaError(.fileReadNoPermission) }
     if path == pause { try await Task.sleep(for: .seconds(60)) }
@@ -71,10 +86,8 @@ private func finished(_ index: NameIndex, _ query: String) async throws -> ([Nam
   await initial.prepare(deferred: true)
   #expect(await first.listed.isEmpty)
   _ = await initial.results("md", visits: [], since: nil)
-  // Folders in one batch are listed together, so their order is not fixed.
-  while await !first.listed.contains("/notes/b") {
-    try await Task.sleep(for: .milliseconds(5))
-  }
+  // Folders in one batch are listed together, so their order is not fixed; the walk stops at the paused folder.
+  await first.waitUntilListed("/notes/b")
   await initial.stop()
   #expect(await first.listed.sorted() == ["/home", "/notes", "/notes/a", "/notes/b"])
   let second = SearchFixture(tree)
@@ -269,7 +282,8 @@ private actor PageTrafficFixture: RemoteFiles {
   func stat(_ path: String) -> FileStamp { .init(directory: false) }
   func list(_ path: String) async throws -> [FileRow] {
     events.append("listing began")
-    while !events.contains("page began") {
+    let deadline = ContinuousClock.now + .seconds(60)  // only catches a hang
+    while !events.contains("page began"), .now < deadline {
       try await Task.sleep(for: .milliseconds(2))
     }
     try await NameIndex.walker?.yieldToPages()
@@ -295,7 +309,8 @@ private actor PageTrafficFixture: RemoteFiles {
     fingerprint: "pin", home: "/", pins: [])
   await base.watch(index)
   await index.prepare(deferred: false)
-  while await base.events.isEmpty { try await Task.sleep(for: .milliseconds(2)) }
+  let deadline = ContinuousClock.now + .seconds(60)  // only catches a hang
+  while await base.events.isEmpty, .now < deadline { try await Task.sleep(for: .milliseconds(2)) }
   let visible = IndexedFiles(base: base, index: index)
   _ = try await visible.read("/note", limit: 32)
   _ = try await finished(index, "note")

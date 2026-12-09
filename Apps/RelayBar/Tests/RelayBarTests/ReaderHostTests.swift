@@ -48,7 +48,7 @@ final class ReaderHostTests: XCTestCase {
         }
         // The reader keeps its own identifiers, below its node; RelayBar's stay where they were.
         let readerIDs = Set(ids.filter { $0.hasPrefix("reader/") }.map { String($0.dropFirst("reader/".count)) })
-        XCTAssertTrue(readerIDs.isSuperset(of: ["relay.link", "remote.access", "remote/source", "files.trash", "search.documents"]))
+        XCTAssertTrue(readerIDs.isSuperset(of: ["relay.link", "remote/source", "files.trash", "search.documents"]))
         XCTAssertTrue(ids.filter { !$0.hasPrefix("reader") }.allSatisfy { !readerIDs.contains($0) },
                       "no RelayBar feature sits where a reader feature would")
         XCTAssertEqual(session.composition.remoteRealm, "reader/remote")

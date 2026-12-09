@@ -3,7 +3,7 @@ import Foundation
 import os
 import PreviewSupport
 import ReaderCore
-import RemoteFileProtocol
+import RemoteHostContracts
 
 /// The library's search text cache, keyed by file. One copy in `PreviewSupport` serves both apps.
 public typealias SearchTextCache = KeyedSearchTextCache<PhotoItem.ID>

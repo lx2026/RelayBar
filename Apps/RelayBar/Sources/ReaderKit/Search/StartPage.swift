@@ -1,4 +1,4 @@
-import RemoteFileProtocol
+import RemoteHostContracts
 import DocumentReview
 import Foundation
 import ReaderCore
@@ -132,7 +132,7 @@ public enum StartPage {
       if open {
         for library in paths {
           guard case .remote(let location) = library.library else { continue }
-          var nested = Row(id: "host-path:" + source.id + "\n" + location.id, title: location.path, detail: "",
+          var nested = Row(id: "host-path:" + source.id + "\n" + location.id.uuidString, title: location.path, detail: "",
                            section: "Recent Hosts", symbol: "arrow.turn.down.right", destination: .remote(location))
           nested.nested = true
           hostRows.append(nested)
@@ -244,7 +244,7 @@ extension LibraryStore {
       for (location, name, prepared) in quickLocations {
         let root = RemoteFolderIndex.normalize(location.path)
         let key = Self.remoteRecentKey(location)
-        var row = QuickOpenRow(id: "remote:" + location.id, title: name, detail: location.path,
+        var row = QuickOpenRow(id: "remote:" + location.id.uuidString, title: name, detail: location.path,
           section: "Recent Folders", symbol: "folder", destination: .remote(location), prepared: prepared)
         row.host = location.source.name
         libraries.append(StartLibrary(row: row, library: .remote(location), key: key, files: files ? recent[key] ?? [] : [],
