@@ -8,7 +8,7 @@ import SwiftUI
 struct SearchResultsColumn: View {
   @ObservedObject var store: LibraryStore
   var body: some View {
-    let summary = store.searchSummary
+    let summary = store.searchState.searchSummary
     VStack(alignment: .leading, spacing: 0) {
       VStack(alignment: .leading, spacing: 2) {
         Text(summary.line).foregroundStyle(ReaderPalette.ink)
@@ -76,7 +76,7 @@ struct SearchResultsList: NSViewRepresentable {
     private var updating = false
     init(_ store: LibraryStore) {
       self.store = store
-      focusRequests = store.searchResultsFocusRequests
+      focusRequests = store.searchState.searchResultsFocusRequests
     }
 
     func update(_ store: LibraryStore) {
@@ -86,8 +86,8 @@ struct SearchResultsList: NSViewRepresentable {
       guard let table else { return }
       updating = true
       defer { updating = false }
-      let next = store.searchResults
-      let nextWords = store.searchQuery.split(whereSeparator: \.isWhitespace).map(String.init)
+      let next = store.searchState.searchResults
+      let nextWords = store.searchState.searchQuery.split(whereSeparator: \.isWhitespace).map(String.init)
       if next != hits || nextWords != words {
         let previous = hits, emphasisChanged = nextWords != words
         hits = next; words = nextWords
@@ -103,7 +103,7 @@ struct SearchResultsList: NSViewRepresentable {
             guard changed.contains(index), next.indices.contains(index),
                   let cell = table.view(atColumn: 0, row: index, makeIfNecessary: false) as? ResultCell else { return }
             let hit = next[index]
-            cell.configure(hit, folder: hit.folder.isEmpty ? store.searchRootLabel : hit.folder, words: nextWords)
+            cell.configure(hit, folder: hit.folder.isEmpty ? store.searchState.searchRootLabel : hit.folder, words: nextWords)
           }
         }
       }
@@ -113,9 +113,9 @@ struct SearchResultsList: NSViewRepresentable {
       if highlighted.map({ id in !hits.contains { $0.id == id } }) ?? true,
          let shownFile, hits.contains(where: { $0.id == shownFile }) { highlighted = shownFile }
       select(highlighted)
-      if focusRequests != store.searchResultsFocusRequests, let window = table.window {
+      if focusRequests != store.searchState.searchResultsFocusRequests, let window = table.window {
         if window.makeFirstResponder(table) {
-          focusRequests = store.searchResultsFocusRequests
+          focusRequests = store.searchState.searchResultsFocusRequests
           if table.selectedRow < 0, !hits.isEmpty { highlighted = hits[0].id; select(highlighted) }
         }
       }
@@ -137,16 +137,16 @@ struct SearchResultsList: NSViewRepresentable {
       let row = sender.clickedRow
       guard hits.indices.contains(row) else { return }
       highlighted = hits[row].id
-      store.openSearchResult(hits[row])
+      store.searchState.openSearchResult(hits[row])
     }
     func openSelected() {
       guard let table, hits.indices.contains(table.selectedRow) else { return }
-      store.openSearchResult(hits[table.selectedRow])
+      store.searchState.openSearchResult(hits[table.selectedRow])
     }
     /// Back to the field: Escape also ends the search, Up Arrow on the first row only moves there.
     func leave(clearing: Bool) {
-      if clearing { store.clearSearch() }
-      store.focusSearch()
+      if clearing { store.searchState.clearSearch() }
+      store.searchState.focusSearch()
     }
 
     func numberOfRows(in tableView: NSTableView) -> Int { hits.count }
@@ -160,7 +160,7 @@ struct SearchResultsList: NSViewRepresentable {
       guard hits.indices.contains(row) else { return nil }
       let cell = (tableView.makeView(withIdentifier: ResultCell.identifier, owner: self) as? ResultCell) ?? ResultCell()
       let hit = hits[row]
-      cell.configure(hit, folder: hit.folder.isEmpty ? store.searchRootLabel : hit.folder, words: words)
+      cell.configure(hit, folder: hit.folder.isEmpty ? store.searchState.searchRootLabel : hit.folder, words: words)
       return cell
     }
     func tableViewSelectionDidChange(_ notification: Notification) {

@@ -92,7 +92,7 @@ extension LibraryStore {
   func ensureValidSelection(reload: Bool) {
     // Typing never changes the file on show, nor the checked files: while a search is active the actions reach only
     // the checked files the results show, and the selection is put right when the search ends.
-    if search.isActive { return }
+    if searchState.search.isActive { return }
     let items = visiblePhotos
     guard let first = items.first else { clearSelection(); return }
     batchSelection.reconcile(with: items.map(\.id))
@@ -226,6 +226,6 @@ extension LibraryStore {
   }
   /// The folder, its filters or its files changed: the list is recomputed.
   func scopeChanged() {
-    visibleCache = nil; listedCache = nil; kindCountsCache = nil; folderFileCountCache = nil; searchResultsCache = nil
+    visibleCache = nil; listedCache = nil; kindCountsCache = nil; folderFileCountCache = nil; searchState.invalidateResults()
   }
 }

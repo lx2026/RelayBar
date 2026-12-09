@@ -147,7 +147,7 @@ public final class ReaderMenus: NSObject, NSMenuItemValidation, NSMenuDelegate {
     case .addComment:
       item.isHidden = !commentsShown
       return commentsShown && comments.canAdd
-    case .find, .searchLibrary: return store.isSearchAvailable
+    case .find, .searchLibrary: return store.searchState.isSearchAvailable
     case .findNext, .findPrevious: return store.showsSearchableDocument && find.canStep
     case .previous, .next: return store.hasAvailableSelection
     case .pin:

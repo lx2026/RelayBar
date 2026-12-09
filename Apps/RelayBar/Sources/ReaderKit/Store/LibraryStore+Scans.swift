@@ -24,7 +24,7 @@ extension LibraryStore {
   /// The whole-library scan is needed for Subfolders, or for a search, which covers the whole library in either mode
   /// and with Subfolders on or off.
   private var needsLocalScan: Bool {
-    !isClosing && !isRemote && (needsSubfolderScan || search.isActive)
+    !isClosing && !isRemote && (needsSubfolderScan || searchState.search.isActive)
       && rootURL != nil && activeRootID != nil && !rootUnavailable && !mutations.isFileOperation
   }
 
@@ -43,7 +43,7 @@ extension LibraryStore {
     guard needsLocalScan, let rootURL, let rootID = activeRootID,
           let scanning = previews.library.scanning, scanning.isActive else { return }
     // Subfolders scans again when forced, as before; a search only needs a scan that did not finish to run again.
-    let again = force && (needsSubfolderScan || (search.isActive && !libraryScan.isScanning && libraryScan.phase != .finished))
+    let again = force && (needsSubfolderScan || (searchState.search.isActive && !libraryScan.isScanning && libraryScan.phase != .finished))
     if again || scanIndex.rootID != rootID { startWholeScan(rootURL: rootURL, rootID: rootID, scanning: scanning); return }
     let folder = selectedFolderPath
     guard !scanIndex.hasListed(folder) else { return }
@@ -152,7 +152,7 @@ extension LibraryStore {
         if !batch.recovered.isEmpty { next.removeAll { $0.archiveID == nil && batch.recovered.contains($0.url) } }
         photos = next
       }
-    } else if !batch.skipped.isEmpty || !batch.packages.isEmpty { scopeChanged(); search.filesChanged() }
+    } else if !batch.skipped.isEmpty || !batch.packages.isEmpty { scopeChanged(); searchState.search.filesChanged() }
     var status = libraryScan
     status.folders = scanIndex.listedFolders.count; status.files = scanIndex.fileCount
     status.skipped += batch.skipped; status.unreadable = scanIndex.unreadable.count; status.revision += 1
@@ -171,7 +171,7 @@ extension LibraryStore {
     let stage = ReaderStage.start()
     defer { ReaderStage.end("append", stage) }
     guard !added.isEmpty else {
-      if !scopeStable { scopeChanged(); search.filesChanged() }
+      if !scopeStable { scopeChanged(); searchState.search.filesChanged() }
       return
     }
     var indexes = photoIndexCache
@@ -227,7 +227,7 @@ extension LibraryStore {
     subfolderScanIssue = scanNotice(libraryScan)
     if !batch.warnings.isEmpty { errorMessage = batch.warnings.prefix(8).joined(separator: "\n\n") }
     logScan("finished")
-    if !search.isActive { (currentSearchProvider() as? FileListSearch)?.prepare() }
+    if !searchState.search.isActive { (searchState.currentSearchProvider() as? FileListSearch)?.prepare() }
     // A folder chosen while the scan ran that it did not reach is scanned on its own now.
     scanIfNeeded()
     refreshScanFolders()

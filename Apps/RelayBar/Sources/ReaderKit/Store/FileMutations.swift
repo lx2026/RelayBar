@@ -15,9 +15,12 @@ import RemoteHostContracts
   private weak var transferState: (any TransferActivity)?
   /// The copy that runs or failed: a file operation waits for an export and clears a failed transfer's strip.
   private var transfers: any TransferActivity { transferState! }
+  private weak var searchState: (any SearchRemoval)?
+  /// The library search: files an operation removed leave its results at once.
+  private var search: any SearchRemoval { searchState! }
   init() {}
-  func attach(_ context: any FileMutationsContext, transfers: any TransferActivity) {
-    self.context = context; transferState = transfers
+  func attach(_ context: any FileMutationsContext, transfers: any TransferActivity, search: any SearchRemoval) {
+    self.context = context; transferState = transfers; searchState = search
   }
 
   public var undoCount: Int { host.previews.files.undoCount }
@@ -112,7 +115,7 @@ import RemoteHostContracts
     operationProgress = result.processed
     let removedPaths = Set(removedTargets.flatMap { $0.fileMembers.map(\.relativePath) })
     host.photos.removeAll { result.removed.contains($0.id) || removedPaths.contains($0.relativePath) }
-    host.dropFromSearch(result.removed)
+    search.dropFromSearch(result.removed)
     tree?.remove(removedTargets)
     host.reconcileRemoval(oldOrder: oldOrder, oldCurrent: oldCurrent)
     let completed = result.removed.count
@@ -240,7 +243,7 @@ import RemoteHostContracts
     let removed = Set(result.successes.map { $0.photo.id })
     let removedPaths = Set(result.successes.flatMap { $0.photo.fileMembers.map(\.relativePath) })
     host.photos.removeAll { removed.contains($0.id) || removedPaths.contains($0.relativePath) }
-    host.dropFromSearch(removed)
+    search.dropFromSearch(removed)
     host.rootFolder = FolderTreeBuilder.build(rootURL: rootURL, photos: host.photos)
     isFileOperation = false
     if !result.partialRecoveries.isEmpty {
@@ -280,7 +283,7 @@ import RemoteHostContracts
     if !restoring {
       let ids = Set(moved.map(\.id)), paths = Set(moved.flatMap { $0.fileMembers.map(\.relativePath) })
       host.photos.removeAll { $0.archiveID == nil && (ids.contains($0.id) || paths.contains($0.relativePath)) }
-      host.dropFromSearch(ids)
+      search.dropFromSearch(ids)
     }
     // An archived file keeps the folder it came from as its folder.
     await host.reloadAfterFileChange(Set(moved.map(\.folderRelativePath)), rootURL: rootURL, rootID: activeRootID,
@@ -372,7 +375,6 @@ import RemoteHostContracts
   func reconcileRemoval(oldOrder: [String], oldCurrent: String?)
   func showNotice(_ message: String, action: String?, reveal: URL?)
   func dismissNotice()
-  func dropFromSearch(_ ids: Set<PhotoItem.ID>)
   func endScanForFileChange() -> Bool
   func scanIfNeeded(force: Bool)
   func cancelRemoteScan()
@@ -391,6 +393,11 @@ extension FileMutationsContext {
 @MainActor protocol TransferActivity: AnyObject {
   var isExporting: Bool { get }
   func dismissTransfer()
+}
+
+/// What a file operation needs of the library search: what it removed leaves the results at once.
+@MainActor protocol SearchRemoval: AnyObject {
+  func dropFromSearch(_ ids: Set<PhotoItem.ID>)
 }
 
 /// What a transfer needs of the file operations: it holds the busy state they share while it runs.

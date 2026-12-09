@@ -196,15 +196,15 @@ final class FolderOpeningTests: XCTestCase {
       await Task.yield()
       let start = ContinuousClock.now
       // A query enters searching once before publishing its first progress.
-      let before = store.searchText.cacheMisses
-      let previous = store.search.onChange
+      let before = store.searchState.searchText.cacheMisses
+      let previous = store.searchState.search.onChange
       var sawWaiting = false, publications = 0, first: Int?
-      store.search.onChange = {
+      store.searchState.search.onChange = {
         previous?()
-        if store.search.state.phase == .waiting { sawWaiting = true }
-        if sawWaiting && (store.search.state.phase == .searching || store.search.state.phase == .finished) {
+        if store.searchState.search.state.phase == .waiting { sawWaiting = true }
+        if sawWaiting && (store.searchState.search.state.phase == .searching || store.searchState.search.state.phase == .finished) {
           publications += 1
-          if publications > 1 && store.search.state.progress.count > 0 && first == nil { first = ms(start.duration(to: .now)) }
+          if publications > 1 && store.searchState.search.state.progress.count > 0 && first == nil { first = ms(start.duration(to: .now)) }
         }
       }
       let work = OSAllocatedUnfairLock(initialState: (Duration.zero, Duration.zero))
@@ -216,12 +216,12 @@ final class FolderOpeningTests: XCTestCase {
         SearchReadTiming.$observeRead.withValue({ read, matching in
           lastRead.withLock { $0 = .now }
           work.withLock { $0.0 += read; $0.1 += matching }
-        }) { store.setSearchQuery(term) }
+        }) { store.searchState.setSearchQuery(term) }
       }
-      await store.search.settled()
+      await store.searchState.search.settled()
       let times = work.withLock { $0 }
       let elapsed = ms(start.duration(to: .now))
-      store.search.onChange = previous
+      store.searchState.search.onChange = previous
       await meter.stop()
       if meter.longest > worstSearch.gap { worstSearch = (meter.longest, index, meter.stages) }
       if index == 0 {
@@ -232,12 +232,12 @@ final class FolderOpeningTests: XCTestCase {
       if index == 10 || index == 20 {
         var heap = malloc_statistics_t()
         malloc_zone_statistics(nil, &heap)
-        print("096 retained index=\(index) heapLive=\(heap.size_in_use) heapReserved=\(heap.size_allocated) images=\(ImageRepository.residentBytes) text=\(store.searchText.cost) hits=\(store.search.state.progress.count)")
+        print("096 retained index=\(index) heapLive=\(heap.size_in_use) heapReserved=\(heap.size_allocated) images=\(ImageRepository.residentBytes) text=\(store.searchState.searchText.cost) hits=\(store.searchState.search.state.progress.count)")
       }
-      print("096 search index=\(index) first=\(first ?? elapsed) finish=\(elapsed) hold=\(ms(meter.longest)) stages=[\(meter.stages)] mib=\(try footprint()) misses=\(store.searchText.cacheMisses - before) cached=\(store.searchText.count) bytes=\(store.searchText.cost) readerMs=\(ms(times.0)) prepareMs=\(ms(times.1))")
+      print("096 search index=\(index) first=\(first ?? elapsed) finish=\(elapsed) hold=\(ms(meter.longest)) stages=[\(meter.stages)] mib=\(try footprint()) misses=\(store.searchState.searchText.cacheMisses - before) cached=\(store.searchState.searchText.count) bytes=\(store.searchState.searchText.cost) readerMs=\(ms(times.0)) prepareMs=\(ms(times.1))")
     }
     print("096 search-worst index=\(worstSearch.index) hold=\(ms(worstSearch.gap)) stages=[\(worstSearch.stages)]")
-    await store.prepareQuickOpen()
+    await store.searchState.prepareQuickOpen()
     for typed in ["readme", "project"] {
       let start = ContinuousClock.now, meter = StallMeter()
       meter.start(trace: true)
@@ -342,9 +342,9 @@ final class FolderOpeningTests: XCTestCase {
     print("[090] generated tree: sidebar rebuild after a tree change \(rebuild)")
     XCTAssertLessThan(opening.duration(to: .now), .seconds(60))
     let nameQuery = ContinuousClock.now
-    store.setSearchQuery("notes")
-    await store.search.settled()
-    XCTAssertGreaterThan(store.search.state.progress.nameHits.count, 0)
+    store.searchState.setSearchQuery("notes")
+    await store.searchState.search.settled()
+    XCTAssertGreaterThan(store.searchState.search.state.progress.nameHits.count, 0)
     XCTAssertLessThan(nameQuery.duration(to: .now), .seconds(30))
     let palette = ContinuousClock.now
     let rows = try await store.quickOpenRows("image 0-1")

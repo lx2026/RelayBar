@@ -50,10 +50,10 @@ final class ReservedFolderTests: XCTestCase {
     // The library search covers every folder by name and Markdown by text; it finds none of the reader's own files.
     for query in ["md", "lagoon"] {
       try await searchAndSettle(store, query)
-      let found = Set(store.searchResults.map(\.photo.relativePath))
+      let found = Set(store.searchState.searchResults.map(\.photo.relativePath))
       XCTAssertEqual(found, ["report.md", "notes/plan.md"], "\(query): \(note)", file: file, line: line)
     }
-    store.clearSearch()
+    store.searchState.clearSearch()
     await store.setIncludesSubfolders(false)
   }
 

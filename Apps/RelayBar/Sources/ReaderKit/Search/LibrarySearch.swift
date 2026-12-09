@@ -19,7 +19,7 @@ import PreviewSupport
 /// superseding an older one, and results handed to the views no more often than every 150 ms. Finding the files is
 /// the provider's work.
 @MainActor public final class LibrarySearch {
-  public private(set) var state = LibrarySearchState() {
+  public private(set) var state = LibrarySearchStatus() {
     didSet {
       if state.isActive != oldValue.isActive || !state.progress.sharesRows(with: oldValue.progress) {
         textIndex = nil
@@ -77,7 +77,7 @@ import PreviewSupport
   func clear() {
     stop()
     provider?.reset(); provider = nil
-    state = LibrarySearchState()
+    state = LibrarySearchStatus()
   }
 
   /// Starts the current query again at once, as when a source of text came or went.

@@ -398,26 +398,26 @@ final class ReviewAidsTests: XCTestCase {
     let container = try catalog()
     let store = try await store(container, root: root)
     try await store.previews.setPlugin(ReaderPlugins.promptSearch, enabled: false)
-    XCTAssertTrue(store.isSearchAvailable)
-    var requests = store.searchFocusRequests
+    XCTAssertTrue(store.searchState.isSearchAvailable)
+    var requests = store.searchState.searchFocusRequests
     store.revealSearch()
-    XCTAssertEqual(store.searchFocusRequests, requests + 1, "From the reader the field is asked at once")
+    XCTAssertEqual(store.searchState.searchFocusRequests, requests + 1, "From the reader the field is asked at once")
     store.showsFolderOutline = false
-    requests = store.searchFocusRequests
+    requests = store.searchState.searchFocusRequests
     store.revealSearch()
     XCTAssertEqual(store.showsFolderOutline, true)
     XCTAssertFalse(store.isFocusMode)
-    try await wait { store.searchFocusRequests > requests }
-    XCTAssertEqual(store.searchFocusRequests, requests + 1, "The field is asked for the focus once it can exist")
+    try await wait { store.searchState.searchFocusRequests > requests }
+    XCTAssertEqual(store.searchState.searchFocusRequests, requests + 1, "The field is asked for the focus once it can exist")
     let window = QuietWindow(size: NSSize(width: 960, height: 640))
     store.beginFocusMode(watching: window)
     XCTAssertTrue(store.isFocusMode)
-    requests = store.searchFocusRequests
+    requests = store.searchState.searchFocusRequests
     store.revealSearch()
     XCTAssertFalse(store.isFocusMode, "The full-screen viewer ends")
     XCTAssertEqual(store.showsFolderOutline, true)
-    try await wait { store.searchFocusRequests > requests }
-    XCTAssertEqual(store.searchFocusRequests, requests + 1)
+    try await wait { store.searchState.searchFocusRequests > requests }
+    XCTAssertEqual(store.searchState.searchFocusRequests, requests + 1)
     window.close()
     await store.shutdown()
   }

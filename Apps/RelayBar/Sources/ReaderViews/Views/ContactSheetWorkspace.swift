@@ -18,8 +18,8 @@ struct IconsWorkspace: View {
         .allowsHitTesting(!empty)
         .accessibilityHidden(empty)
         .overlay { if empty { EmptyFilesView(store: store) } }
-      let hidden = store.isSearching ? 0 : store.hiddenCount(in: store.selectedFolderPath)
-      if hidden > 0, store.filter != .archive, !store.isSearching {
+      let hidden = store.searchState.isSearching ? 0 : store.hiddenCount(in: store.selectedFolderPath)
+      if hidden > 0, store.filter != .archive, !store.searchState.isSearching {
         HStack {
           Text(FolderListing.hiddenLabel(hidden))
           Spacer()
@@ -38,13 +38,13 @@ private struct IconsRow: View {
   var body: some View {
     HStack(spacing: 6) {
       LeadingRowControls(store: store, leading: leading)
-      Text(store.isSearching ? "Search Results" : store.shownFolderName).font(.system(size: 13, weight: .semibold))
+      Text(store.searchState.isSearching ? "Search Results" : store.shownFolderName).font(.system(size: 13, weight: .semibold))
         .lineLimit(1).truncationMode(.middle).padding(.trailing, 2)
-        .help(store.isSearching ? "" : store.shownFolderPath ?? "")
+        .help(store.searchState.isSearching ? "" : store.shownFolderPath ?? "")
       // Only the optional labels need alternate layouts. Keep one slider and one set of actions. The folder's path
       // comes first when there is room (Task 109).
       ViewThatFits(in: .horizontal) {
-        if let path = store.isSearching ? nil : store.shownFolderPath {
+        if let path = store.searchState.isSearching ? nil : store.shownFolderPath {
           HStack(spacing: 6) { folderPath(path); itemCount; KindChips(store: store) }.fixedSize()
         }
         HStack(spacing: 6) { itemCount; KindChips(store: store) }.fixedSize()
@@ -89,8 +89,8 @@ private struct IconsRow: View {
   private var itemsLabel: String {
     let files = store.visiblePhotos.count
     // While a search is active the count, like the chips, describes the results.
-    if store.isSearching {
-      let count = store.searchResultCount
+    if store.searchState.isSearching {
+      let count = store.searchState.searchResultCount
       return files < count ? "\(files) of \(count) results" : "\(count) \(count == 1 ? "result" : "results")"
     }
     if store.hasFileFilters { return "\(files) of \(store.folderFileCount) items" }
@@ -100,7 +100,7 @@ private struct IconsRow: View {
 
   @ViewBuilder private var subfolders: some View {
     // A search covers the whole library, whatever Subfolders shows.
-    if store.filter != .archive, !store.isSearching {
+    if store.filter != .archive, !store.searchState.isSearching {
       HStack(spacing: 6) {
         Toggle("Subfolders", isOn: Binding(get: { store.includesSubfolders }, set: { value in Task { await store.setIncludesSubfolders(value) } }))
           .toggleStyle(.checkbox).controlSize(.small).disabled(store.mutations.isFileOperation).fixedSize()
@@ -128,7 +128,7 @@ private struct KindChips: View {
   @ObservedObject var store: LibraryStore
   var body: some View {
     let counts = store.kindCounts
-    let folders = store.includesSubfolders || store.isSearching ? 0 : store.subfolders.count
+    let folders = store.includesSubfolders || store.searchState.isSearching ? 0 : store.subfolders.count
     HStack(spacing: 2) {
       chip(.all, "All", (counts[.all] ?? 0) + folders)
       chip(.documents, "Documents", counts[.documents] ?? 0)
@@ -188,7 +188,7 @@ struct EmptyFilesView: View {
   private var title: String {
     if store.isReadingFolder { return "Reading folder…" }
     if store.folderReadError != nil { return "Folder unavailable" }
-    if store.isSearching { return store.searchSummary.line.hasPrefix("Searching") ? "Searching…" : "No results" }
+    if store.searchState.isSearching { return store.searchState.searchSummary.line.hasPrefix("Searching") ? "Searching…" : "No results" }
     if store.isScanningSubfolders { return "Scanning…" }
     if store.hasFileFilters { return "No matching files" }
     return store.filter == .archive ? "Archive is empty" : "No files in this folder"
@@ -196,7 +196,7 @@ struct EmptyFilesView: View {
   private var detail: String {
     if store.isReadingFolder { return "" }
     if let error = store.folderReadError { return error }
-    if store.isSearching { return store.hasFileFilters ? "Change the search or the filter to see other files." : "" }
+    if store.searchState.isSearching { return store.hasFileFilters ? "Change the search or the filter to see other files." : "" }
     if store.hasFileFilters { return "Change the filter to see other files." }
     if store.filter != .archive, !store.includesSubfolders, store.folderContainsSubfolders {
       return "Choose a subfolder in the sidebar, or include subfolders."
@@ -207,8 +207,8 @@ struct EmptyFilesView: View {
     WorkspaceMessage(symbol: store.filter == .archive ? "archivebox" : "folder", title: title, detail: detail) {
       if store.folderReadError != nil, !store.isReadingFolder {
         Button("Retry", action: store.retrySelectedFolder).buttonStyle(FilledButtonStyle())
-      } else if store.isSearching {
-        Button("Clear Search", action: store.clearSearch).buttonStyle(FilledButtonStyle())
+      } else if store.searchState.isSearching {
+        Button("Clear Search", action: store.searchState.clearSearch).buttonStyle(FilledButtonStyle())
       } else if store.hasFileFilters, !store.isReadingFolder {
         Button("Show all files", action: store.clearFileFilters).buttonStyle(FilledButtonStyle())
       }
@@ -426,7 +426,7 @@ struct NativeContactSheet: NSViewRepresentable {
         let photo = photos[index - offset]
         cell.configure(photo, favorite: store.isFavorite(photo), changed: store.isChanged(photo), active: isActive(index),
           selecting: store.isSelecting, pixelSize: grid?.thumbnailPixels ?? 384, previews: store.previews,
-          companion: store.companionDescription(photo), cacheImage: !store.isSearching || photo.remote != nil)
+          companion: store.companionDescription(photo), cacheImage: !store.searchState.isSearching || photo.remote != nil)
       }
     }
     func updateVisibleThumbnails() {

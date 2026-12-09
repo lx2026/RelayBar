@@ -96,8 +96,8 @@ struct DocumentPreview: View {
     .animation(Motion.movement(Motion.space), value: comments.isUnreadable)
     .clipped()
     .onAppear { show() }
-    .onChange(of: store.searchRevealRequest) { _, _ in markSearchResult() }
-    .onChange(of: store.searchMarks) { _, _ in markSearchResult() }
+    .onChange(of: store.searchState.searchRevealRequest) { _, _ in markSearchResult() }
+    .onChange(of: store.searchState.searchMarks) { _, _ in markSearchResult() }
     .onChange(of: store.remoteFolders?.reviewLibrary) { _, _ in show() }
     .onChange(of: photo.id) { _, _ in show() }
     .onChange(of: store.previews.settingsID(for: photo)) { _, _ in
@@ -149,7 +149,7 @@ struct DocumentPreview: View {
     }
   }
   private func markSearchResult() {
-    renderer.find.mark(store.searchMarks, path: store.documentPath(photo), location: store.documentLocation, reveal: store.searchRevealRequest)
+    renderer.find.mark(store.searchState.searchMarks, path: store.documentPath(photo), location: store.documentLocation, reveal: store.searchState.searchRevealRequest)
   }
 
   private func show() {

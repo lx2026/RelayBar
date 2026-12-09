@@ -52,12 +52,12 @@ final class SearchPathBytesTests: XCTestCase {
     try await waitUntil { store.remoteFolders?.cachedFiles(at: "/lib/" + self.mark + "d") != nil }
 
     try await searchAndSettle(store, "md")
-    let hits = store.searchResults
+    let hits = store.searchState.searchResults
     XCTAssertEqual(Set(hits.map(\.photo.relativePath.pathKey)),
                    Set(["/lib/x.md", "/lib/" + mark + "x.md", "/lib/" + mark + "d/y.md"].map(\.pathKey)))
     let below = try XCTUnwrap(hits.first { $0.photo.name == "y.md" })
     XCTAssertTrue(below.folder.isSamePath(mark + "d"), "The folder is shown within the library under its own name")
-    store.openSearchResult(below)
+    store.searchState.openSearchResult(below)
     try await waitUntil { store.selectedPhoto?.relativePath.isSamePath("/lib/" + self.mark + "d/y.md") == true }
   }
 

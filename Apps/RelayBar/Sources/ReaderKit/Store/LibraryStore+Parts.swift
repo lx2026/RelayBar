@@ -7,8 +7,9 @@ import RemoteHostContracts
 extension LibraryStore {
   func attachParts() {
     transfers.attach(self, operations: mutations)
-    mutations.attach(self, transfers: transfers)
-    for part in [transfers.objectWillChange, mutations.objectWillChange] {
+    mutations.attach(self, transfers: transfers, search: searchState)
+    searchState.attach(self, operations: mutations)
+    for part in [transfers.objectWillChange, mutations.objectWillChange, searchState.objectWillChange] {
       partObservations.append(part.sink { [weak self] _ in self?.objectWillChange.send() })
     }
   }
@@ -16,3 +17,7 @@ extension LibraryStore {
 
 extension LibraryStore: TransfersContext {}
 extension LibraryStore: FileMutationsContext {}
+extension LibraryStore: LibrarySearchContext {
+  /// The search's results changed: the list the views show is built again when next asked for.
+  func searchResultsChanged() { visibleCache = nil }
+}

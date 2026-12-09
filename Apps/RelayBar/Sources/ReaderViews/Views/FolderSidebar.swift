@@ -22,7 +22,7 @@ struct LibraryColumn: View {
       .background(WindowDragArea())
       if hasLibrary {
         SearchBar(store: store).padding(.horizontal, 8).padding(.bottom, 6)
-        if store.isSearching {
+        if store.searchState.isSearching {
           SearchResultsColumn(store: store).disabled(store.mutations.isFileOperation)
         } else {
           FileTree(store: store).disabled(store.mutations.isFileOperation)

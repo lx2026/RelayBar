@@ -37,7 +37,7 @@ struct QuickOpenPalette: View {
   }
   private var revision: Revision {
     Revision(query: query, root: store.activeRootID, tree: store.remoteFolders?.revision ?? store.localFolders?.revision ?? 0,
-      scan: store.libraryScan.revision, host: store.namesRevision, recent: store.recentFolders.map(\.id), remote: store.remoteLocations)
+      scan: store.libraryScan.revision, host: store.searchState.namesRevision, recent: store.recentFolders.map(\.id), remote: store.remoteLocations)
   }
   private func enabled(_ row: QuickOpenRow) -> Bool {
     switch row.destination {
@@ -112,8 +112,8 @@ struct QuickOpenPalette: View {
       .offset(y: arrived || Motion.reducesMotion ? 0 : Motion.rise)
     }
     .onAppear { Motion.withFade(Motion.content, .arrive) { arrived = true } }
-    .task(id: IndexRequest(grant: store.remoteFolders?.reviewLibrary?.id, refresh: store.namesRefresh)) {
-      await store.maintainQuickIndex()
+    .task(id: IndexRequest(grant: store.remoteFolders?.reviewLibrary?.id, refresh: store.searchState.namesRefresh)) {
+      await store.searchState.maintainQuickIndex()
     }
     .task { if store.showsRemoteFolders { await store.refreshRemoteLocations() } }
     .clearRecentLocationsDialog(isPresented: $clearingRecents, store: store)

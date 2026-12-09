@@ -27,7 +27,7 @@ final class ClosingTheFileWindowTests: XCTestCase {
         Kept(rootID: store.activeRootID, folder: store.selectedFolderPath, selection: store.selectionID,
              selecting: store.isSelecting, checked: store.batchSelection.ids, viewMode: store.viewMode,
              showsSource: store.documentRenderer.showsSource, find: store.documentRenderer.find.query,
-             findOpen: store.documentRenderer.find.isOpen, search: store.search.query, undo: store.mutations.undoCount)
+             findOpen: store.documentRenderer.find.isOpen, search: store.searchState.search.query, undo: store.mutations.undoCount)
     }
 
     private func library() throws -> URL {
@@ -80,7 +80,7 @@ final class ClosingTheFileWindowTests: XCTestCase {
         store.toggleSelectMode()
         let checked = Set(store.photos.filter { $0.name != "beta.md" }.prefix(2).map(\.id))
         store.updateGridSelection(checked, currentID: checked.first)
-        store.setSearchQuery("note")
+        store.searchState.setSearchQuery("note")
         let before = kept(store)
         XCTAssertNotNil(before.rootID)
         XCTAssertTrue(before.selecting && before.checked == checked && before.showsSource && before.findOpen)
@@ -124,7 +124,7 @@ final class ClosingTheFileWindowTests: XCTestCase {
         XCTAssertEqual(kept(store), before)
 
         // ⌘Z: Edit ▸ Undo restores the Trash made before the window closed.
-        store.setSearchQuery("")
+        store.searchState.setSearchQuery("")
         let undo = command(.undo)
         XCTAssertTrue(session.menus.validateMenuItem(undo))
         XCTAssertEqual(undo.title, store.mutations.undoTitle)

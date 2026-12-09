@@ -66,8 +66,8 @@ final class LocalSpellingTests: XCTestCase {
             && self.names(store) == ["alpha\(folder.tag).md", "beta\(folder.tag).md"]
         }
         try await searchAndSettle(store, "beta\(folder.tag)")
-        XCTAssertEqual(store.searchResults.map(\.photo.name), ["beta\(folder.tag).md"], "\(folder.tag): found by search")
-        store.clearSearch()
+        XCTAssertEqual(store.searchState.searchResults.map(\.photo.name), ["beta\(folder.tag).md"], "\(folder.tag): found by search")
+        store.searchState.clearSearch()
       }
     }
   }
@@ -86,8 +86,8 @@ final class LocalSpellingTests: XCTestCase {
           self.names(store) == ["alpha\(folder.tag).md", "beta\(folder.tag).md"]
         }
         try await searchAndSettle(store, "beta\(folder.tag)")
-        XCTAssertEqual(store.searchResults.map(\.photo.name), ["beta\(folder.tag).md"], "\(folder.tag): found by search")
-        store.clearSearch()
+        XCTAssertEqual(store.searchState.searchResults.map(\.photo.name), ["beta\(folder.tag).md"], "\(folder.tag): found by search")
+        store.searchState.clearSearch()
       }
     }
   }
@@ -130,8 +130,8 @@ final class LocalSpellingTests: XCTestCase {
         !self.names(store).contains("alpha\(folder.tag).md") && !self.names(store).contains("beta\(folder.tag).md")
       }
       try await searchAndSettle(store, "beta\(folder.tag)")
-      XCTAssertEqual(store.searchResults.count, 0, "\(folder.tag): gone from search")
-      store.clearSearch()
+      XCTAssertEqual(store.searchState.searchResults.count, 0, "\(folder.tag): gone from search")
+      store.searchState.clearSearch()
     }
   }
 

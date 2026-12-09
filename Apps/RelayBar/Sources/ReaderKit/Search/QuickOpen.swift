@@ -79,66 +79,25 @@ extension LibraryStore {
     } catch { errorMessage = error.localizedDescription }
   }
 
-  func invalidateQuickNames() {
-    namesRefresh += 1
-    namesRequest = UUID()
-    hostNames = nil
-    namesIssue = nil
-    fetchingNames = false
-    namesRevision += 1
-  }
-
-  public func prepareQuickOpen(now: Date = Date()) async {
-    guard isRemote else { requestLibraryScan(); return }
-    guard let grant = remoteFolders?.reviewLibrary,
-          let feature = previews.remoteLibrary.feature else { return }
-    if let cache = hostNames, cache.grant == grant.id, now.timeIntervalSince(cache.time) < 300 { return }
-    let token = UUID()
-    namesRequest = token
-    fetchingNames = true
-    namesIssue = nil
-    defer { if namesRequest == token { fetchingNames = false } }
-    do {
-      let index = try await feature.names(grant)
-      let names = try await FileListSearch.offMain { (index.files.map(QuickName.init), index.folders.map(QuickName.init), Set(index.files)) }
-      guard !Task.isCancelled, namesRequest == token, remoteFolders?.reviewLibrary == grant else { return }
-      hostNames = (grant.id, now, index, names.0, names.1, names.2)
-      namesRevision += 1
-    } catch {
-      if !Task.isCancelled, namesRequest == token { namesIssue = error.localizedDescription }
-    }
-  }
-
-  /// The overlay owns this wait. Closing it releases the task and leaves the session cache available.
-  public func maintainQuickIndex() async {
-    repeat {
-      await prepareQuickOpen()
-      guard !Task.isCancelled, namesIssue == nil, let cache = hostNames,
-            cache.grant == remoteFolders?.reviewLibrary?.id else { return }
-      let remaining = max(0, cache.time.addingTimeInterval(300).timeIntervalSinceNow)
-      do { try await Task.sleep(for: .seconds(remaining)) } catch { return }
-    } while showsOpenChooser
-  }
-
   public var quickOpenStatus: String? {
     if isRemote {
       guard let grant = remoteFolders?.reviewLibrary else { return nil }
-      if fetchingNames { return "Indexing host…" }
-      return namesIssue ?? (hostNames?.grant == grant.id ? hostNames?.index.notice : nil)
+      if searchState.fetchingNames { return "Indexing host…" }
+      return searchState.namesIssue ?? (searchState.hostNames?.grant == grant.id ? searchState.hostNames?.index.notice : nil)
     }
     if libraryScan.isScanning { return "Indexing… \(libraryScan.files.formatted()) files" }
-    let notice = searchSummary.notices.joined(separator: " ")
+    let notice = searchState.searchSummary.notices.joined(separator: " ")
     return notice.isEmpty ? nil : notice
   }
 
   public func quickOpenRows(_ typed: String) async throws -> [QuickOpenRow] {
-    try await quickOpenRows(typed, files: searchFiles())
+    try await quickOpenRows(typed, files: searchState.searchFiles())
   }
 
   func quickOpenRows(_ typed: String, files: FileListSearch.Files) async throws -> [QuickOpenRow] {
     let query = SearchMatching.Query(typed)
     let localRoot = rootURL
-    let cache = hostNames.flatMap { $0.grant == remoteFolders?.reviewLibrary?.id ? $0 : nil }
+    let cache = searchState.hostNames.flatMap { $0.grant == remoteFolders?.reviewLibrary?.id ? $0 : nil }
     let host = cache?.index
     let relisted = cache.flatMap { remoteFolders?.listed(since: $0.time) } ?? []
     let recent = recentLibraryKey.flatMap { previews.preferences.store.value.recentFiles[$0] } ?? []
@@ -148,7 +107,7 @@ extension LibraryStore {
     let remoteNodes = remote?.nodes
     let localChildren = localFolders?.results.values.flatMap { $0.rootFolder.children.map(\.quickName) } ?? []
     let preparedFolders = scanIndex.quickFolders
-    let available = isSearchAvailable
+    let available = searchState.isSearchAvailable
     let kinds = previews.kinds
     return try await FileListSearch.offMain {
       typealias Row = QuickOpenRow
@@ -272,9 +231,9 @@ extension LibraryStore {
     switch row.destination {
     case .file(let path):
       guard let root = activeRootID else { return nil }
-      clearSearch()
+      searchState.clearSearch()
       openSearchFile(id: FavoriteRecord.makeKey(rootID: root, relativePath: path), folder: (path as NSString).deletingLastPathComponent)
-    case .folder(let path): clearSearch(); selectFolder(path)
+    case .folder(let path): searchState.clearSearch(); selectFolder(path)
     case .recent(let id): return try? presentation.task { [self] in await openRecent(id) }
     case .remote(let location): return try? presentation.task { [self] in await openQuickLibrary(location) }
     case .choose: presentOpenPanel()

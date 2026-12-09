@@ -152,7 +152,7 @@ final class ListingsAcrossTreesTests: XCTestCase {
     XCTAssertEqual(b.store.files(in: "/a").map(\.name).sorted(), ["w.md", "y.md"], "and its tree's rows")
     XCTAssertEqual(b.store.folderFileCount, 2, "and its counts")
     XCTAssertNotEqual(b.store.selectedPhoto?.name, "x.md", "The file on show moved on, as after a delete")
-    XCTAssertFalse(b.store.searchFiles().lists.joined().contains { $0.name == "x.md" }, "Search reads no list with it")
+    XCTAssertFalse(b.store.searchState.searchFiles().lists.joined().contains { $0.name == "x.md" }, "Search reads no list with it")
     var seen: Set<String> = []
     for _ in 0..<4 {
       b.store.navigate(by: 1)
@@ -162,9 +162,9 @@ final class ListingsAcrossTreesTests: XCTestCase {
     b.store.navigate(by: -1)
     XCTAssertNotEqual(b.store.selectedPhoto?.name, "x.md", "nor does Previous")
     try await searchAndSettle(b.store, "y.md")
-    XCTAssertEqual(b.store.searchResults.map(\.photo.name), ["y.md"], "B's search finds what is there")
+    XCTAssertEqual(b.store.searchState.searchResults.map(\.photo.name), ["y.md"], "B's search finds what is there")
     try await searchAndSettle(b.store, "x.md")
-    XCTAssertEqual(b.store.searchResults.map(\.photo.name), [], "and not the file A deleted")
+    XCTAssertEqual(b.store.searchState.searchResults.map(\.photo.name), [], "and not the file A deleted")
     withExtendedLifetime(catalog) {}
   }
 }

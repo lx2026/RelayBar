@@ -59,7 +59,7 @@ struct MediaKeyboardShortcuts: NSViewRepresentable {
         page: store.documentRenderer.displayedDocument?.kind)
       if case .swallow(let refocusSearch) = typing.key(code: event.keyCode, focused: focused, wouldAct: shortcut != nil || findShortcut) {
         if refocusSearch {
-          store.focusSearch()
+          store.searchState.focusSearch()
         }
         return nil
       }

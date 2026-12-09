@@ -324,12 +324,12 @@ struct LibrarySearchField: View {
   @ObservedObject var store: LibraryStore
   var body: some View {
     ReaderSearchField(placeholder: "Search", identifier: TypingGuard.searchFieldIdentifier,
-      value: store.searchQuery, focusRequest: store.searchFocusRequests, change: store.setSearchQuery) { selector in
+      value: store.searchState.searchQuery, focusRequest: store.searchState.searchFocusRequests, change: store.searchState.setSearchQuery) { selector in
         switch selector {
-        case #selector(NSResponder.cancelOperation(_:)): store.clearSearch()
+        case #selector(NSResponder.cancelOperation(_:)): store.searchState.clearSearch()
         case #selector(NSResponder.moveDown(_:)):
-          guard !store.searchResults.isEmpty else { return false }
-          store.focusSearchResults()
+          guard !store.searchState.searchResults.isEmpty else { return false }
+          store.searchState.focusSearchResults()
         default: return false
         }
         return true

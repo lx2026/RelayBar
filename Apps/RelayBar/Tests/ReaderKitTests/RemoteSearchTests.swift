@@ -28,7 +28,7 @@ final class RemoteSearchTests: XCTestCase {
     return store
   }
 
-  private func names(_ store: LibraryStore) -> [String] { store.searchResults.map(\.photo.name).sorted() }
+  private func names(_ store: LibraryStore) -> [String] { store.searchState.searchResults.map(\.photo.name).sorted() }
 
   func testARemoteSearchWithoutAGrantCoversNamesInTheFoldersOpenedSoFar() async throws {
     let store = await store { _, path in
@@ -45,12 +45,12 @@ final class RemoteSearchTests: XCTestCase {
     await store.openRemote(Self.source, path: "/lib")
     try await searchAndSettle(store, "two")
     XCTAssertEqual(names(store), [], "A folder nobody opened is not searched")
-    XCTAssertEqual(store.searchSummary.notices, [], "Without a library grant only the folders opened so far are searched")
-    XCTAssertEqual(store.searchSummary.line, "No results")
+    XCTAssertEqual(store.searchState.searchSummary.notices, [], "Without a library grant only the folders opened so far are searched")
+    XCTAssertEqual(store.searchState.searchSummary.line, "No results")
     // Opening the folder in the tree widens the search without typing again.
     store.setRemoteFolderExpanded("/lib/sub", true)
     try await waitUntil { self.names(store) == ["two.md"] }
-    XCTAssertEqual(store.searchResults.first?.folder, "sub", "The folder is shown within the library")
+    XCTAssertEqual(store.searchState.searchResults.first?.folder, "sub", "The folder is shown within the library")
     // Choosing a file from the tree no longer shrinks what is searched.
     let two = try XCTUnwrap(store.files(in: "/lib/sub").first { $0.name == "two.md" })
     store.showFile(two)
@@ -58,10 +58,10 @@ final class RemoteSearchTests: XCTestCase {
     XCTAssertEqual(names(store), ["one.md", "three.md", "two.md"])
     try await searchAndSettle(store, "sub three")
     XCTAssertEqual(names(store), ["three.md"], "The path within the library is searched")
-    store.openSearchResult(try XCTUnwrap(store.searchResults.first))
+    store.searchState.openSearchResult(try XCTUnwrap(store.searchState.searchResults.first))
     try await waitUntil { store.selectedPhoto?.name == "three.md" }
-    XCTAssertEqual(store.searchQuery, "sub three")
-    XCTAssertNil(store.searchMarks, "A name match marks nothing")
+    XCTAssertEqual(store.searchState.searchQuery, "sub three")
+    XCTAssertNil(store.searchState.searchMarks, "A name match marks nothing")
   }
 
   func testASubfoldersScanWidensTheSearchAsFoldersArriveAndNeverCancelsIt() async throws {
@@ -75,20 +75,20 @@ final class RemoteSearchTests: XCTestCase {
     await store.openRemote(Self.source, path: "/lib")
     store.setViewMode(.contactSheet)
     try await searchAndSettle(store, "match")
-    XCTAssertEqual(store.searchResultCount, 1)
-    let rounds = store.search.state
+    XCTAssertEqual(store.searchState.searchResultCount, 1)
+    let rounds = store.searchState.search.state
     await store.setIncludesSubfolders(true)
     var widenedWhileScanning = false, waited = false
     while store.isScanningSubfolders {
-      if store.searchResultCount > 1 { widenedWhileScanning = true }
-      if store.search.state.phase == .waiting { waited = true }
+      if store.searchState.searchResultCount > 1 { widenedWhileScanning = true }
+      if store.searchState.search.state.phase == .waiting { waited = true }
       try await Task.sleep(for: .milliseconds(5))
     }
     try await settleSearch(store)
     XCTAssertTrue(widenedWhileScanning, "Results arrived while the scan ran")
     XCTAssertFalse(waited, "No snapshot started the wait again")
-    XCTAssertEqual(store.searchResultCount, 61)
-    XCTAssertEqual(store.searchQuery, rounds.query)
-    XCTAssertEqual(store.searchSummary.line, "61 results")
+    XCTAssertEqual(store.searchState.searchResultCount, 61)
+    XCTAssertEqual(store.searchState.searchQuery, rounds.query)
+    XCTAssertEqual(store.searchState.searchSummary.line, "61 results")
   }
 }
