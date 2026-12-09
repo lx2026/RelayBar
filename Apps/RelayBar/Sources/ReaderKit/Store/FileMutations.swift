@@ -36,11 +36,16 @@ import RemoteHostContracts
   @Published public var fileActionFailures: [FileActionFailure] = []
   @Published public var fileActionSummary = ""
 
-  /// Remote items deleted but not yet sent to the host: one set for one library, sent when its wait ends.
+  /// What the library's place offers; a window with no library offers what one on this Mac does.
+  private var capabilities: FolderIndexCapabilities { context?.folderIndex?.capabilities ?? .local }
+  /// Whether a delete waits with Undo and then removes the files for good, rather than moving them to the Trash.
+  private var deletesAfterDelay: Bool { capabilities.deletion == .permanentAfterDelay }
+
+  /// Items deleted but not yet sent to the host: one set for one library, sent when its wait ends.
   struct PendingDeletion {
     var items: [PhotoItem]
     let source: HostSource
-    let tree: RemoteFolderIndex?
+    let index: (any FolderIndex)?
     let root: String
     var timer: Task<Void, Never>?
     var noticeID: UUID?
@@ -61,24 +66,25 @@ import RemoteHostContracts
 
   public var canUndoTrash: Bool {
     guard let host = context else { return false }
-    return !host.isClosing && host.previews.files.canTrash && !host.isRemote && undoCount > 0 && !isFileOperation
+    return !host.isClosing && host.previews.files.canTrash && capabilities.deletion == .trash && undoCount > 0 && !isFileOperation
   }
   public var undoTitle: String { context?.previews.files.undoTitle ?? "" }
 
   private var canMutateSelection: Bool {
     guard let host = context else { return false }
-    return !host.isClosing && (!host.isRemote || host.hasRemoteAuthority) && !host.showsOpenChooser && !host.actionPhotos.isEmpty && host.actionPhotos.allSatisfy { $0.companionOwnerID == nil && AssetCompanionNames.isPrimary($0.name) } && !host.rootUnavailable && !isScanning && !isFileOperation && !isExporting
+    return !host.isClosing && host.libraryIsReachable && !host.showsOpenChooser && !host.actionPhotos.isEmpty && host.actionPhotos.allSatisfy { $0.companionOwnerID == nil && AssetCompanionNames.isPrimary($0.name) } && !host.rootUnavailable && !isScanning && !isFileOperation && !isExporting
       && (host.viewMode == .contactSheet || !host.selectionMissing)
   }
   public var canDelete: Bool {
     guard let host = context else { return false }
-    return canMutateSelection && (host.isRemote ? host.previews.files.canRemoteDelete : host.previews.files.canTrash)
+    return canMutateSelection && (deletesAfterDelay ? host.previews.files.canRemoteDelete : host.previews.files.canTrash)
   }
   public var canArchive: Bool {
     guard let host = context else { return false }
-    return canMutateSelection && (host.isRemote ? host.previews.files.canRemoteArchive && !host.isLimitedHost : host.previews.files.canArchive)
+    return canMutateSelection && (capabilities.changesThroughHost
+      ? host.previews.files.canRemoteArchive && host.folderIndex?.limitedHost != true : host.previews.files.canArchive)
   }
-  public var deleteTitle: String { context?.isRemote == true ? "Delete" : "Move to Trash" }
+  public var deleteTitle: String { deletesAfterDelay ? "Delete" : "Move to Trash" }
   public var groupedActionHelp: String? {
     guard let host = context else { return nil }
     if host.actionPhotos.contains(where: { $0.companionOwnerID != nil }) {
@@ -89,7 +95,7 @@ import RemoteHostContracts
     }
     return nil
   }
-  public var deleteHelp: String { groupedActionHelp ?? (context?.isRemote == true ? "Delete selected items and companion files permanently (⌫)" : "Move selected items and companion files to Trash (⌫)") }
+  public var deleteHelp: String { groupedActionHelp ?? (deletesAfterDelay ? "Delete selected items and companion files permanently (⌫)" : "Move selected items and companion files to Trash (⌫)") }
 
   public func deleteSelected() {
     guard let host = context else { return }
@@ -97,20 +103,20 @@ import RemoteHostContracts
       if !host.isClosing, !isFileOperation, let reason = groupedActionHelp { host.showNotice(reason) }
       return
     }
-    if host.isRemote { scheduleRemoteDeletion(); return }
+    if deletesAfterDelay { scheduleRemoteDeletion(); return }
     // The task holds the window, as it did when the store ran it.
     _ = try? host.presentation.task { [self, host] in _ = host; await deleteSelection() }
   }
 
 
   func remoteAction(_ action: String) async {
-    guard let host = context, host.isRemote, action == "delete" ? canDelete : canArchive else { return }
-    await remoteAction(action, targets: host.actionPhotos, root: host.remotePath)
+    guard let host = context, capabilities.changesThroughHost, action == "delete" ? canDelete : canArchive else { return }
+    await remoteAction(action, targets: host.actionPhotos, root: host.folderOnShow)
   }
 
   func remoteAction(_ action: String, targets: [PhotoItem], root path: String) async {
     guard let host = context else { return }
-    let source = host.remoteSource, tree = host.remoteFolders
+    let index = host.folderIndex, source = index?.place.source
     let oldOrder = host.visiblePhotos.map(\.id), oldCurrent = host.selectionID
     scanState?.cancelRemoteScan()
     // Only Archive can be undone (by Restore); a remote Delete is permanent.
@@ -129,7 +135,7 @@ import RemoteHostContracts
     work.end()
     let removedTargets = targets.filter { result.removed.contains($0.id) }
     if action == "delete" { scanState?.forgetOpened(removedTargets) }
-    guard !host.isClosing, host.remoteSource == source, host.remoteFolders === tree else { return }
+    guard !host.isClosing, host.folderIndex === index, host.folderIndex?.place.source == source else { return }
     operationProgress = result.processed
     let removedPaths = Set(removedTargets.flatMap { $0.fileMembers.map(\.relativePath) })
     host.filesRemoved(RemovedFiles(ids: result.removed, paths: removedPaths, items: removedTargets))
@@ -147,7 +153,7 @@ import RemoteHostContracts
   public func canDelete(_ photo: PhotoItem) -> Bool {
     guard let host = context else { return false }
     return host.canActOnRow && photo.companionOwnerID == nil && AssetCompanionNames.isPrimary(photo.name)
-      && (host.isRemote ? host.previews.files.canRemoteDelete : host.previews.files.canTrash)
+      && (deletesAfterDelay ? host.previews.files.canRemoteDelete : host.previews.files.canTrash)
   }
   /// Move to Trash or Delete on a row.
   public func deleteFile(_ photo: PhotoItem) {
@@ -182,16 +188,16 @@ import RemoteHostContracts
   /// offers Undo; only when `remoteDeletionDelay` passes without Undo does the batch delete run. Deleting more during
   /// the wait adds to the same set and starts the wait again.
   func scheduleRemoteDeletion() {
-    guard let host = context, host.isRemote, canDelete, let source = host.remoteSource else { return }
+    guard let host = context, deletesAfterDelay, canDelete, let index = host.folderIndex, let source = index.place.source else { return }
     let targets = host.actionPhotos, oldOrder = host.visiblePhotos.map(\.id), oldCurrent = host.selectionID
     let archived = targets.first?.archiveID != nil
     if let pending = pendingDeletion,
-       pending.source != source || pending.tree !== host.remoteFolders || (pending.items.first?.archiveID != nil) != archived {
+       pending.source != source || pending.index !== index || (pending.items.first?.archiveID != nil) != archived {
       // One batch has one root: a set from another place is sent now, as its wait would have.
       pending.timer?.cancel(); pendingDeletion?.timer = nil
       sendPendingDeletion()
     }
-    var pending = pendingDeletion ?? PendingDeletion(items: [], source: source, tree: host.remoteFolders, root: host.remotePath)
+    var pending = pendingDeletion ?? PendingDeletion(items: [], source: source, index: index, root: host.folderOnShow)
     pending.timer?.cancel()
     let known = Set(pending.items.map(\.id))
     pending.items += targets.filter { !known.contains($0.id) }
@@ -219,7 +225,8 @@ import RemoteHostContracts
         try? await Task.sleep(for: .milliseconds(100))
         guard !Task.isCancelled, !host.isClosing else { break }
       }
-      guard !Task.isCancelled, !host.isClosing, host.remoteSource == pending.source, host.remoteFolders === pending.tree else {
+      guard !Task.isCancelled, !host.isClosing, host.folderIndex === pending.index,
+            host.folderIndex?.place.source == pending.source else {
         deletionHidden.subtract(Self.deletionKeys(pending.items))
         return
       }
@@ -251,7 +258,7 @@ import RemoteHostContracts
 
   public func deleteSelection() async {
     guard let host = context else { return }
-    if host.isRemote { await remoteAction("delete"); return }
+    if capabilities.changesThroughHost { await remoteAction("delete"); return }
     guard canDelete, let rootURL = host.rootURL, let activeRootID = host.activeRootID, let feature = host.previews.files.trash else { return }
     let targets = host.actionPhotos
     let oldItems = host.visiblePhotos
@@ -286,7 +293,7 @@ import RemoteHostContracts
   }
   public func archiveSelection() async {
     guard let host = context else { return }
-    if host.isRemote { await remoteAction(host.filter == .archive ? "restore" : "archive"); return }
+    if capabilities.changesThroughHost { await remoteAction(host.filter == .archive ? "restore" : "archive"); return }
     guard canArchive, let rootURL = host.rootURL, let activeRootID = host.activeRootID, let feature = host.previews.files.archive else { return }
     let targets = host.actionPhotos
     let restoring = host.filter == .archive
@@ -383,12 +390,11 @@ struct RemovedFiles {
   var rootUnavailable: Bool { get }
   var selectionMissing: Bool { get }
   var canActOnRow: Bool { get }
-  var isRemote: Bool { get }
-  var isLimitedHost: Bool { get }
-  var hasRemoteAuthority: Bool { get }
-  var remoteSource: HostSource? { get }
-  var remoteFolders: RemoteFolderIndex? { get }
-  var remotePath: String { get }
+  var folderIndex: (any FolderIndex)? { get }
+  /// The library can be acted on: on this Mac always, on a host while RelayBar offers it.
+  var libraryIsReachable: Bool { get }
+  /// The folder on show, in the index's form of path.
+  var folderOnShow: String { get }
   var rootURL: URL? { get }
   var activeRootID: UUID? { get }
   var filter: PhotoFilter { get }
