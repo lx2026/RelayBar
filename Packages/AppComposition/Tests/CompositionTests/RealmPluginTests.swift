@@ -8,19 +8,22 @@ final class RealmPluginTests: XCTestCase {
         let runtime = FeatureRuntime()
         let log = Log()
         let plugin = PluginDescriptor(id: "preview", title: "Preview", summary: "", symbol: "doc",
-                                      isOnByDefault: true, realmRelativeFeatures: ["readers/preview"])
-        // The plugin's node, with its child, is part of a realm's tree only while it is on there.
+                                      isOnByDefault: true, group: "Previews")
+        // The plugin's node, with its child, is part of a realm's tree only while it is on there. Outside the realms
+        // the same node is not the plugin's: the tree does not place the plugin there.
+        func preview(_ host: String) -> FeatureNode {
+            FeatureNode("preview") { Probe(name: host, log: log) } children: {
+                FeatureNode("child") { Probe(name: "child", log: log) }
+            }
+        }
         func readers(_ host: String, on: Bool = true) -> FeatureNode {
             FeatureNode("readers") { Probe(name: "readers", log: log) } children: {
-                if on {
-                    FeatureNode("preview") { Probe(name: host, log: log) } children: {
-                        FeatureNode("child") { Probe(name: "child", log: log) }
-                    }
-                }
+                FeatureNode.plugin(plugin, enabled: on) { preview(host) }
             }
         }
         func tree(alpha: Bool = true, beta: Bool = true) -> [FeatureNode] {
-            [readers("outside"), FeatureNode.realm("alpha") {
+            [FeatureNode("readers") { Probe(name: "readers", log: log) } children: { preview("outside") },
+             FeatureNode.realm("alpha") {
                 readers("alpha", on: alpha)
                 FeatureNode.realm("beta") { readers("beta", on: beta) }
             }]
@@ -35,11 +38,12 @@ final class RealmPluginTests: XCTestCase {
         XCTAssertEqual(log.count("alpha"), 1)
         XCTAssertEqual(log.count("beta"), 1)
         XCTAssertNil(composer.plugin(owning: try XCTUnwrap(composer.node("readers/preview"))))
+        XCTAssertEqual(composer.node("alpha/readers/preview/child")?.plugin, plugin.id)
         composer.reveal(plugin)
         XCTAssertEqual(composer.selection, "alpha/readers/preview")
         let failed = FeatureGraph.Node(id: "alpha/beta/readers/preview", name: "preview", parent: "alpha/beta/readers",
                                        container: "alpha/beta", isContainer: false, phase: .failed("unavailable"),
-                                       generation: 1, needs: [], offers: [])
+                                       generation: 1, needs: [], offers: [], plugin: plugin.id)
         let snapshot = PluginComposer(graph: FeatureGraph(nodes: runtime.graph.nodes.map { $0.id == failed.id ? failed : $0 }, edges: []),
                                       plugins: [plugin], enabled: [plugin.id])
         XCTAssertEqual(snapshot.trouble(of: plugin), failed)

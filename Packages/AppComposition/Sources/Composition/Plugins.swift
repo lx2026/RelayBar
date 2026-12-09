@@ -1,6 +1,7 @@
 import Foundation
 
-/// An optional part of an app that a person may switch on or off. Each app declares its catalog in one place.
+/// An optional part of an app that a person may switch on or off. It names no features: the tree places it with
+/// `FeatureNode.plugin(_:enabled:build:fallback:)`, and the runtime stamps the nodes it mounts there.
 public struct PluginDescriptor: Identifiable, Equatable, Sendable {
     /// The stable key stored in the person's choices.
     public let id: String
@@ -10,55 +11,24 @@ public struct PluginDescriptor: Identifiable, Equatable, Sendable {
     /// An SF Symbol name.
     public let symbol: String
     public let isOnByDefault: Bool
-    /// The full feature ids this plugin contributes while it is on.
-    public let features: [String]
-
-    /// Paths rooted at each enclosing realm, such as `readers/markdown`.
-    public let realmRelativeFeatures: [String]
-
-    /// Full ids of features that stay mounted whether the plugin is on or off but take its state as configuration, so
-    /// switching it loads them again.
-    public let reconfigures: [String]
-
-    /// The same, as paths rooted at each enclosing realm.
-    public let realmRelativeReconfigures: [String]
-
-    public func owns(_ feature: String, inRealm realm: String?) -> Bool {
-        Self.matches(feature, realm, features, realmRelativeFeatures)
-    }
-
-    /// Whether switching the plugin loads this feature again without adding or removing it.
-    public func reconfigures(_ feature: String, inRealm realm: String?) -> Bool {
-        Self.matches(feature, realm, reconfigures, realmRelativeReconfigures)
-    }
-
-    private static func matches(_ feature: String, _ realm: String?, _ full: [String], _ relative: [String]) -> Bool {
-        if full.contains(feature) { return true }
-        guard let realm else { return false }
-        return relative.contains { feature == "\(realm)/\($0)" }
-    }
-
-    /// The same plugin, with the features one app mounts for it: its id, title, summary, symbol and default stay
-    /// those of the one definition both apps share.
-    public func mounted(features: [String] = [], realmRelativeFeatures: [String] = [], reconfigures: [String] = [],
-                        realmRelativeReconfigures: [String] = []) -> PluginDescriptor {
-        PluginDescriptor(id: id, title: title, summary: summary, symbol: symbol, isOnByDefault: isOnByDefault,
-                         features: features, realmRelativeFeatures: realmRelativeFeatures, reconfigures: reconfigures,
-                         realmRelativeReconfigures: realmRelativeReconfigures)
-    }
+    /// The heading the Plugins screens list it under.
+    public let group: String
+    /// Plugins that must be on, in the same realm or one enclosing it, for this one's nodes to mount.
+    public let requires: [String]
+    /// Ids this plugin was stored under in earlier versions; a saved choice under one of them is read as this plugin's.
+    public let formerIDs: [String]
 
     /// Declares a plugin.
-    public init(id: String, title: String, summary: String, symbol: String, isOnByDefault: Bool, features: [String] = [],
-                realmRelativeFeatures: [String] = [], reconfigures: [String] = [], realmRelativeReconfigures: [String] = []) {
+    public init(id: String, title: String, summary: String, symbol: String, isOnByDefault: Bool, group: String,
+                requires: [String] = [], formerIDs: [String] = []) {
         self.id = id
         self.title = title
         self.summary = summary
         self.symbol = symbol
         self.isOnByDefault = isOnByDefault
-        self.features = features
-        self.realmRelativeFeatures = realmRelativeFeatures
-        self.reconfigures = reconfigures
-        self.realmRelativeReconfigures = realmRelativeReconfigures
+        self.group = group
+        self.requires = requires
+        self.formerIDs = formerIDs
     }
 }
 
@@ -96,6 +66,18 @@ public struct PluginChoices: Codable, Equatable, Sendable {
     /// Drops whatever is stored under `id`, such as the choice of a plugin that no longer exists.
     public mutating func remove(_ id: String) {
         overrides[id] = nil
+    }
+
+    /// The same choices with each plugin's former ids read as its own. A choice already stored under the current id wins.
+    public func renamingFormerIDs(of catalog: [PluginDescriptor]) -> PluginChoices {
+        var next = self
+        for plugin in catalog {
+            for former in plugin.formerIDs {
+                guard let value = next.overrides.removeValue(forKey: former) else { continue }
+                if next.overrides[plugin.id] == nil { next.overrides[plugin.id] = value }
+            }
+        }
+        return next
     }
 
     /// Reads a plain object of plugin ids.

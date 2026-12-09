@@ -54,18 +54,18 @@ final class PluginTests: XCTestCase {
         await app.start()
         XCTAssertNil(app.errorMessage)
         XCTAssertEqual(app.runtime.status("recovery")?.isActive, true)
-        XCTAssertNil(app.runtime.status("services"), "Service Labels is off by default")
+        XCTAssertNil(app.runtime.status("service-labels"), "Service Labels is off by default")
         XCTAssertNil(app.serviceLabels)
         let generations = ["tunnels", "updates", "login"].map { app.runtime.status($0)?.generation }
 
         try await app.setPlugin(RelayPlugins.services, enabled: true)
-        XCTAssertEqual(app.runtime.status("services")?.isActive, true)
+        XCTAssertEqual(app.runtime.status("service-labels")?.isActive, true)
         XCTAssertNotNil(app.serviceLabels)
         XCTAssertTrue(app.runtime.graph.edges.contains(
-            FeatureGraph.Edge(service: "Tunnels", provider: "tunnels", consumer: "services", isSatisfied: true)))
-        XCTAssertEqual(app.runtime.dependents(of: "services"), [])
+            FeatureGraph.Edge(service: "Tunnels", provider: "tunnels", consumer: "service-labels", isSatisfied: true)))
+        XCTAssertEqual(app.runtime.dependents(of: "service-labels"), [])
         XCTAssertEqual(app.runtime.dependents(of: "recovery"), [])
-        XCTAssertTrue(Set(app.runtime.dependents(of: "tunnels")).isSuperset(of: ["recovery", "services"]))
+        XCTAssertTrue(Set(app.runtime.dependents(of: "tunnels")).isSuperset(of: ["recovery", "service-labels"]))
 
         try await app.setPlugin(RelayPlugins.recovery, enabled: false)
         XCTAssertNil(app.runtime.status("recovery"))
@@ -76,7 +76,7 @@ final class PluginTests: XCTestCase {
         let reopened = makeApp(defaults: defaults, preferencesURL: url)
         await reopened.start()
         XCTAssertNil(reopened.runtime.status("recovery"))
-        XCTAssertEqual(reopened.runtime.status("services")?.isActive, true)
+        XCTAssertEqual(reopened.runtime.status("service-labels")?.isActive, true)
         await reopened.stop()
     }
 
@@ -108,7 +108,8 @@ final class PluginTests: XCTestCase {
         await fulfillment(of: [redraw], timeout: 1)
         XCTAssertEqual(HousePalette.form, .standard)
         XCTAssertEqual(popover(), NSColor.windowBackgroundColor.usingColorSpace(.sRGB, in: light))
-        XCTAssertEqual(app.runtime.statuses.map(\.id), ids.filter { $0 != "paper-appearance" }, "only its own feature goes")
+        XCTAssertEqual(app.runtime.statuses.map(\.id), ids, "its node is replaced by its fallback, nothing else")
+        XCTAssertEqual(app.runtime.graph.nodes.first { $0.id == "paper-appearance" }?.fallbackOf, RelayPlugins.paperAppearance.id)
         XCTAssertTrue(ids.contains("paper-appearance"))
         let stored = try String(contentsOf: url, encoding: .utf8)
         XCTAssertTrue(stored.contains(#""paper" : false"#), stored)
@@ -160,13 +161,13 @@ final class PluginTests: XCTestCase {
         XCTAssertFalse(fixture.app.readerWindowOpen, "the file window stays closed")
         XCTAssertFalse(fixture.app.readerWindow.window?.isVisible ?? false)
         let mapped = await waitUntil(seconds: 4) {
-            [RelayPlugins.comments, RelayPlugins.promptSearch].allSatisfy { composer.node($0.features.first) != nil }
+            [RelayPlugins.comments, RelayPlugins.promptSearch].allSatisfy { composer.node(Self.nodes[$0.id]?.first) != nil }
         }
         XCTAssertTrue(mapped, "the reader's features reach the map: \(composer.graph.nodes.map(\.id))")
         for plugin in [RelayPlugins.comments, RelayPlugins.promptSearch] {
             composer.selection = nil
             composer.reveal(plugin)
-            XCTAssertEqual(composer.selection, plugin.features.first, plugin.title)
+            XCTAssertEqual(composer.selection, Self.nodes[plugin.id]?.first, plugin.title)
         }
         // Remote Files… afterwards opens the window on the reader already running.
         let session = fixture.app.reader
@@ -349,7 +350,7 @@ final class PluginTests: XCTestCase {
         XCTAssertTrue(labelled)
         XCTAssertEqual(board.labels[profile.rules[0].id]?.caption, "no response")
         XCTAssertNil(app.errorMessage)
-        XCTAssertEqual(app.runtime.status("services")?.isActive, true)
+        XCTAssertEqual(app.runtime.status("service-labels")?.isActive, true)
     }
 
     func testWithThePluginOffNothingIsAsked() async throws {
@@ -361,7 +362,7 @@ final class PluginTests: XCTestCase {
         try await Task.sleep(for: .milliseconds(200))
         XCTAssertTrue(probe.requested.isEmpty)
         XCTAssertNil(app.serviceLabels)
-        XCTAssertNil(app.runtime.status("services"))
+        XCTAssertNil(app.runtime.status("service-labels"))
     }
 
     func testAResultThatArrivesAfterTheProfileStoppedIsDropped() async throws {
@@ -382,7 +383,7 @@ final class PluginTests: XCTestCase {
         XCTAssertTrue(answered)
         try await Task.sleep(for: .milliseconds(100))
         XCTAssertTrue(board.labels.isEmpty)
-        XCTAssertEqual(app.runtime.resources("services"), 1, "Only the store observation is still owned")
+        XCTAssertEqual(app.runtime.resources("service-labels"), 1, "Only the store observation is still owned")
     }
 
     func testARuleBoundToAnotherAddressIsNeverAskedOrLabelled() async throws {
@@ -651,7 +652,7 @@ final class PluginTests: XCTestCase {
         probe.open()
         try await unloading.value
         XCTAssertNil(app.serviceLabels)
-        XCTAssertNil(app.runtime.status("services"))
+        XCTAssertNil(app.runtime.status("service-labels"))
         XCTAssertTrue(board.labels.isEmpty, "An answer that arrived after the plugin went off was dropped")
         XCTAssertEqual(probe.requested.count, 4, "The two queued probes never started")
     }
@@ -695,30 +696,29 @@ final class PluginTests: XCTestCase {
     /// RelayBar's plugins and the reader's are one list with one stored choice each; a choice stored for a plugin
     /// outside the catalog is ignored.
     func testOneCatalogOfEightPluginsWithOneStoredChoiceEach() async throws {
-        let ids = ["recovery", "services", "paper", "more-images", "notebook-preview", "table-preview", "prompt-search", "comments"]
+        let ids = ["recovery", "service-labels", "paper", "more-images", "notebook-preview", "table-preview", "prompt-search", "comments"]
         XCTAssertEqual(RelayPlugins.all.map(\.id), ids)
         // Notebook Preview and Table Preview are the mobile app's, by one definition, with the reader's feature ids.
         for (plugin, shared, feature) in [(RelayPlugins.notebook, PreviewPlugins.notebook, "preview.notebook"),
                                           (RelayPlugins.table, PreviewPlugins.table, "preview.table")] {
             XCTAssertEqual([plugin.id, plugin.title, plugin.summary, plugin.symbol], [shared.id, shared.title, shared.summary, shared.symbol])
             XCTAssertTrue(plugin.isOnByDefault)
-            XCTAssertEqual(plugin.features, ["reader/\(feature)", "reader/remote/\(feature)"])
+            XCTAssertEqual(Self.nodes[plugin.id], ["reader/\(feature)", "reader/remote/\(feature)"])
         }
-        XCTAssertEqual(RelayPlugins.promptSearch.features, ["reader/prompt-search", "reader/remote/prompt-search"])
         // Every plugin the mobile app also offers has one title, summary, icon and default, from one definition.
         for (plugin, shared) in [(RelayPlugins.promptSearch, PreviewPlugins.promptSearch),
                                  (RelayPlugins.paperAppearance, PaperAppearance.plugin),
-                                 (RelayPlugins.all[3], PreviewPlugins.moreImages)] {
+                                 (RelayPlugins.all[3], PreviewPlugins.moreImages),
+                                 (RelayPlugins.services, PreviewPlugins.websiteLabels)] {
             XCTAssertEqual([plugin.id, plugin.title, plugin.summary, plugin.symbol], [shared.id, shared.title, shared.summary, shared.symbol])
             XCTAssertEqual(plugin.isOnByDefault, shared.isOnByDefault)
         }
         XCTAssertEqual(RelayPlugins.promptSearch.symbol, "text.magnifyingglass")
-        XCTAssertEqual(RelayPlugins.comments.features, ["reader/comments", "reader/remote/comments"])
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("RelayPluginCatalog-\(UUID())")
         defer { try? FileManager.default.removeItem(at: root) }
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         let url = root.appendingPathComponent("preferences.json")
-        let saved = #"{"version":1,"preferences":{"automaticallyChecksForUpdates":true,"previews":{},"retryLimit":4,"plugins":{"retired":true}}}"#
+        let saved = #"{"version":1,"preferences":{"automaticallyChecksForUpdates":true,"previews":{},"retryLimit":4,"plugins":{"retired":true,"services":true}}}"#
         try Data(saved.utf8).write(to: url)
         let (defaults, suite) = makeIsolatedDefaults()
         defer { defaults.removePersistentDomain(forName: suite) }
@@ -726,9 +726,13 @@ final class PluginTests: XCTestCase {
         await app.start()
         XCTAssertNil(app.errorMessage)
         XCTAssertEqual(app.plugins.map(\.id), ids)
-        for plugin in app.plugins { XCTAssertEqual(app.isPluginEnabled(plugin), plugin.isOnByDefault, plugin.id) }
+        // Website Labels, saved under its former id by build 44 and earlier, is read as on.
+        XCTAssertTrue(app.isPluginEnabled(RelayPlugins.services))
+        for plugin in app.plugins where plugin.id != RelayPlugins.services.id {
+            XCTAssertEqual(app.isPluginEnabled(plugin), plugin.isOnByDefault, plugin.id)
+        }
         do {
-            try await app.setPlugin(PluginDescriptor(id: "retired", title: "Retired", summary: "", symbol: "eye", isOnByDefault: false), enabled: true)
+            try await app.setPlugin(PluginDescriptor(id: "retired", title: "Retired", summary: "", symbol: "eye", isOnByDefault: false, group: "Pages"), enabled: true)
             XCTFail("A plugin outside the catalog was stored")
         } catch {}
         try await app.setPlugin(RelayPlugins.comments, enabled: false)
@@ -737,6 +741,8 @@ final class PluginTests: XCTestCase {
         let document = try String(contentsOf: url, encoding: .utf8)
         XCTAssertTrue(document.contains(#""comments" : false"#), document)
         XCTAssertTrue(document.contains(#""paper" : false"#), document)
+        XCTAssertTrue(document.contains(#""service-labels" : true"#), document)
+        XCTAssertFalse(document.contains(#""services""#), document)
         let reopened = makeApp(defaults: defaults, preferencesURL: url)
         await reopened.start()
         XCTAssertFalse(reopened.isPluginEnabled(RelayPlugins.comments))
@@ -767,13 +773,14 @@ final class PluginTests: XCTestCase {
         await app.start()
         let off: Set = ["paper", "more-images", "table-preview", "recovery"]
         for plugin in RelayPlugins.all {
-            let expected = plugin.id == "services" ? true : (off.contains(plugin.id) ? false : plugin.isOnByDefault)
+            let expected = plugin.id == "service-labels" ? true : (off.contains(plugin.id) ? false : plugin.isOnByDefault)
             XCTAssertEqual(app.isPluginEnabled(plugin), expected, plugin.id)
             XCTAssertEqual(app.makePluginComposer().isEnabled(plugin), expected, plugin.id)
         }
-        XCTAssertNil(app.runtime.status("paper-appearance"))
+        XCTAssertEqual(app.runtime.graph.nodes.first { $0.id == "paper-appearance" }?.fallbackOf, "paper",
+                       "standard colours stand in for Paper Appearance")
         XCTAssertNil(app.runtime.status("recovery"))
-        XCTAssertNotNil(app.runtime.status("services"))
+        XCTAssertNotNil(app.runtime.status("service-labels"))
         XCTAssertEqual(try Data(contentsOf: url), Data(saved.utf8), "loading rewrites nothing")
         await app.stop()
     }
@@ -792,6 +799,16 @@ final class PluginTests: XCTestCase {
         try await assertSwitchChangesWhatItNames(RelayPlugins.paperAppearance)
     }
 
+    /// The nodes the runtime stamps with each plugin while it is on, the reader's included.
+    static let nodes: [String: [String]] = [
+        "recovery": ["recovery"], "service-labels": ["service-labels"], "paper": ["paper-appearance"],
+        "more-images": ["reader/preview.more-images", "reader/remote/preview.more-images"],
+        "notebook-preview": ["reader/preview.notebook", "reader/remote/preview.notebook"],
+        "table-preview": ["reader/preview.table", "reader/remote/preview.table"],
+        "prompt-search": ["reader/prompt-search", "reader/remote/prompt-search"],
+        "comments": ["reader/comments", "reader/remote/comments"]
+    ]
+
     /// Every feature a plugin declares is on the map while the plugin is on, the reader's included.
     func testEveryFeatureAPluginDeclaresIsMountedWhileItIsOn() async throws {
         let fixture = try HostFixture(showsWindows: false)
@@ -800,17 +817,13 @@ final class PluginTests: XCTestCase {
         for plugin in RelayPlugins.all { try await fixture.app.setPlugin(plugin, enabled: true) }
         await fixture.app.startReaderClosed()
         await fixture.app.runtime.settled()
-        func declared() -> [String] {
-            let realms = fixture.app.runtime.graph.nodes.filter(\.isContainer).map(\.id)
-            return RelayPlugins.all.flatMap { plugin in
-                plugin.features + realms.flatMap { realm in plugin.realmRelativeFeatures.map { "\(realm)/\($0)" } }
-            }
+        func stamped() -> [String: Set<String>] {
+            Dictionary(grouping: fixture.app.runtime.graph.nodes.filter { $0.plugin != nil }, by: { $0.plugin! })
+                .mapValues { Set($0.map(\.id)) }
         }
-        let mounted = await waitUntil(seconds: 4) {
-            Set(fixture.app.runtime.graph.nodes.map(\.id)).isSuperset(of: declared())
-        }
-        let ids = Set(fixture.app.runtime.graph.nodes.map(\.id))
-        XCTAssertTrue(mounted, "missing: \(declared().filter { !ids.contains($0) })")
+        let expected = Self.nodes.mapValues(Set.init)
+        let mounted = await waitUntil(seconds: 4) { stamped() == expected }
+        XCTAssertTrue(mounted, "stamped: \(stamped())")
     }
 
     /// Switching a plugin off and on again changes exactly the features the Plugins window names for it, each way: its

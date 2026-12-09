@@ -1,4 +1,95 @@
-# Task 120 verification
+# Task 120 verification — A new capability is a small plugin
+
+Each builder writes the section for the Work items it built.
+
+## Items 1 and 2 — the kernel carries plugins; both apps on the kernel
+
+Branch `feat/plugin-kernel`, from `1f25eb1`, 2026-12-08.
+
+### Design note (written before the code)
+
+**Contribution keys.** Many providers, one collector.
+
+```swift
+public protocol CompositionKey { static var name: String { get } }          // ServiceKey and ContributionKey refine it
+public protocol ContributionKey: CompositionKey {
+    associatedtype Entry
+    static var inherits: Bool { get }                                        // default true
+}
+@propertyWrapper public struct Contribute<K: ContributionKey>                // wrappedValue: Contributor<K.Entry>
+@MainActor public final class Contributor<Entry> {
+    public func add(_ value: Entry, id: String, order: Int = 0) throws
+    public func remove(_ id: String)
+}
+@propertyWrapper public struct Collect<K: ContributionKey>                   // wrappedValue: Contributions<K.Entry>
+@MainActor public final class Contributions<Entry>: ObservableObject {
+    @Published public private(set) var all: [Contribution<Entry>]           // stable order
+    public var entries: [Entry]
+    public subscript(id: String) -> Entry?
+    public func observe(_ changed: @escaping @MainActor ([Contribution<Entry>]) -> Void) -> ContributionObservation
+    public func lease(_ id: String) -> ContributionLease?
+}
+public struct Contribution<Entry>: Identifiable { id, value, order, contributor }
+FeatureRuntime.contributions(_ key: K.Type, realm: String? = nil) -> Contributions<K.Entry>   // the shell's view, as `port`
+```
+
+- *Realms.* A realm isolates a contribution key exactly as it isolates a service key (`isolating:` takes either). A collector sees the entries given in its own realm and, while the key `inherits`, those of each enclosing realm that isolates the key and finally the root: nearer first. A key that does not inherit (the preview format registries, which each realm builds alone) sees its own realm only.
+- *Order.* Realm nearness, then the entry's `order`, then the contributor's position in the tree, then the order of `add`. It does not depend on which feature happened to load first.
+- *Lifetimes.* `add` is only accepted from a running feature and registers an effect in that feature's `EffectScope`. An entry given while loading becomes visible when its feature becomes active, as an offer does. Withdrawal, failure or a reload revokes every entry of the feature synchronously, in the same call that stops the feature admitting work; collectors are told at once (`observe` is synchronous). The effect's undo awaits the drain: the feature does not finish unloading until every `ContributionLease` on its entries is released. A collector that hands an entry to something long-lived (the preview registry's open sessions) holds a lease until it has closed what the entry made.
+- *Graph.* `FeatureGraph.Node` gains `contributes` and `collects` (key names); `FeatureGraph.Edge` gains `kind` (`.need`, `.optional`, `.contribution`). A contribution edge runs from the contributing feature to each collector that can see its realm, so the map draws contributors left of their collector. `isSatisfied` says the contributor has a live entry. `dependents(of:)` adds the collectors that would lose an entry; they stay loaded, so nothing is added beyond them.
+
+**Tree-bound plugins.**
+
+```swift
+public struct PluginDescriptor { id, title, summary, symbol, isOnByDefault, group: String, requires: [String] }
+FeatureNode.plugin(_ plugin: PluginDescriptor, enabled: Bool,
+                   @FeatureTreeBuilder build: () -> [FeatureNode],
+                   @FeatureTreeBuilder fallback: () -> [FeatureNode] = { [] }) -> [FeatureNode]
+FeatureGraph.Node.plugin: String?          // stamped by the runtime on every node of `build` and below
+FeatureGraph.Node.fallbackOf: String?      // on the nodes of `fallback`
+FeatureGraph.placements: [PluginPlacement] // each place a plugin is declared, on or off, with its realm
+[FeatureNode].pluginPlacements             // the same read from a tree without running it
+```
+
+The descriptor no longer names features. Where the tree declares a plugin, the runtime knows the nodes it owns; when it is off the declaration is still recorded as a placement, so the composer knows where a plugin could be (per host or app-wide) without a list. `features`, `realmRelativeFeatures`, `reconfigures`, `mounted(features:…)`, `RelayPlugins.mountedInReader` and `excluding(_:)`-style matching go; `PluginComposer.owns` reads the stamp. What a switch reloads is no longer declared either: it is the consumers of the plugin's optional needs and contributions, which the graph has as edges.
+
+**Optional need.** `@OptionalNeed(Key.self) var value: Key.Value?`. A feature with one loads whether or not anything offers the key. While the tree names a provider in its realm it waits for that provider to be live (unless the provider failed), so it never loads once without and again with it. When the provider is added to or removed from the tree, or its value is replaced, the feature reloads: it is retired in the same synchronous pass as the provider, so a format registration it holds is gone before the provider's own loads. The edge is drawn as `.optional`, satisfied when no provider is named or the provider is live, and `dependents(of:)` follows it like a need.
+
+**Subtree mount.** `runtime.mount(at path: String?) -> SubtreeMount` with `set(_ nodes:) throws`, `id(_ relative:)`, `statuses`, `failures` (each failed or stuck node of the subtree once, with its reason) and `unmount(within:) async -> [FeatureStatus]`. The runtime grafts the mount's nodes under the node at `path` of the owner's tree (at the root for `nil`); the owner and the mount set their trees independently. `FeatureRuntime.failures(excludingMounts:)` gives the owner the same report without the subtree.
+
+**Plugin settings slices.**
+
+```swift
+public protocol PluginSettingsKey { associatedtype Value: Codable & Equatable & Sendable; static var owner: String { get }; static var defaultValue: Value { get } }
+public struct PluginSettings: Codable, Equatable, Sendable {
+    public subscript<K: PluginSettingsKey>(_ key: K.Type) -> K.Value                 // app-wide
+    public subscript<K: PluginSettingsKey>(_ key: K.Type, scope: String) -> K.Value  // per host
+    public mutating func forget(scope: String)
+}
+public protocol PluginSettingsDocument { var pluginSettings: PluginSettings { get set } }
+extension PreferenceStore where Value: PluginSettingsDocument { settings(_:scope:), update(_:scope:_:) }
+```
+
+A slice is stored as a JSON value under its owner's id, only when it differs from its default. Forgetting a host removes every slice under its scope in one call.
+
+**How each old mechanism maps.**
+
+| Before | After |
+|---|---|
+| Mobile `Registry<Entry>` + `Provide` nodes (`page-kinds`, `locations`, `start-sections`, `file-actions` at the root and in each host, `pages`, `document-observers`, `web-routes`, `service-labellers` in each host) | Contribution keys `Pages`, `Sections`, `FileActions`, `Locations`, `DocumentObservers`, `WebRoutes`, `ServiceLabellers`; the host's `workspace` feature collects what the shell shows, `readers` collects document observers, the network feature collects routes |
+| `FileCommand` and the id checks in `FileActionButtons` | A `FileAction` says its own label for a row and performs through a `FileActionContext` |
+| Mobile `preview-formats` `Provide(FilePreviewRegistry)` + formats registering into it | Formats contribute to `PreviewFormats` (not inherited); the realm's `previews` feature collects them, owns the registry and offers it |
+| Mac `DocumentText` + `PDFText` + `PromptSearch` | One `SearchTextSources` key, collected by `search` |
+| Mac `Metadata` + `HelperMetadata` | One `MetadataSources` key, collected by the shell through `contributions` and by `metadata` users |
+| Mac `Comments` + `RemoteComments` | One `CommentStores` key; each entry says whether it serves this Mac or a host |
+| Mac preview formats `@Need(Previews)` (edges pointing from the registry to the formats) | Formats contribute to `PreviewFormats`; `previews` collects them into its registry, edges from format to `previews` |
+| Data Saver's `saver:`/`deferred:` booleans; More Image Formats' `extendedImages:`; Table Preview's `plainTables:` | `@OptionalNeed` of a key the plugin's node offers |
+| `ReaderFeatureMount`, `mounted`/`started`/`closing`/`shutdownComplete`/`shutdownTask`, two `statusesChanged` filters, prefix-filtered shutdown | `SubtreeMount` |
+| Mac `reader-preferences.json` `previews`; mobile `prompts`, `pinnedServices`, `serviceTitles`, `localhostChoices`, `destinations`, `certificates`, `pinnedPlaces` | Plugin settings slices; the old keys are read when the new one is absent |
+| `PaperAppearance.plugin` with no feature, the Mac's Combine sink and empty node, mobile's two `Provide(PaperSurface)` nodes and its palette call in `rebuild` | `PaperAppearanceFeature` in `HouseStyle`: offers `PaperSurface` and, outside a host, applies the palette when it loads and restores the standard form when it unloads |
+| `services` (Mac) / `service-labels` (mobile); nodes `prompt-search` / `search-prompts` | `service-labels` in both, the Mac reading `services` from a saved file; node `prompt-search` in both |
+| `ReaderSettings` proxy and the Combine copy of plugin choices | The reader observes its `PreferenceStore<ReaderPreferenceDocument>` and the app's plugin choices directly; Settings writes the store |
+| `switch plugin.id` in mobile `SettingsScreen` | `PluginDescriptor.group` |
 
 ## Work item 5, first part: golden answers, ReaderCore and the built-in kinds
 

@@ -57,10 +57,14 @@ package struct MediaSource: Sendable {
   }
 }
 
+/// Data Saver: a smaller thumbnail budget on a costly network, and the policy a host's files and file search read
+/// as an optional need.
 struct ThumbnailPolicyFeature: Feature {
   @Constant var policy: TransferPolicy
   @Offer(ThumbnailLimit.self) var limit
+  @Offer(DataSaving.self) var saving
   func run(_ context: FeatureContext) async throws {
+    saving.set(policy)
     let subscription = policy.$costly.removeDuplicates().sink { costly in
       limit.set(costly ? 0 : DocumentCache.thumbnailSourceLimit)
     }

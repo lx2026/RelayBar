@@ -12,6 +12,9 @@ public final class PluginComposer: ObservableObject {
     @Published public private(set) var graph: FeatureGraph
     @Published private(set) var enabled: Set<String>
     public let plugins: [PluginDescriptor]
+    /// Where the app's tree declares each plugin, read from its tree function without running it; added to the live
+    /// graph's placements, so a plugin's place is known when no realm holding it is mounted.
+    public let declaredPlacements: [PluginPlacement]
 
     private let runtime: FeatureRuntime?
     private let readEnabled: (@MainActor (PluginDescriptor) -> Bool)?
@@ -51,11 +54,12 @@ public final class PluginComposer: ObservableObject {
     private var subscription: AnyCancellable?
 
     /// Live: follows a runtime. `setEnabled` stores the choice and applies the new tree.
-    public init(runtime: FeatureRuntime, plugins: [PluginDescriptor],
+    public init(runtime: FeatureRuntime, plugins: [PluginDescriptor], placements: [PluginPlacement] = [],
                 isEnabled: @escaping @MainActor (PluginDescriptor) -> Bool,
                 setEnabled: @escaping @MainActor (PluginDescriptor, Bool) async throws -> Void) {
         self.runtime = runtime
         self.plugins = plugins
+        declaredPlacements = placements
         readEnabled = isEnabled
         writeEnabled = setEnabled
         fixedDependents = [:]
@@ -67,12 +71,12 @@ public final class PluginComposer: ObservableObject {
     }
 
     /// A profile-backed composer. A nil global choice means the catalog default.
-    public convenience init(runtime: FeatureRuntime, plugins: [PluginDescriptor],
+    public convenience init(runtime: FeatureRuntime, plugins: [PluginDescriptor], placements: [PluginPlacement] = [],
                             globalChoice: @escaping @MainActor (PluginDescriptor) -> Bool?,
                             setEnabled: @escaping @MainActor (PluginDescriptor, Bool) async throws -> Void,
                             hostChoice: @escaping @MainActor (PluginDescriptor, String) -> PluginHostChoice,
                             setHostChoice: @escaping @MainActor (PluginDescriptor, String, PluginHostChoice) async throws -> Void) {
-        self.init(runtime: runtime, plugins: plugins,
+        self.init(runtime: runtime, plugins: plugins, placements: placements,
                   isEnabled: { globalChoice($0) ?? $0.isOnByDefault }, setEnabled: setEnabled)
         self.globalChoice = globalChoice
         self.readHost = hostChoice
@@ -121,9 +125,10 @@ public final class PluginComposer: ObservableObject {
 
     /// Static: for previews and snapshots. `enabled` holds plugin ids; `dependents` is keyed by feature id.
     public init(graph: FeatureGraph, plugins: [PluginDescriptor], enabled: Set<String>,
-                dependents: [String: [String]] = [:]) {
+                dependents: [String: [String]] = [:], placements: [PluginPlacement] = []) {
         runtime = nil
         self.plugins = plugins
+        declaredPlacements = placements
         readEnabled = nil
         writeEnabled = nil
         fixedDependents = dependents
@@ -165,7 +170,7 @@ public final class PluginComposer: ObservableObject {
     /// and the features the plugin reloads in the same realm with what depends on them.
     public func alsoUnloads(withFeature id: String) -> [String] {
         guard let node = node(id), let plugin = plugin(owning: node) else { return dependents(of: id) }
-        let reloaded = reconfigured(by: plugin).filter { $0.container == node.container }.map(\.id)
+        let reloaded = fallbacks(of: plugin).filter { $0.container == node.container }.map(\.id)
         let others = Set(dependents(of: id) + reloaded + reloaded.flatMap { dependents(of: $0) }).subtracting([id])
         return graph.nodes.map(\.id).filter(others.contains)
     }
@@ -174,33 +179,40 @@ public final class PluginComposer: ObservableObject {
         id.flatMap { id in graph.nodes.first { $0.id == id } }
     }
 
-    /// The plugin that contributes a feature, if any.
+    /// The plugin whose node this is, as the runtime stamped it.
     public func plugin(owning node: FeatureGraph.Node) -> PluginDescriptor? {
-        plugins.first { owns($0, node) }
+        node.plugin.flatMap { id in plugins.first { $0.id == id } }
     }
 
-    /// Whether a feature on the map is one the plugin contributes.
+    /// Whether a feature on the map is one of the plugin's nodes, or below one: the runtime's stamp, nothing else.
     public func owns(_ plugin: PluginDescriptor, _ node: FeatureGraph.Node) -> Bool {
-        plugin.owns(node.id, inRealm: node.container)
+        node.plugin == plugin.id
     }
 
-    /// Whether the plugin contributes any feature, so that it has something to show on the map.
+    /// Every place the app's tree declares the plugin: the live graph's and those read from the tree function.
+    public func placements(of plugin: PluginDescriptor) -> [PluginPlacement] {
+        (graph.placements + declaredPlacements).filter { $0.plugin.id == plugin.id }
+    }
+
+    /// Whether the plugin has a place in the tree, so that it has something to show on the map.
     public func isOnMap(_ plugin: PluginDescriptor) -> Bool {
-        !plugin.features.isEmpty || !plugin.realmRelativeFeatures.isEmpty
+        !placements(of: plugin).isEmpty
     }
 
-    /// Whether the plugin can be chosen for each host: it contributes features inside every host's realm.
+    /// Whether the plugin can be chosen for each host: the app keeps host choices and the tree places the plugin
+    /// inside a host's realm.
     public func isChosenPerHost(_ plugin: PluginDescriptor) -> Bool {
-        !plugin.realmRelativeFeatures.isEmpty
+        supportsHostChoices && placements(of: plugin).contains { $0.realm != nil }
     }
 
     /// The hosts' realms in which the plugin is shown: every realm for a plugin chosen per host, otherwise the
-    /// realms that hold one of its features.
+    /// realms that hold one of its features or a place for it.
     public func hostRealms(of plugin: PluginDescriptor) -> [FeatureGraph.Node] {
         let present = members(of: plugin)
+        let placed = Set(placements(of: plugin).compactMap(\.realm))
         return graph.nodes.filter { node in
             node.isContainer && (isChosenPerHost(plugin) || present.contains { $0.container == node.id }
-                || plugin.features.contains { $0.hasPrefix(node.id + "/") })
+                || placed.contains(node.id))
         }
     }
 
@@ -232,9 +244,7 @@ public final class PluginComposer: ObservableObject {
 
     /// Selects the plugin's first feature when it is on the map.
     public func reveal(_ plugin: PluginDescriptor) {
-        if let first = plugin.features.first, node(first) != nil {
-            selection = first
-        } else if isChosenPerHost(plugin), let first = graph.nodes.first(where: { owns(plugin, $0) }) {
+        if let first = graph.nodes.first(where: { !$0.isContainer && owns(plugin, $0) }) {
             selection = first.id
         }
     }

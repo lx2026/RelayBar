@@ -4,15 +4,6 @@ import HouseStyle
 import MobileCore
 import SwiftUI
 
-func pluginGroup(_ plugin: PluginDescriptor) -> String {
-  switch plugin.id {
-  case "more-images", "notebook-preview", "table-preview", "html-scripts": "Previews"
-  case "pinned-services", "favorites", "prompt-search", "file-search", "log-follow": "Pages"
-  case "delete-undo": "Files"
-  case "paper": "Appearance"
-  default: "Network"
-  }
-}
 struct SettingsScreen: View {
   let core: MobileComposition
   @ObservedObject var profiles: PreferenceStore<Preferences>
@@ -50,10 +41,10 @@ struct SettingsContent: View {
             Group {
               if geometry.size.width >= 760 {
                 MobilePluginsWorkspace(
-                  composer: core.composer, groupTitle: pluginGroup, realmTitle: title)
+                  composer: core.composer, groupTitle: \.group, realmTitle: title)
               } else {
                 MobilePluginsList(
-                  composer: core.composer, groupTitle: pluginGroup, realmTitle: title)
+                  composer: core.composer, groupTitle: \.group, realmTitle: title)
               }
             }
           }

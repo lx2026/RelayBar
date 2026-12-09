@@ -1,6 +1,6 @@
 import Foundation
 
-/// A description of the wanted tree: one node per feature and one edge per need.
+/// A description of the wanted tree: one node per feature and one edge per need or contribution.
 /// The runtime publishes it; a view draws it without reaching into the runtime.
 public struct FeatureGraph: Equatable, Sendable {
     /// One wanted feature.
@@ -22,10 +22,22 @@ public struct FeatureGraph: Equatable, Sendable {
         public let needs: [String]
         /// Names of the services it may offer, in declaration order.
         public let offers: [String]
+        /// Names of the services it uses when they are there.
+        public let optionalNeeds: [String]
+        /// Names of the contribution keys it gives entries to.
+        public let contributes: [String]
+        /// Names of the contribution keys it collects.
+        public let collects: [String]
+        /// The plugin the runtime stamped on this node: it is one of the plugin's nodes, or below one.
+        public let plugin: String?
+        /// The plugin this node stands in for while that plugin is off.
+        public let fallbackOf: String?
 
         /// Describes a node directly, for previews and fixtures.
         public init(id: String, name: String, parent: String?, container: String?, isContainer: Bool,
-                    phase: FeaturePhase, generation: UInt64, needs: [String], offers: [String]) {
+                    phase: FeaturePhase, generation: UInt64, needs: [String], offers: [String],
+                    optionalNeeds: [String] = [], contributes: [String] = [], collects: [String] = [],
+                    plugin: String? = nil, fallbackOf: String? = nil) {
             self.id = id
             self.name = name
             self.parent = parent
@@ -35,46 +47,67 @@ public struct FeatureGraph: Equatable, Sendable {
             self.generation = generation
             self.needs = needs
             self.offers = offers
+            self.optionalNeeds = optionalNeeds
+            self.contributes = contributes
+            self.collects = collects
+            self.plugin = plugin
+            self.fallbackOf = fallbackOf
         }
     }
 
-    /// One need of one feature.
+    /// One need of one feature, or one contributor feeding one collector.
     public struct Edge: Identifiable, Equatable, Sendable {
+        public enum Kind: Equatable, Sendable {
+            /// The consumer cannot load without the provider.
+            case need
+            /// The consumer loads either way and reloads when the provider comes or goes.
+            case optional
+            /// The provider gives entries to a key the consumer collects.
+            case contribution
+        }
         public let service: String
-        /// The feature that offers the service in the consumer's realm; `nil` when no feature does.
+        /// The feature that offers the service, or contributes to the key, in the consumer's view; `nil` when none does.
         public let provider: String?
         public let consumer: String
-        /// True when the consumer currently holds, or could now get, a live value.
+        /// True when the consumer currently holds, or could now get, a live value; for a contribution, when the
+        /// contributor has a live entry; for an optional need, also when nothing is named to provide it.
         public let isSatisfied: Bool
+        public let kind: Kind
         public var id: String { "\(provider ?? "-")>\(consumer):\(service)" }
 
         /// Describes an edge directly, for previews and fixtures.
-        public init(service: String, provider: String?, consumer: String, isSatisfied: Bool) {
+        public init(service: String, provider: String?, consumer: String, isSatisfied: Bool, kind: Kind = .need) {
             self.service = service
             self.provider = provider
             self.consumer = consumer
             self.isSatisfied = isSatisfied
+            self.kind = kind
         }
     }
 
     /// Every wanted feature, in tree order.
     public let nodes: [Node]
-    /// Every need, ordered by consumer in tree order and then by declaration.
+    /// Every need, ordered by consumer in tree order and then by declaration: required, optional, then collected.
     public let edges: [Edge]
+    /// Each place the tree declares a plugin, on or off, in tree order.
+    public let placements: [PluginPlacement]
 
     /// Describes a graph directly, for previews and fixtures.
-    public init(nodes: [Node], edges: [Edge]) {
+    public init(nodes: [Node], edges: [Edge], placements: [PluginPlacement] = []) {
         self.nodes = nodes
         self.edges = edges
+        self.placements = placements
     }
 }
 
 extension FeatureGraph {
     /// Reads the runtime's own bookkeeping; nothing here is tracked separately.
     init(order: [String], plans: [String: FeatureRuntime.Plan], fibers: [String: FeatureRuntime.Fiber],
-         providers: [FeatureRuntime.SlotID: String], table: [FeatureRuntime.SlotID: FeatureRuntime.Binding]) {
+         providers: [FeatureRuntime.SlotID: String], table: [FeatureRuntime.SlotID: FeatureRuntime.Binding],
+         placements: [PluginPlacement]) {
         var nodes: [Node] = []
         var edges: [Edge] = []
+        let contributors = Self.contributors(order: order, plans: plans)
         for id in order {
             guard let plan = plans[id] else { continue }
             var container = plan.parent
@@ -85,19 +118,50 @@ extension FeatureGraph {
             nodes.append(Node(id: id, name: plan.node.id, parent: plan.parent, container: container,
                               isContainer: plan.node.isRealm,
                               phase: fiber?.phase ?? .pending("Not loaded yet"), generation: fiber?.generation ?? 0,
-                              needs: plan.needs.map(\.name), offers: plan.offers.map(\.name)))
+                              needs: plan.needs.map(\.name), offers: plan.offers.map(\.name),
+                              optionalNeeds: plan.optionals.map(\.name), contributes: plan.contributes.map(\.name),
+                              collects: plan.collects.map(\.name), plugin: plan.plugin, fallbackOf: plan.fallbackOf))
             for need in plan.needs {
                 edges.append(Edge(service: need.name, provider: providers[need.slot], consumer: id,
                                   isSatisfied: table[need.slot]?.live == true))
             }
+            for need in plan.optionals {
+                let provider = providers[need.slot]
+                edges.append(Edge(service: need.name, provider: provider, consumer: id,
+                                  isSatisfied: provider == nil || table[need.slot]?.live == true, kind: .optional))
+            }
+            for collect in plan.collects {
+                for provider in Self.feeding(collect, plans: plans, contributors: contributors) {
+                    let live = fibers[provider]?.contributed.contains { $0.live && $0.slot.key == collect.key } == true
+                    edges.append(Edge(service: collect.name, provider: provider, consumer: id, isSatisfied: live,
+                                      kind: .contribution))
+                }
+            }
         }
-        self.init(nodes: nodes, edges: edges)
+        self.init(nodes: nodes, edges: edges, placements: placements)
+    }
+
+    /// For each contribution slot, the features that contribute to it, in tree order.
+    static func contributors(order: [String], plans: [String: FeatureRuntime.Plan]) -> [FeatureRuntime.SlotID: [String]] {
+        var result: [FeatureRuntime.SlotID: [String]] = [:]
+        for id in order {
+            for contribute in plans[id]?.contributes ?? [] { result[contribute.slot, default: []].append(id) }
+        }
+        return result
+    }
+
+    /// The contributors a collector sees: its realm's, then each enclosing realm's while the key inherits.
+    static func feeding(_ collect: FeatureRuntime.Requirement, plans: [String: FeatureRuntime.Plan],
+                        contributors: [FeatureRuntime.SlotID: [String]]) -> [String] {
+        let chain = collect.inherits ? FeatureRuntime.chain(collect.slot, plans: plans) : [collect.slot]
+        return chain.flatMap { contributors[$0] ?? [] }
     }
 
     /// Every wanted feature that would unload if `id` were removed: its descendants and the consumers
-    /// of anything it offers, transitively, in tree order and without `id` itself.
+    /// of anything it offers, required or optional, transitively, in tree order and without `id` itself; then the
+    /// collectors that would lose an entry one of them gave. A collector stays loaded, so nothing is followed past it.
     static func dependents(of id: String, order: [String], plans: [String: FeatureRuntime.Plan],
-                           providers: [FeatureRuntime.SlotID: String]) -> [String] {
+                           providers: [FeatureRuntime.SlotID: String], collectors: Bool = false) -> [String] {
         guard plans[id] != nil else { return [] }
         var removed: Set<String> = [id]
         var changed = true
@@ -106,13 +170,23 @@ extension FeatureGraph {
             for other in order where !removed.contains(other) {
                 guard let plan = plans[other] else { continue }
                 let orphaned = plan.parent.map { removed.contains($0) } ?? false
-                let starved = plan.needs.contains { need in providers[need.slot].map { removed.contains($0) } ?? false }
+                let starved = (plan.needs + plan.optionals).contains { need in
+                    providers[need.slot].map { removed.contains($0) } ?? false
+                }
                 if orphaned || starved {
                     removed.insert(other)
                     changed = true
                 }
             }
         }
-        return order.filter { $0 != id && removed.contains($0) }
+        let contributors = Self.contributors(order: order, plans: plans)
+        var affected = removed
+        for other in order where collectors && !removed.contains(other) {
+            let collects = plans[other]?.collects ?? []
+            if collects.contains(where: { feeding($0, plans: plans, contributors: contributors).contains(where: removed.contains) }) {
+                affected.insert(other)
+            }
+        }
+        return order.filter { $0 != id && affected.contains($0) }
     }
 }

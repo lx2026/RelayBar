@@ -51,7 +51,7 @@ final class PluginsWindowSnapshotTests: XCTestCase {
         try await app.setPlugin(RelayPlugins.services, enabled: true)
         await app.runtime.settled()
         try write(app, selection: nil, appearance: .aqua, to: directory.appendingPathComponent("relaybar-plugins-all-on-light.png"))
-        try write(app, selection: "services", appearance: .aqua,
+        try write(app, selection: "service-labels", appearance: .aqua,
                   to: directory.appendingPathComponent("relaybar-plugins-services-selected-light.png"))
         try write(app, selection: "tunnels", appearance: .darkAqua,
                   to: directory.appendingPathComponent("relaybar-plugins-tunnels-selected-dark.png"))

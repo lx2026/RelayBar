@@ -6,7 +6,7 @@ import RelayTransport
 
 package let fileSearchPlugin = PluginDescriptor(
   id: "file-search", title: "File Search", summary: "Find files and folders by name and search document text in Places.",
-  symbol: "doc.text.magnifyingglass", isOnByDefault: true, realmRelativeFeatures: ["search.files"])
+  symbol: "doc.text.magnifyingglass", isOnByDefault: true, group: "Pages")
 
 package enum FileSearch: ServiceKey { package typealias Value = NameIndex }
 
@@ -680,7 +680,8 @@ struct SearchFilesFeature: Feature {
   let directory: URL
   let home: String?
   let places: [String]
-  let deferred: Bool
+  /// While Data Saver is on, the index is not built until a search asks for it.
+  @OptionalNeed(DataSaving.self) var saving
   @Need(SessionFiles.self) var source
   @Need(Trust.self) var pins
   @Offer(FileSearch.self) var search
@@ -706,7 +707,7 @@ struct SearchFilesFeature: Feature {
       fingerprint: fingerprint, home: base, pins: places)
     try context.checkActive()
     try context.effect("File name index") { await index.stop() }
-    await index.prepare(deferred: deferred)
+    await index.prepare(deferred: saving != nil)
     try context.checkActive()
     search.set(index)
     func observing(_ base: some RemoteFiles) -> any RemoteFiles {

@@ -17,10 +17,8 @@ import Testing
     prefs.set(plugin, for: host, enabled: plugin.isOnByDefault)
   }
   let copy = try JSONDecoder().decode(Preferences.self, from: JSONEncoder().encode(prefs))
-  let features = Set(MobileComposition.plugins.flatMap { $0.features + $0.realmRelativeFeatures })
   #expect(Set(copy.plugins.overrides.keys) == ids)
   #expect(Set(copy.hostPlugins![host]!.overrides.keys) == ids)
-  #expect(ids.isDisjoint(with: features))
   for plugin in MobileComposition.plugins {
     #expect(copy.enabled(plugin, host: host) == plugin.isOnByDefault)
     prefs.set(plugin, for: host, enabled: nil)

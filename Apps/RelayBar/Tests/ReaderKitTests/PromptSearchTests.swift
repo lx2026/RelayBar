@@ -28,9 +28,13 @@ final class PromptSearchTests: XCTestCase {
         return photo
     }
 
+    /// Prompt Search's nodes: on this Mac and in the remote realm.
+    static let promptSearchIDs: Set<String> = ["prompt-search", "remote/prompt-search"]
+
     /// Every feature's generation except the plugin's own.
     private func generations(_ composition: ReaderComposition, excluding plugin: PluginDescriptor) -> [String: UInt64] {
-        let others = composition.runtime.statuses.filter { !plugin.features.contains($0.id) }
+        let own = Set(composition.runtime.graph.nodes.filter { $0.plugin == plugin.id }.map(\.id))
+        let others = composition.runtime.statuses.filter { !own.contains($0.id) && !Self.promptSearchIDs.contains($0.id) }
         return Dictionary(uniqueKeysWithValues: others.map { ($0.id, $0.generation) })
     }
 
@@ -70,7 +74,7 @@ final class PromptSearchTests: XCTestCase {
         try await searchAndSettle(store, "harbor")
         XCTAssertEqual(names(store), ["harbor.jpg"], "and it still matches by name")
         XCTAssertEqual(store.searchText.count(from: "prompt-search"), 0, "Its text left memory with it")
-        for id in plugin.features { XCTAssertNil(composition.runtime.status(id)) }
+        for id in Self.promptSearchIDs { XCTAssertNil(composition.runtime.status(id)) }
         XCTAssertEqual(generations(composition, excluding: plugin), others, "Nothing else reloaded")
         try await composition.setPlugin(plugin, enabled: true)
         try await settleSearch(store)
@@ -110,7 +114,15 @@ final class PromptSearchTests: XCTestCase {
     func testTheSharedDescriptionSaysThePluginAddsTheTextOfImages() {
         XCTAssertEqual(ReaderPlugins.promptSearch.summary, PreviewPlugins.promptSearch.summary)
         XCTAssertEqual(PreviewPlugins.promptSearch.summary, "Lets search find images by the words in their prompts and notes.")
-        XCTAssertEqual(ReaderPlugins.promptSearch.features, ["prompt-search", "remote/prompt-search"])
+    }
+
+    func testThePluginsNodesAreOnThisMacAndInTheRemoteRealm() async throws {
+        let composition = ReaderComposition(remoteSession: FixedRemoteSession(PartialRemoteSession()))
+        try await composition.start()
+        await composition.runtime.settled()
+        let stamped = Set(composition.runtime.graph.nodes.filter { $0.plugin == ReaderPlugins.promptSearch.id }.map(\.id))
+        XCTAssertEqual(stamped, Self.promptSearchIDs)
+        await composition.stop()
     }
 
     func testTheWholeCompanionIsReadAndNeverTheSentenceShownForABinaryOne() async throws {

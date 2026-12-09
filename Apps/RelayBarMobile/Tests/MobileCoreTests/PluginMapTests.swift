@@ -57,20 +57,24 @@ private func changed(_ before: [String: UInt64], _ after: [String: UInt64]) -> S
   }
 }
 
-@Test @MainActor func everyFeatureAPluginDeclaresIsMountedWhileItIsOn() async throws {
+/// Every plugin of the catalog has its place in the tree and, while it is on, nodes on the map that the runtime stamped
+/// with its id; every stamped node belongs to a plugin of the catalog. The Plugins screens read nothing else.
+@Test @MainActor func everyPluginHasNodesTheRuntimeStampedWhileItIsOn() async throws {
   try await withDemo { core, profile, prefs in
     try prefs.update { value in
       for plugin in MobileComposition.plugins { value.plugins.set(plugin, enabled: true) }
     }
     try await settle(core.runtime)
-    let mounted = Set(core.runtime.graph.nodes.map(\.id))
+    let ids = Set(MobileComposition.plugins.map(\.id))
+    #expect(Set(core.runtime.graph.placements.map(\.plugin.id)) == ids)
+    #expect(Set(core.composer.declaredPlacements.map(\.plugin.id)) == ids)
     for plugin in MobileComposition.plugins {
-      for feature in plugin.features {
-        #expect(mounted.contains(feature), "\(plugin.id): \(feature)")
-      }
-      for feature in plugin.realmRelativeFeatures {
-        #expect(mounted.contains(profile.realm + "/" + feature), "\(plugin.id): \(feature)")
-      }
+      let nodes = core.runtime.graph.nodes.filter { $0.plugin == plugin.id }
+      #expect(nodes.contains { $0.container == profile.realm }, "\(plugin.id) in the host")
+      #expect(core.composer.isChosenPerHost(plugin), "\(plugin.id)")
+    }
+    for node in core.runtime.graph.nodes {
+      if let plugin = node.plugin { #expect(ids.contains(plugin), "\(node.id)") }
     }
   }
 }

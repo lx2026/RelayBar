@@ -482,7 +482,7 @@ private struct FakeConnection: HostConnection {
       for option in MobileComposition.plugins { value.plugins.set(option, enabled: false) }
     }
     await core.runtime.settled()
-    #expect(core.runtime.service(PaperSurface.self) == nil)
+    #expect(core.runtime.service(PaperSurface.self) == .standard)
     #expect(prefs.value.places(for: profile.id).isEmpty)
     #expect(!locations.entries.contains { $0.id == "prompt" })
     #expect(!actions.entries.contains { $0.id == "favourite" })

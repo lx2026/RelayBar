@@ -194,10 +194,10 @@ final class ReaderSession {
 
     /// `settings` are the app's for its whole run; `connector` reaches the remote files RelayBar offers; `plugins` are
     /// the reader plugins the app mounts.
-    init(mount: ReaderFeatureMount, plugins: [ReaderPlugin], storage: ReaderStorage, settings: ReaderSettings,
+    init(runtime: FeatureRuntime, at path: String, plugins: [ReaderPlugin], storage: ReaderStorage, settings: ReaderSettings,
          connector: @escaping ReaderRemoteLink.Connector) throws {
         container = try storage.openCatalog()
-        composition = ReaderComposition(mount: mount, plugins: plugins, connector: connector, settings: settings)
+        composition = ReaderComposition(runtime: runtime, at: path, plugins: plugins, connector: connector, settings: settings)
         store = LibraryStore(defaults: storage.defaults, previews: composition)
         menus = ReaderMenus(store: store)
         shutdown = ReaderShutdown(store: store, deadline: storage.shutdownDeadline)

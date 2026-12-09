@@ -21,9 +21,17 @@ enum ReaderServices {
     enum PlaybackPreviews: ServiceKey { typealias Value = ReaderComposition.Registry }
     /// The text library search reads for an image or a video in this realm, present while Prompt Search is on.
     enum PromptSearch: ServiceKey { typealias Value = ReaderPromptSearchFeature }
-    static let isolatedInRemoteRealm: [any ServiceKey.Type] = [
-        MediaSource.self, Thumbnails.self, Metadata.self, Previews.self, PlaybackPreviews.self, PromptSearch.self
+    static let isolatedInRemoteRealm: [any CompositionKey.Type] = [
+        MediaSource.self, Thumbnails.self, Metadata.self, Previews.self, PlaybackPreviews.self, PromptSearch.self,
+        MoreImageFormats.self, RenderedFormats.self
     ]
+    /// More Image Formats' extra image extensions, in the place where it is on.
+    enum MoreImageFormats: ServiceKey { typealias Value = Set<String> }
+    /// The extensions Notebook Preview and Table Preview render, each place its own.
+    enum RenderedFormats: ContributionKey {
+        typealias Entry = Set<String>
+        static let inherits = false
+    }
 
     // Shared by both worlds: one player and one document renderer follow the selection.
     enum Playback: ServiceKey { typealias Value = ReaderPlaybackFeature }

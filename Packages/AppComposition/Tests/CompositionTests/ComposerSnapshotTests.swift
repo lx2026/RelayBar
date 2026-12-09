@@ -106,11 +106,11 @@ final class ComposerSnapshotTests: XCTestCase {
 enum ComposerFixture {
     static let plugins = [
         PluginDescriptor(id: "prompt-search", title: "Prompt search", summary: "Find images by the prompt saved beside them.",
-                         symbol: "text.magnifyingglass", isOnByDefault: true, features: ["prompt-search", "remote/prompt-search"]),
+                         symbol: "text.magnifyingglass", isOnByDefault: true, group: "Search"),
         PluginDescriptor(id: "palette", title: "Palettes", summary: "Group images by their main colors.",
-                         symbol: "paintpalette", isOnByDefault: true, features: ["palette"]),
+                         symbol: "paintpalette", isOnByDefault: true, group: "Library"),
         PluginDescriptor(id: "places", title: "Places", summary: "Show images that carry a location on a map.",
-                         symbol: "map", isOnByDefault: false, features: ["places"])
+                         symbol: "map", isOnByDefault: false, group: "Library")
     ]
     static let enabled: Set<String> = ["prompt-search", "palette"]
     static let dependents: [String: [String]] = ["prompt-search": [], "remote/prompt-search": [], "palette": []]
@@ -135,18 +135,21 @@ enum ComposerFixture {
             + media
             + [("prompt-search", ["MediaSource", "Metadata"], [])]
 
+        // As the runtime stamps them: a plugin's nodes carry its id.
+        func stamp(_ name: String) -> String? { ["prompt-search", "palette", "places"].contains(name) ? name : nil }
         var nodes: [FeatureGraph.Node] = []
         for spec in root {
             let phase: FeaturePhase = spec.name == "palette" ? .failed("Could not open the palette index.") : .active
             nodes.append(FeatureGraph.Node(id: spec.name, name: spec.name, parent: nil, container: nil, isContainer: false,
-                                           phase: phase, generation: 1, needs: spec.needs, offers: spec.offers))
+                                           phase: phase, generation: 1, needs: spec.needs, offers: spec.offers,
+                                           plugin: stamp(spec.name)))
         }
         nodes.append(FeatureGraph.Node(id: "remote", name: "remote", parent: nil, container: nil, isContainer: true,
                                        phase: .active, generation: 1, needs: [], offers: []))
         for spec in remote {
             nodes.append(FeatureGraph.Node(id: "remote/\(spec.name)", name: spec.name, parent: "remote", container: "remote",
                                            isContainer: false, phase: .pending(""), generation: 0,
-                                           needs: spec.needs, offers: spec.offers))
+                                           needs: spec.needs, offers: spec.offers, plugin: stamp(spec.name)))
         }
 
         func provider(of service: String, for consumer: FeatureGraph.Node) -> String? {
@@ -168,7 +171,8 @@ enum ComposerFixture {
             }
             return FeatureGraph.Node(id: node.id, name: node.name, parent: node.parent, container: node.container,
                                      isContainer: false, phase: .pending("Needs \(unmet.service) from \(unmet.provider ?? "-")"),
-                                     generation: node.generation, needs: node.needs, offers: node.offers)
+                                     generation: node.generation, needs: node.needs, offers: node.offers,
+                                     plugin: node.plugin)
         }
         return FeatureGraph(nodes: nodes, edges: edges)
     }()

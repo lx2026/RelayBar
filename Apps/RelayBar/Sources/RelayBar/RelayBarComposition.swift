@@ -103,12 +103,6 @@ struct AutomaticUpdateSetting: Feature {
     func run(_ context: FeatureContext) async throws { updates.setAutomaticallyChecksForUpdates(enabled) }
 }
 
-/// Paper Appearance on the map, while it is on. The palette itself is applied by the composition, before the first window
-/// and after every change, so this feature holds nothing.
-struct PaperAppearanceFeature: Feature {
-    func run(_ context: FeatureContext) async throws {}
-}
-
 struct LoginFeature: Feature {
     @Constant var environment: RelayBarEnvironment
     @Offer(RelayServices.Login.self) var login
@@ -165,7 +159,7 @@ final class RelayBarComposition: ObservableObject {
     let environment: RelayBarEnvironment
     private var additionalFeatures: [FeatureNode]
     private var stopping = false
-    private var reported: Set<String> = []
+    private var failureReports: AnyCancellable?
     private var observations: Set<AnyCancellable> = []
     private var storeObservation: AnyCancellable?
     private var labelsObservation: AnyCancellable?
@@ -233,14 +227,10 @@ final class RelayBarComposition: ObservableObject {
         for change in [loginPort.objectWillChange, updatesPort.objectWillChange, hostPort.objectWillChange, preferences.objectWillChange] {
             change.sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &observations)
         }
-        runtime.$statuses.sink { [weak self] statuses in self?.statusesChanged(statuses) }.store(in: &observations)
+        runtime.$statuses.sink { [weak self] _ in self?.updates.refresh() }.store(in: &observations)
         readerWindow.onClose = { [weak self] in self?.readerWindowClosed() }
-        // Paper Appearance is drawn by the shell, not run as a feature: the saved choice applies before the first
-        // window, and each later choice applies at once. This is the one place in the app that applies it.
-        let saved = preferences.peek()?.plugins ?? preferences.value.plugins
-        HousePalette.apply(PaperAppearance.form(saved))
-        preferences.$value.dropFirst().map { PaperAppearance.form($0.plugins) }.removeDuplicates()
-            .sink { HousePalette.apply($0) }.store(in: &observations)
+        // The saved Paper Appearance applies before the first window; each later choice is applied by its node.
+        PaperAppearance.prepare(preferences.peek()?.plugins ?? preferences.value.plugins)
         // The reader's plugins are in the one catalog; it reads the choices from here, before each tree is applied.
         preferences.$value.dropFirst().map(\.plugins).removeDuplicates()
             .sink { [readerSettings] in readerSettings.plugins = $0 }.store(in: &observations)
@@ -252,17 +242,15 @@ final class RelayBarComposition: ObservableObject {
         let environment = environment, chosen = preferences.value
         FeatureNode("tunnels") { TunnelsFeature(environment: environment) }
         FeatureNode("tunnels.retry-limit") { RetryLimitSetting(limit: chosen.retryLimit) }
-        if chosen.plugins.isEnabled(RelayPlugins.recovery) {
+        FeatureNode.plugin(RelayPlugins.recovery, enabled: chosen.plugins.isEnabled(RelayPlugins.recovery)) {
             FeatureNode("recovery") {
                 RecoveryFeature(debounce: environment.recoveryDebounce, events: environment.recoveryEvents)
             }
         }
-        if chosen.plugins.isEnabled(RelayPlugins.services) {
-            FeatureNode("services") { ServiceLabelsFeature(probe: environment.serviceProbe) }
+        FeatureNode.plugin(RelayPlugins.services, enabled: chosen.plugins.isEnabled(RelayPlugins.services)) {
+            FeatureNode("service-labels") { ServiceLabelsFeature(probe: environment.serviceProbe) }
         }
-        if chosen.plugins.isEnabled(RelayPlugins.paperAppearance) {
-            FeatureNode("paper-appearance") { PaperAppearanceFeature() }
-        }
+        PaperAppearance.node(enabled: chosen.plugins.isEnabled(RelayPlugins.paperAppearance))
         FeatureNode("updates") { UpdatesFeature(environment: environment) }
         FeatureNode("updates.schedule") { AutomaticUpdateSetting(enabled: chosen.automaticallyChecksForUpdates) }
         FeatureNode("login") { LoginFeature(environment: environment) }
@@ -272,24 +260,24 @@ final class RelayBarComposition: ObservableObject {
                 ReaderWindowFeature(session: reader, window: window, showsWindow: shows)
             } children: {
                 FeatureNode("host") { ReaderHostFeature(environment: environment) }
-                reader.composition.features()
             }
         }
         additionalFeatures
     }
 
-    /// Sets the tree from the current state. The reader calls this through its mount when its own part changes.
-    private func applyTree() throws {
-        try runtime.set(tree())
-    }
-
+    /// Sets the tree from the current state. The reader sets its own part through its mount.
     private func apply() async throws {
-        try applyTree()
+        try runtime.set(tree())
         await runtime.settled()
     }
 
     func start() async {
-        stopping = false; errorMessage = nil; reported = []
+        stopping = false; errorMessage = nil
+        // A feature that failed or is stuck is told to the user once, with its reason. The reader tells its own.
+        failureReports = runtime.reportFailures { [weak self] id, reason in
+            guard let self, !stopping else { return }
+            errorMessage = "\(id): \(reason)"
+        }
         do {
             let defaults = environment.defaults
             try preferences.load(importing: { RelayBarPreferences.legacy(defaults) })
@@ -308,20 +296,6 @@ final class RelayBarComposition: ObservableObject {
         settingsWindow = nil
         let unfinished = await runtime.shutdown(deadline: environment.stopDeadline)
         for status in unfinished { NSLog("RelayBar: %@ did not finish unloading: %@", status.id, "\(status.phase)") }
-    }
-
-    private func statusesChanged(_ statuses: [FeatureStatus]) {
-        updates.refresh()
-        // A feature that failed or is stuck is told to the user once, with its reason. The reader tells its own.
-        for status in statuses where !status.id.hasPrefix(Self.readerID + "/") {
-            let reason: String
-            switch status.phase {
-            case .failed(let message): reason = message
-            case .stuck(let message): reason = message
-            default: reported.remove(status.id); continue
-            }
-            if reported.insert(status.id).inserted, !stopping { errorMessage = "\(status.id): \(reason)" }
-        }
     }
 
     func prepareForUpdateTermination() -> Bool {
@@ -397,9 +371,8 @@ final class RelayBarComposition: ObservableObject {
     private var readerMountShowsWindow = true
 
     private func makeReader(showingWindow: Bool) -> ReaderSession? {
-        let mount = ReaderFeatureMount(runtime: runtime, path: Self.readerID) { [weak self] in try self?.applyTree() }
         let session: ReaderSession
-        do { session = try ReaderSession(mount: mount, plugins: Self.readerPlugins, storage: environment.readerStorage, settings: readerSettings, connector: readerConnector) }
+        do { session = try ReaderSession(runtime: runtime, at: Self.readerID, plugins: Self.readerPlugins, storage: environment.readerStorage, settings: readerSettings, connector: readerConnector) }
         catch { errorMessage = error.localizedDescription; return nil }
         readerMountShowsWindow = showingWindow
         reader = session

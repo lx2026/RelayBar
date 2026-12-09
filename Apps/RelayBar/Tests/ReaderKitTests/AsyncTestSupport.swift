@@ -52,7 +52,6 @@ extension ReaderComposition {
   func setPlugin(_ plugin: PluginDescriptor, enabled: Bool) async throws {
     settings.plugins.set(plugin, enabled: enabled)
     try await start()
-    try mount.apply()
     await runtime.settled()
   }
 }

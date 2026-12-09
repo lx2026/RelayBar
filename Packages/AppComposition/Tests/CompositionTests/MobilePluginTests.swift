@@ -10,6 +10,12 @@ private struct Router: Feature {
     @MainActor func run(_ context: FeatureContext) async throws { route.set(session.value) }
 }
 
+private struct SavingFiles: Feature {
+    @OptionalNeed(Saver.self) var saver
+    @Offer(Route.self) var route
+    @MainActor func run(_ context: FeatureContext) async throws { route.set(saver ?? 0) }
+}
+
 private struct Page: Feature {
     @Need(Route.self) var route
     @MainActor func run(_ context: FeatureContext) async throws {}
@@ -20,16 +26,15 @@ private struct Page: Feature {
 enum MobilePluginFixture {
     static let network = PluginDescriptor(id: "network", title: "The Host’s Network",
                                           summary: "Opens other machines the host can reach.",
-                                          symbol: "network", isOnByDefault: false,
-                                          realmRelativeFeatures: ["routes"])
+                                          symbol: "network", isOnByDefault: false, group: "Network")
     static let catalog = [
         PluginDescriptor(id: "notebook", title: "Notebook Preview", summary: "Shows read-only notebooks.",
-                         symbol: "book", isOnByDefault: true),
+                         symbol: "book", isOnByDefault: true, group: "Previews"),
         network,
         PluginDescriptor(id: "table", title: "Table Preview", summary: "Shows CSV and TSV files as tables.",
-                         symbol: "tablecells", isOnByDefault: true)
+                         symbol: "tablecells", isOnByDefault: true, group: "Previews")
     ]
-    static func group(_ plugin: PluginDescriptor) -> String { plugin == network ? "Network" : "Previews" }
+    static func group(_ plugin: PluginDescriptor) -> String { plugin.group }
 
     static func runtime() async throws -> FeatureRuntime {
         let runtime = FeatureRuntime()
@@ -37,7 +42,7 @@ enum MobilePluginFixture {
         try runtime.set(["studio", "laptop"].map { realm in
             FeatureNode.realm(realm, isolating: [Connection.self, Route.self]) {
                 FeatureNode("session") { Provider(offersAtLoad: realm == "studio", log: log, wire: Wire()) }
-                FeatureNode("routes") { Router() }
+                FeatureNode.plugin(network, enabled: true) { FeatureNode("routes") { Router() } }
                 FeatureNode("page") { Page() }
             }
         })
@@ -91,7 +96,7 @@ final class MobilePluginTests: XCTestCase {
         XCTAssertFalse(composer.owns(network, page))
         XCTAssertFalse(composer.owns(notebook, routes))
         XCTAssertTrue(composer.isOnMap(network))
-        XCTAssertFalse(composer.isOnMap(notebook), "a plugin without features has nothing on the map")
+        XCTAssertFalse(composer.isOnMap(notebook), "a plugin the tree does not place has nothing on the map")
         XCTAssertTrue(composer.isChosenPerHost(network))
         XCTAssertFalse(composer.isChosenPerHost(notebook))
         XCTAssertEqual(composer.hostRealms(of: network).map(\.id), ["studio", "laptop"])
@@ -101,21 +106,29 @@ final class MobilePluginTests: XCTestCase {
         await runtime.shutdown()
     }
 
-    /// A feature a plugin reloads is named with what depends on it, except in a host whose own choice wins; told for
-    /// one of the plugin's features, only the reloads in its realm are named.
+    /// A feature that needs a plugin's service optionally reloads when it is switched, and is named with what depends
+    /// on it, except in a host whose own choice wins; told for one of the plugin's features, only its realm's are named.
     func testAFeatureAPluginReloadsIsNamedWithWhatDependsOnIt() async throws {
-        let runtime = try await MobilePluginFixture.runtime()
+        let runtime = FeatureRuntime(), log = Log()
         var choices: [String: PluginHostChoice] = [:]
         let saver = PluginDescriptor(id: "saver", title: "Saver", summary: "", symbol: "leaf", isOnByDefault: true,
-                                     realmRelativeFeatures: ["routes"], realmRelativeReconfigures: ["session"])
+                                     group: "Network")
+        try runtime.set(["studio", "laptop"].map { realm in
+            FeatureNode.realm(realm, isolating: [Saver.self, Route.self]) {
+                FeatureNode.plugin(saver, enabled: true) { FeatureNode("budget") { SaverFeature(log: log) } }
+                FeatureNode("files") { SavingFiles() }
+                FeatureNode("page") { Page() }
+            }
+        })
+        await runtime.settled()
         let composer = PluginComposer(runtime: runtime, plugins: [saver], globalChoice: { _ in true }, setEnabled: { _, _ in },
                                       hostChoice: { _, realm in choices[realm] ?? .inherit },
                                       setHostChoice: { _, realm, choice in choices[realm] = choice })
-        XCTAssertEqual(composer.alsoUnloads(with: saver), ["studio/session", "studio/page", "laptop/session", "laptop/page"])
-        XCTAssertEqual(composer.alsoUnloads(withFeature: "studio/routes"), ["studio/session", "studio/page"])
+        XCTAssertEqual(composer.alsoUnloads(with: saver), ["studio/files", "studio/page", "laptop/files", "laptop/page"])
+        XCTAssertEqual(composer.alsoUnloads(withFeature: "studio/budget"), ["studio/files", "studio/page"])
         XCTAssertEqual(composer.alsoUnloads(withFeature: "laptop/page"), [], "not the plugin's")
         await composer.setHostChoice(.on, for: saver, in: "studio")
-        XCTAssertEqual(composer.changes(switching: saver), ["laptop/session", "laptop/routes", "laptop/page"])
+        XCTAssertEqual(composer.changes(switching: saver), ["laptop/budget", "laptop/files", "laptop/page"])
         await runtime.shutdown()
     }
 

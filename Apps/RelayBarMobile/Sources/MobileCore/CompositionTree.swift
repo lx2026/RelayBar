@@ -15,7 +15,6 @@ enum Session: ServiceKey { typealias Value = any HostConnection }
 package enum Files: ServiceKey { package typealias Value = any RemoteFiles }
 package enum Readers: ServiceKey { package typealias Value = Reader }
 enum Formats: ServiceKey { typealias Value = FilePreviewRegistry<ReadRequest, ReadDocument> }
-package enum PaperSurface: ServiceKey { package typealias Value = HouseForm }
 package enum Demand: ServiceKey { package typealias Value = SceneDemand }
 package enum Pages: ServiceKey { package typealias Value = Registry<PageKind> }
 package enum Sections: ServiceKey { package typealias Value = Registry<HomeSection> }
@@ -114,7 +113,7 @@ struct SessionFeature: Feature {
 }
 
 struct FileFeature: Feature {
-  let saver: Bool
+  @OptionalNeed(DataSaving.self) var saver
   @Constant var policy: TransferPolicy
   let host: UUID
   @Constant var states: HostStates
@@ -127,7 +126,7 @@ struct FileFeature: Feature {
       try context.checkActive()
       if var adapter = service as? RemoteAdapter {
         let policy = policy
-        let enabled = saver
+        let enabled = saver != nil
         adapter.restrict = {
           await TransferPolicy.restrict(
             enabled: enabled, expensive: policy.costly, constrained: false)
@@ -148,35 +147,48 @@ struct FileFeature: Feature {
 }
 
 let notebookPlugin = PreviewPlugins.notebook
-/// Table Preview: with it off, `formats` reads delimited files as text, so it takes the plugin's state as configuration.
-let tablePlugin = PreviewPlugins.table.mounted(
-  features: PreviewPlugins.table.features, realmRelativeFeatures: PreviewPlugins.table.realmRelativeFeatures,
-  reconfigures: ["formats"], realmRelativeReconfigures: ["formats"])
-/// More Image Formats: its node puts it on the map, at the root and in each host; the formats themselves are registered
-/// by `formats`, which takes its state as configuration.
-let moreImagesPlugin = PreviewPlugins.moreImages.mounted(
-  features: ["preview.more-images"], realmRelativeFeatures: ["preview.more-images"], reconfigures: ["formats"],
-  realmRelativeReconfigures: ["formats"])
-/// More Image Formats on the map, while it is on; it holds nothing of its own.
-struct MoreImagesFeature: Feature {
-  func run(_ context: FeatureContext) async throws {}
-}
+let tablePlugin = PreviewPlugins.table
+let moreImagesPlugin = PreviewPlugins.moreImages
 package let scriptsPlugin = PluginDescriptor(
   id: "html-scripts", title: "HTML Scripts", summary: "Run scripts in HTML files.",
-  symbol: "chevron.left.forwardslash.chevron.right", isOnByDefault: true,
-  features: ["reader.scripts"], realmRelativeFeatures: ["reader.scripts"]
-)
+  symbol: "chevron.left.forwardslash.chevron.right", isOnByDefault: true, group: "Previews")
+package let favoritesPlugin = PluginDescriptor(
+  id: "favorites", title: "Pinned Places", summary: "Pin folders and files to Places.", symbol: "pin",
+  isOnByDefault: true, group: "Pages")
+package let dataSaverPlugin = PluginDescriptor(
+  id: "data-saver", title: "Data Saver", summary: "Reduce remote data use.", symbol: "leaf", isOnByDefault: true,
+  group: "Network")
+
+/// More Image Formats' extensions, offered while the plugin is on; `formats` reads them as an optional need.
+enum MoreImageFormats: ServiceKey { typealias Value = Set<String> }
+/// Offered while Table Preview is on; `formats` then leaves delimited files to the table format.
+enum TablePreview: ServiceKey { typealias Value = Set<String> }
+/// Offered while Data Saver is on; a host's files and file search read it as an optional need.
+enum DataSaving: ServiceKey { typealias Value = TransferPolicy }
+
+/// More Image Formats: offers the extra image extensions to the realm's built-in formats.
+struct MoreImagesFeature: Feature {
+  @Offer(MoreImageFormats.self) var formats
+  func run(_ context: FeatureContext) async throws { formats.set(PreviewFileTypes.additionalImages) }
+}
 package enum HTMLScripts: ServiceKey { package typealias Value = Bool }
+/// HTML Scripts: lets the reader run a page's scripts in this realm.
+struct HTMLScriptsFeature: Feature {
+  @Offer(HTMLScripts.self) var scripts
+  func run(_ context: FeatureContext) async throws { scripts.set(true) }
+}
+
+/// The built-in formats; a PDF is built in, as video is (Task 118). Images take More Image Formats' extensions when it
+/// is on; text takes delimited files while Table Preview is off.
 struct FormatFeature: Feature {
-  var extendedImages = true
-  var plainTables = false
-  /// The built-in formats; a PDF is built in, as video is (Task 118).
   var formats: [Format] = [.markdown, .text, .json, .image, .html, .video, .pdf]
+  @OptionalNeed(MoreImageFormats.self) var moreImages
+  @OptionalNeed(TablePreview.self) var tables
   @Need(Formats.self) var registry
   func run(_ context: FeatureContext) async throws {
     for format in formats {
-      var descriptor = format.descriptor(extendedImages: extendedImages)
-      if format == .text, plainTables {
+      var descriptor = format.descriptor(extendedImages: moreImages != nil)
+      if format == .text, tables == nil {
         descriptor = PreviewDescriptor(
           id: descriptor.id, title: descriptor.title,
           extensions: descriptor.extensions.union(PreviewFileTypes.table),
@@ -187,6 +199,29 @@ struct FormatFeature: Feature {
           format.render(path: request.path, file: request.file, form: request.form))
       }
     }
+  }
+}
+
+/// One format a plugin adds: Notebook Preview's, or Table Preview's, which also tells `formats` to leave delimited files
+/// to it.
+struct PluginFormatFeature: Feature {
+  let format: Format
+  @Need(Formats.self) var registry
+  func run(_ context: FeatureContext) async throws {
+    let format = format
+    try registry.register(format.descriptor, in: context) { request in
+      try await PreviewResource(format.render(path: request.path, file: request.file, form: request.form))
+    }
+  }
+}
+struct TableFormatFeature: Feature {
+  @Need(Formats.self) var registry
+  @Offer(TablePreview.self) var tables
+  func run(_ context: FeatureContext) async throws {
+    try registry.register(Format.table.descriptor, in: context) { request in
+      try await PreviewResource(Format.table.render(path: request.path, file: request.file, form: request.form))
+    }
+    tables.set(PreviewFileTypes.table)
   }
 }
 
@@ -243,26 +278,13 @@ struct ReaderFeature: Feature {
   /// The catalog of the mounted reader plugins' kinds, handed to each host's reader.
   package let kinds: KindCatalog
   nonisolated package static let plugins: [PluginDescriptor] = [
-    notebookPlugin, tablePlugin, scriptsPlugin, pinsPlugin, moreImagesPlugin,
-    .init(
-      id: "favorites", title: "Pinned Places", summary: "Pin folders and files to Places.",
-      symbol: "pin",
-      isOnByDefault: true, realmRelativeFeatures: ["saved-files"]
-    ),
-    PreviewPlugins.promptSearch.mounted(realmRelativeFeatures: ["search-prompts"]),
-    fileSearchPlugin, logPlugin, localhostPlugin, networkPlugin, labelsPlugin,
-    .init(
-      id: "data-saver", title: "Data Saver", summary: "Reduce remote data use.", symbol: "leaf",
-      isOnByDefault: true, realmRelativeFeatures: ["thumbnail-budget"],
-      // A host's files and file search take Data Saver's state as configuration.
-      realmRelativeReconfigures: ["files", "search.files"]),
-    deletePlugin,
-    PaperAppearance.plugin.mounted(
-      features: ["paper-appearance"], realmRelativeFeatures: ["appearance.paper"]),
+    notebookPlugin, tablePlugin, scriptsPlugin, pinsPlugin, moreImagesPlugin, favoritesPlugin,
+    PreviewPlugins.promptSearch, fileSearchPlugin, logPlugin, localhostPlugin, networkPlugin, labelsPlugin,
+    dataSaverPlugin, deletePlugin, PaperAppearance.plugin,
   ]
 
   package lazy var composer = PluginComposer(
-    runtime: runtime, plugins: Self.plugins,
+    runtime: runtime, plugins: Self.plugins, placements: declaredPlacements,
     globalChoice: { [preferences] in preferences.value.plugins.overrides[$0.id] },
     setEnabled: { [preferences] plugin, on in
       try preferences.update { $0.plugins.set(plugin, enabled: on) }
@@ -303,6 +325,8 @@ struct ReaderFeature: Feature {
     self.cache = DocumentCache(directory: cache)
     self.factory = factory
     try preferences.load()
+    // The saved form is drawn before the first scene; later changes come from the `paper-appearance` node.
+    PaperAppearance.prepare(preferences.value.plugins)
     if preferences.value.favourites != nil { try preferences.update { $0.migratePlaces() } }
     try pins.load()
     preferences.$value.combineLatest(pins.$value).map { prefs, identities in
@@ -360,10 +384,6 @@ struct ReaderFeature: Feature {
 
   private func rebuild(_ visible: [UUID: UUID], choices: Preferences? = nil) throws {
     let choices = choices ?? preferences.value
-    let (preferences, pins, keys, demand, cache, factory, attempts) = (
-      self.preferences, self.pins, self.keys, self.demand, self.cache, self.factory, self.attempts
-    )
-    let searchDirectory = self.searchDirectory
     NameIndex.prune(directory: searchDirectory, choices: choices)
     let hosts = choices.hosts.filter { visible.values.contains($0.id) }.map { profile in
       // Internet permission belongs to the HTML reader. Updating it must not restart SSH.
@@ -371,16 +391,27 @@ struct ReaderFeature: Feature {
       connection.allowsInternetResources = false
       return connection
     }
-    HousePalette.apply(PaperAppearance.form(choices.plugins))
+    try runtime.set(tree(hosts: hosts, choices: choices))
+  }
+
+  /// Where the tree places each plugin, read from the tree for one host without running it: so the Plugins screens
+  /// know a plugin is chosen per host while no host's realm is mounted.
+  private var declaredPlacements: [PluginPlacement] {
+    tree(hosts: [Profile(host: "host", account: "account")], choices: Preferences()).pluginPlacements
+  }
+
+  /// The whole tree, decided in one place from the choices and the hosts on show.
+  @FeatureTreeBuilder
+  private func tree(hosts: [Profile], choices: Preferences) -> [FeatureNode] {
+    let (preferences, pins, keys, demand, cache, factory, attempts) = (
+      self.preferences, self.pins, self.keys, self.demand, self.cache, self.factory, self.attempts
+    )
+    let searchDirectory = self.searchDirectory
     let (sections, locations, actions) = (baseSections, baseLocations, baseActions)
     let pages = basePages
     let states = states
     let policy = policy
-    try runtime.set {
-      if choices.plugins.isEnabled(PaperAppearance.plugin) {
-        // The palette itself is applied once, above, before the first window; this offers the form to the shell.
-        FeatureNode("paper-appearance") { Provide(PaperSurface.self, HouseForm.paper) }
-      }
+      PaperAppearance.node(enabled: choices.plugins.isEnabled(PaperAppearance.plugin))
       FeatureNode("profiles") { Provide(Profiles.self, preferences) }
       FeatureNode("trust") { Provide(Trust.self, pins) }
       FeatureNode("keys") { Provide(Keys.self, keys) }
@@ -391,57 +422,54 @@ struct ReaderFeature: Feature {
       FeatureNode("start-sections") { Provide(Sections.self, sections) }
       FeatureNode("file-actions") { Provide(FileActions.self, actions) }
       FeatureNode("built-in-entries") { BuiltInEntries() }
-      FeatureNode("formats") { FormatFeature(extendedImages: choices.plugins.isEnabled(PreviewPlugins.moreImages), plainTables: !choices.plugins.isEnabled(tablePlugin)) }
-      if choices.plugins.isEnabled(moreImagesPlugin) {
+      FeatureNode("formats") { FormatFeature() }
+      FeatureNode.plugin(moreImagesPlugin, enabled: choices.plugins.isEnabled(moreImagesPlugin)) {
         FeatureNode("preview.more-images") { MoreImagesFeature() }
       }
-      if choices.plugins.isEnabled(notebookPlugin) {
-        FeatureNode("preview.notebook") { FormatFeature(formats: [.notebook]) }
+      FeatureNode.plugin(notebookPlugin, enabled: choices.plugins.isEnabled(notebookPlugin)) {
+        FeatureNode("preview.notebook") { PluginFormatFeature(format: .notebook) }
       }
-      if choices.plugins.isEnabled(tablePlugin) {
-        FeatureNode("preview.table") { FormatFeature(formats: [.table]) }
+      FeatureNode.plugin(tablePlugin, enabled: choices.plugins.isEnabled(tablePlugin)) {
+        FeatureNode("preview.table") { TableFormatFeature() }
       }
-      if choices.plugins.isEnabled(scriptsPlugin) {
-        FeatureNode("reader.scripts") { Provide(HTMLScripts.self, true) }
+      FeatureNode.plugin(scriptsPlugin, enabled: choices.plugins.isEnabled(scriptsPlugin)) {
+        FeatureNode("reader.scripts") { HTMLScriptsFeature() }
       }
       for host in hosts {
+        let on = { (plugin: PluginDescriptor) in choices.enabled(plugin, host: host.id) }
         FeatureNode.realm(
           host.realm,
           isolating: [
             PaperSurface.self, NetworkAccess.self, Pages.self, Formats.self, HTMLScripts.self,
             Session.self, SessionFiles.self, FileSearch.self, Files.self, Readers.self,
-            AuthenticationPort.self, Sections.self,
+            AuthenticationPort.self, Sections.self, MoreImageFormats.self, TablePreview.self, DataSaving.self,
             Locations.self, FileActions.self, ThumbnailLimit.self, DocumentObservers.self,
             WebRoutes.self, WebUpstream.self, PinnedServices.self, ServiceLabellers.self,
           ]
         ) {
-          if choices.enabled(PaperAppearance.plugin, host: host.id) {
-            FeatureNode("appearance.paper") { Provide(PaperSurface.self, HouseForm.paper) }
-          }
+          PaperAppearance.hostNode(enabled: on(PaperAppearance.plugin))
           FeatureNode("pages") { Provide(Pages.self, Registry(parent: pages)) }
           FeatureNode("preview-formats") { Provide(Formats.self, FilePreviewRegistry()) }
-          FeatureNode("formats") {
-            FormatFeature(extendedImages: choices.enabled(PreviewPlugins.moreImages, host: host.id), plainTables: !choices.enabled(tablePlugin, host: host.id))
-          }
-          if choices.enabled(moreImagesPlugin, host: host.id) {
+          FeatureNode("formats") { FormatFeature() }
+          FeatureNode.plugin(moreImagesPlugin, enabled: on(moreImagesPlugin)) {
             FeatureNode("preview.more-images") { MoreImagesFeature() }
           }
-          if choices.enabled(notebookPlugin, host: host.id) {
-            FeatureNode("preview.notebook") { FormatFeature(formats: [.notebook]) }
+          FeatureNode.plugin(notebookPlugin, enabled: on(notebookPlugin)) {
+            FeatureNode("preview.notebook") { PluginFormatFeature(format: .notebook) }
           }
-          if choices.enabled(tablePlugin, host: host.id) {
-            FeatureNode("preview.table") { FormatFeature(formats: [.table]) }
+          FeatureNode.plugin(tablePlugin, enabled: on(tablePlugin)) {
+            FeatureNode("preview.table") { TableFormatFeature() }
           }
-          if choices.enabled(scriptsPlugin, host: host.id) {
-            FeatureNode("reader.scripts") { Provide(HTMLScripts.self, true) }
+          FeatureNode.plugin(scriptsPlugin, enabled: on(scriptsPlugin)) {
+            FeatureNode("reader.scripts") { HTMLScriptsFeature() }
           }
-          if choices.enabled(deletePlugin, host: host.id) {
+          FeatureNode.plugin(deletePlugin, enabled: on(deletePlugin)) {
             FeatureNode("actions.remove") { DeleteFeature() }
           }
-          if choices.enabled(logPlugin, host: host.id) {
+          FeatureNode.plugin(logPlugin, enabled: on(logPlugin)) {
             FeatureNode("pages.follow") { LogFeature() }
           }
-          if choices.enabled(networkPlugin, host: host.id) {
+          FeatureNode.plugin(networkPlugin, enabled: on(networkPlugin)) {
             FeatureNode("routes.network") { NetworkFeature(profile: host) }
           }
           FeatureNode("web-routes") { Provide(WebRoutes.self, Registry()) }
@@ -450,26 +478,26 @@ struct ReaderFeature: Feature {
           FeatureNode("private-name") { RouteFeature(route: .privateName) }
           FeatureNode("file-locations") { PathResolverFeature() }
           FeatureNode("service-locations") { ServiceResolvers(profile: host) }
-          if choices.enabled(localhostPlugin, host: host.id) {
+          FeatureNode.plugin(localhostPlugin, enabled: on(localhostPlugin)) {
             FeatureNode("exact-localhost") { RouteFeature(route: .localhost) }
           }
-          if choices.enabled(pinsPlugin, host: host.id) {
+          FeatureNode.plugin(pinsPlugin, enabled: on(pinsPlugin)) {
             FeatureNode("services.pins") { PinFeature(profile: host) }
           }
-          if choices.enabled(labelsPlugin, host: host.id) {
-            FeatureNode("services.titles") { TitleFeature() }
+          FeatureNode.plugin(labelsPlugin, enabled: on(labelsPlugin)) {
+            FeatureNode("service-labels") { TitleFeature() }
           }
           FeatureNode("document-observers") { Provide(DocumentObservers.self, Registry()) }
           FeatureNode("locations") { Provide(Locations.self, Registry(parent: locations)) }
           FeatureNode("start-sections") { Provide(Sections.self, Registry(parent: sections)) }
           FeatureNode("file-actions") { Provide(FileActions.self, Registry(parent: actions)) }
-          if choices.enabled("favorites", host: host.id) {
+          FeatureNode.plugin(favoritesPlugin, enabled: on(favoritesPlugin)) {
             FeatureNode("saved-files") { FavouritesFeature(host: host.id) }
           }
-          if choices.enabled("prompt-search", host: host.id) {
-            FeatureNode("search-prompts") { PromptSearchFeature(host: host.id) }
+          FeatureNode.plugin(PreviewPlugins.promptSearch, enabled: on(PreviewPlugins.promptSearch)) {
+            FeatureNode("prompt-search") { PromptSearchFeature(host: host.id) }
           }
-          if choices.enabled("data-saver", host: host.id) {
+          FeatureNode.plugin(dataSaverPlugin, enabled: on(dataSaverPlugin)) {
             FeatureNode("thumbnail-budget") { ThumbnailPolicyFeature(policy: policy) }
           }
           FeatureNode("session") {
@@ -477,25 +505,19 @@ struct ReaderFeature: Feature {
               profile: host, states: states, policy: policy, attempt: attempts[host.id, default: 0],
               factory: factory)
           }
-          FeatureNode("files") {
-            FileFeature(
-              saver: choices.enabled("data-saver", host: host.id), policy: policy, host: host.id,
-              states: states)
-          }
-          if choices.enabled(fileSearchPlugin, host: host.id) {
+          FeatureNode("files") { FileFeature(policy: policy, host: host.id, states: states) }
+          FeatureNode.plugin(fileSearchPlugin, enabled: on(fileSearchPlugin)) {
             FeatureNode("search.files") {
               SearchFilesFeature(
                 profile: host, directory: searchDirectory, home: choices.homeFolders?[host.id],
-                places: choices.places(for: host.id).filter { $0.directory == true }.map(\.path),
-                deferred: choices.enabled("data-saver", host: host.id))
+                places: choices.places(for: host.id).filter { $0.directory == true }.map(\.path))
             }
-          } else {
+          } fallback: {
             FeatureNode("browse.files") { PlainFilesFeature() }
           }
           FeatureNode("readers") { [kinds] in ReaderFeature(profile: host, cache: cache, kinds: kinds) }
         }
       }
-    }
   }
 }
 

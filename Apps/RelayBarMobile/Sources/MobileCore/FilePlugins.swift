@@ -5,11 +5,11 @@ import RelayTransport
 package let logPlugin = PluginDescriptor(
   id: "log-follow", title: "Log Follow",
   summary: "Follow a growing text file.", symbol: "text.alignleft", isOnByDefault: false,
-  realmRelativeFeatures: ["pages.follow"])
+  group: "Pages")
 package let deletePlugin = PluginDescriptor(
   id: "delete-undo", title: "Delete with Undo",
   summary: "Delete a file with five seconds to undo.", symbol: "trash", isOnByDefault: false,
-  realmRelativeFeatures: ["actions.remove"])
+  group: "Files")
 
 package func canFollow(_ path: String) -> Bool {
   let ext = (path as NSString).pathExtension.lowercased()

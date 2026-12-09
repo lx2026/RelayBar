@@ -66,11 +66,12 @@ extension PluginComposer {
         }
     }
 
-    /// The features a switch of the plugin's global choice unloads beyond its own: those it loads again with a new
-    /// configuration, and everything that depends on what it removes or reloads. A host whose own choice wins is left out.
+    /// The features a switch of the plugin's global choice unloads beyond its own: its fallback's, everything that
+    /// depends on what it removes, needs it optionally or collects what it contributes, and what depends on those. A
+    /// host whose own choice wins is left out.
     func alsoUnloads(with plugin: PluginDescriptor) -> [String] {
         let removed = members(of: plugin).filter { followsGlobalChoice(plugin, $0) }
-        let reloaded = reconfigured(by: plugin).filter { followsGlobalChoice(plugin, $0) }
+        let reloaded = fallbacks(of: plugin).filter { followsGlobalChoice(plugin, $0) }
         let others = Set(reloaded.map(\.id) + (removed + reloaded).flatMap { dependents(of: $0.id) })
             .subtracting(removed.map(\.id))
         return graph.nodes.map(\.id).filter(others.contains)
@@ -82,8 +83,8 @@ extension PluginComposer {
         return effectiveState(for: plugin, in: realm).source != .host
     }
 
-    /// The features that stay while the plugin is off but load again when it is switched.
-    func reconfigured(by plugin: PluginDescriptor) -> [FeatureGraph.Node] {
-        graph.nodes.filter { plugin.reconfigures($0.id, inRealm: $0.container) }
+    /// The nodes that stand in for the plugin while it is off, as the runtime stamped them.
+    func fallbacks(of plugin: PluginDescriptor) -> [FeatureGraph.Node] {
+        graph.nodes.filter { $0.fallbackOf == plugin.id }
     }
 }

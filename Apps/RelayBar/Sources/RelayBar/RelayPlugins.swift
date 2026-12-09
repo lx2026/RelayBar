@@ -15,35 +15,22 @@ enum RelayPlugins {
         summary: "Retries waiting tunnels as soon as the Mac wakes or the network returns.",
         symbol: "arrow.clockwise.circle",
         isOnByDefault: true,
-        features: ["recovery"]
+        group: "Network"
     )
 
-    static let services = PluginDescriptor(
-        id: "services",
-        title: PreviewPlugins.websiteTitle,
-        summary: PreviewPlugins.websiteSummary,
-        symbol: "tag",
-        isOnByDefault: false,
-        features: ["services"]
-    )
+    /// Website Labels, with the id the mobile app gives it. A choice saved under its former id is read as this one.
+    static let services = PreviewPlugins.websiteLabels
 
-    /// The palette's form, for the popover, the windows and the reader's documents. The palette is applied by the
-    /// composition before the first window and after every change; the feature puts the plugin on the map.
-    static let paperAppearance = PaperAppearance.plugin.mounted(features: ["paper-appearance"])
+    /// The palette's form, for the popover, the windows and the reader's documents.
+    static let paperAppearance = PaperAppearance.plugin
 
-    /// The reader's plugins, with their features where the reader's subtree is mounted.
-    static let promptSearch = mountedInReader(ReaderPlugins.promptSearch)
-    static let comments = mountedInReader(ReaderPlugins.comments)
-    static let notebook = mountedInReader(ReaderPlugins.notebook)
-    static let table = mountedInReader(ReaderPlugins.table)
-    static let moreImages = mountedInReader(ReaderPlugins.moreImages)
+    static let promptSearch = ReaderPlugins.promptSearch
+    static let comments = ReaderPlugins.comments
+    static let notebook = ReaderPlugins.notebook
+    static let table = ReaderPlugins.table
+    static let moreImages = ReaderPlugins.moreImages
 
     static let all = [recovery, services, paperAppearance, moreImages, notebook, table, promptSearch, comments]
-
-    private static func mountedInReader(_ plugin: PluginDescriptor) -> PluginDescriptor {
-        let inReader = { (id: String) in "\(RelayBarComposition.readerID)/\(id)" }
-        return plugin.mounted(features: plugin.features.map(inReader), reconfigures: plugin.reconfigures.map(inReader))
-    }
 }
 
 /// The Plugins window. It hosts the shared composer and stays until the app stops.

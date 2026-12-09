@@ -27,10 +27,12 @@ struct RelayBarPreferences: Codable, Equatable {
 extension RelayBarPreferences {
     /// A document saved before plugins existed has no `plugins` key and loads with every plugin at its default. One
     /// saved while the Remote Files window had its own preview limits still holds a `previews` key, which is ignored.
+    /// A choice saved under a plugin's former id, such as Website Labels' `services`, is read as that plugin's.
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         retryLimit = try container.decode(Int.self, forKey: .retryLimit)
         automaticallyChecksForUpdates = try container.decode(Bool.self, forKey: .automaticallyChecksForUpdates)
-        plugins = try container.decodeIfPresent(PluginChoices.self, forKey: .plugins) ?? PluginChoices()
+        plugins = (try container.decodeIfPresent(PluginChoices.self, forKey: .plugins) ?? PluginChoices())
+            .renamingFormerIDs(of: RelayPlugins.all)
     }
 }
