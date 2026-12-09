@@ -35,7 +35,7 @@ final class TransferSnapshotTests: XCTestCase {
       let view = ZStack(alignment: .bottom) {
         VStack(spacing: 0) {
           Spacer()
-          if store.transfers.transfer != nil { OperationStrip(store: store) }
+          if store.transfers.transfer != nil { OperationStrip() }
         }
         if let notice = store.notice {
           NoticeView(notice: notice, store: store).padding(.bottom, 16).padding(.horizontal, ReaderMetrics.inset)

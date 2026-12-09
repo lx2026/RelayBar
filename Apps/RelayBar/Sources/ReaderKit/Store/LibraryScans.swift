@@ -40,14 +40,17 @@ import RemoteHostContracts
   func noteLooseFolder(_ folder: String) { looseFolders.insert(folder) }
   /// A folder's own listing replaced its files; no scan's batch needs to replace them.
   func folderListed(_ folder: String) { staleScanFolders.remove(folder); looseFolders.remove(folder) }
-  /// Subfolders on this Mac changed in Settings.
-  /// Whether the library's whole scan runs on this Mac; a window with no library counts as one on this Mac.
-  private var scansHere: Bool { context?.folderIndex?.capabilities.scansOnThisMac ?? true }
+  /// The walk of the whole library, where the library has one: Subfolders, search and Quick Open read its index.
+  private var libraryWalk: (any LibraryWalking)? { context?.folderIndex?.services.libraryWalk }
+  /// The walk below the folder on show, where the library has one: Subfolders lists what it finds, and is this
+  /// window's own setting rather than the saved one.
+  private var folderWalk: (any FolderWalking)? { context?.folderIndex?.services.folderWalk }
 
+  /// The saved Subfolders setting changed in Settings.
   func applyLocalIncludesSubfolders(_ value: Bool) {
     guard let host = context, localIncludesSubfolders != value else { return }
     localIncludesSubfolders = value
-    if scansHere {
+    if libraryWalk != nil {
       if value { scanIfNeeded(force: true) }
       // A search still needs the scan, whatever Subfolders shows.
       else { if !searchNeedsLibrary { endLocalScan(.stopped) }; subfolderScanIssue = nil }
@@ -108,7 +111,7 @@ import RemoteHostContracts
   @Published public internal(set) var libraryScan = LibraryScanStatus()
   /// The files the local whole-library scan found for the library on show, by folder.
   public let scanIndex = LibraryScanIndex()
-  public var includesSubfolders: Bool { scansHere ? localIncludesSubfolders : remoteIncludesSubfolders }
+  public var includesSubfolders: Bool { folderWalk != nil ? remoteIncludesSubfolders : localIncludesSubfolders }
 
   @Published public internal(set) var isScanning = false
 
@@ -136,7 +139,7 @@ import RemoteHostContracts
 
   public func setIncludesSubfolders(_ value: Bool) async {
     guard let host = context, !host.isClosing, !work.isFileOperation, host.filter != .archive else { return }
-    if !scansHere {
+    if folderWalk != nil {
       remoteIncludesSubfolders = value
       cancelRemoteScan()
       if value { startRemoteScan() }
@@ -145,7 +148,7 @@ import RemoteHostContracts
         host.ensureValidSelection(reload: false)
       }
     } else {
-      do { try await host.previews.updatePreferences { $0.localIncludesSubfolders = value } }
+      do { try await host.saveIncludesSubfolders(value) }
       catch { host.showError(error.localizedDescription) }
     }
   }
@@ -153,7 +156,7 @@ import RemoteHostContracts
   /// Stop, or Escape in Icons mode: ends the Subfolders scan and keeps what it has found.
   public func stopSubfolderScan() {
     guard context != nil, isScanningSubfolders else { return }
-    if scansHere { endLocalScan(.stopped) } else { cancelRemoteScan() }
+    if localScanTask != nil { endLocalScan(.stopped) } else { cancelRemoteScan() }
     subfolderScanIssue = "Stopped. Showing folders loaded so far."
   }
   func cancelRemoteScan() {
@@ -161,16 +164,15 @@ import RemoteHostContracts
     isScanningSubfolders = false; subfolderScanIssue = nil; scannedFolderCount = 0
   }
   func startRemoteScan() {
-    guard let host = context, !host.isClosing, let tree = host.folderIndex, !tree.capabilities.scansOnThisMac,
-          remoteIncludesSubfolders, !isScanning,
-          let feature = host.previews.remoteLibrary.feature, feature.isActive else { return }
+    guard let host = context, !host.isClosing, let walk = folderWalk, walk.isAvailable, remoteIncludesSubfolders,
+          !isScanning else { return }
     cancelRemoteScan()
     let token = UUID(); remoteScanGeneration = token
     let path = host.folderOnShow
     isScanningSubfolders = true
     remoteScanTask = Task { [weak self] in
       do {
-        try await feature.scan(tree, path: path) { [weak self] snapshot in
+        try await walk.walk(from: path) { [weak self] snapshot in
           guard let self, let host = self.context, self.remoteScanGeneration == token else { return }
           let wasEmpty = host.photos.isEmpty
           host.scanListed(snapshot.files)
@@ -188,9 +190,11 @@ import RemoteHostContracts
     }
   }
 
-  /// A file operation on this Mac ends a running Subfolders scan first, so a batch read before the change cannot
-  /// put back what it moved. Returns whether one was running.
+  /// A file operation ends a running Subfolders scan first, so a batch read before the change cannot put back what it
+  /// moved. Returns whether the walk of the whole library was running, to be started again after; the walk below a
+  /// folder is not started again.
   func endScanForFileChange() -> Bool {
+    if folderWalk != nil { cancelRemoteScan() }
     guard localScanTask != nil else { return false }
     endLocalScan(.stopped)
     return true
@@ -228,27 +232,27 @@ import RemoteHostContracts
   /// and with Subfolders on or off.
   private var needsLocalScan: Bool {
     guard let host = context else { return false }
-    return !host.isClosing && scansHere && (needsSubfolderScan || searchNeedsLibrary)
-      && host.rootURL != nil && host.activeRootID != nil && !host.rootUnavailable && !work.isFileOperation
+    return !host.isClosing && libraryWalk != nil && (needsSubfolderScan || searchNeedsLibrary)
+      && host.activeRootID != nil && !host.rootUnavailable && !work.isFileOperation
   }
 
   /// For features that need every file of the library, such as a search across it: starts the whole-library scan
   /// unless one has run or is running for the library on show. A local library only.
   public func requestLibraryScan() {
-    guard let host = context, !host.isClosing, scansHere, !host.rootUnavailable, let rootURL = host.rootURL, let rootID = host.activeRootID,
-          wholeScanRootID != rootID, let scanning = host.previews.library.scanning, scanning.isActive else { return }
-    startWholeScan(rootURL: rootURL, rootID: rootID, scanning: scanning)
+    guard let host = context, !host.isClosing, let walk = libraryWalk, !host.rootUnavailable, host.activeRootID == walk.rootID,
+          wholeScanRootID != walk.rootID, walk.isAvailable else { return }
+    startWholeScan(walk)
   }
 
   /// Starts the Subfolders scan when the folder on show needs one. `force` scans the whole library again, as opening
   /// it, Refresh and entering Icons mode do. Otherwise only a folder no scan has listed or will reach is scanned, on
   /// its own, and what earlier scans found is kept: a running scan is pointed at it, so it comes next.
   func scanIfNeeded(force: Bool = false) {
-    guard let host = context, needsLocalScan, let rootURL = host.rootURL, let rootID = host.activeRootID,
-          let scanning = host.previews.library.scanning, scanning.isActive else { return }
+    guard let host = context, needsLocalScan, let walk = libraryWalk, walk.isAvailable, host.activeRootID == walk.rootID else { return }
+    let rootID = walk.rootID
     // Subfolders scans again when forced, as before; a search only needs a scan that did not finish to run again.
     let again = force && (needsSubfolderScan || (searchNeedsLibrary && !libraryScan.isScanning && libraryScan.phase != .finished))
-    if again || scanIndex.rootID != rootID { startWholeScan(rootURL: rootURL, rootID: rootID, scanning: scanning); return }
+    if again || scanIndex.rootID != rootID { startWholeScan(walk); return }
     let folder = host.selectedFolderPath
     guard !scanIndex.hasListed(folder) else { return }
     if localScanTask != nil {
@@ -257,11 +261,12 @@ import RemoteHostContracts
       return
     }
     guard !scanAttempts.contains(folder) else { return }
-    startLocalScan(rootURL: rootURL, rootID: rootID, starts: [folder], scanning: scanning)
+    startLocalScan(walk, starts: [folder])
   }
 
-  private func startWholeScan(rootURL: URL, rootID: UUID, scanning: ReaderScanningFeature) {
+  private func startWholeScan(_ walk: any LibraryWalking) {
     guard let host = context else { return }
+    let rootID = walk.rootID
     // The new scan lists everything again.
     pendingScanRefresh = []
     endLocalScan(nil)
@@ -272,14 +277,15 @@ import RemoteHostContracts
     // A folder on show the walk from the root would not enter is a start of its own.
     let folder = host.selectedFolderPath
     let reachable = folder.pathParts().allSatisfy { !$0.hasPrefix(".") && !SkippedFolders.contains($0) }
-    startLocalScan(rootURL: rootURL, rootID: rootID, starts: reachable ? [""] : ["", folder], scanning: scanning)
+    startLocalScan(walk, starts: reachable ? [""] : ["", folder])
   }
 
-  private func startLocalScan(rootURL: URL, rootID: UUID, starts: [String], scanning: ReaderScanningFeature) {
+  private func startLocalScan(_ walk: any LibraryWalking, starts: [String]) {
     endLocalScan(nil)
+    let libraryRoot = walk.root, rootID = walk.rootID
     let authorized: URL
-    do { authorized = try scanning.authorizeLibraryScan(root: rootURL, rootID: rootID) }
-    catch { failLocalScan(error, rootURL: rootURL, rootID: rootID); return }
+    do { authorized = try walk.authorize() }
+    catch { failLocalScan(error, walk: walk); return }
     let token = UUID(), inbox = LibraryScanInbox(), limits = scanLimits
     localScanToken = token; localScanInbox = inbox
     scanAttempts.formUnion(starts)
@@ -292,8 +298,7 @@ import RemoteHostContracts
     let stream = AsyncThrowingStream<LibraryScanBatch, Error> { continuation in
       let producer = Task { @MainActor in
         do {
-          try await scanning.scanLibrary(root: rootURL, authorized: authorized, rootID: rootID, starts: starts,
-                                         limits: limits, inbox: inbox) {
+          try await walk.walk(authorized: authorized, starts: starts, limits: limits, inbox: inbox) {
             continuation.yield($0)
           }
           continuation.finish()
@@ -309,24 +314,24 @@ import RemoteHostContracts
           defer { withExtendedLifetime(window) {} }
           await recordScanBaselines(batch, rootID: rootID, token: token)
           guard localScanToken == token, !Task.isCancelled else { return }
-          applyScanBatch(batch, rootURL: rootURL)
+          applyScanBatch(batch, root: libraryRoot)
           if batch.finished { return }
         }
         guard let self, self.context != nil, localScanToken == token else { return }
-        failLocalScan(CancellationError(), rootURL: rootURL, rootID: rootID)
+        failLocalScan(CancellationError(), walk: walk)
       } catch {
         guard let self, self.context != nil, localScanToken == token else { return }
-        failLocalScan(error, rootURL: rootURL, rootID: rootID)
+        failLocalScan(error, walk: walk)
       }
     }
   }
 
   /// Adds a batch to `photos`. The work is proportional to the batch: the file list is copied once to publish
   /// it, and searched or sorted again only to replace folders an earlier scan put there.
-  private func applyScanBatch(_ batch: LibraryScanBatch, rootURL: URL) {
+  private func applyScanBatch(_ batch: LibraryScanBatch, root libraryRoot: URL) {
     let stage = ReaderStage.start()
     defer { ReaderStage.end("storeMerge", stage) }
-    guard let host = context, !host.isClosing, let rootID = host.activeRootID, scanIndex.rootID == rootID, host.rootURL == rootURL else {
+    guard let host = context, !host.isClosing, let rootID = host.activeRootID, scanIndex.rootID == rootID, libraryWalk?.root == libraryRoot else {
       // The library changed under the scan without ending it: end it now rather than leave its state behind.
       endLocalScan(.stopped)
       return
@@ -379,7 +384,8 @@ import RemoteHostContracts
     refreshScanFolders()
   }
 
-  private func failLocalScan(_ error: Error, rootURL: URL, rootID: UUID) {
+  private func failLocalScan(_ error: Error, walk: any LibraryWalking) {
+    let rootID = walk.rootID
     localScanTask = nil; localScanInbox = nil; localScanToken = UUID()
     isScanningSubfolders = false
     let cancelled = error is CancellationError
@@ -387,8 +393,9 @@ import RemoteHostContracts
     logScan(cancelled ? "ended" : "failed")
     refreshScanFolders()
     guard let host = context, !cancelled, host.activeRootID == rootID else { return }
-    if host.previews.library.canScan, let record = host.record(rootID) { host.makeUnavailable(record: record, url: rootURL) }
-    else { subfolderScanIssue = error.localizedDescription }
+    if !(walk.marksUnavailableWhenUnreadable && host.libraryUnreadable(rootID: rootID, at: walk.root)) {
+      subfolderScanIssue = error.localizedDescription
+    }
   }
 
   /// Ends the local scan and keeps what it found. `phase` nil leaves the status for a scan about to replace it.
@@ -407,7 +414,7 @@ import RemoteHostContracts
   /// Commit each group before publishing the batch. A superseding scan sees the committed
   /// first-listing dates and can discover the remaining folders in its own generation.
   private func recordScanBaselines(_ batch: LibraryScanBatch, rootID: UUID, token: UUID) async {
-    guard let host = context, tracksChanges, let feature = host.previews.library.favorites else { return }
+    guard let host = context, tracksChanges, let feature = host.changeRecords else { return }
     var chunk: [String: Date] = [:], committed: [String: Date] = [:]
     var writeTime = Duration.zero
     defer {
@@ -479,12 +486,11 @@ import RemoteHostContracts
   /// actor, new folders below them walked and gone ones dropped, so Subfolders and search stay current. The tree's
   /// own folders are listed again by the tree, as before.
   func scanFoldersChanged(_ paths: Set<String>, all: Bool) {
-    guard let host = context, scansHere, let rootID = host.activeRootID, scanIndex.rootID == rootID, !scanIndex.listedFolders.isEmpty else { return }
+    guard let host = context, let walk = libraryWalk, let rootID = host.activeRootID, scanIndex.rootID == rootID,
+          !scanIndex.listedFolders.isEmpty else { return }
     if all {
       // The file system could not say what changed below the root: a scan that is needed runs again.
-      if needsLocalScan, localScanTask == nil, let rootURL = host.rootURL, let scanning = host.previews.library.scanning, scanning.isActive {
-        startWholeScan(rootURL: rootURL, rootID: rootID, scanning: scanning)
-      }
+      if needsLocalScan, localScanTask == nil, walk.isAvailable, walk.rootID == rootID { startWholeScan(walk) }
       return
     }
     let tree = host.folderIndex
@@ -502,14 +508,13 @@ import RemoteHostContracts
       while let self, let host = self.context, !host.isClosing, !self.pendingScanRefresh.isEmpty {
         let folders = Array(self.pendingScanRefresh)
         self.pendingScanRefresh = []
-        guard let rootURL = host.rootURL, let rootID = host.activeRootID, self.scanIndex.rootID == rootID,
-              let scanning = host.previews.library.scanning, scanning.isActive else { break }
+        guard let walk = self.libraryWalk, walk.isAvailable, let rootID = host.activeRootID, walk.rootID == rootID,
+              self.scanIndex.rootID == rootID else { break }
         let index = self.scanIndex, generation = index.generation
         let known = Set(index.listedFolders)
         let previous = Dictionary(uniqueKeysWithValues: folders.map { ($0, index.children(of: $0) ?? []) })
         let limit = max(folders.count, self.scanLimits.folders - known.count)
-        guard let batch = try? await scanning.relist(root: rootURL, rootID: rootID, folders: folders, known: known,
-                                                     previous: previous, limit: limit) else { continue }
+        guard let batch = try? await walk.relist(folders: folders, known: known, previous: previous, limit: limit) else { continue }
         guard !host.isClosing, index.generation == generation, host.activeRootID == rootID else { continue }
         self.applyScanRefresh(batch)
       }
@@ -544,14 +549,14 @@ import RemoteHostContracts
 
   func loadChangeState(rootID: UUID) {
     folderBaselines = [:]; openedTimes = [:]; tracksChanges = false
-    guard let feature = context?.previews.library.favorites, feature.isActive,
+    guard let feature = context?.changeRecords, feature.isActive,
           let state = try? feature.changeState(rootID: rootID) else { return }
     folderBaselines = state.baselines; openedTimes = state.opened; tracksChanges = true
   }
   /// A folder's first listing sets its baseline from the files in it.
   private func recordBaseline(folder: String, files: [PhotoItem]) {
     guard let host = context, tracksChanges, folderBaselines[folder] == nil, let rootID = host.activeRootID,
-          let feature = host.previews.library.favorites, feature.isActive,
+          let feature = host.changeRecords, feature.isActive,
           let baseline = try? feature.recordBaseline(rootID: rootID, folder: folder, baseline: ChangeTracking.baseline(of: files)) else { return }
     folderBaselines[folder] = baseline
   }
@@ -560,7 +565,7 @@ import RemoteHostContracts
   func recordListing(folder: String, files: [PhotoItem]) {
     let listed = files.filter { $0.archiveID == nil && $0.folderRelativePath == folder }
     recordBaseline(folder: folder, files: listed)
-    guard let host = context, let rootID = host.activeRootID, !openedTimes.isEmpty, let feature = host.previews.library.favorites, feature.isActive,
+    guard let host = context, let rootID = host.activeRootID, !openedTimes.isEmpty, let feature = host.changeRecords, feature.isActive,
           let dropped = try? feature.pruneOpened(rootID: rootID, folder: folder, keeping: Set(listed.map(\.relativePath))) else { return }
     for key in dropped { openedTimes.removeValue(forKey: key) }
   }
@@ -569,7 +574,7 @@ import RemoteHostContracts
   /// The folders a tree on a host listed as they were expanded get their baselines; a tree on this Mac names none.
   func recordRemoteBaselines() {
     guard let host = context, tracksChanges, !host.isClosing, let tree = host.folderIndex, let rootID = host.activeRootID,
-          let feature = host.previews.library.favorites, feature.isActive else { return }
+          let feature = host.changeRecords, feature.isActive else { return }
     var missing: [String: Date] = [:]
     for path in tree.foldersListed(since: .distantPast) where folderBaselines[path] == nil {
       // A folder whose listing has left the cache is skipped rather than given an empty baseline; a cached empty
@@ -581,7 +586,7 @@ import RemoteHostContracts
   }
   /// Keeps the opened times of files the reader is about to move to the Trash or the Archive.
   func holdOpened(_ targets: [PhotoItem]) {
-    guard tracksChanges, let feature = context?.previews.library.favorites, feature.isActive else { return }
+    guard tracksChanges, let feature = context?.changeRecords, feature.isActive else { return }
     try? feature.holdOpened(keys: trackingKeys(targets).intersection(openedTimes.keys))
   }
   /// The keys files' opened times are kept under. An archived remote file's companions keep the paths they had
@@ -596,7 +601,7 @@ import RemoteHostContracts
   /// Drops the opened times of files a remote Delete removed for good. An archived file's entry, held since it was
   /// archived, goes too unless a file listed at its path since has taken it over.
   func forgetOpened(_ deleted: [PhotoItem]) {
-    guard tracksChanges, let feature = context?.previews.library.favorites, feature.isActive else { return }
+    guard tracksChanges, let feature = context?.changeRecords, feature.isActive else { return }
     guard let dropped = try? feature.forgetOpened(keys: trackingKeys(deleted.filter { $0.archiveID == nil }),
                                                   heldKeys: trackingKeys(deleted.filter { $0.archiveID != nil })) else { return }
     for key in dropped { openedTimes.removeValue(forKey: key) }
@@ -618,17 +623,15 @@ struct ScannedFiles {
   let scopeStable: Bool
 }
 
-/// What `LibraryScans` needs of the window: where the library is and which folder is on show, its trees, whether a
-/// search needs the whole library, to be told what a scan found and to keep the selection valid, to mark a library
-/// unavailable when its scan finds it gone, and to show an error.
+/// What `LibraryScans` needs of the window: the library's folder index (whose walks the scans run) and which folder
+/// is on show, the catalog's change records, to save the Subfolders setting; and where it reports what a scan found,
+/// for the window to change its own files, keep the selection valid, or mark a library it could not read unavailable.
 @MainActor protocol LibraryScansContext: AnyObject {
   var isClosing: Bool { get }
-  var previews: ReaderComposition { get }
   var presentation: EffectScope { get }
   var folderIndex: (any FolderIndex)? { get }
   /// The folder on show, in the index's form of path.
   var folderOnShow: String { get }
-  var rootURL: URL? { get }
   var activeRootID: UUID? { get }
   var rootUnavailable: Bool { get }
   var selectedFolderPath: String { get }
@@ -636,20 +639,24 @@ struct ScannedFiles {
   var filter: PhotoFilter { get }
   var selectionID: PhotoItem.ID? { get }
   var photos: [PhotoItem] { get }
+  /// The baselines and opened times behind the changed marks.
+  var changeRecords: (any ChangeRecords)? { get }
+  /// Saves the Subfolders setting the walk of the whole library follows.
+  func saveIncludesSubfolders(_ value: Bool) async throws
   func scopeChanged()
-  /// A Subfolders scan on a host listed these files: they are the library's files now.
+  /// A walk below the folder on show listed these files: they are the library's files now.
   func scanListed(_ files: [PhotoItem])
-  /// Subfolders was turned off on a host: only the folder on show's files stay.
+  /// Subfolders was turned off for a walk below the folder on show: only the folder on show's files stay.
   func subfoldersTurnedOff()
-  /// A scan of the library on this Mac found these files.
+  /// A walk of the whole library found these files.
   func scanFound(_ found: ScannedFiles)
   /// A batch skipped folders or packages and added no file: what the views show changed all the same.
   func scanSkippedFolders()
-  /// The whole-library scan built the library's folder tree.
+  /// The whole-library walk built the library's folder tree.
   func scanBuiltTree(_ tree: FolderNode)
   func ensureValidSelection(reload: Bool)
-  func record(_ id: UUID) -> LibraryRootInfo?
-  func makeUnavailable(record: LibraryRootInfo, url: URL?)
+  /// The walk could not read the library at `url`: true when the window marked it unavailable.
+  func libraryUnreadable(rootID: UUID, at url: URL) -> Bool
   func showError(_ message: String)
 }
 

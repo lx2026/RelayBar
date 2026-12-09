@@ -103,6 +103,7 @@ final class FileFeatureTests: XCTestCase {
         }
         let composition = ReaderComposition(fileFeatures: ReaderFileFeatures(operations: operations))
         let store = LibraryStore(previews: composition)
+        store.showLibraryForTest(at: root)
         let export = Task { await store.transfers.export(photo, to: ExportDestination(chosen: destination)) }
         try await waitFor { gate.entered }
         var stopped = false

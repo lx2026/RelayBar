@@ -29,6 +29,7 @@ extension LibraryStore {
     } catch { errorMessage = error.localizedDescription }
   }
   func installLocalTree(_ tree: LocalFolderIndex) {
+    tree.services = previews.services(forLibraryAt: tree.root, rootID: tree.rootID)
     localFolders = tree
     localTreeSubscription = tree.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
     tree.onChange = { [weak self, weak tree] path, result in

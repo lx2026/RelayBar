@@ -30,7 +30,7 @@ struct ReaderColumn: View {
     VStack(spacing: 0) {
       content
       if strip {
-        OperationStrip(store: store).transition(.move(edge: .bottom).combined(with: .opacity))
+        OperationStrip().transition(.move(edge: .bottom).combined(with: .opacity))
       }
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -636,8 +636,6 @@ struct WorkspaceMessage<Actions: View>: View {
 /// While a file operation runs: its progress, how far it has got, and Cancel where it can be cancelled. An upload or a
 /// download counts bytes, and after a failure keeps its reason with Retry and Dismiss.
 struct OperationStrip: View {
-  @ObservedObject var store: LibraryStore
-  @EnvironmentObject private var searchState: LibrarySearchState
   @EnvironmentObject private var mutations: FileMutations
   @EnvironmentObject private var transfers: Transfers
   var body: some View {
@@ -656,7 +654,7 @@ struct OperationStrip: View {
     Text("\(mutations.operationTitle) \(mutations.operationProgress) of \(mutations.operationTotal)")
       .font(.system(size: 12).monospacedDigit()).foregroundStyle(ReaderPalette.muted).lineLimit(1)
     Spacer(minLength: 8)
-    if mutations.operationTitle != "Restoring from Trash" && !(store.isRemote && mutations.operationTitle == "Deleting") {
+    if mutations.canCancelOperation {
       Button("Cancel", action: mutations.cancelFileOperation).controlSize(.small)
     }
   }

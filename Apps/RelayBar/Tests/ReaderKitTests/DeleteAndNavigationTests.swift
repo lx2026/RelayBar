@@ -109,6 +109,24 @@ final class DeleteAndNavigationTests: XCTestCase {
     try await body(store, fixture)
   }
 
+  /// A list written with a file a person removed after its listing was asked for is told to subscribers without it:
+  /// the rule is applied before the list is published, not after (at 8e6d4d5 the first value published still held it).
+  @MainActor func testAListIsReadThroughTheRemovalRuleBeforeItIsPublished() async throws {
+    try await withRemoteStore { store, _ in
+      let listed = store.photos
+      let removed = try XCTUnwrap(listed.first)
+      store.folderIndex?.filesRemoved([removed])
+      var published: [[String]] = []
+      let watch = store.$publishedPhotos.dropFirst().sink { published.append($0.map(\.id)) }
+      defer { watch.cancel() }
+      store.photos = listed
+      XCTAssertEqual(published.count, 1, "one write, one value")
+      XCTAssertFalse(published.contains { $0.contains(removed.id) }, "no value published holds the removed file")
+      XCTAssertEqual(store.photos.map(\.id), published.last, "what is held is what was published")
+      XCTAssertEqual(store.photos.count, listed.count - 1 - removed.companions.count, "the file and its companions left")
+    }
+  }
+
   @MainActor func testRemoteFilesLeavesAnActiveDeletionInPlace() async throws {
     try await withRemoteStore { store, fixture in
       let gate = KeyedGate(failure: "Deletion did not start", timeout: CancellationError())

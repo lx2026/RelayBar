@@ -51,13 +51,16 @@ public struct RecentFolder: Identifiable, Sendable {
 @MainActor
 public final class LibraryStore: ObservableObject {
   public typealias Scanner = ReaderLibraryFeatures.Scanner
-  /// The library's files the window holds. Whatever writes them, a file a person removed after its listing was asked
-  /// for never stays: they are read through the folder index's one rule as they are set.
-  @Published public internal(set) var photos: [PhotoItem] = [] {
-    didSet {
-      if let index = folderIndex { let kept = index.leavingOutRemovals(photos); if kept.count != photos.count { photos = kept } }
-      photoIndexCache = nil; scopeChanged(); searchState.filesChanged()
-    }
+  /// The library's files as the window lists them. Every write is read through the folder index's rule
+  /// (`leavingOutRemovals`) before it is stored, so neither a view nor a subscriber is ever told of a file a person
+  /// removed after the listing it came from was asked for.
+  public internal(set) var photos: [PhotoItem] {
+    get { publishedPhotos }
+    set { publishedPhotos = folderIndex.map { $0.leavingOutRemovals(newValue) } ?? newValue }
+  }
+  /// What `photos` holds, published only once read through the rule.
+  @Published public private(set) var publishedPhotos: [PhotoItem] = [] {
+    didSet { photoIndexCache = nil; scopeChanged(); searchState.filesChanged() }
   }
   @Published public internal(set) var rootFolder: FolderNode? { didSet { folderNodeCache = nil } }
   @Published public internal(set) var localFolders: LocalFolderIndex?
@@ -143,7 +146,7 @@ public final class LibraryStore: ObservableObject {
   @Published public private(set) var isLoadingRemoteLocations = false
   public var isRemote: Bool { remoteSource != nil }
   /// The open library's folder tree, on this Mac or on a host: what a caller asks instead of whether the library is remote.
-  public var folderIndex: (any FolderIndex)? { isRemote ? remoteFolders : localFolders }
+  var folderIndex: (any FolderIndex)? { isRemote ? remoteFolders : localFolders }
   /// The library can be acted on: on this Mac always, on a host while RelayBar offers it.
   var libraryIsReachable: Bool { !isRemote || hasRemoteAuthority }
   /// The folder on show, in the index's form of path.
@@ -902,6 +905,7 @@ public final class LibraryStore: ObservableObject {
         catch { remoteError = error.localizedDescription; return }
       }
       searchState.endSearchForNewLibrary()
+      tree.services = previews.services(forHost: tree)
       remoteFolders = tree
       remoteTreeSubscription = tree.objectWillChange.sink { [weak self] _ in
         self?.objectWillChange.send()

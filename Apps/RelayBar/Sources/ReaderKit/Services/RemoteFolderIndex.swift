@@ -33,6 +33,8 @@ import Foundation
   public private(set) var reviewLibrary: RemoteReviewLibrary?
   /// The host has no Python 3, as its latest listing said.
   public private(set) var limitedHost = false
+  /// What the library can do, set by the window that opened it from the features it has (`FolderIndex`).
+  var services = LibraryServices()
   private let rootLoader: Loader?
   private let loader: Loader
   private struct Flight { let id: UUID; let asked: Date; let ask: RemoteListings.Ask; let task: Task<ScanResult, Error>; var consumers: Set<UUID> }

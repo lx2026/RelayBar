@@ -363,6 +363,7 @@ final class AssetTests: XCTestCase {
     let photo = try FileScanner.scan(rootURL: root.appendingPathComponent("source"), rootID: UUID()).photos[0]
     let destination = root.appendingPathComponent("copy.png")
     let store = LibraryStore(previews: ReaderComposition())
+    store.showLibraryForTest(at: root.appendingPathComponent("source"))
     // Nothing was at the chosen name; another app puts a file there before the export publishes.
     let free = ExportDestination(chosen: destination)
     try Data("arrived".utf8).write(to: destination)

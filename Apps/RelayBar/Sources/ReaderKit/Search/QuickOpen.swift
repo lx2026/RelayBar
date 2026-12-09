@@ -95,9 +95,9 @@ struct QuickOpenPlaces {
 
 extension LibrarySearchState {
   public var quickOpenStatus: String? {
-    guard let host = context else { return nil }
-    if readsThroughHost {
-      guard let grant = host.folderIndex?.reviewLibrary else { return nil }
+    guard context != nil else { return nil }
+    if reading?.readsAcrossConnection == true {
+      guard let grant = reading?.names else { return nil }
       if fetchingNames { return "Indexing host…" }
       return namesIssue ?? (hostNames?.grant == grant.id ? hostNames?.index.notice : nil)
     }
@@ -116,7 +116,8 @@ extension LibrarySearchState {
     let places = host.quickOpenPlaces()
     let localRoot = places.localRoot
     let index = host.folderIndex
-    let cache = hostNames.flatMap { $0.grant == index?.reviewLibrary?.id ? $0 : nil }
+    let namesID = reading?.names?.id
+    let cache = hostNames.flatMap { $0.grant == namesID ? $0 : nil }
     // The host's names, as every list of its files, are read through the folder index's rule: a file a person removed
     // after the names were asked for is not offered.
     let namesPrefix = files.root.isEmpty ? "" : files.root == "/" ? "/" : files.root + "/"
@@ -131,7 +132,7 @@ extension LibrarySearchState {
     // The folders the whole-library scan found, then those the tree listed or named.
     let knownFolders = Array((scanState?.scanIndex.quickFolders ?? [:]).values) + (index?.listedFolderNames ?? [])
     let available = isSearchAvailable
-    let kinds = host.previews.kinds
+    let kinds = host.kinds
     return try await FileListSearch.offMain {
       typealias Row = QuickOpenRow
       var fileRows: [Row] = [], folderRows: [Row] = [], libraries: [Row] = []

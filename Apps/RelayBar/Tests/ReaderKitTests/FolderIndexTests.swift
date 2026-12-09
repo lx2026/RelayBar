@@ -27,7 +27,7 @@ final class FolderIndexTests: XCTestCase {
                       files: items)
   }
 
-  func testAFolderOnThisMacAnswersAsAPlaceWithTheTrash() async throws {
+  func testAFolderOnThisMacIsGivenTheTrashAndTheWholeLibraryWalk() async throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent("folder-index-\(UUID())")
     try FileManager.default.createDirectory(at: root.appendingPathComponent("sub"), withIntermediateDirectories: true)
     try Data("# a".utf8).write(to: root.appendingPathComponent("a.md"))
@@ -38,14 +38,24 @@ final class FolderIndexTests: XCTestCase {
     XCTAssertEqual(index.place, .local(rootID: id, root: root))
     XCTAssertTrue(index.place.isOnThisMac)
     XCTAssertNil(index.place.source)
-    XCTAssertEqual(index.capabilities, .local)
-    XCTAssertEqual(index.capabilities.deletion, .trash)
+    XCTAssertNil(index.services.removal, "an index hands out nothing until its window gives it services")
+    XCTAssertNil(index.services.libraryWalk)
+    let previews = ReaderComposition.fixture()
+    let services = previews.services(forLibraryAt: root, rootID: id)
+    XCTAssertEqual(services.removal?.title, "Move to Trash")
+    XCTAssertEqual(services.removal?.isFinal, false)
+    XCTAssertNotNil(services.archiving)
+    XCTAssertNotNil(services.libraryWalk)
+    XCTAssertNil(services.folderWalk)
+    XCTAssertNil(services.copying, "nothing is copied across to a folder on this Mac")
+    XCTAssertEqual(services.exporting?.showsTransfer, false)
+    XCTAssertEqual(services.reading?.readsAcrossConnection, false)
+    XCTAssertNil(services.reading?.names)
     XCTAssertEqual(index.rootFolder, "")
     XCTAssertNil(index.cachedFiles(at: ""), "nothing is held before the folder is listed")
     try await index.list("", force: false)
     XCTAssertEqual(index.cachedFiles(at: "")?.map(\.name), ["a.md"])
     XCTAssertNil(index.reviewLibrary)
-    XCTAssertFalse(index.limitedHost)
     XCTAssertEqual(index.expandedFolders, [""])
     var told = 0
     let watch = index.changes.sink { told += 1 }
@@ -59,7 +69,7 @@ final class FolderIndexTests: XCTestCase {
     XCTAssertGreaterThan(told, 0)
   }
 
-  func testAFolderOnAHostAnswersAsAPlaceThatDeletesAfterADelay() async throws {
+  func testAFolderOnAHostIsGivenAFinalDeleteCopiesAndAWalkBelowAFolder() async throws {
     let calls = Calls()
     let index: any FolderIndex = RemoteFolderIndex(source: Self.source, path: "/r") { _, path in
       await calls.add(path)
@@ -70,8 +80,15 @@ final class FolderIndexTests: XCTestCase {
     XCTAssertEqual(index.place, .host(Self.source, rootPath: "/r"))
     XCTAssertFalse(index.place.isOnThisMac)
     XCTAssertEqual(index.place.source, Self.source)
-    XCTAssertEqual(index.capabilities, .host)
-    XCTAssertEqual(index.capabilities.deletion, .permanentAfterDelay)
+    XCTAssertNil(index.services.removal, "an index hands out nothing until its window gives it services")
+    let services = ReaderComposition.fixture().services(forHost: index as! RemoteFolderIndex)
+    XCTAssertEqual(services.removal?.title, "Delete")
+    XCTAssertEqual(services.removal?.isFinal, true)
+    XCTAssertNotNil(services.copying)
+    XCTAssertNotNil(services.folderWalk)
+    XCTAssertNil(services.libraryWalk)
+    XCTAssertEqual(services.exporting?.showsTransfer, true)
+    XCTAssertEqual(services.reading?.readsAcrossConnection, true)
     XCTAssertEqual(index.rootFolder, "/r")
     try await index.list("/r", force: false)
     try await index.list("/r", force: false)

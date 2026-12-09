@@ -64,7 +64,7 @@ final class PartsAloneTests: XCTestCase {
     defer { watch.cancel() }
     part.searchActivityChanged(true)
     part.scanIfNeeded(force: true)
-    XCTAssertFalse(part.isScanning, "the fake has no library on this Mac to scan")
+    XCTAssertFalse(part.isScanning, "the window has no library, so no walk to run")
     XCTAssertEqual(host?.found.count, 0)
     XCTAssertEqual(ended, 0)
     part.searchActivityChanged(false)
@@ -97,101 +97,258 @@ final class PartsAloneTests: XCTestCase {
     XCTAssertFalse(part.isSearchActive)
     XCTAssertNil(part.quickOpenStatus)
   }
-}
 
-/// The parts' links, faked: the scans, the copies' export and the file operations' Delete wait.
-@MainActor
-private final class FakeScans: ScanControl, SearchScans {
-  var isScanning = false
-  var libraryScan = LibraryScanStatus()
-  let scanIndex = LibraryScanIndex()
-  var isScanningSubfolders = false
-  var searchActive: [Bool] = []
-  var finishedLibraryScans: AnyPublisher<Void, Never> { Empty().eraseToAnyPublisher() }
-  func requestLibraryScan() {}
-  func searchActivityChanged(_ isActive: Bool) { searchActive.append(isActive) }
-  func endScanForFileChange() -> Bool { false }
-  func scanIfNeeded(force: Bool) {}
-  func cancelRemoteScan() {}
-  func holdOpened(_ targets: [PhotoItem]) {}
-  func forgetOpened(_ deleted: [PhotoItem]) {}
-}
+  // MARK: Each part alone against a fake folder index (N2)
 
-@MainActor
-private final class FakeExports: ExportActivity, DeletionVisibility {
-  var isExporting = false
-  var deletionHidden: Set<String> = []
-  func isHiddenForDeletion(_ photo: PhotoItem) -> Bool { deletionHidden.contains(photo.id) }
-}
+  /// A final removal, as a host's Delete is: the files leave at once with Undo on the notice, nothing is asked until the
+  /// wait ends, then the removal runs once for both while the window is busy, and its notice replaces the wait's.
+  func testAFinalRemovalWaitsWithUndoThenRemovesBothAndReportsThem() async throws {
+    let work = FileWork(), part = FileMutations(work: work), host = FakeContext(), index = FakeFolderIndex(), scans = FakeScans()
+    let removal = FakeRemoval(final: true, work: work)
+    index.services = LibraryServices(removal: removal)
+    let (a, b, c) = (FakeContext.file("a.md"), FakeContext.file("b.md"), FakeContext.file("c.md"))
+    host.folderIndex = index; host.photos = [a, b, c]; host.actionPhotos = [a, b]; host.selectionID = a.id
+    host.trashUndo = FakeTrashUndo()
+    part.attach(host, exports: FakeExports(), scans: scans)
+    var heard: [String] = []
+    part.announce = { heard.append($0) }
+    let clock = ManualClock()
+    part.deletionClock = { try await clock.sleep(for: $0) }
 
-/// A window with no library on show, as each part's context states it; it records what the parts report.
-@MainActor
-private final class FakeContext: TransfersContext, FileMutationsContext, LibraryScansContext, LibrarySearchContext {
-  static func file(_ name: String) -> PhotoItem {
-    PhotoItem(id: name, rootID: UUID(), url: URL(fileURLWithPath: "/fixture/" + name), relativePath: name, folderRelativePath: "",
-              name: name, kind: BuiltInKinds.catalog.facts(forName: name), fileSize: 12, createdAt: nil, modifiedAt: nil,
-              fileIdentifier: nil)
+    XCTAssertTrue(part.canDelete)
+    XCTAssertEqual(part.deleteTitle, "Delete")
+    XCTAssertFalse(part.canUndoTrash, "a final removal's Undo is the one during its wait")
+    part.deleteSelected()
+    XCTAssertEqual(host.notices, ["Deleting 2 files…"])
+    XCTAssertEqual(host.notice?.actionTitle, "Undo")
+    XCTAssertTrue(part.canUndoPendingDeletion)
+    XCTAssertTrue(part.isHiddenForDeletion(a) && part.isHiddenForDeletion(b) && !part.isHiddenForDeletion(c))
+    XCTAssertEqual(host.shownBefore, [["a.md", "b.md", "c.md"]], "the selection moves on from the order shown before")
+    XCTAssertEqual(host.playbackStops, 1)
+    XCTAssertEqual(removal.asked, [], "nothing is removed during the wait")
+    XCTAssertFalse(work.isFileOperation)
+
+    await clock.waitUntilSleeping(1)
+    clock.advance(by: .seconds(5))
+    try await waitUntil(seconds: 30, failing: "the removal never reported") { host.notices.last == "2 deleted" }
+    XCTAssertEqual(removal.asked, [["a.md", "b.md"]])
+    XCTAssertEqual(removal.busyWhenAsked, [true], "the window is busy while the removal runs")
+    XCTAssertFalse(work.isFileOperation, "and idle once it ends")
+    XCTAssertEqual(part.operationTitle, "Deleting")
+    XCTAssertEqual(host.removed.map(\.ids), [["a.md", "b.md"]])
+    XCTAssertEqual(host.photos.map(\.id), ["c.md"])
+    XCTAssertEqual(scans.forgotten, [["a.md", "b.md"]], "a final removal drops the opened times")
+    XCTAssertEqual(scans.held, [])
+    XCTAssertEqual(part.deletionHidden, [])
+    XCTAssertEqual(heard, ["Deleted 2 files."])
+
+    // Undo within the wait: the file comes back and nothing is asked.
+    host.actionPhotos = [c]; host.selectionID = c.id
+    part.deleteSelected()
+    XCTAssertEqual(host.notices.last, "Deleting c.md…")
+    await clock.waitUntilSleeping(1)
+    part.undoPendingDeletion()
+    XCTAssertEqual(part.deletionHidden, [])
+    XCTAssertNil(host.notice, "the wait's notice goes")
+    XCTAssertEqual(host.undone, ["c.md"])
+    XCTAssertEqual(heard.last, "Deletion undone. No files were deleted.")
+    XCTAssertEqual(clock.sleeping, 0, "the wait was ended")
+    clock.advance(by: .seconds(5))
+    XCTAssertEqual(removal.asked.count, 1)
+    XCTAssertFalse(work.isFileOperation)
   }
-  let previews = ReaderComposition.fixture()
-  let presentation = EffectScope()
-  var isClosing = false
-  var showsOpenChooser = false
-  var folderIndex: (any FolderIndex)? = nil
-  var libraryIsReachable = true
-  var folderOnShow = ""
-  var rootURL: URL? = nil
-  var filter: PhotoFilter = .all
-  var fileTypeFilter: FileTypeFilter = .all
-  var selectedFolderPath = ""
-  var selectedPhoto: PhotoItem? = nil
-  var visibleSelectedPhoto: PhotoItem? = nil
-  var hasAvailableSelection = false
-  var selectionID: PhotoItem.ID? = nil
-  var batchSelection = MediaSelection()
-  var viewMode: ReaderViewMode = .inspect
-  var canActOnRow = false
-  var photos: [PhotoItem] = []
-  var notice: ReaderNotice? = nil
-  var rootUnavailable = false
-  var selectionMissing = false
-  var activeRootID: UUID? = nil
-  var isSelecting = false
-  var actionPhotos: [PhotoItem] = []
-  var visiblePhotos: [PhotoItem] = []
-  var documentRenderer: DocumentRenderer { previews.documentRenderer }
-  var rootName = ""
-  var favorites: Set<PhotoItem.ID> = []
-  var activeAdditions: Set<String> = []
 
-  var errors: [String] = []
-  var removed: [RemovedFiles] = []
-  var found: [ScannedFiles] = []
+  /// A removal that is not final, as this Mac's Trash is: it runs at once, keeps the opened times, and its notice
+  /// offers its Undo.
+  func testARemovalThatCanBePutBackRunsAtOnce() async {
+    let work = FileWork(), part = FileMutations(work: work), host = FakeContext(), index = FakeFolderIndex(), scans = FakeScans()
+    let removal = FakeRemoval(final: false, work: work)
+    index.services = LibraryServices(removal: removal)
+    let (a, b) = (FakeContext.file("a.md"), FakeContext.file("b.md"))
+    host.folderIndex = index; host.photos = [a, b]; host.actionPhotos = [a]; host.selectionID = a.id
+    host.trashUndo = FakeTrashUndo()
+    part.attach(host, exports: FakeExports(), scans: scans)
+    part.announce = { _ in }
+    XCTAssertEqual(part.deleteTitle, "Move to Trash")
+    XCTAssertTrue(part.canUndoTrash)
+    await part.deleteSelection()
+    XCTAssertEqual(removal.asked, [["a.md"]])
+    XCTAssertEqual(removal.busyWhenAsked, [true])
+    XCTAssertFalse(work.isFileOperation)
+    XCTAssertEqual(part.operationTitle, "Moving to Trash")
+    XCTAssertEqual(host.notices, ["Moved 1 to Trash"])
+    XCTAssertEqual(host.notice?.actionTitle, "Undo")
+    XCTAssertEqual(host.removed.first?.rebuildsTree, true)
+    XCTAssertEqual(host.shownBefore, [["a.md", "b.md"]])
+    XCTAssertEqual(scans.ended, 1, "a running walk ends before the files change")
+    XCTAssertEqual(scans.held, [["a.md"]], "what can be put back keeps its opened times")
+    XCTAssertEqual(scans.forgotten, [])
+  }
 
-  func files(in path: String) -> [PhotoItem] { [] }
-  func installDirectory(_ path: String, _ result: ScanResult) {}
-  func selectFile(_ photo: PhotoItem, keepingSelection: Bool) {}
-  func showFile(_ photo: PhotoItem, keepingSelection: Bool) {}
-  func showNotice(_ message: String, action: String?, reveal: URL?) {}
-  func showError(_ message: String) { errors.append(message) }
-  func validateSourceAvailability() {}
-  func scopeChanged() {}
-  func filesRemoved(_ removed: RemovedFiles) { self.removed.append(removed) }
-  func selectAfterChange(_ id: PhotoItem.ID?) {}
-  func preview(_ photo: PhotoItem) {}
-  func updateGridSelection(_ ids: Set<String>, currentID: String?) {}
-  func reconcileRemoval(oldOrder: [String], oldCurrent: String?) {}
-  func dismissNotice() {}
-  func reloadAfterFileChange(_ folders: Set<String>, rootURL: URL, rootID: UUID, rescan: Bool) async {}
-  func scanListed(_ files: [PhotoItem]) {}
-  func subfoldersTurnedOff() {}
-  func scanFound(_ found: ScannedFiles) { self.found.append(found) }
-  func scanSkippedFolders() {}
-  func scanBuiltTree(_ tree: FolderNode) {}
-  func ensureValidSelection(reload: Bool) {}
-  func record(_ id: UUID) -> LibraryRootInfo? { nil }
-  func makeUnavailable(record: LibraryRootInfo, url: URL?) {}
-  func displayed(_ value: PhotoItem) -> PhotoItem { value }
-  func openSearchFile(id: PhotoItem.ID, folder: String, fallback: PhotoItem?, missing: PhotoItem?) {}
-  func searchResultsChanged() {}
-  func quickOpenPlaces() -> QuickOpenPlaces { QuickOpenPlaces(localRoot: nil, recentFiles: [], libraries: []) }
+  /// Archive on two files: both leave, the first file is selected after, and the strip said "Archiving".
+  func testArchiveOfTwoFiles() async {
+    let work = FileWork(), part = FileMutations(work: work), host = FakeContext(), index = FakeFolderIndex(), scans = FakeScans()
+    let archiving = FakeArchiving(work: work)
+    index.services = LibraryServices(archiving: archiving)
+    let (a, b, c) = (FakeContext.file("a.md"), FakeContext.file("b.md"), FakeContext.file("c.md"))
+    host.folderIndex = index; host.photos = [a, b, c]; host.actionPhotos = [a, b]; host.selectionID = a.id
+    part.attach(host, exports: FakeExports(), scans: scans)
+    XCTAssertTrue(part.canArchive)
+    XCTAssertFalse(part.canDelete, "this library hands out no removal")
+    await part.archiveSelection()
+    XCTAssertEqual(archiving.asked.map(\.ids), [["a.md", "b.md"]])
+    XCTAssertEqual(archiving.asked.map(\.restoring), [false])
+    XCTAssertEqual(archiving.asked.map(\.busy), [true])
+    XCTAssertFalse(work.isFileOperation)
+    XCTAssertEqual(part.operationTitle, "Archiving")
+    XCTAssertEqual(host.removed.map(\.ids), [["a.md", "b.md"]])
+    XCTAssertEqual(host.selectedAfter, [nil], "the first file of the list is selected")
+    XCTAssertEqual(host.notices, ["2 archived"])
+    XCTAssertEqual(scans.held, [["a.md", "b.md"]])
+    // Restore, while the Archive is on show.
+    host.filter = .archive; host.actionPhotos = [c]
+    await part.archiveSelection()
+    XCTAssertEqual(archiving.asked.last?.restoring, true)
+    XCTAssertEqual(part.operationTitle, "Restoring")
+    XCTAssertEqual(host.notices.last, "1 restored")
+  }
+
+  /// Upload… through faked panels: the strip shows its progress, Cancel ends it with nothing left behind, a second
+  /// upload lists the folder again and selects the file; then Download Folder… the same way.
+  func testUploadAndDownloadThroughTheStrip() async throws {
+    let work = FileWork(), part = Transfers(work: work), host = FakeContext(), index = FakeFolderIndex()
+    let clock = ManualClock(), copying = FakeCopying(clock: clock), panels = FakePanels()
+    index.services = LibraryServices(copying: copying)
+    index.rootFolder = "/srv"
+    let uploaded = FakeContext.file("notes.md", folder: "/srv")
+    host.folderIndex = index; host.folderOnShow = "/srv"
+    part.attach(host, scans: FakeScans())
+    part.panels = panels.panels
+    part.revealInFinder = { _ in XCTFail("Finder was asked") }
+    XCTAssertTrue(part.canUpload)
+    XCTAssertTrue(part.canDownloadFolder)
+    XCTAssertEqual(part.transferFolder, "/srv")
+
+    panels.uploadFile = URL(fileURLWithPath: "/fixture/notes.md")
+    part.uploadFile()
+    XCTAssertEqual(part.transfer?.title, "Uploading notes.md")
+    XCTAssertTrue(work.isFileOperation)
+    await clock.waitUntilSleeping(1)
+    try await waitUntil(seconds: 30, failing: "no progress reached the strip") { part.transfer?.progress.completed == 5 }
+    XCTAssertEqual(part.transfer?.progress.total, 10)
+    part.cancelTransfer()
+    XCTAssertEqual(part.transfer?.phase, .cancelling)
+    try await waitUntil(seconds: 30, failing: "Cancel never ended the upload") { part.transfer == nil }
+    XCTAssertEqual(host.notices, ["Canceled notes.md"])
+    XCTAssertFalse(work.isFileOperation)
+    XCTAssertEqual(index.listed, [], "a cancelled upload lists nothing")
+
+    index.listings["/srv"] = [uploaded]
+    part.uploadFile()
+    await clock.waitUntilSleeping(1)
+    clock.advance(by: .seconds(1))
+    try await waitUntil(seconds: 30, failing: "the upload never ended") { host.notices.last == "Uploaded notes.md" }
+    XCTAssertEqual(copying.sent.map(\.folder), ["/srv", "/srv"])
+    XCTAssertEqual(index.listed, ["/srv"])
+    XCTAssertEqual(host.relisted, ["/srv"])
+    XCTAssertEqual(host.selected, [uploaded.id])
+    XCTAssertNil(part.transfer)
+    XCTAssertFalse(work.isFileOperation)
+
+    let destination = URL(fileURLWithPath: "/fixture/Downloads/srv", isDirectory: true)
+    panels.downloadTo = destination
+    part.downloadFolder()
+    XCTAssertEqual(part.transfer?.title, "Downloading srv")
+    XCTAssertTrue(work.isFileOperation)
+    await clock.waitUntilSleeping(1)
+    try await waitUntil(seconds: 30, failing: "no progress reached the strip") { part.transfer?.progress.completed == 7 }
+    clock.advance(by: .seconds(1))
+    try await waitUntil(seconds: 30, failing: "the download never ended") { host.notices.last == "Downloaded srv" }
+    XCTAssertEqual(host.notice?.reveal, destination)
+    XCTAssertEqual(copying.fetched.map(\.folder), ["/srv"])
+    XCTAssertFalse(work.isFileOperation)
+    XCTAssertEqual(panels.asked, ["upload", "upload", "replace notes.md", "download srv"],
+                   "the second upload asked before replacing the file the folder now lists")
+    XCTAssertEqual(copying.sent.map(\.replacing), [false, true])
+    XCTAssertEqual(host.errors, [])
+  }
+
+  /// Subfolders where the library hands out a walk below the folder: the listing is reported as it comes, a file
+  /// operation ends the walk first, and a batch read before it cannot put a removed file back. Where the library
+  /// hands out only the walk of the whole library, Subfolders is the saved setting.
+  func testSubfoldersWalkReportsItsListingAndARemovalEndsIt() async throws {
+    let work = FileWork(), part = LibraryScans(localIncludesSubfolders: false, work: work), host = FakeContext()
+    let index = FakeFolderIndex(), clock = ManualClock(), walk = FakeFolderWalk(clock: clock)
+    let (a, b) = (FakeContext.file("a.md"), FakeContext.file("b.md", folder: "deeper"))
+    walk.first = [a, b]; walk.second = [a, b]
+    index.services = LibraryServices(folderWalk: walk)
+    host.folderIndex = index; host.activeRootID = index.rootID
+    part.attach(host)
+    await part.setIncludesSubfolders(true)
+    XCTAssertTrue(part.includesSubfolders)
+    try await waitUntil(seconds: 30, failing: "the walk's listing never arrived") { host.listed.count == 1 }
+    XCTAssertEqual(host.listed, [["a.md", "deeper/b.md"]])
+    XCTAssertTrue(part.isScanningSubfolders)
+    XCTAssertEqual(host.savedSubfolders, [], "a walk below the folder is the window's own setting")
+
+    XCTAssertFalse(part.endScanForFileChange(), "the walk below a folder is not started again after")
+    XCTAssertFalse(part.isScanningSubfolders)
+    try await waitUntil(seconds: 30, failing: "the walk never returned") { walk.finished == 1 }
+    XCTAssertEqual(host.listed.count, 1, "what the ended walk read afterwards is not shown")
+
+    await part.setIncludesSubfolders(false)
+    XCTAssertEqual(host.subfoldersOff, 1)
+    XCTAssertFalse(part.includesSubfolders)
+
+    // The whole library's walk instead: Subfolders is the saved setting, and no walk below a folder runs.
+    let other = FakeFolderIndex()
+    host.folderIndex = other
+    await part.setIncludesSubfolders(true)
+    XCTAssertEqual(host.savedSubfolders, [true])
+    XCTAssertEqual(walk.finished, 1)
+    XCTAssertFalse(work.isFileOperation)
+  }
+
+  /// Search and Quick Open over a library whose names come across a connection: a query finds the files, a removed
+  /// file leaves the results at once, and Quick Open leaves out what was removed after the names were asked.
+  func testSearchAndQuickOpenLeaveOutARemovedFile() async throws {
+    let work = FileWork(), part = LibrarySearchState(work: work), host = FakeContext(), index = FakeFolderIndex()
+    let names = FakeNames(files: ["alpha.md", "beta.md", "gamma.md"])
+    index.services = LibraryServices(reading: FakeReading(acrossConnection: true, names: names))
+    let files = ["alpha.md", "beta.md", "gamma.md"].map { FakeContext.file($0) }
+    host.folderIndex = index; host.photos = files; host.activeRootID = index.rootID
+    part.attach(host, deletions: FakeExports(), scans: FakeScans())
+
+    part.setSearchQuery("md")
+    try await waitUntil(seconds: 30, failing: "the search never finished: \(part.search.state.phase) \(part.searchResultCount) \(part.search.isActive)") {
+      part.search.state.phase == .finished && part.searchResultCount == 3
+    }
+    XCTAssertEqual(Set(part.searchResults.map(\.photo.id)), ["alpha.md", "beta.md", "gamma.md"])
+
+    await part.prepareQuickOpen()
+    XCTAssertEqual(names.asked, 1)
+    let before = try await part.quickOpenRows("md").filter(isFile).map(\.title).sorted()
+    XCTAssertEqual(before, ["alpha.md", "beta.md", "gamma.md"])
+
+    // Removed after the names were asked, and gone from the window's list: the names still held name it, and the
+    // index's rule leaves it out of what they offer.
+    index.filesRemoved([files[1]])
+    host.photos.removeAll { $0.id == files[1].id }
+    let after = try await part.quickOpenRows("md").filter(isFile).map(\.title).sorted()
+    XCTAssertEqual(after, ["alpha.md", "gamma.md"], "names asked before the removal leave the removed file out")
+    XCTAssertEqual(names.asked, 1)
+
+    // The window reports the removal to the search: the results lose the file at once, and the names are asked again.
+    part.dropFromSearch([files[1].id])
+    XCTAssertEqual(Set(part.searchResults.map(\.photo.id)), ["alpha.md", "gamma.md"])
+    names.files = ["alpha.md", "gamma.md"]
+    await part.prepareQuickOpen()
+    XCTAssertEqual(names.asked, 2)
+    let asked = try await part.quickOpenRows("md").filter(isFile).map(\.title).sorted()
+    XCTAssertEqual(asked, ["alpha.md", "gamma.md"])
+    part.clearSearch()
+    XCTAssertFalse(work.isFileOperation)
+  }
+
+  private func isFile(_ row: QuickOpenRow) -> Bool { if case .file = row.destination { true } else { false } }
 }

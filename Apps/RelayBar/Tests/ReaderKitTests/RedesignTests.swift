@@ -307,6 +307,7 @@ final class RedesignTests: XCTestCase {
     let original = try Data(contentsOf: source)
     let photo = try XCTUnwrap(FileScanner.scan(rootURL: root, rootID: UUID()).photos.first { $0.name == source.lastPathComponent })
     let store = store()
+    store.showLibraryForTest(at: root)
     await store.transfers.export(photo, to: ExportDestination(chosen: destination))
     XCTAssertNil(store.errorMessage)
     XCTAssertFalse(store.transfers.isExporting)

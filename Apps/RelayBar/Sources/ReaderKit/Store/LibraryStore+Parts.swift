@@ -17,8 +17,33 @@ extension LibraryStore {
   }
 }
 
-extension LibraryStore: TransfersContext {}
+extension LibraryStore: TransfersContext {
+  func folderRelisted(_ path: String, _ result: ScanResult) { installDirectory(path, result) }
+}
 extension LibraryStore: FileMutationsContext {
+  var kinds: KindCatalog { previews.kinds }
+  var trashUndo: (any TrashUndo)? { previews.files }
+  func removalShown(shownBefore: [String], current: String?) { reconcileRemoval(oldOrder: shownBefore, oldCurrent: current) }
+  /// Folders on this Mac changed: they are listed again from disk.
+  func foldersChanged(_ folders: Set<String>, rescan: Bool) async {
+    guard let rootURL, let activeRootID else { return }
+    await reloadAfterFileChange(folders, rootURL: rootURL, rootID: activeRootID, rescan: rescan)
+  }
+  /// Undo Trash put files back: when they belong to the library on show it lists their folders again and selects
+  /// them.
+  func trashRestored(_ result: TrashRestoreResult, rescan: Bool) async {
+    let group = result.group
+    guard activeRootID == group.rootID, let rootURL else { return }
+    await reloadAfterFileChange(Set(result.restored.map(\.folderRelativePath)), rootURL: rootURL, rootID: group.rootID,
+                                rescan: rescan)
+    selectAfterChange(result.restored.first?.id)
+    let restoredIDs = Set(result.restored.map(\.id)).intersection(visiblePhotos.map(\.id))
+    if !restoredIDs.isEmpty { updateGridSelection(restoredIDs, currentID: result.restored.first?.id) }
+  }
+  func deletionUndone(_ first: PhotoItem) {
+    if viewMode == .inspect, !isSelecting { preview(first) }
+  }
+  func playbackMustStop() { previews.clearPlayback() }
   /// The files leave the list, the search and the folder index; after a Trash on this Mac the folder tree is built
   /// again from the files that stay.
   func filesRemoved(_ removed: RemovedFiles) {
@@ -35,6 +60,15 @@ extension LibraryStore: FileMutationsContext {
   func showError(_ message: String) { errorMessage = message }
 }
 extension LibraryStore: LibraryScansContext {
+  var changeRecords: (any ChangeRecords)? { previews.library.favorites }
+  func saveIncludesSubfolders(_ value: Bool) async throws {
+    try await previews.updatePreferences { $0.localIncludesSubfolders = value }
+  }
+  func libraryUnreadable(rootID: UUID, at url: URL) -> Bool {
+    guard let record = record(rootID) else { return false }
+    makeUnavailable(record: record, url: url)
+    return true
+  }
   func scanListed(_ files: [PhotoItem]) { photos = files }
   func subfoldersTurnedOff() { photos = photos.filter { $0.folderRelativePath == remotePath } }
   /// Adds what a scan found. Only a batch that replaces nothing is appended in place; otherwise the list is built
@@ -58,4 +92,6 @@ extension LibraryStore: LibraryScansContext {
 extension LibraryStore: LibrarySearchContext {
   /// The search's results changed: the list the views show is built again when next asked for.
   func searchResultsChanged() { visibleCache = nil }
+  var searchReadPriority: SearchReadPriority { previews.searchReadPriority }
+  func libraryMarksEnded() { documentRenderer.find.clearLibraryMarks() }
 }

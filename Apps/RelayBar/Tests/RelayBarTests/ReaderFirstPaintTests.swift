@@ -47,7 +47,7 @@ final class ReaderFirstPaintTests: XCTestCase {
         let session = try XCTUnwrap(fixture.app.reader)
         let store = session.store
         var kinds: [FileKindID] = []
-        let rows = store.$photos.sink { photos in
+        let rows = store.$publishedPhotos.sink { photos in
             if let gif = photos.first(where: { $0.name == "picture.gif" }) { kinds.append(gif.kind) }
         }
         defer { rows.cancel() }
