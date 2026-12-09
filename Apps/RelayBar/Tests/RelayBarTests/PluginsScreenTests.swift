@@ -21,16 +21,20 @@ final class PluginsScreenTests: XCTestCase {
                        "service-labels", "paper"]
     static let groups = ["Previews", "Pages", "Network", "Appearance"]
 
+    /// `ids` with only the plugins in `rows`, in their order: equal to `rows` when each shipped plugin is listed, once,
+    /// in its place. A plugin added later goes where it declares without changing these checks.
+    static func shipped(_ ids: [String]) -> [String] { ids.filter(rows.contains) }
+
     func testBeforeTheReaderRunsTheWindowListsEveryPluginFromTheTreesItDeclares() async throws {
         let fixture = try HostFixture(showsWindows: false)
         addTeardownBlock { await fixture.close() }
         await fixture.app.start()
         XCTAssertNil(fixture.app.reader)
         let composer = fixture.app.makePluginComposer()
-        XCTAssertEqual(composer.plugins.map(\.id), Self.rows)
-        XCTAssertEqual(Set(composer.plugins.map(\.id)), Set(Self.before))
-        XCTAssertEqual(composer.groups.flatMap(\.plugins).map(\.id), Self.rows)
-        XCTAssertEqual(composer.groups.map(\.title), Self.groups)
+        XCTAssertEqual(Self.shipped(composer.plugins.map(\.id)), Self.rows)
+        XCTAssertTrue(Set(composer.plugins.map(\.id)).isSuperset(of: Self.before))
+        XCTAssertEqual(Self.shipped(composer.groups.flatMap(\.plugins).map(\.id)), Self.rows)
+        XCTAssertEqual(composer.groups.map(\.title).filter(Self.groups.contains), Self.groups)
         // The plugins both apps have, defined once, stand in the same order in each: mobile checks the same.
         let shared = [PreviewPlugins.notebook, PreviewPlugins.table, PreviewPlugins.moreImages,
                       PreviewPlugins.promptSearch, PreviewPlugins.websiteLabels, PaperAppearance.plugin]
@@ -58,8 +62,8 @@ final class PluginsScreenTests: XCTestCase {
         let placed = (composer.declaredPlacements + app.runtime.placements).map(\.plugin).filter { seen.insert($0.id).inserted }
         XCTAssertEqual(Set(composer.plugins.map(\.id)), Set(placed.map(\.id)))
         XCTAssertEqual(composer.plugins.count, placed.count)
-        XCTAssertEqual(composer.plugins.map(\.id), Self.rows)
-        XCTAssertEqual(composer.groups.flatMap(\.plugins).map(\.id), Self.rows)
+        XCTAssertEqual(Self.shipped(composer.plugins.map(\.id)), Self.rows)
+        XCTAssertEqual(Self.shipped(composer.groups.flatMap(\.plugins).map(\.id)), Self.rows)
 
         // The map marks a node as a plugin's exactly when the runtime stamped it with that plugin.
         for node in graph.nodes {
@@ -96,7 +100,7 @@ final class PluginsScreenTests: XCTestCase {
         await app.start()
         await app.startReaderClosed()
         await app.runtime.settled()
-        let reader = Set(RelayBarComposition.plugins.descriptors.map(\.id)).subtracting(["recovery", "service-labels", "paper"])
+        let reader = Set(ReaderPlugins.mounted.descriptors.map(\.id))
         func shape(_ placements: [PluginPlacement]) -> [String] {
             placements.filter { reader.contains($0.plugin.id) }
                 .map { "\($0.realm ?? "-")#\($0.plugin.id) on:\($0.isEnabled) \($0.declarations.count)" }

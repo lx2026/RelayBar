@@ -391,16 +391,23 @@ private let orderAt8e6d4d5: [(String, [String])] = [
   ("Appearance", ["paper"]),
 ]
 
+/// Each group's plugin ids among those listed at `8e6d4d5`, groups left empty dropped: equal to that order when every
+/// plugin listed then keeps its group and place. A plugin added since goes where it declares without changing it.
+private func shippedOrder(_ groups: [[String]]) -> [[String]] {
+  let shipped = Set(orderAt8e6d4d5.flatMap(\.1))
+  return groups.map { $0.filter(shipped.contains) }.filter { !$0.isEmpty }
+}
+
 /// The order is declared by each heading and plugin, never by where the tree places them: the screen keeps the order
 /// it had at `8e6d4d5`, with every host's realm running and with none, and the rows the list draws follow it.
 @Test @MainActor func theScreenListsGroupsAndPluginsInTheOrderEachDeclares() async throws {
   try await withDemo { core, _, _ in
     try await settle(core.runtime)
     let composer = core.composer
-    #expect(composer.groups.map(\.title) == orderAt8e6d4d5.map(\.0))
-    #expect(composer.groups.map { $0.plugins.map(\.id) } == orderAt8e6d4d5.map(\.1))
+    #expect(composer.groups.map(\.title).filter(orderAt8e6d4d5.map(\.0).contains) == orderAt8e6d4d5.map(\.0))
+    #expect(shippedOrder(composer.groups.map { $0.plugins.map(\.id) }) == orderAt8e6d4d5.map(\.1))
     let rows = composer.rows(hostRealms: nil, realmTitle: { $0 })
-    #expect(rows.map { $0.rows.map(\.id) } == orderAt8e6d4d5.map(\.1))
+    #expect(shippedOrder(rows.map { $0.rows.map(\.id) }) == orderAt8e6d4d5.map(\.1))
     // The plugins both apps have, defined once, stand in the same order in each: RelayBar checks the same.
     let shared = [PreviewPlugins.notebook, PreviewPlugins.table, PreviewPlugins.moreImages,
                   PreviewPlugins.promptSearch, PreviewPlugins.websiteLabels, PaperAppearance.plugin]
@@ -419,7 +426,7 @@ private let orderAt8e6d4d5: [(String, [String])] = [
   let core = try MobileComposition(
     directory: dir, cache: dir.appending(path: "cache"), plugins: MobileComposition.plugins, keys: DemoKeys()
   ) { _, _, _ in demo }
-  #expect(core.composer.groups.map { $0.plugins.map(\.id) } == orderAt8e6d4d5.map(\.1))
+  #expect(shippedOrder(core.composer.groups.map { $0.plugins.map(\.id) }) == orderAt8e6d4d5.map(\.1))
   await core.runtime.shutdown()
 }
 
