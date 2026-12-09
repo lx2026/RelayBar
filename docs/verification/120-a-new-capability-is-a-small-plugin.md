@@ -1965,3 +1965,106 @@ files are byte-identical to `8e6d4d5`. `git diff --check`: clean.
 Not exercised in a running app: nothing was launched or installed. The Plugins screens' "Not working until fixed" line
 was seen only in off-screen pictures; a host's first paint in paper, the Plugins page of HTML Scripts with one node, and
 remote folders appearing and going with the host session placed by the reader's tree are unproven on screen.
+
+## Mobile File Search reads search text sources (R7, M6)
+
+Closes the parity row "Finding images by prompt text", left `To fix` by R7: mobile's File Search now reads ReaderCore's
+`ReaderKeys.SearchTextSources`, as RelayBar's library search does, and Prompt Search gives it, on a host, the source
+RelayBar gives there.
+
+### A premise corrected first
+
+M6 above, and this piece's brief, said RelayBar finds documents on a host by name only. That is not so, at `8e6d4d5`,
+at the installed build's `375855e` or now. RelayBar's library search on a host (`LibrarySearch.swift`, the remote
+provider's `search`) asks the host helper for one bounded walk (`ReaderRemoteReview.swift`, `SEARCH_TEXT`): names and
+paths plus the text of Markdown and plain text up to 2 MiB, at most 3,000 folders, 20,000 files and 64 MiB of text,
+in 23 seconds, up to 200 hits with snippets. It then adds, from the files of folders already listed, the text hits
+of images and videos only (`$0.photo.isMedia`), which is where Prompt Search's host source is read. What is true is
+narrower: RelayBar's own `documents` and `pdf` sources do not read a host (`!isOnHost`); a host's document text comes
+from the helper's walk instead. The ledger row "Searching document text" already said so. Nothing was changed on that
+account.
+
+### What each app's search reads on a host, after this change
+
+- RelayBar: the helper's walk (names, paths, Markdown and plain text, limits above), then Prompt Search's host source
+  for images and videos in folders already listed: each one's companions' text as the helper gives it (JSON
+  pretty-printed with sorted keys), within the companion budgets. A PDF on a host is found by name (not in scope).
+- Mobile: names and paths in its places (home two levels, pinned folders twelve; 20,000 files, 3,000 folders), then
+  every source the realm gives: File Search's own `text` source (Markdown and plain text up to 2 MiB, 2,000 files and
+  32 MiB per host, newest first, as before) and, while Prompt Search is on for the host, the same host source:
+  each image's or video's companions' text, JSON pretty-printed with sorted keys, within the companion budgets, by a
+  budget of its own of 2,000 images and 32 MiB of companion bytes, newest first. The image itself is not read.
+
+### What changed
+
+- ReaderCore: `SearchTextSourceContribution.cost`, the bytes a read fetches (default the file's size), the one general
+  addition the contract needed, for a search that budgets bytes read over the network. `PromptText.hostSource`,
+  `sourceID`, `sourceOrder` and `hostCost` in Prompt Search's shared plugin file: the host source both apps give.
+  `PromptText.companionText`: a companion's text from its bytes, JSON pretty-printed as the helper gives it, else UTF-8.
+- RelayBar: `ReaderPromptSearch.source` gives `PromptText.hostSource` for the remote realm; this Mac's source is
+  unchanged (companions and PNG chunks, in batches). Its id now comes from the shared descriptor, so the plugin-name
+  scan's allowance for the literal `"prompt-search"` in `ReaderPromptSearch.swift` was removed as unused; no allowance
+  was added in either app.
+- Mobile: `NameIndex` takes the realm's sources and the place's kinds; it names no source. `SearchFilesFeature`
+  collects `ReaderKeys.SearchTextSources` and passes each change to the index in order. The realm isolates the key.
+  File Search's plugin places `search.documents` (`DocumentTextFeature`, id `text`, the source its saved text was
+  always kept under) before `search.files`; Prompt Search's node adds the host source to what it already did. Reads go
+  through `HostSearchAccess`, with the checks the document reads had (resolves to itself, exact listed size, unchanged
+  stamp), as owned work of the feature that gave the source (`FeatureContext.ownedSearchRead`). Each source keeps its
+  own file and byte limits, so documents' results, order, snippets and limits are as before. The index keeps every
+  file's stamp, chooses what each file's text must be (source and stamp) when it loads and before each text pass, and
+  matches only text that is current; a listing that changes a folder drops that choice for the changed files and for
+  texts that depend on the files beside them. The copy of texts a query matches is made once per change, not per query.
+- Saved index: a document's text is saved exactly as build 44 saved it; text from another source adds `source` and
+  `textStamp`, which build 44's shape ignores. A place's tree saved before (text version 1 or none) is listed again once,
+  keeping its names and text meanwhile, since an image's text needs every file's stamp.
+- Production Swift lines: mobile 13,027 to 13,297, shared 17,544 to 17,595, RelayBar 37,097 to 37,093.
+
+### Data Saver, as found and as applied
+
+Found at `8e6d4d5` and unchanged: with Data Saver declared in the realm the index is prepared deferred, so neither the
+walk nor any text read starts until a search asks; once it starts, document text is read in full, and on a costly
+network every read through the session's files comes in the transport's smallest pieces (`RemoteAdapter.restrict`)
+rather than 2 MiB. Nothing is skipped for cost. Companion reads go through the same files and the same pass, so the
+same rule holds for them: deferred until a search, small pieces on a costly network. Test:
+`whileThePlaceSavesDataNoCompanionIsReadUntilASearchAsks`.
+
+### Covering tests
+
+Mobile (`FileSearchSourceTests.swift`): `fileSearchFindsAnImageByItsCompanionsTextWhilePromptSearchIsOnForTheHost`
+(real composition, demo host, Prompt Search off and on again for the host, the realm's key and the Plugins report),
+`aTestOnlySearchSourceMountedThroughThePluginsInputIsReadByFileSearch`,
+`anImagesCompanionsAreReadByTheirOwnBudgetAndReadAgainWhenACompanionChanges`,
+`whileThePlaceSavesDataNoCompanionIsReadUntilASearchAsks`, `withoutTheSourceItsTextIsNotSearchedAndNothingIsReadForIt`,
+`anIncompleteReadIsMatchedButNotSavedAndIsReadAgain`,
+`companionTextIsSavedBesideDocumentsInBuild44sShapeAndFoundWithoutReadingAgain`,
+`aHostCompanionsTextIsPrettyJSONOrItsTextAndNothingForBinary`, `aNameIsAnsweredWhileACompanionIsStillBeingRead`.
+Every earlier File Search test runs unchanged through File Search's own source (`SearchSourcesSupport.swift`),
+including `documentTextSavedByBuild44StillLoadsAndIsSavedInTheSameShape`. RelayBar:
+`SearchSourcePluginTests.testATestOnlySearchSourceMountedThroughThePluginsInputIsReadByLibrarySearch`, and the
+existing `PromptSearchTests` and `ContractAdapterTests`, unchanged and passing.
+
+The test-only source: a plugin defined only in each test target (`SampleSearchSource`) with one node giving a source
+that reads `.smps` files as text. Mounted through each app's plugins input, File Search and library search find a
+file by its text; without it, by name only. Each test scans the app's sources for the plugin's id, extension and type
+name and finds none.
+
+`prompt:` in Go to is untouched: `PromptKeptTests` and the `prompt:` check in `MobileTests` pass unchanged.
+
+### Cost
+
+`FileSearchImagesPerformanceTests` (new, written and run on the base before the change): 9,000 PNGs each with a JSON
+companion and the 2,000 documents that fill the text budget, 20,000 files. Processor time per query, median of five:
+
+| | names | document text | prompt text | index built |
+|---|---|---|---|---|
+| Base (`12a5400`) | 47.4 ms | 47.1 ms | — | 7.75 s |
+| After, documents only | 44.4–47.2 ms | 43.8–46.0 ms | — | 6.9 s |
+| After, with Prompt Search's source | 49.5–58.6 ms | 48.8–54.5 ms | 47.7–54.1 ms | 7.1 s |
+
+Ranges are over runs. With the source on, a name query costs about 5 ms more processor time (about 11%): a name that
+misses is looked for in 2,000 more texts, the images', which is what lets a prompt be found. Within the 100 ms target.
+The first results are not held: a name query is answered while a companion read is held open
+(`aNameIsAnsweredWhileACompanionIsStillBeingRead`), and the existing `testANameQueryIsAnsweredWhileADocumentIsBeingFolded`
+passes. The existing `FileSearchPerformanceTests` figures: names 47.9–50.4 ms (base 49.1), document text 44.2–46.8 ms
+(base 46.7).
