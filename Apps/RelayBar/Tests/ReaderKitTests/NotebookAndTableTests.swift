@@ -1,6 +1,8 @@
 import ReaderCore
 import AppKit
+import Composition
 import CompositionFixtures
+import CompositionUI
 import DocumentReview
 import PreviewSupport
 import SwiftData
@@ -15,7 +17,7 @@ final class NotebookAndTableTests: XCTestCase {
   /// The folder the last `openLibrary` opened.
   private var root: URL!
 
-  private func openLibrary(_ files: [String: Data]) async throws -> LibraryStore {
+  private func openLibrary(_ files: [String: Data], plugins: [Plugin] = ReaderTestHost.plugins) async throws -> LibraryStore {
     let temporary = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     let root = temporary.appendingPathComponent("Tables")
     addTeardownBlock { try? FileManager.default.removeItem(at: temporary) }
@@ -32,7 +34,7 @@ final class NotebookAndTableTests: XCTestCase {
     let suite = "ReaderTables.\(UUID())"
     let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
     addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
-    let store = LibraryStore(defaults: defaults, previews: ReaderComposition().startingWith(subfolders: false))
+    let store = LibraryStore(defaults: defaults, previews: ReaderComposition(plugins: plugins).startingWith(subfolders: false))
     await store.start(modelContext: model.mainContext)
     addTeardownBlock { await store.shutdown() }
     await store.openRecent(id)
@@ -343,6 +345,39 @@ final class NotebookAndTableTests: XCTestCase {
   }
 
   /// Finding G: a table renders only while Text files is on and a notebook only while Other files is on; with that
+  /// Q1 of the fourth review: Notebook Preview or Table Preview on, with the node that renders failed. Its file still
+  /// lists as its kind and is still tried rendered, as the declaration places it; with no node to render it the file
+  /// reads as text with no error, as at 8e6d4d5. The Plugins window reports the rendering as not working until fixed
+  /// and nothing as still in effect, through the same composer the window draws from.
+  func testAPreviewPluginWhoseNodeFailedReadsItsFilesAsTextAndIsReportedNotWorking() async throws {
+    let cases: [(PluginDescriptor, String, String, Data, String)] = [
+      (PreviewPlugins.notebook, "preview.notebook", "Cells.ipynb",
+       Data(##"{"cells":[{"cell_type":"markdown","source":"# Heading"}]}"##.utf8), "Renders .ipynb files"),
+      (PreviewPlugins.table, "preview.table", "Rows.csv", Self.csv, "Renders .csv files"),
+    ]
+    let reason = "Failed for this check."
+    for (plugin, node, name, data, effect) in cases {
+      let store = try await openLibrary([name: data], plugins: ReaderTestHost.plugins.failing(plugin, node: node, reason: reason))
+      let previews = store.previews
+      await previews.runtime.settled()
+      let composer = PluginComposer(runtime: previews.runtime, isEnabled: { _ in true }, setEnabled: { _, _ in })
+      let report = composer.report(of: plugin)
+      XCTAssertTrue(report.failing.map(\.id).contains(node), "\(report.failing)")
+      XCTAssertNil(report.stillInEffect, plugin.title)
+      let blocked = PreviewFileTypes.notebook.contains((name as NSString).pathExtension) ? [effect]
+        : PreviewFileTypes.table.sorted().map { "Renders .\($0) files" }
+      XCTAssertEqual(report.notWorking, "Not working until fixed: "
+        + blocked.map { $0 + " (Failed: \(reason))" }.joined(separator: ", "), plugin.title)
+      XCTAssertTrue(report.notWorking?.contains(effect) == true)
+      let photo = try photo(name, in: store)
+      XCTAssertTrue(previews.mayRenderStructured(photo), "\(name) is still tried rendered")
+      let shown = try await showSettled(photo, in: store)
+      XCTAssertNil(shown.error, name)
+      XCTAssertEqual(shown.text, String(decoding: data, as: UTF8.self), "\(name) reads as text")
+      XCTAssertEqual(store.documentRenderer.displayedDocument?.rendersStructured, false, name)
+    }
+  }
+
   /// kind off the file has no preview, as before Task 116.
   func testATableNeedsTextFilesAndANotebookNeedsOtherFiles() async throws {
     let store = try await openLibrary([

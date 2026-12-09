@@ -546,3 +546,52 @@ private let orderAt8e6d4d5: [(String, [String])] = [
   }
 }
 #endif
+
+#if os(macOS)
+/// Writes the Plugins screen with a real plugin whose node failed, Notebook Preview's `preview.notebook`, when
+/// `COMPOSITION_SNAPSHOT_DIR` is set: its row and its page say what is not working until the node runs again.
+@Test @MainActor func writesThePluginsScreenWithARealPluginsNodeFailedWhenAsked() async throws {
+  guard let path = ProcessInfo.processInfo.environment["COMPOSITION_SNAPSHOT_DIR"], !path.isEmpty else { return }
+  let directory = URL(fileURLWithPath: path, isDirectory: true)
+  try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+  let plugins = MobileComposition.plugins.failing(PreviewPlugins.notebook, node: "preview.notebook")
+  try await withDemo(plugins: plugins) { core, profile, _ in
+    let composer = core.composer
+    try await settle(core.runtime)
+    let title: (String) -> String = { $0 == profile.realm ? profile.host : $0 }
+    let realms = core.profiles.value.hosts.map(\.realm)
+    let shots: [(String, NSSize, AnyView)] = [
+      ("notebook-failed-phone", NSSize(width: 390, height: 1900), AnyView(NavigationStack {
+        PluginsWorkspace(composer: composer, layout: .stack, realmTitle: title)
+      })),
+      ("notebook-failed-detail", NSSize(width: 390, height: 844), AnyView(NavigationStack {
+        PluginDetail(composer: composer, plugin: PreviewPlugins.notebook, realmTitle: title)
+      })),
+    ]
+    for (name, size, view) in shots {
+      for (look, scheme) in [("light", ColorScheme.light), ("dark", .dark)] {
+        let content = view.environment(\.pluginHostRealms, realms)
+          .frame(width: size.width, height: size.height).background(HouseColor.paper)
+          .foregroundStyle(HouseColor.ink).environment(\.colorScheme, scheme)
+        let window = QuietWindow(size: size)
+        window.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
+        let host = NSHostingView(rootView: content)
+        window.contentView = host
+        host.frame = NSRect(origin: .zero, size: size)
+        host.layoutSubtreeIfNeeded()
+        try await Task.sleep(for: .milliseconds(300))
+        host.layoutSubtreeIfNeeded()
+        let bitmap = try #require(NSBitmapImageRep(
+          bitmapDataPlanes: nil, pixelsWide: Int(size.width), pixelsHigh: Int(size.height), bitsPerSample: 8,
+          samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0,
+          bitsPerPixel: 0))
+        bitmap.size = size
+        host.cacheDisplay(in: host.bounds, to: bitmap)
+        window.contentView = nil
+        try #require(bitmap.representation(using: .png, properties: [:]))
+          .write(to: directory.appending(path: "mobile-plugins-\(name)-\(look).png"))
+      }
+    }
+  }
+}
+#endif

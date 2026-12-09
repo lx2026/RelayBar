@@ -74,6 +74,39 @@ final class PluginsWindowSnapshotTests: XCTestCase {
         await app.endReader()?.value
     }
 
+    /// A real plugin whose node failed, Notebook Preview's `preview.notebook`, with the reader running: its row and its
+    /// inspector say what is not working until the node runs again.
+    func testWritesTheWindowWithARealPluginsNodeFailed() async throws {
+        guard let path = ProcessInfo.processInfo.environment["RELAYBAR_SNAPSHOT_DIR"], !path.isEmpty else {
+            throw XCTSkip("Set RELAYBAR_SNAPSHOT_DIR to write Plugins window snapshots.")
+        }
+        let directory = URL(fileURLWithPath: path, isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let fixture = try HostFixture(
+            showsWindows: false,
+            plugins: RelayBarComposition.plugins.failing(PreviewPlugins.notebook, node: "preview.notebook"))
+        addTeardownBlock { await fixture.close() }
+        var arguments = UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)
+        let shownScrollBars = arguments["AppleShowScrollBars"] as? String
+        addTeardownBlock {
+            var restored = UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)
+            restored["AppleShowScrollBars"] = shownScrollBars
+            UserDefaults.standard.setVolatileDomain(restored, forName: UserDefaults.argumentDomain)
+        }
+        arguments["AppleShowScrollBars"] = "WhenScrolling"
+        UserDefaults.standard.setVolatileDomain(arguments, forName: UserDefaults.argumentDomain)
+        await fixture.app.start()
+        await fixture.app.startReaderClosed()
+        await fixture.app.runtime.settled()
+        XCTAssertNotNil(fixture.app.makePluginComposer().report(of: PreviewPlugins.notebook).notWorking)
+        try write(fixture.app, selection: nil, appearance: .aqua,
+                  to: directory.appendingPathComponent("relaybar-plugins-notebook-failed-light.png"))
+        try write(fixture.app, selection: "reader/preview.notebook", appearance: .aqua,
+                  to: directory.appendingPathComponent("relaybar-plugins-notebook-failed-selected-light.png"))
+        try write(fixture.app, selection: "reader/preview.notebook", appearance: .darkAqua,
+                  to: directory.appendingPathComponent("relaybar-plugins-notebook-failed-selected-dark.png"))
+    }
+
     private func write(_ app: RelayBarComposition, selection: String?, appearance: NSAppearance.Name,
                        size: NSSize = NSSize(width: 1180, height: 720), to url: URL) throws {
         let composer = app.makePluginComposer()
