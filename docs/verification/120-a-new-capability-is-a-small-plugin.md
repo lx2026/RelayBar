@@ -126,3 +126,51 @@ Production Swift lines at `1f25eb1` and now: RelayBar 36,230 → 36,407; mobile 
 
 Not exercised in a running app: nothing was launched. Every answer is held by the golden records and tests, not by a
 look at the reader on screen; the reader on screen is unproven for this piece.
+
+## Work item 7: shared engines (6.1, 6.3 to 6.6, 6.8 and the small helpers)
+
+Branch `refactor/shared-engines`, from `c3ff0e8`. Built from the ReaderCore design's section 6 in its move order. The
+comments controller (6.2) is left to the piece that builds §4's hosts, as the design orders; 6.7 is the
+`ViewerFileAccess` contract of item 5 and has no shared code. What each engine now does, and the differences each app
+keeps as a parameter, are in [Composition](../system-specs/shared/composition.md#shared-engines).
+
+### What moved, and what stays in each app
+
+- **6.5 Search text** (`PreviewSupport/KeyedSearchTextCache.swift`). RelayBar's cache made generic over its key; RelayBar
+  keeps `SearchTextCache` as its name for the file-id cache, as its test files import both modules. The mobile
+  `IndexedBody` keeps only its saved shape; a test reads a file in the shape build 44 wrote. The mobile index keeps
+  texts uncompressed (`compact: false`): compressed, its name-query median rose from about 60 ms to 105–110 ms and
+  failed `FileSearchPerformanceTests`; uncompressed it measured 48 ms (names) and 46 ms (texts) against 100 ms and
+  300 ms targets. Commit `e12cbb5`'s message still says the mobile index compresses; `b9b90dd` undid that.
+- **6.6 Image details** (`PreviewSupport/ImageFileDetails.swift`). `ImageMetadataReader`, the prompt search, the remote
+  client's companion texts and the mobile reader read size, camera fields and companions through it.
+- **6.8 Website probe** (`PreviewSupport/HTTPServiceProbe.swift`). RelayBar's loopback probe and the mobile title fetch;
+  the mobile fetch now also refuses cookies, cache and stored credentials and awaits its session's teardown, which
+  nothing on screen shows. The test server moved to `CompositionFixtures`.
+- **Helpers.** `ContentDigest.sha256Hex` replaced six copies; `AsyncSemaphore` replaced RelayBar's decode slots, its
+  video readers' and probes' slots, the mobile thumbnail slots and the web route pool's turn. Not replaced, as they are
+  not the same thing: the remote client's priority-ordered read slots, the mobile preview slots (cancellable waiters)
+  and local root access (a count of holders). The remote path and name rules moved to `DocumentReview`;
+  `RemoteFileProtocol` now depends on `DocumentReview` (a merge note for `refactor/host-contracts`, which moves that
+  target). The mobile listing now refuses a name over 4,096 bytes and review paths over 16,384 bytes, as RelayBar's
+  wire already did.
+- **6.1 Find** (`DocumentReview/FindController.swift`). One state and request-token engine with `Rules` for the
+  differences. RelayBar's `DocumentFind` keeps the viewer on show, its library marks and revealing the source; the
+  mobile `ReaderFind` is the shared controller with its page scripts. The mobile count is now optional, read as 0 in
+  its views, so its bar looks as before. Not built as the design listed: the reveal-source hook stays in RelayBar, the
+  only app with a source view to reveal.
+- **6.3 Page builder** (`DocumentReview/DocumentPageBuilder.swift`). Both apps' Markdown, HTML, JSON, text, notebook
+  and table pages; `DocumentHTML` keeps RelayBar's 10 MiB check, its palette words and its public names, which its
+  tests call. Reading bytes as text and the messages stay each app's. The design's `build(bytes:ext:kind:options)`
+  takes the text as well and no extension: RelayBar maps the extension to a kind (the shared file types live in
+  `PreviewSupport`, which `DocumentReview` does not import), the mobile app its format.
+- **6.4 Scheme handler** (`DocumentReview/DocumentSchemeHandler.swift`). The request check, the task map, stopping and
+  cancelling, a failure hook, `SchemePolicy` (scheme, headers, meta policy, budget, response) and
+  `DocumentResourceSource`. RelayBar's renderer answers through a subclass that holds it weakly, in place of its weak
+  wrapper; the mobile handler is a subclass with the same initializer. Each app's content security policy is
+  unchanged, byte for byte.
+
+### Counts
+
+Production Swift lines at `c3ff0e8` and now: RelayBar 36,407 → 35,916; mobile 12,326 → 12,222; shared 13,262 → 14,377.
+The shared copies are longer than either app's because they carry both apps' rules and their comments.
