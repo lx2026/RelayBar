@@ -194,3 +194,20 @@ private let configs: [Config] =
   for (live, old) in differences.prefix(20) { Issue.record("was \(old)\nnow \(live)") }
   #expect(differences.isEmpty, "\(differences.count) answers differ from the record")
 }
+
+/// The row icon a folder now draws, `facts.listGlyph` from the place's kinds, is the icon the old `FileKind.glyph`
+/// gave every extension in the record, with every addition on and with none. At `8e6d4d5` a row drew `listGlyph`
+/// once the host's reader had loaded and `FileKind.glyph` before; both are the same icon for every extension here.
+@Test func theRowIconIsTheOldGlyphForEveryRecordedExtension() throws {
+  let recorded = try String(contentsOf: record, encoding: .utf8).split(separator: "\n")
+  var compared = 0
+  for line in recorded {
+    let row = try #require(try JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any])
+    guard row["section"] as? String == "kind", let ext = row["ext"] as? String else { continue }
+    let file = "/golden/" + name(ext)
+    #expect(everyKind.facts(forName: file).listGlyph == row["glyph"] as? String, "\(ext)")
+    #expect(withoutAdditions.facts(forName: file).listGlyph == row["glyphWithoutMoreImages"] as? String, "\(ext)")
+    compared += 1
+  }
+  #expect(compared == extensions.count)
+}
