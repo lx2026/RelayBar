@@ -1,6 +1,6 @@
 # Task 118 — A PDF opens in the reader
 
-Status: Proposed. Asked for by the owner on 2026-12-08 ("build phase 5 too"). Three parts of the plan's list are left out for the reasons under Delivery Boundary; the owner has not yet seen them.
+Status: Implemented; installed as RelayBar 2.0.0 (44) on 2026-12-08. Asked for by the owner on 2026-12-08 ("build phase 5 too"). The owner agreed on 2026-12-08 to the three parts left out under Delivery Boundary. The interface check has not run on this build, nothing was tried in the installed app, and the mobile app is on no device.
 
 ## Outcome
 

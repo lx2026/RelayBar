@@ -53,7 +53,7 @@ Completion does not authorize a commit, push, release, or deployment. Follow [`A
 
 - [Task 116 — One viewer choice per file, and notebooks and tables on the Mac](116-one-viewer-choice-and-notebooks-and-tables-on-the-mac.md) — implemented and installed as build 44, the cut agreed by the owner on 2026-12-08, installed-app acceptance open; fourth reorganisation task: one place per app decides which viewer shows a file, RelayBar renders notebooks and tables as the mobile app does, and the find bar drives any viewer.
 
-- [Task 118 — A PDF opens in the reader](118-a-pdf-opens-in-the-reader.md) — proposed; asked for by the owner on 2026-12-08: a PDF shows in RelayBar and on iPhone and iPad with find and its outline. Built on Task 116.
+- [Task 118 — A PDF opens in the reader](118-a-pdf-opens-in-the-reader.md) — implemented and installed as build 44, its three omissions agreed by the owner on 2026-12-08, installed-app and device acceptance open; asked for by the owner on 2026-12-08: a PDF shows in RelayBar and on iPhone and iPad with find and its outline. Built on Task 116.
 
 - [Task 119 — What loads or changes on screen moves smoothly](119-what-loads-or-changes-moves-smoothly.md) — proposed; asked for by the owner on 2026-12-08: one set of timings in RelayBar and the mobile app, a file replaces another by a cross-fade with no spinner on a quick load, and parts of the window slide or fade instead of cutting. Built after Task 113.
 
