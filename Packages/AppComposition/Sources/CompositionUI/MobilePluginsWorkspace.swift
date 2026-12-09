@@ -134,73 +134,14 @@ private struct MobileFeatureMap: View {
     @ScaledMetric(relativeTo: .footnote) private var unit: CGFloat = 1
 
     var body: some View {
-        let layout = FeatureMapLayout(graph)
-        let scale = CGAffineTransform(scaleX: unit, y: unit * 1.5)
-        let focus = composer.selection.map { graph.neighbourhood(of: $0) }
         ScrollViewReader { reader in
             ScrollView([.horizontal, .vertical]) {
-                ZStack(alignment: .topLeading) {
-                    ForEach(graph.nodes.filter(\.isContainer)) { realm in
-                        if let frame = layout.containers[realm.id]?.applying(scale) {
-                            RoundedRectangle(cornerRadius: 12)
-                                .strokeBorder(HouseColor.faint, style: StrokeStyle(lineWidth: 1, dash: [4, 4]))
-                                .overlay(alignment: .topLeading) {
-                                    Text(realmTitle(realm.id)).font(.caption.bold())
-                                        .foregroundStyle(HouseColor.muted).padding(.horizontal, 8).padding(.top, 4)
-                                }
-                                .frame(width: frame.width, height: frame.height)
-                                .position(x: frame.midX, y: frame.midY)
-                        }
-                    }
-                    ForEach(FeatureMapLink.group(graph.edges, focus: focus?.edges)) { link in
-                        if let ends = layout.endpoints(provider: link.provider, consumer: link.consumer) {
-                            EdgeCurve(start: ends.start.applying(scale), end: ends.end.applying(scale))
-                                .stroke(link.isFocused ? HouseColor.accent : link.color,
-                                        style: StrokeStyle(lineWidth: pixelLength * (link.isFocused ? 1.5 : 1),
-                                                           lineCap: .round, dash: link.stroke.dash))
-                                .opacity(focus == nil || link.isFocused ? 1 : 0.35)
-                                .accessibilityHidden(true)
-                        }
-                    }
-                    PlacedFrames {
-                        ForEach(graph.nodes) { node in
-                            if let frame = layout.nodes[node.id]?.applying(scale) {
-                                card(node)
-                                    .opacity(focus?.nodes.contains(node.id) == false ? 0.35 : 1)
-                                    .id(node.id)
-                                    .layoutValue(key: PlacedFrame.self, value: frame)
-                            }
-                        }
-                    }
-                }
-                .frame(width: layout.size.width * scale.a, height: layout.size.height * scale.d)
-                .padding(4)
+                FeatureMapCanvas(composer: composer, graph: graph, style: .touch(unit: unit, pixel: pixelLength),
+                                 realmTitle: { realmTitle($0.id) })
+                    .padding(4)
             }
             .onReceive(composer.$selection) { if let id = $0 { reader.scrollTo(id) } }
         }
-        .animation(Motion.fade(Motion.state), value: composer.selection)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-    }
-
-    private func card(_ node: FeatureGraph.Node) -> some View {
-        let selected = composer.selection == node.id
-        let marked = composer.plugin(owning: node) != nil
-        let shape = RoundedRectangle(cornerRadius: 10)
-        return Button { composer.selection = node.id } label: {
-            HStack(spacing: 5) {
-                StatusMark(kind: node.phase.kind)
-                Text(node.name).font(.footnote.monospaced()).lineLimit(1).truncationMode(.middle)
-            }
-            .padding(.horizontal, 8)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-            .background(HouseColor.card, in: shape)
-            .overlay(shape.fill(HouseColor.accent.opacity(selected ? 0.08 : 0)))
-            .overlay(shape.strokeBorder(selected || marked ? HouseColor.accent : HouseColor.line,
-                                       lineWidth: selected ? 2 : (marked ? 1.5 : 1)))
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel([node.id, marked ? "Plugin" : nil, node.phase.kind.word, node.phase.reason]
-            .compactMap { $0 }.joined(separator: ", "))
-        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }

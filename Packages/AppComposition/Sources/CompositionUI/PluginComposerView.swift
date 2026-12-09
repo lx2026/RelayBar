@@ -165,7 +165,8 @@ private struct FeatureMap: View {
             GeometryReader { viewport in
                 ScrollViewReader { reader in
                     ScrollView([.horizontal, .vertical]) {
-                        MapCanvas(composer: composer, animation: animation)
+                        FeatureMapCanvas(composer: composer, graph: composer.graph, style: .window(animation: animation),
+                                         realmTitle: \.name)
                             .padding(16)
                             .frame(minWidth: viewport.size.width, minHeight: viewport.size.height, alignment: .topLeading)
                             .contentShape(Rectangle())
@@ -184,114 +185,6 @@ private struct FeatureMap: View {
     private func reveal(_ id: String?, with reader: ScrollViewProxy) {
         guard let id else { return }
         reader.scrollTo(id)
-    }
-}
-
-private struct MapCanvas: View {
-    @ObservedObject var composer: PluginComposer
-    let animation: Animation?
-
-    var body: some View {
-        let graph = composer.graph
-        let layout = FeatureMapLayout(graph)
-        let focus = composer.selection.map { graph.neighbourhood(of: $0) }
-        let links = FeatureMapLink.group(graph.edges, focus: focus?.edges)
-        ZStack(alignment: .topLeading) {
-            ForEach(graph.nodes.filter { layout.containers[$0.id] != nil }) { container in
-                if let frame = layout.containers[container.id] {
-                    ContainerOutline(name: container.name)
-                        .frame(width: frame.width, height: frame.height)
-                        .position(x: frame.midX, y: frame.midY)
-                }
-            }
-            ForEach(links) { link in
-                if let points = layout.endpoints(provider: link.provider, consumer: link.consumer) {
-                    EdgeCurve(start: points.start, end: points.end)
-                        .stroke(link.color, style: link.stroke)
-                        .opacity(focus == nil || link.isFocused ? 1 : 0.35)
-                }
-            }
-            PlacedFrames {
-                ForEach(graph.nodes.filter { layout.nodes[$0.id] != nil }) { node in
-                    MapNode(node: node, isPlugin: composer.plugin(owning: node) != nil,
-                            isSelected: composer.selection == node.id)
-                        .onTapGesture { composer.selection = node.id }
-                        .opacity(isDimmed(node.id, focus) ? 0.35 : 1)
-                        .layoutValue(key: PlacedFrame.self, value: layout.nodes[node.id] ?? .zero)
-                }
-            }
-        }
-        .frame(width: layout.size.width, height: layout.size.height, alignment: .topLeading)
-        .animation(Motion.fade(Motion.state), value: composer.selection)
-        .animation(animation, value: layout)
-    }
-
-    private func isDimmed(_ id: String, _ focus: (nodes: Set<String>, edges: Set<String>)?) -> Bool {
-        guard let focus else { return false }
-        return !focus.nodes.contains(id)
-    }
-}
-
-private struct ContainerOutline: View {
-    let name: String
-
-    var body: some View {
-        RoundedRectangle(cornerRadius: 12)
-            .strokeBorder(HouseColor.muted.opacity(0.5), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
-            .overlay(alignment: .topLeading) {
-                Text(name.uppercased())
-                    .font(.system(size: 11))
-                    .tracking(0.6)
-                    .foregroundStyle(HouseColor.muted)
-                    .padding(.leading, FeatureMapLayout.containerPadding)
-                    .padding(.top, 8)
-            }
-            .allowsHitTesting(false)
-            .accessibilityElement()
-            .accessibilityLabel(Text(name))
-    }
-}
-
-private struct MapNode: View {
-    let node: FeatureGraph.Node
-    let isPlugin: Bool
-    let isSelected: Bool
-
-    var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 8)
-        HStack(spacing: 4) {
-            StatusMark(kind: node.phase.kind)
-            Text(node.name)
-                .font(.system(size: 11, weight: .medium, design: .monospaced))
-                .lineLimit(1)
-                .truncationMode(.middle)
-        }
-        .padding(.horizontal, 7)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-        .background(
-            ZStack {
-                shape.fill(HouseColor.card)
-                shape.fill(Color.accentColor.opacity(isPlugin ? 0.08 : 0))
-            }
-        )
-        .overlay(
-            shape.strokeBorder(isPlugin ? Color.accentColor : HouseColor.line, lineWidth: isPlugin ? 1.5 : 1)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 11)
-                .strokeBorder(Color.accentColor, lineWidth: 2)
-                .padding(-3)
-                .opacity(isSelected ? 1 : 0)
-        )
-        .contentShape(shape)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(accessibilityText))
-        .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
-    }
-
-    private var accessibilityText: String {
-        let reason = node.phase.reason.map { ", \($0)" } ?? ""
-        return "\(node.id), \(node.phase.kind.word)\(reason)"
     }
 }
 
