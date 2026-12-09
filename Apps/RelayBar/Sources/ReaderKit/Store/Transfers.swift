@@ -481,4 +481,3 @@ public struct ReaderPanels {
   func showNotice(_ message: String, action: String?, reveal: URL?)
   func validateSourceAvailability()
 }
-
