@@ -174,3 +174,24 @@ keeps as a parameter, are in [Composition](../system-specs/shared/composition.md
 
 Production Swift lines at `c3ff0e8` and now: RelayBar 36,407 → 35,916; mobile 12,326 → 12,222; shared 13,262 → 14,377.
 The shared copies are longer than either app's because they carry both apps' rules and their comments.
+
+### Checks run
+
+- `./scripts/test.sh all`, exit 0, no failures: CompositionTests 124 (2 skipped), DocumentReviewTests 51,
+  MarkdownRenderingTests 59 (2 skipped), ReaderCoreTests 5, RelayBar's 492 (17 skipped) and 431 (38 skipped), the
+  mobile package's 119 and 48 Swift tests and 6 XCTest cases. New shared tests: `SearchTextCacheTests` (6),
+  `ImageFileDetailsTests` (4), `HTTPServiceProbeTests` (3), `SharedUtilityTests`, `RemotePathRuleTests`,
+  `FindControllerTests` (4), `DocumentPageBuilderTests` (3), `DocumentSchemeHandlerTests` (2). No existing test was
+  changed; both golden records are unchanged and their tests passed.
+- `FileSearchPerformanceTests` run twice with nothing else building: medians 48 ms and 49 ms (names, target 100 ms),
+  46 ms twice (texts, target 300 ms).
+- `READER_SNAPSHOT_DIR` set for `SearchSnapshotTests`, `JSONDocumentTests` and `PDFViewerTests/testPictureAPDF`: 9 tests
+  passed off screen; the find-in-document and page-marks pictures, light and dark, show the count "1 of 2", the
+  current match, the other match and the library mark as before.
+- `./scripts/test.sh parity`, exit 0: 2 definitions outside AppComposition, 36/36 fixture cases, 61 rows, 0 to fix.
+- RelayBar Release build (`CODE_SIGNING_ALLOWED=NO`) and the mobile app for the iOS Simulator SDK: both succeeded.
+- `git diff --check` clean.
+
+Not exercised in a running app: nothing was launched or installed and no live host was used. The find bar, the
+pages, the scheme's answers and the website labels on screen in either app are unproven for this piece; the mobile app
+was built, not run.
