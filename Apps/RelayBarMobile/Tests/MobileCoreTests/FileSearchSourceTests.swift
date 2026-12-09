@@ -137,8 +137,8 @@ private let prompt = Data(#"{"prompt": "an umber lighthouse at dusk", "steps": 3
 private actor CompanionFixture: RemoteFiles {
   var contents: [String: (data: Data, modified: UInt32)]
   var reads: [String] = []
-  init(_ files: [String: String]) {
-    contents = files.mapValues { (Data($0.utf8), 2) }
+  init(_ files: [String: String], modified: [String: UInt32] = [:]) {
+    contents = Dictionary(uniqueKeysWithValues: files.map { ($0.key, (Data($0.value.utf8), modified[$0.key] ?? 2)) })
   }
   func home() -> String { "/" }
   func resolve(_ path: String) -> String { path }
@@ -333,5 +333,29 @@ private actor ReadGate {
   #expect(answer.2?.hasPrefix("Indexing") == true, "the companion was still being read")
   await gate.open()
   #expect(await indexed(index, "tabby").map(\.id) == ["/cat.png"])
+  // An image's text is not a document: the status line counts documents as it did before images were read.
+  #expect(await index.results("tabby", visits: [], since: nil)?.2 == nil)
+  await index.stop()
+}
+
+@Test(.timeLimit(.minutes(1))) func bareScreenshotsTakeNoneOfPromptSearchsBudgetAndLeaveTheStatusLineAsItWas() async throws {
+  let directory = URL.temporaryDirectory.appending(path: UUID().uuidString)
+  defer { try? FileManager.default.removeItem(at: directory) }
+  // 3,000 newer PNGs with no companions, and one older image with a prompt.
+  var names = ["old.jpg": "jpeg", "old.json": #"{"prompt": "a vermilion kite"}"#, "notes.md": "notes"]
+  var modified: [String: UInt32] = ["old.jpg": 1, "old.json": 1, "notes.md": 1]
+  for number in 0..<3_000 {
+    names["shot-\(number).png"] = "png"
+    modified["shot-\(number).png"] = 10
+  }
+  let files = CompanionFixture(names, modified: modified)
+  let index = companionIndex(files, directory, sources: [documentSource, promptSource])
+  await index.prepare(deferred: false)
+  let answer = try #require(await index.results("vermilion", visits: [], since: nil, waitForIndex: true))
+  #expect(answer.1.map(\.id) == ["/old.jpg"])
+  // No notice: no source reached its limit, and the status line reads as it did with documents alone.
+  #expect(answer.2 == nil)
+  // A bare PNG on a host is never asked about, so none is read.
+  #expect(await files.reads.sorted() == ["/notes.md", "/old.json"])
   await index.stop()
 }

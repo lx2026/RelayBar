@@ -12,9 +12,11 @@ public enum PromptText {
 
     public static func isPNG(_ name: String) -> Bool { (name as NSString).pathExtension.lowercased() == "png" }
 
-    /// Images and videos with something to read: companions, or a PNG's own text.
+    /// Images and videos with something to read: companions, or on this Mac a PNG's own text. On a host only the
+    /// companions are read, so an image there without companions has nothing to give and is never asked about.
     public static func reads(_ file: SearchFile, kinds: KindCatalog) -> Bool {
-        kinds.facts(file.file.kind).isMedia && !file.isArchived && (!file.companions.isEmpty || isPNG(file.file.name))
+        kinds.facts(file.file.kind).isMedia && !file.isArchived
+            && (!file.companions.isEmpty || (!file.file.isOnHost && isPNG(file.file.name)))
     }
 
     /// Each companion's text by `read`, in order, within the budget, then the PNG text chunks `chunks` gives, in key

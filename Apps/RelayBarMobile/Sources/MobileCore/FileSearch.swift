@@ -549,7 +549,7 @@ package actor NameIndex {
         expected[candidate.key] = Expected(source: source.id, stamp: source.stamp(candidate.file), file: stamp)
         chosen.append((candidate.key, index, candidate.file))
       }
-      if count < candidates.count { textLimited = true }
+      if count < candidates.count, source.id == IndexedBody.source { textLimited = true }
     }
     return chosen
   }
@@ -777,10 +777,12 @@ package actor NameIndex {
     if waitForIndex { await walking?.value }
     guard revision != previous else { return nil }
     let count = trees.values.reduce(0) { $0 + $1.files + $1.directories }
+    // Documents, as the status line counted them before any other source was read.
+    let documents = bodies.snapshot.lazy.filter { $0.entry.source == IndexedBody.source }.count
     let status =
       walking != nil
-      ? Self.progress(count) + " · " + String(bodies.count) + " documents"
-      : textLimited ? Self.textLimitNotice(bodies.count)
+      ? Self.progress(count) + " · " + String(documents) + " documents"
+      : textLimited ? Self.textLimitNotice(documents)
         : trees.values.contains(where: \.limited) ? Self.limitNotice : nil
     let current = revision
     let hits = await Self.match(query, visits: visits.filter { $0.profile == profileID }, groups: roots.flatMap { candidates[$0.pathKey]?.values.map { $0 } ?? [] },
