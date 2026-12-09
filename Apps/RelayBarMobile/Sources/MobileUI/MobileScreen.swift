@@ -39,8 +39,8 @@ public struct MobileScreen: View {
   public init(application: MobileApplication) { self.application = application }
   public var body: some View {
     Group {
-      if ready, let core = application.core, let prefs = core.runtime.service(Profiles.self) {
-        SceneScreen(core: core, profiles: prefs, states: core.states)
+      if ready, let core = application.core {
+        SceneScreen(core: core, profiles: core.profiles, states: core.states)
       } else {
         Text(application.error ?? message).task {
           guard let core = application.core else { return }
@@ -198,7 +198,7 @@ private struct SceneScreen: View {
       .onChange(of: profiles.value.hosts) {
         if let selected, !profiles.value.hosts.contains(where: { $0.id == selected.id }) { self.selected = nil }
       }
-      .onDisappear { core.runtime.service(Demand.self)?.show(nil, in: scene) }
+      .onDisappear { core.demand.show(nil, in: scene) }
       .background {
         if let selected {
           AuthPortView(port: core.runtime.port(AuthenticationPort.self, realm: selected.realm)) {
@@ -279,7 +279,7 @@ private struct SceneScreen: View {
       copyKey: {
         Task {
           do {
-            if let key = try await core.runtime.service(Keys.self)?.existingKey()?.authorizedKey {
+            if let key = try await core.keyProvider.existingKey()?.authorizedKey {
               #if os(iOS)
                 UIPasteboard.general.string = key
               #else
@@ -298,7 +298,7 @@ private struct SceneScreen: View {
       })
   }
   func demand() {
-    core.runtime.service(Demand.self)?.show(phase == .background ? nil : selected?.id, in: scene)
+    core.demand.show(phase == .background ? nil : selected?.id, in: scene)
   }
   func prepare() {
     do {

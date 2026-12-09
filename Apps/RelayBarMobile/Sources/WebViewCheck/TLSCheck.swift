@@ -79,7 +79,7 @@
     let core = try MobileComposition(
       directory: directory, cache: directory.appending(path: "cache"), readerPlugins: MobileComposition.readerPlugins, keys: DemoKeys())
     await core.runtime.settled()
-    guard let prefs = core.runtime.service(Profiles.self) else { throw URLError(.unknown) }
+    let prefs = core.profiles
     let pool = WebRoutePool()
     let trust = PrivateServiceTrust(profile: profile, port: port, preferences: prefs)
     let window = QuietWindow(size: NSSize(width: 390, height: 600))

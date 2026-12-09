@@ -369,8 +369,8 @@ public final class ReaderComposition: ObservableObject {
     private var excluded: Set<String> = []
     private var started = false
     private var failureReports: AnyCancellable?
-    /// The app's plugin choices, as last read from the app's preferences.
-    @Published public private(set) var pluginChoices = PluginChoices()
+    /// The app's plugin choices, as last read from the app's preferences: the tree's input, read only by `tree`.
+    private var pluginChoices = PluginChoices()
     public var enabledKinds: Set<String> {
         let document = preferences.store.value
         return Set(Self.descriptors.filter { document.preview($0.id).enabled }.map(\.id))
@@ -387,6 +387,9 @@ public final class ReaderComposition: ObservableObject {
     private var documentGeneration = UUID()
     private var playbackGeneration = UUID()
     private var closing = false
+    /// True while a change made through the reader is written: the reader applies it itself and the caller hears of
+    /// an error, so the document's own observer leaves it alone.
+    private var changingDirectly = false
     private var shutdownTask: Task<Void, Never>?
     private var shutdownComplete = false
     private var observations: Set<AnyCancellable> = []
@@ -480,7 +483,7 @@ public final class ReaderComposition: ObservableObject {
         // A change to the preference document, from Settings or from the reader itself, applies at once while it runs.
         // The store publishes before it changes, so the tree is built from the document it publishes.
         self.preferences.store.$value.dropFirst().removeDuplicates().sink { [weak self] document in
-            guard let self, started, !closing else { return }
+            guard let self, started, !closing, !changingDirectly else { return }
             do { try reconfigure(document) } catch { errorHandler?(error) }
         }.store(in: &observations)
         // A feature that failed or is stuck is told to the user once, with its reason. The app reports its own.
@@ -492,10 +495,21 @@ public final class ReaderComposition: ObservableObject {
         runtime.$statuses.receive(on: DispatchQueue.main).sink { [weak self] _ in self?.commentsController?.featureChanged() }.store(in: &observations)
     }
 
-    /// The kind additions on under `choices`, by id: an addition is on while the plugin of the extension that makes it
-    /// is on, and always for an extension that is built in.
-    public func activeAdditions(_ choices: PluginChoices) -> Set<String> {
-        Set(plugins.lazy.map(\.shared).filter { $0.plugin.map(choices.isEnabled) ?? true }.flatMap(\.additions).map(\.id))
+    /// Whether the plugin's nodes run for files on this Mac or, with `remote`, for a host's: mounted there and not
+    /// failed, from the moment the tree places them. Never read from the saved choice.
+    public func runs(_ plugin: PluginDescriptor, remote: Bool = false) -> Bool {
+        runtime.runs(plugin, in: remote ? remoteRealm : nil)
+    }
+
+    /// The kind additions on, by id: an addition is on while the node of the plugin whose extension makes it runs on
+    /// this Mac, and always for an extension that is built in.
+    public func activeAdditions() -> Set<String> {
+        Set(plugins.lazy.map(\.shared).filter { $0.plugin.map { self.runs($0) } ?? true }.flatMap(\.additions).map(\.id))
+    }
+
+    /// Publishes the kind additions on, now and whenever the tree or a feature changes, without repeats.
+    public var activeAdditionChanges: AnyPublisher<Set<String>, Never> {
+        runtime.$graph.map { [weak self] _ in self?.activeAdditions() ?? [] }.removeDuplicates().eraseToAnyPublisher()
     }
 
     // MARK: Tree
@@ -621,11 +635,11 @@ public final class ReaderComposition: ObservableObject {
         return Self.structuredPlugins.first { $0.extensions.contains(ext) }?.plugin
     }
 
-    /// True when the reader tries the file rendered: its plugin is on and its kind is on in Settings. Whether it
-    /// renders is known once its bytes are read (`DisplayedDocument.rendersStructured`).
+    /// True when the reader tries the file rendered: its plugin's node runs where the file is and its kind is on in
+    /// Settings. Whether it renders is known once its bytes are read (`DisplayedDocument.rendersStructured`).
     public func mayRenderStructured(_ photo: PhotoItem) -> Bool {
         guard let plugin = structuredPlugin(for: photo) else { return false }
-        return pluginChoices.isEnabled(plugin) && enabledKinds.contains(kind(for: photo))
+        return runs(plugin, remote: photo.remote != nil) && enabledKinds.contains(kind(for: photo))
     }
 
     // MARK: Lifecycle
@@ -639,6 +653,7 @@ public final class ReaderComposition: ObservableObject {
         try preferences.load()
         try await apply()
         started = true
+        preferences.composition = self
     }
 
     func bindLibrary(_ model: ModelContext) async throws {
@@ -652,7 +667,7 @@ public final class ReaderComposition: ObservableObject {
         guard !closing else { throw CancellationError() }
         try await start()
         let shown = preferences.store.value.display.showsRemoteFolders
-        try preferences.store.update { change(&$0.display) }
+        try changeDirectly { try preferences.store.update { change(&$0.display) } }
         try reconfigure()
         if preferences.store.value.display.showsRemoteFolders != shown { await runtime.settled() }
     }
@@ -696,22 +711,33 @@ public final class ReaderComposition: ObservableObject {
     private func updatePreview(_ change: () throws -> Void) async throws {
         guard !closing else { throw CancellationError() }
         try await start()
-        try change()
+        try changeDirectly(change)
         try await apply()
     }
 
+    private func changeDirectly(_ change: () throws -> Void) throws {
+        changingDirectly = true
+        defer { changingDirectly = false }
+        try change()
+    }
+
     public func setEnabled(_ kind: String, _ enabled: Bool) async throws {
-        try await updatePreview { try preferences.setEnabled(kind, enabled) }
+        try await updatePreview { try preferences.setEnabledStored(kind, enabled) }
     }
 
     public func maximumBytes(_ kind: String) -> Int64? { preferences.maximumBytes(kind) }
 
     public func setMaximumBytes(_ kind: String, _ bytes: Int64) async throws {
-        try await updatePreview { try preferences.setMaximumBytes(kind, bytes) }
+        try await updatePreview { try preferences.setMaximumBytesStored(kind, bytes) }
     }
 
-    /// True while comments are offered beside documents on this Mac: the Comments plugin's feature is running.
-    public var offersComments: Bool { !runtime.contributions(ReaderServices.CommentStores.self).all.isEmpty }
+    /// True while the Comments plugin's nodes are placed on this Mac, loaded or not, as build 44 showed its commands
+    /// whenever the plugin was on: Add Comment is then offered, and enabled once a comment can be added. Before the
+    /// reader has set its tree, as the tree it would set places them.
+    public var offersComments: Bool {
+        guard started else { return tree(preferences.store.value).pluginPlacements.isActive(ReaderPlugins.comments, in: nil) }
+        return runtime.mounts(ReaderPlugins.comments, in: nil)
+    }
 
     private func identity(_ photo: PhotoItem, feature: String, kind: String) -> String {
         let id = mount.id((photo.remote == nil ? "" : "remote/") + feature)
@@ -724,7 +750,7 @@ public final class ReaderComposition: ObservableObject {
     /// a plugin leaves any other file as it is.
     public func settingsID(for photo: PhotoItem) -> String {
         let kind = self.kind(for: photo)
-        let rendering = structuredPlugin(for: photo).map { ":\(pluginChoices.isEnabled($0))" } ?? ""
+        let rendering = structuredPlugin(for: photo).map { ":\(runs($0, remote: photo.remote != nil))" } ?? ""
         return identity(photo, feature: "preview.\(kind)", kind: kind) + rendering
     }
 
@@ -839,6 +865,7 @@ public final class ReaderComposition: ObservableObject {
         if let shutdownTask { await shutdownTask.value; return }
         closing = true
         // From here a change in Settings is only stored; the next opening reads it.
+        if preferences.composition === self { preferences.composition = nil }
         stopDocument(); clearPlayback()
         let document = documentRetirement, playback = playbackRetirement
         let task = Task {

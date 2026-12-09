@@ -1,6 +1,7 @@
 import AppKit
 import RemoteFileProtocol
 import Composition
+import ReaderCore
 import XCTest
 @testable import ReaderKit
 
@@ -199,12 +200,39 @@ final class MediaFeatureTests: XCTestCase {
         XCTAssertEqual(oldPlayer.rate, 0)
         XCTAssertEqual(features.active("preview.image")?.generation, imageGeneration)
         XCTAssertNotNil(features.registry.descriptor(for: "image.png"))
-        XCTAssertNil(features.active("playback"))
+        // Without the plain metadata reader no video is prepared.
+        features.preparePlayback(photo)
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertNil(features.playback.player)
         try await features.exclude("metadata", false)
         features.preparePlayback(photo)
         try await waitFor { features.playback.player != nil }
         await features.stop()
         XCTAssertNil(features.playback.player)
+    }
+
+    /// Each list built from contributions keeps its declared order, as build 44 listed it, whichever feature loads
+    /// first: a host's metadata readers put RelayBar's helper before the plain reader, and library search reads
+    /// document text, then PDF text, then prompts. Every source is taken out and put back in the reverse order.
+    func testEachListBuiltFromContributionsKeepsItsDeclaredOrder() async throws {
+        let provider = MediaRemoteFixture()
+        let fixed = FixedRemoteSession(PartialRemoteSession(files: provider, previews: provider))
+        let features = ReaderComposition(remoteSession: fixed)
+        try await features.start()
+        let runtime = features.runtime, remote = features.remoteRealm
+        func check(_ round: String) {
+            XCTAssertEqual(runtime.contributions(ReaderServices.MetadataSources.self, realm: remote).all.map(\.id),
+                           ["metadata-helper", "metadata"], round)
+            XCTAssertEqual(runtime.contributions(ReaderServices.MetadataSources.self).all.map(\.id), ["metadata"], round)
+            XCTAssertEqual(runtime.contributions(ReaderKeys.SearchTextSources.self).all.map(\.id),
+                           ["documents", "pdf", "prompt-search"], round)
+        }
+        check("as started")
+        let sources = ["metadata", "remote/metadata", "remote/metadata-helper", "search.documents", "search.pdf", "prompt-search"]
+        try await features.setExcluded(Set(sources))
+        for id in sources.reversed() { try await features.exclude(id, false) }
+        check("put back in reverse")
+        await features.stop()
     }
 
     func testRemoteMetadataAndWarmThumbnailsStopAtOnceWhenTheSessionEnds() async throws {

@@ -330,7 +330,7 @@ public final class LibraryStore: ObservableObject {
   @Published public private(set) var isClosing = false
   private var playbackReady: AnyCancellable?
   var hasRemoteAuthority: Bool { showsRemoteFolders && previews.remoteLibrary.isAvailable }
-  /// The kind additions whose plugins are on, such as More Image Formats'.
+  /// The kind additions whose plugins' nodes run, such as More Image Formats'.
   private var activeAdditions: Set<String> = []
   private var imageChoiceObservation: AnyCancellable?
 
@@ -386,9 +386,9 @@ public final class LibraryStore: ObservableObject {
       if session == nil, self?.isRemote == true { self?.endSearchForNewLibrary() }
     }.store(in: &featureObservations)
     search.onChange = { [weak self] in self?.searchChanged() }
-    // A kind addition, such as More Image Formats on the image kind, offers its extensions while its plugin is on.
-    imageChoiceObservation = previews.$pluginChoices.map { [previews] in previews.activeAdditions($0) }
-      .removeDuplicates().sink { [weak self] active in
+    // A kind addition, such as More Image Formats on the image kind, offers its extensions while its plugin's node
+    // runs: from the moment the tree places it, so a file is listed as its kind on first paint.
+    imageChoiceObservation = previews.activeAdditionChanges.sink { [weak self] active in
         self?.activeAdditions = active
         self?.scopeChanged()
         self?.objectWillChange.send()

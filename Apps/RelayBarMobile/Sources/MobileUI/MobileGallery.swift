@@ -43,7 +43,7 @@
       _ core: MobileComposition, _ demo: DemoHost, _ profile: Profile, _ output: URL,
       only: Set<String> = []
     ) async throws {
-      core.runtime.service(Demand.self)?.show(profile.id, in: UUID())
+      core.demand.show(profile.id, in: UUID())
       await core.runtime.settled()
       let deadline = ContinuousClock.now + .seconds(5)
       while core.runtime.service(Readers.self, realm: profile.realm) == nil,
@@ -51,8 +51,8 @@
       {
         try await Task.sleep(for: .milliseconds(10))
       }
-      guard let prefs = core.runtime.service(Profiles.self),
-        let live = core.runtime.service(Readers.self, realm: profile.realm)
+      let prefs = core.profiles
+      guard let live = core.runtime.service(Readers.self, realm: profile.realm)
       else { throw CompositionError("The demo reader did not start.") }
       let workspace = HostWorkspace(
         core: core, profile: profile, profiles: prefs, initialRoute: nil,
@@ -149,7 +149,7 @@
       composer.selection = profile.realm + "/routes.network"
       let realmTitle: (String) -> String = { $0 == profile.realm ? profile.host : $0 }
       let endpoint = Destination(name: "dashboard", port: 8080)
-      let sampleKey = try await core.runtime.service(Keys.self)?.key().authorizedKey ?? ""
+      let sampleKey = try await core.keyProvider.key().authorizedKey
       let logPath = DemoHost.folder + "/training.log"
       let log = String(decoding: try demo.read(logPath, limit: 65536), as: UTF8.self)
       let cacheSize = await core.cache.size(profile.id)
@@ -319,7 +319,8 @@
                 preview: { _, address in
                   address.port == 6006
                     ? ServicePreview(image: serviceImage, route: "private name") : nil
-                }, done: {}, new: {}, open: { _, _ in }, close: { _, _ in }))
+                }, missing: { owner, address in core.missingPlugin(for: address, host: owner) },
+                done: {}, new: {}, open: { _, _ in }, close: { _, _ in }))
           ))
         variants.append(
           (

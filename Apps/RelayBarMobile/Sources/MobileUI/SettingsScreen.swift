@@ -83,7 +83,7 @@ struct SettingsContent: View {
           if keyMissing && key.isEmpty {
             Button("Create Key") {
               Task {
-                do { key = try await core.runtime.service(Keys.self)?.key().authorizedKey ?? "" }
+                do { key = try await core.keyProvider.key().authorizedKey }
                 catch { self.error = error.localizedDescription }
               }
             }
@@ -113,7 +113,7 @@ struct SettingsContent: View {
     }.background(HouseColor.paper).task {
       if !gallery {
         do {
-          guard let provider = core.runtime.service(Keys.self) else { return }
+          let provider = core.keyProvider
           key = try await provider.existingKey()?.authorizedKey ?? ""
           keyMissing = key.isEmpty
         } catch {

@@ -190,9 +190,7 @@ struct FolderScreen: View {
   #endif
   private var showsHidden: Bool { pad ? workspace.revealedFolder == path : revealed }
   private var cards: Bool { pad && !listOnPad }
-  private var saver: Bool {
-    workspace.profiles.value.enabled(dataSaverPlugin, host: workspace.profile.id)
-  }
+  private var saver: Bool { workspace.savesData }
   private var listing: (shown: [FileRow], hidden: Int) { FolderListing.split(rows, name: \.name, revealed: showsHidden) }
   var hiddenCount: Int { listing.hidden }
 
@@ -495,7 +493,10 @@ struct FolderScreen: View {
           (path as NSString).appendingPathComponent($0.name)
         }
       }
-      if let actions, let tap = FileActionRegistry(actions.entries).items(for: .mobileRow).first {
+      if let actions,
+        let tap = RowTap.item(
+          FileActionRegistry(actions.entries), FileActionContext(scope: scope, placement: .mobileRow, host: host))
+      {
         host.run(tap.action, scope, at: tap.placement)
       }
     }.contextMenu {

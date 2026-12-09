@@ -453,7 +453,7 @@ private struct ReaderSettingsSection: View {
                 .accessibilityHidden(true)
             settingsSwitch("Show remote folders", isOn: Binding(get: { settings.showsRemoteFolders }, set: { value in
                 Task {
-                    do { try settings.setShowsRemoteFolders(value) }
+                    do { try await settings.setShowsRemoteFolders(value) }
                     catch { failed(error) }
                 }
             }))
@@ -479,7 +479,7 @@ private struct ReaderSettingsSection: View {
                     settings.maximumBytes(descriptor.id) ?? descriptor.maximumBytes
                 }, set: { bytes in
                     Task {
-                        do { try settings.setMaximumBytes(descriptor.id, bytes) }
+                        do { try await settings.setMaximumBytes(descriptor.id, bytes) }
                         catch { failed(error) }
                     }
                 })) {
@@ -500,7 +500,7 @@ private struct ReaderSettingsSection: View {
 
             settingsSwitch(descriptor.title, isOn: Binding(get: { enabled }, set: { value in
                 Task {
-                    do { try settings.setEnabled(descriptor.id, value) }
+                    do { try await settings.setEnabled(descriptor.id, value) }
                     catch { failed(error) }
                 }
             }))

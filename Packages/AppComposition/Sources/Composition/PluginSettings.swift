@@ -12,20 +12,30 @@ public protocol PluginSettingsKey {
 /// Every plugin's settings in one preference document: `shared` app-wide, `scoped` per host (or other scope).
 /// Forgetting a scope forgets every plugin's settings for it at once.
 public struct PluginSettings: Codable, Equatable, Sendable {
-    public private(set) var shared: [String: SettingsValue]
-    public private(set) var scoped: [String: [String: SettingsValue]]
+    public private(set) var shared: [String: SettingsValue] { didSet { decoded = Decoded() } }
+    public private(set) var scoped: [String: [String: SettingsValue]] { didSet { decoded = Decoded() } }
+    /// Each value as read once, so a read decodes the stored JSON only the first time. Copies share it until one of
+    /// them changes, which gives that copy an empty one.
+    private var decoded = Decoded()
 
     public init() { shared = [:]; scoped = [:] }
+
+    public static func == (lhs: PluginSettings, rhs: PluginSettings) -> Bool {
+        lhs.shared == rhs.shared && lhs.scoped == rhs.scoped
+    }
+
+    /// How many values have been decoded from their stored JSON since this copy last changed.
+    var decodeCount: Int { decoded.count }
 
     public var isEmpty: Bool { shared.isEmpty && scoped.isEmpty }
 
     public subscript<K: PluginSettingsKey>(_ key: K.Type) -> K.Value {
-        get { shared[K.owner].flatMap { try? $0.decode(K.Value.self) } ?? K.defaultValue }
+        get { decoded.value(K.Value.self, owner: K.owner, scope: nil, from: shared[K.owner]) ?? K.defaultValue }
         set { shared[K.owner] = Self.stored(newValue, default: K.defaultValue) }
     }
 
     public subscript<K: PluginSettingsKey>(_ key: K.Type, scope scope: String) -> K.Value {
-        get { scoped[scope]?[K.owner].flatMap { try? $0.decode(K.Value.self) } ?? K.defaultValue }
+        get { decoded.value(K.Value.self, owner: K.owner, scope: scope, from: scoped[scope]?[K.owner]) ?? K.defaultValue }
         set {
             var values = scoped[scope] ?? [:]
             values[K.owner] = Self.stored(newValue, default: K.defaultValue)
@@ -36,7 +46,7 @@ public struct PluginSettings: Codable, Equatable, Sendable {
     /// The value an owner named at run time keeps, such as one preview format of several: app-wide, or for `scope`.
     public func value<V: Codable & Equatable>(owner: String, scope: String? = nil, default fallback: V) -> V {
         let stored = scope.map { scoped[$0]?[owner] } ?? shared[owner]
-        return stored.flatMap { try? $0.decode(V.self) } ?? fallback
+        return decoded.value(V.self, owner: owner, scope: scope, from: stored) ?? fallback
     }
 
     /// Stores an owner's value; its default is not stored.
@@ -53,7 +63,11 @@ public struct PluginSettings: Codable, Equatable, Sendable {
 
     /// Every scope that holds a value for `key`, with that value.
     public func scopes<K: PluginSettingsKey>(_ key: K.Type) -> [String: K.Value] {
-        scoped.compactMapValues { $0[K.owner].flatMap { try? $0.decode(K.Value.self) } }
+        var found: [String: K.Value] = [:]
+        for (scope, values) in scoped {
+            found[scope] = decoded.value(K.Value.self, owner: K.owner, scope: scope, from: values[K.owner])
+        }
+        return found
     }
 
     /// Forgets every plugin's settings for one scope.
@@ -74,6 +88,22 @@ public struct PluginSettings: Codable, Equatable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey { case shared, scoped }
+
+    /// The values decoded so far, by scope, owner and type. A lock keeps it safe to read from any thread.
+    private final class Decoded: @unchecked Sendable {
+        private let lock = NSLock()
+        private var values: [String: Any] = [:]
+        var count: Int { lock.withLock { values.count } }
+
+        func value<V: Decodable>(_ type: V.Type, owner: String, scope: String?, from stored: SettingsValue?) -> V? {
+            guard let stored else { return nil }
+            let key = (scope ?? "") + "\u{0}" + owner + "\u{0}" + String(reflecting: V.self)
+            if let found = lock.withLock({ values[key] }) { return found as? V }
+            let value = try? stored.decode(V.self)
+            lock.withLock { values[key] = value as Any }
+            return value
+        }
+    }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)

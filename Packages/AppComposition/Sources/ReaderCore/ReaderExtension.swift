@@ -78,3 +78,16 @@ public extension Array where Element == ReaderPlugin {
     /// The catalog of every kind and addition these plugins declare, in order.
     var catalog: KindCatalog { KindCatalog(extensions: map(\.shared)) }
 }
+
+public extension Array where Element == ReaderExtension {
+    /// The plugin whose extension declares what a file of this name is listed as in `catalog`: the extension of its
+    /// kind, or of the addition that lists it. Nil for a kind no plugin switches. Read from the extensions' own
+    /// declarations, so the notice for a file whose plugin is off can never name another.
+    func plugin(listing name: String, in catalog: KindCatalog) -> PluginDescriptor? {
+        let facts = catalog.facts(forName: name)
+        if let addition = facts.addition {
+            return first { $0.additions.contains { $0.id == addition } }?.plugin
+        }
+        return first { $0.kinds.contains { $0.id == facts.id } }?.plugin
+    }
+}

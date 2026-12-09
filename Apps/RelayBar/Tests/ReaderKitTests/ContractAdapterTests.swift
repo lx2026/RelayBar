@@ -123,8 +123,16 @@ final class ContractAdapterTests: XCTestCase {
         XCTAssertEqual(batch.first??.text, expected)
       }
       if prompts.reads(file) {
+        // What this Mac's prompt text has always been: each companion's searchable text, within the budget, read
+        // straight from the files here and not through the contract.
+        var remaining = PreviewLimits.companionCharacters
+        var complete = true
+        let today = CompanionText.read(photo.companions, remaining: &remaining) { companion in
+          do { return try SidecarReader.searchableText(companion) } catch { complete = false; return nil }
+        }.map(\.text).joined(separator: "\n")
         let read = try await prompts.read(file, access)
-        XCTAssertEqual(read?.isComplete, true)
+        XCTAssertEqual(read?.text, today)
+        XCTAssertEqual(read?.isComplete, complete)
         XCTAssertTrue(read?.text.contains("lighthouse") == true)
       }
     }

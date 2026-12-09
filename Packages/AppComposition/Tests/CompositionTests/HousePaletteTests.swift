@@ -235,13 +235,17 @@ final class HousePaletteTests: XCTestCase {
                        "Uses warm paper colours in this app. Turn it off for standard system colours.")
         XCTAssertTrue(plugin.isOnByDefault)
         XCTAssertNotNil(NSImage(systemSymbolName: plugin.symbol, accessibilityDescription: nil))
+        // The form is read from where the tree places the plugin, never from the choice itself.
+        func form(_ choices: PluginChoices) -> HouseForm {
+            PaperAppearance.form([PaperAppearance.node(enabled: choices.isEnabled(plugin))].pluginPlacements)
+        }
         var choices = PluginChoices()
-        XCTAssertEqual(PaperAppearance.form(choices), .paper)
+        XCTAssertEqual(form(choices), .paper)
         choices.set(plugin, enabled: false)
-        XCTAssertEqual(PaperAppearance.form(choices), .standard)
+        XCTAssertEqual(form(choices), .standard)
         let stored = try JSONEncoder().encode(choices)
         XCTAssertEqual(String(decoding: stored, as: UTF8.self), #"{"paper":false}"#)
-        XCTAssertEqual(PaperAppearance.form(try JSONDecoder().decode(PluginChoices.self, from: stored)), .standard)
+        XCTAssertEqual(form(try JSONDecoder().decode(PluginChoices.self, from: stored)), .standard)
     }
 
     // MARK: Helpers

@@ -33,7 +33,7 @@ func searchItem(_ path: String, rootID: UUID, modified: Double = 1_800_000_000, 
     self.id = id; self.predicate = predicate
   }
   var contribution: SearchTextSourceContribution {
-    SearchTextSourceContribution(id: id, order: 0, places: [.local, .host], reads: predicate, stamp: { $0.file.stamp },
+    SearchTextSourceContribution(id: id, order: 0, reads: predicate, stamp: { $0.file.stamp },
                                  read: { [self] file, _ in try await self.read(file.file.name) })
   }
   private func read(_ name: String) async throws -> SearchTextResult? {
@@ -219,18 +219,24 @@ extension ReaderComposition {
 /// files and, on this Mac, lends the library's folder for the read.
 @MainActor final class SearchSourceProbe {
   let source: SearchTextSourceContribution
+  /// The full id of the feature that gave the source: its own instance in its own world.
+  let contributor: String
   private let runtime: FeatureRuntime
   private let realm: String?
   private let place: ReaderSearchPlace?
   init(_ runtime: FeatureRuntime, realm: String? = nil, _ id: String) throws {
     self.runtime = runtime; self.realm = realm
-    source = try XCTUnwrap(runtime.contributions(ReaderKeys.SearchTextSources.self, realm: realm).entries.first { $0.id == id })
+    let given = try XCTUnwrap(runtime.contributions(ReaderKeys.SearchTextSources.self, realm: realm).all.first { $0.id == id })
+    source = given.value; contributor = given.contributor
     place = runtime.service(ReaderServices.Search.self, realm: realm)
   }
   /// Whether the place still has this source: it leaves when its feature is withdrawn.
   var isGiven: Bool {
     runtime.contributions(ReaderKeys.SearchTextSources.self, realm: realm).all.contains { $0.id == source.id }
   }
+  /// Whether the feature that gave the source is still active: false from the moment it begins to unload, while a
+  /// read it owns may still be running.
+  var isActive: Bool { runtime.status(contributor)?.isActive == true }
   func read(_ photo: PhotoItem) async throws -> SearchTextResult? {
     let (access, release) = try open([photo])
     defer { release() }

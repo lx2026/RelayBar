@@ -8,10 +8,24 @@ public protocol ContributionKey: CompositionKey {
     associatedtype Entry
     /// Whether a collector also sees what enclosing realms were given. True unless the key says otherwise.
     static var inherits: Bool { get }
+    /// What an entry claims besides its id, such as the file extensions a preview format serves. Two entries of one
+    /// realm may not share an id or a claim: the one whose feature comes later in the tree is refused and that feature
+    /// fails, saying which feature gave the entry first. Nothing by default.
+    static func claims(of entry: Entry) -> Set<String>
 }
 
 public extension ContributionKey {
     static var inherits: Bool { true }
+    static func claims(of entry: Entry) -> Set<String> { [] }
+}
+
+/// An entry that says what it claims, so every key of it refuses a second entry with the same claim.
+public protocol ClaimingEntry {
+    var claims: Set<String> { get }
+}
+
+public extension ContributionKey where Entry: ClaimingEntry {
+    static func claims(of entry: Entry) -> Set<String> { entry.claims }
 }
 
 /// One entry as a collector sees it.
@@ -26,20 +40,23 @@ public struct Contribution<Entry>: Identifiable {
 }
 
 /// Keeps an entry's contributor from finishing its unload until the holder has let go of what it made from the entry.
+/// Released when the holder lets go of it, if not before.
 @MainActor
 public final class ContributionLease {
     private var end: (@MainActor () -> Void)?
     init(_ end: @escaping @MainActor () -> Void) { self.end = end }
     /// Lets go. Later calls do nothing.
     public func release() { end?(); end = nil }
+    isolated deinit { end?() }
 }
 
-/// Ends an observation of a collection.
+/// Ends an observation of a collection. Cancelled when the holder lets go of it, if not before.
 @MainActor
 public final class ContributionObservation {
     private var end: (@MainActor () -> Void)?
     init(_ end: @escaping @MainActor () -> Void) { self.end = end }
     public func cancel() { end?(); end = nil }
+    isolated deinit { end?() }
 }
 
 /// The entries a collector can see, in a stable order, kept current by the runtime. Changes are published
@@ -55,6 +72,9 @@ public final class Contributions<Entry>: ObservableObject {
     var identities: [ObjectIdentifier] = []
 
     init() {}
+
+    /// How many observations are open; a holder that loads again must not leave its old one behind.
+    var observerCount: Int { observers.count }
 
     /// Calls `changed` with the current entries now and again each time they change, until the observation is cancelled.
     public func observe(_ changed: @escaping @MainActor ([Contribution<Entry>]) -> Void) -> ContributionObservation {
@@ -80,16 +100,21 @@ public final class Contributions<Entry>: ObservableObject {
 public final class Contributor<Entry> {
     let key: ObjectIdentifier
     let name: String
+    let claims: (Entry) -> Set<String>
     weak var runtime: FeatureRuntime?
     var owner: String?
     var generation: UInt64 = 0
-    init(key: ObjectIdentifier, name: String) { self.key = key; self.name = name }
+    init(key: ObjectIdentifier, name: String, claims: @escaping (Entry) -> Set<String>) {
+        self.key = key; self.name = name; self.claims = claims
+    }
 
-    /// Gives an entry. Throws when the feature is not running or has already given an entry with this id.
+    /// Gives an entry. A collector lists entries by `order`, then by id. Throws when the feature is not running, or
+    /// when the entry's id or a claim is already given in this realm by this feature or by one earlier in the tree;
+    /// the feature then fails with that reason. A feature later in the tree that gave it first fails instead.
     @MainActor public func add(_ value: Entry, id: String, order: Int = 0) throws {
         guard let runtime else { throw CompositionError("\(name) was given an entry before its feature loaded.") }
         try runtime.contribute(owner: owner, generation: generation, key: key, name: name, id: id, order: order,
-                               value: value)
+                               claims: claims(value), value: value)
     }
 
     /// Takes an entry back at once.
@@ -114,7 +139,9 @@ protocol AnyContribute {
 @propertyWrapper
 public struct Contribute<K: ContributionKey>: Equatable, AnyContribute {
     private let contributor: Contributor<K.Entry>
-    public init(_ key: K.Type) { contributor = Contributor(key: ObjectIdentifier(K.self), name: K.name) }
+    public init(_ key: K.Type) {
+        contributor = Contributor(key: ObjectIdentifier(K.self), name: K.name, claims: { K.claims(of: $0) })
+    }
     public var wrappedValue: Contributor<K.Entry> { contributor }
     public static func == (lhs: Contribute, rhs: Contribute) -> Bool { true }
     var key: ObjectIdentifier { ObjectIdentifier(K.self) }

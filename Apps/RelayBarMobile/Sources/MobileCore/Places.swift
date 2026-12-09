@@ -29,9 +29,9 @@ extension Preferences {
     favourites = nil
   }
 
+  /// The host's pinned places, as Pinned Places keeps them; shown and searched only where its node runs.
   package func places(for host: UUID) -> [Place] {
-    guard enabled(favoritesPlugin, host: host) else { return [] }
-    return (pinnedPlaces?[host] ?? []).filter { $0.path != homeFolders?[host] && !ReaderReservedNames.isReserved(path: $0.path) }
+    (pinnedPlaces?[host] ?? []).filter { $0.path != homeFolders?[host] && !ReaderReservedNames.isReserved(path: $0.path) }
   }
 
   package mutating func togglePin(_ place: Place, host: UUID) {

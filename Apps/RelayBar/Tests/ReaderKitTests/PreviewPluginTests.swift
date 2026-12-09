@@ -65,6 +65,24 @@ final class PreviewPluginTests: XCTestCase {
         return try XCTUnwrap(FileScanner.scan(rootURL: root, rootID: UUID()).photos.first)
     }
 
+    /// A file that More Image Formats adds is listed as an image from the moment the tree places the plugin, before
+    /// its node has run, so there is no first paint of it as another file; with the plugin off it is another file.
+    func testAnAddedImageFormatListsAsAnImageBeforeItsNodeRuns() async throws {
+        let folder = try root()
+        try Data([0]).write(to: folder.appendingPathComponent("photo.heic"))
+        let photo = try XCTUnwrap(FileScanner.scan(rootURL: folder, rootID: UUID()).photos.first { $0.name == "photo.heic" })
+        let previews = ReaderComposition()
+        let store = LibraryStore(defaults: UserDefaults(suiteName: "MoreImagesTest.\(UUID())")!, previews: previews)
+        try await previews.setExcluded(["preview.more-images"])
+        XCTAssertNil(previews.active("preview.more-images"), "its node has not run")
+        XCTAssertTrue(store.displayed(photo).isImage, "listed as an image while the plugin is placed")
+        try await previews.setExcluded([])
+        XCTAssertTrue(store.displayed(photo).isImage)
+        try await previews.setPlugin(PreviewPlugins.moreImages, enabled: false)
+        XCTAssertFalse(store.displayed(photo).isImage, "another file while the plugin is off")
+        await previews.stop()
+    }
+
     func testPreviewModulesActivateAndToggleWithoutLeakingExistingResults() async throws {
         let photo = try image(root())
         let plugins = ReaderComposition()

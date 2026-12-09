@@ -53,7 +53,7 @@ public final class PreviewSession<Content> {
 /// and every live result it produced; the feature that gave it ties both to its own scope, so withdrawing the feature
 /// stops the format admitting requests at once and closes its results before the feature finishes unloading.
 @MainActor
-public final class PreviewFormat<Request, Content> {
+public final class PreviewFormat<Request, Content>: ClaimingEntry {
     public let descriptor: PreviewDescriptor
     fileprivate let render: @MainActor (Request) async throws -> PreviewResource<Content>
     fileprivate let effects = EffectScope()
@@ -65,6 +65,9 @@ public final class PreviewFormat<Request, Content> {
         self.descriptor = descriptor; self.ownerIsActive = ownerIsActive; self.render = render
     }
     fileprivate var isServing: Bool { active && ownerIsActive() }
+    /// The extensions it serves: a second format of the same realm that claims one of them is refused, and its
+    /// feature fails, saying which format claims it.
+    public nonisolated var claims: Set<String> { descriptor.extensions }
     /// Stops admitting requests.
     fileprivate func invalidate() {
         active = false
@@ -100,13 +103,12 @@ public extension Contributor {
 }
 
 /// What the shell opens previews through: a view over one realm's preview formats. It outlives the features that give
-/// formats; formats come and go with them. Two formats may not share an extension: the later one in the collection's
-/// order is left out, and the conflict is reported in `conflicts`.
+/// formats; formats come and go with them. Two formats never share an extension: the kernel refuses the second, and its
+/// feature fails with the reason. Each open result holds its format's entry, so the feature that gave it does not
+/// finish unloading before the result is closed.
 @MainActor
 public final class FilePreviewRegistry<Request, Content>: ObservableObject {
     @Published public private(set) var descriptors: [PreviewDescriptor] = []
-    /// The ids of formats left out because an earlier one already claims one of their extensions.
-    public private(set) var conflicts: [String] = []
     private var formats: Contributions<PreviewFormat<Request, Content>>?
     private var serving: [String: PreviewFormat<Request, Content>] = [:]
     private var observation: ContributionObservation?
@@ -125,6 +127,13 @@ public final class FilePreviewRegistry<Request, Content>: ObservableObject {
         publish(formats.entries)
     }
 
+    /// Stops following its collection, for an owner that is going; it then serves nothing.
+    public func stopFollowing() {
+        observation?.cancel(); observation = nil
+        formats = nil
+        publish([])
+    }
+
     public func descriptor(for filename: String) -> PreviewDescriptor? {
         let ext = (filename as NSString).pathExtension.lowercased()
         return descriptors.first { $0.extensions.contains(ext) }
@@ -141,15 +150,23 @@ public final class FilePreviewRegistry<Request, Content>: ObservableObject {
         }
         let descriptor = format.descriptor
         if let bytes, bytes > descriptor.maximumBytes { throw CompositionError("This file exceeds the \(descriptor.title) preview limit.") }
-        let session = try await format.effects.run { [format] in
-            let resource = try await format.render(request)
-            guard format.active, !Task.isCancelled else { resource.stop(); await resource.dispose(); throw CancellationError() }
-            let session = try PreviewSession(kind: descriptor.id, resource: resource)
-            format.sessions[session.id] = session
-            session.unregister = { [weak format, weak session] in
-                if let session { format?.sessions.removeValue(forKey: session.id) }
+        let lease = formats?.lease(descriptor.id)
+        let session: PreviewSession<Content>
+        do {
+            session = try await format.effects.run { [format] in
+                let resource = try await format.render(request)
+                guard format.active, !Task.isCancelled else { resource.stop(); await resource.dispose(); throw CancellationError() }
+                let session = try PreviewSession(kind: descriptor.id, resource: resource)
+                format.sessions[session.id] = session
+                session.unregister = { [weak format, weak session] in
+                    if let session { format?.sessions.removeValue(forKey: session.id) }
+                    lease?.release()
+                }
+                return session
             }
-            return session
+        } catch {
+            lease?.release()
+            throw error
         }
         guard format.active, !Task.isCancelled else { await session.close(); throw CancellationError() }
         return session
@@ -159,15 +176,8 @@ public final class FilePreviewRegistry<Request, Content>: ObservableObject {
     public func openSessions(kind: String) -> Int { serving[kind]?.sessions.count ?? 0 }
 
     private func publish(_ entries: [PreviewFormat<Request, Content>]) {
-        var claimed = Set<String>(), kept: [String: PreviewFormat<Request, Content>] = [:], left: [String] = []
-        for format in entries {
-            guard kept[format.descriptor.id] == nil, claimed.isDisjoint(with: format.descriptor.extensions) else {
-                left.append(format.descriptor.id); continue
-            }
-            claimed.formUnion(format.descriptor.extensions)
-            kept[format.descriptor.id] = format
-        }
-        serving = kept; conflicts = left
+        let kept = Dictionary(entries.map { ($0.descriptor.id, $0) }, uniquingKeysWith: { first, _ in first })
+        serving = kept
         let next = kept.values.map(\.descriptor).sorted { $0.id < $1.id }
         if next != descriptors { descriptors = next }
     }

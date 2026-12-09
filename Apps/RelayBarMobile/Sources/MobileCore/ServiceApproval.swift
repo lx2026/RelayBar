@@ -96,7 +96,7 @@ struct NetworkFeature: Feature {
   @Contribute(WebRoutes.self) var routes
   @Need(WebUpstream.self) var upstream
   @Contribute(Locations.self) var locations
-  @Need(Profiles.self) var preferences
+  @Constant var preferences: PreferenceStore<Preferences>
   @Offer(NetworkAccess.self) var access
   func run(_ context: FeatureContext) async throws {
     try routes.add(.network, id: WebRoute.network.rawValue)
@@ -108,7 +108,7 @@ struct NetworkFeature: Feature {
           !prefs.value.hosts.contains(where: { $0.host.lowercased() == address.destination })
         else { return nil }
         return .service(address)
-      })
+      }, order: LocationOrder.remoteAddress)
     let service = HostNetwork(profile: profile, opener: upstream)
     access.set(service)
     try context.effect("External service proxies", cancel: { service.active = false }) {
@@ -118,7 +118,8 @@ struct NetworkFeature: Feature {
 }
 
 @MainActor package final class HostNetwork {
-  fileprivate var active = true
+  /// True while The Host's Network's node runs; it stops approving machines as the node goes.
+  package fileprivate(set) var active = true
   let profile: Profile
   let opener: any RouteStreamOpener
   private var proxies: [UUID: SOCKSProxy] = [:]

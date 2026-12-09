@@ -130,8 +130,8 @@ private let configs: [Config] =
     "hostFormat": describe(host),
     "rootFormat": describe(root),
     "savedFormat": saved?.rawValue ?? NSNull(),
-    "missingPlugin.document": prefs.value.missingPlugin(kind: "document", path: file, host: profile.id)?.id ?? NSNull(),
-    "missingPlugin.image": prefs.value.missingPlugin(kind: "image", path: file, host: profile.id)?.id ?? NSNull(),
+    "missingPlugin.document": core.missingPlugin(page: "document", path: file, host: profile)?.id ?? NSNull(),
+    "missingPlugin.image": core.missingPlugin(page: "image", path: file, host: profile)?.id ?? NSNull(),
     "extendedImages": prefs.value.enabled(PreviewPlugins.moreImages, host: profile.id),
   ]
 }
@@ -155,12 +155,12 @@ private let configs: [Config] =
   }
   do {
     let profile = try await demo.install(in: core)
-    core.runtime.service(Demand.self)?.show(profile.id, in: UUID())
+    core.demand.show(profile.id, in: UUID())
     let until = ContinuousClock.now + .seconds(15)
     while core.runtime.service(Formats.self, realm: profile.realm) == nil, ContinuousClock.now < until {
       try await Task.sleep(for: .milliseconds(10))
     }
-    let prefs = try #require(core.runtime.service(Profiles.self))
+    let prefs = core.profiles
     for config in configs {
       if let plugin = config.plugin { try prefs.update { $0.set(plugin, for: profile.id, enabled: false) } }
       try await settle(core.runtime)

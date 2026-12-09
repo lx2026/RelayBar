@@ -127,17 +127,19 @@ final class ReaderMetadataFeature {
 final class ReaderPlaybackFeature {
     private weak var context: FeatureContext?
     private let access: ReaderLocalAccessFeature
-    private let metadata: ReaderMetadataFeature
+    /// This Mac's plain metadata reader, read as a video is prepared; nil while its feature is not running.
+    private let metadata: @MainActor () -> ReaderMetadataFeature?
     let controller: PlaybackController
-    init(_ context: FeatureContext, controller: PlaybackController, access: ReaderLocalAccessFeature, metadata: ReaderMetadataFeature) {
+    init(_ context: FeatureContext, controller: PlaybackController, access: ReaderLocalAccessFeature,
+         metadata: @escaping @MainActor () -> ReaderMetadataFeature?) {
         self.context = context; self.controller = controller; self.access = access; self.metadata = metadata
     }
     func prepare(_ photo: PhotoItem, downloadOriginal: Bool,
                  resolve: @escaping @MainActor (PhotoItem) async throws -> PhotoItem) throws {
         guard let context else { throw CancellationError() }
         try context.checkActive()
+        guard let metadata = metadata() else { throw CompositionError("Media information is unavailable.") }
         let lease = photo.remote == nil ? try access.acquire([photo.url], rootID: photo.rootID) : nil
-        let metadata = metadata
         controller.prepare(photo, downloadOriginal: downloadOriginal, release: { lease?.release() }) { [weak context] photo in
             guard let context else { throw CancellationError() }
             try context.checkActive()
@@ -190,14 +192,15 @@ struct ThumbnailsFeature: Feature {
 struct MetadataFeature: Feature {
     @Constant var operations: ReaderMediaOperations
     @Need(ReaderServices.MediaSource.self) var source
-    @Offer(ReaderServices.Metadata.self) var metadata
     @Contribute(ReaderServices.MetadataSources.self) var sources
+
+    /// The plain reader's id among a place's metadata sources; the player reads video details through it.
+    static let plain = "metadata"
 
     func run(_ context: FeatureContext) async throws {
         let feature = ReaderMetadataFeature(context, source: source, operations: operations)
         try context.effect("metadata", cancel: { feature.cancel() }) { await feature.invalidate() }
-        metadata.set(feature)
-        try sources.add(feature, id: "metadata", order: 1)
+        try sources.add(feature, id: Self.plain, order: 1)
     }
 }
 
@@ -227,11 +230,19 @@ struct OriginalsFeature: Feature {
 struct PlaybackFeature: Feature {
     @Constant var controller: PlaybackController
     @Need(ReaderServices.LocalAccess.self) var access
-    @Need(ReaderServices.Metadata.self) var metadata
+    @Collect(ReaderServices.MetadataSources.self) var sources
     @Offer(ReaderServices.Playback.self) var playback
 
     func run(_ context: FeatureContext) async throws {
-        let feature = ReaderPlaybackFeature(context, controller: controller, access: access, metadata: metadata)
+        let sources = sources
+        let feature = ReaderPlaybackFeature(context, controller: controller, access: access,
+                                            metadata: { sources[MetadataFeature.plain] })
+        // The player reads video details through the plain metadata reader: when that reader goes, the video on show
+        // stops, and none is prepared until it comes back.
+        let reader = sources.observe { all in
+            if !all.contains(where: { $0.id == MetadataFeature.plain }) { feature.stop() }
+        }
+        try context.effect("metadata reader", cancel: { reader.cancel() }) {}
         try context.effect("player", cancel: { feature.stop() }) { await feature.finishStopping() }
         playback.set(feature)
     }
@@ -244,8 +255,11 @@ public final class ReaderMediaFeatures {
     private var runtime: FeatureRuntime?
     var thumbnails: ReaderThumbnailsFeature? { runtime?.service(ReaderServices.Thumbnails.self) }
     var remoteThumbnails: ReaderThumbnailsFeature? { runtime?.service(ReaderServices.Thumbnails.self, realm: remoteRealm) }
-    var metadata: ReaderMetadataFeature? { runtime?.service(ReaderServices.Metadata.self) }
-    var remoteMetadata: ReaderMetadataFeature? { runtime?.service(ReaderServices.Metadata.self, realm: remoteRealm) }
+    /// Each place's plain metadata reader, as its metadata feature gives it among the place's sources.
+    var metadata: ReaderMetadataFeature? { runtime?.contributions(ReaderServices.MetadataSources.self)[MetadataFeature.plain] }
+    var remoteMetadata: ReaderMetadataFeature? {
+        runtime?.contributions(ReaderServices.MetadataSources.self, realm: remoteRealm)[MetadataFeature.plain]
+    }
     var originals: ReaderOriginalsFeature? { runtime?.service(ReaderServices.Originals.self) }
     public var canResolveOriginal: Bool { originals?.isActive == true }
     public init() { operations = ReaderMediaOperations() }

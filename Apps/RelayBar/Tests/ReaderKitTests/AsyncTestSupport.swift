@@ -42,7 +42,7 @@ actor KeyedGate {
 extension LibraryStore {
   /// The Settings switch, as the reader's settings make it; a failure is shown as the reader shows one.
   func setShowsRemoteFolders(_ value: Bool) async {
-    do { try previews.preferences.setShowsRemoteFolders(value); await previews.runtime.settled() }
+    do { try await previews.preferences.setShowsRemoteFolders(value); await previews.runtime.settled() }
     catch { errorMessage = error.localizedDescription }
   }
 }

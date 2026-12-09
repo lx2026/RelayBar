@@ -18,7 +18,7 @@ import Testing
     readerPlugins: MobileComposition.readerPlugins + [SampleKindPlugin.plugin], keys: DemoKeys()
   ) { _, _, _ in demo }
   let profile = try await demo.install(in: core)
-  let demand = try #require(core.runtime.service(Demand.self))
+  let demand = core.demand
   let readers = core.runtime.port(Readers.self, realm: profile.realm)
   demand.show(profile.id, in: UUID())
   for await ready in readers.$value.map({ @Sendable in $0 != nil }).values where ready { break }

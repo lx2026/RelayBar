@@ -11,9 +11,9 @@ public enum PaperAppearance {
         group: "Appearance"
     )
 
-    /// Paper while the plugin is on, standard otherwise.
-    public static func form(_ choices: PluginChoices) -> HouseForm {
-        choices.isEnabled(plugin) ? .paper : .standard
+    /// Paper where the tree mounts the plugin's nodes outside every realm, standard otherwise.
+    public static func form(_ placements: [PluginPlacement]) -> HouseForm {
+        placements.isActive(plugin, in: nil) ? .paper : .standard
     }
 
     /// The app's Paper Appearance in its tree: `paper-appearance`, drawing paper while the plugin is on and, as its
@@ -37,11 +37,11 @@ public enum PaperAppearance {
         }
     }
 
-    /// Draws the saved choice before the app's first window, ahead of the tree's first load. Later changes come
-    /// from the `paper-appearance` node.
+    /// Draws, before the app's first window and ahead of the tree's first load, the form the tree's
+    /// `paper-appearance` node will draw: read from where the tree places the plugin. Later changes come from the node.
     @MainActor
-    public static func prepare(_ choices: PluginChoices) {
-        HousePalette.apply(form(choices))
+    public static func prepare(_ placements: [PluginPlacement]) {
+        HousePalette.apply(form(placements))
     }
 }
 

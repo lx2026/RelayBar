@@ -167,14 +167,16 @@ final class PromptSearchTests: XCTestCase {
         let composition = ReaderComposition(remoteSession: session)
         try await composition.start()
         let feature = try SearchSourceProbe(composition.runtime, realm: "remote", "prompt-search")
-        XCTAssertEqual(feature.source.places, [.host], "Each world has its own source")
+        let local = try SearchSourceProbe(composition.runtime, "prompt-search")
+        XCTAssertNotEqual(feature.contributor, local.contributor, "Each world has its own instance")
         let read = try await feature.read(photos[0])
         XCTAssertEqual(read?.text, "golden harbor")
         XCTAssertEqual(read?.isComplete, true)
         let pending = Task { try await feature.read(photos[1]) }
         try await gate.waitFor()
         session.withdraw()
-        XCTAssertFalse(feature.isGiven)
+        XCTAssertFalse(feature.isActive)
+        XCTAssertTrue(local.isActive, "This Mac's instance goes on")
         await gate.releaseAll()
         do {
             _ = try await pending.value
@@ -241,8 +243,8 @@ final class PromptSearchTests: XCTestCase {
             try await composition.exclude("remote/prompt-search", true)
             unloaded = true
         }
-        for _ in 0..<500 where feature.isGiven { try await Task.sleep(for: .milliseconds(10)) }
-        XCTAssertFalse(feature.isGiven)
+        for _ in 0..<500 where feature.isActive { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertFalse(feature.isActive)
         XCTAssertFalse(unloaded, "The feature finished unloading while a read was still running")
         await gate.release()
         do {

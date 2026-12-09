@@ -28,20 +28,25 @@ public final class SubtreeMount {
 
     public func set(@FeatureTreeBuilder _ nodes: () -> [FeatureNode]) throws { try set(nodes()) }
 
-    /// The status of every feature in the subtree.
-    public var statuses: [FeatureStatus] { runtime?.statuses(under: path) ?? [] }
+    /// The status of every feature this subtree set: not the owner's nodes at its place, nor a nested subtree's. Empty
+    /// once a later mount at the same place has replaced this one.
+    public var statuses: [FeatureStatus] {
+        guard let runtime, runtime.isCurrent(self) else { return [] }
+        return runtime.statuses(ofMount: path ?? "")
+    }
 
     /// Reports each failed or stuck feature of the subtree once, with its reason, until it recovers.
     public func reportFailures(_ report: @escaping @MainActor (_ id: String, _ reason: String) -> Void) -> AnyCancellable {
-        runtime?.reportFailures(under: path, report) ?? AnyCancellable {}
+        runtime?.reportFailures(ofMount: path ?? "", report) ?? AnyCancellable {}
     }
 
-    /// Takes the subtree out and waits for it to unload, never longer than `deadline`. Returns what did not finish.
+    /// Takes the subtree out and waits for it to unload, never longer than `deadline`. Returns what did not finish. A
+    /// subtree a later mount replaced has nothing of its own left, and returns nothing.
     @discardableResult
     public func unmount(within deadline: Duration = .seconds(20)) async -> [FeatureStatus] {
-        guard let runtime else { return [] }
+        guard let runtime, runtime.isCurrent(self) else { return [] }
         do { try set([]) } catch { return statuses }
-        await runtime.settled(within: deadline)
+        await runtime.settled(ofMount: path ?? "", within: deadline)
         return statuses.filter { if case .pending = $0.phase { return false }; return true }
     }
 }

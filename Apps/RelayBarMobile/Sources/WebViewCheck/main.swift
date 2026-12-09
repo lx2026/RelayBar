@@ -160,9 +160,9 @@
       directory: root, cache: root.appending(path: "cache"), readerPlugins: MobileComposition.readerPlugins, keys: DemoKeys()
     ) { _, _, _ in demo }
     let host = try await demo.install(in: core)
-    let prefs = core.runtime.service(Profiles.self)!
+    let prefs = core.profiles
     try prefs.update { $0.set(networkPlugin, for: host.id, enabled: true) }
-    core.runtime.service(Demand.self)?.show(host.id, in: UUID())
+    core.demand.show(host.id, in: UUID())
     // Demand can mount the host session on a later turn after the preferences graph settles.
     let ready = ContinuousClock.now + .seconds(5)
     while core.runtime.service(NetworkAccess.self, realm: host.realm) == nil, ContinuousClock.now < ready {

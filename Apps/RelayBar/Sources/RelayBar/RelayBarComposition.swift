@@ -228,14 +228,15 @@ final class RelayBarComposition: ObservableObject {
         }
         runtime.$statuses.sink { [weak self] _ in self?.updates.refresh() }.store(in: &observations)
         readerWindow.onClose = { [weak self] in self?.readerWindowClosed() }
-        // The saved Paper Appearance applies before the first window; each later choice is applied by its node.
-        PaperAppearance.prepare(preferences.peek()?.plugins ?? preferences.value.plugins)
+        // Paper Appearance as the tree will place it applies before the first window; each later change is applied by
+        // its node.
+        PaperAppearance.prepare(tree(preferences.peek() ?? preferences.value).pluginPlacements)
     }
 
     /// The whole tree, decided in one place from what the user chose and what is open.
     @FeatureTreeBuilder
-    private func tree() -> [FeatureNode] {
-        let environment = environment, chosen = preferences.value
+    private func tree(_ document: RelayBarPreferences? = nil) -> [FeatureNode] {
+        let environment = environment, chosen = document ?? preferences.value
         FeatureNode("tunnels") { TunnelsFeature(environment: environment) }
         FeatureNode("tunnels.retry-limit") { RetryLimitSetting(limit: chosen.retryLimit) }
         FeatureNode.plugin(RelayPlugins.recovery, enabled: chosen.plugins.isEnabled(RelayPlugins.recovery)) {

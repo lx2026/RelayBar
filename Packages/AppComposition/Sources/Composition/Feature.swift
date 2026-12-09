@@ -151,6 +151,8 @@ public struct FeatureNode {
     let kind: Kind
     /// Under a plugin node: whether this child belongs to the plugin or to its fallback.
     var role: Role?
+    /// Set by the runtime on the top nodes of a mounted subtree: the place it hangs from ("" at the root).
+    var mount: String?
     var children: [FeatureNode]
 
     public init<F: Feature>(_ id: String, isolating: [any CompositionKey.Type] = [],
@@ -209,6 +211,13 @@ public struct PluginPlacement: Equatable, Sendable {
 
     public init(plugin: PluginDescriptor, realm: String?, isEnabled: Bool, isActive: Bool) {
         self.plugin = plugin; self.realm = realm; self.isEnabled = isEnabled; self.isActive = isActive
+    }
+}
+
+extension Array where Element == PluginPlacement {
+    /// Whether these placements mount the plugin's nodes in `realm` (nil outside every realm).
+    public func isActive(_ plugin: PluginDescriptor, in realm: String?) -> Bool {
+        contains { $0.plugin.id == plugin.id && $0.realm == realm && $0.isActive }
     }
 }
 

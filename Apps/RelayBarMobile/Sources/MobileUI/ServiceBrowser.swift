@@ -142,7 +142,7 @@ import WebKit
     self.saveTitle = saveTitle
     reason = ""
     do {
-      guard let prefs = core.runtime.service(Profiles.self) else { throw CancellationError() }
+      let prefs = core.profiles
       if let name = address.destination {
         guard let network = core.runtime.service(NetworkAccess.self, realm: profile.realm) else {
           throw CompositionError("Turn on " + networkPlugin.title)
@@ -150,7 +150,7 @@ import WebKit
         let endpoint = Destination(name: name, port: address.port)
         let (id, view) = try await network.open(address) { [weak self] _ in
           guard let self else { return .refuse }
-          return await self.approve(endpoint, profile: profile, prefs: prefs, revision: current)
+          return await self.approve(endpoint, network: network, profile: profile, prefs: prefs, revision: current)
         }
         guard revision == current, !Task.isCancelled else {
           await network.close(id)
@@ -198,19 +198,16 @@ import WebKit
     }
   }
   private func approve(
-    _ endpoint: Destination, profile: Profile, prefs: PreferenceStore<Preferences>, revision: UUID
+    _ endpoint: Destination, network: HostNetwork, profile: Profile, prefs: PreferenceStore<Preferences>,
+    revision: UUID
   ) async -> ProxyApproval {
-    guard !Task.isCancelled, self.revision == revision,
-      prefs.value.enabled(networkPlugin, host: profile.id)
-    else { return .refuse }
+    guard !Task.isCancelled, self.revision == revision, network.active else { return .refuse }
     if allowedOnce == endpoint { return .allowOnce }
     if prefs.value.destinations?[profile.id]?.contains(endpoint) == true {
       return .allowAndRemember
     }
     let decision = await review.ask(.destination(endpoint))
-    guard !Task.isCancelled, self.revision == revision,
-      prefs.value.enabled(networkPlugin, host: profile.id)
-    else { return .refuse }
+    guard !Task.isCancelled, self.revision == revision, network.active else { return .refuse }
     switch decision {
     case .always:
       do {
@@ -497,7 +494,7 @@ struct ServicePage: View {
         browser.hide()
         return
       }
-      browser.redirect = prefs.value.enabled(networkPlugin, host: profile.id) ? redirect : nil
+      browser.redirect = core.runtime.service(NetworkAccess.self, realm: profile.realm) != nil ? redirect : nil
       await browser.start(
         core: core, profile: profile, address: address, generation: upstream.generation,
         routes: routes, requested: request,

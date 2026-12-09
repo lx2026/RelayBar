@@ -137,8 +137,8 @@
         identifier: id, title: "Downloading " + name, subtitle: "Reading from host")
       request.strategy = .fail
 
-      let demand = core.runtime.service(Demand.self)
-      demand?.show(profile, in: scene)
+      let demand = core.demand
+      demand.show(profile, in: scene)
       let observer = NotificationCenter.default.addObserver(
         forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main
       ) { _ in
@@ -146,7 +146,7 @@
       }
       defer {
         NotificationCenter.default.removeObserver(observer)
-        demand?.show(nil, in: scene)
+        demand.show(nil, in: scene)
         jobs[id] = nil
         BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: id)
       }

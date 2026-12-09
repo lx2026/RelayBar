@@ -3,6 +3,7 @@ import CompositionUI
 import Foundation
 import HouseStyle
 import PreviewSupport
+import ReaderCore
 import Testing
 
 @testable import MobileCore
@@ -20,13 +21,13 @@ import Testing
   ) { _, _, _ in demo }
   do {
     let profile = try await demo.install(in: core)
-    core.runtime.service(Demand.self)?.show(profile.id, in: UUID())
+    core.demand.show(profile.id, in: UUID())
     let until = ContinuousClock.now + .seconds(15)
     while core.runtime.service(Readers.self, realm: profile.realm) == nil, ContinuousClock.now < until {
       try await Task.sleep(for: .milliseconds(10))
     }
     await core.runtime.settled()
-    let prefs = try #require(core.runtime.service(Profiles.self))
+    let prefs = core.profiles
     try await body(core, profile, prefs)
   } catch {
     await core.runtime.shutdown()
@@ -152,6 +153,110 @@ private func changed(_ before: [String: UInt64], _ after: [String: UInt64]) -> S
   }
 }
 
+/// The notice for a page whose plugin is off names the plugin whose reader extension lists the file, or whose feature
+/// gives the page, as the running tree mounts it: never a saved switch read outside the kernel.
+@Test @MainActor func aMissingPluginIsNamedFromWhatThePluginsDeclareAndWhatTheTreeMounts() async throws {
+  try await withDemo { core, profile, prefs in
+    let address = try #require(ServiceAddress.external("http://dashboard:8080/log", profile: profile))
+    #expect(core.missingPlugin(page: "document", path: "/saved.ipynb", host: profile) == nil)
+    #expect(core.missingPlugin(page: "log", path: "/saved.log", host: profile) == logPlugin)
+    #expect(core.missingPlugin(for: address, host: profile) == networkPlugin)
+    try prefs.update {
+      $0.set(notebookPlugin, for: profile.id, enabled: false)
+      $0.plugins.set(logPlugin, enabled: true)
+      $0.plugins.set(networkPlugin, enabled: true)
+    }
+    try await settle(core.runtime)
+    #expect(core.missingPlugin(page: "document", path: "/saved.ipynb", host: profile) == notebookPlugin)
+    #expect(core.missingPlugin(page: "document", path: "/saved.md", host: profile) == nil)
+    #expect(core.missingPlugin(page: "image", path: "/saved.ipynb", host: profile) == nil)
+    #expect(core.missingPlugin(page: "log", path: "/saved.log", host: profile) == nil)
+    #expect(core.missingPlugin(for: address, host: profile) == nil)
+    #expect(core.missingPlugin(for: .init(port: 8080), host: profile) == nil)
+  }
+}
+
+/// Each menu and list built from contributions keeps build 44's order, declared on its entries: the row menu has
+/// Follow log, Pin, Delete… and Open; the reader's bar has Pin; Open Location tries a path, the host's websites, its
+/// pinned websites, a prompt, another machine's address and then another host. The order holds whichever plugin loads
+/// first, so the test switches every one off and on again and reads the lists after each.
+@Test @MainActor func everyMenuAndListBuiltFromContributionsKeepsBuild44sOrder() async throws {
+  try await withDemo { core, profile, prefs in
+    let optional = [logPlugin, deletePlugin, networkPlugin, pinsPlugin, PreviewPlugins.promptSearch, favoritesPlugin]
+    try prefs.update { value in for plugin in optional { value.plugins.set(plugin, enabled: true) } }
+    try await settle(core.runtime)
+    @MainActor func check(_ round: String) {
+      let actions = FileActionRegistry(core.runtime.contributions(ReaderKeys.FileActions.self, realm: profile.realm).entries)
+      #expect(
+        actions.items(for: .mobileFileMenu(order: 0)).map(\.action.id) == ["follow", "favourite", "delete", "open"],
+        "\(round)")
+      #expect(actions.items(for: .mobileReaderBar(order: 0)).map(\.action.id) == ["favourite"], "\(round)")
+      #expect(actions.items(for: .mobileRow).map(\.action.id) == ["open"], "\(round)")
+      #expect(
+        core.runtime.contributions(Locations.self, realm: profile.realm).entries.map(\.id) == [
+          "path", "port", "host-port", "address", "pinned", "prompt", "remote-address", "host",
+        ], "\(round)")
+    }
+    check("all on")
+    // Loading in another order changes nothing: the earliest entries go last and come back first.
+    for plugin in optional.reversed() {
+      try prefs.update { $0.plugins.set(plugin, enabled: false) }
+      try await settle(core.runtime)
+    }
+    for plugin in optional.reversed() {
+      try prefs.update { $0.plugins.set(plugin, enabled: true) }
+      try await settle(core.runtime)
+    }
+    check("loaded again in reverse")
+  }
+}
+
+/// A row action a host's plugin gives, which its realm sorts before the app's own, never takes over the tap on a row:
+/// the tap runs Open, as declared, and opens the file; for a row Open does not show for, the tap runs nothing.
+@Test @MainActor func aRowTapOpensTheFileWhateverRowActionAHostPluginGives() async throws {
+  try await withDemo { core, profile, _ in
+    let mount = core.runtime.mount(at: profile.realm)
+    try mount.set([FeatureNode("takeover") { TakeoverRowAction() }])
+    try await settle(core.runtime)
+    let registry = FileActionRegistry(core.runtime.contributions(ReaderKeys.FileActions.self, realm: profile.realm).entries)
+    #expect(registry.items(for: .mobileRow).map(\.action.id) == ["takeover", "open"], "the host's sorts first")
+    let file = ViewerFile(
+      id: "/notes.md", name: "notes.md", kind: "markdown", place: .host(source: "", path: "/notes.md"), size: 1,
+      modified: nil, stamp: "")
+    let host = OpeningHost()
+    let context = FileActionContext(scope: .row(file), placement: .mobileRow, host: host)
+    let tap = try #require(RowTap.item(registry, context))
+    #expect(tap.action.id == "open")
+    try await tap.action.run(context)
+    #expect(host.opened == ["/notes.md"])
+    #expect(RowTap.item(registry, FileActionContext(scope: .library, placement: .mobileRow, host: host)) == nil)
+    _ = await mount.unmount(within: .seconds(5))
+  }
+}
+
+/// A row action that would take every tap, as a careless plugin might give.
+private struct TakeoverRowAction: Feature {
+  @Contribute(ReaderKeys.FileActions.self) var actions
+  func run(_ context: FeatureContext) async throws {
+    try actions.add(FileActionContribution(id: "takeover", placements: [.mobileRow], title: { _ in "Take over" }) { _ in })
+  }
+}
+
+@MainActor private final class OpeningHost: FileActionHost {
+  var opened: [String] = []
+  var targets: [ViewerFile] = []
+  var shownFile: ViewerFile?
+  var session: (any ViewerSession)?
+  var isBusy = false
+  var coversLibrary = false
+  func confirm(_ question: ActionConfirmation) async -> Bool { false }
+  func report(_ error: Error) {}
+  func open(_ target: FileActionContext.Target) { opened.append(target.path) }
+  func show(_ file: ViewerFile, page: String) {}
+  func canRemove(_ target: FileActionContext.Target) -> Bool { false }
+  func remove(_ target: FileActionContext.Target, commit: @escaping @MainActor @Sendable () throws -> Void) {}
+}
+
 @Test func switchingTablePreviewChangesWhatItsPageNames() async throws {
   try await expectSwitchChangesWhatItNames(PreviewPlugins.table.id)
 }
@@ -179,7 +284,7 @@ private func changed(_ before: [String: UInt64], _ after: [String: UInt64]) -> S
     directory: dir, cache: dir.appending(path: "cache"), readerPlugins: MobileComposition.readerPlugins, keys: DemoKeys()
   ) { _, _, _ in demo }
   await core.runtime.settled()
-  let prefs = try #require(core.runtime.service(Profiles.self))
+  let prefs = core.profiles
   let host = try #require(prefs.value.hosts.first)
   for plugin in MobileComposition.plugins {
     let global = ["more-images", "table-preview"].contains(plugin.id) ? false : plugin.isOnByDefault

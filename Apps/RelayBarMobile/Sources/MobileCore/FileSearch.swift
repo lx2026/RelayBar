@@ -234,22 +234,18 @@ package actor NameIndex {
   }
 
   // Place directories let an offline unpin remove every account/key version of that place.
-  static func prune(directory: URL, choices: Preferences) {
+  /// Keeps the index of each host in `keeping`, and of each of its folders there, and removes every other.
+  static func prune(directory: URL, keeping: [UUID: [String]]) {
     let fm = FileManager.default
     func children(_ url: URL) -> [URL] {
       (try? fm.contentsOfDirectory(at: url, includingPropertiesForKeys: nil)) ?? []
     }
     for host in children(directory) {
-      guard let id = UUID(uuidString: host.lastPathComponent),
-        choices.hosts.contains(where: { $0.id == id }),
-        choices.enabled(fileSearchPlugin, host: id)
-      else {
+      guard let id = UUID(uuidString: host.lastPathComponent), let roots = keeping[id] else {
         try? fm.removeItem(at: host)
         continue
       }
-      let keep = Set(
-        (choices.places(for: id).filter { $0.directory != false }.map(\.path)
-          + [choices.homeFolders?[id]].compactMap { $0 }).map(hash))
+      let keep = Set(roots.map(hash))
       for place in children(host) where !keep.contains(place.lastPathComponent) {
         try? fm.removeItem(at: place)
       }
@@ -679,11 +675,13 @@ struct SearchFilesFeature: Feature {
   let profile: Profile
   let directory: URL
   let home: String?
+  /// The host's pinned folders, kept only while Pinned Places' node runs in the realm.
   let places: [String]
+  @OptionalNeed(PinnedPlaces.self) var pinned
   /// While Data Saver is on, the index is not built until a search asks for it.
   @OptionalNeed(DataSaving.self) var saving
   @Need(SessionFiles.self) var source
-  @Need(Trust.self) var pins
+  @Constant var pins: PreferenceStore<[String: Identity]>
   @Offer(FileSearch.self) var search
   @Offer(Files.self) var files
   func run(_ context: FeatureContext) async throws {
@@ -704,7 +702,7 @@ struct SearchFilesFeature: Feature {
     }
     let index = NameIndex(
       files: source, directory: directory, profile: profile,
-      fingerprint: fingerprint, home: base, pins: places)
+      fingerprint: fingerprint, home: base, pins: pinned != nil ? places : [])
     try context.checkActive()
     try context.effect("File name index") { await index.stop() }
     await index.prepare(deferred: saving != nil)

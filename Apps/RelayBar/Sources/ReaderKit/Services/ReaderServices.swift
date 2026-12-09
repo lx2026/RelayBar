@@ -17,9 +17,8 @@ enum ReaderServices {
     // Isolated per realm.
     enum MediaSource: ServiceKey { typealias Value = ReaderMediaSource }
     enum Thumbnails: ServiceKey { typealias Value = ReaderThumbnailsFeature }
-    /// The place's own metadata reader, which the player also reads video details through.
-    enum Metadata: ServiceKey { typealias Value = ReaderMetadataFeature }
     /// Every metadata reader of a place, best first: on a host, RelayBar's helper reads images before the plain reader.
+    /// The plain reader, `metadata`, is the one the player reads video details through.
     enum MetadataSources: ContributionKey {
         typealias Entry = ReaderMetadataFeature
         static let inherits = false
@@ -43,7 +42,7 @@ enum ReaderServices {
     /// place's way to its files.
     enum Search: ServiceKey { typealias Value = ReaderSearchPlace }
     static let isolatedInRemoteRealm: [any CompositionKey.Type] = [
-        MediaSource.self, Thumbnails.self, Metadata.self, MetadataSources.self, PreviewFormats.self, PlaybackFormats.self,
+        MediaSource.self, Thumbnails.self, MetadataSources.self, PreviewFormats.self, PlaybackFormats.self,
         ReaderKeys.SearchTextSources.self, Search.self, MoreImageFormats.self, RenderedFormats.self, CommentStores.self
     ]
     /// More Image Formats' extra image extensions, in the place where it is on.

@@ -78,9 +78,9 @@ private struct FakeConnection: HostConnection {
   }
   do {
     await core.runtime.settled()
-    let prefs = try #require(core.runtime.service(Profiles.self))
+    let prefs = core.profiles
     let profile = Profile(host: "example.invalid", account: "reader")
-    let pins = try #require(core.runtime.service(Trust.self))
+    let pins = core.trust
     try pins.update {
       $0[profile.id.uuidString] = .init(algorithm: "test", fingerprint: "test-pin")
     }
@@ -88,7 +88,7 @@ private struct FakeConnection: HostConnection {
       $0.hosts.append(profile)
       $0.lastHost = profile.id
     }
-    let demand = try #require(core.runtime.service(Demand.self))
+    let demand = core.demand
     let first = UUID()
     let second = UUID()
     #expect(core.runtime.status(profile.realm) == nil)
@@ -122,7 +122,7 @@ private struct FakeConnection: HostConnection {
     let restart = try MobileComposition(directory: folder, cache: folder.appending(path: "cache"), readerPlugins: MobileComposition.readerPlugins)
     do {
       await restart.runtime.settled()
-      let history = try #require(restart.runtime.service(Profiles.self)?.value.history)
+      let history = restart.profiles.value.history
       #expect(history.count == 1 && history[0].position == position)
       #expect(try await restart.savedDocument(doc.path, profile: profile)?.title == "Modified")
       try await restart.cache.clear(profile.id)
@@ -226,12 +226,12 @@ private struct FakeConnection: HostConnection {
     let scene = UUID()
     do {
       await core.runtime.settled()
-      let prefs = try #require(core.runtime.service(Profiles.self))
+      let prefs = core.profiles
       try prefs.update {
         $0.hosts.append(profile)
         $0.lastHost = profile.id
       }
-      core.runtime.service(Demand.self)?.show(profile.id, in: scene)
+      core.demand.show(profile.id, in: scene)
       let auth = try await waitFor {
         core.runtime.service(AuthenticationPort.self, realm: profile.realm)
       }
@@ -307,10 +307,10 @@ private struct FakeConnection: HostConnection {
     let restart = try MobileComposition(directory: store, cache: cache, readerPlugins: MobileComposition.readerPlugins, keys: keys)
     do {
       await restart.runtime.settled()
-      let restored = try #require(restart.runtime.service(Profiles.self)?.value)
+      let restored = restart.profiles.value
       #expect(restored.lastHost == profile.id)
       let visit = try #require(restored.history.first)
-      restart.runtime.service(Demand.self)?.show(restored.lastHost, in: scene)
+      restart.demand.show(restored.lastHost, in: scene)
       let next = try await waitFor { restart.runtime.service(Readers.self, realm: profile.realm) }
       #expect(try await next.open(visit.path).title == visit.title)
     } catch {
@@ -452,9 +452,9 @@ private struct FakeConnection: HostConnection {
   }
   do {
     let profile = try await demo.install(in: core)
-    core.runtime.service(Demand.self)?.show(profile.id, in: UUID())
+    core.demand.show(profile.id, in: UUID())
     let reader = try await waitFor { core.runtime.service(Readers.self, realm: profile.realm) }
-    let prefs = try #require(core.runtime.service(Profiles.self))
+    let prefs = core.profiles
     let doc = try await reader.open(DemoHost.image)
     #expect(doc.details["Prompt"]?.contains("poster") == true)
     let locations = core.runtime.contributions(Locations.self, realm: profile.realm)
@@ -496,7 +496,7 @@ private struct FakeConnection: HostConnection {
     }
     await core.runtime.settled()
     #expect(core.runtime.service(PaperSurface.self) == .standard)
-    #expect(prefs.value.places(for: profile.id).isEmpty)
+    #expect(core.runtime.service(PinnedPlaces.self, realm: profile.realm) == nil)
     #expect(!locations.entries.contains { $0.id == "prompt" })
     #expect(!actions.entries.contains { $0.id == "favourite" })
     #expect(core.runtime.service(ThumbnailLimit.self, realm: profile.realm) == nil)
@@ -635,7 +635,7 @@ private struct FakeConnection: HostConnection {
   let core = try MobileComposition(
     directory: folder, cache: folder.appending(path: "cache"), readerPlugins: MobileComposition.readerPlugins, keys: DemoKeys())
   await core.runtime.settled()
-  let prefs = try #require(core.runtime.service(Profiles.self))
+  let prefs = core.profiles
   #expect(prefs.value.places(for: host).map(\.path) == ["/notes/a.md", "/notes/b.md"])
   #expect(prefs.value.favourites == nil)
   let reopened = PreferenceStore(url: store.url, initial: Preferences())

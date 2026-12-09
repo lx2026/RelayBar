@@ -7,9 +7,6 @@ import HouseStyle
 import PreviewSupport
 import WebKit
 
-package enum Profiles: ServiceKey { package typealias Value = PreferenceStore<Preferences> }
-enum Trust: ServiceKey { typealias Value = PreferenceStore<[String: Identity]> }
-package enum Keys: ServiceKey { package typealias Value = any KeyProvider }
 package enum AuthenticationPort: ServiceKey { package typealias Value = SignIn }
 enum Session: ServiceKey { typealias Value = any HostConnection }
 package enum Files: ServiceKey { package typealias Value = any RemoteFiles }
@@ -21,13 +18,17 @@ enum PreviewFormats: ContributionKey {
   typealias Entry = PreviewFormat<ReadRequest, ReadDocument>
   static let inherits = false
 }
-/// Collects a place's preview formats into the registry it offers.
+/// Collects a place's preview formats into the registry it offers. The registry stops following them as the feature
+/// goes, so a reload leaves no observer behind on the place's collection.
 struct PreviewFormatsFeature: Feature {
   @Collect(PreviewFormats.self) var formats
   @Offer(Formats.self) var registry
-  func run(_ context: FeatureContext) async throws { registry.set(FilePreviewRegistry(formats)) }
+  func run(_ context: FeatureContext) async throws {
+    let made = FilePreviewRegistry(formats)
+    try context.effect("Preview registry", cancel: { made.stopFollowing() }) {}
+    registry.set(made)
+  }
 }
-package enum Demand: ServiceKey { package typealias Value = SceneDemand }
 /// What features give a host's workspace: its page kinds, start sections and the places typed text can go. Its file
 /// actions are ReaderCore's `ReaderKeys.FileActions`, as on the Mac. A host's realm sees its own first, then the app's.
 package enum Pages: ContributionKey { package typealias Entry = PageKind }
@@ -41,16 +42,6 @@ package enum Location: Equatable {
   case otherService(Profile, ServiceAddress)
   case service(ServiceAddress)
 }
-struct Provide<K: ServiceKey>: Feature {
-  @Constant var value: K.Value
-  @Offer<K> var port: Slot<K.Value>
-  init(_ key: K.Type, _ value: K.Value) {
-    _value = Constant(wrappedValue: value)
-    _port = Offer(key)
-  }
-  func run(_ context: FeatureContext) async throws { port.set(value) }
-}
-
 package typealias ConnectionFactory =
   @MainActor (Profile, SignIn, any KeyProvider) -> any HostConnection
 
@@ -60,9 +51,9 @@ struct SessionFeature: Feature {
   @Constant var policy: TransferPolicy
   let attempt: Int
   @Constant var factory: ConnectionFactory
-  @Need(Trust.self) var pins
-  @Need(Profiles.self) var profiles
-  @Need(Keys.self) var keys
+  @Constant var pins: PreferenceStore<[String: Identity]>
+  @Constant var profiles: PreferenceStore<Preferences>
+  @Constant var keys: any KeyProvider
   @Offer(WebUpstream.self) var upstream
   @Offer(Session.self) var connected
   @Offer(AuthenticationPort.self) var auth
@@ -173,11 +164,11 @@ package let dataSaverPlugin = PluginDescriptor(
   group: "Network")
 
 /// More Image Formats' extensions, offered while the plugin is on; `formats` reads them as an optional need.
-enum MoreImageFormats: ServiceKey { typealias Value = Set<String> }
+package enum MoreImageFormats: ServiceKey { package typealias Value = Set<String> }
 /// Offered while Table Preview is on; `formats` then leaves delimited files to the table format.
-enum TablePreview: ServiceKey { typealias Value = Set<String> }
+package enum TablePreview: ServiceKey { package typealias Value = Set<String> }
 /// Offered while Data Saver is on; a host's files and file search read it as an optional need.
-enum DataSaving: ServiceKey { typealias Value = TransferPolicy }
+package enum DataSaving: ServiceKey { package typealias Value = TransferPolicy }
 
 /// More Image Formats in a realm: marks its kind addition on there, offering the extensions the addition declares,
 /// statically, to the realm's built-in formats.
@@ -245,10 +236,11 @@ struct ReaderFeature: Feature {
   let profile: Profile
   @Constant var cache: DocumentCache
   @Constant var kinds: KindCatalog
+  @Constant var place: RealmServices
   @Need(Files.self) var files
   @Collect(DocumentObservers.self) var observers
-  @Need(Profiles.self) var preferences
-  @Need(Trust.self) var pins
+  @Constant var preferences: PreferenceStore<Preferences>
+  @Constant var pins: PreferenceStore<[String: Identity]>
   @Need(Formats.self) var formats
   @Offer(Readers.self) var readers
   func run(_ context: FeatureContext) async throws {
@@ -259,7 +251,7 @@ struct ReaderFeature: Feature {
       .init(
         files: files, cache: cache, registry: formats, profile: profile, identity: identity,
         prefs: preferences,
-        observers: observers, context: context, kinds: kinds))
+        observers: observers, context: context, kinds: kinds, place: place))
   }
 }
 
@@ -277,7 +269,16 @@ struct ReaderFeature: Feature {
   private let pins: PreferenceStore<[String: Identity]>
   private let keys: any KeyProvider
   package let cache: DocumentCache
-  private let demand = SceneDemand()
+  /// Which host each scene shows; the tree mounts a realm for each host on show.
+  package let demand = SceneDemand()
+  /// Where the running tree mounts each plugin, for screens that follow a plugin coming or going.
+  package private(set) lazy var mounted = MountedPlugins(runtime)
+  /// The preference document, which the app's features are handed as a constant.
+  package var profiles: PreferenceStore<Preferences> { preferences }
+  /// The pinned host identities, handed to the features that connect.
+  package var trust: PreferenceStore<[String: Identity]> { pins }
+  /// The device's SSH key, handed to the features that connect.
+  package var keyProvider: any KeyProvider { keys }
   private let searchDirectory: URL
   private let factory: ConnectionFactory
   private var attempts: [UUID: Int] = [:]
@@ -289,6 +290,8 @@ struct ReaderFeature: Feature {
   package static let readerPlugins: [ReaderPlugin] = BuiltInKinds.plugins
   /// The catalog of the mounted reader plugins' kinds, handed to each host's reader.
   package let kinds: KindCatalog
+  /// The reader plugins this composition mounts.
+  package let readerPlugins: [ReaderPlugin]
   nonisolated package static let plugins: [PluginDescriptor] = [
     notebookPlugin, tablePlugin, scriptsPlugin, pinsPlugin, moreImagesPlugin, favoritesPlugin,
     PreviewPlugins.promptSearch, fileSearchPlugin, logPlugin, localhostPlugin, networkPlugin, labelsPlugin,
@@ -322,6 +325,7 @@ struct ReaderFeature: Feature {
     factory: @escaping ConnectionFactory = TransportConnection.init
   ) throws {
     kinds = readerPlugins.catalog
+    self.readerPlugins = readerPlugins
     preferences = PreferenceStore(
       url: directory.appendingPathComponent("preferences.json"), initial: Preferences()
     ) { value in
@@ -337,17 +341,19 @@ struct ReaderFeature: Feature {
     self.cache = DocumentCache(directory: cache)
     self.factory = factory
     try preferences.load()
-    // The saved form is drawn before the first scene; later changes come from the `paper-appearance` node.
-    PaperAppearance.prepare(preferences.value.plugins)
+    // The form the tree's `paper-appearance` node will draw is drawn before the first scene; later changes come from
+    // the node.
+    PaperAppearance.prepare(placements(hosts: [], choices: preferences.value))
     if preferences.value.favourites != nil { try preferences.update { $0.migratePlaces() } }
     try pins.load()
-    preferences.$value.combineLatest(pins.$value).map { prefs, identities in
-      Set(
+    preferences.$value.combineLatest(pins.$value).map { [weak self] prefs, identities in
+      guard let self else { return [] }
+      let placed = placements(hosts: prefs.hosts, choices: prefs)
+      return Set(
         prefs.hosts.flatMap { host -> [CacheIdentity] in
           guard let identity = identities[host.id.uuidString] else { return [] }
-          let pins =
-            prefs.enabled(pinsPlugin, host: host.id)
-            ? prefs.pinnedServices?[host.id] ?? [] : []
+          // Pinned websites keep their pictures where Pinned Websites' node is mounted for the host.
+          let pins = placed.isActive(pinsPlugin, in: host.realm) ? prefs.pinnedServices?[host.id] ?? [] : []
           return (pins + (prefs.serviceTabs?[host.id] ?? [])).compactMap {
             Self.pictureKey($0, host, identity)
           }
@@ -396,7 +402,7 @@ struct ReaderFeature: Feature {
 
   private func rebuild(_ visible: [UUID: UUID], choices: Preferences? = nil) throws {
     let choices = choices ?? preferences.value
-    NameIndex.prune(directory: searchDirectory, choices: choices)
+    NameIndex.prune(directory: searchDirectory, keeping: searchRoots(choices))
     let hosts = choices.hosts.filter { visible.values.contains($0.id) }.map { profile in
       // Internet permission belongs to the HTML reader. Updating it must not restart SSH.
       var connection = profile
@@ -409,24 +415,42 @@ struct ReaderFeature: Feature {
   /// Where the tree places each plugin, read from the tree for one host without running it: so the Plugins screens
   /// know a plugin is chosen per host while no host's realm is mounted.
   private var declaredPlacements: [PluginPlacement] {
-    tree(hosts: [Profile(host: "host", account: "account")], choices: Preferences()).pluginPlacements
+    placements(hosts: [Profile(host: "host", account: "account")], choices: Preferences())
   }
 
-  /// The whole tree, decided in one place from the choices and the hosts on show.
+  /// Where the app's tree would place each plugin for `hosts` under `choices`, and whether it would mount the plugin's
+  /// nodes there: read from the tree itself, without running it. What a host whose realm is not live would have.
+  package func placements(hosts: [Profile], choices: Preferences) -> [PluginPlacement] {
+    tree(hosts: hosts, choices: choices).pluginPlacements
+  }
+
+  /// The folders each host's name index keeps: its home folder and, where Pinned Places is mounted for it, its pinned
+  /// folders; a host where File Search is not mounted keeps none.
+  func searchRoots(_ choices: Preferences) -> [UUID: [String]] {
+    let placed = placements(hosts: choices.hosts, choices: choices)
+    var roots: [UUID: [String]] = [:]
+    for host in choices.hosts where placed.isActive(fileSearchPlugin, in: host.realm) {
+      let pinned = placed.isActive(favoritesPlugin, in: host.realm) ? choices.places(for: host.id) : []
+      roots[host.id] = pinned.filter { $0.directory != false }.map(\.path)
+        + [choices.homeFolders?[host.id]].compactMap { $0 }
+    }
+    return roots
+  }
+
+  /// The whole tree, decided in one place from the choices and the hosts on show. Each plugin's choice is read here
+  /// alone, as where its nodes are placed.
   @FeatureTreeBuilder
   private func tree(hosts: [Profile], choices: Preferences) -> [FeatureNode] {
-    let (preferences, pins, keys, demand, cache, factory, attempts) = (
-      self.preferences, self.pins, self.keys, self.demand, self.cache, self.factory, self.attempts
+    let (preferences, pins, keys, cache, factory, attempts) = (
+      self.preferences, self.pins, self.keys, self.cache, self.factory, self.attempts
     )
+    let kinds = self.kinds
+    let runtime = self.runtime
     let searchDirectory = self.searchDirectory
     let moreImages = kinds.extensions(addedBy: moreImagesPlugin.id)
     let states = states
     let policy = policy
       PaperAppearance.node(enabled: choices.plugins.isEnabled(PaperAppearance.plugin))
-      FeatureNode("profiles") { Provide(Profiles.self, preferences) }
-      FeatureNode("trust") { Provide(Trust.self, pins) }
-      FeatureNode("keys") { Provide(Keys.self, keys) }
-      FeatureNode("scene-demand") { Provide(Demand.self, demand) }
       FeatureNode("preview-formats") { PreviewFormatsFeature() }
       FeatureNode("built-in-entries") { BuiltInEntries() }
       FeatureNode("formats") { FormatFeature() }
@@ -443,7 +467,6 @@ struct ReaderFeature: Feature {
         FeatureNode("reader.scripts") { HTMLScriptsFeature() }
       }
       for host in hosts {
-        let on = { (plugin: PluginDescriptor) in choices.enabled(plugin, host: host.id) }
         FeatureNode.realm(
           host.realm,
           isolating: [
@@ -454,68 +477,72 @@ struct ReaderFeature: Feature {
             WebRoutes.self, WebUpstream.self, PinnedServices.self, ServiceLabellers.self,
           ]
         ) {
-          PaperAppearance.hostNode(enabled: on(PaperAppearance.plugin))
+          PaperAppearance.hostNode(enabled: choices.enabled(PaperAppearance.plugin, host: host.id))
           FeatureNode("preview-formats") { PreviewFormatsFeature() }
           FeatureNode("formats") { FormatFeature() }
-          FeatureNode.plugin(moreImagesPlugin, enabled: on(moreImagesPlugin)) {
+          FeatureNode.plugin(moreImagesPlugin, enabled: choices.enabled(moreImagesPlugin, host: host.id)) {
             FeatureNode("preview.more-images") { MoreImagesFeature(extensions: moreImages) }
           }
-          FeatureNode.plugin(notebookPlugin, enabled: on(notebookPlugin)) {
+          FeatureNode.plugin(notebookPlugin, enabled: choices.enabled(notebookPlugin, host: host.id)) {
             FeatureNode("preview.notebook") { PluginFormatFeature(format: .notebook) }
           }
-          FeatureNode.plugin(tablePlugin, enabled: on(tablePlugin)) {
+          FeatureNode.plugin(tablePlugin, enabled: choices.enabled(tablePlugin, host: host.id)) {
             FeatureNode("preview.table") { TableFormatFeature() }
           }
-          FeatureNode.plugin(scriptsPlugin, enabled: on(scriptsPlugin)) {
+          FeatureNode.plugin(scriptsPlugin, enabled: choices.enabled(scriptsPlugin, host: host.id)) {
             FeatureNode("reader.scripts") { HTMLScriptsFeature() }
           }
-          FeatureNode.plugin(deletePlugin, enabled: on(deletePlugin)) {
+          FeatureNode.plugin(deletePlugin, enabled: choices.enabled(deletePlugin, host: host.id)) {
             FeatureNode("actions.remove") { DeleteFeature() }
           }
-          FeatureNode.plugin(logPlugin, enabled: on(logPlugin)) {
+          FeatureNode.plugin(logPlugin, enabled: choices.enabled(logPlugin, host: host.id)) {
             FeatureNode("pages.follow") { LogFeature() }
           }
-          FeatureNode.plugin(networkPlugin, enabled: on(networkPlugin)) {
-            FeatureNode("routes.network") { NetworkFeature(profile: host) }
+          FeatureNode.plugin(networkPlugin, enabled: choices.enabled(networkPlugin, host: host.id)) {
+            FeatureNode("routes.network") { NetworkFeature(profile: host, preferences: preferences) }
           }
           FeatureNode("direct") { RouteFeature(route: .direct) }
           FeatureNode("private-name") { RouteFeature(route: .privateName) }
           FeatureNode("file-locations") { PathResolverFeature() }
-          FeatureNode("service-locations") { ServiceResolvers(profile: host) }
-          FeatureNode.plugin(localhostPlugin, enabled: on(localhostPlugin)) {
+          FeatureNode("service-locations") { ServiceResolvers(preferences: preferences, profile: host) }
+          FeatureNode.plugin(localhostPlugin, enabled: choices.enabled(localhostPlugin, host: host.id)) {
             FeatureNode("exact-localhost") { RouteFeature(route: .localhost) }
           }
-          FeatureNode.plugin(pinsPlugin, enabled: on(pinsPlugin)) {
-            FeatureNode("services.pins") { PinFeature(profile: host) }
+          FeatureNode.plugin(pinsPlugin, enabled: choices.enabled(pinsPlugin, host: host.id)) {
+            FeatureNode("services.pins") { PinFeature(profile: host, preferences: preferences) }
           }
-          FeatureNode.plugin(labelsPlugin, enabled: on(labelsPlugin)) {
+          FeatureNode.plugin(labelsPlugin, enabled: choices.enabled(labelsPlugin, host: host.id)) {
             FeatureNode("service-labels") { TitleFeature() }
           }
-          FeatureNode.plugin(favoritesPlugin, enabled: on(favoritesPlugin)) {
-            FeatureNode("saved-files") { FavouritesFeature(host: host.id) }
+          FeatureNode.plugin(favoritesPlugin, enabled: choices.enabled(favoritesPlugin, host: host.id)) {
+            FeatureNode("saved-files") { FavouritesFeature(host: host.id, preferences: preferences) }
           }
-          FeatureNode.plugin(PreviewPlugins.promptSearch, enabled: on(PreviewPlugins.promptSearch)) {
-            FeatureNode("prompt-search") { PromptSearchFeature(host: host.id) }
+          FeatureNode.plugin(PreviewPlugins.promptSearch, enabled: choices.enabled(PreviewPlugins.promptSearch, host: host.id)) {
+            FeatureNode("prompt-search") { PromptSearchFeature(host: host.id, preferences: preferences) }
           }
-          FeatureNode.plugin(dataSaverPlugin, enabled: on(dataSaverPlugin)) {
+          FeatureNode.plugin(dataSaverPlugin, enabled: choices.enabled(dataSaverPlugin, host: host.id)) {
             FeatureNode("thumbnail-budget") { ThumbnailPolicyFeature(policy: policy) }
           }
           FeatureNode("session") {
             SessionFeature(
               profile: host, states: states, policy: policy, attempt: attempts[host.id, default: 0],
-              factory: factory)
+              factory: factory, pins: pins, profiles: preferences, keys: keys)
           }
           FeatureNode("files") { FileFeature(policy: policy, host: host.id, states: states) }
-          FeatureNode.plugin(fileSearchPlugin, enabled: on(fileSearchPlugin)) {
+          FeatureNode.plugin(fileSearchPlugin, enabled: choices.enabled(fileSearchPlugin, host: host.id)) {
             FeatureNode("search.files") {
               SearchFilesFeature(
                 profile: host, directory: searchDirectory, home: choices.homeFolders?[host.id],
-                places: choices.places(for: host.id).filter { $0.directory == true }.map(\.path))
+                places: choices.places(for: host.id).filter { $0.directory == true }.map(\.path), pins: pins)
             }
           } fallback: {
             FeatureNode("browse.files") { PlainFilesFeature() }
           }
-          FeatureNode("readers") { [kinds] in ReaderFeature(profile: host, cache: cache, kinds: kinds) }
+          FeatureNode("readers") {
+            ReaderFeature(
+              profile: host, cache: cache, kinds: kinds, place: RealmServices(runtime: runtime, realm: host.realm),
+              preferences: preferences, pins: pins)
+          }
         }
       }
   }
@@ -534,7 +561,7 @@ extension MobileComposition {
     runtime.forgetPorts(realm: profile.realm)
     try pins.update { $0[id.uuidString] = nil }
     try await cache.clear(id)
-    NameIndex.prune(directory: searchDirectory, choices: preferences.value)
+    NameIndex.prune(directory: searchDirectory, keeping: searchRoots(preferences.value))
     guard await WKWebsiteDataStore.allDataStoreIdentifiers.contains(id) else { return }
     // A page that has just closed, here or in another window, can hold the store for a moment.
     for attempt in 0..<30 {
@@ -548,7 +575,7 @@ extension MobileComposition {
     }
   }
 
-  /// The format a saved document is read as while its host has no live realm, by the host's own plugin choices.
+  /// The format a saved document is read as while its host has no live realm, by what the host's tree would mount.
   static func savedFormat(
     _ path: String, moreImages: Bool, tables: Bool, formats: FilePreviewRegistry<ReadRequest, ReadDocument>
   ) -> Format? {
@@ -575,10 +602,8 @@ extension MobileComposition {
           profile: profile.id, account: profile.account, fingerprint: identity.fingerprint,
           path: path))
     else { return nil }
-    guard preferences.value.missingPlugin(kind: "document", path: path, host: profile.id) == nil
-    else { return nil }
-    let form: HouseForm =
-      preferences.value.enabled(PaperAppearance.plugin, host: profile.id) ? .paper : .standard
+    guard missingPlugin(page: "document", path: path, host: profile) == nil else { return nil }
+    let form: HouseForm = mounts(PaperAppearance.plugin, host: profile) ? .paper : .standard
     var doc: ReadDocument
     if let selected = runtime.service(Formats.self, realm: profile.realm) {
       let preview = try await selected.open(
@@ -587,10 +612,10 @@ extension MobileComposition {
       doc = preview.content
       await preview.close()
     } else {
-      // With no live realm, use the saved host's effective format for the cached bytes.
+      // With no live realm, use the format the host's tree would give the cached bytes.
       let kind = Self.savedFormat(
-        path, moreImages: preferences.value.enabled(PreviewPlugins.moreImages, host: profile.id),
-        tables: preferences.value.enabled(tablePlugin, host: profile.id), formats: formats)
+        path, moreImages: mounts(PreviewPlugins.moreImages, host: profile),
+        tables: mounts(tablePlugin, host: profile), formats: formats)
       guard let kind, entry.data.count <= kind.descriptor.maximumBytes else { return nil }
       doc = try await kind.render(path: path, file: entry, form: form)
     }

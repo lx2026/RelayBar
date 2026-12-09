@@ -1,8 +1,5 @@
 import Foundation
 
-/// Where a search source reads: files on this Mac, files on a host.
-public enum SearchPlace: Hashable, Sendable { case local, host }
-
 /// A file as library search sees it: the file, and what it is to the files beside it.
 public struct SearchFile: Hashable, Sendable, Identifiable {
     public let file: ViewerFile
@@ -53,7 +50,6 @@ public struct SearchTextSourceContribution: Identifiable, Sendable {
     public let id: String
     /// Sources are read in this order.
     public let order: Int
-    public let places: Set<SearchPlace>
     /// Whether it reads this file at all: kind, size, archived, a companion.
     public let reads: @Sendable (SearchFile) -> Bool
     /// Differs whenever anything its text comes from has changed; a cached text with another stamp is read again.
@@ -63,11 +59,11 @@ public struct SearchTextSourceContribution: Identifiable, Sendable {
     /// A batch reader for one search, where the source reads several files at once; nil reads one at a time.
     public let batch: (@Sendable (any SearchTextAccess) -> SearchTextBatch)?
 
-    public init(id: String, order: Int, places: Set<SearchPlace>, reads: @escaping @Sendable (SearchFile) -> Bool,
+    public init(id: String, order: Int, reads: @escaping @Sendable (SearchFile) -> Bool,
                 stamp: @escaping @Sendable (SearchFile) -> String = { $0.file.stamp },
                 read: @escaping @Sendable (SearchFile, any SearchTextAccess) async throws -> SearchTextResult?,
                 batch: (@Sendable (any SearchTextAccess) -> SearchTextBatch)? = nil) {
-        self.id = id; self.order = order; self.places = places; self.reads = reads; self.stamp = stamp
+        self.id = id; self.order = order; self.reads = reads; self.stamp = stamp
         self.read = read; self.batch = batch
     }
 }

@@ -214,7 +214,8 @@ struct ReadRequest {
 @MainActor package struct Reader {
   /// A video is not read into the document cache: it is fetched for the player when it plays.
   nonisolated static func readsForPlayer(_ formatID: String) -> Bool { formatID == Format.video.rawValue }
-  package var extendedImages: Bool { prefs.value.enabled(PreviewPlugins.moreImages, host: profile.id) }
+  /// More Image Formats' node runs in the host's realm.
+  package var extendedImages: Bool { place.extendedImages }
   let files: any RemoteFiles
   let cache: DocumentCache
   let registry: FilePreviewRegistry<ReadRequest, ReadDocument>
@@ -225,8 +226,10 @@ struct ReadRequest {
   let context: FeatureContext
   /// The catalog of the reader plugins the app mounts, which decides what every listed file is.
   package let kinds: KindCatalog
+  /// What the host's realm offers while its plugins' nodes run.
+  package let place: RealmServices
   /// What a file of this name is shown as on this host: listed by the catalog, with More Image Formats' addition as
-  /// the host's choice has it.
+  /// its node in the host's realm has it.
   package func kind(of name: String) -> KindFacts {
     let extended = extendedImages
     return kinds.resolve(kinds.facts(forName: name), additionIsOn: { $0 != BuiltInKinds.moreImages.id || extended })
@@ -239,7 +242,7 @@ struct ReadRequest {
       .init(
         profile: profile.id, account: profile.account, fingerprint: identity.fingerprint, path: path
       ),
-      stamp: stamp, files: files, saver: prefs.value.enabled(dataSaverPlugin, host: profile.id))
+      stamp: stamp, files: files, saver: place.savesData)
   }
   package func thumbnail(path: String, stamp: FileStamp, limit: Int) async throws -> Data? {
     guard limit > 0 else { return nil }
@@ -280,7 +283,7 @@ struct ReadRequest {
       filename: path, bytes: Int64(entry.data.count),
       request: .init(
         path: path, file: entry,
-        form: prefs.value.enabled(PaperAppearance.plugin, host: profile.id) ? .paper : .standard))
+        form: place.form))
     var doc = preview.content
     await preview.close()
     switch doc.viewer {

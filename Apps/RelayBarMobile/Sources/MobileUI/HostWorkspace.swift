@@ -66,6 +66,12 @@ struct HostWorkspace: View, WorkspaceViews {
   let core: MobileComposition
   @ObservedObject var appearance: ServicePort<HouseForm>
   @ObservedObject var thumbnailBudget: ServicePort<Int>
+  /// More Image Formats' extensions while its node runs in the host's realm.
+  @ObservedObject var moreImages: ServicePort<Set<String>>
+  /// Data Saver's policy while its node runs in the host's realm.
+  @ObservedObject var dataSaving: ServicePort<TransferPolicy>
+  /// Pinned Places while its node runs in the host's realm.
+  @ObservedObject var pinnedPlaces: ServicePort<PinnedPlacesReader>
   let profile: Profile
   @ObservedObject var profiles: PreferenceStore<Preferences>
   let switchService: (Profile, Route) -> Void
@@ -112,6 +118,9 @@ struct HostWorkspace: View, WorkspaceViews {
     self.switchService = switchService
     appearance = core.runtime.port(PaperSurface.self, realm: profile.realm)
     thumbnailBudget = core.runtime.port(ThumbnailLimit.self, realm: profile.realm)
+    moreImages = core.runtime.port(MoreImageFormats.self, realm: profile.realm)
+    dataSaving = core.runtime.port(DataSaving.self, realm: profile.realm)
+    pinnedPlaces = core.runtime.port(PinnedPlaces.self, realm: profile.realm)
     self.core = core
     self.profile = profile
     self.profiles = profiles
@@ -138,8 +147,12 @@ struct HostWorkspace: View, WorkspaceViews {
   }
   var state: HostState { states.values[profile.id] ?? .connecting }
   var visits: [Visit] { profiles.value.history.filter { $0.profile == profile.id && !ReaderReservedNames.isReserved(path: $0.path) } }
-  var pinned: [Place] { profiles.value.places(for: profile.id) }
-  var canPin: Bool { profiles.value.enabled(favoritesPlugin, host: profile.id) }
+  var pinned: [Place] { pinnedPlaces.value?.places ?? [] }
+  var canPin: Bool { pinnedPlaces.value != nil }
+  /// More Image Formats' node runs for this host: its extensions list as images.
+  var extendedImages: Bool { moreImages.value != nil }
+  /// Data Saver's node runs for this host.
+  var savesData: Bool { dataSaving.value != nil }
   func update(_ change: (inout Preferences) -> Void) {
     do { try profiles.update(change) } catch { message = error.localizedDescription }
   }
@@ -191,8 +204,7 @@ struct HostWorkspace: View, WorkspaceViews {
   func page(_ route: Route) -> some View {
     Group {
       if route.plainTable != true,
-        let missing = profiles.value.missingPlugin(
-          kind: route.kind, path: route.path, host: profile.id)
+        let missing = core.missingPlugin(page: route.kind, path: route.path, host: profile)
       {
         ContentUnavailableView(
           "Turn on " + missing.title, systemImage: missing.symbol,
@@ -337,7 +349,7 @@ struct HostWorkspace: View, WorkspaceViews {
     var selection = route
     if route.kind == "document",
       ["csv", "tsv"].contains((route.path as NSString).pathExtension.lowercased()),
-      !profiles.value.enabled(tablePlugin, host: profile.id)
+      core.runtime.service(TablePreview.self, realm: profile.realm) == nil
     {
       selection.plainTable = true
     }
@@ -407,8 +419,7 @@ struct HostWorkspace: View, WorkspaceViews {
             if let heading = visit.position.heading {
               Text("At " + heading).secondaryText().fontWeight(.semibold)
             }
-            if let plugin = profiles.value.missingPlugin(
-              kind: visit.pageKind ?? "document", path: visit.path, host: owner.id)
+            if let plugin = core.missingPlugin(page: visit.pageKind ?? "document", path: visit.path, host: owner)
             {
               Text("Turn on " + plugin.title).secondaryText()
             }
@@ -455,10 +466,9 @@ struct HostWorkspace: View, WorkspaceViews {
   }
   fileprivate func historyLine(_ visit: Visit) -> some View {
     HistoryLine(
-      visit: visit, files: files.value, reader: readerPort.value, limit: thumbnailLimit, extendedImages: profiles.value.enabled(PreviewPlugins.moreImages, host: profile.id),
+      visit: visit, files: files.value, reader: readerPort.value, limit: thumbnailLimit, extendedImages: extendedImages,
       order: profiles.value.folderOrder?[profile.id] ?? .modified,
-      missing: profiles.value.missingPlugin(
-        kind: visit.pageKind ?? "document", path: visit.path, host: profile.id)?.title,
+      missing: core.missingPlugin(page: visit.pageKind ?? "document", path: visit.path, host: profile)?.title,
       home: homePath
     ) {
       go = false
@@ -498,6 +508,7 @@ struct HostWorkspace: View, WorkspaceViews {
         hosts: profiles.value.hosts, data: profiles.value, states: states.values,
         current: profile.id, disconnect: hosts,
         preview: { owner, address in owner.id == profile.id ? servicePages.preview(address) : nil },
+        missing: { [core] owner, address in core.missingPlugin(for: address, host: owner) },
         done: back, new: { go = true },
         open: { host, address in
           if host.id == profile.id {
@@ -539,7 +550,7 @@ struct HostWorkspace: View, WorkspaceViews {
     else {
       return AnyView(Text("Waiting for website routes…"))
     }
-    if let missing = profiles.value.missingPlugin(for: address, host: profile.id) {
+    if let missing = core.missingPlugin(for: address, host: profile) {
       return AnyView(Text("Turn on " + missing.title))
     }
     return AnyView(

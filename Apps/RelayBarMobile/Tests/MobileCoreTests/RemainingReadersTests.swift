@@ -326,7 +326,7 @@ private actor PreviewFiles: RangeFiles {
   try Data(legacy.utf8).write(to: url)
   let core = try MobileComposition(directory: directory, cache: directory.appending(path: "cache"), readerPlugins: MobileComposition.readerPlugins, keys: DemoKeys())
   await core.runtime.settled()
-  let preferences = try #require(core.runtime.service(Profiles.self))
+  let preferences = core.profiles
   let rows = [
     FileRow(name: "A.txt", stamp: .init(modified: 3, directory: false)),
     FileRow(name: "Archive", stamp: .init(modified: 1, directory: true)),

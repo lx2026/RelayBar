@@ -130,10 +130,10 @@ import WebKit
     _, _, _ in demo
   }
   let host = try await demo.install(in: core)
-  core.runtime.service(Demand.self)?.show(host.id, in: UUID())
+  core.demand.show(host.id, in: UUID())
   await core.runtime.settled()
   do {
-    let prefs = try #require(core.runtime.service(Profiles.self))
+    let prefs = core.profiles
     let registry = core.runtime.contributions(Locations.self, realm: host.realm)
     func resolve(_ text: String) -> [Location] {
       LocationResolver.candidates(text, resolvers: registry.entries, hosts: prefs.value.hosts)
@@ -177,7 +177,7 @@ import WebKit
       _, _, _ in demo
     }
     let profile = try await demo.install(in: core)
-    core.runtime.service(Demand.self)?.show(profile.id, in: UUID())
+    core.demand.show(profile.id, in: UUID())
     await core.runtime.settled()
     let pages = ServicePages()
     do {
@@ -191,7 +191,7 @@ import WebKit
         let web = try #require(page.web)
         let present = web.customUserAgent?.contains("RelayBar/") == true
         #expect(present)
-        let prefs = try #require(core.runtime.service(Profiles.self))
+        let prefs = core.profiles
         try prefs.update { $0.open(address, host: profile.id) }
         let persisted = try Data(contentsOf: root.appending(path: "preferences.json"))
         let token = web.customUserAgent?.components(separatedBy: "RelayBar/").last ?? ""
@@ -226,9 +226,9 @@ import WebKit
       directory: root, cache: root.appending(path: "cache"), readerPlugins: MobileComposition.readerPlugins, keys: DemoKeys()
     ) { _, _, _ in demo }
     let host = try await demo.install(in: core)
-    let prefs = try #require(core.runtime.service(Profiles.self))
+    let prefs = core.profiles
     try prefs.update { $0.set(networkPlugin, for: host.id, enabled: true) }
-    core.runtime.service(Demand.self)?.show(host.id, in: UUID())
+    core.demand.show(host.id, in: UUID())
     await core.runtime.settled()
     let page = ServiceBrowser()
     func wait(_ condition: () -> Bool) async throws {

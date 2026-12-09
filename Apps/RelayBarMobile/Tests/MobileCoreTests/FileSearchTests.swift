@@ -108,7 +108,7 @@ private func finished(_ index: NameIndex, _ query: String) async throws -> ([Nam
   await index.stop()
 }
 
-@Test func cacheIdentityAndOfflineRemoval() async throws {
+@Test @MainActor func cacheIdentityAndOfflineRemoval() async throws {
   let store = URL.temporaryDirectory.appending(path: UUID().uuidString)
   defer { try? FileManager.default.removeItem(at: store) }
   let host = Profile(host: "test.invalid", account: "reader")
@@ -128,16 +128,22 @@ private func finished(_ index: NameIndex, _ query: String) async throws -> ([Nam
   var other = host
   other.account = "another"
   #expect(try await walk(other, "one").count == 2)
+  let coreDirectory = URL.temporaryDirectory.appending(path: UUID().uuidString)
+  defer { try? FileManager.default.removeItem(at: coreDirectory) }
+  let core = try MobileComposition(
+    directory: coreDirectory, cache: coreDirectory.appending(path: "cache"),
+    readerPlugins: MobileComposition.readerPlugins, keys: DemoKeys())
+  defer { Task { await core.runtime.shutdown() } }
   var prefs = Preferences()
   prefs.hosts = [host]
   prefs.homeFolders = [host.id: "/home"]
-  NameIndex.prune(directory: store, choices: prefs)
+  NameIndex.prune(directory: store, keeping: core.searchRoots(prefs))
   #expect(try await walk(host, "one") == ["/notes"])
   prefs.set(fileSearchPlugin, for: host.id, enabled: false)
-  NameIndex.prune(directory: store, choices: prefs)
+  NameIndex.prune(directory: store, keeping: core.searchRoots(prefs))
   #expect(try await walk(host, "one").count == 2)
   prefs.hosts = []
-  NameIndex.prune(directory: store, choices: prefs)
+  NameIndex.prune(directory: store, keeping: core.searchRoots(prefs))
   #expect(try FileManager.default.contentsOfDirectory(atPath: store.path).isEmpty)
 }
 
@@ -303,7 +309,7 @@ private actor PageTrafficFixture: RemoteFiles {
     _, _, _ in demo
   }
   let profile = try await demo.install(in: core)
-  let demand = try #require(core.runtime.service(Demand.self))
+  let demand = core.demand
   let readers = core.runtime.port(Readers.self, realm: profile.realm)
   demand.show(profile.id, in: UUID())
   for await ready in readers.$value.map({ @Sendable in $0 != nil }).values where ready { break }
@@ -311,7 +317,7 @@ private actor PageTrafficFixture: RemoteFiles {
   let hit = try #require(try await finished(index, "session 18").0.first)
   let reader = try #require(core.runtime.service(Readers.self, realm: profile.realm))
   #expect(try await reader.open(hit.id).title == "Session notes")
-  let prefs = try #require(core.runtime.service(Profiles.self))
+  let prefs = core.profiles
   try prefs.update { $0.set(fileSearchPlugin, for: profile.id, enabled: false) }
   await core.runtime.settled()
   #expect(core.runtime.service(FileSearch.self, realm: profile.realm) == nil)

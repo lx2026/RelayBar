@@ -92,7 +92,7 @@ struct RouteFeature: Feature {
   func run(_ context: FeatureContext) async throws { try registry.add(route, id: route.rawValue) }
 }
 struct ServiceResolvers: Feature {
-  @Need(Profiles.self) var preferences
+  @Constant var preferences: PreferenceStore<Preferences>
   let profile: Profile
   @Contribute(Locations.self) var locations
   func run(_ context: FeatureContext) async throws {
@@ -115,7 +115,7 @@ struct ServiceResolvers: Feature {
               }
               return owner == profile ? .service(address) : .otherService(owner, address)
             }
-          }))
+          }), order: LocationOrder.service(kind))
     }
   }
 }
@@ -123,7 +123,7 @@ struct PinFeature: Feature {
   let profile: Profile
   @Offer(PinnedServices.self) var active
   @Contribute(Locations.self) var locations
-  @Need(Profiles.self) var preferences
+  @Constant var preferences: PreferenceStore<Preferences>
   func run(_ context: FeatureContext) async throws {
     active.set(true)
     let prefs = preferences
@@ -136,6 +136,6 @@ struct PinFeature: Feature {
             prefs.value.serviceTitles?[profile.id]?[$0.port]?.caseInsensitiveCompare(query)
               == .orderedSame
           }.map(Location.service)
-        }))
+        }), order: LocationOrder.pinned)
   }
 }

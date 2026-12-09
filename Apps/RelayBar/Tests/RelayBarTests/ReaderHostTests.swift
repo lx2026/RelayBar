@@ -557,9 +557,16 @@ final class ReaderHostTests: XCTestCase {
         XCTAssertEqual(fixture.app.runtime.status("reader/comments")?.isActive, true)
         XCTAssertTrue(session.composition.offersComments)
         XCTAssertNil(fixture.app.runtime.status("reader/prompt-search"))
+        // As in build 44, Add Comment is offered whenever the plugin is on, whether or not its feature has loaded:
+        // with the feature held out of the tree it is still offered, and it is withdrawn only with the plugin.
+        try await session.composition.exclude("comments")
+        XCTAssertNil(fixture.app.runtime.status("reader/comments"))
+        XCTAssertTrue(session.composition.offersComments, "offered while the plugin is on and its feature is not running")
+        try await session.composition.exclude("comments", false)
         try await fixture.app.setPlugin(RelayPlugins.comments, enabled: false)
         await fixture.app.runtime.settled()
         XCTAssertNil(fixture.app.runtime.status("reader/comments"))
+        XCTAssertFalse(session.composition.offersComments)
         XCTAssertTrue(fixture.app.reader === session, "switching never reopens the reader")
     }
 
@@ -572,8 +579,8 @@ final class ReaderHostTests: XCTestCase {
         let settings = fixture.app.readerPreferences
         let kind = try XCTUnwrap(ReaderComposition.descriptors.first { $0.maximumBytes < Int64.max })
         try settings.load()
-        try settings.setEnabled(kind.id, false)
-        try settings.setShowsRemoteFolders(false)
+        try await settings.setEnabled(kind.id, false)
+        try await settings.setShowsRemoteFolders(false)
         XCTAssertFalse(settings.isEnabled(kind.id))
 
         await fixture.app.openReaderNow()
@@ -583,14 +590,26 @@ final class ReaderHostTests: XCTestCase {
         XCTAssertFalse(session.composition.enabledKinds.contains(kind.id), "a choice made while closed applies at mount")
         XCTAssertFalse(session.store.showsRemoteFolders)
 
-        try settings.setEnabled(kind.id, true)
-        try settings.setMaximumBytes(kind.id, 1_024 * 1_024)
-        try settings.setShowsRemoteFolders(true)
+        try await settings.setEnabled(kind.id, true)
+        try await settings.setMaximumBytes(kind.id, 1_024 * 1_024)
+        try await settings.setShowsRemoteFolders(true)
         await fixture.app.runtime.settled()
         XCTAssertTrue(session.composition.enabledKinds.contains(kind.id), "a choice made while open applies at once")
         XCTAssertEqual(session.composition.maximumBytes(kind.id), 1_024 * 1_024)
         XCTAssertTrue(session.store.showsRemoteFolders)
-        do { try settings.setMaximumBytes(kind.id, kind.maximumBytes + 1); XCTFail("An invalid limit was saved") } catch {}
+        do { try await settings.setMaximumBytes(kind.id, kind.maximumBytes + 1); XCTFail("An invalid limit was saved") } catch {}
+
+        // As in build 44, a switch flipped in Settings while the reader is open is applied by the reader before the
+        // call returns, and an error in applying it comes back to Settings, not to the reader's window.
+        var shownInReader: [String] = []
+        session.composition.errorHandler = { shownInReader.append($0.localizedDescription) }
+        try await settings.setEnabled(kind.id, false)
+        XCTAssertNil(session.composition.active("preview.\(kind.id)"), "applied before the switch returns")
+        try? await session.composition.setAdditionalFeatures([FeatureNode("access") { ReaderTestNothing() }])
+        do { try await settings.setEnabled(kind.id, true); XCTFail("The reader's error did not reach Settings") } catch {}
+        XCTAssertEqual(shownInReader, [], "the error is shown where the switch was flipped")
+        try await session.composition.setAdditionalFeatures([])
+        try await settings.setEnabled(kind.id, true)
 
         await fixture.app.endReader()?.value
         XCTAssertEqual(settings.maximumBytes(kind.id), 1_024 * 1_024, "the choice outlives the reader")
@@ -720,4 +739,9 @@ private struct HostLoginService: LoginItemServicing {
     func register() throws {}
     func unregister() throws {}
     func openLoginItemsSettings() {}
+}
+
+/// A feature that does nothing, for a tree a test makes invalid on purpose.
+private struct ReaderTestNothing: Feature {
+    func run(_ context: FeatureContext) async throws {}
 }

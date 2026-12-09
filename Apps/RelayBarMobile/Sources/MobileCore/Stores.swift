@@ -115,23 +115,9 @@ package struct Preferences: Codable, Equatable {
     get { perHost(HostNetworkSettings.self, \.certificates) }
     set { setPerHost(HostNetworkSettings.self, \.certificates, newValue) }
   }
+  /// The plugin's choice for a host: its own, else the app's. Read only where the tree places the plugin.
   package func enabled(_ plugin: PluginDescriptor, host: UUID) -> Bool {
     hostPlugins?[host]?.overrides[plugin.id] ?? plugins.isEnabled(plugin)
-  }
-  package func missingPlugin(kind: String, path: String, host: UUID) -> PluginDescriptor? {
-    let plugin: PluginDescriptor
-    switch (kind, (path as NSString).pathExtension.lowercased()) {
-    case (let kind, let ext) where ["image", "document"].contains(kind) && PreviewFileTypes.additionalImages.contains(ext): plugin = moreImagesPlugin
-    case ("log", _): plugin = logPlugin
-    case ("document", "ipynb"): plugin = notebookPlugin
-    case ("document", "csv"), ("document", "tsv"):
-      if history.first(where: { $0.profile == host && $0.path == path })?.plainTable == true {
-        return nil
-      }
-      plugin = tablePlugin
-    default: return nil
-    }
-    return enabled(plugin, host: host) ? nil : plugin
   }
   package mutating func set(_ plugin: PluginDescriptor, for host: UUID, enabled: Bool?) {
     var choices = hostPlugins ?? [:]
@@ -143,9 +129,6 @@ package struct Preferences: Codable, Equatable {
     }
     choices[host] = hostChoice.overrides.isEmpty ? nil : hostChoice
     hostPlugins = choices
-  }
-  package func missingPlugin(for address: ServiceAddress, host: UUID) -> PluginDescriptor? {
-    address.destination != nil && !enabled(networkPlugin, host: host) ? networkPlugin : nil
   }
   package mutating func open(_ address: ServiceAddress, host: UUID) {
     var tabs = serviceTabs ?? [:]
@@ -212,6 +195,9 @@ package enum HostNetworkSettings: PluginSettingsKey {
   package static let owner = networkPlugin.id
   package static let defaultValue = Value()
 }
+
+/// Each plugin's values are kept as its own settings, read and changed through the preference store.
+extension Preferences: PluginSettingsDocument {}
 
 extension Preferences {
   private enum CodingKeys: String, CodingKey {

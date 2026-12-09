@@ -77,6 +77,28 @@ final class RelayBar40DataTests: XCTestCase {
     await composition.stop()
   }
 
+  /// Any plugin may keep settings in the reader's document: an owner this build does not know, or one that is not a
+  /// preview format, loads and is kept as it is; only a known format's limit is checked.
+  @MainActor func testSettingsOfAnyOwnerLoadAndAreKept() throws {
+    struct Note: Codable, Equatable { var words: [String] }
+    var document = ReaderPreferenceDocument()
+    document.pluginSettings.set(Note(words: ["kept"]), owner: "comments", default: Note(words: []))
+    document.pluginSettings.set("a later format", owner: "preview.future-kind", default: "")
+    document.pluginSettings.set(Note(words: ["its own shape"]), owner: "preview.more-images", default: Note(words: []))
+    document.pluginSettings.set(Int64(3), owner: "prompt-search", scope: "host", default: Int64(0))
+    document.setPreview("markdown", .init(enabled: false, maximumBytes: 1000))
+    XCTAssertNoThrow(try document.validate())
+    let read = try JSONDecoder().decode(ReaderPreferenceDocument.self, from: JSONEncoder().encode(document))
+    XCTAssertNoThrow(try read.validate())
+    XCTAssertEqual(read.pluginSettings.value(owner: "comments", default: Note(words: [])), Note(words: ["kept"]))
+    XCTAssertEqual(read.pluginSettings.value(owner: "preview.future-kind", default: ""), "a later format")
+    XCTAssertEqual(read.pluginSettings.value(owner: "prompt-search", scope: "host", default: Int64(0)), 3)
+    XCTAssertEqual(read.preview("markdown"), .init(enabled: false, maximumBytes: 1000))
+    var broken = read
+    broken.setPreview("markdown", .init(enabled: true, maximumBytes: 0))
+    XCTAssertThrowsError(try broken.validate(), "a known format's limit is still checked")
+  }
+
   /// The catalog as RelayBar 40 wrote it, with the same four models, keeps every row when the app's own code opens it,
   /// and its recent folder is listed and available.
   func testTheCatalogOpensIntact() async throws {

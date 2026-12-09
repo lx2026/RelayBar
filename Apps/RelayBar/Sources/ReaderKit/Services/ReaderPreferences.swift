@@ -22,7 +22,7 @@ struct ReaderPreferenceValues: Codable, Equatable, Sendable {
 
 /// Everything the reader stores about the user's choices. Catalog records, bookmarks and favourites stay in their own
 /// store; plugin choices are the app's, kept with its own preferences.
-struct ReaderPreferenceDocument: Codable, Equatable {
+struct ReaderPreferenceDocument: Codable, Equatable, PluginSettingsDocument {
     struct Preview: Codable, Equatable {
         var enabled = true
         var maximumBytes: Int64
@@ -68,11 +68,13 @@ struct ReaderPreferenceDocument: Codable, Equatable {
     @MainActor
     func validate() throws {
         try display.validate()
-        for owner in pluginSettings.owners {
-            let kind = owner.hasPrefix("preview.") ? String(owner.dropFirst("preview.".count)) : owner
-            let preview = self.preview(kind)
-            // Every limit is above zero. A kind this build does not have, such as one a plugin declares, is kept as it
-            // is; its upper bound is its own and `descriptor` caps a known kind from above.
+        // Any plugin may keep settings here. Only a preview format's switch and limit is checked: a `preview.<kind>`
+        // value of that shape has a limit above zero and, for a kind this build has but images, within the format's
+        // own. Any other owner's settings, or a value of another shape, are kept as they are and never fail the
+        // document.
+        for owner in pluginSettings.owners where owner.hasPrefix("preview.") {
+            guard let preview: Preview = pluginSettings.value(owner: owner, default: nil) else { continue }
+            let kind = String(owner.dropFirst("preview.".count))
             guard preview.maximumBytes > 0 else { throw CompositionError("Invalid preview size limit.") }
             guard let base = ReaderComposition.descriptors.first(where: { $0.id == kind }) else { continue }
             guard kind == "image" || preview.maximumBytes <= base.maximumBytes else {
@@ -122,6 +124,9 @@ extension ReaderPreferenceDocument {
 @MainActor
 public final class ReaderPreferences: ObservableObject {
     let store: PreferenceStore<ReaderPreferenceDocument>
+    /// The open reader, from its start until it begins to stop. While it is open a change from Settings goes through
+    /// it and applies to its features at once, and an error in applying it comes back to Settings, as in build 44.
+    weak var composition: ReaderComposition?
     private var observation: AnyCancellable?
 
     /// `url` is the reader's preference document; nil keeps it in memory.
@@ -149,16 +154,31 @@ public final class ReaderPreferences: ObservableObject {
         ReaderComposition.descriptors.first(where: { $0.id == kind }).map { store.value.descriptor($0).maximumBytes }
     }
 
-    public func setShowsRemoteFolders(_ value: Bool) throws {
+    public func setShowsRemoteFolders(_ value: Bool) async throws {
+        if let composition { return try await composition.updatePreferences { $0.showsRemoteFolders = value } }
+        try setShowsRemoteFoldersStored(value)
+    }
+
+    public func setEnabled(_ kind: String, _ enabled: Bool) async throws {
+        if let composition { return try await composition.setEnabled(kind, enabled) }
+        try setEnabledStored(kind, enabled)
+    }
+
+    public func setMaximumBytes(_ kind: String, _ bytes: Int64) async throws {
+        if let composition { return try await composition.setMaximumBytes(kind, bytes) }
+        try setMaximumBytesStored(kind, bytes)
+    }
+
+    func setShowsRemoteFoldersStored(_ value: Bool) throws {
         try load()
         try store.update { $0.display.showsRemoteFolders = value }
     }
 
-    public func setEnabled(_ kind: String, _ enabled: Bool) throws {
+    func setEnabledStored(_ kind: String, _ enabled: Bool) throws {
         try updatePreview(kind) { $0.enabled = enabled }
     }
 
-    public func setMaximumBytes(_ kind: String, _ bytes: Int64) throws {
+    func setMaximumBytesStored(_ kind: String, _ bytes: Int64) throws {
         guard let descriptor = ReaderComposition.descriptors.first(where: { $0.id == kind }), bytes > 0, bytes <= descriptor.maximumBytes else {
             throw CompositionError("Invalid preview size limit.")
         }

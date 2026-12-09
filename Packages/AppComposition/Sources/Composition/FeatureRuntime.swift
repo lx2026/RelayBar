@@ -69,6 +69,10 @@ public final class FeatureRuntime: ObservableObject {
         var plugin: String?
         /// The plugin this node stands in for while that plugin is off.
         var fallbackOf: String?
+        /// The place of the mounted subtree this node came from ("" for one at the root); nil for the owner's own.
+        var mount: String?
+        /// The realm the node sits in; nil outside every realm.
+        var realm: String?
         var needs: [Requirement] = []
         var optionals: [Requirement] = []
         var offers: [Requirement] = []
@@ -78,13 +82,16 @@ public final class FeatureRuntime: ObservableObject {
 
     /// One entry a feature gave a contribution key.
     final class Entry {
-        let slot: SlotID, id: String, order: Int, owner: String, sequence: UInt64, value: Any
+        let slot: SlotID, id: String, order: Int, owner: String, value: Any
+        /// Its id and what the key says it claims; no two standing entries of one slot share one.
+        let claims: Set<String>
         var live = false
         var leases = 0
         var waiters: [CheckedContinuation<Void, Never>] = []
         var effect: UUID?
-        init(slot: SlotID, id: String, order: Int, owner: String, sequence: UInt64, value: Any) {
-            self.slot = slot; self.id = id; self.order = order; self.owner = owner; self.sequence = sequence; self.value = value
+        init(slot: SlotID, id: String, order: Int, owner: String, claims: Set<String>, value: Any) {
+            self.slot = slot; self.id = id; self.order = order; self.owner = owner; self.value = value
+            self.claims = Set(claims.map { "claim:" + $0 }).union(["id:" + id])
         }
     }
 
@@ -94,6 +101,9 @@ public final class FeatureRuntime: ObservableObject {
     struct Failure {
         let template: any Feature
         let against: [ObjectIdentifier?]
+        /// For a feature refused an entry: the slot and the feature that gave the entry first. It is tried again once
+        /// that feature no longer stands there.
+        var rival: (slot: SlotID, owner: String)?
     }
 
     final class Fiber {
@@ -110,6 +120,12 @@ public final class FeatureRuntime: ObservableObject {
         var cancelled = false
         var failure: Failure?
         var retryRequested = false
+        /// Why an entry this load gave was refused, and to whom; the load fails with it.
+        var refusal: (reason: String, slot: SlotID, rival: String)?
+        /// The mounted subtree the feature belongs to, as its plan last said.
+        var mount: String?
+        /// When the load began waiting for an optional need's provider.
+        var waitingSince: ContinuousClock.Instant?
         init(id: String) { self.id = id }
     }
 
@@ -125,7 +141,6 @@ public final class FeatureRuntime: ObservableObject {
     private var table: [SlotID: Binding] = [:]
     private var ports: [SlotID: (owner: AnyObject, refresh: () -> Void)] = [:]
     private var collections: [SlotID: (owner: AnyObject, refresh: () -> Void)] = [:]
-    private var entrySequence: UInt64 = 0
     private var positions: [String: Int] = [:]
     private var placements: [PluginPlacement] = []
     /// The tree the owner set, before any mounted subtree is grafted onto it.
@@ -138,6 +153,9 @@ public final class FeatureRuntime: ObservableObject {
 
     /// How long one feature's load cancellation or cleanup may take before it is reported as stuck.
     public var deadline: Duration
+    /// How long a feature with an optional need waits for the provider the tree names before it loads without it. It
+    /// loads again with the value once the provider offers it; a failed or stuck provider is not waited for at all.
+    public var optionalWait: Duration = .seconds(2)
     @Published public private(set) var statuses: [FeatureStatus] = []
     /// The wanted tree with each feature's phase and its needs, refreshed with `statuses`.
     @Published public private(set) var graph = FeatureGraph(nodes: [], edges: [])
@@ -158,6 +176,9 @@ public final class FeatureRuntime: ObservableObject {
 
     /// Grafts each mounted subtree under its node and plans the whole. Throws without changing anything.
     func plan(_ tree: [FeatureNode], _ mounts: [String: (owner: SubtreeMount, nodes: [FeatureNode])]) throws {
+        func tagged(_ nodes: [FeatureNode], _ place: String) -> [FeatureNode] {
+            nodes.map { node in var node = node; node.mount = place; return node }
+        }
         func graft(_ nodes: [FeatureNode], parent: String?) -> [FeatureNode] {
             nodes.map { node in
                 var node = node
@@ -166,16 +187,16 @@ public final class FeatureRuntime: ObservableObject {
                     return node
                 }
                 let id = parent.map { "\($0)/\(node.id)" } ?? node.id
-                node.children = graft(node.children, parent: id) + (mounts[id]?.nodes ?? [])
+                node.children = graft(node.children, parent: id) + tagged(mounts[id]?.nodes ?? [], id)
                 return node
             }
         }
-        let whole = graft(tree, parent: nil) + (mounts[""]?.nodes ?? [])
+        let whole = graft(tree, parent: nil) + tagged(mounts[""]?.nodes ?? [], "")
         let layout = PluginLayout(whole)
 
         var nextPlans: [String: Plan] = [:], nextOrder: [String] = []
         func visit(_ nodes: [FeatureNode], parent: String?, isolation: [Set<ObjectIdentifier>], realm: String?,
-                   stamp: (plugin: String?, fallbackOf: String?), depth: Int) throws {
+                   stamp: (plugin: String?, fallbackOf: String?), mount: String?, depth: Int) throws {
             guard depth < 32 else { throw CompositionError("Feature tree is deeper than 32 levels.") }
             for node in nodes {
                 if let (plugin, _) = node.pluginKind {
@@ -183,7 +204,8 @@ public final class FeatureRuntime: ObservableObject {
                     for child in node.children where (child.role == .member) == active {
                         let mark: (plugin: String?, fallbackOf: String?) =
                             child.role == .member ? (plugin.id, nil) : (stamp.plugin, plugin.id)
-                        try visit([child], parent: parent, isolation: isolation, realm: realm, stamp: mark, depth: depth)
+                        try visit([child], parent: parent, isolation: isolation, realm: realm, stamp: mark,
+                                  mount: node.mount ?? mount, depth: depth)
                     }
                     continue
                 }
@@ -195,14 +217,16 @@ public final class FeatureRuntime: ObservableObject {
                 let levels = [node.isolates] + isolation
                 var plan = Plan(id: id, node: node, template: node.make(), parent: parent, isolation: levels)
                 plan.plugin = stamp.plugin; plan.fallbackOf = stamp.fallbackOf
+                plan.mount = node.mount ?? mount
+                plan.realm = realm
                 nextPlans[id] = plan
                 nextOrder.append(id)
                 // Below a plugin's node everything is the plugin's, and below a fallback's node the fallback's.
                 try visit(node.children, parent: id, isolation: levels, realm: node.isRealm ? id : realm,
-                          stamp: stamp, depth: depth + 1)
+                          stamp: stamp, mount: plan.mount, depth: depth + 1)
             }
         }
-        try visit(whole, parent: nil, isolation: [], realm: nil, stamp: (nil, nil), depth: 0)
+        try visit(whole, parent: nil, isolation: [], realm: nil, stamp: (nil, nil), mount: nil, depth: 0)
 
         var nextProviders: [SlotID: String] = [:]
         for id in nextOrder {
@@ -234,6 +258,7 @@ public final class FeatureRuntime: ObservableObject {
         positions = Dictionary(uniqueKeysWithValues: order.enumerated().map { ($1, $0) })
         placements = layout.placements
         for id in order where fibers[id] == nil { fibers[id] = Fiber(id: id) }
+        for id in order { fibers[id]?.mount = plans[id]?.mount }
         schedule()
     }
 
@@ -255,7 +280,9 @@ public final class FeatureRuntime: ObservableObject {
     /// Unloads everything, but never waits longer than `deadline`. Returns whatever did not finish, and why.
     @discardableResult
     public func shutdown(deadline: Duration = .seconds(20)) async -> [FeatureStatus] {
-        try? set([])
+        // Mounted subtrees go too, the one at the root included; their handles stay, empty, and may set them again.
+        let emptied = mounted.mapValues { (owner: $0.owner, nodes: [FeatureNode]()) }
+        if (try? plan([], emptied)) != nil { mounted = emptied; ownerTree = [] }
         _ = await settled(within: deadline)
         return statuses.filter { if case .pending = $0.phase { return false }; return true }
     }
@@ -265,6 +292,22 @@ public final class FeatureRuntime: ObservableObject {
     @discardableResult
     public func settled(within deadline: Duration) async -> Bool {
         await within(deadline) { await self.settled() }
+    }
+
+    /// Whether the tree places the plugin's nodes in `realm` (nil outside every realm), loaded or not, from the moment
+    /// it is set. What a menu that offers the plugin's commands, enabled or not, follows.
+    public func mounts(_ plugin: PluginDescriptor, in realm: String?) -> Bool { placements.isActive(plugin, in: realm) }
+
+    /// Whether the plugin's nodes run in `realm` (nil outside every realm): the tree mounts them there and none has
+    /// failed. True from the moment the tree is set, while they load, so what they give is never shown missing in
+    /// between; false once one fails. A screen asks this, never the saved choice.
+    public func runs(_ plugin: PluginDescriptor, in realm: String?) -> Bool {
+        guard placements.isActive(plugin, in: realm) else { return false }
+        return !order.contains { id in
+            guard let plan = plans[id], plan.plugin == plugin.id, plan.realm == realm else { return false }
+            if case .failed = fibers[id]?.phase { return true }
+            return false
+        }
     }
 
     public func status(_ id: String) -> FeatureStatus? {
@@ -343,13 +386,14 @@ public final class FeatureRuntime: ObservableObject {
     }
 
     /// The live entries a collector at `slot` sees: its realm's, then each enclosing realm's while the key inherits,
-    /// each realm's in order, position of the contributor in the tree, and order given; a nearer id hides a farther one.
+    /// each realm's by the order its entries declare and then by id, so neither where a contributor sits in the tree nor
+    /// when it loaded changes a list; a nearer realm's entry replaces a farther one's of the same id in that realm.
     private func visible(_ slot: SlotID, inherits: Bool) -> [Entry] {
         let chain = inherits ? Self.chain(slot, plans: plans) : [slot]
         var seen = Set<String>(), result: [Entry] = []
         for level in chain {
             let here = fibers.values.flatMap { $0.contributed.filter { $0.live && $0.slot == level } }.sorted {
-                ($0.order, positions[$0.owner] ?? .max, $0.sequence) < ($1.order, positions[$1.owner] ?? .max, $1.sequence)
+                ($0.order, $0.id) < ($1.order, $1.id)
             }
             for entry in here where seen.insert(entry.id).inserted { result.append(entry) }
         }
@@ -407,23 +451,35 @@ public final class FeatureRuntime: ObservableObject {
         mounted = next
     }
 
-    /// Statuses of every feature below `path`, including the features of mounts below it.
-    func statuses(under path: String?) -> [FeatureStatus] {
-        guard let path else { return statuses }
-        return statuses.filter { $0.id.hasPrefix(path + "/") }
+    /// Returns once no feature of the subtree mounted at `place` is loading or unloading, never later than `deadline`,
+    /// whatever the owner's own features are doing.
+    func settled(ofMount place: String, within deadline: Duration) async {
+        _ = await within(deadline) {
+            while self.scheduled || self.fibers.values.contains(where: { $0.mount == place && $0.phase.inTransition }) {
+                await withCheckedContinuation { self.passWaiters.append($0) }
+            }
+        }
     }
 
-    /// Reports each failed or stuck feature once, with its reason, until it recovers: those below `path`, or with nil,
-    /// every feature outside the mounted subtrees. The handler is not called after the returned value is released.
-    public func reportFailures(under path: String? = nil,
+    /// Whether `mount` is still the subtree hung at its place, rather than one a later `mount(at:)` replaced.
+    func isCurrent(_ mount: SubtreeMount) -> Bool { mounted[mount.path ?? ""]?.owner === mount }
+
+    /// Statuses of the features a mounted subtree set, at `place` ("" for the root): never the owner's own nodes at
+    /// that place, nor another subtree's.
+    func statuses(ofMount place: String) -> [FeatureStatus] {
+        statuses.filter { fibers[$0.id]?.mount == place }
+    }
+
+    /// Reports each failed or stuck feature once, with its reason, until it recovers: those of the subtree mounted at
+    /// `mount` ("" for the root), or with nil, the owner's own features. The handler is not called after the returned
+    /// value is released.
+    public func reportFailures(ofMount mount: String? = nil,
                                _ report: @escaping @MainActor (_ id: String, _ reason: String) -> Void) -> AnyCancellable {
         var reported = Set<String>()
         return $statuses.sink { [weak self] statuses in
             guard let self else { return }
-            let mounts = self.mounted.keys.filter { !$0.isEmpty }
             for status in statuses {
-                if let path { guard status.id.hasPrefix(path + "/") else { continue } }
-                else if mounts.contains(where: { status.id.hasPrefix($0 + "/") }) { continue }
+                guard self.fibers[status.id]?.mount == mount else { continue }
                 let reason: String
                 switch status.phase {
                 case .failed(let message), .stuck(let message): reason = message
@@ -437,18 +493,31 @@ public final class FeatureRuntime: ObservableObject {
     // MARK: Contributions
 
     func contribute(owner: String?, generation: UInt64, key: ObjectIdentifier, name: String, id: String, order: Int,
-                    value: Any) throws {
+                    claims: Set<String>, value: Any) throws {
         guard let owner, let fiber = fibers[owner], fiber.generation == generation, !fiber.cancelled,
               let plan = fiber.loaded, let context = fiber.context, context.isActive,
               let declared = plan.contributes.first(where: { $0.key == key }) else {
             throw CompositionError("\(name) can only be given entries by a running feature that contributes to it.")
         }
-        guard !fiber.contributed.contains(where: { $0.slot == declared.slot && $0.id == id }),
-              !fibers.values.contains(where: { $0 !== fiber && $0.contributed.contains { $0.live && $0.slot == declared.slot && $0.id == id } }) else {
-            throw CompositionError("Duplicate \(name) entry \(id).")
+        if let refusal = fiber.refusal { throw CompositionError(refusal.reason) }
+        let entry = Entry(slot: declared.slot, id: id, order: order, owner: owner, claims: claims, value: value)
+        // One rule, whenever each entry was given: of two entries of a realm that share an id or a claim, the one whose
+        // feature comes first in the tree stands, and the other feature fails, saying why.
+        if let own = fiber.contributed.first(where: { $0.slot == declared.slot && !$0.claims.isDisjoint(with: entry.claims) }) {
+            throw CompositionError("\(name) entry \(id) \(Self.overlap(own, entry)) is given twice by \(owner).")
         }
-        entrySequence += 1
-        let entry = Entry(slot: declared.slot, id: id, order: order, owner: owner, sequence: entrySequence, value: value)
+        let rivals = standing(declared.slot).filter { $0.owner != owner && !$0.claims.isDisjoint(with: entry.claims) }
+        let place = positions[owner] ?? .max
+        if let first = rivals.first(where: { (positions[$0.owner] ?? .max) < place }) {
+            let reason = "\(name) entry \(id) \(Self.overlap(first, entry)) is already given by \(first.owner)."
+            refuse(fiber, reason: reason, slot: declared.slot, rival: first.owner)
+            throw CompositionError(reason)
+        }
+        for rival in rivals {
+            guard let other = fibers[rival.owner], other.refusal == nil else { continue }
+            refuse(other, reason: "\(name) entry \(rival.id) \(Self.overlap(rival, entry)) is also given by \(owner), which comes first.",
+                   slot: declared.slot, rival: owner)
+        }
         entry.effect = try context.effect("\(name) \(id)", cancel: { [weak self] in self?.revoke(entry) }) {
             while entry.leases > 0 { await withCheckedContinuation { entry.waiters.append($0) } }
         }
@@ -471,6 +540,36 @@ public final class FeatureRuntime: ObservableObject {
         guard entry.live else { return }
         entry.live = false
         refreshCollections()
+        schedule()
+    }
+
+    /// The entries that hold their place in a slot: live ones, and those a loading feature gave that will be live once
+    /// it lands. A refused feature's entries hold none.
+    private func standing(_ slot: SlotID) -> [Entry] {
+        fibers.values.flatMap { fiber -> [Entry] in
+            guard fiber.refusal == nil else { return [] }
+            let landing = fiber.phase == .loading && !fiber.cancelled
+            return fiber.contributed.filter { $0.slot == slot && ($0.live || landing) }
+        }
+    }
+
+    private static func overlap(_ held: Entry, _ given: Entry) -> String {
+        let shared = held.claims.intersection(given.claims).filter { $0.hasPrefix("claim:") }.map { String($0.dropFirst(6)) }
+        return shared.isEmpty ? "" : "(claiming \(shared.sorted().joined(separator: ", ")))"
+    }
+
+    /// Fails a feature whose entry gave way to an earlier feature's: a loading one when it lands, a running one now.
+    /// Its entries and offers go at once, as on any withdrawal.
+    private func refuse(_ fiber: Fiber, reason: String, slot: SlotID, rival: String) {
+        guard fiber.refusal == nil else { return }
+        fiber.refusal = (reason, slot, rival)
+        for entry in fiber.contributed where entry.live { entry.live = false }
+        if fiber.phase == .active {
+            retire(fiber)
+            withdrawDependents()
+        } else {
+            refreshCollections()
+        }
         schedule()
     }
 
@@ -566,9 +665,16 @@ public final class FeatureRuntime: ObservableObject {
         // 1. Withdraw, synchronously, everything that should no longer be running. Withdrawal cascades.
         withdrawDependents()
 
-        // 2. Clean up each withdrawn feature once nothing that used it is still alive. Unrelated ones overlap.
+        // 2. Clean up each withdrawn feature once nothing that used it is still alive. Unrelated ones overlap. A feature
+        //    refused an entry ends failed, with the reason.
         for fiber in fibers.values where fiber.phase == .draining && !hasDependents(fiber) {
-            unload(fiber, then: .pending("Unloaded"))
+            if let refusal = fiber.refusal, let plan = fiber.loaded, plans[fiber.id] != nil {
+                fiber.failure = Failure(template: plan.template, against: against(plan),
+                                        rival: (refusal.slot, refusal.rival))
+                unload(fiber, then: .failed(refusal.reason))
+            } else {
+                unload(fiber, then: .pending("Unloaded"))
+            }
         }
 
         // 3. A failed feature is retried only when what it failed against has changed, or on request.
@@ -659,6 +765,7 @@ public final class FeatureRuntime: ObservableObject {
     private func shouldRetry(_ fiber: Fiber) -> Bool {
         guard let failure = fiber.failure, let plan = plans[fiber.id] else { return false }
         if fiber.retryRequested || !failure.template.isEqual(to: plan.template) { return true }
+        if let rival = failure.rival, !standing(rival.slot).contains(where: { $0.owner == rival.owner }) { return true }
         return against(plan) != failure.against
     }
 
@@ -685,15 +792,17 @@ public final class FeatureRuntime: ObservableObject {
         for need in plan.optionals {
             let provider = providers[need.slot]
             let binding = table[need.slot].flatMap { $0.live ? $0 : nil }
-            // Wait for a provider the tree names, unless it failed, so the feature does not load once without it.
-            if binding == nil, let provider, provider != fiber.id {
-                if case .failed = fibers[provider]?.phase {} else {
-                    fiber.phase = .pending("Waits for \(need.name) from \(provider)")
-                    return
-                }
+            // Wait for a provider the tree names, so the feature does not load once without it and again with it; but
+            // not for one that failed or is stuck, and never longer than `optionalWait`. A provider that offers later
+            // reloads the feature with its value.
+            if binding == nil, let provider, provider != fiber.id, waitsFor(provider, fiber) {
+                fiber.phase = .pending("Waits for \(need.name) from \(provider)")
+                return
             }
             optionals[need.key] = OptionalDependency(slot: need.slot, provider: provider, binding: binding)
         }
+        fiber.waitingSince = nil
+        fiber.refusal = nil
         let feature = plan.node.make()
         fiber.generation += 1
         let children = Mirror(reflecting: feature).children.map(\.value)
@@ -720,7 +829,29 @@ public final class FeatureRuntime: ObservableObject {
         }
     }
 
+    /// Whether a load still waits for an optional need's provider: one that is neither failed nor stuck, for at most
+    /// `optionalWait` from when this load began waiting.
+    private func waitsFor(_ provider: String, _ fiber: Fiber) -> Bool {
+        switch fibers[provider]?.phase {
+        case .failed?, .stuck?: return false
+        default: break
+        }
+        let now = ContinuousClock.now
+        guard let since = fiber.waitingSince else {
+            fiber.waitingSince = now
+            let limit = optionalWait
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(for: limit)
+                self?.schedule()
+            }
+            return true
+        }
+        return now - since < optionalWait
+    }
+
     private func landed(_ fiber: Fiber, plan: Plan, failure: String?) {
+        // An entry the load gave was refused: it fails with that reason, even if it went on without the entry.
+        let failure = failure ?? (fiber.cancelled ? nil : fiber.refusal?.reason)
         if failure == nil, !fiber.cancelled {
             fiber.phase = .active
             for binding in fiber.offered.values { install(binding) }
@@ -732,7 +863,8 @@ public final class FeatureRuntime: ObservableObject {
         for binding in fiber.offered.values { revoke(binding) }
         for entry in fiber.contributed { entry.live = false }
         if let failure, !fiber.cancelled {
-            fiber.failure = Failure(template: plan.template, against: against(plan))
+            fiber.failure = Failure(template: plan.template, against: against(plan),
+                                    rival: fiber.refusal.map { ($0.slot, $0.rival) })
             unload(fiber, then: .failed(failure))
         } else {
             unload(fiber, then: .pending("Cancelled while loading"))

@@ -31,8 +31,8 @@ struct OutlineHeading {
 
 private struct ReaderUpdate: Equatable {
   var generation: Int
-  var choices: PluginChoices
-  var local: PluginChoices?
+  /// The plugins the running tree mounts for the host, so the page opens again when one comes or goes.
+  var mounted: [String]
 }
 
 struct ReaderScreen: View {
@@ -41,6 +41,8 @@ struct ReaderScreen: View {
   let core: MobileComposition
   @ObservedObject var profiles: PreferenceStore<Preferences>
   @ObservedObject var reader: ServicePort<Reader>
+  /// The form Paper Appearance's node offers in the host's realm, standard where it does not run.
+  private var paperForm: HouseForm { reader.value?.place.form ?? .standard }
   @ObservedObject var scriptPort: ServicePort<Bool>
   @ObservedObject var files: ServicePort<any RemoteFiles>
   @Environment(\.readerMarks) private var marks
@@ -69,6 +71,7 @@ struct ReaderScreen: View {
   /// The reader's message in place of a file, for the screen gallery.
   var galleryError: String?
   @State private var preview: HTMLPreview?
+  @State private var mountedPlugins: [String] = []
   @State private var local: URL?
   @State private var playbackURL: URL?
   @State private var exporting = false
@@ -360,7 +363,7 @@ struct ReaderScreen: View {
             HStack(alignment: .top, spacing: 0) {
               PDFPane(
                 model: pdf,
-                form: profiles.value.enabled(PaperAppearance.plugin, host: profile.id) ? .paper : .standard,
+                form: paperForm,
                 follow: follow, shown: { contentSwap.ready() })
               if pad, !focused, geo.size.width >= 1000, !pdf.outline.isEmpty, !galleryOutline {
                 Divider()
@@ -456,8 +459,7 @@ struct ReaderScreen: View {
             }
           } else {
             #if os(iOS)
-              let form: HouseForm = profiles.value.enabled(PaperAppearance.plugin, host: profile.id)
-                ? .paper : .standard
+              let form: HouseForm = paperForm
               let html = plainTextPage(doc.source, form: form)
               MarkdownView(
                 find: find, comments: comments, literal: true, onReady: { web in
@@ -509,6 +511,10 @@ struct ReaderScreen: View {
     }
     .onChange(of: error) { if !error.isEmpty { contentSwap.ready() } }
     .onAppear { if snapshot || galleryImage != nil { contentSwap.ready() } }
+    .onReceive(core.mounted.$placements) { _ in
+      let next = core.mounted.active(for: profile)
+      if next != mountedPlugins { mountedPlugins = next }
+    }
     .task(id: phase) {
       guard !snapshot, phase == .active else { return }
       repeat {
@@ -518,8 +524,7 @@ struct ReaderScreen: View {
     }
     .task(
       id: ReaderUpdate(
-        generation: reader.generation, choices: profiles.value.plugins,
-        local: profiles.value.hostPlugins?[profile.id])
+        generation: reader.generation, mounted: mountedPlugins)
     ) {
       do {
         if snapshot { return }
@@ -555,7 +560,7 @@ struct ReaderScreen: View {
     .task(id: files.generation) {
       guard let service = files.value else { return }
       if let rows = try? await service.list((path as NSString).deletingLastPathComponent) {
-        let extended = profiles.value.enabled(PreviewPlugins.moreImages, host: profile.id)
+        let extended = reader.value?.extendedImages ?? false
         let order = profiles.value.folderOrder?[profile.id] ?? .modified
         position = imagePosition(path, rows: rows, extended: extended, order: order)
         let parent = (path as NSString).deletingLastPathComponent as NSString

@@ -40,7 +40,7 @@ enum ReaderPromptSearch {
       batch = { access in { files in try await work.readSearchBatch(files) { file in try await read(file, access) } } }
     }
     return SearchTextSourceContribution(
-      id: "prompt-search", order: 2, places: [remote ? .host : .local],
+      id: "prompt-search", order: 2,
       reads: { reads($0, kinds: kinds) }, stamp: { $0.groupStamp }, read: owned, batch: batch)
   }
 

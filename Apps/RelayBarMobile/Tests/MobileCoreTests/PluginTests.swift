@@ -43,11 +43,8 @@ import Testing
   #expect(copy.destinations?[other] == nil)
   #expect(copy.serviceTabs?[host.id]?.first?.destination == endpoint.name)
   #expect(copy.serviceTabs?[host.id]?.first?.path == "/log")
-  #expect(copy.missingPlugin(for: address, host: host.id) == networkPlugin)
-  #expect(copy.missingPlugin(for: .init(port: 8080), host: host.id) == nil)
-  #expect(
-    copy.missingPlugin(kind: "document", path: "/saved.ipynb", host: host.id) == notebookPlugin)
-  #expect(copy.missingPlugin(kind: "log", path: "/saved.log", host: host.id) == logPlugin)
+  #expect(!copy.enabled(notebookPlugin, host: host.id))
+  #expect(copy.enabled(notebookPlugin, host: other))
   #expect(copy.certificateDecision(leaf, host: host.id, endpoint: endpoint) == .accept)
   #expect(
     copy.certificateDecision(

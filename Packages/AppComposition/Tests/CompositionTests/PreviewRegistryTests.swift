@@ -1,5 +1,5 @@
 import CompositionFixtures
-import Composition
+@testable import Composition
 import Foundation
 import PreviewSupport
 import XCTest
@@ -71,8 +71,8 @@ final class PreviewRegistryTests: XCTestCase {
     }
 
     /// A format points at the registry that collects it, so the map and `consumers(of:)` show who loses it; a format
-    /// that claims an extension another already serves is left out and named.
-    func testAFormatIsAnEdgeToItsRegistryAndAConflictIsLeftOut() async throws {
+    /// that claims an extension another already serves is refused, and its feature fails, naming the first.
+    func testAFormatIsAnEdgeToItsRegistryAndAConflictIsRefused() async throws {
         let registry = Registry(), log = Log(), runtime = FeatureRuntime()
         try runtime.set([FeatureNode("previews") { Host(registry: registry) },
                          FeatureNode("markdown") { Format(id: "markdown", ext: "md", log: log) },
@@ -81,7 +81,8 @@ final class PreviewRegistryTests: XCTestCase {
         XCTAssertEqual(runtime.consumers(of: "markdown"), ["previews"])
         XCTAssertTrue(runtime.graph.edges.contains { $0.provider == "markdown" && $0.consumer == "previews" && $0.kind == .contribution })
         XCTAssertEqual(registry.descriptors.map(\.id), ["markdown"])
-        XCTAssertEqual(registry.conflicts, ["text"])
+        guard case .failed(let reason)? = runtime.status("text")?.phase else { return XCTFail("The conflict was not refused") }
+        XCTAssertTrue(reason.contains("md") && reason.contains("markdown"), reason)
         await runtime.shutdown()
     }
 
@@ -151,5 +152,28 @@ final class PreviewRegistryTests: XCTestCase {
         XCTAssertEqual(log.count("core"), 1, "The unrelated feature keeps its instance")
         await runtime.shutdown()
         XCTAssertNil(contents())
+    }
+
+    /// A registry that stops following leaves no observation on the collection, so a feature that makes a new
+    /// registry on each load and stops the old one when it unloads keeps one observer, however often it loads.
+    func testAStoppedRegistryLeavesNoObserverBehind() async throws {
+        let runtime = FeatureRuntime()
+        try runtime.set { FeatureNode("formats-host") { Collector() } }
+        await runtime.settled()
+        let formats = runtime.contributions(Formats.self)
+        var registries: [Registry] = []
+        for _ in 0..<5 {
+            registries.last?.stopFollowing()
+            registries.append(Registry(formats))
+        }
+        XCTAssertEqual(formats.observerCount, 1)
+        registries.last?.stopFollowing()
+        XCTAssertEqual(formats.observerCount, 0)
+        _ = await runtime.shutdown()
+    }
+
+    private struct Collector: Feature {
+        @Collect(Formats.self) var formats
+        func run(_ context: FeatureContext) async throws {}
     }
 }

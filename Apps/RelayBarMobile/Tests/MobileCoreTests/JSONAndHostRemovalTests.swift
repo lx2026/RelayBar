@@ -63,8 +63,8 @@ private func jsonFile(_ text: String) -> CachedFile {
   core.forgetPassword = { forgotten.append($0) }
   let profile = try await demo.install(in: core)
   let other = Profile(host: "archive", account: "reader")
-  let prefs = try #require(core.runtime.service(Profiles.self))
-  let pins = try #require(core.runtime.service(Trust.self))
+  let prefs = core.profiles
+  let pins = core.trust
   try pins.update { $0[other.id.uuidString] = DemoHost.identity }
   try prefs.update {
     $0.hosts.append(other)
@@ -73,7 +73,7 @@ private func jsonFile(_ text: String) -> CachedFile {
     $0.set(tablePlugin, for: other.id, enabled: false)
     $0.open(ServiceAddress(port: 6006), host: profile.id)
   }
-  let demand = try #require(core.runtime.service(Demand.self))
+  let demand = core.demand
   demand.show(profile.id, in: UUID())
   let readers = core.runtime.port(Readers.self, realm: profile.realm)
   for await ready in readers.$value.map({ @Sendable in $0 != nil }).values where ready { break }

@@ -75,15 +75,15 @@ private struct PDFConnection: HostConnection {
   let profile = Profile(host: "example.invalid", account: "reader")
   do {
     await core.runtime.settled()
-    let prefs = try #require(core.runtime.service(Profiles.self))
-    try #require(core.runtime.service(Trust.self)).update {
+    let prefs = core.profiles
+    try core.trust.update {
       $0[profile.id.uuidString] = .init(algorithm: "test", fingerprint: "test-pin")
     }
     try prefs.update {
       $0.hosts.append(profile)
       $0.lastHost = profile.id
     }
-    let demand = try #require(core.runtime.service(Demand.self))
+    let demand = core.demand
     let screen = UUID()
     demand.show(profile.id, in: screen)
     await core.runtime.settled()

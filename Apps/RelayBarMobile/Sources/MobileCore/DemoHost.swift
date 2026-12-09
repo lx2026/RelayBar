@@ -178,9 +178,8 @@ package struct DemoHost: RangeFiles, HostConnection {
   /// `id` names the host; the gallery passes a fixed one, so the same screen draws the same pixels on every run.
   @MainActor package func install(in core: MobileComposition, id: UUID = UUID()) async throws -> Profile {
     await core.runtime.settled()
-    guard let prefs = core.runtime.service(Profiles.self),
-      let pins = core.runtime.service(Trust.self)
-    else { throw CompositionError("Demo services unavailable.") }
+    let prefs = core.profiles
+    let pins = core.trust
     if let existing = prefs.value.hosts.first { return existing }
     var profile = Profile(host: "poster-studio", account: "reader")
     profile.id = id
