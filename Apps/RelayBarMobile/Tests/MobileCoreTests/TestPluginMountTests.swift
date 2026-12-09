@@ -62,26 +62,32 @@ import Testing
     core.demand.show(profile.id, in: UUID())
     await core.runtime.settled()
     let registry = FileActionRegistry(core.runtime.contributions(ReaderKeys.FileActions.self, realm: profile.realm).entries)
-    let host = MobileActionHost(questions: ActionQuestions(), services: [RowOpening(open: {}, page: { _ in })], failure: { _ in })
-    func titles(_ file: String, _ scope: FileActionContext.Scope) -> [String] {
-      MobileActionHost.rowMenu(registry, scope, host: host).map { $0.action.title($0.context) }
+    // Each row as the folder screen gives it to its menu.
+    func titles(_ file: String) -> [String] {
+      let (scope, host) = FolderScreen.rowActions(
+        file, row: FileRow(name: (file as NSString).lastPathComponent, stamp: FileStamp(size: 7, modified: 1, directory: false)),
+        kinds: core.kinds, host: profile.id, questions: ActionQuestions(), opening: RowOpening(open: {}, page: { _ in }),
+        remove: { _ in }, failure: { _ in })
+      return MobileActionHost.rowMenu(registry, scope, host: host).map { $0.action.title($0.context) }
     }
-    let sample = FileActionContext.Scope.row(MobileActionHost.file(path, kinds: core.kinds, host: profile.id))
-    let other = FileActionContext.Scope.row(MobileActionHost.file(DemoHost.report, kinds: core.kinds, host: profile.id))
     if mounted {
-      #expect(titles(path, sample).suffix(2) == ["Sample Action", "Open"])
-      #expect(!titles(DemoHost.report, other).contains("Sample Action"))
+      #expect(titles(path).suffix(2) == ["Sample Action", "Open"])
+      #expect(!titles(DemoHost.report).contains("Sample Action"))
       let reader = MobileActionHost(shown: MobileActionHost.file(path, kinds: core.kinds, host: profile.id),
                                     questions: ActionQuestions(), failure: { _ in })
       let more = MobileActionHost.shown(registry, at: .viewerMenu(order: 0, separatorBefore: false, keyed: false), .shown,
                                         host: reader)
       #expect(more.map { $0.action.title($0.context) }.last == "Sample Action")
+      // On iPad, More gives the item its shortcut; the reader's bar draws its symbol after the app's own.
+      #expect(more.last.flatMap { ReaderScreen.shortcut($0.action, $0.context) } == SampleKindPlugin.action.shortcut)
+      let bar = MobileActionHost.shown(registry, at: .viewerBar(order: 0), .shown, host: reader)
+      #expect(bar.last?.action.id == SampleKindPlugin.action.id)
       let before = SampleKindPlugin.runs
       if let item = more.last { item.action.start(item.context) }
       #expect(SampleKindPlugin.runs == before + 1)
     } else {
       #expect(!registry.actions.contains { $0.id == SampleKindPlugin.action.id })
-      #expect(titles(path, sample).last == "Open")
+      #expect(titles(path).last == "Open")
     }
     await core.runtime.shutdown()
   }

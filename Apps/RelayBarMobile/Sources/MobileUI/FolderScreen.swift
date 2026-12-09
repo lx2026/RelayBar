@@ -472,23 +472,30 @@ struct FolderScreen: View {
   func visit(_ row: FileRow) -> Visit? {
     history.first { $0.path == (path as NSString).appendingPathComponent(row.name) }
   }
+  /// The row as its file actions see it, with what opening, following and removing do from this screen: a folder's
+  /// scope or a file's, and Delete's removal only for a row that can be removed.
+  static func rowActions(_ child: String, row: FileRow, kinds: KindCatalog, host: UUID, questions: ActionQuestions,
+                         opening: RowOpening, remove: @escaping (RemovalTarget) -> Void,
+                         failure: @escaping (String) -> Void) -> (FileActionContext.Scope, MobileActionHost) {
+    let scope: FileActionContext.Scope =
+      row.stamp.directory
+      ? .folder(child)
+      : .row(MobileActionHost.file(child, kinds: kinds, host: host, size: row.stamp.size, modified: row.stamp.modified))
+    var services: [Any] = [opening]
+    if row.remove != nil { services.append(RowRemoval(path: child, row: row, start: remove)) }
+    return (scope, MobileActionHost(questions: questions, services: services, failure: failure))
+  }
   func item(_ row: FileRow) -> some View {
     let child = (path as NSString).appendingPathComponent(row.name)
     let route =
       row.stamp.directory
       ? Route.folder(child) : Route(kind: imageFile(child, extended: reader?.extendedImages ?? true) ? "image" : "document", path: child)
-    // The row as its file actions see it, with what opening, following and removing do from this screen.
-    let scope: FileActionContext.Scope =
-      row.stamp.directory
-      ? .folder(child)
-      : .row(MobileActionHost.file(child, kinds: workspace.core.kinds, host: workspace.profile.id,
-                                   size: row.stamp.size, modified: row.stamp.modified))
-    let opening = RowOpening(
-      open: { open(route) }, page: { page in open(.init(kind: page, path: child)) }, companions: row.companions,
-      openCompanion: { name in open(.document((path as NSString).appendingPathComponent(name))) })
-    var services: [Any] = [opening]
-    if row.remove != nil { services.append(RowRemoval(path: child, row: row, start: { deletion = $0 })) }
-    let host = MobileActionHost(questions: questions, services: services, failure: { message = $0 })
+    let (scope, host) = Self.rowActions(
+      child, row: row, kinds: workspace.core.kinds, host: workspace.profile.id, questions: questions,
+      opening: RowOpening(
+        open: { open(route) }, page: { page in open(.init(kind: page, path: child)) }, companions: row.companions,
+        openCompanion: { name in open(.document((path as NSString).appendingPathComponent(name))) }),
+      remove: { deletion = $0 }, failure: { message = $0 })
     return FolderLine(
       row: row, child: child, cards: cards, saver: saver, visit: visit(row), reader: reader,
       limit: limit, files: files.value

@@ -77,15 +77,11 @@ import Testing
     for removable in [true, false] {
       for path in files + folders {
         let isFolder = folders.contains(path)
-        var services: [Any] = [RowOpening(open: {}, page: { _ in })]
-        if removable {
-          var row = FileRow(name: (path as NSString).lastPathComponent, stamp: FileStamp(size: 7, modified: 1, directory: isFolder))
-          row.remove = {}
-          services.append(RowRemoval(path: path, row: row, start: { _ in }))
-        }
-        let host = MobileActionHost(questions: ActionQuestions(), services: services, failure: { _ in })
-        let scope: FileActionContext.Scope =
-          isFolder ? .folder(path) : .row(MobileActionHost.file(path, kinds: core.kinds, host: profile.id, size: 7, modified: 1))
+        var row = FileRow(name: (path as NSString).lastPathComponent, stamp: FileStamp(size: 7, modified: 1, directory: isFolder))
+        if removable { row.remove = {} }
+        let (scope, host) = FolderScreen.rowActions(
+          path, row: row, kinds: core.kinds, host: profile.id, questions: ActionQuestions(),
+          opening: RowOpening(open: {}, page: { _ in }), remove: { _ in }, failure: { _ in })
         let name = (path as NSString).lastPathComponent + (removable ? "" : " (fixed)")
         for item in MobileActionHost.rowMenu(registry, scope, host: host) {
           lines.append("row.\(name) " + item.action.title(item.context) + (item.action.role == .destructive ? " destructive" : "")
@@ -135,7 +131,7 @@ import Testing
         for selection in [false, true] {
           let items = shown(.viewerMenu(order: 0, separatorBefore: false, keyed: false), host(viewer: viewer, marks: marks, selection: selection))
             .map { action, context in
-              action.title(context) + (context.placement.isKeyed ? key(action.shortcut) : "")
+              action.title(context) + key(ReaderScreen.shortcut(action, context))
                 + (action.isEnabled(context) ? "" : " disabled")
             }
           lines.append("more.\(viewer) marks=\(marks) selection=\(selection) " + items.joined(separator: " | "))
@@ -150,8 +146,10 @@ import Testing
                    + " enabled=" + (stepping && !still ? "canStep" : "\(stepping)"))
     }
     let paths = ["/a.md", "/b.md", "/c.md"]
+    let controls = PadControls(canGoBack: false, canGoForward: false, back: {}, next: {}, open: { _ in }, split: {})
     for index in paths.indices {
-      let stepping = host(extra: [FolderStepping(paths: paths, index: index, open: { _ in })])
+      let stepping = host(extra: ReaderScreen.placeServices(path: paths[index], paths: paths, controls: controls, split: false,
+                                                            focused: false))
       let items = shown(.navigation(order: 0), stepping)
       func wide(_ item: (FileActionContribution, FileActionContext)) -> String {
         "\(item.0.title(item.1)) symbol=\(item.0.symbol?(item.1) ?? "")" + (item.0.isEnabled(item.1) ? "" : " disabled")
@@ -163,8 +161,15 @@ import Testing
       lines.append("nav wide \(position) " + items.map(wide).joined(separator: " | "))
       lines.append("nav menu \(position) " + (["Back to <folder>"] + items.map(menu)).joined(separator: " | "))
     }
+    // Without the iPad's controls, and in a reader beside another, neither stepping nor Focus is offered.
+    #expect(shown(.navigation(order: 0), host(extra: ReaderScreen.placeServices(path: paths[0], paths: paths, controls: nil,
+                                                                                 split: false, focused: false))).isEmpty)
+    let besideAnother = ReaderScreen.placeServices(path: paths[0], paths: paths, controls: controls, split: true, focused: false)
+    #expect(shown(.viewerBarEnd(order: 0), host(extra: besideAnother)).isEmpty)
+    #expect(shown(.navigation(order: 0), host(extra: besideAnother)).count == 2)
     for focused in [false, true] {
-      for (action, context) in shown(.viewerBarEnd(order: 0), host(extra: [ReaderFocus(isFocused: focused, toggle: {})])) {
+      let services = ReaderScreen.placeServices(path: paths[0], paths: paths, controls: controls, split: false, focused: focused)
+      for (action, context) in shown(.viewerBarEnd(order: 0), host(extra: services)) {
         lines.append("focus \(action.title(context)) symbol=\(action.symbol?(context) ?? "")")
       }
     }

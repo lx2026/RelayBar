@@ -666,15 +666,22 @@ struct ReaderScreen: View {
           #endif
         })
     ]
-    if let controls {
-      let paths = orderedPaths.contains(path) ? orderedPaths : siblings
-      if let index = paths.firstIndex(of: path) {
-        services.append(FolderStepping(paths: paths, index: index, open: controls.open))
-      }
-      if !split { services.append(ReaderFocus(isFocused: focused, toggle: controls.focus)) }
-    }
+    services += Self.placeServices(path: path, paths: orderedPaths.contains(path) ? orderedPaths : siblings,
+                                   controls: controls, split: split, focused: focused)
     return MobileActionHost(shown: MobileActionHost.file(path, kinds: core.kinds, host: profile.id), questions: questions,
                             services: services, failure: { self.error = $0 })
+  }
+
+  /// What the reader beside a folder gives its actions: stepping through `paths` while it has the iPad's controls and
+  /// the file is among them, and Focus while it is not one of two readers side by side.
+  static func placeServices(path: String, paths: [String], controls: PadControls?, split: Bool, focused: Bool) -> [Any] {
+    guard let controls else { return [] }
+    var services: [Any] = []
+    if let index = paths.firstIndex(of: path) {
+      services.append(FolderStepping(paths: paths, index: index, open: controls.open))
+    }
+    if !split { services.append(ReaderFocus(isFocused: focused, toggle: controls.focus)) }
+    return services
   }
 
   /// Previous or Next beside the file's position.
@@ -687,8 +694,13 @@ struct ReaderScreen: View {
   /// An action as a menu item, with its shortcut where the item takes it, such as ⌘F for Find in Document.
   func menuItem(_ action: FileActionContribution, _ context: FileActionContext) -> some View {
     Button(action.title(context)) { action.start(context) }
-      .actionShortcut(context.placement.isKeyed ? action.shortcut : nil)
+      .actionShortcut(Self.shortcut(action, context))
       .disabled(!action.isEnabled(context))
+  }
+
+  /// The shortcut a menu item takes: the action's own, where its place takes keys, such as More on iPad.
+  static func shortcut(_ action: FileActionContribution, _ context: FileActionContext) -> KeyShortcut? {
+    context.placement.isKeyed ? action.shortcut : nil
   }
 
   #if os(iOS)
