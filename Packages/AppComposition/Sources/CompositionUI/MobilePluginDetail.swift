@@ -50,14 +50,14 @@ public struct MobilePluginDetail: View {
                 if let message = composer.errorMessage { Text(message).foregroundStyle(HouseColor.failure) }
                 DetailSection("Status") {
                     ForEach(members.filter { $0.container == nil }) { node in
-                        FeatureStatus(node: node, title: "App")
+                        FeatureStatus(node: node, title: "App") { composer.retry(node.id) }
                     }
                     ForEach(realms) { realm in
                         let state = composer.effectiveState(for: plugin, in: realm.id)
                         VStack(alignment: .leading, spacing: 6) {
                             Text(realmTitle(realm.id)).font(.headline)
                             let local = members.filter { $0.container == realm.id }
-                            ForEach(local) { node in FeatureStatus(node: node) }
+                            ForEach(local) { node in FeatureStatus(node: node) { composer.retry(node.id) } }
                             if local.isEmpty {
                                 Text(state.isEnabled ? "No feature loaded" : "Off").font(.footnote)
                             }
@@ -126,75 +126,5 @@ struct DetailSection<Content: View>: View {
                 .padding(card ? 14 : 0).frame(maxWidth: .infinity, alignment: .leading)
                 .background { if card { PluginCard() } }
         }
-    }
-}
-
-struct FeatureStatus: View {
-    let node: FeatureGraph.Node
-    var title: String?
-    var displayID: String?
-    var idFirst = false
-    var body: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            if let title { Text(title).font(.headline) }
-            if idFirst { Text(displayID ?? node.id).font(.footnote.monospaced().bold()) }
-            HStack(spacing: 5) {
-                StatusMark(kind: node.phase.kind)
-                Text(node.phase.kind.word)
-            }
-            if let reason = node.phase.reason { Text(reason).foregroundStyle(HouseColor.muted) }
-            if !idFirst { Text(node.id).font(.caption.monospaced()).foregroundStyle(HouseColor.muted) }
-        }
-        .font(.footnote)
-        .accessibilityElement(children: .combine)
-    }
-}
-
-struct FeatureRelations: View {
-    @ObservedObject var composer: PluginComposer
-    let nodes: [FeatureGraph.Node]
-    let unloads: [String]?
-    var inspector = false
-    var displayID: (String) -> String = { $0 }
-
-    var body: some View {
-        let needs = composer.needs(of: nodes)
-        let offers = composer.offers(of: nodes)
-        DetailSection("Needs", card: !inspector) {
-            if needs.isEmpty { Text("Nothing") }
-            ForEach(needs) { need in
-                relation(need.service, detail: need.provider.map { "Offered by " + displayID($0) } ?? "No provider",
-                         feature: need.consumer)
-            }
-        }
-        DetailSection("Offers", card: !inspector) {
-            if offers.isEmpty { Text("Nothing") }
-            ForEach(offers, id: \.self) { offer in
-                relation(offer.service, detail: offer.consumers == 1 ? "1 consumer" : "\(offer.consumers) consumers",
-                         feature: offer.provider)
-            }
-        }
-        if let unloads {
-            DetailSection(inspector ? "Also unloads" : "Turning it off", card: !inspector) {
-                if unloads.isEmpty { Text("Nothing else would unload.") }
-                ForEach(unloads, id: \.self) { Text(displayID($0)).font(.footnote.monospaced()) }
-            }
-        }
-    }
-
-    private func relation(_ service: String, detail: String, feature: String) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 8) { relationLabel(service, detail) }
-                VStack(alignment: .leading, spacing: 2) { relationLabel(service, detail) }
-            }
-            if nodes.count > 1 { Text(feature).font(.caption.monospaced()).foregroundStyle(HouseColor.muted) }
-        }
-        .accessibilityElement(children: .combine)
-    }
-
-    @ViewBuilder private func relationLabel(_ service: String, _ detail: String) -> some View {
-        Text(service).font(.footnote.monospaced())
-        Text(detail).font(.footnote).foregroundStyle(HouseColor.muted)
     }
 }

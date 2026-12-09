@@ -50,16 +50,12 @@ public struct MobilePluginsWorkspace: View {
                 HouseDivider()
                 ScrollView {
                     if let node = graph.nodes.first(where: { $0.id == composer.selection }) {
-                        let plugin = composer.plugin(owning: node)
-                        VStack(alignment: .leading, spacing: 16) {
-                            FeatureStatus(node: node, displayID: displayID(node.id), idFirst: true)
-                            if let plugin {
+                        FeatureInspector(composer: composer, node: node, style: .touch, displayID: displayID) {
+                            if let plugin = composer.plugin(owning: node) {
                                 DetailSection("Plugin", card: false) {
                                     Button(plugin.title) { detail = plugin }.buttonStyle(.plain)
                                 }
                             }
-                            FeatureRelations(composer: composer, nodes: [node],
-                                             unloads: plugin == nil ? nil : composer.alsoUnloads(withFeature: node.id), inspector: true, displayID: displayID)
                         }
                         .padding(16)
                     } else {

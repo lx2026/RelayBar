@@ -204,8 +204,6 @@ private struct Legend: View {
     }
 }
 
-// MARK: - Marks
-
 // MARK: - Inspector
 
 private struct Inspector: View {
@@ -214,7 +212,7 @@ private struct Inspector: View {
     var body: some View {
         if let node = composer.node(composer.selection) {
             ScrollView(.vertical) {
-                details(node)
+                FeatureInspector(composer: composer, node: node, style: .window) { EmptyView() }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(16)
             }
@@ -226,99 +224,6 @@ private struct Inspector: View {
                 .padding(24)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-    }
-
-    private func details(_ node: FeatureGraph.Node) -> some View {
-        let edges = composer.graph.edges
-        return VStack(alignment: .leading, spacing: 16) {
-            VStack(alignment: .leading, spacing: 6) {
-                Text(node.id)
-                    .font(.system(size: 12, weight: .semibold, design: .monospaced))
-                    .textSelection(.enabled)
-                    .fixedSize(horizontal: false, vertical: true)
-                HStack(spacing: 5) {
-                    StatusMark(kind: node.phase.kind)
-                    Text(node.phase.kind.word)
-                        .font(.system(size: 12))
-                }
-                if let reason = node.phase.reason {
-                    Text(reason)
-                        .font(.system(size: 11))
-                        .foregroundStyle(HouseColor.muted)
-                        .textSelection(.enabled)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                if node.phase.kind == .failed {
-                    Button("Retry") { composer.retry(node.id) }
-                        .controlSize(.small)
-                }
-            }
-            InspectorSection(title: "Needs", lines: edges.filter { $0.consumer == node.id }.map { edge in
-                InspectorLine(name: edge.service, detail: edge.provider.map { "from \($0)" } ?? "nothing offers this")
-            })
-            InspectorSection(title: "Offers", lines: node.offers.map { service in
-                let count = edges.filter { $0.provider == node.id && $0.service == service }.count
-                return InspectorLine(name: service, detail: count == 1 ? "1 consumer" : "\(count) consumers")
-            })
-            if composer.plugin(owning: node) != nil {
-                let dependents = composer.alsoUnloads(withFeature: node.id)
-                VStack(alignment: .leading, spacing: 6) {
-                    if dependents.isEmpty {
-                        Text("Nothing else depends on this.")
-                            .font(.system(size: 11))
-                            .foregroundStyle(HouseColor.muted)
-                    } else {
-                        SectionTitle(text: "Turning this off also unloads")
-                        ForEach(dependents, id: \.self) { id in
-                            Text(id)
-                                .font(.system(size: 11, design: .monospaced))
-                                .textSelection(.enabled)
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-private struct InspectorLine: Hashable {
-    let name: String
-    let detail: String
-}
-
-private struct InspectorSection: View {
-    let title: String
-    let lines: [InspectorLine]
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            SectionTitle(text: title)
-            if lines.isEmpty {
-                Text("Nothing")
-                    .font(.system(size: 11))
-                    .foregroundStyle(HouseColor.muted)
-            }
-            ForEach(lines, id: \.self) { line in
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(line.name)
-                        .font(.system(size: 12))
-                    Text(line.detail)
-                        .font(.system(size: 11))
-                        .foregroundStyle(HouseColor.muted)
-                }
-                .textSelection(.enabled)
-            }
-        }
-    }
-}
-
-private struct SectionTitle: View {
-    let text: String
-
-    var body: some View {
-        Text(text)
-            .font(.system(size: 11, weight: .semibold))
-            .foregroundStyle(HouseColor.muted)
     }
 }
 #endif

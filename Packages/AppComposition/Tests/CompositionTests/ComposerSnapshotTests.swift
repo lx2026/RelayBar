@@ -53,7 +53,16 @@ final class ComposerSnapshotTests: XCTestCase {
             ("workspace", CGSize(width: 1194, height: 834),
              AnyView(MobilePluginsWorkspace(composer: composer, groupTitle: MobilePluginFixture.group)))
         ]
-        for (name, size, view) in views {
+        // A plugin whose feature failed: its page and the iPad inspector offer Retry, as the Mac window does.
+        let failing = PluginComposer(graph: ComposerFixture.graph, plugins: ComposerFixture.plugins,
+                                     enabled: ComposerFixture.enabled, dependents: ComposerFixture.dependents)
+        failing.selection = "palette"
+        let failed: [(String, CGSize, AnyView)] = [
+            ("failed-detail", phone, AnyView(MobilePluginDetail(composer: failing, plugin: ComposerFixture.plugins[1]))),
+            ("failed-workspace", CGSize(width: 1194, height: 834),
+             AnyView(MobilePluginsWorkspace(composer: failing, groupTitle: { _ in "Previews" })))
+        ]
+        for (name, size, view) in views + failed {
             for (look, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
                 let png = try render(view, size: size, appearance: appearance)
                 try png.write(to: directory.appendingPathComponent("plugins-\(name)-\(look).png"))
