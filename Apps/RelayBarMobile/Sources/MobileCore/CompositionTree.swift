@@ -147,7 +147,10 @@ struct FileFeature: Feature {
 }
 
 let notebookPlugin = PreviewPlugins.notebook
-let tablePlugin = PreviewPlugins.table
+/// Table Preview: with it off, `formats` reads delimited files as text, so it takes the plugin's state as configuration.
+let tablePlugin = PreviewPlugins.table.mounted(
+  features: PreviewPlugins.table.features, realmRelativeFeatures: PreviewPlugins.table.realmRelativeFeatures,
+  reconfigures: ["formats"], realmRelativeReconfigures: ["formats"])
 /// More Image Formats: its node puts it on the map, at the root and in each host; the formats themselves are registered
 /// by `formats`, which takes its state as configuration.
 let moreImagesPlugin = PreviewPlugins.moreImages.mounted(

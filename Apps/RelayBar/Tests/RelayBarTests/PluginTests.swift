@@ -751,6 +751,10 @@ final class PluginTests: XCTestCase {
         try await assertSwitchChangesWhatItNames(RelayPlugins.moreImages)
     }
 
+    func testSwitchingTablePreviewChangesWhatTheWindowNames() async throws {
+        try await assertSwitchChangesWhatItNames(RelayPlugins.table)
+    }
+
     /// Every feature a plugin declares is on the map while the plugin is on, the reader's included.
     func testEveryFeatureAPluginDeclaresIsMountedWhileItIsOn() async throws {
         let fixture = try HostFixture(showsWindows: false)

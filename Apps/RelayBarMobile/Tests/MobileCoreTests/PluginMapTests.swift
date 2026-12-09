@@ -147,3 +147,7 @@ private func changed(_ before: [String: UInt64], _ after: [String: UInt64]) -> S
     #expect(composer.changes(switching: images) == ["formats", "preview.more-images"])
   }
 }
+
+@Test func switchingTablePreviewChangesWhatItsPageNames() async throws {
+  try await expectSwitchChangesWhatItNames(PreviewPlugins.table.id)
+}
