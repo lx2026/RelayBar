@@ -53,7 +53,7 @@ public actor RelayRemoteClient: RemoteLibraryServing, RemoteFileReading, RemoteP
   private var shutdownTask: Task<Void, Never>?
   private var draining: [UUID: Task<Void, Never>] = [:]
   /// The lanes and deadline every call passes.
-  private let gate: RemoteCallGate
+  nonisolated let gate: RemoteCallGate
   public nonisolated let listings = RemoteListings()
   private struct Renewal { let id: UUID; let task: Task<ScanResult, Error>; var consumers: Set<UUID> }
   private var renewals: [String: Renewal] = [:]
