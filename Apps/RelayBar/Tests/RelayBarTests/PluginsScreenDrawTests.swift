@@ -276,6 +276,16 @@ final class PluginsScreenDrawTests: XCTestCase {
         composer.selection = nil
         try write(PluginsWorkspace(composer: composer, layout: .window), size: NSSize(width: 1180, height: 720),
                   to: directory.appendingPathComponent("relaybar-plugins-trouble-default-light.png"))
+
+        // A choice that cannot be saved: the message stays below the list, in sight wherever the list is scrolled.
+        let failingSave = PluginComposer(runtime: app.runtime, placements: app.listedPlacements(),
+                                         isEnabled: { app.isPluginEnabled($0) },
+                                         setEnabled: { _, _ in throw CompositionError("The choice could not be saved.") })
+        failingSave.setEnabled(ReaderPlugins.comments, false)
+        for _ in 0..<200 where failingSave.errorMessage == nil { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(failingSave.errorMessage, "The choice could not be saved.")
+        try write(PluginsWorkspace(composer: failingSave, layout: .window), size: NSSize(width: 1180, height: 720),
+                  to: directory.appendingPathComponent("relaybar-plugins-storage-error-light.png"))
     }
 
     private func write(_ view: some View, size: NSSize, appearance: NSAppearance.Name = .aqua, to url: URL) throws {

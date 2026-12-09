@@ -166,10 +166,12 @@ struct PluginsList: View {
                 // A plain Running follows the summary on its line, so every row fits the window as before the
                 // groups and status lines; any other state, or a host's own choice, keeps its own lines.
                 if row.exceptions == nil, let status = row.status, status.kind == .running {
-                    (Text(plugin.summary).foregroundStyle(HouseColor.muted) + Text("  ")
-                        + Text(Image(systemName: "circle.fill")).font(.system(size: 7))
-                            .foregroundStyle(HouseColor.running).baselineOffset(1)
-                        + Text("\u{00A0}" + status.text).font(style.statusFont).foregroundStyle(HouseColor.muted))
+                    let summary = Text(plugin.summary).foregroundStyle(HouseColor.muted)
+                    let dot = Text(Image(systemName: "circle.fill")).font(.system(size: 7))
+                        .foregroundStyle(HouseColor.running).baselineOffset(1)
+                    let state = Text(verbatim: "\u{00A0}" + status.text).font(style.statusFont)
+                        .foregroundStyle(HouseColor.muted)
+                    Text("\(summary)  \(dot)\(state)")
                         .font(.system(size: 11))
                         .fixedSize(horizontal: false, vertical: true)
                 } else {
