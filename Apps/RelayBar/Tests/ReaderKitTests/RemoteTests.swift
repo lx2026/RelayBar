@@ -167,6 +167,26 @@ final class RemoteTests: XCTestCase {
       }
     }
   }
+  /// A listing waiting for the one listing lane is not timed while it waits: the deadline bounds RelayBar's answer, so
+  /// a person waits the same 75 seconds for a host however many folders were asked for before it.
+  func testTimeQueuedInALaneDoesNotCountTowardTheDeadline() async throws {
+    XCTAssertEqual(RelayRemoteClient.defaultListingDeadline, .seconds(75))
+    let calls = ListingCalls()
+    let client = RelayRemoteClient(kinds: BuiltInKinds.catalog, host: RemoteHost.doubles(browsing: BrowsingDouble(list: { _, path, _, _ in
+      // The first two each take most of the deadline, so the third waits longer than the deadline before its turn.
+      if await calls.next() <= 2 { try await Task.sleep(for: .milliseconds(150)) }
+      return HostListing(id: UUID(), entries: [])
+    })), deadline: .seconds(30), listingDeadline: .milliseconds(200))
+    let first = Task { try await client.list(source: source, path: "/one") }
+    let second = Task { try await client.list(source: source, path: "/two") }
+    let third = Task { try await client.list(source: source, path: "/three") }
+    _ = try await first.value
+    _ = try await second.value
+    _ = try await third.value
+    let count = await calls.count
+    XCTAssertEqual(count, 3, "Each listing waited its turn and none timed out")
+  }
+
   func testACallThatNeverEndsFailsAtTheDeadlineAndATransferHasNone() async throws {
     let pending = PendingHost()
     let client = RelayRemoteClient(kinds: BuiltInKinds.catalog, host: pending.host, deadline: .milliseconds(100))
@@ -313,4 +333,9 @@ private actor PendingHost {
     do { try await Task.sleep(for: .seconds(60)) } catch { cancelled = true; throw error }
     throw HostError("Not reached.")
   }
+}
+
+private actor ListingCalls {
+  private(set) var count = 0
+  func next() -> Int { count += 1; return count }
 }

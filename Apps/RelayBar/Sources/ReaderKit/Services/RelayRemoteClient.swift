@@ -33,25 +33,6 @@ public struct RemoteAssetReference: Hashable, Sendable {
   @Published public var messages: [String: String] = [:]
 }
 
-/// How many of the client's calls run at once: two reads of files or previews and one listing, each lane served in
-/// order of priority, lower first.
-private actor RemoteGate {
-  enum Lane { case reads, listings }
-  private var active: [Lane: Int] = [:]
-  private var queues: [Lane: [(Int, CheckedContinuation<Void, Never>)]] = [:]
-  private static func limit(_ lane: Lane) -> Int { lane == .reads ? 2 : 1 }
-  func acquire(_ lane: Lane, priority: Int) async {
-    if active[lane, default: 0] < Self.limit(lane) { active[lane, default: 0] += 1; return }
-    await withCheckedContinuation { continuation in
-      let index = queues[lane, default: []].firstIndex { $0.0 > priority } ?? queues[lane, default: []].count
-      queues[lane, default: []].insert((priority, continuation), at: index)
-    }
-  }
-  func release(_ lane: Lane) {
-    if queues[lane, default: []].isEmpty { active[lane, default: 0] -= 1 } else { queues[lane]!.removeFirst().1.resume() }
-  }
-}
-
 public actor RelayRemoteClient: RemoteLibraryServing, RemoteFileReading, RemotePreviewServing, RemoteActionServing {
   /// Starts the text given in place of a companion that could not be read; the reason follows.
   public static let unreadableCompanionPrefix = "Cannot preview: "
@@ -71,7 +52,8 @@ public actor RelayRemoteClient: RemoteLibraryServing, RemoteFileReading, RemoteP
   private var stopped = false
   private var shutdownTask: Task<Void, Never>?
   private var draining: [UUID: Task<Void, Never>] = [:]
-  private let gate = RemoteGate()
+  /// The lanes and deadline every call passes.
+  private let gate = RemoteCallGate()
   public nonisolated let listings = RemoteListings()
   private struct Renewal { let id: UUID; let task: Task<ScanResult, Error>; var consumers: Set<UUID> }
   private var renewals: [String: Renewal] = [:]
@@ -556,13 +538,13 @@ public actor RelayRemoteClient: RemoteLibraryServing, RemoteFileReading, RemoteP
     await previews.clear()
   }
   /// Runs `body` once its lane has room, and makes room for the next when it ends, however it ends.
-  private func gated<Value: Sendable>(_ lane: RemoteGate.Lane, priority: Int = 0, _ body: () async throws -> Value) async throws -> Value {
-    await gate.acquire(lane, priority: priority)
+  private func gated<Value: Sendable>(_ lane: RemoteCallGate.Lane, priority: Int = 0, _ body: () async throws -> Value) async throws -> Value {
+    await gate.enter(lane, priority: priority)
     do {
       let value = try await body()
-      await gate.release(lane)
+      await gate.leave(lane)
       return value
-    } catch { await gate.release(lane); throw error }
+    } catch { await gate.leave(lane); throw error }
   }
   /// One call to the session. An error that says the session ended is told to the link; a change that is cancelled
   /// says so, since some of it may have happened. Every call that reaches a host is bounded by the client's deadline,
@@ -573,59 +555,12 @@ public actor RelayRemoteClient: RemoteLibraryServing, RemoteFileReading, RemoteP
     try Task.checkCancellation()
     let host = host
     do {
-      let value = try await within(bounded ? chosen ?? deadline : nil) { try await body(host) }
+      let value = try await RemoteCallGate.bounded(bounded ? chosen ?? deadline : nil, retire: { await self.retire($0) }) { try await body(host) }
       guard !stopped else { throw CancellationError() }
       try Task.checkCancellation()
       return value
     } catch is CancellationError where change {
       throw HostError("Remote change was interrupted. Refresh to check which files remain before trying again.")
-    }
-  }
-  /// Fails when `body` has not finished within `timeout`. Cancelling the caller cancels `body` and still waits for it,
-  /// so a withdrawal drains it; only the timeout ends the wait early, and the call it gives up on is cancelled and
-  /// drained with the client's other retired work.
-  private func within<Value: Sendable>(_ timeout: Duration?, _ body: @escaping @Sendable () async throws -> Value) async throws -> Value {
-    guard let timeout else { return try await body() }
-    let race = ReplyRace<Value>()
-    let exchange = Task {
-      do { race.finish(.success(try await body())) } catch { race.finish(.failure(error)) }
-    }
-    let timer = Task {
-      try? await Task.sleep(for: timeout)
-      guard !Task.isCancelled else { return }
-      race.finish(.failure(HostError("Remote request timed out. Retry when the host is available.")), timedOut: true)
-    }
-    let outcome = await withTaskCancellationHandler { await race.result() } onCancel: { exchange.cancel() }
-    timer.cancel()
-    if race.timedOut { retire(exchange) }
-    return try outcome.get()
-  }
-}
-
-/// The first of a reply and a timeout to arrive; the other is ignored.
-private final class ReplyRace<Value: Sendable>: @unchecked Sendable {
-  private let lock = NSLock()
-  private var outcome: Result<Value, Error>?
-  private var lost = false
-  private var waiter: CheckedContinuation<Result<Value, Error>, Never>?
-  var timedOut: Bool { lock.withLock { lost } }
-  func finish(_ value: Result<Value, Error>, timedOut: Bool = false) {
-    let waiter: CheckedContinuation<Result<Value, Error>, Never>? = lock.withLock {
-      guard outcome == nil else { return nil }
-      outcome = value; lost = timedOut
-      defer { self.waiter = nil }
-      return self.waiter
-    }
-    waiter?.resume(returning: value)
-  }
-  func result() async -> Result<Value, Error> {
-    await withCheckedContinuation { continuation in
-      let ready: Result<Value, Error>? = lock.withLock {
-        if let outcome { return outcome }
-        waiter = continuation
-        return nil
-      }
-      if let ready { continuation.resume(returning: ready) }
     }
   }
 }
