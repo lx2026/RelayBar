@@ -65,9 +65,7 @@
       study.position.heading = "Where layout exemplars help"
       try live.save(position: study.position, path: study.path)
       var data = prefs.value
-      if let saver = MobileComposition.plugins.first(where: { $0.id == "data-saver" }) {
-        data.set(saver, for: profile.id, enabled: false)
-      }
+      data.set(dataSaverPlugin, for: profile.id, enabled: false)
       let report = try await live.open(DemoHost.report)
       let picture = try await live.open(DemoHost.image)
       guard let source = CGImageSourceCreateWithData(picture.file.data as CFData, nil),

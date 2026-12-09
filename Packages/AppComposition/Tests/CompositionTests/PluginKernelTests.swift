@@ -258,6 +258,19 @@ final class PluginKernelTests: XCTestCase {
         XCTAssertEqual(forgotten[Prompts.self, scope: "host-b"], ["b.png": "a dog"])
     }
 
+    func testAnOwnerNamedAtRunTimeKeepsItsOwnValue() throws {
+        var settings = PluginSettings()
+        settings.set(Int64(10), owner: "preview.image", default: Int64(20))
+        settings.set(Int64(20), owner: "preview.text", default: Int64(20))
+        XCTAssertEqual(settings.owners, ["preview.image"], "a default is not stored")
+        XCTAssertEqual(settings.value(owner: "preview.image", default: Int64(20)), 10)
+        XCTAssertEqual(settings.value(owner: "preview.text", default: Int64(20)), 20)
+        settings.set(true, owner: "network", scope: "host", default: false)
+        XCTAssertEqual(settings.value(owner: "network", scope: "host", default: false), true)
+        settings.forget(owner: "network")
+        XCTAssertEqual(settings.value(owner: "network", scope: "host", default: false), false)
+    }
+
     func testAPreferenceStoreUpdatesOnePluginsSettings() throws {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".json")
         defer { try? FileManager.default.removeItem(at: url) }

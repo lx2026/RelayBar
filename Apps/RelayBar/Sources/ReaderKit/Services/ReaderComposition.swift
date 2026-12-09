@@ -392,7 +392,7 @@ public final class ReaderComposition: ObservableObject {
     public var errorHandler: ((Error) -> Void)?
     public var remoteDidWithdraw: ((String) -> Void)?
 
-    public static let descriptors: [PreviewDescriptor] = [
+    nonisolated public static let descriptors: [PreviewDescriptor] = [
         .init(id: "image", title: "Images", extensions: PreviewFileTypes.images(extended: true), maximumBytes: Int64(PreviewLimits.original)),
         .init(id: "video", title: "Video", extensions: PreviewFileTypes.video, maximumBytes: Int64.max),
         .init(id: "markdown", title: "Markdown", extensions: PreviewFileTypes.markdown, maximumBytes: Int64(PreviewLimits.document)),
@@ -686,7 +686,7 @@ public final class ReaderComposition: ObservableObject {
         try preferences.store.update { document in
             var preview = document.preview(kind)
             change(&preview)
-            document.previews[kind] = preview
+            document.setPreview(kind, preview)
         }
         try await apply()
     }

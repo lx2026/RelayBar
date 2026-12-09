@@ -24,7 +24,6 @@ extension Preferences {
       for path in paths where !places.contains(where: { $0.path == path }) {
         places.append(.init(path: path, directory: nil))
       }
-      if pinnedPlaces == nil { pinnedPlaces = [:] }
       pinnedPlaces?[host] = places
     }
     favourites = nil
@@ -36,7 +35,6 @@ extension Preferences {
   }
 
   package mutating func togglePin(_ place: Place, host: UUID) {
-    if pinnedPlaces == nil { pinnedPlaces = [:] }
     if pinnedPlaces?[host]?.contains(where: { $0.path == place.path }) == true {
       pinnedPlaces?[host]?.removeAll { $0.path == place.path }
       if currentPlaces?[host] == place.path { currentPlaces?[host] = nil }

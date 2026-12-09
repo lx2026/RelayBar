@@ -33,6 +33,24 @@ public struct PluginSettings: Codable, Equatable, Sendable {
         }
     }
 
+    /// The value an owner named at run time keeps, such as one preview format of several: app-wide, or for `scope`.
+    public func value<V: Codable & Equatable>(owner: String, scope: String? = nil, default fallback: V) -> V {
+        let stored = scope.map { scoped[$0]?[owner] } ?? shared[owner]
+        return stored.flatMap { try? $0.decode(V.self) } ?? fallback
+    }
+
+    /// Stores an owner's value; its default is not stored.
+    public mutating func set<V: Codable & Equatable>(_ value: V, owner: String, scope: String? = nil, default fallback: V) {
+        let stored = Self.stored(value, default: fallback)
+        guard let scope else { shared[owner] = stored; return }
+        var values = scoped[scope] ?? [:]
+        values[owner] = stored
+        scoped[scope] = values.isEmpty ? nil : values
+    }
+
+    /// The owners with an app-wide value.
+    public var owners: [String] { shared.keys.sorted() }
+
     /// Every scope that holds a value for `key`, with that value.
     public func scopes<K: PluginSettingsKey>(_ key: K.Type) -> [String: K.Value] {
         scoped.compactMapValues { $0[K.owner].flatMap { try? $0.decode(K.Value.self) } }

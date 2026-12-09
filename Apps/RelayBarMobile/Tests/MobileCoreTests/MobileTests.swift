@@ -654,3 +654,52 @@ private struct FakeConnection: HostConnection {
   #expect(entries.last?.place.directory == false)
   #expect(entries.contains { $0.place.path == DemoHost.report })
 }
+
+/// The preference document as build 44 and earlier wrote it, with each plugin's per-host values at the top level.
+private struct Build44Preferences: Encodable {
+  var hosts: [Profile] = []
+  var history: [Visit] = []
+  var pinnedPlaces: [UUID: [Place]]?
+  var pinnedServices: [UUID: [ServiceAddress]]?
+  var serviceTitles: [UUID: [UInt16: String]]?
+  var localhostChoices: [UUID: [UInt16: Bool]]?
+  var prompts: [UUID: [String: String]]?
+  var destinations: [UUID: Set<Destination>]?
+  var certificates: [UUID: [Destination: CertificateInfo]]?
+  var plugins = PluginChoices()
+}
+
+@Test func aDocumentSavedBeforePluginSettingsLoadsEveryHostsValuesAndForgetsThemWithTheHost() throws {
+  let host = Profile(host: "host", account: "account"), other = UUID()
+  let destination = Destination(name: "printer", port: 443)
+  let certificate = CertificateInfo(subject: "printer", fingerprint: "AA:BB")
+  var old = Build44Preferences(hosts: [host])
+  old.pinnedPlaces = [host.id: [Place(path: "/notes", directory: true)], other: [Place(path: "/runs", directory: nil)]]
+  old.pinnedServices = [host.id: [ServiceAddress(port: 8888, path: "/lab")]]
+  old.serviceTitles = [host.id: [8888: "JupyterLab"]]
+  old.localhostChoices = [host.id: [5173: true]]
+  old.prompts = [host.id: ["/a.png": "a cat"]]
+  old.destinations = [host.id: [destination]]
+  old.certificates = [host.id: [destination: certificate]]
+  var prefs = try JSONDecoder().decode(Preferences.self, from: JSONEncoder().encode(old))
+  #expect(prefs.pinnedPlaces == old.pinnedPlaces)
+  #expect(prefs.pinnedServices == old.pinnedServices)
+  #expect(prefs.serviceTitles == old.serviceTitles)
+  #expect(prefs.localhostChoices == old.localhostChoices)
+  #expect(prefs.prompts == old.prompts)
+  #expect(prefs.destinations == old.destinations)
+  #expect(prefs.certificates == old.certificates)
+  // Saved again, the values are the plugins' own and the former keys are gone.
+  let saved = try JSONEncoder().encode(prefs)
+  let keys = Set((try JSONSerialization.jsonObject(with: saved) as? [String: Any] ?? [:]).keys)
+  #expect(keys.isDisjoint(with: [
+    "pinnedPlaces", "pinnedServices", "serviceTitles", "localhostChoices", "prompts", "destinations", "certificates",
+  ]))
+  #expect(keys.contains("pluginSettings"))
+  #expect(try JSONDecoder().decode(Preferences.self, from: saved) == prefs)
+  prefs.forget(host: host.id)
+  #expect(prefs.pinnedPlaces == [other: [Place(path: "/runs", directory: nil)]])
+  #expect(prefs.pinnedServices == [:] && prefs.serviceTitles == [:] && prefs.localhostChoices == [:])
+  #expect(prefs.prompts == [:] && prefs.destinations == [:] && prefs.certificates == [:])
+  #expect(prefs.pluginSettings.scopes(PromptSearchSettings.self).isEmpty)
+}

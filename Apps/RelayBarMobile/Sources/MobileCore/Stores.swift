@@ -72,19 +72,49 @@ package struct Preferences: Codable, Equatable {
   package var lastHost: UUID?
   package var history: [Visit] = []
   package var homeFolders: [UUID: String]?
-  package var pinnedPlaces: [UUID: [Place]]?
   package var currentPlaces: [UUID: String]?
   package var folderOrder: [UUID: FolderOrder]?
   package var favourites: [UUID: [String]]?
   package var serviceTabs: [UUID: [ServiceAddress]]?
-  package var pinnedServices: [UUID: [ServiceAddress]]?
-  package var serviceTitles: [UUID: [UInt16: String]]?
-  package var localhostChoices: [UUID: [UInt16: Bool]]?
-  package var prompts: [UUID: [String: String]]?
-  package var destinations: [UUID: Set<Destination>]?
-  package var certificates: [UUID: [Destination: CertificateInfo]]?
   package var plugins = PluginChoices()
   package var hostPlugins: [UUID: PluginChoices]?
+  /// What each plugin keeps for a host, under the plugin's id and scoped by the host's id: forgotten with the host.
+  package var pluginSettings = PluginSettings()
+  /// Pinned Places' places for each host.
+  package var pinnedPlaces: [UUID: [Place]]? {
+    get { perHost(PinnedPlacesSettings.self, \.self) }
+    set { setPerHost(PinnedPlacesSettings.self, \.self, newValue) }
+  }
+  /// Pinned Websites' websites for each host.
+  package var pinnedServices: [UUID: [ServiceAddress]]? {
+    get { perHost(PinnedWebsitesSettings.self, \.self) }
+    set { setPerHost(PinnedWebsitesSettings.self, \.self, newValue) }
+  }
+  /// The page titles Website Labels found, by port, for each host.
+  package var serviceTitles: [UUID: [UInt16: String]]? {
+    get { perHost(WebsiteLabelsSettings.self, \.self) }
+    set { setPerHost(WebsiteLabelsSettings.self, \.self, newValue) }
+  }
+  /// Localhost Compatibility's answer for each port of each host.
+  package var localhostChoices: [UUID: [UInt16: Bool]]? {
+    get { perHost(LocalhostSettings.self, \.self) }
+    set { setPerHost(LocalhostSettings.self, \.self, newValue) }
+  }
+  /// The prompts Prompt Search read, by path, for each host.
+  package var prompts: [UUID: [String: String]]? {
+    get { perHost(PromptSearchSettings.self, \.self) }
+    set { setPerHost(PromptSearchSettings.self, \.self, newValue) }
+  }
+  /// The machines The Host's Network may open, for each host.
+  package var destinations: [UUID: Set<Destination>]? {
+    get { perHost(HostNetworkSettings.self, \.destinations) }
+    set { setPerHost(HostNetworkSettings.self, \.destinations, newValue) }
+  }
+  /// The certificates The Host's Network trusts, for each host.
+  package var certificates: [UUID: [Destination: CertificateInfo]]? {
+    get { perHost(HostNetworkSettings.self, \.certificates) }
+    set { setPerHost(HostNetworkSettings.self, \.certificates, newValue) }
+  }
   package func enabled(_ plugin: PluginDescriptor, host: UUID) -> Bool {
     hostPlugins?[host]?.overrides[plugin.id] ?? plugins.isEnabled(plugin)
   }
@@ -134,24 +164,115 @@ package struct Preferences: Codable, Equatable {
     if lastHost == host { lastHost = nil }
     history.removeAll { $0.profile == host }
     homeFolders?[host] = nil
-    pinnedPlaces?[host] = nil
     currentPlaces?[host] = nil
     folderOrder?[host] = nil
     favourites?[host] = nil
     serviceTabs?[host] = nil
-    pinnedServices?[host] = nil
-    serviceTitles?[host] = nil
-    localhostChoices?[host] = nil
-    prompts?[host] = nil
-    destinations?[host] = nil
-    certificates?[host] = nil
     hostPlugins?[host] = nil
+    pluginSettings.forget(scope: host.uuidString)
   }
 
   package mutating func record(_ visit: Visit) {
     history.removeAll { $0.profile == visit.profile && $0.path == visit.path }
     history.insert(visit, at: 0)
     history = Array(history.prefix(100))
+  }
+}
+
+// MARK: Plugin settings
+
+package enum PinnedPlacesSettings: PluginSettingsKey {
+  package static let owner = favoritesPlugin.id
+  package static let defaultValue: [Place] = []
+}
+
+package enum PinnedWebsitesSettings: PluginSettingsKey {
+  package static let owner = pinsPlugin.id
+  package static let defaultValue: [ServiceAddress] = []
+}
+
+package enum WebsiteLabelsSettings: PluginSettingsKey {
+  package static let owner = labelsPlugin.id
+  package static let defaultValue: [UInt16: String] = [:]
+}
+
+package enum LocalhostSettings: PluginSettingsKey {
+  package static let owner = localhostPlugin.id
+  package static let defaultValue: [UInt16: Bool] = [:]
+}
+
+package enum PromptSearchSettings: PluginSettingsKey {
+  package static let owner = PreviewPlugins.promptSearch.id
+  package static let defaultValue: [String: String] = [:]
+}
+
+/// The Host's Network keeps two things for a host: the machines it may open and the certificates it trusts.
+package enum HostNetworkSettings: PluginSettingsKey {
+  package struct Value: Codable, Equatable, Sendable {
+    package var destinations: Set<Destination> = []
+    package var certificates: [Destination: CertificateInfo] = [:]
+  }
+  package static let owner = networkPlugin.id
+  package static let defaultValue = Value()
+}
+
+extension Preferences {
+  private enum CodingKeys: String, CodingKey {
+    case hosts, lastHost, history, homeFolders, currentPlaces, folderOrder, favourites, serviceTabs, plugins, hostPlugins,
+      pluginSettings
+  }
+
+  /// Where build 44 and earlier kept each plugin's values for a host, before they were the plugin's settings.
+  private enum FormerKeys: String, CodingKey {
+    case pinnedPlaces, pinnedServices, serviceTitles, localhostChoices, prompts, destinations, certificates
+  }
+
+  /// Reads today's document and one saved before plugin settings, whose per-host values move into them.
+  package init(from decoder: Decoder) throws {
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    hosts = try values.decode([Profile].self, forKey: .hosts)
+    lastHost = try values.decodeIfPresent(UUID.self, forKey: .lastHost)
+    history = try values.decode([Visit].self, forKey: .history)
+    homeFolders = try values.decodeIfPresent([UUID: String].self, forKey: .homeFolders)
+    currentPlaces = try values.decodeIfPresent([UUID: String].self, forKey: .currentPlaces)
+    folderOrder = try values.decodeIfPresent([UUID: FolderOrder].self, forKey: .folderOrder)
+    favourites = try values.decodeIfPresent([UUID: [String]].self, forKey: .favourites)
+    serviceTabs = try values.decodeIfPresent([UUID: [ServiceAddress]].self, forKey: .serviceTabs)
+    plugins = try values.decode(PluginChoices.self, forKey: .plugins)
+    hostPlugins = try values.decodeIfPresent([UUID: PluginChoices].self, forKey: .hostPlugins)
+    pluginSettings = try values.decodeIfPresent(PluginSettings.self, forKey: .pluginSettings) ?? PluginSettings()
+    let former = try decoder.container(keyedBy: FormerKeys.self)
+    if let old = try former.decodeIfPresent([UUID: [Place]].self, forKey: .pinnedPlaces) { pinnedPlaces = old }
+    if let old = try former.decodeIfPresent([UUID: [ServiceAddress]].self, forKey: .pinnedServices) { pinnedServices = old }
+    if let old = try former.decodeIfPresent([UUID: [UInt16: String]].self, forKey: .serviceTitles) { serviceTitles = old }
+    if let old = try former.decodeIfPresent([UUID: [UInt16: Bool]].self, forKey: .localhostChoices) { localhostChoices = old }
+    if let old = try former.decodeIfPresent([UUID: [String: String]].self, forKey: .prompts) { prompts = old }
+    if let old = try former.decodeIfPresent([UUID: Set<Destination>].self, forKey: .destinations) { destinations = old }
+    if let old = try former.decodeIfPresent([UUID: [Destination: CertificateInfo]].self, forKey: .certificates) {
+      certificates = old
+    }
+  }
+
+  /// One plugin's value for every host that has one. Never nil, so a value set through it for a new host is kept.
+  private func perHost<K: PluginSettingsKey, V: Collection>(_ key: K.Type, _ path: KeyPath<K.Value, V>) -> [UUID: V]? {
+    var all: [UUID: V] = [:]
+    for (scope, value) in pluginSettings.scopes(key) {
+      guard let host = UUID(uuidString: scope), !value[keyPath: path].isEmpty else { continue }
+      all[host] = value[keyPath: path]
+    }
+    return all
+  }
+
+  /// Replaces one plugin's value for every host: a host left out, or given an empty value, keeps none.
+  private mutating func setPerHost<K: PluginSettingsKey, V: Collection>(
+    _ key: K.Type, _ path: WritableKeyPath<K.Value, V>, _ all: [UUID: V]?
+  ) {
+    let hosts = Set(pluginSettings.scopes(key).keys).union((all ?? [:]).keys.map(\.uuidString))
+    for scope in hosts {
+      var value = pluginSettings[key, scope: scope]
+      value[keyPath: path] = UUID(uuidString: scope).flatMap { all?[$0] } ?? K.defaultValue[keyPath: path]
+      pluginSettings[key, scope: scope] = value
+    }
   }
 }
 

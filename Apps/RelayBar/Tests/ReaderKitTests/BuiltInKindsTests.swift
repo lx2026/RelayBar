@@ -163,11 +163,13 @@ final class BuiltInKindsTests: XCTestCase {
     try Data(written.utf8).write(to: url)
     let composition = ReaderComposition(preferencesURL: url)
     try await composition.start()
-    let previews = composition.preferences.store.value.previews
-    XCTAssertEqual(previews.count, 7)
-    for (key, value) in previews {
+    // Build 44's `previews` are read into each format's plugin settings, under `preview.<kind>`.
+    let document = composition.preferences.store.value
+    let kinds = document.pluginSettings.owners.map { String($0.dropFirst("preview.".count)) }
+    XCTAssertEqual(kinds.count, 7)
+    for key in kinds {
       XCTAssertTrue(BuiltInKinds.catalog.contains(FileKindID(rawValue: key)), key)
-      XCTAssertEqual(composition.enabledKinds.contains(key), value.enabled, key)
+      XCTAssertEqual(composition.enabledKinds.contains(key), document.preview(key).enabled, key)
     }
     XCTAssertEqual(composition.maximumBytes("pdf"), 5000)
     XCTAssertEqual(try String(contentsOf: url, encoding: .utf8), written, "opening it changes nothing")
@@ -188,19 +190,25 @@ final class BuiltInKindsTests: XCTestCase {
     try await composition.start()
     XCTAssertEqual(composition.maximumBytes("pdf"), 5000)
     try composition.preferences.store.update { $0.display.showsMediaInfo = false }
-    let saved = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
-    let previews = try XCTUnwrap((saved["preferences"] as? [String: Any])?["previews"] as? [String: Any])
-    XCTAssertEqual(Set(previews.keys), ["test-sample-kind", "pdf"])
-    XCTAssertEqual((previews["test-sample-kind"] as? [String: Any])?["maximumBytes"] as? Int64, 999_999_999_999)
+    // The choices are saved as the formats' plugin settings; the unknown kind's is kept with its own limit.
+    struct Saved: Decodable { let preferences: ReaderPreferenceDocument }
+    let saved = try JSONDecoder().decode(Saved.self, from: Data(contentsOf: url)).preferences
+    XCTAssertEqual(Set(saved.pluginSettings.owners), ["preview.test-sample-kind", "preview.pdf"])
+    XCTAssertEqual(saved.preview("test-sample-kind"), .init(enabled: false, maximumBytes: 999_999_999_999))
     await composition.stop()
 
     var invalid = ReaderPreferenceDocument()
-    invalid.previews["pdf"] = .init(enabled: true, maximumBytes: Int64(PreviewLimits.pdf) + 1)
+    invalid.setPreview("pdf", .init(enabled: true, maximumBytes: Int64(PreviewLimits.pdf) + 1))
     XCTAssertThrowsError(try invalid.validate(), "a known kind over its limit is still refused")
     for limit: Int64 in [0, -1] {
       for kind in ["pdf", "image", "test-sample-kind"] {
         var document = ReaderPreferenceDocument()
-        document.previews[kind] = .init(enabled: true, maximumBytes: limit)
+        document.setPreview(kind, .init(enabled: true, maximumBytes: limit))
+        // A kind this build does not have defaults to no limit at all, so a choice of 0 bytes for it equals the
+        // default and is never stored; every stored limit of 0 or less is refused, known to this build or not.
+        guard document.pluginSettings.owners.contains(ReaderPreferenceDocument.owner(kind)) else {
+          XCTAssertEqual(kind, "test-sample-kind"); XCTAssertEqual(limit, 0); continue
+        }
         XCTAssertThrowsError(try document.validate(), "\(kind) at \(limit) bytes is refused, known to this build or not")
       }
     }

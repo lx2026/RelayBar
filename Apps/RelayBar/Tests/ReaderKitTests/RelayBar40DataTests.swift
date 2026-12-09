@@ -57,13 +57,21 @@ final class RelayBar40DataTests: XCTestCase {
     XCTAssertEqual(document.display.thumbnailWidth, 240)
     XCTAssertEqual(document.lastLibrary, rootID)
     XCTAssertEqual(document.recentFiles, [rootID: ["notes/report.md", "a.jpg"]])
-    XCTAssertEqual(document.previews, ["markdown": .init(enabled: false, maximumBytes: 1000)])
+    // Each format's switch and limit is read into that format's settings.
+    XCTAssertEqual(document.preview("markdown"), .init(enabled: false, maximumBytes: 1000))
+    XCTAssertEqual(document.pluginSettings.owners, ["preview.markdown"])
     XCTAssertEqual(try String(contentsOf: url, encoding: .utf8), written, "opening it changes nothing")
 
     try composition.preferences.store.update { $0.display.showsMediaInfo = true }
     let saved = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
     let preferences = try XCTUnwrap(saved["preferences"] as? [String: Any])
-    XCTAssertEqual(Set(preferences.keys), ["display", "importedDocumentLayouts", "lastLibrary", "previews", "recentFiles"])
+    XCTAssertEqual(Set(preferences.keys),
+                   ["display", "importedDocumentLayouts", "lastLibrary", "previews", "pluginSettings", "recentFiles"])
+    // `previews` stays, empty, so build 44 and earlier still read the document; the limits are the formats' own now.
+    XCTAssertEqual((preferences["previews"] as? [String: Any])?.isEmpty, true)
+    let reopened = ReaderPreferences(url: url)
+    try reopened.load()
+    XCTAssertEqual(reopened.store.value.preview("markdown"), .init(enabled: false, maximumBytes: 1000))
     XCTAssertEqual(preferences["importedDocumentLayouts"] as? Bool, true)
     XCTAssertEqual((preferences["display"] as? [String: Any])?["showsMediaInfo"] as? Bool, true)
     await composition.stop()

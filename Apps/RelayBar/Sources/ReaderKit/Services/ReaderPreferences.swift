@@ -32,8 +32,9 @@ struct ReaderPreferenceDocument: Codable, Equatable {
     /// The `recentFiles` key of the library last on show; the start page lists it first.
     var lastLibrary: String?
     var display = ReaderPreferenceValues()
+    /// What each part of the reader keeps of its own: each preview format's switch and limit, under `preview.<kind>`.
     /// Only formats the user changed are stored; every other format uses its default.
-    var previews: [String: Preview] = [:]
+    var pluginSettings = PluginSettings()
     /// Whether layouts were imported from the earlier app's defaults. Nothing imports them any more. The key is kept,
     /// and set in a new document, because RelayBar 40 requires it and, should it open this document again, would
     /// otherwise import into it.
@@ -41,7 +42,19 @@ struct ReaderPreferenceDocument: Codable, Equatable {
 
     @MainActor
     func preview(_ kind: String) -> Preview {
-        previews[kind] ?? Preview(maximumBytes: ReaderComposition.descriptors.first { $0.id == kind }?.maximumBytes ?? 0)
+        pluginSettings.value(owner: Self.owner(kind), default: Self.defaultPreview(kind))
+    }
+
+    @MainActor
+    mutating func setPreview(_ kind: String, _ preview: Preview) {
+        pluginSettings.set(preview, owner: Self.owner(kind), default: Self.defaultPreview(kind))
+    }
+
+    /// The owner of a preview format's settings.
+    static func owner(_ kind: String) -> String { "preview.\(kind)" }
+
+    private static func defaultPreview(_ kind: String) -> Preview {
+        Preview(maximumBytes: ReaderComposition.descriptors.first { $0.id == kind }?.maximumBytes ?? 0)
     }
 
     /// The descriptor a format runs with: its fixed extensions, with More Image Formats when it is on, and the chosen
@@ -55,7 +68,9 @@ struct ReaderPreferenceDocument: Codable, Equatable {
     @MainActor
     func validate() throws {
         try display.validate()
-        for (kind, preview) in previews {
+        for owner in pluginSettings.owners {
+            let kind = owner.hasPrefix("preview.") ? String(owner.dropFirst("preview.".count)) : owner
+            let preview = self.preview(kind)
             // Every limit is above zero. A kind this build does not have, such as one a plugin declares, is kept as it
             // is; its upper bound is its own and `descriptor` caps a known kind from above.
             guard preview.maximumBytes > 0 else { throw CompositionError("Invalid preview size limit.") }
@@ -68,15 +83,36 @@ struct ReaderPreferenceDocument: Codable, Equatable {
 }
 
 extension ReaderPreferenceDocument {
+    private enum CodingKeys: String, CodingKey {
+        case recentFiles, lastLibrary, display, previews, pluginSettings, importedDocumentLayouts
+    }
+
     /// Reads every key as before. A missing `recentFiles` or `lastLibrary` takes its default, and a key the reader does
-    /// not know, such as the `plugins` an earlier version wrote, is ignored.
+    /// not know, such as the `plugins` an earlier version wrote, is ignored. The `previews` that build 44 and earlier
+    /// kept each format's switch and limit in are read into the formats' settings.
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         recentFiles = try container.decodeIfPresent([String: [String]].self, forKey: .recentFiles) ?? [:]
         lastLibrary = try container.decodeIfPresent(String.self, forKey: .lastLibrary)
         display = try container.decode(ReaderPreferenceValues.self, forKey: .display)
-        previews = try container.decode([String: Preview].self, forKey: .previews)
+        pluginSettings = try container.decodeIfPresent(PluginSettings.self, forKey: .pluginSettings) ?? PluginSettings()
         importedDocumentLayouts = try container.decode(Bool.self, forKey: .importedDocumentLayouts)
+        let former = try container.decodeIfPresent([String: Preview].self, forKey: .previews) ?? [:]
+        for (kind, preview) in former where !pluginSettings.owners.contains(Self.owner(kind)) {
+            pluginSettings.set(preview, owner: Self.owner(kind), default: Self.defaultPreview(kind))
+        }
+    }
+
+    /// Writes `previews` empty beside the formats' settings, as `importedDocumentLayouts` is kept: build 44 and earlier
+    /// require the key, and would otherwise fail to read the whole document.
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(recentFiles, forKey: .recentFiles)
+        try container.encodeIfPresent(lastLibrary, forKey: .lastLibrary)
+        try container.encode(display, forKey: .display)
+        try container.encode([String: Preview](), forKey: .previews)
+        try container.encode(pluginSettings, forKey: .pluginSettings)
+        try container.encode(importedDocumentLayouts, forKey: .importedDocumentLayouts)
     }
 }
 
@@ -157,7 +193,7 @@ public final class ReaderSettings: ObservableObject {
         try preferences.store.update { document in
             var preview = document.preview(kind)
             change(&preview)
-            document.previews[kind] = preview
+            document.setPreview(kind, preview)
         }
     }
 }

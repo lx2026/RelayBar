@@ -43,11 +43,9 @@ extension Preferences {
     return saved.fingerprint == leaf.fingerprint ? .accept : .changed
   }
   package mutating func pin(_ leaf: CertificateInfo?, host: UUID, endpoint: Destination) {
-    if certificates == nil { certificates = [:] }
     certificates?[host, default: [:]][endpoint] = leaf
   }
   package mutating func remember(_ destination: Destination, host: UUID) {
-    if destinations == nil { destinations = [:] }
     destinations?[host, default: []].insert(destination)
   }
 }
