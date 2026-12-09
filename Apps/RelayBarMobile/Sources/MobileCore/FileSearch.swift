@@ -184,8 +184,8 @@ package actor NameIndex {
   private let identity: String
   private let fileLimit: Int
   private let folderLimit: Int
-  /// Documents' text, compressed where that saves space. The index chooses which documents it keeps, so the cache has
-  /// no bound of its own.
+  /// Documents' text and its folding, kept as read (`IndexedBody.entry`), uncompressed. The index chooses which
+  /// documents it keeps, so the cache has no bound of its own.
   private let bodies = KeyedSearchTextCache<PathKey>(limit: .max)
   private var textPending = true
   private var textLimited = false
@@ -471,7 +471,8 @@ package actor NameIndex {
     }
     for start in stride(from: 0, to: pending.count, by: 4) {
       guard !Task.isCancelled, !textPending else { return }
-      await withTaskGroup(of: (String, IndexedBody?).self) { group in
+      // Each document's text is folded in its own task, as it is read, so the index keeps answering queries.
+      await withTaskGroup(of: (String, KeyedSearchTextCache<PathKey>.Entry?).self) { group in
         for path in pending[start..<min(start + 4, pending.count)] {
           guard let stamp = selected[path.pathKey] else { continue }
           group.addTask { [files] in
@@ -483,12 +484,12 @@ package actor NameIndex {
               }
               guard stamp.size == UInt64(data.count), try await files.stat(path) == stamp else { return (path, nil) }
               let text = data.contains(0) ? "" : String(data: data, encoding: .utf8) ?? ""
-              return (path, IndexedBody(stamp: stamp, text: text))
+              return (path, IndexedBody(stamp: stamp, text: text).entry)
             } catch { return (path, nil) }
           }
         }
-        for await (path, body) in group {
-          if let body { bodies.store(path.pathKey, body.entry, unlessCancelled: false) } else { bodies.remove(path.pathKey) }
+        for await (path, entry) in group {
+          if let entry { bodies.store(path.pathKey, entry, unlessCancelled: false) } else { bodies.remove(path.pathKey) }
         }
       }
       revision += 1
