@@ -76,6 +76,31 @@ final class MobilePluginTests: XCTestCase {
         await runtime.shutdown()
     }
 
+    /// The views ask the composer what a plugin owns, whether it is on the map, whether it is chosen per host and
+    /// what a switch changes; none of them matches feature ids itself.
+    func testTheComposerAnswersWhatAPluginOwns() async throws {
+        let runtime = try await MobilePluginFixture.runtime()
+        let network = MobilePluginFixture.network
+        let notebook = MobilePluginFixture.catalog[0]
+        let composer = PluginComposer(runtime: runtime, plugins: MobilePluginFixture.catalog,
+                                      globalChoice: { _ in true }, setEnabled: { _, _ in },
+                                      hostChoice: { _, _ in .inherit }, setHostChoice: { _, _, _ in })
+        let routes = try XCTUnwrap(composer.node("studio/routes"))
+        let page = try XCTUnwrap(composer.node("studio/page"))
+        XCTAssertTrue(composer.owns(network, routes))
+        XCTAssertFalse(composer.owns(network, page))
+        XCTAssertFalse(composer.owns(notebook, routes))
+        XCTAssertTrue(composer.isOnMap(network))
+        XCTAssertFalse(composer.isOnMap(notebook), "a plugin without features has nothing on the map")
+        XCTAssertTrue(composer.isChosenPerHost(network))
+        XCTAssertFalse(composer.isChosenPerHost(notebook))
+        XCTAssertEqual(composer.hostRealms(of: network).map(\.id), ["studio", "laptop"])
+        XCTAssertEqual(composer.hostRealms(of: notebook).map(\.id), [])
+        XCTAssertEqual(composer.changes(switching: network), ["studio/routes", "studio/page", "laptop/routes", "laptop/page"])
+        XCTAssertEqual(composer.changes(switching: notebook), [])
+        await runtime.shutdown()
+    }
+
     func testTwoRealmFramesContainTheirFeaturesWithoutOverlap() async throws {
         let runtime = try await MobilePluginFixture.runtime()
         let layout = FeatureMapLayout(runtime.graph)

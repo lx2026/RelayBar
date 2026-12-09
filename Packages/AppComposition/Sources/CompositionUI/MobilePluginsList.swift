@@ -71,7 +71,7 @@ public struct MobilePluginsList: View {
         let status = composer.statusText(plugin, hostRealms: hostRealms, realmTitle: realmTitle)
         let on = composer.isEnabled(plugin)
         let source = composer.effectiveState(for: plugin, in: nil).source.label
-        let selected = composer.node(composer.selection).map { plugin.owns($0.id, inRealm: $0.container) } ?? false
+        let selected = composer.node(composer.selection).map { composer.owns(plugin, $0) } ?? false
         let layout = typeSize.isAccessibilitySize
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
             : AnyLayout(HStackLayout(spacing: 8))

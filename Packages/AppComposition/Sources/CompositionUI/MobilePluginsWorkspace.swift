@@ -23,7 +23,7 @@ public struct MobilePluginsWorkspace: View {
         GeometryReader { geometry in
             HStack(spacing: 0) {
                 MobilePluginsList(composer: composer, groupTitle: groupTitle, realmTitle: realmTitle) { plugin in
-                    if let node = graph.nodes.first(where: { !$0.isContainer && plugin.owns($0.id, inRealm: $0.container) }) {
+                    if let node = graph.nodes.first(where: { !$0.isContainer && composer.owns(plugin, $0) }) {
                         composer.selection = node.id
                     } else {
                         detail = plugin

@@ -116,7 +116,7 @@ private struct PluginRow: View {
         .accessibilityElement(children: .contain)
         .accessibilityActions {
             // A plugin that contributes no feature has nothing on the map to show.
-            if !plugin.features.isEmpty || !plugin.realmRelativeFeatures.isEmpty {
+            if composer.isOnMap(plugin) {
                 Button("Show on Map") { composer.reveal(plugin) }
             }
         }

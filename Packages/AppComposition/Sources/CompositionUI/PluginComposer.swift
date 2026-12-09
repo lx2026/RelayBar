@@ -167,7 +167,38 @@ public final class PluginComposer: ObservableObject {
 
     /// The plugin that contributes a feature, if any.
     public func plugin(owning node: FeatureGraph.Node) -> PluginDescriptor? {
-        plugins.first { $0.owns(node.id, inRealm: node.container) }
+        plugins.first { owns($0, node) }
+    }
+
+    /// Whether a feature on the map is one the plugin contributes.
+    public func owns(_ plugin: PluginDescriptor, _ node: FeatureGraph.Node) -> Bool {
+        plugin.owns(node.id, inRealm: node.container)
+    }
+
+    /// Whether the plugin contributes any feature, so that it has something to show on the map.
+    public func isOnMap(_ plugin: PluginDescriptor) -> Bool {
+        !plugin.features.isEmpty || !plugin.realmRelativeFeatures.isEmpty
+    }
+
+    /// Whether the plugin can be chosen for each host: it contributes features inside every host's realm.
+    public func isChosenPerHost(_ plugin: PluginDescriptor) -> Bool {
+        !plugin.realmRelativeFeatures.isEmpty
+    }
+
+    /// The hosts' realms in which the plugin is shown: every realm for a plugin chosen per host, otherwise the
+    /// realms that hold one of its features.
+    public func hostRealms(of plugin: PluginDescriptor) -> [FeatureGraph.Node] {
+        let present = members(of: plugin)
+        return graph.nodes.filter { node in
+            node.isContainer && (isChosenPerHost(plugin) || present.contains { $0.container == node.id }
+                || plugin.features.contains { $0.hasPrefix(node.id + "/") })
+        }
+    }
+
+    /// Every feature a switch of the plugin changes, in map order: its own and each one that unloads with them.
+    public func changes(switching plugin: PluginDescriptor) -> [String] {
+        let own = Set(members(of: plugin).map(\.id)).union(alsoUnloads(with: plugin))
+        return graph.nodes.map(\.id).filter(own.contains)
     }
 
     /// The feature to report under an enabled plugin's row: a failure, then a stuck feature, and a waiting
@@ -192,8 +223,7 @@ public final class PluginComposer: ObservableObject {
     public func reveal(_ plugin: PluginDescriptor) {
         if let first = plugin.features.first, node(first) != nil {
             selection = first
-        } else if !plugin.realmRelativeFeatures.isEmpty,
-                  let first = graph.nodes.first(where: { plugin.owns($0.id, inRealm: $0.container) }) {
+        } else if isChosenPerHost(plugin), let first = graph.nodes.first(where: { owns(plugin, $0) }) {
             selection = first.id
         }
     }

@@ -43,7 +43,7 @@ extension PluginComposer {
     }
 
     func members(of plugin: PluginDescriptor) -> [FeatureGraph.Node] {
-        graph.nodes.filter { plugin.owns($0.id, inRealm: $0.container) }
+        graph.nodes.filter { owns(plugin, $0) }
     }
 
     func needs(of nodes: [FeatureGraph.Node]) -> [FeatureGraph.Edge] {

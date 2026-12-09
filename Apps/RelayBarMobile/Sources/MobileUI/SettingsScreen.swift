@@ -143,7 +143,7 @@ struct HostPluginSettings: View {
   @State private var error = ""
   var body: some View {
     ForEach(profiles.value.hosts) { host in
-      if !plugin.realmRelativeFeatures.isEmpty
+      if core.composer.isChosenPerHost(plugin)
         && !core.composer.graph.nodes.contains(where: { $0.id == host.realm })
       {
         Picker(

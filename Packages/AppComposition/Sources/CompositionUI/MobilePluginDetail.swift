@@ -34,10 +34,7 @@ public struct MobilePluginDetail: View {
 
     public var body: some View {
         let members = composer.members(of: plugin)
-        let realms = composer.graph.nodes.filter { node in
-            node.isContainer && (!plugin.realmRelativeFeatures.isEmpty || members.contains { $0.container == node.id }
-                || plugin.features.contains { $0.hasPrefix(node.id + "/") })
-        }
+        let realms = composer.hostRealms(of: plugin)
         let heading = typeSize.isAccessibilitySize
             ? AnyLayout(VStackLayout(alignment: .leading))
             : AnyLayout(HStackLayout())
