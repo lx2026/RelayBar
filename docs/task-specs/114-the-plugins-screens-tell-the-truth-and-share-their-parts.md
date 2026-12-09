@@ -1,6 +1,6 @@
 # Task 114 — The Plugins screens tell the truth and share their parts
 
-Status: Implemented; installed as RelayBar 2.0.0 (44) on 2026-12-08. The owner agreed to the cut described under Delivery Boundary on 2026-12-08. The interface check has not run on this build and nothing was tried in the installed app.
+Status: Implemented; installed as RelayBar 2.0.0 (44) on 2026-12-08. The owner first agreed to what Delivery Boundary leaves out and then withdrew that agreement the same day, 2026-12-08; [Task 120](120-a-new-capability-is-a-small-plugin.md) builds it. The interface check has not run on this build and nothing was tried in the installed app.
 
 ## Outcome
 

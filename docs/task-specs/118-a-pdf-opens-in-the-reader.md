@@ -1,6 +1,6 @@
 # Task 118 — A PDF opens in the reader
 
-Status: Implemented; installed as RelayBar 2.0.0 (44) on 2026-12-08. Asked for by the owner on 2026-12-08 ("build phase 5 too"). The owner agreed on 2026-12-08 to the three parts left out under Delivery Boundary. The interface check has not run on this build, nothing was tried in the installed app, and the mobile app is on no device.
+Status: Implemented; installed as RelayBar 2.0.0 (44) on 2026-12-08. Asked for by the owner on 2026-12-08 ("build phase 5 too"). The owner first agreed to what Delivery Boundary leaves out and then withdrew that agreement the same day, 2026-12-08; [Task 120](120-a-new-capability-is-a-small-plugin.md) builds it. The interface check has not run on this build, nothing was tried in the installed app, and the mobile app is on no device.
 
 ## Outcome
 
