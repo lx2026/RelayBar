@@ -3,6 +3,7 @@ import CompositionFixtures
 import PDFKit
 import XCTest
 @testable import DocumentReview
+import MarkdownRendering
 
 /// How long the main actor went between ticks while a test ran.
 @MainActor private final class MainTicks {
@@ -172,6 +173,53 @@ final class PDFReadingTests: XCTestCase {
     XCTAssertEqual((actions[2] as? PDFActionURL)?.url?.path, "/tmp/other.pdf", "a link to another file becomes a link the app asks about")
     XCTAssertNil(actions[3])
     XCTAssertEqual((actions[4] as? PDFActionNamed)?.name, .nextPage)
+  }
+
+  /// A PDF assembled by hand with a URI, a GoToR to another file, a Launch, a JavaScript and a SubmitForm link and a
+  /// JavaScript OpenAction, parsed from its real bytes. What PDFKit exposes, as observed on this Mac: the URI as a URL
+  /// action; the GoToR as a remote go-to whose file URL is nil, the file being relative (opened from bytes or from a
+  /// URL alike); the Launch as a URL action with no URL; JavaScript and SubmitForm as plain actions of those types;
+  /// and the OpenAction not at all, as PDFKit has no API for a document's open action and runs none.
+  func testEveryActionAHostilePDFCarriesIsExposedAsObservedAndNoneIsLeftToRun() throws {
+    let data = PDFFixtures.actions()
+    let raw = try XCTUnwrap(PDFDocument(data: data))
+    let rawActions = try XCTUnwrap(raw.page(at: 0)).annotations.map(\.action)
+    XCTAssertEqual(rawActions.map { $0?.type }, PDFFixtures.actionKinds, "each action is parsed, in order")
+    XCTAssertEqual((rawActions[0] as? PDFActionURL)?.url?.absoluteString, "https://example.com/uri")
+    XCTAssertTrue(rawActions[1] is PDFActionRemoteGoTo)
+    XCTAssertNil(rawActions[1]?.value(forKey: "URL"), "observed: a relative GoToR has no file URL")
+    XCTAssertTrue(rawActions[2] is PDFActionURL, "observed: a Launch comes as a URL action")
+    XCTAssertNil((rawActions[2] as? PDFActionURL)?.url, "observed: with no URL")
+    XCTAssertEqual(rawActions[3].map { String(describing: type(of: $0)) }, "PDFAction", "observed: JavaScript is a plain action")
+    XCTAssertEqual(rawActions[4].map { String(describing: type(of: $0)) }, "PDFAction", "observed: SubmitForm is a plain action")
+    XCTAssertEqual(raw.documentAttributes?.count ?? 0, 0, "observed: nothing of the OpenAction is exposed")
+
+    let file = try write(data)
+    let fromURL = try XCTUnwrap(PDFDocument(url: file))
+    let resolved = try XCTUnwrap(fromURL.page(at: 0)).annotations[1].action?.value(forKey: "URL") as? URL
+    XCTAssertEqual(resolved?.lastPathComponent, "other.pdf", "observed: opened from a URL, the GoToR is resolved beside it")
+    XCTAssertEqual(resolved?.isFileURL, true)
+
+    for (way, reading) in [("bytes", try PDFReading(data: data)), ("URL", try PDFReading(url: file))] {
+      let actions = try XCTUnwrap(reading.document.page(at: 0)).annotations.map(\.action)
+      XCTAssertEqual(actions.count, 5)
+      XCTAssertEqual((actions[0] as? PDFActionURL)?.url?.absoluteString, "https://example.com/uri",
+                     "from \(way), the web link stays, for the app to take as a link in a host's page")
+      let other = (actions[1] as? PDFActionURL)?.url
+      if way == "bytes" {
+        XCTAssertNil(actions[1], "from bytes, a GoToR with no file is taken away")
+      } else {
+        XCTAssertEqual(other?.isFileURL, true, "from a URL, the GoToR becomes a plain link to the file")
+        XCTAssertFalse(ReaderLinkNotice.externalSchemes.contains(other?.scheme ?? ""), "which the link rule refuses")
+      }
+      for (kind, action) in zip(PDFFixtures.actionKinds, actions).dropFirst(2) {
+        XCTAssertNil(action, "from \(way), \(kind) is taken away")
+      }
+      // Nothing left can run: only a link to an address, which the app takes by its rule.
+      for action in actions.compactMap({ $0 }) {
+        XCTAssertTrue(action is PDFActionURL && action.type == "URI", "from \(way), \(action.type) is left")
+      }
+    }
   }
 
   private func write(_ data: Data) throws -> URL {

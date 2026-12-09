@@ -176,7 +176,8 @@ public final class PDFReading {
   // MARK: Untrusted content
 
   /// Leaves a link within the document and a link to an address, which each app opens at once only for HTTP, HTTPS and
-  /// email; turns a link to another file into a plain link, which each app refuses; drops every other action (named actions other than
+  /// email; turns a link to another file into a plain link, which each app refuses, or drops it when PDFKit gives no
+  /// file URL; drops every other action, a Launch PDFKit presents as a URL action with no URL among them (named actions other than
   /// moving between pages, form resets, launching, scripts); and makes every form field read-only.
   static func neutralize(_ document: PDFDocument) {
     let moves: Set<PDFActionNamedName> = [.nextPage, .previousPage, .firstPage, .lastPage, .goBack, .goForward]
@@ -188,8 +189,12 @@ public final class PDFReading {
         }
         guard let action = annotation.action else { continue }
         switch action {
-        case is PDFActionGoTo, is PDFActionURL: break
-        case let remote as PDFActionRemoteGoTo: annotation.action = PDFActionURL(url: remote.url)
+        case is PDFActionGoTo: break
+        // A Launch action comes as a URL action with no URL: only a URI action with an address stays.
+        case let link as PDFActionURL where link.type == "URI" && link.url != nil: break
+        // A link to a relative file has no file URL, though Swift's `url` says it always has one: read it as optional.
+        case let remote as PDFActionRemoteGoTo:
+          annotation.action = (remote.value(forKey: "URL") as? URL).map { PDFActionURL(url: $0) }
         case let named as PDFActionNamed where moves.contains(named.name): break
         default: annotation.action = nil
         }

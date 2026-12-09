@@ -114,4 +114,39 @@ public enum PDFFixtures {
     let line = "The harbour keeps every vessel safe between the tides"
     return make((1...max(1, count)).map { number in Page(["Page \(number)"] + Array(repeating: line, count: lines)) }, outline: [])
   }
+
+  /// What `actions` puts on its one page, top to bottom: one link annotation per action, in this order.
+  public static let actionKinds = ["URI", "GoToR", "Launch", "JavaScript", "SubmitForm"]
+
+  /// A one-page PDF assembled by hand, byte for byte, whose page has a link annotation for each of `actionKinds` and
+  /// whose catalog has a JavaScript `OpenAction`: the actions a hostile PDF could carry. Nothing it names exists.
+  public static func actions() -> Data {
+    let link = { (y: Int, action: String) in
+      "<< /Type /Annot /Subtype /Link /Rect [72 \(y) 300 \(y + 20)] /Border [0 0 0] /A \(action) >>"
+    }
+    let content = "0.9 g 72 600 228 120 re f"
+    let objects = [
+      "<< /Type /Catalog /Pages 2 0 R /OpenAction 9 0 R >>",
+      "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+      "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Annots [4 0 R 5 0 R 6 0 R 7 0 R 8 0 R] /Contents 10 0 R >>",
+      link(700, "<< /S /URI /URI (https://example.com/uri) >>"),
+      link(670, "<< /S /GoToR /F (other.pdf) /D [0 /Fit] >>"),
+      link(640, "<< /S /Launch /F (tool.app) >>"),
+      link(610, "<< /S /JavaScript /JS (app.alert\\(1\\)) >>"),
+      link(580, "<< /S /SubmitForm /F << /FS /URL /F (https://example.com/submit) >> >>"),
+      "<< /S /JavaScript /JS (app.alert\\(2\\)) >>",
+      "<< /Length \(content.utf8.count) >>\nstream\n\(content)\nendstream",
+    ]
+    var pdf = "%PDF-1.7\n"
+    var offsets: [Int] = []
+    for (index, object) in objects.enumerated() {
+      offsets.append(pdf.utf8.count)
+      pdf += "\(index + 1) 0 obj\n\(object)\nendobj\n"
+    }
+    let table = pdf.utf8.count
+    pdf += "xref\n0 \(objects.count + 1)\n0000000000 65535 f \n"
+    for offset in offsets { pdf += String(format: "%010d 00000 n \n", offset) }
+    pdf += "trailer\n<< /Size \(objects.count + 1) /Root 1 0 R >>\nstartxref\n\(table)\n%%EOF\n"
+    return Data(pdf.utf8)
+  }
 }
