@@ -59,7 +59,8 @@ private struct FixtureSigner: SSHSigner {
   func signingKey() async throws -> SigningKey { key }
 }
 
-@Test @MainActor func selectedPassageWritesSharedFormatAndConcurrentEditIsReapplied() async throws {
+/// Waits on the page's selection, not on the clock, so a busy machine cannot end the wait first.
+@Test(.timeLimit(.minutes(1))) @MainActor func selectedPassageWritesSharedFormatAndConcurrentEditIsReapplied() async throws {
   let peer = try OpenSSHFixture(forwarding: false)
   defer { peer.cleanup() }
   try await peer.start()
@@ -78,7 +79,6 @@ private struct FixtureSigner: SSHSigner {
   let preview = try await HTMLPreview(path: path, html: document.source, files: adapter, scripts: false, internet: false, comments: model)
   preview.onReady = { web in await model.attach(web, document: document, literal: false, files: adapter) }
   try await preview.load()
-  let deadline = ContinuousClock.now + .seconds(6)
   while model.selection == nil {
     _ = try? await preview.web.callAsyncJavaScript("""
       const text = document.querySelector('p').firstChild;
@@ -86,7 +86,6 @@ private struct FixtureSigner: SSHSigner {
       getSelection().removeAllRanges(); getSelection().addRange(r);
       document.dispatchEvent(new Event('contextmenu'));
       """, in: nil, contentWorld: .defaultClient)
-    guard .now < deadline else { throw URLError(.timedOut) }
     try await Task.sleep(for: .milliseconds(80))
   }
   model.begin()

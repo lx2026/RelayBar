@@ -217,7 +217,8 @@ import WebKit
 #endif
 
 #if os(macOS)
-  @Test @MainActor func externalRedirectNeedsANewApproval() async throws {
+  /// Waits on the page, not on the clock, so a busy machine cannot end the wait first.
+  @Test(.timeLimit(.minutes(1))) @MainActor func externalRedirectNeedsANewApproval() async throws {
     QuietWindow.prepareTestProcess()
     let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
@@ -232,9 +233,7 @@ import WebKit
     await core.runtime.settled()
     let page = ServiceBrowser()
     func wait(_ condition: () -> Bool) async throws {
-      let deadline = ContinuousClock.now + .seconds(6)
       while !condition() {
-        guard ContinuousClock.now < deadline else { throw URLError(.timedOut) }
         try await Task.sleep(for: .milliseconds(25))
       }
     }

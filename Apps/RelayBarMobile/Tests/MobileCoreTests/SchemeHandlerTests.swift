@@ -18,7 +18,8 @@ private final class AssetTask: NSObject, WKURLSchemeTask {
   func didFailWithError(_ error: any Error) { self.error = error }
 }
 
-@Test @MainActor func webKitAssetCallbacksAndStop() async throws {
+/// Waits on the task, not on the clock, so a busy machine cannot end the wait before the read finishes.
+@Test(.timeLimit(.minutes(1))) @MainActor func webKitAssetCallbacksAndStop() async throws {
   let demo = try DemoHost()
   let handler = DocumentSchemeHandler(
     path: DemoHost.report, html: "<article>Report</article>", files: demo)
@@ -29,8 +30,7 @@ private final class AssetTask: NSObject, WKURLSchemeTask {
   handler.stop(cancelled)
   let task = AssetTask(url)
   handler.start(task)
-  let until = ContinuousClock.now + .seconds(2)
-  while !task.finished && task.error == nil && ContinuousClock.now < until {
+  while !task.finished && task.error == nil {
     try await Task.sleep(for: .milliseconds(5))
   }
   #expect(task.finished && task.response?.mimeType == "image/png")

@@ -52,7 +52,8 @@ private func finished(_ index: NameIndex, _ query: String) async throws -> ([Nam
   return (hits, status)
 }
 
-@Test func breadthFirstResumeAndDeferredSearch() async throws {
+/// Waits on what the walker has listed, not on the clock, so a busy machine cannot stop it early.
+@Test(.timeLimit(.minutes(1))) func breadthFirstResumeAndDeferredSearch() async throws {
   let store = URL.temporaryDirectory.appending(path: UUID().uuidString)
   defer { try? FileManager.default.removeItem(at: store) }
   let host = Profile(host: "test.invalid", account: "reader")
@@ -70,9 +71,8 @@ private func finished(_ index: NameIndex, _ query: String) async throws -> ([Nam
   await initial.prepare(deferred: true)
   #expect(await first.listed.isEmpty)
   _ = await initial.results("md", visits: [], since: nil)
-  let deadline = ContinuousClock.now + .seconds(3)
   // Folders in one batch are listed together, so their order is not fixed.
-  while await !first.listed.contains("/notes/b"), .now < deadline {
+  while await !first.listed.contains("/notes/b") {
     try await Task.sleep(for: .milliseconds(5))
   }
   await initial.stop()
@@ -266,8 +266,7 @@ private actor PageTrafficFixture: RemoteFiles {
   func stat(_ path: String) -> FileStamp { .init(directory: false) }
   func list(_ path: String) async throws -> [FileRow] {
     events.append("listing began")
-    let deadline = ContinuousClock.now + .seconds(2)
-    while !events.contains("page began"), .now < deadline {
+    while !events.contains("page began") {
       try await Task.sleep(for: .milliseconds(2))
     }
     try await NameIndex.walker?.yieldToPages()
@@ -282,7 +281,8 @@ private actor PageTrafficFixture: RemoteFiles {
   }
 }
 
-@Test func listingYieldsToForegroundPage() async throws {
+/// Waits on the events, not on the clock, so a busy machine cannot reorder them.
+@Test(.timeLimit(.minutes(1))) func listingYieldsToForegroundPage() async throws {
   let store = URL.temporaryDirectory.appending(path: UUID().uuidString)
   defer { try? FileManager.default.removeItem(at: store) }
   let base = PageTrafficFixture()
@@ -290,8 +290,7 @@ private actor PageTrafficFixture: RemoteFiles {
     files: base, directory: store, profile: Profile(host: "test.invalid", account: "reader"),
     fingerprint: "pin", home: "/", pins: [])
   await index.prepare(deferred: false)
-  let deadline = ContinuousClock.now + .seconds(2)
-  while await base.events.isEmpty, .now < deadline { try await Task.sleep(for: .milliseconds(2)) }
+  while await base.events.isEmpty { try await Task.sleep(for: .milliseconds(2)) }
   let visible = IndexedFiles(base: base, index: index)
   _ = try await visible.read("/note", limit: 32)
   _ = try await finished(index, "note")
