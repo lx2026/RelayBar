@@ -596,6 +596,10 @@ final class RemoteFileBroker {
                         deleted.append(member.path)
                     }
                     outcomes.append(HostDeleteOutcome(path: item.path))
+                } catch RemoteFileError.connectionsInUse {
+                    // The connection is held for the whole call once had, so this comes before anything is deleted:
+                    // the call is refused as busy, as a host beyond the eighth was.
+                    throw RemoteFileError.connectionsInUse
                 } catch {
                     let already = deleted.isEmpty ? "" : "; already deleted: " + deleted.joined(separator: ", ")
                     outcomes.append(HostDeleteOutcome(path: item.path, error: error.localizedDescription + already))

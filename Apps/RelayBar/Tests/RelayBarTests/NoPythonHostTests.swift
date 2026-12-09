@@ -232,6 +232,30 @@ final class NoPythonHostTests: XCTestCase {
         XCTAssertEqual(single.filter { $0.hasPrefix("stat") }, ["stat /docs/notes.md"])
     }
 
+    /// With every SSH connection held, a delete on a host with no Python 3 is refused before anything is sent, in the
+    /// words a person read at `8e6d4d5`, where the ninth host was refused before the delete ran: not as a file that
+    /// was not deleted.
+    func testADeleteWithNoConnectionToSpareIsRefusedAsBusyBeforeAnythingIsSent() async throws {
+        let fixture = try fixture()
+        let listed = try await fixture.client.list(source: fixture.source, path: "/docs")
+        let listingID = try XCTUnwrap(listed.photos.first { $0.name == "notes.md" }?.remote?.listingID)
+        await fixture.host.setDeleteBusy(true)
+        _ = await fixture.host.takeActions()
+        do {
+            let outcomes = try await fixture.session.delete(sourceID: fixture.source.id, root: "/docs", targets: [
+                HostDeleteTarget(listingID: listingID, path: "/docs/notes.md")])
+            XCTFail("A delete with no connection to spare reported \(outcomes.map { $0.error ?? "deleted" })")
+        } catch {
+            XCTAssertEqual(error.message, "Remote viewer is busy. Retry shortly.")
+            XCTAssertEqual(error.reason, .busy)
+        }
+        let failures = await fixture.client.delete(listed.photos.filter { $0.name == "notes.md" }, root: "/docs")
+        XCTAssertEqual(failures.map(\.reason), ["Remote viewer is busy. Retry shortly."])
+        XCTAssertTrue(FileManager.default.fileExists(atPath: fixture.folder.appendingPathComponent("docs/notes.md").path))
+        let actions = await fixture.host.takeActions()
+        XCTAssertFalse(actions.contains { $0.hasPrefix("rm") }, "\(actions)")
+    }
+
     func testAHelperFailureThatIsNotMissingPythonStaysAnError() async throws {
         let fixture = try fixture()
         await fixture.host.setHelper(.failing)
@@ -303,6 +327,7 @@ actor NoPythonHost: RemoteFileServing {
     let folder: URL
     private var helper = Helper.missing
     private var sftpWorks = true
+    private var deleteBusy = false
     /// What a stat of a missing path throws.
     private var missingStat = RemoteFileError.notFound
     private var actions: [String] = []
@@ -320,6 +345,8 @@ actor NoPythonHost: RemoteFileServing {
 
     func setHelper(_ value: Helper) { helper = value }
     func setSFTPWorks(_ value: Bool) { sftpWorks = value }
+    /// Every SSH connection is held: a delete is refused as the SSH session refuses one.
+    func setDeleteBusy(_ value: Bool) { deleteBusy = value }
     func setMissingStat(_ error: RemoteFileError) { missingStat = error }
     func takeActions() -> [String] { defer { actions = [] }; return actions }
 
@@ -389,6 +416,7 @@ actor NoPythonHost: RemoteFileServing {
     /// As the window's delete: one listed regular file, checked again just before `rm`.
     func delete(server: RemoteServer, entry: RemoteFileEntry) async throws {
         guard entry.kind == .file else { throw RemoteFileError.deleteNotSubmitted("Only one listed regular file can be deleted.") }
+        if deleteBusy { throw RemoteFileError.connectionsInUse }
         guard let current = try await statFile(server: server, path: entry.path),
               current.size == entry.size, current.modificationText == entry.modificationText else {
             throw RemoteFileError.deleteTargetChanged
