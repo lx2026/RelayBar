@@ -137,6 +137,22 @@ A slice is stored as a JSON value under its owner's id, only when it differs fro
 
 The kernel grew by the new mechanisms; the apps are about level, because the removed registries, pairs, proxy and mount were replaced by contributions with comments, the `FileAction` contract and the plugin settings keys.
 
+### Checks run
+
+At `d634718`, 2026-12-09:
+
+- `./scripts/test.sh all`, exit 0: AppComposition 131 XCTest (2 skipped) and 48 swift-testing, DocumentReview 59 (2 skipped) and 40, RelayBar 486 (17 skipped) with ReaderKit 431 (38 skipped), mobile 113, the transport and preview scripts all PASS.
+- `./scripts/test.sh parity`, exit 0: 0 rows to fix.
+- RelayBar Release build (`xcodebuild … -configuration Release … CODE_SIGNING_ALLOWED=NO build`): BUILD SUCCEEDED.
+- Mobile app for the iOS Simulator SDK (`xcodebuild … -scheme RelayBarMobile -destination 'generic/platform=iOS Simulator' … CODE_SIGNING_ALLOWED=NO build`): BUILD SUCCEEDED.
+- `git diff --check`: clean.
+
+Pictures, taken off screen in light and dark, are in `assets/120-kernel/before` (at `1f25eb1`) and `assets/120-kernel/after`: RelayBar's Plugins window (`PluginsWindowSnapshotTests`), the shared composer (`ComposerSnapshotTests`) and the mobile Plugins, iPad Plugins, plugin detail and Settings boards (`ScreenGallery`). They differ in the map and in the node detail only; the mobile Settings boards differ in the demo device key, which is made anew on each run.
+
+### Not exercised
+
+The installed app, a live SSH host, a device, and any real click, key or window: unproven for this item. No install was made; installing is item 10's.
+
 ## Work item 5, first part: golden answers, ReaderCore and the built-in kinds
 
 Branch `feat/reader-core`, from `1f25eb1`. Built from the ReaderCore design's sections 1 and 3 (steps 0 and 1) and its
