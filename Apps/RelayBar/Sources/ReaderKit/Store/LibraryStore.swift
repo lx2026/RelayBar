@@ -302,6 +302,7 @@ public final class LibraryStore: ObservableObject {
     }.store(in: &featureObservations)
     runtime.port(ReaderServices.SessionLibrary.self).$value.dropFirst().sink { [weak self] session in
       if session == nil, self?.isRemote == true { self?.searchState.endSearchForNewLibrary() }
+      if session != nil { self?.sessionArrived() }
     }.store(in: &featureObservations)
     // A kind addition, such as More Image Formats on the image kind, offers its extensions while its plugin's node
     // runs: from the moment the tree places it, so a file is listed as its kind on first paint.
@@ -857,7 +858,12 @@ public final class LibraryStore: ObservableObject {
     guard !isClosing, !mutations.isFileOperation, showsRemoteFolders, RemoteFileRules.validSource(source), RemoteFileRules.validPath(path) else { return }
     let feature: ReaderRemoteLibraryFeature
     do { feature = try await previews.connectLibrary() }
-    catch { remoteError = error.localizedDescription; return }
+    catch {
+      remoteError = error.localizedDescription
+      if remoteError == ReaderRemoteLink.noSessionMessage { awaitingSession = (source, path) }
+      return
+    }
+    awaitingSession = nil
     guard !isClosing, showsRemoteFolders else { return }
     showsOpenChooser = false
     startPageCoversLibrary = false
@@ -966,6 +972,20 @@ public final class LibraryStore: ObservableObject {
     tree.setExpanded(path, expand)
     if expand { _ = try? presentation.task { _ = try? await tree.load(path) } }
   }
+  /// A folder on a host the person asked for while no session had come, opened once one does.
+  private var awaitingSession: (source: HostSource, path: String)?
+  /// A session arrived after the window said remote folders were unavailable: what waited for it loads now, without
+  /// Retry. The catalog is read again, and the folder asked for, or on show, is opened.
+  private func sessionArrived() {
+    guard !isClosing, showsRemoteFolders else { return }
+    let unavailable = ReaderRemoteLink.noSessionMessage
+    if remoteCatalogError == unavailable { _ = try? presentation.task { [self] in await refreshRemoteLocations() } }
+    if let waiting = awaitingSession, remoteError == unavailable {
+      awaitingSession = nil
+      _ = try? presentation.task { [self] in await openRemote(waiting.source, path: waiting.path) }
+    } else if isRemote, remoteError == unavailable { refresh() }
+  }
+
   private func remoteWasWithdrawn(_ message: String) {
     mutations.cancelPendingDeletion()
     remoteLocations = []; remoteHosts = []; remoteCatalogError = message

@@ -79,46 +79,54 @@ public final class ReaderRemoteLink: ObservableObject {
     }
 
     /// Returns once the session is there, starting the reader first if it has not started. Until then the views say
-    /// "Connecting…"; when RelayBar offers no session they say so, as they did when the reader could open none.
+    /// "Connecting…", however long the start takes while it goes on; when RelayBar offers no session they say so, as
+    /// they did when the reader could open none.
     ///
-    /// Starting the reader and waiting for its features both end when every feature has landed; a feature whose load
-    /// never returns would hold them for ever. So the wait is bounded by `connectLimit`, the time the runtime gives a
-    /// feature to stop: past it the views say RelayBar offered no session, and Retry asks again.
+    /// The wait ends when the start has ended and nothing is loading any more, so what uses the session has landed
+    /// with it; without a session then, RelayBar offers none. The one fault that ends it early is a start that stops
+    /// moving: no feature begins or lands for `connectLimit`, as when a load never returns. Once the session has
+    /// arrived, that too ends the wait with the session, so a feature still loading never fails it. No load the start
+    /// runs waits on a person; a first SSH connection, a key's touch or a passphrase come with the calls the session
+    /// carries, after it has arrived. Should the session arrive after the views said it was unavailable, what was
+    /// waiting for it loads then (`LibraryStore`).
     public func connect() async throws {
         guard !hidden else { throw HostError(message) }
         if !isConnected { state = .connecting }
-        let started = ensureStarted, runtime = runtime
-        let outcome = await Self.first(within: connectLimit, wait: connectWait) { () async -> Error? in
-            do { try await started?() } catch { return error }
+        let started = ensureStarted, runtime = runtime, limit = connectLimit, sleep = connectSleep
+        let outcome = ConnectOutcome()
+        let starting = Task { @MainActor in
+            do { try await started?() } catch { outcome.finish(.failed(error)); return }
             await runtime?.settled()
-            return nil
+            outcome.finish(.settled)
         }
-        if case .some(.some(let error)) = outcome {
+        // The fault: the start stops moving. Each feature that begins or lands starts the count again.
+        var stall: Task<Void, Never>?
+        func restartStall() {
+            stall?.cancel()
+            stall = Task { do { try await sleep(limit) } catch { return }; outcome.finish(.stalled) }
+        }
+        restartStall()
+        var watches: [AnyCancellable] = []
+        if let runtime { watches.append(runtime.$statuses.dropFirst().sink { _ in restartStall() }) }
+
+        let result = await withTaskCancellationHandler { await outcome.value() } onCancel: { starting.cancel() }
+        stall?.cancel(); watches.removeAll()
+        switch result {
+        case .failed(let error):
             if state == .connecting { state = .idle }
             throw error
-        }
-        guard isConnected else {
-            if state == .connecting { state = .unavailable(Self.noSessionMessage) }
-            throw HostError(message)
+        case .settled, .stalled:
+            guard isConnected else {
+                if state == .connecting { state = .unavailable(Self.noSessionMessage) }
+                throw HostError(message)
+            }
         }
     }
 
-    /// How long `connect` waits for the reader to start and its features to land.
+    /// How long the start may go without any feature beginning or landing before it counts as stuck.
     var connectLimit: Duration = .seconds(20)
-    /// How `connect` waits out its limit. Tests replace it so no outcome depends on the clock.
-    var connectWait: @Sendable (Duration) async -> Void = { try? await Task.sleep(for: $0) }
-
-    /// `work`'s answer, or nil once `limit` has passed first. Work still running then goes on, and is cancelled with
-    /// the caller.
-    private static func first<Value: Sendable>(within limit: Duration, wait: @escaping @Sendable (Duration) async -> Void,
-                                               _ work: @escaping @MainActor () async -> Value) async -> Value? {
-        let race = ConnectRace<Value>()
-        let running = Task { @MainActor in race.finish(await work()) }
-        let timer = Task { await wait(limit); race.finish(nil) }
-        let value = await withTaskCancellationHandler { await race.value() } onCancel: { running.cancel() }
-        timer.cancel()
-        return value
-    }
+    /// How `connect` waits out its limit; cancelled when the start moves. Tests move a clock of their own.
+    var connectSleep: @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
 
     /// Returns once remote features have finished loading or unloading.
     public func settle() async { await runtime?.settled() }
@@ -202,28 +210,19 @@ extension ReaderRemoteLink: RemoteDocumentReading {
     }
 }
 
-/// The first of a connection's answer and its limit; the other is ignored.
-private final class ConnectRace<Value: Sendable>: @unchecked Sendable {
-    private let lock = NSLock()
-    private var outcome: Value??
-    private var waiter: CheckedContinuation<Value?, Never>?
-    func finish(_ value: Value?) {
-        let waiter: CheckedContinuation<Value?, Never>? = lock.withLock {
-            guard outcome == nil else { return nil }
-            outcome = .some(value)
-            defer { self.waiter = nil }
-            return self.waiter
-        }
-        waiter?.resume(returning: value)
+/// How a wait for the session ended: the first answer counts, later ones are ignored.
+@MainActor
+private final class ConnectOutcome {
+    enum Value { case settled, stalled, failed(Error) }
+    private var outcome: Value?
+    private var waiter: CheckedContinuation<Value, Never>?
+    func finish(_ value: Value) {
+        guard outcome == nil else { return }
+        outcome = value
+        waiter?.resume(returning: value); waiter = nil
     }
-    func value() async -> Value? {
-        await withCheckedContinuation { continuation in
-            let ready: Value?? = lock.withLock {
-                if let outcome { return outcome }
-                waiter = continuation
-                return nil
-            }
-            if let ready { continuation.resume(returning: ready) }
-        }
+    func value() async -> Value {
+        if let outcome { return outcome }
+        return await withCheckedContinuation { waiter = $0 }
     }
 }
