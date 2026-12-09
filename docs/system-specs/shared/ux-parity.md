@@ -85,7 +85,13 @@ Read across for current behaviour in RelayBar and the mobile app. The last colum
 | Website name | Known product, then page title | Known product, then page title | [Website name policy] | Same | Use the same recognition order and title limit. |
 | Host-key failure | Distinct changed and untrusted key messages, in the popover and the reader | Same | [Connection failures], [SFTP], [Transport] | Same | Verify the fingerprint before trusting the key. |
 | Connection failure | Title and recovery for each recognized cause, in the popover and the reader | Same for recognized causes | [Connection failures], [SFTP], [Transport], [Website browser] | Same | Keep generic reachability wording when SSH reports no specific cause. |
-| Shared plugin text | One catalog: Website Labels, Prompt Search, Comments and appearance among them | Website Labels, Prompt Search and appearance | [Preview policy], [Paper appearance] | Same | Use one title and summary per shared plugin, including More Image Formats. The appearance summary names no app. |
+| Shared plugin text | One catalog: Website Labels, Prompt Search, Comments and appearance among them | Website Labels, Prompt Search and appearance | [Preview policy], [Paper appearance] | Same | Use one title and summary per shared plugin, including More Image Formats. The appearance summary names no app. Since Task 114 Prompt Search, More Image Formats, Notebook Preview, Table Preview and Paper Appearance are each one descriptor in both apps, so their icons match too (Prompt Search is `text.magnifyingglass`); Website Labels keeps one title, summary and icon but two ids, `services` on the Mac and `service-labels` on mobile, because no plugin id changes. |
+
+### Plugins
+
+| Behaviour | RelayBar | Mobile | Where decided | Status | Direction |
+|---|---|---|---|---|---|
+| Plugins screen | Plugins… in the RelayBar menu: the list with the system switch, row summaries and Retry on a plugin in trouble; the Feature Map with the legend of five states; an inspector with the feature's state, needs, offers, what unloads with it and Show on Map | iPhone: the grouped list with a status line per plugin, per-host choices and the host filter, and each plugin's page; iPad: the list, the Feature Map with the same five states and Plugin, and the inspector; a failed feature offers Retry on both | [Composer], [Plugin map], [Plugin inspector], [Mac plugins], [Mobile plugins] | Different on purpose | Since Task 114 one map canvas, one inspector and one legend in `CompositionUI` draw both apps, each in its own style, and each plugin's “Turning it off” list names every node its switch loads or reloads, from the descriptor's `features` and `reconfigures`. The Mac keeps one window without groups, status lines, per-host choices or a host filter, because RelayBar holds no per-host plugin choice; mobile keeps its touch layouts. |
 
 ### Counting rules
 
@@ -109,6 +115,11 @@ The search cases in [Search fixtures] cover the rank tiers, every word, diacriti
 [SFTP]: ../../../Apps/RelayBar/Sources/RelayBar/SFTPRemoteFileService.swift
 [Relay labels]: ../../../Apps/RelayBar/Sources/RelayBar/ServiceLabels.swift
 [Tunnel list]: ../../../Apps/RelayBar/Sources/RelayBar/RelayBarRootView.swift
+[Composer]: ../../../Packages/AppComposition/Sources/CompositionUI/PluginComposer.swift
+[Plugin map]: ../../../Packages/AppComposition/Sources/CompositionUI/FeatureMapCanvas.swift
+[Plugin inspector]: ../../../Packages/AppComposition/Sources/CompositionUI/FeatureInspector.swift
+[Mac plugins]: ../../../Packages/AppComposition/Sources/CompositionUI/PluginComposerView.swift
+[Mobile plugins]: ../../../Packages/AppComposition/Sources/CompositionUI/MobilePluginsWorkspace.swift
 [Relay plugins]: ../../../Apps/RelayBar/Sources/RelayBar/RelayPlugins.swift
 [Scanner]: ../../../Apps/RelayBar/Sources/ReaderKit/Services/FileScanner.swift
 [Sidebar]: ../../../Apps/RelayBar/Sources/ReaderViews/Views/FolderSidebar.swift
