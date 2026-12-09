@@ -29,6 +29,8 @@ public final class ReaderRemoteLink: ObservableObject {
     /// Told how far each original being fetched has got, by item id, and nil when it ends.
     let progress: @Sendable (String, String?) -> Void
     private var hidden = false
+    /// The reader is stopping: its session ends by its own doing, not RelayBar's.
+    var readerStopping = false
     weak var runtime: FeatureRuntime?
     /// Starts the composition if a view asks to connect before it has.
     var ensureStarted: (@MainActor () async throws -> Void)?
@@ -59,12 +61,16 @@ public final class ReaderRemoteLink: ObservableObject {
         didWithdraw?(message)
     }
 
-    /// The session's feature is being withdrawn: remote folders were hidden, RelayBar's side went, or the reader is
-    /// closing. Every remote feature stops admitting work before this returns.
+    /// The session's feature is being withdrawn: remote folders were hidden, the reader is stopping or its feature
+    /// is reloading, or RelayBar withdrew its contracts. Every remote feature stops admitting work before this returns.
+    /// When RelayBar withdrew them, the views say so at once in RelayBar's words, without a call, as when RelayBar told
+    /// the reader its session had ended.
     fileprivate func sessionEnded() {
         session = UUID()
         let wasConnected = state == .connected
-        state = hidden ? .hidden : .idle
+        if hidden { state = .hidden }
+        else if !readerStopping, runtime?.service(RemoteHostServices.Catalog.self) == nil { state = .unavailable(HostError.closing) }
+        else { state = .idle }
         if wasConnected { didWithdraw?(message) }
     }
 

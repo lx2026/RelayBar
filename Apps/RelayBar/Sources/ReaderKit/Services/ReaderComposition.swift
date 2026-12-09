@@ -612,7 +612,7 @@ public final class ReaderComposition: ObservableObject {
     public func start() async throws {
         if closing {
             guard shutdownComplete else { throw CancellationError() }
-            closing = false; shutdownComplete = false; shutdownTask = nil
+            closing = false; shutdownComplete = false; shutdownTask = nil; link.readerStopping = false
         }
         guard !started else { return }
         try preferences.load()
@@ -828,6 +828,7 @@ public final class ReaderComposition: ObservableObject {
     public func stop() async {
         if let shutdownTask { await shutdownTask.value; return }
         closing = true
+        link.readerStopping = true
         // From here a change in Settings is only stored; the next opening reads it.
         if settings.composition === self { settings.composition = nil }
         stopDocument(); clearPlayback()

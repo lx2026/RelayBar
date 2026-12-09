@@ -183,6 +183,8 @@ public struct HostError: LocalizedError, Sendable {
     case cancelled
   }
   public let message: String
+  /// What RelayBar says when it ends the reader's session, as when it is closing.
+  public static let closing = "RelayBar is closing."
   public let reason: Reason?
   public let resolvedFolder: String?
   public init(_ message: String, reason: Reason? = nil, resolvedFolder: String? = nil) {

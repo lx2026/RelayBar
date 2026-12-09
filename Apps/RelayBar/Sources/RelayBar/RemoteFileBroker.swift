@@ -88,7 +88,7 @@ final class RemoteFileBroker {
         }
     }
     func shutdown() async { stop(); await retirement?.value }
-    fileprivate static let closing = "RelayBar is closing."
+    fileprivate static let closing = HostError.closing
     private static let busy = RemoteFileError.busy
     private static let staleDownload = "Refresh this remote folder before downloading."
     private static let staleDelete = "Refresh this remote folder before deleting."

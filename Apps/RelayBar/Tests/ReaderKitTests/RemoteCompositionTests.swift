@@ -444,4 +444,31 @@ extension RemoteCompositionTests {
         await features.stop()
         XCTAssertEqual(link.message, "Remote folders are unavailable. Retry in a moment.")
     }
+    /// RelayBar withdrawing its contracts while the reader has its session is shown at once in RelayBar's words, with
+    /// no call needed to notice, as when RelayBar told the reader its session had ended; RelayBar's side coming back
+    /// opens a new session, and the reader stopping is the reader's own doing.
+    func testRelayBarWithdrawingTheSessionIsShownAtOnceInItsWords() async throws {
+        let fixture = LinkFixture(), offer = HostOffer(fixture.host)
+        let features = ReaderComposition(offer: offer), link = features.link
+        var told: [String] = []
+        link.didWithdraw = { told.append($0) }
+        try await link.connect()
+        XCTAssertTrue(link.isConnected)
+        let before = await fixture.count("catalog")
+        offer.withdraw()
+        XCTAssertFalse(link.isConnected)
+        XCTAssertEqual(link.message, "RelayBar is closing.")
+        XCTAssertEqual(told, ["RelayBar is closing."])
+        await link.settle()
+        let after = await fixture.count("catalog")
+        XCTAssertEqual(after, before, "No call was needed to notice")
+        do { try await link.connect(); XCTFail("No session while RelayBar's side is gone") }
+        catch { XCTAssertEqual(error.localizedDescription, "RelayBar is closing.") }
+        offer.restore()
+        try await link.connect()
+        XCTAssertTrue(link.isConnected, "RelayBar's side back, a new session opens")
+        await features.stop()
+        XCTAssertEqual(told, ["RelayBar is closing.", "Remote folders are unavailable. Retry in a moment."])
+        XCTAssertEqual(link.message, "Remote folders are unavailable. Retry in a moment.")
+    }
 }
