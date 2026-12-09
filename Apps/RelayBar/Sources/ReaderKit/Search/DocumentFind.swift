@@ -19,17 +19,23 @@ import WebKit
   private var target: (location: DocumentLocation?, path: String, marks: SearchMarks?, reveal: UUID?)?
   private var marking: Task<Void, Never>?
 
+  /// The bar, for its rule to see which viewer has it.
+  private final class Owner { weak var find: DocumentFind? }
+
   init(web: WKWebView) {
     self.web = web
-    pageViewer = WebPageFind(web: web)
+    let pageViewer = WebPageFind(web: web), owner = Owner()
+    self.pageViewer = pageViewer
     super.init(rules: .init(steps: .whileOpenWithMatches, attach: .findsOpenQuery) { [weak web] query, backwards, found in
-      // A page the script cannot search: WebKit's own find says whether there is a match.
-      guard let web else { return }
+      // A page the script cannot search: WebKit's own find says whether there is a match. Only the page is searched
+      // so: another viewer that cannot count leaves the count as it is, and the page hidden behind it is not searched.
+      guard let web, let viewer = owner.find?.viewer, viewer === pageViewer else { return }
       let config = WKFindConfiguration()
       config.backwards = backwards
       config.wraps = true
       web.find(query, configuration: config) { found($0.matchFound) }
     })
+    owner.find = self
   }
 
   public override func close() {
