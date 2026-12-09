@@ -1,6 +1,7 @@
 import AppKit
 import Composition
 import CompositionFixtures
+import ReaderCore
 import ReaderViews
 @testable import ReaderKit
 import XCTest
@@ -654,7 +655,8 @@ final class HostFixture {
 
     init(profiles: [Tunnel] = [], showsWindows: Bool = true, readerDeadline: Duration = .seconds(10),
          stopDeadline: Duration = .seconds(20), additionalFeatures: [FeatureNode] = [],
-         fileService: any RemoteFileServing = IdleFileService()) throws {
+         fileService: any RemoteFileServing = IdleFileService(),
+         readerPlugins: [ReaderPlugin] = RelayBarComposition.readerPlugins) throws {
         QuietWindow.prepareTestProcess()
         let suite = "ReaderHost.\(UUID())", defaults = UserDefaults(suiteName: suite)!
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(suite)
@@ -676,7 +678,7 @@ final class HostFixture {
             shell: shell.makeShell(),
             readerStorage: ReaderStorage(preferencesURL: nil, catalogURL: nil, defaults: readerDefaults,
                                          shutdownDeadline: readerDeadline),
-            stopDeadline: stopDeadline, additionalFeatures: additionalFeatures)
+            stopDeadline: stopDeadline, additionalFeatures: additionalFeatures, readerPlugins: readerPlugins)
     }
 
     func close() async {

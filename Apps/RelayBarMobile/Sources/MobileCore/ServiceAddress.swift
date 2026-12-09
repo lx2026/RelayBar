@@ -6,11 +6,11 @@ import RelayWebRoutes
 package let localhostPlugin = PluginDescriptor(
   id: "localhost", title: "Localhost Compatibility",
   summary: "Open trusted websites that require localhost.", symbol: "arrow.triangle.2.circlepath",
-  isOnByDefault: true, group: "Network")
+  isOnByDefault: true, group: .network, position: 10)
 package let pinsPlugin = PluginDescriptor(
   id: "pinned-services", title: "Pinned Websites",
   summary: "Keep websites on Home and in Open Location.", symbol: "pin", isOnByDefault: true,
-  group: "Pages")
+  group: .pages, position: 10)
 package let labelsPlugin = PreviewPlugins.websiteLabels
 
 package struct ServiceAddress: Codable, Hashable, Sendable {

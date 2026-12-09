@@ -43,7 +43,8 @@ final class PluginNameScanTests: XCTestCase {
         "RelayBar/RelayPlugins.swift:RelayPlugins.all": "the plugins RelayBar mounts",
         "RelayBar/RelayBarComposition.swift:RelayBarComposition.plugins": "the plugins RelayBar mounts",
         "RelayBar/RelayBarComposition.swift:RelayBarComposition.readerPlugins": "the reader plugins RelayBar mounts",
-        "RelayBar/RelayBarComposition.swift:RelayBarComposition.makeReader": "the reader is mounted with RelayBar's reader plugins",
+        "RelayBar/RelayBarComposition.swift:RelayBarComposition.init":
+            "the reader plugins RelayBar mounts are its plugins input's default, which the reader is mounted with",
         "RelayBar/RelayBarComposition.swift:RelayBarComposition.tree": "RelayBar's tree places each of its plugins' nodes",
         "RelayBar/RelayBarComposition.swift:RelayBarComposition.tree:\"recovery\"": "the node id of Reconnect on Wake's feature",
         "RelayBar/RelayBarComposition.swift:RelayBarComposition.tree:\"service-labels\"": "the node id of Website Labels' feature",

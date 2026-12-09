@@ -6,7 +6,7 @@ import RelayTransport
 
 package let fileSearchPlugin = PluginDescriptor(
   id: "file-search", title: "File Search", summary: "Find files and folders by name and search document text in Places.",
-  symbol: "doc.text.magnifyingglass", isOnByDefault: true, group: "Pages")
+  symbol: "doc.text.magnifyingglass", isOnByDefault: true, group: .pages, position: 40)
 
 package enum FileSearch: ServiceKey { package typealias Value = NameIndex }
 

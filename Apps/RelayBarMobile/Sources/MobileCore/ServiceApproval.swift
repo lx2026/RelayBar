@@ -10,7 +10,7 @@ import WebKit
 package let networkPlugin = PluginDescriptor(
   id: "host-network", title: "The Host’s Network",
   summary: "Open other machines the host can reach.", symbol: "network", isOnByDefault: false,
-  group: "Network")
+  group: .network, position: 20)
 
 package struct Destination: Codable, Hashable, Sendable {
   package let name: String

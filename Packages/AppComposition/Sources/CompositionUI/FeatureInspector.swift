@@ -59,6 +59,7 @@ struct FeatureStatus: View {
         VStack(alignment: .leading, spacing: style.spacing) {
             state
             if node.phase.kind == .failed, let retry {
+                // A failure, an entry refused or not: Retry loads it again.
                 Button("Retry", action: retry)
                     .controlSize(.small)
             }
@@ -73,7 +74,8 @@ struct FeatureStatus: View {
             }
             HStack(spacing: 5) {
                 StatusMark(kind: node.phase.kind)
-                Text(node.phase.kind.word)
+                // A feature refused an entry is a failure whose word says so.
+                Text(PluginReport.NodeState(node).word)
                     .font(style.wordFont)
             }
             if let reason = node.phase.reason {
@@ -109,10 +111,14 @@ struct FeatureRelations: View {
     var inspector = false
     var style = InspectorStyle.touch
     var displayID: (String) -> String = { $0 }
+    @Environment(\.pluginsDrawing) private var drawing
 
     var body: some View {
         let needs = composer.needs(of: nodes)
         let offers = composer.offers(of: nodes)
+        let _ = drawing?.record(offers: offers.map { PluginReport.Offer(provider: $0.provider, service: $0.service,
+                                                                        readers: $0.consumers) },
+                                of: nodes.map(\.id))
         if style.isWindow {
             WindowSection(title: "Needs", lines: needs.map { need in
                 WindowLine(name: need.service, detail: need.provider.map { "from \($0)" } ?? "nothing offers this")

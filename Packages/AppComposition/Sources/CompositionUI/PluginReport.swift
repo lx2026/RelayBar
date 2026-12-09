@@ -20,17 +20,17 @@ public struct PluginReport: Equatable, Sendable {
 
     /// One of the plugin's nodes, with the word and reason a person is shown.
     public struct NodeState: Equatable, Sendable {
-        public enum State: String, Sendable { case running, waiting, changing, failed, stuck }
+        public enum State: String, Sendable { case running, waiting, changing, failed, stuck, refused }
         /// The node's full id.
         public let id: String
         public let state: State
-        /// "Running", "Waiting", "Changing", "Failed" or "Stuck".
+        /// "Running", "Waiting", "Changing", "Failed", "Stuck" or "Refused".
         public let word: String
         public let reason: String?
-        /// Whether the screen offers Retry for it: it has failed.
-        public var canRetry: Bool { state == .failed }
-        /// Whether it is not doing its work: it failed or is stuck.
-        public var isFailing: Bool { state == .failed || state == .stuck }
+        /// Whether the screen offers Retry for it: it has failed, an entry it gave refused or not.
+        public var canRetry: Bool { state == .failed || state == .refused }
+        /// Whether it is not doing its work: it failed, was refused an entry or is stuck.
+        public var isFailing: Bool { state == .failed || state == .refused || state == .stuck }
     }
 
     /// One thing the plugin's nodes offer or contribute, with how many features read it.
@@ -105,16 +105,6 @@ extension PluginComposer {
         return PluginReport(plugin: plugin, places: Self.unique(places), offers: offers)
     }
 
-    /// The Mac window's line under a plugin in trouble: the word and reason and, when the plugin still acts while a
-    /// node failed or is stuck, what is still in effect.
-    func troubleMessage(_ node: FeatureGraph.Node, of plugin: PluginDescriptor) -> String {
-        let line = "\(node.phase.kind.word): \(node.phase.reason ?? "")"
-        guard node.phase.kind == .failed || node.phase.kind == .stuck, let effects = report(of: plugin).stillInEffect else {
-            return line
-        }
-        return line + "\n" + effects
-    }
-
     private static func unique<T: Equatable>(_ items: [T]) -> [T] {
         items.reduce(into: []) { if !$0.contains($1) { $0.append($1) } }
     }
@@ -123,14 +113,14 @@ extension PluginComposer {
 extension PluginReport.NodeState {
     init(_ node: FeatureGraph.Node) {
         id = node.id
-        word = node.phase.kind.word
         reason = node.phase.reason
         switch node.phase.kind {
         case .running: state = .running
         case .waiting: state = .waiting
         case .changing: state = .changing
-        case .failed: state = .failed
+        case .failed: state = node.refusedBy == nil ? .failed : .refused
         case .stuck: state = .stuck
         }
+        word = state == .refused ? "Refused" : node.phase.kind.word
     }
 }

@@ -15,7 +15,8 @@ enum RelayPlugins {
         summary: "Retries waiting tunnels as soon as the Mac wakes or the network returns.",
         symbol: "arrow.clockwise.circle",
         isOnByDefault: true,
-        group: "Network"
+        group: .network,
+        position: 30
     )
 
     /// Website Labels, with the id the mobile app gives it. A choice saved under its former id is read as this one.
@@ -33,7 +34,7 @@ enum RelayPlugins {
     static let all = [recovery, services, paperAppearance, moreImages, notebook, table, promptSearch, comments]
 }
 
-/// The Plugins window. It hosts the shared composer and stays until the app stops.
+/// The Plugins window. It hosts the Plugins screen both apps share, in its window layout, and stays until the app stops.
 @MainActor
 final class RelayPluginsWindowController {
     let window: NSWindow
@@ -48,7 +49,7 @@ final class RelayPluginsWindowController {
         window.title = "Plugins"
         window.contentMinSize = NSSize(width: 900, height: 540)
         window.isReleasedWhenClosed = false
-        window.contentView = NSHostingView(rootView: PluginComposerView(composer: composer))
+        window.contentView = NSHostingView(rootView: PluginsWorkspace(composer: composer, layout: .window))
         window.center()
         window.setFrameAutosaveName("RelayBarPlugins")
     }

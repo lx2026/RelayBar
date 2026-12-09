@@ -193,6 +193,8 @@ final class RelayBarComposition: ObservableObject {
     private(set) var settingsWindow: RelaySettingsWindowController?
     /// The one catalog: RelayBar's plugins and the reader's.
     let plugins = RelayPlugins.all
+    /// The reader plugins this app mounts: `RelayBarComposition.readerPlugins`, or a test's list through the same input.
+    let mountedReaderPlugins: [ReaderPlugin]
 
     private let tunnelsPort: ServicePort<TunnelStore>
     private let loginPort: ServicePort<LaunchAtLoginModel>
@@ -219,7 +221,7 @@ final class RelayBarComposition: ObservableObject {
          recoveryDebounce: Duration = .seconds(2),
          serviceProbe: any ServiceProbing = HTTPServiceProbe(),
          shell: AppShell = .live, readerStorage: ReaderStorage = .inMemory, stopDeadline: Duration = .seconds(20),
-         additionalFeatures: [FeatureNode] = []) {
+         additionalFeatures: [FeatureNode] = [], readerPlugins: [ReaderPlugin] = RelayBarComposition.readerPlugins) {
         environment = RelayBarEnvironment(defaults: defaults, catalog: makeCatalog(), makeTunnels: makeTunnels ?? {
             TunnelStore(defaults: defaults, browserOpener: browser, persistsRetryLimit: false)
         }, makeFileService: makeFileService, makeUpdates: makeUpdates, loginService: loginService, showsWindows: showsWindows,
@@ -229,6 +231,7 @@ final class RelayBarComposition: ObservableObject {
         preferences = PreferenceStore(url: preferencesURL, initial: RelayBarPreferences()) { try $0.validate() }
         readerPreferences = ReaderPreferences(url: readerStorage.preferencesURL)
         self.additionalFeatures = additionalFeatures
+        mountedReaderPlugins = readerPlugins
         tunnelsPort = runtime.port(RelayServices.Tunnels.self)
         loginPort = runtime.port(RelayServices.Login.self)
         updatesPort = runtime.port(RelayServices.Updates.self)
@@ -384,7 +387,7 @@ final class RelayBarComposition: ObservableObject {
 
     private func makeReader(showingWindow: Bool) -> ReaderSession? {
         let session: ReaderSession
-        do { session = try ReaderSession(runtime: runtime, at: Self.readerID, plugins: Self.readerPlugins, storage: environment.readerStorage,
+        do { session = try ReaderSession(runtime: runtime, at: Self.readerID, plugins: mountedReaderPlugins, storage: environment.readerStorage,
                                          preferences: readerPreferences,
                                          pluginChoices: preferences.$value.map(\.plugins).eraseToAnyPublisher()) }
         catch { errorMessage = error.localizedDescription; return nil }
@@ -479,13 +482,23 @@ final class RelayBarComposition: ObservableObject {
         if reader == nil { Task { await startReaderClosed() } }
     }
 
-    /// The Plugins window's state: the one catalog over the live feature graph.
+    /// The Plugins window's state over the live feature graph. The plugins it shows are those the trees place: where
+    /// RelayBar's tree function and the reader's declare them, read without running either, so the reader's plugins are
+    /// listed before the reader runs, then any other the running tree places.
     func makePluginComposer() -> PluginComposer {
-        PluginComposer(runtime: runtime, plugins: plugins, isEnabled: { [weak self] plugin in
+        PluginComposer(runtime: runtime, placements: listedPlacements(), isEnabled: { [weak self] plugin in
             self?.isPluginEnabled(plugin) ?? false
         }, setEnabled: { [weak self] plugin, enabled in
             try await self?.setPlugin(plugin, enabled: enabled)
         })
+    }
+
+    /// Every place RelayBar's tree and the reader's declare a plugin, read from the two tree functions without running
+    /// either: what the Plugins window lists, and so what can be switched, before the reader runs.
+    func listedPlacements() -> [PluginPlacement] {
+        let chosen = preferences.peek() ?? preferences.value
+        return tree(chosen).pluginPlacements
+            + ReaderComposition.declaredPlacements(chosen.plugins, readerPlugins: mountedReaderPlugins, at: Self.readerID)
     }
 
     /// Shows the Settings window, creating it the first time; a second request focuses it.
@@ -514,10 +527,12 @@ final class RelayBarComposition: ObservableObject {
         (preferences.peek() ?? preferences.value).plugins.isEnabled(plugin)
     }
 
-    /// Stored with RelayBar's preferences, then applied: a reader plugin applies now if the reader runs, its window open
+    /// Stored with RelayBar's preferences, then applied, for any plugin the Plugins window lists: a reader plugin applies now if the reader runs, its window open
     /// or closed, otherwise when it first opens.
     func setPlugin(_ plugin: PluginDescriptor, enabled: Bool) async throws {
-        guard plugins.contains(where: { $0.id == plugin.id }) else { throw CompositionError("Unknown plugin.") }
+        // Any plugin the window lists: where either tree declares it, or the running tree places it.
+        guard (listedPlacements() + runtime.placements).contains(where: { $0.plugin.id == plugin.id })
+        else { throw CompositionError("Unknown plugin.") }
         try await update { $0.plugins.set(plugin, enabled: enabled) }
     }
 }

@@ -13,7 +13,7 @@ import Testing
 enum SampleCapabilityPlugin {
   static let descriptor = PluginDescriptor(
     id: "test-capabilities", title: "Sample Capabilities", summary: "Declares host capabilities for a test.",
-    symbol: "testtube.2", isOnByDefault: true, group: "Test")
+    symbol: "testtube.2", isOnByDefault: true, group: PluginHeading(title: "Test", position: 100), position: 10)
   static let reason = "The sample node could not start."
 
   struct Node: Feature {

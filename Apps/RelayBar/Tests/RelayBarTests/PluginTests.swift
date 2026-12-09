@@ -134,8 +134,7 @@ final class PluginTests: XCTestCase {
         app.showPlugins()
         XCTAssertNil(app.pluginsWindow)
 
-        let composer = PluginComposer(runtime: app.runtime, plugins: app.plugins, isEnabled: app.isPluginEnabled,
-                                      setEnabled: { plugin, enabled in try await app.setPlugin(plugin, enabled: enabled) })
+        let composer = app.makePluginComposer()
         let controller = RelayPluginsWindowController(composer: composer)
         XCTAssertEqual(controller.window.title, "Plugins")
         XCTAssertEqual(controller.window.styleMask, [.titled, .closable, .miniaturizable, .resizable], "it can be minimised (Task 109)")
@@ -732,7 +731,7 @@ final class PluginTests: XCTestCase {
             XCTAssertEqual(app.isPluginEnabled(plugin), plugin.isOnByDefault, plugin.id)
         }
         do {
-            try await app.setPlugin(PluginDescriptor(id: "retired", title: "Retired", summary: "", symbol: "eye", isOnByDefault: false, group: "Pages"), enabled: true)
+            try await app.setPlugin(PluginDescriptor(id: "retired", title: "Retired", summary: "", symbol: "eye", isOnByDefault: false, group: PluginHeading(title: "Pages", position: 100), position: 10), enabled: true)
             XCTFail("A plugin outside the catalog was stored")
         } catch {}
         try await app.setPlugin(RelayPlugins.comments, enabled: false)

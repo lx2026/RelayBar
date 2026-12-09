@@ -119,12 +119,16 @@ package struct Preferences: Codable, Equatable {
   package func enabled(_ plugin: PluginDescriptor, host: UUID) -> Bool {
     hostPlugins?[host]?.overrides[plugin.id] ?? plugins.isEnabled(plugin)
   }
-  package mutating func set(_ plugin: PluginDescriptor, for host: UUID, enabled: Bool?) {
+  /// Saves `plugin`'s choice for `host`, nil to follow the app's. The host keeps the choices of the plugins in `listed`
+  /// (those the Plugins screen lists) and drops any other, such as a plugin that no longer exists.
+  package mutating func set(
+    _ plugin: PluginDescriptor, for host: UUID, enabled: Bool?, listed: [PluginDescriptor] = MobileComposition.plugins
+  ) {
     var choices = hostPlugins ?? [:]
     var overrides = choices[host]?.overrides ?? [:]
     overrides[plugin.id] = enabled
     var hostChoice = PluginChoices()
-    for descriptor in MobileComposition.plugins {
+    for descriptor in listed + [plugin] {
       if let value = overrides[descriptor.id] { hostChoice.pin(descriptor, enabled: value) }
     }
     choices[host] = hostChoice.overrides.isEmpty ? nil : hostChoice

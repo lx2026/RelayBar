@@ -8,7 +8,8 @@ public enum PaperAppearance {
         summary: "Uses warm paper colours in this app. Turn it off for standard system colours.",
         symbol: "paintpalette",
         isOnByDefault: true,
-        group: "Appearance"
+        group: .appearance,
+        position: 10
     )
 
     /// The form a place draws in, declared where the plugin is placed: known when the tree is planned.

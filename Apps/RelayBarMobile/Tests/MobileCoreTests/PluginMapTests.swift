@@ -1,23 +1,29 @@
 import Composition
-import CompositionUI
+@testable import CompositionUI
 import Foundation
 import HouseStyle
 import PreviewSupport
 import ReaderCore
 import Testing
+#if os(macOS)
+import AppKit
+import CompositionFixtures
+import SwiftUI
+#endif
 
 @testable import MobileCore
 
 /// The Plugins screens against the running tree: what each plugin declares is mounted, and what a switch names is what
 /// it changes. Everything runs in process against the demo host.
 @MainActor private func withDemo(
+  readerPlugins: [ReaderPlugin] = MobileComposition.readerPlugins,
   _ body: (MobileComposition, Profile, PreferenceStore<Preferences>) async throws -> Void
 ) async throws {
   let dir = URL.temporaryDirectory.appending(path: UUID().uuidString)
   defer { try? FileManager.default.removeItem(at: dir) }
   let demo = try DemoHost()
   let core = try MobileComposition(
-    directory: dir, cache: dir.appending(path: "cache"), readerPlugins: MobileComposition.readerPlugins, keys: DemoKeys()
+    directory: dir, cache: dir.appending(path: "cache"), readerPlugins: readerPlugins, keys: DemoKeys()
   ) { _, _, _ in demo }
   do {
     let profile = try await demo.install(in: core)
@@ -307,3 +313,236 @@ private struct TakeoverRowAction: Feature {
   #expect(try Data(contentsOf: url) == Data(saved.utf8), "loading rewrites nothing")
   await core.runtime.shutdown()
 }
+
+/// The Plugins screens draw from the runtime's report and from nothing else: the rows are the plugins the tree places,
+/// the map marks as a plugin's exactly the nodes the runtime stamped with it, and what a switch names is those nodes,
+/// their fallback's and what the runtime says depends on them, for every plugin, on a host whose realm runs.
+@Test @MainActor func everyNodeTheMapMarksAsAPluginsIsOneTheRuntimeStampedWithIt() async throws {
+  try await withDemo { core, profile, prefs in
+    try prefs.update { value in
+      for plugin in MobileComposition.plugins { value.plugins.set(plugin, enabled: true) }
+    }
+    try await settle(core.runtime)
+    let composer = core.composer
+    let graph = core.runtime.graph
+    var seen = Set<String>()
+    let placed = (composer.declaredPlacements + core.runtime.placements).map(\.plugin).filter { seen.insert($0.id).inserted }
+    #expect(Set(composer.plugins.map(\.id)) == Set(placed.map(\.id)))
+    #expect(composer.plugins.count == placed.count)
+    #expect(Set(composer.plugins.map(\.id)) == Set(MobileComposition.plugins.map(\.id)))
+    #expect(Set(composer.groups.flatMap(\.plugins).map(\.id)) == Set(composer.plugins.map(\.id)))
+    #expect(composer.groups.flatMap(\.plugins).count == composer.plugins.count)
+    for node in graph.nodes {
+      #expect(composer.plugin(owning: node)?.id == node.plugin, "\(node.id)")
+    }
+    for plugin in composer.plugins {
+      let stamped = graph.nodes.filter { $0.plugin == plugin.id }.map(\.id)
+      #expect(!stamped.isEmpty, "\(plugin.id) has stamped nodes while on")
+      #expect(composer.members(of: plugin).map(\.id) == stamped, "\(plugin.id)")
+      let roots = stamped + graph.nodes.filter { $0.fallbackOf == plugin.id }.map(\.id)
+      let reach = Set(roots + roots.flatMap { core.runtime.dependents(of: $0) })
+      let named = composer.changes(switching: plugin)
+      #expect(Set(stamped).isSubset(of: named), "\(plugin.id)")
+      for id in named {
+        #expect(reach.contains(id), "\(plugin.id) names \(id), which the runtime does not tie to it")
+      }
+      composer.reveal(plugin)
+      #expect(stamped.contains(composer.selection ?? ""), "\(plugin.id)")
+      #expect(composer.hostRealms(of: plugin).map(\.id) == [profile.realm], "\(plugin.id)")
+    }
+  }
+}
+
+/// The test-only plugin, mounted through the app's plugins input, is on the Plugins screens with what it offers: listed
+/// under its group from the tree the app declares, chosen per host, its node in the host's realm stamped with it and
+/// its typing field among its offers. No screen code names it.
+@Test @MainActor func aTestOnlyPluginIsOnTheScreensWithItsOffersWithNoChangeToAnyScreen() async throws {
+  try await withDemo(readerPlugins: MobileComposition.readerPlugins + [SampleKindPlugin.screenPlugin]) { core, profile, _ in
+    try await settle(core.runtime)
+    let composer = core.composer
+    let plugin = SampleKindPlugin.switchable
+    #expect(composer.plugins.contains(plugin))
+    #expect(composer.groups.first { $0.title == "Tests" }?.plugins == [plugin])
+    #expect(composer.isChosenPerHost(plugin))
+    let stamped = core.runtime.graph.nodes.filter { $0.plugin == plugin.id }.map(\.id)
+    #expect(stamped == [profile.realm + "/test-sample.field"])
+    #expect(core.runtime.status(profile.realm + "/test-sample.field")?.phase == .active)
+    #expect(Set(composer.offers(of: composer.members(of: plugin)).map(\.service)) == ["TypingFields"])
+    #expect(composer.row(plugin, hostRealms: nil, realmTitle: { _ in profile.host }).status?.text == "Running on " + profile.host)
+    for folder in ["Sources/MobileCore", "Sources/MobileUI"] {
+      let sources = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        .deletingLastPathComponent().appending(path: folder)
+      #expect(try SampleKindPlugin.productionFilesNamingIt(sources: sources) == [])
+    }
+    let screens = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+      .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+      .appending(path: "Packages/AppComposition/Sources/CompositionUI")
+    #expect(try SampleKindPlugin.productionFilesNamingIt(sources: screens) == [])
+  }
+}
+
+/// The Plugins screen's order at `8e6d4d5`, groups and rows, written from that commit's catalog order: mobile listed
+/// each group where its first plugin came, and each plugin in the catalog's order.
+private let orderAt8e6d4d5: [(String, [String])] = [
+  ("Previews", ["notebook-preview", "table-preview", "html-scripts", "more-images"]),
+  ("Pages", ["pinned-services", "favorites", "prompt-search", "file-search", "log-follow"]),
+  ("Network", ["localhost", "host-network", "service-labels", "data-saver"]),
+  ("Files", ["delete-undo"]),
+  ("Appearance", ["paper"]),
+]
+
+/// The order is declared by each heading and plugin, never by where the tree places them: the screen keeps the order
+/// it had at `8e6d4d5`, with every host's realm running and with none, and the rows the list draws follow it.
+@Test @MainActor func theScreenListsGroupsAndPluginsInTheOrderEachDeclares() async throws {
+  try await withDemo { core, _, _ in
+    try await settle(core.runtime)
+    let composer = core.composer
+    #expect(composer.groups.map(\.title) == orderAt8e6d4d5.map(\.0))
+    #expect(composer.groups.map { $0.plugins.map(\.id) } == orderAt8e6d4d5.map(\.1))
+    let rows = composer.rows(hostRealms: nil, realmTitle: { $0 })
+    #expect(rows.map { $0.rows.map(\.id) } == orderAt8e6d4d5.map(\.1))
+    // The plugins both apps have, defined once, stand in the same order in each: RelayBar checks the same.
+    let shared = [PreviewPlugins.notebook, PreviewPlugins.table, PreviewPlugins.moreImages,
+                  PreviewPlugins.promptSearch, PreviewPlugins.websiteLabels, PaperAppearance.plugin]
+    #expect(composer.plugins.filter { shared.contains($0) }.map(\.id) == shared.sorted(by: PluginComposer.declaredOrder).map(\.id))
+    #expect(shared.sorted(by: PluginComposer.declaredOrder).map(\.id)
+      == ["notebook-preview", "table-preview", "more-images", "prompt-search", "service-labels", "paper"])
+    // Declared: by the heading's position, then the plugin's own.
+    for group in composer.groups {
+      #expect(group.plugins.map(\.position) == group.plugins.map(\.position).sorted())
+    }
+  }
+  // Read from the tree for no host, before any realm runs: the same order.
+  let demo = try DemoHost()
+  let dir = URL.temporaryDirectory.appending(path: UUID().uuidString)
+  defer { try? FileManager.default.removeItem(at: dir) }
+  let core = try MobileComposition(
+    directory: dir, cache: dir.appending(path: "cache"), readerPlugins: MobileComposition.readerPlugins, keys: DemoKeys()
+  ) { _, _, _ in demo }
+  #expect(core.composer.groups.map { $0.plugins.map(\.id) } == orderAt8e6d4d5.map(\.1))
+  await core.runtime.shutdown()
+}
+
+#if os(macOS)
+/// The Plugins screen drawn off screen in the iPhone and iPad layouts lists exactly the plugins the runtime reports,
+/// under their groups, in the declared order, each with the status, Retry, what is still in effect and the hosts whose
+/// choice differs that the plugin's report and choices give, and the inspector lists the offers the report gives, for
+/// every plugin, the test-only ones included.
+@Test @MainActor func theScreenDrawsTheRowsGroupsStatusesAndOffersTheRuntimeReports() async throws {
+  try await withDemo(readerPlugins: MobileComposition.readerPlugins + MobileScreenTestPlugins.plugins) { core, profile, prefs in
+    let composer = core.composer
+    // Chosen on the screen for the host, as a person would: the screen saves what it lists.
+    await composer.setHostChoice(.on, for: MobileScreenTestPlugins.failing, in: profile.realm)
+    #expect(composer.errorMessage == nil)
+    #expect(prefs.value.hostPlugins?[profile.id]?.overrides[MobileScreenTestPlugins.failing.id] == true)
+    try await settle(core.runtime)
+    let title: (String) -> String = { $0 == profile.realm ? profile.host : $0 }
+    for (layout, size) in [(PluginsLayout.stack, NSSize(width: 390, height: 844)), (.columns, NSSize(width: 1376, height: 1032))] {
+      let drawn = drawPlugins(core, layout: layout, size: size, realmTitle: title)
+      #expect(drawn.groups.map(\.title) == composer.groups.map(\.title))
+      #expect(drawn.groups.flatMap(\.rows).map(\.id) == composer.plugins.map(\.id))
+      var seen = Set<String>()
+      let placed = (composer.declaredPlacements + composer.graph.placements).map(\.plugin).filter { seen.insert($0.id).inserted }
+      #expect(drawn.groups.flatMap(\.rows).map(\.plugin) == placed.sorted(by: PluginComposer.declaredOrder))
+      for row in drawn.groups.flatMap(\.rows) {
+        let report = composer.report(of: row.plugin)
+        let nodes = report.places.flatMap(\.nodes)
+        let chosen = nodes.first { $0.state == .failed || $0.state == .refused } ?? nodes.first { $0.state == .stuck }
+          ?? (nodes.contains { $0.state == .running } ? nil : nodes.first { $0.state == .waiting })
+          ?? nodes.first { $0.state == .running } ?? nodes.first
+        if let chosen {
+          let node = try #require(composer.node(chosen.id))
+          let host = node.container.map { " on " + title($0) } ?? ""
+          #expect(row.status?.kind == chosen.state.rowKind, "\(row.id)")
+          #expect(row.status?.text == [chosen.word + host, chosen.reason].compactMap { $0 }.joined(separator: " · "), "\(row.id)")
+          #expect(row.status?.retry == (chosen.canRetry ? chosen.id : nil), "\(row.id)")
+          #expect(row.status?.stillInEffect == (chosen.isFailing ? report.stillInEffect : nil), "\(row.id)")
+        } else {
+          #expect(row.status?.kind == (composer.isEnabled(row.plugin) ? nil : .off), "\(row.id)")
+        }
+        let differs = prefs.value.hosts.filter {
+          composer.hostChoice(for: row.plugin, in: $0.realm) == (composer.isEnabled(row.plugin) ? .off : .on)
+        }
+        #expect((row.exceptions != nil) == !differs.isEmpty, "\(row.id)")
+      }
+      let rows = Dictionary(uniqueKeysWithValues: drawn.groups.flatMap(\.rows).map { ($0.id, $0) })
+      // A failure beside a host's own choice: both are shown, with the reason, Retry and what is still in effect.
+      let failing = try #require(rows[MobileScreenTestPlugins.failing.id])
+      #expect(failing.exceptions == "On for \(profile.host) only")
+      #expect(failing.status?.kind == .failed)
+      #expect(failing.status?.text == "Failed on \(profile.host) · " + MobileScreenTestPlugins.reason)
+      #expect(failing.status?.retry == profile.realm + "/mobile-screen-test.failing")
+      #expect(failing.status?.stillInEffect?.hasPrefix("Still in effect: ") == true)
+      #expect(rows[MobileScreenTestPlugins.rival.id]?.status?.kind == .refused)
+      #expect(rows[SampleKindPlugin.switchable.id]?.status?.text == "Running on " + profile.host)
+      #expect(rows[MobileScreenTestPlugins.failing.id]?.accessibilityLabel.contains("Failed on") == true)
+    }
+    // The offers the iPad inspector lists for each plugin's feature are those its report gives.
+    for plugin in composer.plugins {
+      guard let node = composer.members(of: plugin).first(where: { !$0.isContainer }) else { continue }
+      let drawn = drawPlugins(core, layout: .columns, size: NSSize(width: 1376, height: 1032), realmTitle: title,
+                              selection: node.id)
+      #expect(drawn.offers[[node.id]] == composer.report(of: plugin).offers.filter { $0.provider == node.id }, "\(plugin.id)")
+    }
+  }
+}
+#endif
+
+#if os(macOS)
+/// Writes the Plugins screen with the test-only plugins in trouble, from the running app, when
+/// `COMPOSITION_SNAPSHOT_DIR` is set: a failure beside a host's own choice, and a refused entry. The app at `8e6d4d5`
+/// neither listed nor ran a plugin mounted only through the reader plugins input, so these have no picture before.
+@Test @MainActor func writesThePluginsScreenWithPluginsInTroubleWhenAsked() async throws {
+  guard let path = ProcessInfo.processInfo.environment["COMPOSITION_SNAPSHOT_DIR"], !path.isEmpty else { return }
+  let directory = URL(fileURLWithPath: path, isDirectory: true)
+  try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+  try await withDemo(readerPlugins: MobileComposition.readerPlugins + MobileScreenTestPlugins.plugins) { core, profile, _ in
+    let composer = core.composer
+    await composer.setHostChoice(.on, for: MobileScreenTestPlugins.failing, in: profile.realm)
+    try await settle(core.runtime)
+    let title: (String) -> String = { $0 == profile.realm ? profile.host : $0 }
+    let realms = core.profiles.value.hosts.map(\.realm)
+    let failing = try #require(composer.members(of: MobileScreenTestPlugins.failing).first { !$0.isContainer })
+    let shots: [(String, NSSize, AnyView)] = [
+      ("trouble-phone", NSSize(width: 390, height: 844), AnyView(NavigationStack {
+        PluginsWorkspace(composer: composer, layout: .stack, realmTitle: title)
+      })),
+      // The whole list at the phone's width, so the rows below the first screen are seen too.
+      ("trouble-phone-whole", NSSize(width: 390, height: 1900), AnyView(NavigationStack {
+        PluginsWorkspace(composer: composer, layout: .stack, realmTitle: title)
+      })),
+      ("trouble-detail", NSSize(width: 390, height: 844), AnyView(NavigationStack {
+        PluginDetail(composer: composer, plugin: MobileScreenTestPlugins.failing, realmTitle: title)
+      })),
+      ("trouble-pad", NSSize(width: 1376, height: 1032), AnyView(
+        PluginsWorkspace(composer: composer, layout: .columns, realmTitle: title))),
+    ]
+    for (name, size, view) in shots {
+      composer.selection = name == "trouble-pad" ? failing.id : nil
+      for (look, scheme) in [("light", ColorScheme.light), ("dark", .dark)] {
+        let content = view.environment(\.pluginHostRealms, realms)
+          .frame(width: size.width, height: size.height).background(HouseColor.paper)
+          .foregroundStyle(HouseColor.ink).environment(\.colorScheme, scheme)
+        let window = QuietWindow(size: size)
+        window.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
+        let host = NSHostingView(rootView: content)
+        window.contentView = host
+        host.frame = NSRect(origin: .zero, size: size)
+        host.layoutSubtreeIfNeeded()
+        try await Task.sleep(for: .milliseconds(300))
+        host.layoutSubtreeIfNeeded()
+        let bitmap = try #require(NSBitmapImageRep(
+          bitmapDataPlanes: nil, pixelsWide: Int(size.width), pixelsHigh: Int(size.height), bitsPerSample: 8,
+          samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0,
+          bitsPerPixel: 0))
+        bitmap.size = size
+        host.cacheDisplay(in: host.bounds, to: bitmap)
+        window.contentView = nil
+        try #require(bitmap.representation(using: .png, properties: [:]))
+          .write(to: directory.appending(path: "mobile-plugins-\(name)-\(look).png"))
+      }
+    }
+    composer.selection = nil
+  }
+}
+#endif

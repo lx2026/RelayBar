@@ -1,3 +1,4 @@
+import Composition
 import Foundation
 import ReaderCore
 import Testing
@@ -21,6 +22,19 @@ enum SampleKindPlugin {
   static let textPlugin = ReaderPlugin(shared: ReaderExtension(
     id: "test-sample-text", additions: [KindAddition(id: "test-sample-text", kind: "text", extensions: [textExt])]))
 
+  /// A switchable plugin of the test target, mounted through the same plugins input: a feature of its own in each
+  /// place the reader runs, offering a typing field. The Plugins screens list it, with what it offers, from the
+  /// placements and stamps the runtime reports, with no change to any screen.
+  static let switchable = PluginDescriptor(
+    id: "test-sample-switch", title: "Sample Switch", summary: "A plugin only the tests define.", symbol: "testtube.2",
+    isOnByDefault: true, group: PluginHeading(title: "Tests", position: 100), position: 10)
+  static let field = "test-sample-field"
+  static let screenPlugin = ReaderPlugin(
+    shared: ReaderExtension(id: "test-sample-screen", plugin: switchable) { place in
+      // One field per place: the key is seen from nested places, so each gives its own id.
+      [FeatureNode("test-sample.field") { SampleField(id: place == .localRoot ? field : "\(field) \(place)") }]
+    })
+
   /// The production sources that name the plugin, its kind or its extension; empty when none does.
   static func productionFilesNamingIt(sources: URL) throws -> [String] {
     let files =
@@ -31,5 +45,14 @@ enum SampleKindPlugin {
       let text = try String(contentsOf: url, encoding: .utf8)
       return ["test-sample", "\"\(ext)\"", "\"\(addedExt)\"", "\"\(textExt)\"", "SampleKindPlugin"].contains { text.contains($0) }
     }.map(\.lastPathComponent)
+  }
+}
+
+/// The test-only plugin's feature: it gives one typing field while it runs.
+struct SampleField: Feature {
+  let id: String
+  @Contribute(ReaderKeys.TypingFields.self) var fields
+  @MainActor func run(_ context: FeatureContext) async throws {
+    try fields.add(TypingFieldEntry(TypingField(identifier: id, leavesOn: [])))
   }
 }

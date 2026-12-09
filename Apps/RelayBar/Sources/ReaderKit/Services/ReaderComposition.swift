@@ -527,20 +527,67 @@ public final class ReaderComposition: ObservableObject {
 
     // MARK: Tree
 
-    /// Thumbnails, metadata, the enabled preview formats and, while its plugin is on, Prompt Search's text source:
-    /// the same nodes at the root (this Mac) and inside the remote realm (RelayBar).
-    private func mediaNodes(_ document: ReaderPreferenceDocument, _ plugins: PluginChoices) -> [FeatureNode] {
-        let operations = media.operations, registries = registries
-        var nodes = [
-            FeatureNode("thumbnails") { ThumbnailsFeature(operations: operations) },
-            FeatureNode("metadata") { MetadataFeature(operations: operations) },
-            FeatureNode("previews") { PreviewHostFeature(registries: registries) },
+    /// What the reader's tree builds its features from. The running reader passes its own; reading where the tree
+    /// places each plugin before any opening exists passes none, and the same tree function then places the same plugin
+    /// nodes with nothing else, so the places listed before the reader runs cannot differ from the running reader's.
+    struct TreeParts {
+        let document: ReaderPreferenceDocument
+        let library: ReaderLibraryFeatures
+        let files: ReaderFileFeatures
+        let operations: ReaderMediaOperations
+        let registries: ReaderPreviewRegistries
+        let player: PlaybackController
+        let owner: DocumentRendererOwner
+        let storage: @Sendable (URL) -> any CommentStorage
+        let link: ReaderRemoteLink
+        let sessionFixture: FeatureNode?
+        let additionalFeatures: [FeatureNode]
+    }
+
+    /// Thumbnails, metadata, the enabled preview formats and the plugins' nodes, More Image Formats, Notebook Preview,
+    /// Table Preview, Prompt Search, then each plugin of the plugins input that runs features there: the same nodes at
+    /// the root (this Mac) and inside the remote realm (RelayBar). Without parts, only the plugins' nodes.
+    @MainActor @FeatureTreeBuilder
+    static func mediaNodes(_ plugins: PluginChoices, readerPlugins: [ReaderPlugin], kinds: KindCatalog,
+                           parts: TreeParts?, at place: ReaderPlace) -> [FeatureNode] {
+        if let parts {
+            let operations = parts.operations, registries = parts.registries
+            FeatureNode("thumbnails") { ThumbnailsFeature(operations: operations) }
+            FeatureNode("metadata") { MetadataFeature(operations: operations) }
+            FeatureNode("previews") { PreviewHostFeature(registries: registries) }
             FeatureNode("search") { LibrarySearchFeature() }
-        ]
+            previewNodes(parts.document, kinds: kinds)
+        }
+        FeatureNode.plugin(ReaderPlugins.moreImages, enabled: plugins.isEnabled(ReaderPlugins.moreImages),
+                           declares: readerPlugins.declarations(of: ReaderPlugins.moreImages)) {
+            FeatureNode("preview.more-images") { [kinds] in MoreImageFormatsFeature(kinds: kinds) }
+        }
+        // Notebooks and tables, each rendered while its plugin is on (Notebook Preview, Table Preview). The file keeps
+        // the kind it had before Task 116, a notebook another file and a table text, and is read with that kind's
+        // limit; it renders only if its bytes are within `StructuredPreview.limit` and the page accepts them, else it
+        // reads as text, as before. With that kind off in Settings the file has no preview, as before.
+        for format in [(plugin: ReaderPlugins.notebook, feature: "preview.notebook", extensions: PreviewFileTypes.notebook),
+                       (plugin: ReaderPlugins.table, feature: "preview.table", extensions: PreviewFileTypes.table)] {
+            let id = format.plugin.id, extensions = format.extensions
+            FeatureNode.plugin(format.plugin, enabled: plugins.isEnabled(format.plugin),
+                               declares: extensions.sorted().map { .declare(ReaderDeclarations.Rendered.self, $0) }) {
+                FeatureNode(format.feature) { StructuredPreviewPlugin(id: id, extensions: extensions) }
+            }
+        }
+        FeatureNode.plugin(ReaderPlugins.promptSearch, enabled: plugins.isEnabled(ReaderPlugins.promptSearch)) {
+            FeatureNode("prompt-search") { [kinds] in PromptSearchFeature(kinds: kinds) }
+        }
+        readerPlugins.placedFeatures(at: place, enabled: plugins.isEnabled)
+    }
+
+    /// The preview formats Settings > Previews has on.
+    @MainActor
+    private static func previewNodes(_ document: ReaderPreferenceDocument, kinds: KindCatalog) -> [FeatureNode] {
+        var nodes: [FeatureNode] = []
         for base in Self.descriptors where document.preview(base.id).enabled {
             let current = document.descriptor(base)
             if base.id == "image" {
-                nodes.append(FeatureNode("preview.image") { [kinds] in ImagePreviewFormat(descriptor: current, kinds: kinds) })
+                nodes.append(FeatureNode("preview.image") { ImagePreviewFormat(descriptor: current, kinds: kinds) })
             } else if base.id == "video" {
                 nodes.append(FeatureNode("preview.\(base.id)") { MediaPreviewFormat(descriptor: current) })
             } else if base.id == "pdf" {
@@ -550,79 +597,90 @@ public final class ReaderComposition: ObservableObject {
             }
             if base.id == "video" { nodes.append(FeatureNode("playback.video") { VideoPlaybackFormat(descriptor: current) }) }
         }
-        nodes.append(.plugin(ReaderPlugins.moreImages, enabled: plugins.isEnabled(ReaderPlugins.moreImages),
-                             declares: self.plugins.declarations(of: ReaderPlugins.moreImages)) {
-            FeatureNode("preview.more-images") { [kinds] in MoreImageFormatsFeature(kinds: kinds) }
-        })
-        // Notebooks and tables, each rendered while its plugin is on (Notebook Preview, Table Preview). The file keeps
-        // the kind it had before Task 116, a notebook another file and a table text, and is read with that kind's
-        // limit; it renders only if its bytes are within `StructuredPreview.limit` and the page accepts them, else it
-        // reads as text, as before. With that kind off in Settings the file has no preview, as before.
-        let structured: [(plugin: PluginDescriptor, feature: String, extensions: Set<String>)] = [
-            (ReaderPlugins.notebook, "preview.notebook", PreviewFileTypes.notebook),
-            (ReaderPlugins.table, "preview.table", PreviewFileTypes.table)
-        ]
-        for format in structured {
-            let id = format.plugin.id, extensions = format.extensions
-            nodes.append(.plugin(format.plugin, enabled: plugins.isEnabled(format.plugin),
-                                 declares: extensions.sorted().map { .declare(ReaderDeclarations.Rendered.self, $0) }) {
-                FeatureNode(format.feature) { StructuredPreviewPlugin(id: id, extensions: extensions) }
-            })
-        }
-        nodes.append(.plugin(ReaderPlugins.promptSearch, enabled: plugins.isEnabled(ReaderPlugins.promptSearch)) {
-            FeatureNode("prompt-search") { [kinds] in PromptSearchFeature(kinds: kinds) }
-        })
         return nodes
     }
 
-    /// The whole tree, decided in one place from the preference document and whether the catalog is open.
-    @FeatureTreeBuilder
-    private func tree(_ document: ReaderPreferenceDocument) -> [FeatureNode] {
-        let plugins = pluginChoices, files = files, library = library, link = link
-        let operations = media.operations, player = playback, owner = documentOwner
-        FeatureNode("access") { LocalAccessFeature(operations: library.accessOperations) }
-        if let data = library.data {
-            FeatureNode("library.catalog") { CatalogFeature(data: data) }
-            FeatureNode("library.favorites") { FavoritesFeature(data: data) }
-            FeatureNode("library.scanning") { ScanningFeature(data: data) }
+    /// The reader's places for each plugin as they will be when it is mounted under the node at `path`: what an app's
+    /// Plugins screen lists for the reader while no reader runs, read from the reader's own tree function.
+    @MainActor
+    public static func declaredPlacements(_ plugins: PluginChoices, readerPlugins: [ReaderPlugin],
+                                          at path: String?) -> [PluginPlacement] {
+        tree(plugins, readerPlugins: readerPlugins, kinds: readerPlugins.catalog, parts: nil).pluginPlacements.map { placement in
+            PluginPlacement(plugin: placement.plugin, realm: placement.realm.map { realm in path.map { "\($0)/\(realm)" } ?? realm },
+                            isEnabled: placement.isEnabled, isActive: placement.isActive,
+                            declarations: placement.declarations)
         }
-        FeatureNode("files.trash") { TrashFeature(operations: files.operations, history: files.history) }
-        FeatureNode("files.archive") { [kinds] in ArchiveFeature(operations: files.operations, kinds: kinds) }
-        FeatureNode("files.export") { ExportFeature(operations: files.operations) }
-        FeatureNode("playback") { PlaybackFeature(controller: player) }
-        FeatureNode("documents") { DocumentsFeature(owner: owner) }
-        FeatureNode("search.documents") { DocumentTextFeature() }
-        // A PDF's text is searched on this Mac only while PDF is on, as before it had a viewer.
-        if document.preview("pdf").enabled {
-            FeatureNode("search.pdf") { PDFTextFeature() }
+    }
+
+    /// The whole tree, decided in one place from the plugin choices and, for the running reader, its parts: the
+    /// preference document, whether the catalog is open, and what each feature is built from.
+    @MainActor @FeatureTreeBuilder
+    static func tree(_ plugins: PluginChoices, readerPlugins: [ReaderPlugin], kinds: KindCatalog,
+                     parts: TreeParts?) -> [FeatureNode] {
+        if let parts {
+            let files = parts.files, library = parts.library, player = parts.player, owner = parts.owner
+            FeatureNode("access") { LocalAccessFeature(operations: library.accessOperations) }
+            if let data = library.data {
+                FeatureNode("library.catalog") { CatalogFeature(data: data) }
+                FeatureNode("library.favorites") { FavoritesFeature(data: data) }
+                FeatureNode("library.scanning") { ScanningFeature(data: data) }
+            }
+            FeatureNode("files.trash") { TrashFeature(operations: files.operations, history: files.history) }
+            FeatureNode("files.archive") { [kinds] in ArchiveFeature(operations: files.operations, kinds: kinds) }
+            FeatureNode("files.export") { ExportFeature(operations: files.operations) }
+            FeatureNode("playback") { PlaybackFeature(controller: player) }
+            FeatureNode("documents") { DocumentsFeature(owner: owner) }
+            FeatureNode("search.documents") { DocumentTextFeature() }
+            // A PDF's text is searched on this Mac only while PDF is on, as before it had a viewer.
+            if parts.document.preview("pdf").enabled {
+                FeatureNode("search.pdf") { PDFTextFeature() }
+            }
         }
-        let storage = commentStorage
         FeatureNode.plugin(ReaderPlugins.comments, enabled: plugins.isEnabled(ReaderPlugins.comments),
                            declares: [.declare(ReaderDeclarations.Comments.self, true)]) {
-            FeatureNode("comments") { CommentsFeature(makeStorage: storage) }
+            if let storage = parts?.storage {
+                FeatureNode("comments") { CommentsFeature(makeStorage: storage) }
+            }
         }
-        mediaNodes(document, plugins)
+        mediaNodes(plugins, readerPlugins: readerPlugins, kinds: kinds, parts: parts, at: .localRoot)
 
-        if let sessionFixture {
-            sessionFixture
-        } else if document.display.showsRemoteFolders {
-            FeatureNode("relay.link") { [kinds] in RemoteSessionFeature(link: link, kinds: kinds) }
+        if let parts {
+            let link = parts.link
+            if let sessionFixture = parts.sessionFixture {
+                sessionFixture
+            } else if parts.document.display.showsRemoteFolders {
+                FeatureNode("relay.link") { [kinds] in RemoteSessionFeature(link: link, kinds: kinds) }
+            }
         }
         FeatureNode.realm("remote", isolating: ReaderServices.isolatedInRemoteRealm) {
-            FeatureNode("source") { RemoteSourceFeature() }
-            mediaNodes(document, plugins)
-            FeatureNode("metadata-helper") { HelperMetadataFeature(operations: operations) }
-            FeatureNode("originals") { OriginalsFeature() }
-            FeatureNode("library") { RemoteLibraryFeature() }
+            if parts != nil {
+                FeatureNode("source") { RemoteSourceFeature() }
+            }
+            mediaNodes(plugins, readerPlugins: readerPlugins, kinds: kinds, parts: parts, at: .remoteRealm)
+            if let operations = parts?.operations {
+                FeatureNode("metadata-helper") { HelperMetadataFeature(operations: operations) }
+                FeatureNode("originals") { OriginalsFeature() }
+                FeatureNode("library") { RemoteLibraryFeature() }
+            }
             FeatureNode.plugin(ReaderPlugins.comments, enabled: plugins.isEnabled(ReaderPlugins.comments),
                                declares: [.declare(ReaderDeclarations.Comments.self, true)]) {
                 FeatureNode("comments") { RemoteCommentsFeature() }
             }
-            FeatureNode("delete") { RemoteDeleteFeature() }
-            FeatureNode("archive") { RemoteArchiveFeature() }
-            FeatureNode("transfers") { RemoteTransfersFeature() }
+            if parts != nil {
+                FeatureNode("delete") { RemoteDeleteFeature() }
+                FeatureNode("archive") { RemoteArchiveFeature() }
+                FeatureNode("transfers") { RemoteTransfersFeature() }
+            }
         }
-        additionalFeatures
+        parts?.additionalFeatures ?? []
+    }
+
+    /// The running reader's tree from the preference document.
+    private func tree(_ document: ReaderPreferenceDocument) -> [FeatureNode] {
+        Self.tree(pluginChoices, readerPlugins: plugins, kinds: kinds, parts: TreeParts(
+            document: document, library: library, files: files, operations: media.operations, registries: registries,
+            player: playback, owner: documentOwner, storage: commentStorage, link: link, sessionFixture: sessionFixture,
+            additionalFeatures: additionalFeatures))
     }
 
     /// Whether the reader asks for a session with RelayBar's remote files: from `start()` until `stop()`, while remote

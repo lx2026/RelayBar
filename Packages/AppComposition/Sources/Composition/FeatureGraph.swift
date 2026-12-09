@@ -32,12 +32,15 @@ public struct FeatureGraph: Equatable, Sendable {
         public let plugin: String?
         /// The plugin this node stands in for while that plugin is off.
         public let fallbackOf: String?
+        /// For a feature that failed because an entry it gave was refused: the feature whose entry stands in its place.
+        /// The runtime tries it again once that feature no longer stands there.
+        public let refusedBy: String?
 
         /// Describes a node directly, for previews and fixtures.
         public init(id: String, name: String, parent: String?, container: String?, isContainer: Bool,
                     phase: FeaturePhase, generation: UInt64, needs: [String], offers: [String],
                     optionalNeeds: [String] = [], contributes: [String] = [], collects: [String] = [],
-                    plugin: String? = nil, fallbackOf: String? = nil) {
+                    plugin: String? = nil, fallbackOf: String? = nil, refusedBy: String? = nil) {
             self.id = id
             self.name = name
             self.parent = parent
@@ -52,6 +55,7 @@ public struct FeatureGraph: Equatable, Sendable {
             self.collects = collects
             self.plugin = plugin
             self.fallbackOf = fallbackOf
+            self.refusedBy = refusedBy
         }
     }
 
@@ -101,6 +105,12 @@ public struct FeatureGraph: Equatable, Sendable {
 }
 
 extension FeatureGraph {
+    /// The feature whose entry stands, while this one has failed because its own entry was refused.
+    static func refuser(_ fiber: FeatureRuntime.Fiber) -> String? {
+        guard case .failed = fiber.phase else { return nil }
+        return fiber.failure?.rival?.owner
+    }
+
     /// Reads the runtime's own bookkeeping; nothing here is tracked separately.
     init(order: [String], plans: [String: FeatureRuntime.Plan], fibers: [String: FeatureRuntime.Fiber],
          providers: [FeatureRuntime.SlotID: String], table: [FeatureRuntime.SlotID: FeatureRuntime.Binding],
@@ -120,7 +130,8 @@ extension FeatureGraph {
                               phase: fiber?.phase ?? .pending("Not loaded yet"), generation: fiber?.generation ?? 0,
                               needs: plan.needs.map(\.name), offers: plan.offers.map(\.name),
                               optionalNeeds: plan.optionals.map(\.name), contributes: plan.contributes.map(\.name),
-                              collects: plan.collects.map(\.name), plugin: plan.plugin, fallbackOf: plan.fallbackOf))
+                              collects: plan.collects.map(\.name), plugin: plan.plugin, fallbackOf: plan.fallbackOf,
+                              refusedBy: fiber.flatMap(Self.refuser)))
             for need in plan.needs {
                 edges.append(Edge(service: need.name, provider: providers[need.slot], consumer: id,
                                   isSatisfied: table[need.slot]?.live == true))

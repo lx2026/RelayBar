@@ -38,8 +38,7 @@ final class ComposerSnapshotTests: XCTestCase {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         QuietWindow.prepareTestProcess()
         let runtime = try await MobilePluginFixture.runtime()
-        let catalog = MobilePluginFixture.catalog
-        let composer = PluginComposer(runtime: runtime, plugins: catalog,
+            let composer = PluginComposer(runtime: runtime, placements: MobilePluginFixture.declared,
                                       globalChoice: { $0.id != "table" }, setEnabled: { _, _ in },
                                       hostChoice: { _, realm in realm == "studio" ? .on : .inherit },
                                       setHostChoice: { _, _, _ in })
@@ -47,20 +46,20 @@ final class ComposerSnapshotTests: XCTestCase {
         let phone = CGSize(width: 390, height: 844)
         let views: [(String, CGSize, AnyView)] = [
             ("list", phone, AnyView(NavigationStack {
-                MobilePluginsList(composer: composer, groupTitle: MobilePluginFixture.group)
+                PluginsWorkspace(composer: composer, layout: .stack)
             })),
-            ("detail", phone, AnyView(MobilePluginDetail(composer: composer, plugin: MobilePluginFixture.network))),
+            ("detail", phone, AnyView(PluginDetail(composer: composer, plugin: MobilePluginFixture.network))),
             ("workspace", CGSize(width: 1194, height: 834),
-             AnyView(MobilePluginsWorkspace(composer: composer, groupTitle: MobilePluginFixture.group)))
+             AnyView(PluginsWorkspace(composer: composer, layout: .columns)))
         ]
         // A plugin whose feature failed: its page and the iPad inspector offer Retry, as the Mac window does.
-        let failing = PluginComposer(graph: ComposerFixture.graph, plugins: ComposerFixture.plugins,
-                                     enabled: ComposerFixture.enabled, dependents: ComposerFixture.dependents)
+        let failing = PluginComposer(graph: ComposerFixture.graph, enabled: ComposerFixture.enabled,
+                                     dependents: ComposerFixture.dependents)
         failing.selection = "palette"
         let failed: [(String, CGSize, AnyView)] = [
-            ("failed-detail", phone, AnyView(MobilePluginDetail(composer: failing, plugin: ComposerFixture.plugins[1]))),
+            ("failed-detail", phone, AnyView(PluginDetail(composer: failing, plugin: ComposerFixture.plugins[1]))),
             ("failed-workspace", CGSize(width: 1194, height: 834),
-             AnyView(MobilePluginsWorkspace(composer: failing, groupTitle: { _ in "Previews" })))
+             AnyView(PluginsWorkspace(composer: failing, layout: .columns)))
         ]
         for (name, size, view) in views + failed {
             for (look, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
@@ -72,10 +71,11 @@ final class ComposerSnapshotTests: XCTestCase {
     }
 
     private func render(selection: String?, appearance: NSAppearance.Name) throws -> Data {
-        let composer = PluginComposer(graph: ComposerFixture.graph, plugins: ComposerFixture.plugins,
-                                      enabled: ComposerFixture.enabled, dependents: ComposerFixture.dependents)
+        let composer = PluginComposer(graph: ComposerFixture.graph, enabled: ComposerFixture.enabled,
+                                      dependents: ComposerFixture.dependents)
         composer.selection = selection
-        return try render(PluginComposerView(composer: composer).background(Color(nsColor: .windowBackgroundColor)),
+        return try render(PluginsWorkspace(composer: composer, layout: .window)
+                              .background(Color(nsColor: .windowBackgroundColor)),
                           size: CGSize(width: 1180, height: 640), appearance: appearance)
     }
 
@@ -106,11 +106,11 @@ final class ComposerSnapshotTests: XCTestCase {
 enum ComposerFixture {
     static let plugins = [
         PluginDescriptor(id: "prompt-search", title: "Prompt search", summary: "Find images by the prompt saved beside them.",
-                         symbol: "text.magnifyingglass", isOnByDefault: true, group: "Search"),
+                         symbol: "text.magnifyingglass", isOnByDefault: true, group: PluginHeading(title: "Search", position: 100), position: 10),
         PluginDescriptor(id: "palette", title: "Palettes", summary: "Group images by their main colors.",
-                         symbol: "paintpalette", isOnByDefault: true, group: "Library"),
+                         symbol: "paintpalette", isOnByDefault: true, group: PluginHeading(title: "Library", position: 100), position: 10),
         PluginDescriptor(id: "places", title: "Places", summary: "Show images that carry a location on a map.",
-                         symbol: "map", isOnByDefault: false, group: "Library")
+                         symbol: "map", isOnByDefault: false, group: PluginHeading(title: "Library", position: 100), position: 10)
     ]
     static let enabled: Set<String> = ["prompt-search", "palette"]
     static let dependents: [String: [String]] = ["prompt-search": [], "remote/prompt-search": [], "palette": []]
@@ -174,6 +174,10 @@ enum ComposerFixture {
                                      generation: node.generation, needs: node.needs, offers: node.offers,
                                      plugin: node.plugin)
         }
-        return FeatureGraph(nodes: nodes, edges: edges)
+        // Where the tree places each plugin: Prompt search here and in the remote realm, the other two here.
+        let placements = plugins.map { PluginPlacement(plugin: $0, realm: nil, isEnabled: enabled.contains($0.id),
+                                                       isActive: enabled.contains($0.id)) }
+            + [PluginPlacement(plugin: plugins[0], realm: "remote", isEnabled: true, isActive: true)]
+        return FeatureGraph(nodes: nodes, edges: edges, placements: placements)
     }()
 }
