@@ -508,6 +508,28 @@ ran nothing; each finding is listed with what was found, what changed and the te
 - A failure of RelayBar's host node below the reader shows in the reader again, as in build 44.
 - Nothing else: no picture, label, shortcut, menu item, order or message differs from `8e6d4d5`.
 
+### Checks run
+
+On 2026-12-09, at `7acb2fc` (the last code commit but the choice scan's narrowing, whose two tests then passed on
+their own):
+
+- `./scripts/test.sh all` with warnings as errors: exit 0. Shared: Composition 162 (2 skipped), ReaderCore 9,
+  DocumentReview 51, MarkdownRendering 59 (2 skipped), Swift Testing 48; RelayBar: ReaderKit 512 (17 skipped, and
+  the one expected failure, the test-only plugin's viewer not shown by the stage), the RelayBar target 436 (38
+  skipped); mobile 139 in 3 suites with 1 known issue (the same stage step); the transport tests and the web view
+  checks all PASS.
+- `./scripts/test.sh parity`: 62 rows, 0 to fix, 1 owed by an active task (prompt text, this task); 2 definitions,
+  36/36 fixture cases.
+- Both golden tests pass, and `git diff 8e6d4d5 -- '*/Tests/Golden'` is empty.
+- RelayBar Release (`-configuration Release -destination generic/platform=macOS CODE_SIGNING_ALLOWED=NO`) and the
+  mobile app for the iOS Simulator SDK: both `BUILD SUCCEEDED`.
+- `git diff --check`: clean. No new or changed test opens a panel, sheet, alert or window, opens a URL or activates an
+  app; the R10 load runs were off screen.
+
+Unproven: the installed app, the interface check, a device or simulator on screen, a live SSH host, and any real
+click, key or window, including a person's view of mobile's first paint of a host's folder, Recent list and iPad
+columns, a host plugin's refused entry on the Plugins screen, and the reader's message for a failed host node.
+
 ## Work item 5, first part: golden answers, ReaderCore and the built-in kinds
 
 Branch `feat/reader-core`, from `1f25eb1`. Built from the ReaderCore design's sections 1 and 3 (steps 0 and 1) and its
