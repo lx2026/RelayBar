@@ -174,6 +174,13 @@ final class BuiltInKindsTests: XCTestCase {
     var invalid = ReaderPreferenceDocument()
     invalid.previews["pdf"] = .init(enabled: true, maximumBytes: Int64(PreviewLimits.pdf) + 1)
     XCTAssertThrowsError(try invalid.validate(), "a known kind over its limit is still refused")
+    for limit: Int64 in [0, -1] {
+      for kind in ["pdf", "image", "test-sample-kind"] {
+        var document = ReaderPreferenceDocument()
+        document.previews[kind] = .init(enabled: true, maximumBytes: limit)
+        XCTAssertThrowsError(try document.validate(), "\(kind) at \(limit) bytes is refused, known to this build or not")
+      }
+    }
   }
 
   /// A kind a plugin declares only in this test target: the catalog of the built-in extensions and that plugin sees
