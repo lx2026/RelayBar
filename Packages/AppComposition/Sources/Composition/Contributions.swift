@@ -10,22 +10,39 @@ public protocol ContributionKey: CompositionKey {
     static var inherits: Bool { get }
     /// What an entry claims besides its id, such as the file extensions a preview format serves. Two entries of one
     /// realm may not share an id or a claim: the one whose feature comes later in the tree is refused and that feature
-    /// fails, saying which feature gave the entry first. Nothing by default.
+    /// fails, saying which feature gave the entry first. A claim may end in finer detail after a unit separator
+    /// (U+001F), which the reason leaves out. Nothing by default.
     static func claims(of entry: Entry) -> Set<String>
+    /// Whether claims are also compared across realms: when true and the key inherits, an entry may not share a claim
+    /// with one of another id in an enclosing realm or a realm inside, which a collector sees beside it, by the same
+    /// rule. False unless the key says otherwise, so an inner realm may claim on its own.
+    static var claimsAcrossRealms: Bool { get }
+    /// Why an entry cannot be given at all, whatever else is given, such as a button with no picture; nil to take it.
+    /// The feature that gives it fails with the reason. Nothing is refused by default.
+    static func refusal(of entry: Entry) -> String?
 }
 
 public extension ContributionKey {
     static var inherits: Bool { true }
+    static var claimsAcrossRealms: Bool { false }
     static func claims(of entry: Entry) -> Set<String> { [] }
+    static func refusal(of entry: Entry) -> String? { nil }
 }
 
 /// An entry that says what it claims, so every key of it refuses a second entry with the same claim.
 public protocol ClaimingEntry {
     var claims: Set<String> { get }
+    /// Why the entry cannot be given at all; nil by default.
+    var refusal: String? { get }
+}
+
+public extension ClaimingEntry {
+    var refusal: String? { nil }
 }
 
 public extension ContributionKey where Entry: ClaimingEntry {
     static func claims(of entry: Entry) -> Set<String> { entry.claims }
+    static func refusal(of entry: Entry) -> String? { entry.refusal }
 }
 
 /// One entry as a collector sees it.
@@ -101,11 +118,13 @@ public final class Contributor<Entry> {
     let key: ObjectIdentifier
     let name: String
     let claims: (Entry) -> Set<String>
+    let refusal: (Entry) -> String?
     weak var runtime: FeatureRuntime?
     var owner: String?
     var generation: UInt64 = 0
-    init(key: ObjectIdentifier, name: String, claims: @escaping (Entry) -> Set<String>) {
-        self.key = key; self.name = name; self.claims = claims
+    init(key: ObjectIdentifier, name: String, claims: @escaping (Entry) -> Set<String>,
+         refusal: @escaping (Entry) -> String? = { _ in nil }) {
+        self.key = key; self.name = name; self.claims = claims; self.refusal = refusal
     }
 
     /// Gives an entry. A collector lists entries by `order`, then by id. Throws when the feature is not running, or
@@ -113,6 +132,7 @@ public final class Contributor<Entry> {
     /// the feature then fails with that reason. A feature later in the tree that gave it first fails instead.
     @MainActor public func add(_ value: Entry, id: String, order: Int = 0) throws {
         guard let runtime else { throw CompositionError("\(name) was given an entry before its feature loaded.") }
+        if let reason = refusal(value) { throw CompositionError("\(name) entry \(id) is refused: \(reason)") }
         try runtime.contribute(owner: owner, generation: generation, key: key, name: name, id: id, order: order,
                                claims: claims(value), value: value)
     }
@@ -132,6 +152,7 @@ protocol AnyContribute {
     var key: ObjectIdentifier { get }
     var name: String { get }
     var inherits: Bool { get }
+    var claimsAcrossRealms: Bool { get }
     @MainActor func attach(_ runtime: FeatureRuntime, owner: String, generation: UInt64)
 }
 
@@ -140,13 +161,15 @@ protocol AnyContribute {
 public struct Contribute<K: ContributionKey>: Equatable, AnyContribute {
     private let contributor: Contributor<K.Entry>
     public init(_ key: K.Type) {
-        contributor = Contributor(key: ObjectIdentifier(K.self), name: K.name, claims: { K.claims(of: $0) })
+        contributor = Contributor(key: ObjectIdentifier(K.self), name: K.name, claims: { K.claims(of: $0) },
+                                  refusal: { K.refusal(of: $0) })
     }
     public var wrappedValue: Contributor<K.Entry> { contributor }
     public static func == (lhs: Contribute, rhs: Contribute) -> Bool { true }
     var key: ObjectIdentifier { ObjectIdentifier(K.self) }
     var name: String { K.name }
     var inherits: Bool { K.inherits }
+    var claimsAcrossRealms: Bool { K.claimsAcrossRealms }
     @MainActor func attach(_ runtime: FeatureRuntime, owner: String, generation: UInt64) {
         contributor.runtime = runtime; contributor.owner = owner; contributor.generation = generation
     }
