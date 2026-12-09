@@ -6,11 +6,13 @@ import RemoteHostContracts
 /// changes reach the views through the store's own change notice, exactly as they did when the store held them.
 extension LibraryStore {
   func attachParts() {
-    transfers.attach(self)
-    for part in [transfers.objectWillChange] {
+    transfers.attach(self, operations: mutations)
+    mutations.attach(self, transfers: transfers)
+    for part in [transfers.objectWillChange, mutations.objectWillChange] {
       partObservations.append(part.sink { [weak self] _ in self?.objectWillChange.send() })
     }
   }
 }
 
 extension LibraryStore: TransfersContext {}
+extension LibraryStore: FileMutationsContext {}

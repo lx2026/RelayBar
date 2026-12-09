@@ -549,7 +549,7 @@ final class FolderOpeningTests: XCTestCase {
     try await waitFor("Subfolders on") { store.isScanningSubfolders }
     let file = try XCTUnwrap(store.visiblePhotos.first { $0.name == "a.md" })
     store.updateGridSelection([file.id], currentID: file.id)
-    await store.archiveSelection()
+    await store.mutations.archiveSelection()
     XCTAssertFalse(FileManager.default.fileExists(atPath: root.appendingPathComponent("a.md").path))
     XCTAssertFalse(store.visiblePhotos.contains { $0.name == "a.md" })
     XCTAssertTrue(store.isScanningSubfolders, "The interrupted scan starts again after the operation")

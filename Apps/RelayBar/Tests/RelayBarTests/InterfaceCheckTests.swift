@@ -131,7 +131,7 @@ final class InterfaceCheckTests: XCTestCase {
         let file = library.appendingPathComponent(plain.name)
         store.selectFile(plain)
         store.inspect(plain)
-        await store.deleteSelection()
+        await store.mutations.deleteSelection()
         XCTAssertNil(InterfaceCheckDriver.trashUndone(store, file: file, undoCount: 0))
         try await closeAndReturn()
         let undo = NSMenuItem()
@@ -169,10 +169,10 @@ final class InterfaceCheckTests: XCTestCase {
         let bare = NSTableCellView()
         bare.setAccessibilityLabel(document.name)
         XCTAssertNil(InterfaceCheckDriver.treeGivesDetail(bare, detail: LibraryStore.treeDetail(document)))
-        XCTAssertNil(InterfaceCheckDriver.rowOffers(bare, delete: store.deleteTitle))
+        XCTAssertNil(InterfaceCheckDriver.rowOffers(bare, delete: store.mutations.deleteTitle))
         XCTAssertNotNil(InterfaceCheckDriver.treeGivesDetail(cell, detail: LibraryStore.treeDetail(document)),
                         "the row reads \(cell.accessibilityLabel() ?? "nothing")")
-        XCTAssertEqual(InterfaceCheckDriver.rowOffers(cell, delete: store.deleteTitle),
+        XCTAssertEqual(InterfaceCheckDriver.rowOffers(cell, delete: store.mutations.deleteTitle),
                        "Open, Export Exact Copy…, Move to Trash")
 
         let folder = "Folder"

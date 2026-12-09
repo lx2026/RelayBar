@@ -23,9 +23,9 @@ struct LibraryColumn: View {
       if hasLibrary {
         SearchBar(store: store).padding(.horizontal, 8).padding(.bottom, 6)
         if store.isSearching {
-          SearchResultsColumn(store: store).disabled(store.isFileOperation)
+          SearchResultsColumn(store: store).disabled(store.mutations.isFileOperation)
         } else {
-          FileTree(store: store).disabled(store.isFileOperation)
+          FileTree(store: store).disabled(store.mutations.isFileOperation)
         }
         LibraryFooter(store: store)
       } else {
@@ -45,7 +45,7 @@ private struct SearchBar: View {
     .padding(.leading, 3).padding(.trailing, 2)
     .frame(height: 28)
     .background(ReaderPalette.fill, in: RoundedRectangle(cornerRadius: ReaderMetrics.radius, style: .continuous))
-    .disabled(store.isFileOperation)
+    .disabled(store.mutations.isFileOperation)
   }
 }
 
@@ -79,7 +79,7 @@ private struct LibraryFooter: View {
     .padding(.horizontal, 8)
     .frame(height: ReaderMetrics.footerHeight)
     .overlay(alignment: .top) { Hairline() }
-    .disabled(store.isFileOperation)
+    .disabled(store.mutations.isFileOperation)
   }
 }
 
@@ -112,7 +112,7 @@ struct KindFilterMenu: View {
     .padding(.leading, 8).padding(.trailing, 6).frame(height: 24)
     .accessibilityLabel("File filter: \(store.fileFilterLabel)")
     .help("Filter by file type and pins")
-    .disabled(store.isFileOperation)
+    .disabled(store.mutations.isFileOperation)
   }
 }
 
@@ -182,7 +182,7 @@ struct FileTree: NSViewRepresentable {
       self.store = store
       guard let outline else { return }
       let expanded = store.remoteFolders?.expanded ?? store.localFolders?.expanded ?? [""]
-      let key = "\(store.activeRootID?.uuidString ?? "")|\(store.remoteFolders?.rootPath ?? "")|\(store.localFolders?.revision ?? store.remoteFolders?.revision ?? 0)|\(store.showsSidecarFiles)|\(String(describing: store.revealedFolder))|\(expanded.hashValue)|\(expanded.count)|\(store.deletionHidden.hashValue)"
+      let key = "\(store.activeRootID?.uuidString ?? "")|\(store.remoteFolders?.rootPath ?? "")|\(store.localFolders?.revision ?? store.remoteFolders?.revision ?? 0)|\(store.showsSidecarFiles)|\(String(describing: store.revealedFolder))|\(expanded.hashValue)|\(expanded.count)|\(store.mutations.deletionHidden.hashValue)"
       updating = true
       defer { updating = false }
       if key != signature {
@@ -227,7 +227,7 @@ struct FileTree: NSViewRepresentable {
         expansion = expanded
       }
       // Pins, the root row's actions and its progress are drawn by the cells; refresh them in place.
-      let state = "\(store.favorites.hashValue)|\(store.openedTimes.hashValue)|\(store.folderBaselines.hashValue)|\(store.isScanning || store.isScanningSubfolders)|\(store.isFileOperation)|\(store.canRefresh)|\(store.transfers.canUpload)|\(store.remotePath)"
+      let state = "\(store.favorites.hashValue)|\(store.openedTimes.hashValue)|\(store.folderBaselines.hashValue)|\(store.isScanning || store.isScanningSubfolders)|\(store.mutations.isFileOperation)|\(store.canRefresh)|\(store.transfers.canUpload)|\(store.remotePath)"
       if state != decoration {
         decoration = state
         let rows = outline.rows(in: outline.visibleRect)
@@ -296,12 +296,12 @@ struct FileTree: NSViewRepresentable {
       guard !node.isHiddenRow else { return [] }
       let store = store
       if let file = node.file {
-        return [RowAction(title: "Open", enabled: !store.isFileOperation) { store.showFile(file) },
+        return [RowAction(title: "Open", enabled: !store.mutations.isFileOperation) { store.showFile(file) },
                 RowAction(title: "Export Exact Copy…", enabled: store.transfers.canExport(file)) { store.transfers.exportFile(file) },
-                RowAction(title: store.deleteTitle, enabled: store.canDelete(file)) { store.deleteFile(file) }]
+                RowAction(title: store.mutations.deleteTitle, enabled: store.mutations.canDelete(file)) { store.mutations.deleteFile(file) }]
       }
       let path = node.path
-      var actions = [RowAction(title: "Open", enabled: !store.isFileOperation) { store.selectFolder(path) }]
+      var actions = [RowAction(title: "Open", enabled: !store.mutations.isFileOperation) { store.selectFolder(path) }]
       if store.isRemote {
         actions.append(RowAction(title: "Download Folder…", enabled: store.transfers.canDownloadFolder(at: path)) {
           store.transfers.downloadFolder(path)
@@ -343,9 +343,9 @@ struct FileTree: NSViewRepresentable {
         item.isEnabled = enabled
         menu.addItem(item)
       }
-      add("Open…", key: "o", enabled: !store.isFileOperation) { [weak self] in self?.store.presentOpenChooser() }
+      add("Open…", key: "o", enabled: !store.mutations.isFileOperation) { [weak self] in self?.store.presentOpenChooser() }
       if store.isRemote {
-        add("Parent Folder", key: String(utf16CodeUnits: [unichar(NSUpArrowFunctionKey)], count: 1), enabled: store.remotePath != "/" && !store.isFileOperation) { [weak self] in
+        add("Parent Folder", key: String(utf16CodeUnits: [unichar(NSUpArrowFunctionKey)], count: 1), enabled: store.remotePath != "/" && !store.mutations.isFileOperation) { [weak self] in
           self?.store.remoteParent()
         }
       }
@@ -378,7 +378,7 @@ struct FileTree: NSViewRepresentable {
     func deleteCurrent() {
       guard let outline, let file = (outline.item(atRow: outline.selectedRow) as? Node)?.file,
             store.selectionID == file.id else { return }
-      store.deleteSelected()
+      store.mutations.deleteSelected()
     }
     func outlineViewItemDidExpand(_ notification: Notification) { expansion(notification, expanded: true) }
     func outlineViewItemDidCollapse(_ notification: Notification) { expansion(notification, expanded: false) }

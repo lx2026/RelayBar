@@ -165,23 +165,23 @@ final class ReviewAidsTests: XCTestCase {
     let key = try file(store, "a.md").favoriteID
     XCTAssertNotNil(store.openedTimes[key])
 
-    await store.deleteSelection()
+    await store.mutations.deleteSelection()
     XCTAssertFalse(FileManager.default.fileExists(atPath: root.appendingPathComponent("a.md").path))
     try await reload(store) { store.files(in: "").count == 1 }
     XCTAssertNotNil(store.openedTimes[key], "A file the reader moved to the Trash keeps its entry")
     store.dismissNotice()
-    await store.restoreLastTrash()
+    await store.mutations.restoreLastTrash()
     try await reload(store) { store.files(in: "").count == 2 }
     XCTAssertFalse(store.isChanged(try file(store, "a.md")), "Undo brings the file back without a marker")
 
     try display(store, "a.md")
-    await store.archiveSelection()
+    await store.mutations.archiveSelection()
     try await reload(store) { store.files(in: "").count == 1 }
     XCTAssertNotNil(store.openedTimes[key], "A file the reader archived keeps its entry")
     store.setFilter(.archive)
     try await wait { store.visiblePhotos.count == 1 }
     store.select(try XCTUnwrap(store.visiblePhotos.first))
-    await store.archiveSelection()
+    await store.mutations.archiveSelection()
     store.setFilter(.all)
     try await reload(store) { store.files(in: "").count == 2 }
     XCTAssertFalse(store.isChanged(try file(store, "a.md")), "Restore brings the file back without a marker")
@@ -241,7 +241,7 @@ final class ReviewAidsTests: XCTestCase {
     store.showFile(shown); store.noteDisplayed(shown)
     XCTAssertEqual(store.openedTimes[key], HostTime.parse(late))
 
-    await store.deleteSelection()
+    await store.mutations.deleteSelection()
     XCTAssertEqual(store.notice?.message, "1 deleted")
     XCTAssertNil(store.openedTimes[key], "A remote Delete cannot be undone, so nothing is kept for it")
     XCTAssertFalse(try container.mainContext.fetch(FetchDescriptor<OpenedFileRecord>()).contains { $0.key == key })
@@ -254,14 +254,14 @@ final class ReviewAidsTests: XCTestCase {
     // Archive can be undone by Restore: the entry is kept, and dropped once the archived file is deleted.
     store.showFile(arrived); store.noteDisplayed(arrived)
     XCTAssertNotNil(store.openedTimes[key])
-    await store.archiveSelection()
+    await store.mutations.archiveSelection()
     await store.openRemote(fixture.source, path: "/photos", preserveSelection: true)
     XCTAssertNil(store.files(in: "/photos").first { $0.name == "a.png" })
     XCTAssertNotNil(store.openedTimes[key], "A file the reader archived keeps its entry")
     store.setFilter(.archive)
     try await wait { store.visiblePhotos.count == 1 && !store.isScanning }
     store.select(try XCTUnwrap(store.visiblePhotos.first))
-    await store.deleteSelection()
+    await store.mutations.deleteSelection()
     XCTAssertNil(store.openedTimes[key])
     XCTAssertTrue(try container.mainContext.fetch(FetchDescriptor<OpenedFileRecord>()).isEmpty)
     await store.shutdown()
@@ -279,7 +279,7 @@ final class ReviewAidsTests: XCTestCase {
     store.openCompanion(sidecar); store.noteDisplayed(sidecar)
     XCTAssertNotNil(store.openedTimes[key], "The sidecar was opened")
     store.showFile(image)
-    await store.archiveSelection()
+    await store.mutations.archiveSelection()
     await store.openRemote(fixture.source, path: "/photos", preserveSelection: true)
     XCTAssertNotNil(store.openedTimes[key], "Archive holds the sidecar's entry under its own path")
     store.setFilter(.archive)
@@ -287,7 +287,7 @@ final class ReviewAidsTests: XCTestCase {
     let archived = try XCTUnwrap(store.visiblePhotos.first)
     XCTAssertTrue(archived.companions.allSatisfy { $0.relativePath.hasPrefix("/photos/Archive/") }, "Delete uses the stored paths")
     store.select(archived)
-    await store.deleteSelection()
+    await store.mutations.deleteSelection()
     XCTAssertEqual(store.notice?.message, "1 deleted")
     XCTAssertNil(store.openedTimes[key])
     XCTAssertTrue(try container.mainContext.fetch(FetchDescriptor<OpenedFileRecord>()).isEmpty)

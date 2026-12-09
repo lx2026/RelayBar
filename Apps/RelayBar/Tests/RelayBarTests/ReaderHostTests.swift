@@ -180,7 +180,7 @@ final class ReaderHostTests: XCTestCase {
             ("RelayBar", "About RelayBar", "", []), ("RelayBar", "Settings…", ",", command), ("RelayBar", "Plugins…", "", []),
             ("RelayBar", "Quit RelayBar", "q", command),
             ("File", "Open Quickly…", "o", command), ("File", "Open Folder…", "o", [.command, .shift]), ("File", "Close", "w", command),
-            ("Edit", session.store.undoTitle, "z", command), ("Edit", "Cut", "x", command), ("Edit", "Copy", "c", command),
+            ("Edit", session.store.mutations.undoTitle, "z", command), ("Edit", "Cut", "x", command), ("Edit", "Copy", "c", command),
             ("Edit", "Paste", "v", command), ("Edit", "Select All", "a", command),
             ("Edit", "Add Comment", "m", [.command, .option]), ("Edit", "Find…", "f", command), ("Edit", "Find Next", "g", command),
             ("Edit", "Find Previous", "g", [.command, .shift]), ("Edit", "Search Library…", "f", [.command, .shift]),

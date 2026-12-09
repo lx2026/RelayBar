@@ -103,8 +103,8 @@ final class ReviewWorkspaceTests: XCTestCase {
     try await withStore { store in
       let selected = store.selectionID
       store.presentOpenChooser()
-      XCTAssertFalse(store.canDelete)
-      XCTAssertFalse(store.canArchive)
+      XCTAssertFalse(store.mutations.canDelete)
+      XCTAssertFalse(store.mutations.canArchive)
       XCTAssertFalse(store.transfers.canExport)
       XCTAssertFalse(store.hasAvailableSelection)
       store.toggleFavorite()

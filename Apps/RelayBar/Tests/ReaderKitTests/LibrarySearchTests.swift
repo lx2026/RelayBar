@@ -123,7 +123,7 @@ final class LibrarySearchTests: XCTestCase {
     XCTAssertEqual(store.viewMode, .inspect)
     XCTAssertTrue(store.searchResults.isEmpty)
     XCTAssertEqual(store.searchSummary.line, "No results")
-    XCTAssertTrue(store.canDelete, "The file on show is shown, so it can still be acted on")
+    XCTAssertTrue(store.mutations.canDelete, "The file on show is shown, so it can still be acted on")
     XCTAssertEqual(store.actionPhotos.map(\.name), ["note.md"])
     store.setSearchQuery("other")
     try await settleSearch(store)
@@ -250,7 +250,7 @@ final class LibrarySearchTests: XCTestCase {
     let one = try XCTUnwrap(store.searchResults.first { $0.photo.name == "one-marker.md" })
     store.updateGridSelection([one.id], currentID: one.id)
     XCTAssertEqual(store.actionPhotos.map(\.name), ["one-marker.md"])
-    await store.archiveSelection()
+    await store.mutations.archiveSelection()
     XCTAssertEqual(names(store), ["two-marker.md"])
   }
 

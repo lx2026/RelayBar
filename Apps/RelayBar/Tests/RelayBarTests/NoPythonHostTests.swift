@@ -510,8 +510,8 @@ final class NoPythonReaderTests: XCTestCase {
         XCTAssertEqual(store.filter, .all)
         let image = try XCTUnwrap(store.photos.first { $0.name == "a.png" })
         store.select(image)
-        XCTAssertFalse(store.canArchive)
-        XCTAssertTrue(store.canDelete, "Delete works over SFTP")
+        XCTAssertFalse(store.mutations.canArchive)
+        XCTAssertTrue(store.mutations.canDelete, "Delete works over SFTP")
         XCTAssertTrue(store.canRefresh)
 
         // Once per host in this reader session: not again for another folder, nor after Refresh.
@@ -541,20 +541,20 @@ final class NoPythonReaderTests: XCTestCase {
         _ = await host.takeActions()
         let notes = try XCTUnwrap(store.photos.first { $0.name == "notes.md" })
         store.select(notes)
-        store.remoteDeletionDelay = .seconds(60)
-        store.deleteSelected()
-        XCTAssertEqual(store.pendingDeletionItems.map(\.name), ["notes.md"])
+        store.mutations.remoteDeletionDelay = .seconds(60)
+        store.mutations.deleteSelected()
+        XCTAssertEqual(store.mutations.pendingDeletionItems.map(\.name), ["notes.md"])
         XCTAssertEqual(store.notice?.message, "Deleting notes.md…")
         XCTAssertEqual(store.notice?.actionTitle, "Undo")
-        store.undoPendingDeletion()
-        XCTAssertTrue(store.pendingDeletionItems.isEmpty)
+        store.mutations.undoPendingDeletion()
+        XCTAssertTrue(store.mutations.pendingDeletionItems.isEmpty)
         XCTAssertTrue(store.photos.contains { $0.name == "notes.md" })
         let none = await host.takeActions()
         XCTAssertFalse(none.contains { $0.hasPrefix("rm") }, "Undo sends nothing")
 
-        store.deletionClock = { _ in }
+        store.mutations.deletionClock = { _ in }
         store.select(notes)
-        store.deleteSelected()
+        store.mutations.deleteSelected()
         var actions: [String] = []
         for _ in 0..<500 where !actions.contains("rm /docs/notes.md") {
             actions += await host.takeActions()

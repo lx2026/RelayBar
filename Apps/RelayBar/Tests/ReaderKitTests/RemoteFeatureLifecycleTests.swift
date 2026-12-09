@@ -158,7 +158,7 @@ final class RemoteFeatureLifecycleTests: XCTestCase {
         XCTAssertTrue(tree.isStopped)
         do { _ = try await tree.load("/photos"); XCTFail("Cached reads retained withdrawn authority") } catch {}
         XCTAssertEqual(store.photos.map(\.id), photos.map(\.id), "Keep the last good presentation")
-        XCTAssertFalse(store.canDelete)
+        XCTAssertFalse(store.mutations.canDelete)
         XCTAssertTrue(store.previews.files.canTrash)
         XCTAssertTrue(store.previews.files.canExport)
         try await store.previews.exclude("remote/library", false)
@@ -191,7 +191,7 @@ final class RemoteFeatureLifecycleTests: XCTestCase {
         try await disable.value
         try await waitFor { !store.isScanningSubfolders }
         XCTAssertEqual(store.photos.map(\.id), before)
-        XCTAssertFalse(store.canDelete)
+        XCTAssertFalse(store.mutations.canDelete)
         await store.shutdown()
     }
 

@@ -27,7 +27,7 @@ final class ClosingTheFileWindowTests: XCTestCase {
         Kept(rootID: store.activeRootID, folder: store.selectedFolderPath, selection: store.selectionID,
              selecting: store.isSelecting, checked: store.batchSelection.ids, viewMode: store.viewMode,
              showsSource: store.documentRenderer.showsSource, find: store.documentRenderer.find.query,
-             findOpen: store.documentRenderer.find.isOpen, search: store.search.query, undo: store.undoCount)
+             findOpen: store.documentRenderer.find.isOpen, search: store.search.query, undo: store.mutations.undoCount)
     }
 
     private func library() throws -> URL {
@@ -66,8 +66,8 @@ final class ClosingTheFileWindowTests: XCTestCase {
         let trashed = try XCTUnwrap(store.photos.first { $0.name == "delta.md" })
         store.selectFile(trashed)
         store.inspect(trashed)
-        await store.deleteSelection()
-        XCTAssertEqual(store.undoCount, 1)
+        await store.mutations.deleteSelection()
+        XCTAssertEqual(store.mutations.undoCount, 1)
         XCTAssertFalse(FileManager.default.fileExists(atPath: folder.appendingPathComponent("delta.md").path))
         store.dismissNotice()
         let beta = try XCTUnwrap(store.photos.first { $0.name == "beta.md" })
@@ -127,9 +127,9 @@ final class ClosingTheFileWindowTests: XCTestCase {
         store.setSearchQuery("")
         let undo = command(.undo)
         XCTAssertTrue(session.menus.validateMenuItem(undo))
-        XCTAssertEqual(undo.title, store.undoTitle)
+        XCTAssertEqual(undo.title, store.mutations.undoTitle)
         session.menus.performCommand(undo)
-        let restored = await waitUntil(seconds: 5) { store.undoCount == 0 && store.photos.contains { $0.name == "delta.md" } }
+        let restored = await waitUntil(seconds: 5) { store.mutations.undoCount == 0 && store.photos.contains { $0.name == "delta.md" } }
         XCTAssertTrue(restored)
         XCTAssertTrue(FileManager.default.fileExists(atPath: folder.appendingPathComponent("delta.md").path))
         XCTAssertTrue(fixture.app.reader === session)
@@ -248,10 +248,10 @@ final class ClosingTheFileWindowTests: XCTestCase {
         await store.openRemote(broker.source(server), path: "/work")
         let listed = await waitUntil(seconds: 5) { store.photos.contains { $0.name == "notes.md" } }
         XCTAssertTrue(listed)
-        store.remoteDeletionDelay = .milliseconds(300)
+        store.mutations.remoteDeletionDelay = .milliseconds(300)
         store.selectFile(try XCTUnwrap(store.photos.first { $0.name == "notes.md" }))
-        store.deleteSelected()
-        XCTAssertEqual(store.pendingDeletionItems.map(\.name), ["notes.md"])
+        store.mutations.deleteSelected()
+        XCTAssertEqual(store.mutations.pendingDeletionItems.map(\.name), ["notes.md"])
         fixture.app.readerWindowClosed()
         var sent = false
         for _ in 0..<300 where !sent {

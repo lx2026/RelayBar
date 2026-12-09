@@ -25,7 +25,7 @@ extension LibraryStore {
   /// and with Subfolders on or off.
   private var needsLocalScan: Bool {
     !isClosing && !isRemote && (needsSubfolderScan || search.isActive)
-      && rootURL != nil && activeRootID != nil && !rootUnavailable && !isFileOperation
+      && rootURL != nil && activeRootID != nil && !rootUnavailable && !mutations.isFileOperation
   }
 
   /// For features that need every file of the library, such as a search across it: starts the whole-library scan
@@ -329,7 +329,7 @@ extension LibraryStore {
   /// Cancel, once "Reading folder…" has lasted a while: back to the library and folder shown before, or to the
   /// Quick Open palette when there is none.
   public func cancelReading() {
-    guard !isClosing, !isFileOperation, isReadingFolder else { return }
+    guard !isClosing, !mutations.isFileOperation, isReadingFolder else { return }
     returnToShownBefore()
   }
   /// The recent remote folder that failed to open, for Remove from Recents beside Retry (Task 109).
@@ -346,13 +346,13 @@ extension LibraryStore {
   }
   /// Dismiss, beside Retry on a folder that failed to open: back to the folder shown before, or to the start page.
   public func dismissFolderError() {
-    guard !isClosing, !isFileOperation, remoteError != nil else { return }
+    guard !isClosing, !mutations.isFileOperation, remoteError != nil else { return }
     returnToShownBefore()
   }
   /// Remove from Recents on a recent folder of this Mac that is unavailable: it leaves the list and the start page
   /// shows.
   public func removeUnavailableFromRecents() {
-    guard !isClosing, !isFileOperation, rootUnavailable, let id = activeRootID else { return }
+    guard !isClosing, !mutations.isFileOperation, rootUnavailable, let id = activeRootID else { return }
     removeRecent(id)
     closeLibrary()
     presentOpenChooser()

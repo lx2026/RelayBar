@@ -4,7 +4,7 @@ extension LibraryStore {
   // MARK: Back
 
   /// Back is offered whenever a folder is on show or being read.
-  public var canGoBack: Bool { !isClosing && !isFileOperation && activeRootID != nil && !startPageCoversLibrary }
+  public var canGoBack: Bool { !isClosing && !mutations.isFileOperation && activeRootID != nil && !startPageCoversLibrary }
   /// Back's help: while a folder is being read Back cancels it, as the Remote Files window's did.
   public var backHelp: String { isReadingFolder ? "Cancel opening this folder" : "Go back" }
   /// How many folders Back would step through before the start page; the interface check logs it.

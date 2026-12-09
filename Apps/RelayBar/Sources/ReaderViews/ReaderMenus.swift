@@ -133,14 +133,14 @@ public final class ReaderMenus: NSObject, NSMenuItemValidation, NSMenuDelegate {
     let store = store, comments = store.previews.comments, find = store.documentRenderer.find
     item.isHidden = false
     switch command {
-    case .openQuickly: return !store.isFileOperation
+    case .openQuickly: return !store.mutations.isFileOperation
     case .openFolder: return store.canChooseLocalFolder
     case .undo:
       // While a comment is being typed, Command-Z undoes the typing and never the last Trash.
       if comments.editorHasFocus { item.title = "Undo Typing"; return true }
-      if store.canUndoPendingDeletion { item.title = store.undoPendingDeletionTitle; return true }
-      item.title = store.undoTitle
-      return store.canUndoTrash
+      if store.mutations.canUndoPendingDeletion { item.title = store.mutations.undoPendingDeletionTitle; return true }
+      item.title = store.mutations.undoTitle
+      return store.mutations.canUndoTrash
     case .redo:
       item.isHidden = !comments.editorHasFocus
       return comments.editorHasFocus
@@ -154,7 +154,7 @@ public final class ReaderMenus: NSObject, NSMenuItemValidation, NSMenuDelegate {
       item.title = store.allActionPhotosFavorite ? "Unpin and Next (F)" : "Pin and Next (F)"
       return store.canFavorite
     case .contactSheet:
-      return !(store.visiblePhotos.isEmpty || store.isScanning || store.isFileOperation
+      return !(store.visiblePhotos.isEmpty || store.isScanning || store.mutations.isFileOperation
                || (store.viewMode == .contactSheet && store.batchSelection.ids.isEmpty))
     case .openViewer, .fullScreen: return store.canInspect
     case .play:
@@ -162,14 +162,14 @@ public final class ReaderMenus: NSObject, NSMenuItemValidation, NSMenuDelegate {
       return store.hasAvailableSelection && store.playback.player != nil && store.viewMode == .inspect
     case .archive:
       item.title = store.filter == .archive ? "Restore Selected Assets" : "Archive Selected Assets"
-      return store.canArchive
+      return store.mutations.canArchive
     case .delete:
-      item.title = "\(store.deleteTitle) \(store.actionPhotos.count) Assets"
-      return store.canDelete
+      item.title = "\(store.mutations.deleteTitle) \(store.actionPhotos.count) Assets"
+      return store.mutations.canDelete
     case .export: return store.transfers.canExport
     case .parentFolder:
       item.isHidden = !store.isRemote
-      return store.isRemote && store.remotePath != "/" && !store.isFileOperation
+      return store.isRemote && store.remotePath != "/" && !store.mutations.isFileOperation
     case .refresh: return store.canRefresh
     case .addPath:
       item.isHidden = !store.showsRemoteFolders
@@ -202,8 +202,8 @@ public final class ReaderMenus: NSObject, NSMenuItemValidation, NSMenuDelegate {
     case .openFolder: store.showsOpenChooser = false; store.presentOpenPanel()
     case .undo:
       if comments.editorHasFocus { NSApp.sendAction(Selector(("undo:")), to: nil, from: sender) }
-      else if store.canUndoPendingDeletion { store.undoPendingDeletion() }
-      else { store.undoTrash() }
+      else if store.mutations.canUndoPendingDeletion { store.mutations.undoPendingDeletion() }
+      else { store.mutations.undoTrash() }
     case .redo: NSApp.sendAction(Selector(("redo:")), to: nil, from: sender)
     case .addComment: comments.beginAdding()
     case .find: store.revealFind()
@@ -217,8 +217,8 @@ public final class ReaderMenus: NSObject, NSMenuItemValidation, NSMenuDelegate {
     case .openViewer: store.openViewer()
     case .fullScreen: store.toggleFullScreen()
     case .play: store.togglePlayback()
-    case .archive: store.archiveSelected()
-    case .delete: store.deleteSelected()
+    case .archive: store.mutations.archiveSelected()
+    case .delete: store.mutations.deleteSelected()
     case .export: store.transfers.exportSelected()
     case .parentFolder: store.remoteParent()
     case .refresh: store.refresh()

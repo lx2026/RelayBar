@@ -80,14 +80,14 @@ public struct ReaderRootView: View {
     .sheet(item: $store.addPathRequest) { request in
       AddPathSheet(store: store, hosts: store.remoteHosts, host: request.host?.id ?? store.remoteHosts.first?.id)
     }
-    .sheet(isPresented: Binding(get: { !store.fileActionFailures.isEmpty }, set: {
-      if !$0 { store.fileActionFailures = [] }
+    .sheet(isPresented: Binding(get: { !store.mutations.fileActionFailures.isEmpty }, set: {
+      if !$0 { store.mutations.fileActionFailures = [] }
     })) {
       VStack(alignment: .leading, spacing: 16) {
-        Text(store.fileActionSummary).font(.headline)
+        Text(store.mutations.fileActionSummary).font(.headline)
         ScrollView {
           VStack(alignment: .leading, spacing: 12) {
-            ForEach(store.fileActionFailures) { failure in
+            ForEach(store.mutations.fileActionFailures) { failure in
               VStack(alignment: .leading, spacing: 4) {
                 Text(failure.photo.relativePath).fontWeight(.medium)
                 Text(failure.reason).foregroundStyle(ReaderPalette.muted)
@@ -95,7 +95,7 @@ public struct ReaderRootView: View {
             }
           }.frame(maxWidth: .infinity, alignment: .leading).overlayScroller()
         }
-        HStack { Spacer(); Button("Done") { store.fileActionFailures = [] }.keyboardShortcut(.defaultAction) }
+        HStack { Spacer(); Button("Done") { store.mutations.fileActionFailures = [] }.keyboardShortcut(.defaultAction) }
       }.font(.callout).padding(24).frame(width: 520, height: 360)
         .foregroundStyle(ReaderPalette.ink).background(ReaderPalette.paper)
     }
@@ -267,7 +267,7 @@ struct ModeSwitch: View {
     .padding(2)
     .background(ReaderPalette.fill, in: RoundedRectangle(cornerRadius: ReaderMetrics.radius, style: .continuous))
     .animation(Motion.fade(Motion.state), value: store.viewMode)
-    .disabled(store.activeRootID == nil || store.isFileOperation)
+    .disabled(store.activeRootID == nil || store.mutations.isFileOperation)
     .accessibilityElement(children: .contain).accessibilityLabel("View")
   }
   private func segment(_ title: String, systemImage: String, mode: ReaderViewMode, titled: Bool) -> some View {

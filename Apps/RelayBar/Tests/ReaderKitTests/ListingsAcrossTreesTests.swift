@@ -116,7 +116,7 @@ final class ListingsAcrossTreesTests: XCTestCase {
     let actions = FixtureRemoteActions(deletion: { photos, _ in await deleted.add(photos); return [] })
     let store = LibraryStore(defaults: UserDefaults(suiteName: "ListingsAcrossTrees.\(UUID())")!,
                              previews: .fixture(library: library, actions: actions))
-    store.deletionClock = { _ in }
+    store.mutations.deletionClock = { _ in }
     addTeardownBlock { await store.shutdown() }
     await store.start(modelContext: catalog.mainContext)
     await store.openRemote(Self.source, path: "/a")
@@ -140,10 +140,10 @@ final class ListingsAcrossTreesTests: XCTestCase {
 
     let target = try XCTUnwrap(a.store.visiblePhotos.first { $0.name == "x.md" })
     a.store.updateGridSelection([target.id], currentID: target.id)
-    XCTAssertTrue(a.store.canDelete)
-    a.store.deleteSelected()
+    XCTAssertTrue(a.store.mutations.canDelete)
+    a.store.mutations.deleteSelected()
     try await waitUntil(seconds: 10, failing: "A's delete did not finish") {
-      !a.store.isFileOperation && a.store.deletionHidden.isEmpty && a.store.notice?.message == "1 deleted"
+      !a.store.mutations.isFileOperation && a.store.mutations.deletionHidden.isEmpty && a.store.notice?.message == "1 deleted"
     }
     let sent = await a.deleted.paths
     XCTAssertEqual(sent, ["/a/x.md"])

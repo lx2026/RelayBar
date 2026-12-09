@@ -136,7 +136,7 @@ final class RemoteFolderTreeTests: XCTestCase {
     XCTAssertEqual(store.selectedFolderPath, "/photos/A")
     XCTAssertEqual(store.visiblePhotos.map(\.folderRelativePath), ["/photos/A"])
     store.setViewMode(.contactSheet)
-    XCTAssertTrue(store.canDelete)
+    XCTAssertTrue(store.mutations.canDelete)
     await store.setIncludesSubfolders(true)
     for _ in 0..<100 where store.isScanningSubfolders { try await Task.sleep(for: .milliseconds(5)) }
     XCTAssertEqual(store.photos.count, 2)

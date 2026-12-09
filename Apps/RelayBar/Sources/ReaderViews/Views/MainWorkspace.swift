@@ -21,7 +21,7 @@ struct ReaderColumn: View {
   let leading: LeadingControls
 
   var body: some View {
-    let strip = store.isFileOperation || store.transfers.transfer != nil
+    let strip = store.mutations.isFileOperation || store.transfers.transfer != nil
     VStack(spacing: 0) {
       content
       if strip {
@@ -50,7 +50,7 @@ struct ReaderColumn: View {
         HStack(spacing: 10) {
           Button("Locate Folder…", action: store.locateRoot).buttonStyle(FilledButtonStyle()).disabled(!store.canOpenLocalFolder)
           Button("Remove from Recents", action: store.removeUnavailableFromRecents)
-            .buttonStyle(FilledButtonStyle(prominent: false)).disabled(store.isFileOperation)
+            .buttonStyle(FilledButtonStyle(prominent: false)).disabled(store.mutations.isFileOperation)
         }
       }
     } else if store.isReadingFolder {
@@ -85,10 +85,10 @@ struct FailedFolderActions: View {
       Button(RemoteFolderFailure.retry, action: store.refresh).buttonStyle(FilledButtonStyle())
       if store.failedRecentLocation != nil {
         Button(RemoteFolderFailure.removeFromRecents) { Task { await store.removeFailedFromRecents() } }
-          .buttonStyle(FilledButtonStyle(prominent: false)).disabled(store.isFileOperation)
+          .buttonStyle(FilledButtonStyle(prominent: false)).disabled(store.mutations.isFileOperation)
       }
       Button(RemoteFolderFailure.dismiss, action: store.dismissFolderError).buttonStyle(FilledButtonStyle(prominent: false))
-        .disabled(store.isFileOperation)
+        .disabled(store.mutations.isFileOperation)
     }
   }
 }
@@ -183,7 +183,7 @@ private struct FileRow: View {
       }
       if store.isSelecting {
         Button("Done", action: store.toggleSelectMode).buttonStyle(TextButtonStyle(isOn: true))
-          .disabled(store.isFileOperation)
+          .disabled(store.mutations.isFileOperation)
         Button(action: store.toggleCurrentSelection) {
           Image(systemName: store.batchSelection.ids.contains(photo.id) ? "checkmark.circle.fill" : "circle")
         }.buttonStyle(IconButtonStyle())
@@ -232,16 +232,16 @@ struct FileActions: View {
         .help(favorite ? "Unpin and next (F)" : "Pin and next (F)")
         .accessibilityLabel(favorite ? "Unpin this item" : "Pin this item")
         .disabled(!store.canFavorite)
-      Button(action: store.archiveSelected) { Image(systemName: restoring ? "arrow.uturn.backward" : "archivebox") }
+      Button(action: store.mutations.archiveSelected) { Image(systemName: restoring ? "arrow.uturn.backward" : "archivebox") }
         .buttonStyle(IconButtonStyle())
-        .help(store.groupedActionHelp ?? (restoring ? "Restore selected groups" : "Move selected groups to Archive"))
+        .help(store.mutations.groupedActionHelp ?? (restoring ? "Restore selected groups" : "Move selected groups to Archive"))
         .accessibilityLabel(restoring ? "Restore" : "Archive")
-        .disabled(!store.canArchive)
-      Button(action: store.deleteSelected) { Image(systemName: "trash") }
+        .disabled(!store.mutations.canArchive)
+      Button(action: store.mutations.deleteSelected) { Image(systemName: "trash") }
         .buttonStyle(IconButtonStyle(tint: ReaderPalette.red))
-        .help(store.deleteHelp)
-        .accessibilityLabel(store.deleteTitle + (store.isSelecting || count > 1 ? " \(count)" : ""))
-        .disabled(!store.canDelete)
+        .help(store.mutations.deleteHelp)
+        .accessibilityLabel(store.mutations.deleteTitle + (store.isSelecting || count > 1 ? " \(count)" : ""))
+        .disabled(!store.mutations.canDelete)
       IconMenu(systemImage: "ellipsis", label: "More actions") { MoreActions(store: store) }
     }
   }
@@ -612,13 +612,13 @@ struct OperationStrip: View {
   }
 
   @ViewBuilder private var operationRow: some View {
-    ProgressView(value: Double(store.operationProgress), total: Double(max(1, store.operationTotal)))
+    ProgressView(value: Double(store.mutations.operationProgress), total: Double(max(1, store.mutations.operationTotal)))
       .frame(width: 100).controlSize(.small)
-    Text("\(store.operationTitle) \(store.operationProgress) of \(store.operationTotal)")
+    Text("\(store.mutations.operationTitle) \(store.mutations.operationProgress) of \(store.mutations.operationTotal)")
       .font(.system(size: 12).monospacedDigit()).foregroundStyle(ReaderPalette.muted).lineLimit(1)
     Spacer(minLength: 8)
-    if store.operationTitle != "Restoring from Trash" && !(store.isRemote && store.operationTitle == "Deleting") {
-      Button("Cancel", action: store.cancelFileOperation).controlSize(.small)
+    if store.mutations.operationTitle != "Restoring from Trash" && !(store.isRemote && store.mutations.operationTitle == "Deleting") {
+      Button("Cancel", action: store.mutations.cancelFileOperation).controlSize(.small)
     }
   }
 
