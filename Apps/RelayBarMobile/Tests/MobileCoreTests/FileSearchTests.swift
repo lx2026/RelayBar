@@ -421,3 +421,48 @@ private actor TextIndexFixture: RemoteFiles {
   #expect(matches?.1.map(\.id) == [second.path, first.path])
   await index.stop()
 }
+
+/// A document text file as build 44 saved it beside a place's names: a property list of paths, each with its stamp and
+/// text. The text cache moved into the shared package; the file's shape did not.
+private struct Build44Body: Codable, Equatable {
+  struct Stamp: Codable, Equatable { var size: UInt64?; var modified: UInt32?; var directory: Bool }
+  struct Body: Codable, Equatable { var stamp: Stamp; var text: String }
+  var path: String
+  var body: Body
+}
+
+@Test func documentTextSavedByBuild44StillLoadsAndIsSavedInTheSameShape() async throws {
+  let directory = URL.temporaryDirectory.appending(path: UUID().uuidString)
+  defer { try? FileManager.default.removeItem(at: directory) }
+  let profile = Profile(host: "test.invalid", account: "reader")
+  let files = TextIndexFixture()
+  func index() -> NameIndex {
+    NameIndex(files: files, directory: directory, profile: profile, fingerprint: "key", home: "/", pins: [], documentLimit: 1)
+  }
+  let first = index()
+  await first.prepare(deferred: false)
+  _ = try await finished(first, "token")
+  await first.stop()
+  let saved = try #require(
+    FileManager.default.subpaths(atPath: directory.path)?.first { $0.hasSuffix(".text") }.map { directory.appending(path: $0) })
+  let report = Build44Body(path: "/report.md", body: .init(stamp: .init(size: 16, modified: 2, directory: false), text: "Alpha\nBody token"))
+  #expect(try PropertyListDecoder().decode([Build44Body].self, from: Data(contentsOf: saved)) == [report])
+  // A file written by build 44, with text the host no longer has: it is searched without being read again.
+  var older = report
+  older.body.text = "Alpha\nKept harbour"
+  try PropertyListEncoder().encode([older]).write(to: saved)
+  let next = index()
+  await next.prepare(deferred: false)
+  #expect(try await finished(next, "harbour").0.map(\.id) == ["/report.md"])
+  #expect(await files.reads == ["/report.md"])
+  await next.stop()
+}
+
+@Test func fileStampsRoundTripThroughTheSearchCachesStamp() {
+  for stamp in [FileStamp(size: 16, modified: 2, directory: false), FileStamp(size: nil, modified: nil, directory: true),
+                FileStamp(size: .max, modified: .max, directory: false), FileStamp(size: 0, modified: nil, directory: false)] {
+    #expect(FileStamp(searchStamp: stamp.searchStamp) == stamp)
+  }
+  #expect(FileStamp(size: 1, modified: 2, directory: false).searchStamp != FileStamp(size: 12, modified: nil, directory: false).searchStamp)
+  #expect(FileStamp(searchStamp: "1 2") == nil)
+}

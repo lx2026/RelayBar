@@ -46,7 +46,7 @@ enum NameMatcher {
   /// spelling are two places on the host and each keeps its own text. Hits are keyed by `String`: a hit's id is its
   /// path, which takes the two spellings as one, so the better ranked stands for both, as before item 10, until a
   /// file's identity is byte-exact everywhere.
-  static func matches(_ query: String, candidates: some Sequence<Candidate>, foldedTitles: [PathKey: String], recency: [PathKey: Int] = [:], bodies: [PathKey: IndexedBody] = [:])
+  static func matches(_ query: String, candidates: some Sequence<Candidate>, foldedTitles: [PathKey: String], recency: [PathKey: Int] = [:], bodies: KeyedSearchTextCache<PathKey>? = nil)
     -> [NameHit]
   {
     guard let query = SearchMatching.Query(query) else { return [] }
@@ -67,9 +67,9 @@ enum NameMatcher {
       }
       var found: SearchTextMatch.Found?
       if nameTier == nil {
-        if let body = bodies[key], body.stamp == item.entry.stamp {
+        if let stamp = item.entry.stamp, let body = bodies?.entry(key, stamp: stamp.searchStamp, source: IndexedBody.source) {
           if title == nil { missing = SearchMatching.missingWords(query, in: [prepared.name, prepared.path]) }
-          found = SearchTextMatch.snippet(words: missing, text: body.text, folded: body.folded, ascii: body.ascii, normalized: true)
+          found = body.match(missing)
         }
         nameTier = prepared.quickRank(query)
       }
@@ -99,21 +99,29 @@ enum NameMatcher {
   }
 }
 
+/// A document's text as saved beside a place's names. In memory it is held in the shared `KeyedSearchTextCache`, under
+/// the file's stamp written as `FileStamp.searchStamp`.
 struct IndexedBody: Codable, Sendable {
+  /// The source every document's text is cached under.
+  static let source = "text"
   let stamp: FileStamp
   let text: String
-  let folded: String
-  let ascii: Bool
-  enum CodingKeys: CodingKey { case stamp, text }
-  init(stamp: FileStamp, text: String) {
-    self.stamp = stamp
-    self.text = text
-    folded = SearchTextMatch.prepare(text).folded
-    ascii = folded.utf8.allSatisfy { $0 < 128 }
+  /// The text as the cache keeps it.
+  var entry: KeyedSearchTextCache<PathKey>.Entry { .init(stamp: stamp.searchStamp, source: Self.source, text: text) }
+}
+
+extension FileStamp {
+  /// The stamp as the search text cache compares it: equal exactly when the stamps are.
+  var searchStamp: String {
+    [size.map { String($0) } ?? "-", modified.map { String($0) } ?? "-", directory ? "d" : "f"].joined(separator: " ")
   }
-  init(from decoder: Decoder) throws {
-    let values = try decoder.container(keyedBy: CodingKeys.self)
-    try self.init(stamp: values.decode(FileStamp.self, forKey: .stamp), text: values.decode(String.self, forKey: .text))
+  /// The stamp `searchStamp` was written from.
+  init?(searchStamp: String) {
+    let parts = searchStamp.split(separator: " ", omittingEmptySubsequences: false)
+    guard parts.count == 3, parts[2] == "d" || parts[2] == "f" else { return nil }
+    func number<T: FixedWidthInteger>(_ part: Substring) -> T?? { part == "-" ? .some(nil) : T(part).map { .some($0) } }
+    guard let size: UInt64? = number(parts[0]), let modified: UInt32? = number(parts[1]) else { return nil }
+    self.init(size: size, modified: modified, directory: parts[2] == "d")
   }
 }
 
@@ -177,7 +185,9 @@ package actor NameIndex {
   private let identity: String
   private let fileLimit: Int
   private let folderLimit: Int
-  private var bodies: [PathKey: IndexedBody] = [:]
+  /// Documents' text, compressed where that saves space. The index chooses which documents it keeps, so the cache has
+  /// no bound of its own.
+  private let bodies = KeyedSearchTextCache<PathKey>(limit: .max)
   private var textPending = true
   private var textLimited = false
   private let documentLimit: Int
@@ -261,7 +271,7 @@ package actor NameIndex {
         (try? JSONDecoder().decode(Tree.self, from: Data(contentsOf: url))) ?? Tree(pending: [root])
       if let data = try? Data(contentsOf: url.appendingPathExtension("text")),
          let saved = try? PropertyListDecoder().decode([SavedBody].self, from: data) {
-        for item in saved where bodies[item.path.pathKey] == nil { bodies[item.path.pathKey] = item.body }
+        for item in saved where bodies.peek(item.path.pathKey) == nil { bodies.store(item.path.pathKey, item.body.entry, unlessCancelled: false) }
       }
       if tree.textVersion == nil || tree.finished.map({ now.timeIntervalSince($0) >= 900 }) == true {
         tree.textVersion = 1
@@ -440,20 +450,20 @@ package actor NameIndex {
             selected.count < documentLimit else { continue }
       selected[key] = stamp
       remaining -= Int(size)
-      if bodies[key]?.stamp != stamp { pending.append(String(decoding: key.bytes, as: UTF8.self)) }
+      if bodies.peek(key)?.stamp != stamp.searchStamp { pending.append(String(decoding: key.bytes, as: UTF8.self)) }
     }
     textLimited = selected.count < candidates.count
     let oldCount = bodies.count
-    bodies = bodies.filter { selected[$0.key] == $0.value.stamp }
+    bodies.removeAll { key, body in selected[key]?.searchStamp != body.stamp }
     guard !pending.isEmpty || bodies.count != oldCount else { return }
     defer {
       // Store each path under the deepest owning place. Unpinning deletes that place's cache.
       var groups: [PathKey: [SavedBody]] = [:]
       let deepest = roots.sorted { $0.utf8.count > $1.utf8.count }
-      for (key, body) in bodies {
+      for (key, body) in bodies.snapshot {
         let path = String(decoding: key.bytes, as: UTF8.self)
-        if let root = deepest.first(where: { path.isPath(inside: $0) }) {
-          groups[root.pathKey, default: []].append(SavedBody(path: path, body: body))
+        if let root = deepest.first(where: { path.isPath(inside: $0) }), let stamp = FileStamp(searchStamp: body.stamp) {
+          groups[root.pathKey, default: []].append(SavedBody(path: path, body: IndexedBody(stamp: stamp, text: body.text)))
         }
       }
       for root in roots {
@@ -478,7 +488,9 @@ package actor NameIndex {
             } catch { return (path, nil) }
           }
         }
-        for await (path, body) in group { bodies[path.pathKey] = body }
+        for await (path, body) in group {
+          if let body { bodies.store(path.pathKey, body.entry, unlessCancelled: false) } else { bodies.remove(path.pathKey) }
+        }
       }
       revision += 1
     }
@@ -636,7 +648,7 @@ package actor NameIndex {
   }
 
   @concurrent private static func match(
-    _ query: String, visits: [Visit], groups: [[NameMatcher.Candidate]], bodies: [PathKey: IndexedBody]
+    _ query: String, visits: [Visit], groups: [[NameMatcher.Candidate]], bodies: KeyedSearchTextCache<PathKey>
   ) async -> [NameHit] {
     let ordered = visits.filter { !ReaderReservedNames.isReserved(path: $0.path) }.sorted { $0.date > $1.date }
     if SearchMatching.Query(query) == nil {
