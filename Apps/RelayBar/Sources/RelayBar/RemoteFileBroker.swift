@@ -310,8 +310,8 @@ final class RemoteFileBroker {
                 }
                 try await unchanged()
                 let remote = listed ?? RemoteFileEntry(name: entry.name, path: entry.path, kind: .file, size: entry.size, modificationText: entry.modified)
-                let file = try await service.prepareOriginal(server: server, entry: remote, maximumBytes: limit,
-                                                             progress: progress)
+                let file = try await RemoteFileBroker.original(service, server: server, entry: remote, maximumBytes: limit,
+                                                                progress: progress)
                 defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
                 try Task.checkCancellation()
                 try await unchanged()
@@ -592,6 +592,28 @@ final class RemoteFileBroker {
                                                   changed: any Error = HostError("File changed. Refresh the folder and retry.")) async throws {
         guard let current = try await service.statFile(server: server, path: listed.path), current.kind == .file,
               current.size == listed.size, current.modificationText == listed.modificationText else { throw changed }
+    }
+    /// An original the reader asked for, alone in a new private folder: the local file is the requested file's own
+    /// name, one path component, so a name from a host's reply can never place it elsewhere, and the caller removes
+    /// exactly that folder. Only `maximumBytes` bounds it. `temporary` is where the folder is made.
+    nonisolated static func original(_ service: any RemoteFileServing, server: RemoteServer, entry: RemoteFileEntry,
+                                     maximumBytes: Int64, in temporary: URL = FileManager.default.temporaryDirectory,
+                                     progress: @escaping @Sendable (Int64) -> Void) async throws -> URL {
+        guard RemoteFileRules.validName(entry.name), entry.name.isSamePath((entry.path as NSString).lastPathComponent) else {
+            throw RemoteFileError.invalidPath
+        }
+        if let size = entry.size, size > maximumBytes { throw RemoteFileError.previewTooLarge }
+        let directory = temporary.appendingPathComponent("RelayBarPreview-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true,
+                                                attributes: [.posixPermissions: 0o700])
+        let destination = directory.appendingPathComponent(entry.name)
+        do {
+            try await service.download(server: server, entry: entry, to: destination, maximumBytes: maximumBytes, progress: progress)
+            return destination
+        } catch {
+            try? FileManager.default.removeItem(at: directory)
+            throw error
+        }
     }
     /// Document resources on a host with no Python 3: an SFTP stat of each. A missing file is left out, as the helper
     /// leaves it out; anything else that is not a regular file is an error, except a comments file.

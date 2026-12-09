@@ -181,10 +181,10 @@ private final class HeldListingService: RemoteFileServing, @unchecked Sendable {
         var result = HostAssetResult(); result.entries = []; return result
     }
     func list(server: RemoteServer, path: String) async throws -> [RemoteFileEntry] { [] }
-    func download(server: RemoteServer, entry: RemoteFileEntry, to destination: URL,
-                  progress: @escaping @Sendable (Int64) -> Void) async throws {}
-    func prepareOriginal(server: RemoteServer, entry: RemoteFileEntry, maximumBytes: Int64,
-                         progress: @escaping @Sendable (Int64) -> Void) async throws -> URL { throw CancellationError() }
+    func download(server: RemoteServer, entry: RemoteFileEntry, to destination: URL, maximumBytes: Int64?,
+                  progress: @escaping @Sendable (Int64) -> Void) async throws {
+        if maximumBytes != nil { throw CancellationError() }
+    }
     func shutdown() { ledger.note("shutdown \(number)") }
     func shutdownAndWait() async {
         try? await Task.sleep(for: .milliseconds(20))
@@ -202,9 +202,10 @@ private actor CountingBrokerService: RemoteFileServing {
         return HostAssetResult()
     }
     func list(server: RemoteServer, path: String) async throws -> [RemoteFileEntry] { [] }
-    func download(server: RemoteServer, entry: RemoteFileEntry, to destination: URL, progress: @escaping @Sendable (Int64) -> Void) async throws {}
-    func prepareOriginal(server: RemoteServer, entry: RemoteFileEntry, maximumBytes: Int64,
-                         progress: @escaping @Sendable (Int64) -> Void) async throws -> URL { throw CancellationError() }
+    func download(server: RemoteServer, entry: RemoteFileEntry, to destination: URL, maximumBytes: Int64?,
+                  progress: @escaping @Sendable (Int64) -> Void) async throws {
+        if maximumBytes != nil { throw CancellationError() }
+    }
 }
 
 private actor WaitingBrokerService: RemoteFileServing {
@@ -217,7 +218,8 @@ private actor WaitingBrokerService: RemoteFileServing {
     }
     func finish() { continuation?.resume(); continuation = nil }
     func list(server: RemoteServer, path: String) async throws -> [RemoteFileEntry] { [] }
-    func download(server: RemoteServer, entry: RemoteFileEntry, to destination: URL, progress: @escaping @Sendable (Int64) -> Void) async throws {}
-    func prepareOriginal(server: RemoteServer, entry: RemoteFileEntry, maximumBytes: Int64,
-                         progress: @escaping @Sendable (Int64) -> Void) async throws -> URL { throw CancellationError() }
+    func download(server: RemoteServer, entry: RemoteFileEntry, to destination: URL, maximumBytes: Int64?,
+                  progress: @escaping @Sendable (Int64) -> Void) async throws {
+        if maximumBytes != nil { throw CancellationError() }
+    }
 }

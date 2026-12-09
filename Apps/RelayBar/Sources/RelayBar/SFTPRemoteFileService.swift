@@ -12,15 +12,15 @@ protocol RemoteFileServing: AnyObject, Sendable {
     /// What SFTP says `path` is when it is not a folder, or nil when it is one. A missing path throws `.notFound`.
     func statFile(server: RemoteServer, path: String) async throws -> RemoteFileEntry?
     func list(server: RemoteServer, path: String) async throws -> [RemoteFileEntry]
+    /// Copies `entry` to `destination`. `maximumBytes`, when given, bounds the copy, as it does an original the
+    /// reader asked for (`RemoteFileBroker.original`).
     func download(
         server: RemoteServer,
         entry: RemoteFileEntry,
         to destination: URL,
+        maximumBytes: Int64?,
         progress: @escaping @Sendable (Int64) -> Void
     ) async throws
-    /// An original the reader asked for, alone in a new private folder. Only `maximumBytes` bounds it.
-    func prepareOriginal(server: RemoteServer, entry: RemoteFileEntry, maximumBytes: Int64,
-                         progress: @escaping @Sendable (Int64) -> Void) async throws -> URL
     func uploadWithProgress(
         server: RemoteServer,
         localFile: URL,
@@ -37,6 +37,12 @@ protocol RemoteFileServing: AnyObject, Sendable {
 }
 
 extension RemoteFileServing {
+    /// A copy with no bound but the host's own.
+    func download(server: RemoteServer, entry: RemoteFileEntry, to destination: URL,
+                  progress: @escaping @Sendable (Int64) -> Void) async throws {
+        try await download(server: server, entry: entry, to: destination, maximumBytes: nil, progress: progress)
+    }
+
     /// A service with no shared connection has nothing to hold.
     @MainActor func holding<Value>(_ body: @MainActor () async throws -> Value) async throws -> Value {
         try await body()
@@ -408,21 +414,6 @@ final class SFTPRemoteFileService: RemoteFileServing, @unchecked Sendable {
         server: RemoteServer,
         entry: RemoteFileEntry,
         to destination: URL,
-        progress: @escaping @Sendable (Int64) -> Void
-    ) async throws {
-        try await download(
-            server: server,
-            entry: entry,
-            to: destination,
-            maximumBytes: nil,
-            progress: progress
-        )
-    }
-
-    private func download(
-        server: RemoteServer,
-        entry: RemoteFileEntry,
-        to destination: URL,
         maximumBytes: Int64?,
         progress: @escaping @Sendable (Int64) -> Void
     ) async throws {
@@ -480,35 +471,6 @@ final class SFTPRemoteFileService: RemoteFileServing, @unchecked Sendable {
             if ownsStagingDirectory {
                 try? fileManager.removeItem(at: stagingDirectory)
             }
-            throw error
-        }
-    }
-
-    func prepareOriginal(server: RemoteServer, entry: RemoteFileEntry, maximumBytes: Int64,
-                         progress: @escaping @Sendable (Int64) -> Void) async throws -> URL {
-        // The local file is the requested file's own name, one path component inside a new
-        // private folder, so a name from a remote reply can never place it elsewhere and callers
-        // remove exactly that folder.
-        guard RemoteFileRules.validName(entry.name),
-              entry.name.isSamePath((entry.path as NSString).lastPathComponent) else {
-            throw RemoteFileError.invalidPath
-        }
-        if let size = entry.size, size > maximumBytes { throw RemoteFileError.previewTooLarge }
-
-        let directory = fileManager.temporaryDirectory
-            .appendingPathComponent("RelayBarPreview-\(UUID().uuidString)", isDirectory: true)
-        try fileManager.createDirectory(
-            at: directory,
-            withIntermediateDirectories: true,
-            attributes: [.posixPermissions: 0o700]
-        )
-        let destination = directory.appendingPathComponent(entry.name)
-        do {
-            try await download(server: server, entry: entry, to: destination, maximumBytes: maximumBytes,
-                               progress: progress)
-            return destination
-        } catch {
-            try? fileManager.removeItem(at: directory)
             throw error
         }
     }

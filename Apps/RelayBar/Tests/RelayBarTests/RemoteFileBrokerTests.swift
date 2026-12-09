@@ -210,7 +210,7 @@ import XCTest
         let entries = try await service.list(server: server, path: fixture + "/media")
         XCTAssertEqual(Set(entries.map(\.name)), ["fixture.jpg", "fixture.jpg.json"])
         for entry in entries {
-            let local = try await service.prepareOriginal(server: server, entry: entry, maximumBytes: .max) { _ in }
+            let local = try await RemoteFileBroker.original(service, server: server, entry: entry, maximumBytes: .max) { _ in }
             defer { try? FileManager.default.removeItem(at: local.deletingLastPathComponent()) }
             XCTAssertEqual(try Data(contentsOf: local), try Data(contentsOf: URL(fileURLWithPath: fixture + "/media/" + entry.name)))
         }
@@ -267,11 +267,8 @@ private final class BrokerServiceFixture: RemoteFileServing, @unchecked Sendable
         return [RemoteFileEntry(name: "a.jpg", path: path + "/a.jpg", kind: .file, size: 12, modificationText: "fixture"),
          RemoteFileEntry(name: "link.jpg", path: path + "/link.jpg", kind: .symbolicLink, size: 12, modificationText: "fixture")]
     }
-    func download(server: RemoteServer, entry: RemoteFileEntry, to destination: URL, progress: @escaping @Sendable (Int64) -> Void) async throws {
+    func download(server: RemoteServer, entry: RemoteFileEntry, to destination: URL, maximumBytes: Int64?,
+                  progress: @escaping @Sendable (Int64) -> Void) async throws {
         XCTFail("No download expected"); throw HostError("No download expected")
-    }
-    func prepareOriginal(server: RemoteServer, entry: RemoteFileEntry, maximumBytes: Int64,
-                         progress: @escaping @Sendable (Int64) -> Void) async throws -> URL {
-        XCTFail("No preview expected"); throw HostError("No preview expected")
     }
 }

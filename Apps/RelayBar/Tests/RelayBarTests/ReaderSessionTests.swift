@@ -62,8 +62,10 @@ final class ReaderSessionTests: XCTestCase {
         let local = try await client.resolve(notes)
         XCTAssertEqual(try String(contentsOf: local.url, encoding: .utf8), "# Notes")
         XCTAssertTrue(local.url.path.hasPrefix(fixture.root.appendingPathComponent("cache").path))
-        let left = try FileManager.default.subpathsOfDirectory(atPath: fixture.service.folder.path)
-        XCTAssertEqual(left, [], "the original was moved, not copied, and the service's folder for it removed")
+        let originals = await fixture.service.originals
+        let copied = try XCTUnwrap(originals.last)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: copied.deletingLastPathComponent().path),
+                       "the original was moved, not copied, and the private folder made for it removed")
 
         let found = try await client.searchLibrary(library, query: "notes")
         XCTAssertEqual(found.nameHits.map(\.photo.name), ["notes.md"])
@@ -129,6 +131,8 @@ actor ScriptedReaderService: RemoteFileServing {
     /// What the host holds after uploads, by name; an upload without replacing refuses a name that is here.
     private(set) var remoteNames: Set<String> = ["notes.md", "a.jpg"]
     private(set) var uploads: [String] = []
+    /// Where each original the reader asked for was written.
+    private(set) var originals: [URL] = []
     private var failures = 0
     private var holdsUploads = false
 
@@ -186,10 +190,19 @@ actor ScriptedReaderService: RemoteFileServing {
     }
 
     func list(server: RemoteServer, path: String) async throws -> [RemoteFileEntry] { [] }
-    func download(server: RemoteServer, entry: RemoteFileEntry, to destination: URL,
+    /// An original the reader asked for (`maximumBytes` given) is written as the file's own text; any other copy is
+    /// counted and written as a copy.
+    func download(server: RemoteServer, entry: RemoteFileEntry, to destination: URL, maximumBytes: Int64?,
                   progress: @escaping @Sendable (Int64) -> Void) async throws {
+        if maximumBytes != nil {
+            originals.append(destination)
+            try Data((entry.name == "notes.md" ? "# Notes" : "jpg").utf8).write(to: destination)
+            return
+        }
         actions.append("download")
-        if let transfers { return try await transfers.download(server: server, entry: entry, to: destination, progress: progress) }
+        if let transfers {
+            return try await transfers.download(server: server, entry: entry, to: destination, maximumBytes: nil, progress: progress)
+        }
         if entry.isDirectory {
             try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: true)
             try Data("inside".utf8).write(to: destination.appendingPathComponent("inside.txt"))
@@ -215,13 +228,4 @@ actor ScriptedReaderService: RemoteFileServing {
         update(RemoteUploadUpdate(completedBytes: size, totalBytes: size))
     }
 
-    /// The original as the SFTP service leaves it: alone in a folder of its own.
-    func prepareOriginal(server: RemoteServer, entry: RemoteFileEntry, maximumBytes: Int64,
-                         progress: @escaping @Sendable (Int64) -> Void) async throws -> URL {
-        let directory = folder.appendingPathComponent(UUID().uuidString)
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        let file = directory.appendingPathComponent(entry.name)
-        try Data((entry.name == "notes.md" ? "# Notes" : "jpg").utf8).write(to: file)
-        return file
-    }
 }

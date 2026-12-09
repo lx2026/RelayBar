@@ -1830,7 +1830,7 @@ final class SFTPRemoteFileServiceTests: XCTestCase {
                 return XCTFail("Expected the configured live path to resolve as a file.")
             }
             XCTAssertEqual(entry.path, RemotePath.normalized(remotePath))
-            let original = try await service.prepareOriginal(server: server, entry: entry,
+            let original = try await RemoteFileBroker.original(service, server: server, entry: entry,
                                                              maximumBytes: Int64(PreviewLimits.original)) { _ in }
             defer { try? FileManager.default.removeItem(at: original.deletingLastPathComponent()) }
             XCTAssertFalse(try Data(contentsOf: original).isEmpty)
@@ -1888,7 +1888,8 @@ final class SFTPRemoteFileServiceTests: XCTestCase {
             size: 10,
             modificationText: "Jul 29 12:02"
         )
-        let imagePreviewURL = try await sharedSSH.service.prepareOriginal(
+        let imagePreviewURL = try await RemoteFileBroker.original(
+            sharedSSH.service,
             server: server,
             entry: image,
             maximumBytes: .max
@@ -1907,7 +1908,8 @@ final class SFTPRemoteFileServiceTests: XCTestCase {
             size: 10,
             modificationText: "Jul 29 12:02"
         )
-        let previewURL = try await sharedSSH.service.prepareOriginal(
+        let previewURL = try await RemoteFileBroker.original(
+            sharedSSH.service,
             server: server,
             entry: markdown,
             maximumBytes: .max
@@ -2342,7 +2344,7 @@ final class SFTPRemoteFileServiceTests: XCTestCase {
         )
 
         do {
-            _ = try await service.prepareOriginal(server: server, entry: entry, maximumBytes: 1) { _ in }
+            _ = try await RemoteFileBroker.original(service, server: server, entry: entry, maximumBytes: 1) { _ in }
             XCTFail("Expected the size limit to fail.")
         } catch let error as RemoteFileError {
             XCTAssertEqual(error, .previewTooLarge)

@@ -311,19 +311,10 @@ private final class ByteHost: RemoteFileServing, @unchecked Sendable {
         return result
     }
     func list(server: RemoteServer, path: String) async throws -> [RemoteFileEntry] { try entries(path) }
-    func download(server: RemoteServer, entry: RemoteFileEntry, to destination: URL,
+    func download(server: RemoteServer, entry: RemoteFileEntry, to destination: URL, maximumBytes: Int64?,
                   progress: @escaping @Sendable (Int64) -> Void) async throws {
         transfers.append(entry.path)
         try Data("byte".utf8).write(to: destination)
-    }
-    func prepareOriginal(server: RemoteServer, entry: RemoteFileEntry, maximumBytes: Int64,
-                         progress: @escaping @Sendable (Int64) -> Void) async throws -> URL {
-        transfers.append(entry.path)
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("ByteHost-\(UUID())")
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        let file = directory.appendingPathComponent(entry.name)
-        try Data("byte".utf8).write(to: file)
-        return file
     }
 }
 

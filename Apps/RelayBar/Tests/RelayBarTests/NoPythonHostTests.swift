@@ -335,21 +335,11 @@ actor NoPythonHost: RemoteFileServing {
         return try SFTPListingParser.parseFile(try line(url, listedAs: path), path: path)
     }
 
-    func prepareOriginal(server: RemoteServer, entry: RemoteFileEntry, maximumBytes: Int64,
-                         progress: @escaping @Sendable (Int64) -> Void) async throws -> URL {
-        try checkSFTP()
-        actions.append("get " + entry.path)
-        let directory = folder.deletingLastPathComponent().appendingPathComponent("gets/\(UUID())")
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        let copy = directory.appendingPathComponent(entry.name)
-        try FileManager.default.copyItem(at: local(entry.path), to: copy)
-        return copy
-    }
-
-    func download(server: RemoteServer, entry: RemoteFileEntry, to destination: URL,
+    /// An original the reader asked for (`maximumBytes` given) is a `get`; any other copy a `download`.
+    func download(server: RemoteServer, entry: RemoteFileEntry, to destination: URL, maximumBytes: Int64?,
                   progress: @escaping @Sendable (Int64) -> Void) async throws {
         try checkSFTP()
-        actions.append("download " + entry.path)
+        actions.append((maximumBytes == nil ? "download " : "get ") + entry.path)
         try FileManager.default.copyItem(at: local(entry.path), to: destination)
         progress(entry.size ?? 0)
     }
