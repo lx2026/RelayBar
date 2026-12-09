@@ -96,8 +96,14 @@ import WebKit
     let marks = target?.location == page.location && target?.path == page.path ? target?.marks : nil
     let reveal = marks == nil ? nil : target?.reveal
     marking = Task {
-      // Align the rendered Markdown blocks (including rewritten front matter) with the source line off the UI thread.
-      let source = marks != nil && reveal != nil ? (String(decoding: page.data, as: UTF8.self), page.kind) : nil
+      // Align the rendered Markdown blocks (including rewritten front matter) with the source line off the UI thread;
+      // the file, up to 10 MiB, is decoded there too.
+      var source: (String, CommentPageKind)?
+      if marks != nil, reveal != nil {
+        let data = page.data
+        source = (await Task.detached { String(decoding: data, as: UTF8.self) }.value, page.kind)
+        guard !Task.isCancelled, self.page?.id == page.id else { return }
+      }
       let result = await Self.markLibrary(words: marks?.words ?? [], line: marks?.line ?? 1, source: source,
                                           literal: page.kind == .text, scroll: reveal != nil, in: viewer,
                                           stillWanted: { self.page?.id == page.id })
