@@ -161,6 +161,29 @@ final class TestPluginMountTests: XCTestCase {
     }
   }
 
+  /// An action that needs the session of the viewer on show is not offered while the host has none: not in More, the
+  /// top row or the viewer's keys. The viewer stage gives the host that session (Task 120, stage step 2); until then
+  /// such an action is offered nowhere, which is the expected failure here.
+  func testAnActionThatNeedsTheViewersSessionIsNotOfferedUntilTheStageGivesOne() async throws {
+    let store = try await openLibrary(plugins: BuiltInKinds.plugins + [SessionActionPlugin.plugin],
+                                      files: ["plain.txt": Data("text".utf8)])
+    try await waitUntil(seconds: 10) {
+      store.photos.contains { $0.name == "plain.txt" }
+        && store.previews.fileActions(remote: false).entries.contains { $0.id == SessionActionPlugin.action.id }
+    }
+    store.showFile(try XCTUnwrap(store.photos.first { $0.name == "plain.txt" }))
+    let host = LibraryActionHost(store: store)
+    let more = PlacedActions.shown(store, at: .viewerMenu(order: 0, separatorBefore: false, keyed: false))
+    XCTAssertFalse(more.contains { $0.action.id == SessionActionPlugin.action.id }, "not offered without a session")
+    XCTAssertFalse(PlacedActions.shown(store, at: .viewerBar(order: 0)).contains { $0.action.id == SessionActionPlugin.action.id })
+    XCTAssertNil(host.viewerKey("k"))
+    XCTAssertEqual(SessionActionPlugin.action.unmetNeeds(host.context(.viewerMenu(order: 0, separatorBefore: false, keyed: false))),
+                   ["the viewer's session"])
+    XCTExpectFailure("Task 120 stage step 2 (design §3): the stage gives the host the session of the viewer on show") {
+      XCTAssertTrue(more.contains { $0.action.id == SessionActionPlugin.action.id })
+    }
+  }
+
   /// No two items of the app's menus that can be enabled together answer one key equivalent.
   func testNoTwoMenuItemsShareAKeyEquivalent() async throws {
     let store = try await openLibrary(plugins: BuiltInKinds.plugins + [SampleKindPlugin.plugin], files: ["plain.txt": Data("text".utf8)])
@@ -210,4 +233,23 @@ struct ClashingActionFeature: Feature {
   let which: ClashingActionPlugin
   @Contribute(ReaderKeys.FileActions.self) var actions
   func run(_ context: FeatureContext) async throws { try actions.add(which.action.offered(by: context)) }
+}
+
+/// A test-only plugin whose action needs the session of the viewer on show.
+enum SessionActionPlugin {
+  static let action = FileActionContribution(
+    id: "test-session-action", placements: [.viewerMenu(order: 12, separatorBefore: true, keyed: false), .viewerBar(order: 10)],
+    keys: [ActionKey("k", at: .viewer)], needs: [.session], title: { _ in "Session Action" }, symbol: { _ in "testtube.2" },
+    act: { _ in })
+  static let descriptor = PluginDescriptor(id: "test-session", title: "Session", summary: "Needs the viewer's session.",
+                                           symbol: "testtube.2", isOnByDefault: true, group: "Test")
+  static let plugin = ReaderPlugin(shared: ReaderExtension(id: descriptor.id), appFeatures: { place in
+    place == .localRoot ? [.plugin(descriptor, enabled: true) { FeatureNode("test-session.action") { SessionActionFeature() } }] : []
+  })
+}
+
+/// Gives the session plugin's action.
+struct SessionActionFeature: Feature {
+  @Contribute(ReaderKeys.FileActions.self) var actions
+  func run(_ context: FeatureContext) async throws { try actions.add(SessionActionPlugin.action.offered(by: context)) }
 }

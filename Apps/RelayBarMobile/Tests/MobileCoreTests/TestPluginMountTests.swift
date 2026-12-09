@@ -127,6 +127,55 @@ import Testing
   await core.runtime.shutdown()
 }
 
+/// An action that needs the session of the viewer on show is not offered while the reader's host has none: not in
+/// More or the reader's bar. The viewer stage gives the host that session (Task 120, stage step 2); until then such an
+/// action is offered nowhere, which is the known issue here.
+@Test(.timeLimit(.minutes(1))) @MainActor func anActionThatNeedsTheViewersSessionIsNotOfferedUntilTheStageGivesOne() async throws {
+  let directory = URL.temporaryDirectory.appending(path: UUID().uuidString)
+  defer { try? FileManager.default.removeItem(at: directory) }
+  let demo = try DemoHost()
+  let core = try MobileComposition(
+    directory: directory, cache: directory.appending(path: "cache"),
+    readerPlugins: MobileComposition.readerPlugins + [SessionActionPlugin.plugin], keys: DemoKeys()
+  ) { _, _, _ in demo }
+  let profile = try await demo.install(in: core)
+  core.demand.show(profile.id, in: UUID())
+  await core.runtime.settled()
+  let registry = FileActionRegistry(core.runtime.contributions(ReaderKeys.FileActions.self, realm: profile.realm).entries)
+  #expect(registry.actions.contains { $0.id == SessionActionPlugin.action.id })
+  // The reader's host, as the reader screen makes it for the file on show.
+  let reader = MobileActionHost(shown: MobileActionHost.file(DemoHost.report, kinds: core.kinds, host: profile.id),
+                                questions: ActionQuestions(), failure: { _ in })
+  let more = MobileActionHost.shown(registry, at: .viewerMenu(order: 0, separatorBefore: false, keyed: false), .shown, host: reader)
+  #expect(!more.contains { $0.action.id == SessionActionPlugin.action.id }, "not offered without a session")
+  #expect(!MobileActionHost.shown(registry, at: .viewerBar(order: 0), .shown, host: reader)
+    .contains { $0.action.id == SessionActionPlugin.action.id })
+  let context = FileActionContext(scope: .shown, placement: .viewerMenu(order: 0, separatorBefore: false, keyed: false), host: reader)
+  #expect(SessionActionPlugin.action.unmetNeeds(context) == ["the viewer's session"])
+  withKnownIssue("Task 120 stage step 2 (design §3): the stage gives the host the session of the viewer on show") {
+    #expect(more.contains { $0.action.id == SessionActionPlugin.action.id })
+  }
+  await core.runtime.shutdown()
+}
+
+/// A test-only plugin whose action needs the session of the viewer on show.
+enum SessionActionPlugin {
+  static let action = FileActionContribution(
+    id: "test-session-action", placements: [.viewerMenu(order: 12, separatorBefore: true, keyed: false), .viewerBar(order: 10)],
+    needs: [.session], title: { _ in "Session Action" }, symbol: { _ in "testtube.2" }, act: { _ in })
+  static let descriptor = PluginDescriptor(id: "test-session", title: "Session", summary: "Needs the viewer's session.",
+                                           symbol: "testtube.2", isOnByDefault: true, group: "Test")
+  static let plugin = ReaderPlugin(shared: ReaderExtension(id: descriptor.id), appFeatures: { place in
+    place == .localRoot ? [.plugin(descriptor, enabled: true) { FeatureNode("test-session.action") { SessionActionFeature() } }] : []
+  })
+}
+
+/// Gives the session plugin's action.
+struct SessionActionFeature: Feature {
+  @Contribute(ReaderKeys.FileActions.self) var actions
+  func run(_ context: FeatureContext) async throws { try actions.add(SessionActionPlugin.action.offered(by: context)) }
+}
+
 /// A test-only plugin whose action takes a key one of the app's own actions holds.
 enum ClashingActionPlugin: CaseIterable, Sendable {
   case menuKeyEquivalent, viewerKey
