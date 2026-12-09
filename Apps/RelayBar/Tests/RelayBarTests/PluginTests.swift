@@ -747,6 +747,10 @@ final class PluginTests: XCTestCase {
 
     // MARK: The map
 
+    func testSwitchingMoreImageFormatsChangesWhatTheWindowNames() async throws {
+        try await assertSwitchChangesWhatItNames(RelayPlugins.moreImages)
+    }
+
     /// Every feature a plugin declares is on the map while the plugin is on, the reader's included.
     func testEveryFeatureAPluginDeclaresIsMountedWhileItIsOn() async throws {
         let fixture = try HostFixture(showsWindows: false)
@@ -766,6 +770,57 @@ final class PluginTests: XCTestCase {
         }
         let ids = Set(fixture.app.runtime.graph.nodes.map(\.id))
         XCTAssertTrue(mounted, "missing: \(declared().filter { !ids.contains($0) })")
+    }
+
+    /// Switching a plugin off and on again changes exactly the features the Plugins window names for it, each way: its
+    /// own and those that unload with it, here and in the remote realm with a session running.
+    private func assertSwitchChangesWhatItNames(_ plugin: PluginDescriptor, file: StaticString = #filePath,
+                                                line: UInt = #line) async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("RelayPluginMap-\(UUID())")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: folder) }
+        let fixture = try HostFixture(showsWindows: false, fileService: ScriptedReaderService(folder: folder))
+        addTeardownBlock { await fixture.close() }
+        let app = fixture.app
+        await app.start()
+        let server = try app.environment.catalog.add(name: "Fixture", sshHost: "fixture.invalid")
+        await app.startReaderClosed()
+        let session = try XCTUnwrap(app.reader)
+        await app.runtime.settled()
+        let broker = try XCTUnwrap(app.readerHost)
+        await session.store.openRemote(broker.source(server), path: "/")
+        let connected = await waitUntil(seconds: 5) { app.runtime.status("reader/remote/source")?.isActive == true }
+        XCTAssertTrue(connected, "the remote realm runs", file: file, line: line)
+        try await settle(app.runtime)
+        let composer = app.makePluginComposer()
+        XCTAssertTrue(composer.isEnabled(plugin), "\(plugin.id) starts on", file: file, line: line)
+        let named = Set(composer.changes(switching: plugin))
+        XCTAssertFalse(named.isEmpty, "\(plugin.id) names something on the map", file: file, line: line)
+        for on in [false, true] {
+            let before = generations(app.runtime)
+            try await app.setPlugin(plugin, enabled: on)
+            try await settle(app.runtime)
+            let after = generations(app.runtime)
+            let changed = Set(before.keys).union(after.keys).filter { before[$0] != after[$0] }
+            XCTAssertEqual(changed, named, "\(plugin.id) \(on ? "on" : "off")", file: file, line: line)
+        }
+    }
+
+    private func generations(_ runtime: FeatureRuntime) -> [String: UInt64] {
+        Dictionary(runtime.statuses.map { ($0.id, $0.generation) }, uniquingKeysWith: { first, _ in first })
+    }
+
+    /// Waits until nothing has loaded again for a moment, so a reload that follows a reload is counted.
+    private func settle(_ runtime: FeatureRuntime) async throws {
+        await runtime.settled()
+        var last = generations(runtime)
+        for _ in 0..<20 {
+            try await Task.sleep(for: .milliseconds(50))
+            await runtime.settled()
+            let next = generations(runtime)
+            if next == last { return }
+            last = next
+        }
     }
 
     // MARK: Fixtures

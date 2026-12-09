@@ -13,6 +13,12 @@ public enum ReaderPlugins {
         plugin.mounted(features: [feature, "remote/" + feature])
     }
 
+    /// More Image Formats, as the mobile app offers it (`PreviewPlugins`). Its feature puts it on the map here and in the
+    /// remote realm; the formats themselves are part of `preview.image`, which takes its state as configuration.
+    public static let moreImages = PreviewPlugins.moreImages.mounted(
+        features: ["preview.more-images", "remote/preview.more-images"],
+        reconfigures: ["preview.image", "remote/preview.image"])
+
     /// Lets library search find images and videos by the words in their companions and a PNG's text, as the mobile
     /// app's Prompt Search does (`PreviewPlugins`).
     public static let promptSearch = PreviewPlugins.promptSearch.mounted(features: ["prompt-search", "remote/prompt-search"])

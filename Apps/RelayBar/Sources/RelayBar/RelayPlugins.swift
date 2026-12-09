@@ -35,11 +35,13 @@ enum RelayPlugins {
     static let comments = mountedInReader(ReaderPlugins.comments)
     static let notebook = mountedInReader(ReaderPlugins.notebook)
     static let table = mountedInReader(ReaderPlugins.table)
+    static let moreImages = mountedInReader(ReaderPlugins.moreImages)
 
-    static let all = [recovery, services, paperAppearance, PreviewPlugins.moreImages, notebook, table, promptSearch, comments]
+    static let all = [recovery, services, paperAppearance, moreImages, notebook, table, promptSearch, comments]
 
     private static func mountedInReader(_ plugin: PluginDescriptor) -> PluginDescriptor {
-        plugin.mounted(features: plugin.features.map { "\(RelayBarComposition.readerID)/\($0)" })
+        let inReader = { (id: String) in "\(RelayBarComposition.readerID)/\(id)" }
+        return plugin.mounted(features: plugin.features.map(inReader), reconfigures: plugin.reconfigures.map(inReader))
     }
 }
 

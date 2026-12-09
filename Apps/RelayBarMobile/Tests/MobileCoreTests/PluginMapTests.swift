@@ -115,3 +115,35 @@ private func changed(_ before: [String: UInt64], _ after: [String: UInt64]) -> S
 @Test func switchingDataSaverChangesWhatItsPageNames() async throws {
   try await expectSwitchChangesWhatItNames("data-saver")
 }
+
+@Test func switchingMoreImageFormatsChangesWhatItsPageNames() async throws {
+  try await expectSwitchChangesWhatItNames(PreviewPlugins.moreImages.id)
+}
+
+/// More Image Formats is chosen for each host as Notebook Preview and Table Preview are: its page shows the host with
+/// its feature and a choice, and a host's own choice is what that host's readers follow.
+@Test @MainActor func moreImageFormatsIsChosenForEachHostAsNotebookAndTableAre() async throws {
+  try await withDemo { core, profile, prefs in
+    let composer = core.composer
+    let plugins = ["more-images", "notebook-preview", "table-preview"].compactMap { id in
+      MobileComposition.plugins.first { $0.id == id }
+    }
+    #expect(plugins.count == 3)
+    for plugin in plugins {
+      #expect(composer.isChosenPerHost(plugin), "\(plugin.id)")
+      #expect(composer.hostRealms(of: plugin).map(\.id) == [profile.realm], "\(plugin.id)")
+      #expect(composer.graph.nodes.contains { $0.container == profile.realm && composer.owns(plugin, $0) }, "\(plugin.id)")
+    }
+    let images = plugins[0]
+    await composer.setHostChoice(.off, for: images, in: profile.realm)
+    try await settle(core.runtime)
+    #expect(!prefs.value.enabled(images, host: profile.id))
+    #expect(prefs.value.plugins.isEnabled(images))
+    #expect(core.runtime.status(profile.realm + "/preview.more-images") == nil)
+    #expect(core.runtime.status("preview.more-images") != nil)
+    #expect(
+      core.runtime.service(Formats.self, realm: profile.realm)?.descriptor(for: "a.webp") == nil)
+    #expect(core.runtime.service(Formats.self)?.descriptor(for: "a.webp")?.id == "image")
+    #expect(composer.changes(switching: images) == ["formats", "preview.more-images"])
+  }
+}

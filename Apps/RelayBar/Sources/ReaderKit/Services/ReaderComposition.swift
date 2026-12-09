@@ -216,6 +216,14 @@ enum PDFFileRead {
 
 /// Notebook Preview or Table Preview, while it is on: the plugin's part of the tree, as the Plugins window maps it. The
 /// format of the file's kind reads the file; like that format, this node waits in the remote realm for a session.
+/// More Image Formats on the map, while it is on. The extra formats are registered by `preview.image`, which takes the
+/// plugin's state as configuration; this feature holds nothing of its own. It waits with the other media nodes for its
+/// place's files.
+struct MoreImageFormatsFeature: Feature {
+    @Need(ReaderServices.MediaSource.self) var source
+    func run(_ context: FeatureContext) async throws {}
+}
+
 struct StructuredPreviewPlugin: Feature {
     let id: String
     @Need(ReaderServices.MediaSource.self) var source
@@ -452,6 +460,9 @@ public final class ReaderComposition: ObservableObject {
                 nodes.append(FeatureNode("preview.\(base.id)") { DocumentPreviewFormat(descriptor: current) })
             }
             if base.id == "video" { nodes.append(FeatureNode("playback.video") { VideoPlaybackFormat(descriptor: current) }) }
+        }
+        if extendedImages {
+            nodes.append(FeatureNode("preview.more-images") { MoreImageFormatsFeature() })
         }
         for format in Self.structuredPlugins where plugins.isEnabled(format.plugin) {
             let id = format.plugin.id

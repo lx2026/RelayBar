@@ -148,6 +148,15 @@ struct FileFeature: Feature {
 
 let notebookPlugin = PreviewPlugins.notebook
 let tablePlugin = PreviewPlugins.table
+/// More Image Formats: its node puts it on the map, at the root and in each host; the formats themselves are registered
+/// by `formats`, which takes its state as configuration.
+let moreImagesPlugin = PreviewPlugins.moreImages.mounted(
+  features: ["preview.more-images"], realmRelativeFeatures: ["preview.more-images"], reconfigures: ["formats"],
+  realmRelativeReconfigures: ["formats"])
+/// More Image Formats on the map, while it is on; it holds nothing of its own.
+struct MoreImagesFeature: Feature {
+  func run(_ context: FeatureContext) async throws {}
+}
 package let scriptsPlugin = PluginDescriptor(
   id: "html-scripts", title: "HTML Scripts", summary: "Run scripts in HTML files.",
   symbol: "chevron.left.forwardslash.chevron.right", isOnByDefault: true,
@@ -225,7 +234,7 @@ struct ReaderFeature: Feature {
   package private(set) var treeError: String?
   private var subscriptions = Set<AnyCancellable>()
   nonisolated package static let plugins: [PluginDescriptor] = [
-    notebookPlugin, tablePlugin, scriptsPlugin, pinsPlugin, PreviewPlugins.moreImages,
+    notebookPlugin, tablePlugin, scriptsPlugin, pinsPlugin, moreImagesPlugin,
     .init(
       id: "favorites", title: "Pinned Places", summary: "Pin folders and files to Places.",
       symbol: "pin",
@@ -372,6 +381,9 @@ struct ReaderFeature: Feature {
       FeatureNode("file-actions") { Provide(FileActions.self, actions) }
       FeatureNode("built-in-entries") { BuiltInEntries() }
       FeatureNode("formats") { FormatFeature(extendedImages: choices.plugins.isEnabled(PreviewPlugins.moreImages), plainTables: !choices.plugins.isEnabled(tablePlugin)) }
+      if choices.plugins.isEnabled(moreImagesPlugin) {
+        FeatureNode("preview.more-images") { MoreImagesFeature() }
+      }
       if choices.plugins.isEnabled(notebookPlugin) {
         FeatureNode("preview.notebook") { FormatFeature(formats: [.notebook]) }
       }
@@ -399,6 +411,9 @@ struct ReaderFeature: Feature {
           FeatureNode("preview-formats") { Provide(Formats.self, FilePreviewRegistry()) }
           FeatureNode("formats") {
             FormatFeature(extendedImages: choices.enabled(PreviewPlugins.moreImages, host: host.id), plainTables: !choices.enabled(tablePlugin, host: host.id))
+          }
+          if choices.enabled(moreImagesPlugin, host: host.id) {
+            FeatureNode("preview.more-images") { MoreImagesFeature() }
           }
           if choices.enabled(notebookPlugin, host: host.id) {
             FeatureNode("preview.notebook") { FormatFeature(formats: [.notebook]) }
