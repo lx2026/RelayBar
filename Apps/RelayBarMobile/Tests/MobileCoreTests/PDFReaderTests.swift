@@ -230,14 +230,27 @@ private struct PDFConnection: HostConnection {
 }
 
 /// A temporary file a reader left behind, having stopped before removing it, is cleared when the cache next opens,
-/// from the folder the cache writes such files to.
+/// from the folder the cache's own writer puts such files in; a folder beside the cache's, outside what it was given,
+/// is left alone.
 @Test func aTemporaryFileLeftBehindIsClearedWhenTheCacheOpens() async throws {
   let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
   defer { try? FileManager.default.removeItem(at: root) }
   let directory = root.appending(path: "cache")
-  let left = DocumentCache.transientFolder(for: directory).appending(path: "left-behind")
-  try FileManager.default.createDirectory(at: left.deletingLastPathComponent(), withIntermediateDirectories: true)
+  let outside = root.appending(path: "transient").appending(path: "not-the-caches")
+  try FileManager.default.createDirectory(at: outside.deletingLastPathComponent(), withIntermediateDirectories: true)
+  try Data("keep".utf8).write(to: outside)
+  let cache = DocumentCache(directory: directory)
+  let key = CacheIdentity(profile: UUID(), account: "a", fingerprint: "f", path: PDFFiles.report)
+  // Over what may be kept, so the writer maps it from a temporary file.
+  let file = try await cache.load(key, files: PDFFiles(), limit: PreviewLimits.pdf, keepsAtMost: 0)
+  #expect(file.data.starts(with: Data("%PDF".utf8)))
+  let written = try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
+    .filter { $0.lastPathComponent != "v2" }
+  #expect(written.map(\.lastPathComponent) == [cache.transientFolder.lastPathComponent],
+    "the writer's folder is the cache's own, inside the folder it was given")
+  let left = cache.transientFolder.appending(path: "left-behind")
   try Data("left".utf8).write(to: left)
   _ = DocumentCache(directory: directory)
   #expect(!FileManager.default.fileExists(atPath: left.path))
+  #expect(FileManager.default.fileExists(atPath: outside.path), "nothing outside the cache's folder is cleared")
 }

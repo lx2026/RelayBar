@@ -42,11 +42,16 @@ package actor DocumentCache {
   private var records: [String: Record] = [:]
   private var generations: [UUID: UInt64] = [:]
   private let directory: URL
+  /// Where a file too large to keep is put while it is mapped: beside the cache's own `v2` folder, inside the
+  /// folder the cache was given, so the cache's clean-up of `v2` never meets it and nothing outside the cache's
+  /// folder is touched by clearing it.
+  package nonisolated let transientFolder: URL
   private let budget: Int
   private var index: URL { directory.appending(path: "index.json") }
 
   package init(directory: URL, budget: Int = 256 << 20) {
     self.directory = directory.appending(path: "v2")
+    self.transientFolder = directory.appending(path: "transient")
     self.budget = max(0, budget)
     if let data = try? Data(contentsOf: self.directory.appending(path: "index.json")),
       let saved = try? JSONDecoder().decode([String: Record].self, from: data)
@@ -54,7 +59,7 @@ package actor DocumentCache {
       records = saved
     }
     // A temporary file left by a reader that stopped before removing it.
-    try? FileManager.default.removeItem(at: Self.transientFolder(for: directory))
+    try? FileManager.default.removeItem(at: transientFolder)
     let live = Set(records.values.map { $0.name.uuidString })
     for url
       in (try? FileManager.default.contentsOfDirectory(
@@ -190,15 +195,9 @@ package actor DocumentCache {
     return file
   }
 
-  /// Where a file too large to keep is put while it is mapped: beside the cache, so the cache's own clean-up of its
-  /// folder never meets it.
-  package nonisolated static func transientFolder(for directory: URL) -> URL {
-    directory.deletingLastPathComponent().appending(path: "transient")
-  }
-
   /// `data` as a mapped temporary file, removed from the folder at once; the bytes stay readable until let go.
   private func transient(_ data: Data) throws -> Data {
-    let folder = Self.transientFolder(for: directory)
+    let folder = transientFolder
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     let url = folder.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: url) }
