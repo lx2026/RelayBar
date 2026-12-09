@@ -23,7 +23,8 @@ struct PDFReader: View {
 
   /// What stands beside the pages: the outline with the details under it when the PDF on show has one and there is
   /// room, else the details alone, as the PDF had before it had a viewer.
-  /// Retry is offered for every PDF that failed, on this Mac or a host, as the page viewer offers it for any document.
+  /// Retry is offered for a PDF that failed, on this Mac or a host, as the page viewer offers it for any document,
+  /// except one that is locked: reading it again cannot help, so Open in Default App leads there.
   static let offersRetry = true
 
   static func rail(showsRail: Bool, outline: Bool, shown: Bool, width: CGFloat) -> PDFRail {
@@ -60,9 +61,10 @@ struct PDFReader: View {
                 .allowsHitTesting(false).accessibilityHidden(true)
             }
             if let failure = model.failure, model.loaded == photo.fileStamp {
+              let retries = Self.offersRetry && !model.failureIsLocked
               WorkspaceMessage(symbol: "doc.richtext", title: PDFReaderModel.failureTitle, detail: failure) {
                 HStack(spacing: 10) {
-                  if Self.offersRetry {
+                  if retries {
                     Button("Retry") { retry += 1 }.buttonStyle(FilledButtonStyle())
                   }
                   if store.exceedsViewingLimit(photo) {
@@ -70,7 +72,7 @@ struct PDFReader: View {
                       .disabled(!store.canExport)
                   }
                   Button("Open in Default App", action: store.openSelectedInDefaultApp)
-                    .buttonStyle(FilledButtonStyle(prominent: !Self.offersRetry))
+                    .buttonStyle(FilledButtonStyle(prominent: !retries))
                     .disabled(!store.canOpenSelectedInDefaultApp)
                 }
               }
@@ -137,6 +139,8 @@ enum PDFRail { case none, details, outline }
   @Published private(set) var shown: String?
   @Published private(set) var loaded: String?
   @Published private(set) var failure: String?
+  /// True when the failure on show is a password: Retry is not offered for it.
+  @Published private(set) var failureIsLocked = false
   @Published private(set) var outline: [PDFOutlineEntry] = []
   @Published private(set) var page = 0
   /// The file on show by its id, which a change to the file leaves the same.
@@ -224,6 +228,7 @@ enum PDFRail { case none, details, outline }
     } catch {
       guard !Task.isCancelled else { return }
       failure = error.localizedDescription
+      failureIsLocked = (error as? PDFReadingFailure) == .locked
       loaded = id
       if shown != id { shown = nil; shownFile = nil }
       find.show(viewer: nil)

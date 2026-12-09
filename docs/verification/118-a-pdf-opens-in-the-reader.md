@@ -231,3 +231,9 @@ Branch `fix/item-118-review-2`, from `0427e8b`, 2026-12-08, one commit per item.
 - Item 9's handing back of bytes on the reader screen was built for the iOS SDK and not run; the reconnect is shown at the reader's level in a test.
 - Item 8 was shown with scrollers set to always shown on the scroll view in a hidden window, not through System Settings.
 - A tile's first page of a local PDF is still drawn from its path, as an image's thumbnail is (outside item 5).
+
+## After the second review
+
+- Looking at the retaken pictures, a locked PDF led with Retry, which cannot help with a password. Retry is no longer offered for a locked PDF, and Open in Default App leads there; a damaged or unreadable PDF keeps Retry. `testALockedPDFIsNotOfferedRetry` holds both. The two locked pictures were retaken.
+- The builder of the second pass reported that two retaken pictures (`find-light`, `pages-outline-light`) differed from the stored ones. Retaken again and looked at: they show the same content; the stored copies had been scaled down to 900 points wide and the retaken ones are at full size, which is the whole difference.
+- `./scripts/test.sh all` and `./scripts/test.sh parity` passed on the tree with Task 114 and this second pass together, before the Retry change; the PDF viewer's 28 tests passed after it.

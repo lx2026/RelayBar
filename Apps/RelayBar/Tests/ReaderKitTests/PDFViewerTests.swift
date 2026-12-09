@@ -225,6 +225,29 @@ final class PDFViewerTests: XCTestCase {
     XCTAssertTrue(pdfView(in: host)?.document === shown, "an unchanged PDF on show is not read again")
   }
 
+  /// A locked PDF is not offered Retry, since reading it again cannot help; one that failed for another reason is.
+  func testALockedPDFIsNotOfferedRetry() async throws {
+    QuietWindow.prepareTestProcess()
+    let (store, catalog) = try await openLibrary(["Locked.pdf": PDFFixtures.make(password: "fixture-secret"),
+                                                  "Broken.pdf": Data("not a PDF".utf8)])
+    let host = NSHostingView(rootView: ReaderRootView(store: store, modelContainer: catalog))
+    let window = QuietWindow(size: NSSize(width: 1100, height: 680), styleMask: [.titled, .fullSizeContentView])
+    window.contentView = host
+    window.orderInOffscreen()
+    defer { window.orderOut(nil); window.contentView = nil }
+    let locked = try photo("Locked.pdf", in: store), broken = try photo("Broken.pdf", in: store)
+    store.showFile(locked)
+    try await waitUntil(seconds: 10, failing: "the locked PDF fails") {
+      self.pdfView(in: host)?.model?.failure != nil && self.pdfView(in: host)?.model?.loaded == locked.fileStamp
+    }
+    XCTAssertEqual(pdfView(in: host)?.model?.failureIsLocked, true)
+    store.showFile(broken)
+    try await waitUntil(seconds: 10, failing: "the damaged PDF fails") {
+      self.pdfView(in: host)?.model?.failure != nil && self.pdfView(in: host)?.model?.loaded == broken.fileStamp
+    }
+    XCTAssertEqual(pdfView(in: host)?.model?.failureIsLocked, false)
+  }
+
   /// One PDF replacing another from a slow host, as the page viewer replaces a page: the PDF before becomes a picture
   /// that takes no clicks or keys, find lets go of it, the spinner comes after the wait, then the next PDF is on show.
   func testAPDFReplacingAPDFFromASlowHostIsHeldAsAPictureThenTheSpinner() async throws {
