@@ -80,18 +80,44 @@ public final class ReaderRemoteLink: ObservableObject {
 
     /// Returns once the session is there, starting the reader first if it has not started. Until then the views say
     /// "Connecting…"; when RelayBar offers no session they say so, as they did when the reader could open none.
+    ///
+    /// Starting the reader and waiting for its features both end when every feature has landed; a feature whose load
+    /// never returns would hold them for ever. So the wait is bounded by `connectLimit`, the time the runtime gives a
+    /// feature to stop: past it the views say RelayBar offered no session, and Retry asks again.
     public func connect() async throws {
         guard !hidden else { throw HostError(message) }
         if !isConnected { state = .connecting }
-        do { try await ensureStarted?() } catch {
+        let started = ensureStarted, runtime = runtime
+        let outcome = await Self.first(within: connectLimit, wait: connectWait) { () async -> Error? in
+            do { try await started?() } catch { return error }
+            await runtime?.settled()
+            return nil
+        }
+        if case .some(.some(let error)) = outcome {
             if state == .connecting { state = .idle }
             throw error
         }
-        await runtime?.settled()
         guard isConnected else {
             if state == .connecting { state = .unavailable(Self.noSessionMessage) }
             throw HostError(message)
         }
+    }
+
+    /// How long `connect` waits for the reader to start and its features to land.
+    var connectLimit: Duration = .seconds(20)
+    /// How `connect` waits out its limit. Tests replace it so no outcome depends on the clock.
+    var connectWait: @Sendable (Duration) async -> Void = { try? await Task.sleep(for: $0) }
+
+    /// `work`'s answer, or nil once `limit` has passed first. Work still running then goes on, and is cancelled with
+    /// the caller.
+    private static func first<Value: Sendable>(within limit: Duration, wait: @escaping @Sendable (Duration) async -> Void,
+                                               _ work: @escaping @MainActor () async -> Value) async -> Value? {
+        let race = ConnectRace<Value>()
+        let running = Task { @MainActor in race.finish(await work()) }
+        let timer = Task { await wait(limit); race.finish(nil) }
+        let value = await withTaskCancellationHandler { await race.value() } onCancel: { running.cancel() }
+        timer.cancel()
+        return value
     }
 
     /// Returns once remote features have finished loading or unloading.
@@ -173,5 +199,31 @@ extension ReaderRemoteLink: RemoteDocumentReading {
     }
     public func documentStats(source: HostSource, root: String, paths: [String]) async throws -> [HostEntry] {
         try await use { try await $0.files.documentStats(source: source, root: root, paths: paths) }
+    }
+}
+
+/// The first of a connection's answer and its limit; the other is ignored.
+private final class ConnectRace<Value: Sendable>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var outcome: Value??
+    private var waiter: CheckedContinuation<Value?, Never>?
+    func finish(_ value: Value?) {
+        let waiter: CheckedContinuation<Value?, Never>? = lock.withLock {
+            guard outcome == nil else { return nil }
+            outcome = .some(value)
+            defer { self.waiter = nil }
+            return self.waiter
+        }
+        waiter?.resume(returning: value)
+    }
+    func value() async -> Value? {
+        await withCheckedContinuation { continuation in
+            let ready: Value?? = lock.withLock {
+                if let outcome { return outcome }
+                waiter = continuation
+                return nil
+            }
+            if let ready { continuation.resume(returning: ready) }
+        }
     }
 }
