@@ -12,10 +12,9 @@ final class RemoteFileBroker {
     private var retirement: Task<Void, Never>?
     private var stopped = false
     private var servers: [String: RemoteServer] = [:]
-    private var services: [String: any RemoteFileServing] = [:]
+    /// One remote file service for every host: its SSH session keeps a master per host, at most eight.
+    private var fileService: (any RemoteFileServing)?
     private var serviceEffects = EffectScope()
-    private var serviceRetirement: Task<Void, Never>?
-    private var serviceRetirementID = UUID()
     private struct OpenLibrary {
         let session: UUID
         let sourceID: String
@@ -78,12 +77,14 @@ final class RemoteFileBroker {
         let open = Array(sessions.values)
         sessions.removeAll()
         open.forEach(retire)
-        retireServices(waitingFor: draining)
+        let service = fileService, effects = serviceEffects
+        fileService = nil
+        service?.shutdown()
         listings.removeAll(); servers.removeAll(); libraries.removeAll()
         let drains = draining
         retirement = Task {
             for drain in drains { await drain.value }
-            await serviceRetirement?.value
+            await effects.dispose()
         }
     }
     func shutdown() async { stop(); await retirement?.value }
@@ -105,49 +106,27 @@ final class RemoteFileBroker {
         servers[id] = server
         return HostSource(id: id, name: server.name)
     }
-    /// The host's service, made when first needed. At most eight are held: when all eight are idle they are retired,
-    /// and their SSH masters gone, before this host's is made; while work runs, a ninth host is busy.
-    private func service(_ sourceID: String) async throws -> any RemoteFileServing {
-        if let service = services[sourceID] { return service }
-        if services.count >= 8, activeWork == 0, serviceRetirement == nil {
-            retireServices()
-            await serviceRetirement?.value
-            guard !stopped else { throw HostError(Self.closing, reason: .ended) }
-            try Task.checkCancellation()
-            // Other calls may have started while this one waited: the limit of four is the caller's check, made again.
-            guard activeWork < 4 else { throw HostError(Self.busy, reason: .busy) }
-            // Another call may have made this host's service while this one waited.
-            if let service = services[sourceID] { return service }
-        }
-        guard serviceRetirement == nil, services.count < 8 else { throw HostError(Self.busy, reason: .busy) }
+    /// The service, made when first needed and kept until the broker stops. A host beyond the eighth with a master
+    /// evicts the least recently used idle one; a master a call holds is never evicted.
+    private func service() throws -> any RemoteFileServing {
+        if let fileService { return fileService }
+        guard !stopped else { throw HostError(Self.closing, reason: .ended) }
         let service = makeService()
         try serviceEffects.own { await service.shutdownAndWait() }
-        services[sourceID] = service
+        fileService = service
         return service
-    }
-    private func retireServices(waitingFor pending: [Task<Void, Never>] = []) {
-        let retired = serviceEffects, previous = serviceRetirement
-        let token = UUID(); serviceRetirementID = token
-        serviceEffects = EffectScope()
-        for service in services.values { service.shutdown() }
-        services.removeAll()
-        serviceRetirement = Task { [weak self] in
-            await previous?.value
-            for task in pending { await task.value }
-            await retired.dispose()
-            if self?.serviceRetirementID == token { self?.serviceRetirement = nil }
-        }
     }
 
     private var activeWork: Int { sessions.values.reduce(0) { $0 + $1.work.count } }
 
-    /// Runs `body` on the host's service as work the session owns: cancelling the caller or ending the session
-    /// cancels it. At most four run at once.
+    /// Runs `body` on the service as work the session owns: cancelling the caller or ending the session cancels it.
+    /// The host's SSH master is held for the whole call, so a call of several steps keeps one connection. At most
+    /// four run at once.
     private func run<Value>(_ session: Session, on sourceID: String,
                             _ body: @escaping @MainActor (any RemoteFileServing) async throws -> Value) async throws -> Value {
         guard activeWork < 4 else { throw HostError(Self.busy, reason: .busy) }
-        let service = try await service(sourceID)
-        return try await session.work.run("remote call") { try await body(service) }
+        let service = try service()
+        return try await session.work.run("remote call") { try await service.holding { try await body(service) } }
     }
 
     /// Runs one helper action, which needs Python 3 on the host.

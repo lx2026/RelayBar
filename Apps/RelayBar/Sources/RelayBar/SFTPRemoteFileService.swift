@@ -28,8 +28,18 @@ protocol RemoteFileServing: AnyObject, Sendable {
         update: @escaping @Sendable (RemoteUploadUpdate) -> Void
     ) async throws
     func delete(server: RemoteServer, entry: RemoteFileEntry) async throws
+    /// Runs `body` as one operation: each connection it uses is held until it returns, so that no other host's
+    /// request replaces it between steps.
+    @MainActor func holding<Value>(_ body: @MainActor () async throws -> Value) async throws -> Value
     func shutdown()
     func shutdownAndWait() async
+}
+
+extension RemoteFileServing {
+    /// A service with no shared connection has nothing to hold.
+    @MainActor func holding<Value>(_ body: @MainActor () async throws -> Value) async throws -> Value {
+        try await body()
+    }
 }
 
 /// Configuration is immutable after initialization. Each command owns separate
@@ -329,6 +339,11 @@ final class SFTPRemoteFileService: RemoteFileServing, @unchecked Sendable {
     func shutdown() {
         capabilityBox.removeAll()
         connectionSession?.shutdown()
+    }
+
+    @MainActor func holding<Value>(_ body: @MainActor () async throws -> Value) async throws -> Value {
+        guard let connectionSession else { return try await body() }
+        return try await connectionSession.holding { try await body() }
     }
 
     func shutdownAndWait() async {

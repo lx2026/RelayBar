@@ -139,6 +139,27 @@ production caller. The broker's `openSession` takes no callback and its `stop()`
     `HostOffer(open:)`'s; the same assertions on opened, closed and requested operations hold.
   - `PreviewPluginTests`: the waiting status reads "Needs SessionFiles from relay.link".
 
+**4. One SSH session for many hosts.** `RemoteFileSSHSession` keeps a master per connection identity (at most eight)
+in place of one `Master?`. A new identity beyond eight stops the least recently used master that is ready and held
+by nothing. A call holds every master it is handed, through a task-local scope opened by `holding`, until it ends, so
+the steps of a checked delete or a staged upload keep one connection and a ninth host cannot take it between them.
+Holding connects nothing early, so an operation's failures keep their own words. The broker keeps one
+`SFTPRemoteFileService`, made on first use and shut down when the broker stops, in place of a pool of eight retired
+together for a ninth host; the four-call limit and its "Remote viewer is busy. Retry shortly." (reason `busy`) are
+unchanged.
+- What changes for a person: a ninth host is served on its first call even while another host's call runs, where
+  build 44 answered "Remote viewer is busy. Retry shortly."; the hosts used most recently keep their connections.
+- Tests: `ReaderHostLifecycleTests.testANinthHostListsOnTheFirstCallWhenIdleAndAnswersBusyWhileWorkRuns` (Task 115's
+  test) became `testANinthHostIsServedOnItsFirstCallEvenWhileWorkRuns`. Removed with the behaviour they described:
+  the ninth host's busy refusal while work runs, "busy makes no service", "busy retires nothing", and "every idle
+  master is gone before the ninth starts". Kept: the ninth and the tenth host are served on the first call; added
+  that one service serves every host, that no host retires it, and that stopping the broker closes it. Which master
+  goes is now asserted at the SSH session with the fake `ssh`: `testANinthHostEvictsOnlyTheLeastRecentlyUsedMaster`
+  and `testAMasterAnOperationHoldsIsNotEvicted` (without holds the held master would be the one evicted, and the
+  test fails). The fake `sftp` answers for `shared1` to `shared9` as for `shared`.
+- Results: reader bundle 490 (17 skipped), RelayBar bundle 433 (38 skipped), 0 failures; parity 0 rows to fix;
+  `git diff --check` clean.
+
 ## Work item 5, first part: golden answers, ReaderCore and the built-in kinds
 
 Branch `feat/reader-core`, from `1f25eb1`. Built from the ReaderCore design's sections 1 and 3 (steps 0 and 1) and its

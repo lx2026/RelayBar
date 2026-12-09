@@ -1985,6 +1985,82 @@ final class SFTPRemoteFileServiceTests: XCTestCase {
         XCTAssertTrue(partialItems(in: sharedSSH.directory).isEmpty)
     }
 
+    /// One master per host, at most eight: a ninth host's master replaces the least recently used one, and only that.
+    func testANinthHostEvictsOnlyTheLeastRecentlyUsedMaster() async throws {
+        let sharedSSH = try makeSharedSSHFixture()
+        defer { sharedSSH.cleanup() }
+        let servers = (1...9).map { makeFixtureServer(host: "shared\($0)") }
+        func begins() throws -> Int {
+            try String(contentsOf: sharedSSH.logURL, encoding: .utf8)
+                .split(whereSeparator: \.isNewline).filter { $0 == "BEGIN" }.count
+        }
+        for server in servers.prefix(8) {
+            let entries = try await sharedSSH.service.list(server: server, path: "/srv/app")
+            XCTAssertEqual(entries.map(\.name), ["output", "report.txt"])
+        }
+        XCTAssertEqual(try begins(), 8)
+        XCTAssertEqual(try privateSessionDirectories(in: sharedSSH.directory).count, 8)
+        // Using the first host again leaves the second as the least recently used.
+        _ = try await sharedSSH.service.list(server: servers[0], path: "/srv/app")
+        XCTAssertEqual(try begins(), 8, "A host with a master reuses it")
+
+        _ = try await sharedSSH.service.list(server: servers[8], path: "/srv/app")
+        XCTAssertEqual(try begins(), 9)
+        try await assertEventually(seconds: 2, every: .milliseconds(20)) {
+            (try? self.privateSessionDirectories(in: sharedSSH.directory).count) == 8
+        }
+        _ = try await sharedSSH.service.list(server: servers[0], path: "/srv/app")
+        _ = try await sharedSSH.service.list(server: servers[8], path: "/srv/app")
+        XCTAssertEqual(try begins(), 9, "The first and the ninth host kept their masters")
+        _ = try await sharedSSH.service.list(server: servers[1], path: "/srv/app")
+        XCTAssertEqual(try begins(), 10, "The second host's master was the one that went")
+
+        sharedSSH.service.shutdown()
+        try await assertEventually(seconds: 2, every: .milliseconds(20)) {
+            (try? self.privateSessionDirectories(in: sharedSSH.directory).isEmpty) == true
+        }
+    }
+
+    /// A master an operation holds is never evicted, even when it is the least recently used: the ninth host takes the
+    /// next one, and the held operation keeps its connection.
+    func testAMasterAnOperationHoldsIsNotEvicted() async throws {
+        let sharedSSH = try makeSharedSSHFixture()
+        defer { sharedSSH.cleanup() }
+        let slow = makeFixtureServer(host: "sharedslow")
+        let others = (1...8).map { makeFixtureServer(host: "shared\($0)") }
+        func begins() throws -> Int {
+            try String(contentsOf: sharedSSH.logURL, encoding: .utf8)
+                .split(whereSeparator: \.isNewline).filter { $0 == "BEGIN" }.count
+        }
+        let destination = sharedSSH.directory.appendingPathComponent("held.txt")
+        let service = sharedSSH.service, entry = makeFileEntry()
+        let held = Task {
+            try await service.holding {
+                try await service.download(server: slow, entry: entry, to: destination) { _ in }
+            }
+        }
+        try await assertEventually(seconds: 2, every: .milliseconds(20)) {
+            !self.partialItems(in: sharedSSH.directory).isEmpty
+        }
+        for server in others { _ = try await service.list(server: server, path: "/srv/app") }
+        XCTAssertEqual(try begins(), 9)
+        try await assertEventually(seconds: 2, every: .milliseconds(20)) {
+            (try? self.privateSessionDirectories(in: sharedSSH.directory).count) == 8
+        }
+        let entries = try await service.list(server: slow, path: "/srv/app")
+        XCTAssertEqual(entries.map(\.name), ["output", "report.txt"])
+        XCTAssertEqual(try begins(), 9, "The held master is still there")
+        _ = try await service.list(server: others[0], path: "/srv/app")
+        XCTAssertEqual(try begins(), 10, "The least recently used idle master went instead")
+
+        held.cancel()
+        do { try await held.value; XCTFail("Expected cancellation.") } catch is CancellationError {}
+        service.shutdown()
+        try await assertEventually(seconds: 2, every: .milliseconds(20)) {
+            (try? self.privateSessionDirectories(in: sharedSSH.directory).isEmpty) == true
+        }
+    }
+
     func testMasterLossWaitsForTheNextExplicitOperationToReconnect() async throws {
         let sharedSSH = try makeSharedSSHFixture(recordsMasterPID: true)
         defer { sharedSSH.cleanup() }

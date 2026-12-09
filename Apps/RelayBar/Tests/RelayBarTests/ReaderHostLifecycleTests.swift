@@ -90,7 +90,10 @@ final class ReaderHostLifecycleTests: XCTestCase {
 
     /// With eight hosts held, a ninth is served on its first call when nothing is running: the idle eight are
     /// retired, and their SSH masters gone, first. While work runs it answers busy, and keeps the eight (Task 115).
-    func testANinthHostListsOnTheFirstCallWhenIdleAndAnswersBusyWhileWorkRuns() async throws {
+    /// Every host goes through one service, whose SSH session keeps a master per host: a ninth and a tenth host are
+    /// served on their first call even while work runs on another, and nothing is retired for them. Which master goes
+    /// for a ninth is the SSH session's choice (`RemoteFileSSHSessionTests`).
+    func testANinthHostIsServedOnItsFirstCallEvenWhileWorkRuns() async throws {
         let suite = "ReaderNinthHost.\(UUID())", defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
         let catalog = RemoteServerCatalog(defaults: defaults)
@@ -107,7 +110,7 @@ final class ReaderHostLifecycleTests: XCTestCase {
             try await session.list(sourceID: sources[index].id, path: path, openLibrary: false, recheck: false)
         }
         for index in 0..<8 { _ = try await list(index) }
-        XCTAssertEqual(made, 8)
+        XCTAssertEqual(made, 1, "One service serves every host")
 
         let running = Task { try await list(0, "/held") }
         for _ in 0..<500 {
@@ -116,30 +119,15 @@ final class ReaderHostLifecycleTests: XCTestCase {
         }
         let waiting = await gate.waiting
         XCTAssertTrue(waiting)
-        do {
-            _ = try await list(8)
-            XCTFail("A ninth host was served while work ran")
-        } catch let error as HostError {
-            XCTAssertEqual(error.message, "Remote viewer is busy. Retry shortly.")
-            XCTAssertEqual(error.reason, .busy)
-        }
-        XCTAssertEqual(made, 8, "Busy makes no service")
-        XCTAssertFalse(ledger.events.contains { $0.hasPrefix("shutdown") }, "Busy retires nothing while work runs")
+        let ninth = try await list(8)
+        XCTAssertTrue(ninth.entries.isEmpty, "The ninth host is served while work runs")
+        _ = try await list(9)
+        XCTAssertEqual(made, 1, "A tenth host joins the ninth on the same service")
+        XCTAssertFalse(ledger.events.contains { $0.hasPrefix("shutdown") }, "No host retires the service")
         await gate.release()
         _ = try await running.value
-
-        let ninth = try await list(8)
-        XCTAssertTrue(ninth.entries.isEmpty)
-        XCTAssertEqual(made, 9, "The ninth host is served on its first call")
-        let events = ledger.events
-        let ninthMade = try XCTUnwrap(events.firstIndex(of: "make 9"))
-        for number in 1...8 {
-            let closed = try XCTUnwrap(events.firstIndex(of: "closed \(number)"), "Service \(number) was retired")
-            XCTAssertLessThan(closed, ninthMade, "Every idle master is gone before the ninth starts")
-        }
-        _ = try await list(9)
-        XCTAssertEqual(made, 10, "A tenth host joins the ninth")
         await broker.shutdown()
+        XCTAssertEqual(ledger.events, ["make 1", "shutdown 1", "closed 1"], "Stopping the broker closes its one service")
     }
 
     func testAtMostFourCallsRunAtOnce() async throws {

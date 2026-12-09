@@ -1,9 +1,9 @@
 import Darwin
 import Foundation
 
-/// Owns one foreground OpenSSH multiplexing master for the reader's requests to one host.
-/// SFTP operations remain independent children; this object only removes their
-/// repeated connection and authentication setup.
+/// Owns the foreground OpenSSH multiplexing masters for the reader's requests: one per connection identity, at most
+/// `capacity` of them. A host beyond that evicts the least recently used master that no operation holds. SFTP
+/// operations remain independent children; this object only removes their repeated connection and authentication setup.
 final class RemoteFileSSHSession: @unchecked Sendable {
     private final class FileManagerBox: @unchecked Sendable {
         let value: FileManager
@@ -49,6 +49,10 @@ final class RemoteFileSSHSession: @unchecked Sendable {
         let errorBuffer: ErrorBuffer
         let children: DispatchGroup
         var isReady = false
+        /// Operations holding this master's socket; a held master is never evicted.
+        var holds = 0
+        /// When it was last handed out, for least-recently-used eviction.
+        var lastUse: UInt64 = 0
 
         private let cleanupLock = NSLock()
         private var didCleanUp = false
@@ -150,6 +154,9 @@ final class RemoteFileSSHSession: @unchecked Sendable {
 
     private struct Waiter {
         let request: WaiterRequest
+        let identity: RemoteServer.ConnectionIdentity
+        /// Whether the master is held for the caller from the moment it is handed out.
+        let holding: Bool
         let continuation: CheckedContinuation<URL, Error>
     }
 
@@ -164,7 +171,9 @@ final class RemoteFileSSHSession: @unchecked Sendable {
     private let signalProcess: @Sendable (pid_t, Int32) -> Int32
     private let errorOutputLimit: Int
 
-    private var master: Master?
+    private var masters: [RemoteServer.ConnectionIdentity: Master] = [:]
+    private let capacity: Int
+    private var useClock: UInt64 = 0
     private let children = DispatchGroup()
     private var waiters: [Waiter] = []
 
@@ -177,10 +186,12 @@ final class RemoteFileSSHSession: @unchecked Sendable {
         startupPollInterval: TimeInterval = 0.05,
         forceStopDelay: TimeInterval = 2,
         errorOutputLimit: Int = 16 * 1_024,
+        capacity: Int = 8,
         signalProcess: @escaping @Sendable (pid_t, Int32) -> Int32 = {
             Darwin.kill($0, $1)
         }
     ) {
+        self.capacity = max(1, capacity)
         self.executableURL = executableURL
         self.fileManager = fileManager
         self.temporaryDirectory = temporaryDirectory ?? fileManager.temporaryDirectory
@@ -193,12 +204,45 @@ final class RemoteFileSSHSession: @unchecked Sendable {
     }
 
     deinit {
-        if let master {
+        for master in masters.values {
             master.stop(forceAfter: forceStopDelay, signalProcess: signalProcess)
         }
     }
 
+    /// The masters one operation has been handed, held until it ends.
+    private final class Holds: @unchecked Sendable {
+        private let lock = NSLock()
+        private var taken: [(RemoteServer.ConnectionIdentity, URL)] = []
+        func add(_ identity: RemoteServer.ConnectionIdentity, _ socket: URL) {
+            lock.lock(); taken.append((identity, socket)); lock.unlock()
+        }
+        func drain() -> [(RemoteServer.ConnectionIdentity, URL)] {
+            lock.lock(); defer { taken.removeAll(); lock.unlock() }
+            return taken
+        }
+    }
+    @TaskLocal private static var holds: Holds?
+
+    /// Runs `body` as one operation: every master it is handed is held until it returns, so that no other host evicts
+    /// it between the operation's steps. Nothing connects until the operation asks.
+    @MainActor func holding<Value>(_ body: @MainActor () async throws -> Value) async throws -> Value {
+        let holds = Holds()
+        defer {
+            let taken = holds.drain()
+            queue.async { [self] in for (identity, socket) in taken { release(identity, socket: socket) } }
+        }
+        return try await Self.$holds.withValue(holds) { try await body() }
+    }
+
+    /// The host's master socket, held for the operation that asks, if one is running.
     func controlSocket(for server: RemoteServer) async throws -> URL {
+        guard let holds = Self.holds else { return try await controlSocket(for: server, holding: false) }
+        let socket = try await controlSocket(for: server, holding: true)
+        holds.add(server.connectionIdentity, socket)
+        return socket
+    }
+
+    private func controlSocket(for server: RemoteServer, holding: Bool) async throws -> URL {
         let request = WaiterRequest()
         return try await withTaskCancellationHandler {
             try Task.checkCancellation()
@@ -208,11 +252,15 @@ final class RemoteFileSSHSession: @unchecked Sendable {
                     enqueue(
                         server: server,
                         request: request,
+                        holding: holding,
                         continuation: continuation
                     )
                 }
             }
-            try Task.checkCancellation()
+            do { try Task.checkCancellation() } catch {
+                if holding { queue.async { [self] in release(server.connectionIdentity, socket: socket) } }
+                throw error
+            }
             return socket
         } onCancel: { [self, request] in
             request.cancel()
@@ -227,7 +275,8 @@ final class RemoteFileSSHSession: @unchecked Sendable {
     /// process termination callback without blocking the main actor.
     func shutdown() {
         queue.sync { [self] in
-            retireCurrentMaster(error: CancellationError())
+            for identity in Array(masters.keys) { retire(identity, error: CancellationError()) }
+            resumeAllWaiters(throwing: CancellationError())
         }
     }
 
@@ -257,6 +306,7 @@ final class RemoteFileSSHSession: @unchecked Sendable {
     private func enqueue(
         server: RemoteServer,
         request: WaiterRequest,
+        holding: Bool,
         continuation: CheckedContinuation<URL, Error>
     ) {
         if request.isCancelled {
@@ -264,12 +314,15 @@ final class RemoteFileSSHSession: @unchecked Sendable {
             return
         }
         let identity = server.connectionIdentity
-        if let master, master.identity == identity {
+        let waiter = Waiter(request: request, identity: identity, holding: holding, continuation: continuation)
+        if let master = masters[identity] {
             if
                 master.isReady,
                 master.process.isRunning,
                 fileManager.fileExists(atPath: master.socket.path)
             {
+                touch(master)
+                if holding { master.holds += 1 }
                 continuation.resume(returning: master.socket)
                 return
             }
@@ -277,30 +330,45 @@ final class RemoteFileSSHSession: @unchecked Sendable {
                 // A ready master whose process or socket disappeared is stale.
                 // The user action that discovered that state owns the restart;
                 // termination itself never creates a reconnect loop.
-                self.master = nil
+                masters[identity] = nil
                 master.stop(
                     forceAfter: forceStopDelay,
                     signalProcess: signalProcess
                 )
-                waiters.append(
-                    Waiter(request: request, continuation: continuation)
-                )
+                waiters.append(waiter)
                 startMaster(for: server)
                 return
             }
-            waiters.append(
-                Waiter(request: request, continuation: continuation)
-            )
+            waiters.append(waiter)
             return
         }
 
-        if master != nil {
-            retireCurrentMaster(error: CancellationError())
-        }
-        waiters.append(
-            Waiter(request: request, continuation: continuation)
-        )
+        evictForNewMaster()
+        waiters.append(waiter)
         startMaster(for: server)
+    }
+
+    /// Makes room for one more master: the least recently used ones that are ready and held by nothing are stopped
+    /// until fewer than `capacity` remain. A master still starting or in use is kept, so the count may pass
+    /// `capacity` for a while; `release` trims it again.
+    private func evictForNewMaster() {
+        while masters.count >= capacity, let idle = masters.values
+            .filter({ master in master.isReady && master.holds == 0 && !waiters.contains { $0.identity == master.identity } })
+            .min(by: { $0.lastUse < $1.lastUse }) {
+            masters[idle.identity] = nil
+            idle.stop(forceAfter: forceStopDelay, signalProcess: signalProcess)
+        }
+    }
+
+    private func touch(_ master: Master) {
+        useClock += 1
+        master.lastUse = useClock
+    }
+
+    private func release(_ identity: RemoteServer.ConnectionIdentity, socket: URL) {
+        guard let master = masters[identity], master.socket == socket, master.holds > 0 else { return }
+        master.holds -= 1
+        if masters.count > capacity { evictForNewMaster() }
     }
 
     private func cancelWaiter(_ request: WaiterRequest) {
@@ -336,8 +404,9 @@ final class RemoteFileSSHSession: @unchecked Sendable {
                 }
             }
 
+            let identity = server.connectionIdentity
             let master = Master(
-                identity: server.connectionIdentity,
+                identity: identity,
                 process: process,
                 directory: locations.directory,
                 socket: locations.socket,
@@ -368,30 +437,31 @@ final class RemoteFileSSHSession: @unchecked Sendable {
                     )
                 }
             }
-            self.master = master
+            masters[identity] = master
+            touch(master)
 
             do {
                 try process.run()
             } catch {
-                self.master = nil
+                masters[identity] = nil
                 master.cleanupAfterLaunchFailure(fileManager: fileManager)
-                resumeWaiters(throwing: error)
+                resumeWaiters(for: identity, throwing: error)
                 return
             }
             pollForReadiness(master: master, attempt: 0)
         } catch {
-            resumeWaiters(throwing: error)
+            resumeWaiters(for: server.connectionIdentity, throwing: error)
         }
     }
 
     private func pollForReadiness(master: Master, attempt: Int) {
-        guard self.master === master else { return }
+        guard masters[master.identity] === master else { return }
         if
             master.process.isRunning,
             fileManager.fileExists(atPath: master.socket.path)
         {
             master.isReady = true
-            resumeWaiters(returning: master.socket)
+            resumeWaiters(for: master.identity, returning: master.socket)
             return
         }
         if !master.process.isRunning {
@@ -399,8 +469,8 @@ final class RemoteFileSSHSession: @unchecked Sendable {
             return
         }
         guard attempt < startupPollCount else {
-            self.master = nil
-            resumeWaiters(throwing: RemoteFileError.connectionSessionUnavailable)
+            masters[master.identity] = nil
+            resumeWaiters(for: master.identity, throwing: RemoteFileError.connectionSessionUnavailable)
             master.stop(forceAfter: forceStopDelay, signalProcess: signalProcess)
             return
         }
@@ -411,11 +481,12 @@ final class RemoteFileSSHSession: @unchecked Sendable {
 
     private func masterDidExit(_ master: Master, status: Int32) {
         let errorOutput = master.cleanupAfterExit(fileManager: fileManager)
-        guard self.master === master else { return }
-        self.master = nil
-        guard !master.isReady || !waiters.isEmpty else { return }
+        guard masters[master.identity] === master else { return }
+        masters[master.identity] = nil
+        guard !master.isReady || waiters.contains(where: { $0.identity == master.identity }) else { return }
         let message = SFTPRemoteFileService.friendlyMessage(from: errorOutput)
         resumeWaiters(
+            for: master.identity,
             throwing: RemoteFileError.commandFailed(
                 status == 0 && message == "The remote operation failed."
                     ? "The SSH connection closed before it was ready."
@@ -424,25 +495,33 @@ final class RemoteFileSSHSession: @unchecked Sendable {
         )
     }
 
-    private func retireCurrentMaster(error: Error) {
-        guard let master else {
-            resumeWaiters(throwing: error)
-            return
-        }
-        self.master = nil
-        resumeWaiters(throwing: error)
+    private func retire(_ identity: RemoteServer.ConnectionIdentity, error: Error) {
+        resumeWaiters(for: identity, throwing: error)
+        guard let master = masters.removeValue(forKey: identity) else { return }
         master.stop(forceAfter: forceStopDelay, signalProcess: signalProcess)
     }
 
-    private func resumeWaiters(returning socket: URL) {
-        let pending = waiters
-        waiters.removeAll()
+    private func resumeWaiters(for identity: RemoteServer.ConnectionIdentity, returning socket: URL) {
+        let pending = waiters.filter { $0.identity == identity }
+        waiters.removeAll { $0.identity == identity }
+        if let master = masters[identity], !pending.isEmpty {
+            touch(master)
+            master.holds += pending.filter(\.holding).count
+        }
         for waiter in pending {
             waiter.continuation.resume(returning: socket)
         }
     }
 
-    private func resumeWaiters(throwing error: Error) {
+    private func resumeWaiters(for identity: RemoteServer.ConnectionIdentity, throwing error: Error) {
+        let pending = waiters.filter { $0.identity == identity }
+        waiters.removeAll { $0.identity == identity }
+        for waiter in pending {
+            waiter.continuation.resume(throwing: error)
+        }
+    }
+
+    private func resumeAllWaiters(throwing error: Error) {
         let pending = waiters
         waiters.removeAll()
         for waiter in pending {

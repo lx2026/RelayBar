@@ -167,7 +167,7 @@ case "$host" in
 esac
 
 case "$host" in
-    listing|shared)
+    listing|shared|shared[0-9])
         case "$command" in
         get*)
             mkdir -p "$(dirname "$local_path")"
