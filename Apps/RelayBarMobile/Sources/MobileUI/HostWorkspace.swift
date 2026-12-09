@@ -68,8 +68,8 @@ struct HostWorkspace: View, WorkspaceViews {
   @ObservedObject var thumbnailBudget: ServicePort<Int>
   /// What the plugins placed in the host's realm declare: the kinds of its files, whether it saves data.
   @ObservedObject var place: PlaceCatalog
-  /// Pinned Places while its node runs in the host's realm.
-  @ObservedObject var pinnedPlaces: ServicePort<PinnedPlacesReader>
+  /// Whether the network is costly, which the thumbnail limit follows where the place saves data.
+  @ObservedObject var transfers: TransferPolicy
   let profile: Profile
   @ObservedObject var profiles: PreferenceStore<Preferences>
   let switchService: (Profile, Route) -> Void
@@ -117,7 +117,7 @@ struct HostWorkspace: View, WorkspaceViews {
     appearance = core.runtime.port(PaperSurface.self, realm: profile.realm)
     thumbnailBudget = core.runtime.port(ThumbnailLimit.self, realm: profile.realm)
     place = core.catalog(for: profile)
-    pinnedPlaces = core.runtime.port(PinnedPlaces.self, realm: profile.realm)
+    transfers = core.transferPolicy
     self.core = core
     self.profile = profile
     self.profiles = profiles
@@ -144,7 +144,9 @@ struct HostWorkspace: View, WorkspaceViews {
   }
   var state: HostState { states.values[profile.id] ?? .connecting }
   var visits: [Visit] { profiles.value.history.filter { $0.profile == profile.id && !ReaderReservedNames.isReserved(path: $0.path) } }
-  var pinned: [Place] { pinnedPlaces.value?.places ?? [] }
+  /// The host's saved pinned places, where a plugin placed for the host lists them: read from the saved places, as
+  /// build 44 read them, so the list is right on the first paint and does not wait for a node to load.
+  var pinned: [Place] { canPin ? profiles.value.places(for: profile.id) : [] }
   var canPin: Bool { place.canPin }
   /// The kinds of this host's files, as its realm's plugins declare them from the moment the tree places them.
   var kinds: PlaceKinds { place.kinds }
@@ -472,8 +474,10 @@ struct HostWorkspace: View, WorkspaceViews {
       push(.recent(visit))
     }
   }
+  /// The node's budget once it runs; before, the same answer from what the place declares, so a list's first paint on
+  /// a costly network starts no thumbnail fetch where the place saves data.
   var thumbnailLimit: Int {
-    thumbnailBudget.value ?? DocumentCache.thumbnailSourceLimit
+    thumbnailBudget.value ?? TransferPolicy.thumbnailLimit(savesData: savesData, costly: transfers.costly)
   }
   var pins: [ServiceAddress] {
     guard core.runtime.service(PinnedServices.self, realm: profile.realm) == true else { return [] }

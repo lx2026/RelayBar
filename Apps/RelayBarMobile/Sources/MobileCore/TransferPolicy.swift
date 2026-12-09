@@ -8,7 +8,8 @@ import Network
   private let monitor = NWPathMonitor()
   let changes = PassthroughSubject<Void, Never>()
   private var previous: NWPath?
-  @Published package private(set) var costly = false
+  /// Set by the path monitor; tests set it to stand for a costly network.
+  @Published package internal(set) var costly = false
   init() {
     monitor.pathUpdateHandler = { [weak self] path in
       let costly = Self.restrict(
@@ -57,14 +58,33 @@ package struct MediaSource: Sendable {
   }
 }
 
-/// Data Saver: a smaller thumbnail budget on a costly network, and the policy a host's files and file search read
-/// as an optional need.
+package let dataSaverPlugin = PluginDescriptor(
+  id: "data-saver", title: "Data Saver", summary: "Reduce remote data use.", symbol: "leaf", isOnByDefault: true,
+  group: "Network")
+
+extension MobilePlugin {
+  /// Data Saver: the realm saves data, which holds transfers back on a costly network, gives no thumbnails there and
+  /// defers the file index; its node follows the network for the thumbnail budget.
+  static let dataSaver = MobilePlugin(dataSaverPlugin, declares: [.declare(MobileDeclarations.SavesData.self, true)]) {
+    place in [FeatureNode("thumbnail-budget") { ThumbnailPolicyFeature(policy: place.policy) }]
+  }
+}
+
+extension TransferPolicy {
+  /// The largest file a host's thumbnail is made from: none on a costly network while the place saves data. Known from
+  /// what the place declares, so a list's first paint starts no thumbnail fetch on a costly network.
+  package static func thumbnailLimit(savesData: Bool, costly: Bool) -> Int {
+    savesData && costly ? 0 : DocumentCache.thumbnailSourceLimit
+  }
+}
+
+/// Data Saver's node: the thumbnail budget, following the network.
 struct ThumbnailPolicyFeature: Feature {
   @Constant var policy: TransferPolicy
   @Offer(ThumbnailLimit.self) var limit
   func run(_ context: FeatureContext) async throws {
     let subscription = policy.$costly.removeDuplicates().sink { costly in
-      limit.set(costly ? 0 : DocumentCache.thumbnailSourceLimit)
+      limit.set(TransferPolicy.thumbnailLimit(savesData: true, costly: costly))
     }
     try context.effect("Thumbnail path monitor", cancel: { subscription.cancel() }) {}
   }

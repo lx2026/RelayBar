@@ -1,3 +1,4 @@
+import Composition
 import Foundation
 import Network
 import RelayWebRoutes
@@ -114,4 +115,20 @@ import WebKit
     return action.targetFrame?.isMainFrame == true && action.request.url == handler.scheme.mainURL
       ? .allow : .cancel
   }
+}
+
+package let scriptsPlugin = PluginDescriptor(
+  id: "html-scripts", title: "HTML Scripts", summary: "Run scripts in HTML files.",
+  symbol: "chevron.left.forwardslash.chevron.right", isOnByDefault: true, group: "Previews")
+
+package enum HTMLScripts: ServiceKey { package typealias Value = Bool }
+/// HTML Scripts: lets the reader run a page's scripts in this realm.
+struct HTMLScriptsFeature: Feature {
+  @Offer(HTMLScripts.self) var scripts
+  func run(_ context: FeatureContext) async throws { scripts.set(true) }
+}
+
+extension MobilePlugin {
+  /// HTML Scripts: the reader runs a page's scripts where it is on, for the app and for each host.
+  static let htmlScripts = MobilePlugin(scriptsPlugin) { _ in [FeatureNode("reader.scripts") { HTMLScriptsFeature() }] }
 }

@@ -496,14 +496,14 @@ private struct FakeConnection: HostConnection {
     #expect(core.runtime.service(Formats.self)?.descriptor(for: "report.ipynb") != nil)
     #expect(core.runtime.service(Formats.self)?.descriptor(for: "report.tsv") != nil)
     #expect(core.runtime.contributions(Pages.self).entries.count == 6)
-    #expect(core.runtime.service(PaperSurface.self) == .paper)
+    #expect(PaperAppearance.form(core.runtime.placements) == .paper)
     #expect(core.runtime.service(Formats.self)?.descriptor(for: "file.json") != nil)
     try prefs.update { value in
       for option in MobileComposition.plugins { value.plugins.set(option, enabled: false) }
     }
     await core.runtime.settled()
-    #expect(core.runtime.service(PaperSurface.self) == .standard)
-    #expect(core.runtime.service(PinnedPlaces.self, realm: profile.realm) == nil)
+    #expect(PaperAppearance.form(core.runtime.placements) == .standard)
+    #expect(!core.declarations(for: profile).declares(MobileDeclarations.PinsPlaces.self))
     #expect(!locations.entries.contains { $0.id == "prompt" })
     #expect(!actions.entries.contains { $0.id == "favourite" })
     #expect(core.runtime.service(ThumbnailLimit.self, realm: profile.realm) == nil)

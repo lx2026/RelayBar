@@ -139,3 +139,16 @@ struct PinFeature: Feature {
         }), order: LocationOrder.pinned)
   }
 }
+
+extension MobilePlugin {
+  /// Localhost Compatibility: a website that requires localhost opens through the exact-localhost route.
+  static let localhost = MobilePlugin(localhostPlugin) { _ in
+    [FeatureNode("exact-localhost") { RouteFeature(route: .localhost) }]
+  }
+  /// Pinned Websites: websites kept on Home and in Open Location, with their pictures.
+  static let pinnedWebsites = MobilePlugin(pinsPlugin, declares: [.declare(MobileDeclarations.PinsWebsites.self, true)]) {
+    place in
+    guard let host = place.host else { return [] }
+    return [FeatureNode("services.pins") { PinFeature(profile: host, preferences: place.preferences) }]
+  }
+}

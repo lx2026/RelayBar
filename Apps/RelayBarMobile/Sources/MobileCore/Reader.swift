@@ -91,7 +91,8 @@ package struct ReadDocument: Identifiable, Sendable {
   package var changed = false
   package var position = ReadingPosition()
 
-  package init(path: String, format: Format, file: CachedFile, title: String, kinds: KindCatalog = BuiltInKinds.catalog) {
+  /// `kinds` is the catalog of the mounted reader plugins, which says what the format's kind shows.
+  package init(path: String, format: Format, file: CachedFile, title: String, kinds: KindCatalog) {
     self.path = path; self.format = format; self.file = file; self.title = title
     kind = kinds.facts(format.kind)
   }
@@ -103,33 +104,37 @@ package struct ReadDocument: Identifiable, Sendable {
 
 package enum Format: String, CaseIterable, Sendable {
   case markdown, text, json, image, html, video, notebook, table, pdf
-  /// The kind this format is, in the catalog of built-in kinds every answer below is read from.
+  /// The kind this format is. Every answer below is read from the catalog of the mounted reader plugins it is given.
   package var kind: FileKindID { FileKindID(rawValue: rawValue) }
-  package var definition: FileKindDefinition { BuiltInKinds.catalog.definition(kind) }
+  package func definition(in kinds: KindCatalog) -> FileKindDefinition { kinds.definition(kind) }
   /// The viewer that shows a file of this format, as its kind declares; switched over wherever the reader differs by it.
-  package var viewer: ReaderViewer { ReaderViewer(definition.viewer) ?? .page }
+  package func viewer(in kinds: KindCatalog) -> ReaderViewer { ReaderViewer(definition(in: kinds).viewer) ?? .page }
   /// The most of this format kept in the offline cache, when less than what it may read.
-  package var offlineLimit: Int? { BuiltInKinds.viewer(for: kind).remote.keepsOfflineAtMost }
+  package func offlineLimit(in kinds: KindCatalog) -> Int? {
+    BuiltInKinds.viewer(for: kind, in: kinds).remote.keepsOfflineAtMost
+  }
   package static func isDocument(_ name: String) -> Bool {
     let ext = (name as NSString).pathExtension.lowercased()
     return BuiltInKinds.markdown.extensions.contains(ext) || BuiltInKinds.text.extensions.contains(ext)
   }
-  var descriptor: PreviewDescriptor { descriptor(.all(BuiltInKinds.catalog)) }
   /// Its registration in a place: the kind's extensions with the additions on there, its title, and its viewer's limit
   /// for it.
   func descriptor(_ place: PlaceKinds) -> PreviewDescriptor {
     .init(
-      id: rawValue, title: definition.title,
+      id: rawValue, title: definition(in: place.catalog).title,
       extensions: place.extensions(of: kind),
-      maximumBytes: BuiltInKinds.viewer(for: kind).limits.maximumBytes[kind] ?? Int64(PreviewLimits.document))
+      maximumBytes: BuiltInKinds.viewer(for: kind, in: place.catalog).limits.maximumBytes[kind]
+        ?? Int64(PreviewLimits.document))
   }
 
   func render(
-    path: String, file: CachedFile, token: String = UUID().uuidString, form: HouseForm? = nil, sourcePositions: Bool = true
+    path: String, file: CachedFile, kinds: KindCatalog, token: String = UUID().uuidString, form: HouseForm? = nil,
+    sourcePositions: Bool = true
   ) async throws
     -> ReadDocument
   {
-    var doc = ReadDocument(path: path, format: self, file: file, title: (path as NSString).lastPathComponent)
+    var doc = ReadDocument(
+      path: path, format: self, file: file, title: (path as NSString).lastPathComponent, kinds: kinds)
     if self == .video { return doc }
     // A PDF is opened by the shared reader where it is shown, which says there if it is locked or damaged.
     if self == .pdf { return doc }
@@ -205,7 +210,7 @@ package struct AssetFolder: Sendable {
     guard !ReaderReservedNames.isReserved(path: relative), !ReaderReservedNames.isReserved(path: target), target.hasPathPrefix("/"), !target.pathParts().contains("..") else {
       throw CompositionError("Invalid asset path.")
     }
-    return try await files.read(target, limit: Int(Format.image.descriptor.maximumBytes))
+    return try await files.read(target, limit: Int(BuiltInKinds.imageLimit))
   }
 }
 
@@ -278,7 +283,7 @@ struct ReadRequest {
     } else {
       entry = try await cache.load(
         key, files: files, limit: Int(descriptor.maximumBytes),
-        keepsAtMost: Format(rawValue: descriptor.id)?.offlineLimit, held: holding)
+        keepsAtMost: Format(rawValue: descriptor.id)?.offlineLimit(in: placeKinds.catalog), held: holding)
     }
     let preview = try await registry.open(
       filename: path, bytes: Int64(entry.data.count),
@@ -337,7 +342,7 @@ struct ReadRequest {
         .init(
           profile: profile.id, path: path, title: doc.title,
           plainTable: descriptor.id == "text"
-            && Format.table.descriptor.extensions.contains(
+            && Format.table.descriptor(.all(placeKinds.catalog)).extensions.contains(
               (path as NSString).pathExtension.lowercased())
             ? true : nil, excerpt: doc.excerpt,
           date: Date(), stamp: entry.stamp, position: doc.position))

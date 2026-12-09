@@ -12,9 +12,10 @@ package let deletePlugin = PluginDescriptor(
   summary: "Delete a file with five seconds to undo.", symbol: "trash", isOnByDefault: false,
   group: "Files")
 
-package func canFollow(_ path: String) -> Bool {
+/// Whether Log Follow offers to follow a file: a text file, as the catalog of the mounted reader plugins names text.
+package func canFollow(_ path: String, kinds: KindCatalog) -> Bool {
   let ext = (path as NSString).pathExtension.lowercased()
-  return Format.text.descriptor.extensions.contains(ext)
+  return Format.text.descriptor(.all(kinds)).extensions.contains(ext)
     || ["out", "err", "text", "md", "json", "csv", "tsv"].contains(ext)
 }
 struct DeleteFeature: Feature {
@@ -37,6 +38,7 @@ struct DeleteFeature: Feature {
 struct LogFeature: Feature {
   /// The page it gives, which follows a growing file.
   static let page = "log"
+  @Constant var kinds: KindCatalog
   @Contribute(ReaderKeys.FileActions.self) var actions
   @Contribute(Pages.self) var pages
   func run(_ context: FeatureContext) async throws {
@@ -46,7 +48,7 @@ struct LogFeature: Feature {
         id: "follow", placements: [.mobileFileMenu(order: FileMenuOrder.follow)], title: { _ in "Follow log" },
         isVisible: { action in
           guard case .file(let file)? = action.target else { return false }
-          return canFollow(FileActionContext.Target.file(file).path)
+          return canFollow(FileActionContext.Target.file(file).path, kinds: kinds)
         }
       ) { action in
         try context.checkActive()
@@ -116,4 +118,13 @@ package struct LogCursor: Sendable {
       append(snapshot, reset: true)
     }
   }
+}
+
+extension MobilePlugin {
+  /// Log Follow: a file menu item that follows a growing text file on the log page it gives.
+  static let logFollow = MobilePlugin(logPlugin, declares: [.declare(MobileDeclarations.Pages.self, LogFeature.page)]) { place in
+    [FeatureNode("pages.follow") { LogFeature(kinds: place.kinds) }]
+  }
+  /// Delete with Undo: a file menu item that deletes with five seconds to undo.
+  static let deleteWithUndo = MobilePlugin(deletePlugin) { _ in [FeatureNode("actions.remove") { DeleteFeature() }] }
 }

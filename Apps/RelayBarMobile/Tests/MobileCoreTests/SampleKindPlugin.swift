@@ -15,6 +15,11 @@ enum SampleKindPlugin {
   static let addedExt = "smpx"
   static let addition = KindAddition(id: "test-sample-addition", kind: "image", extensions: [addedExt])
   static let plugin = ReaderPlugin(shared: ReaderExtension(id: "test-sample", kinds: [kind], additions: [addition]))
+  /// An extension a second test-only plugin adds to the text kind, always on: a file of it opens as text only where
+  /// the reader asks the catalog of the plugins it mounts.
+  static let textExt = "smpt"
+  static let textPlugin = ReaderPlugin(shared: ReaderExtension(
+    id: "test-sample-text", additions: [KindAddition(id: "test-sample-text", kind: "text", extensions: [textExt])]))
 
   /// The production sources that name the plugin, its kind or its extension; empty when none does.
   static func productionFilesNamingIt(sources: URL) throws -> [String] {
@@ -24,7 +29,7 @@ enum SampleKindPlugin {
     #expect(!files.isEmpty)
     return try files.filter { url in
       let text = try String(contentsOf: url, encoding: .utf8)
-      return ["test-sample", "\"\(ext)\"", "\"\(addedExt)\"", "SampleKindPlugin"].contains { text.contains($0) }
+      return ["test-sample", "\"\(ext)\"", "\"\(addedExt)\"", "\"\(textExt)\"", "SampleKindPlugin"].contains { text.contains($0) }
     }.map(\.lastPathComponent)
   }
 }

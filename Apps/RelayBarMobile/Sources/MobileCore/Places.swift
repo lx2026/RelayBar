@@ -29,7 +29,8 @@ extension Preferences {
     favourites = nil
   }
 
-  /// The host's pinned places, as Pinned Places keeps them; shown and searched only where its node runs.
+  /// The host's pinned places, as Pinned Places keeps them; listed and searched only where a plugin placed for the host
+  /// declares `PinsPlaces`.
   package func places(for host: UUID) -> [Place] {
     (pinnedPlaces?[host] ?? []).filter { $0.path != homeFolders?[host] && !ReaderReservedNames.isReserved(path: $0.path) }
   }

@@ -112,11 +112,12 @@ package enum BuiltInKinds {
   package static let plugins: [ReaderPlugin] = extensions.map { ReaderPlugin(shared: $0) }
   static let viewers: [FileViewerDefinition] = [pageViewer, imageViewer, videoViewer, pdfViewer]
 
-  package static let catalog = KindCatalog(extensions: extensions)
+  /// The most of an image a page's asset may read: the image viewer's own limit.
+  static let imageLimit = imageViewer.limits.maximumBytes["image"] ?? Int64(PreviewLimits.original)
 
-  /// The viewer that shows a kind; the page for a kind no viewer names.
-  static func viewer(for kind: FileKindID) -> FileViewerDefinition {
-    let id = catalog.definition(kind).viewer
+  /// The viewer that shows a kind in the catalog of the mounted reader plugins; the page for a kind no viewer names.
+  static func viewer(for kind: FileKindID, in kinds: KindCatalog) -> FileViewerDefinition {
+    let id = kinds.definition(kind).viewer
     return viewers.first { $0.id == id } ?? pageViewer
   }
 }

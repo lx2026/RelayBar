@@ -538,10 +538,10 @@
         // limit (Task 118). The PDFs are made here; the Mac draws the pages as pictures.
         for pad in [false, true] {
           let prefix = pad ? "Pad" : ""
-          let report = ReaderPDF.document(path: DemoHost.folder + "/harbour-report.pdf", data: PDFFixtures.make())
+          let report = ReaderPDF.document(path: DemoHost.folder + "/harbour-report.pdf", data: PDFFixtures.make(), kinds: core.kinds)
           let locked = ReaderPDF.document(
-            path: DemoHost.folder + "/harbour-locked.pdf", data: PDFFixtures.make(password: "fixture"))
-          let large = ReaderPDF.document(path: DemoHost.folder + "/harbour-chart.pdf", data: Data())
+            path: DemoHost.folder + "/harbour-locked.pdf", data: PDFFixtures.make(password: "fixture"), kinds: core.kinds)
+          let large = ReaderPDF.document(path: DemoHost.folder + "/harbour-chart.pdf", data: Data(), kinds: core.kinds)
           for (name, doc) in [("PDF", report), ("PDFFind", report), ("PDFOutline", report), ("PDFLocked", locked),
                               ("PDFTooLarge", large)] {
             let model = ReaderPDF()

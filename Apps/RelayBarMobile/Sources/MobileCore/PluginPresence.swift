@@ -4,21 +4,92 @@ import Foundation
 import HouseStyle
 import ReaderCore
 
-/// What a plugin's nodes declare they give a host's realm, besides the reader's kinds and Paper Appearance's form. The
-/// tree places each declaration with its plugin; a screen or feature asks the realm's catalog, never a plugin by name.
+/// Capabilities a plugin may declare for a host's realm, besides the reader's kinds and Paper Appearance's form. Each
+/// names what the place does, not who does it: any plugin may declare any of them in its own file (`MobilePlugin`), the
+/// tree places what it declares with it, and a screen or feature asks the realm's catalog and gets the same answer
+/// whichever plugin gave it. While a plugin's nodes are mounted its declarations count, whatever phase its nodes are
+/// in; the Plugins screens report them as in effect beside each node's status. New capabilities of this kind are not
+/// added for one plugin's sake (`docs/system-specs/shared/composition.md`).
 package enum MobileDeclarations {
   /// A page kind the plugin gives a host's workspace, such as the log page.
-  package enum Pages: DeclarationKey { package typealias Value = String }
-  /// The realm saves data: thumbnails wait, the file index is built when a search asks for it.
-  package enum SavesData: DeclarationKey { package typealias Value = Bool }
+  package enum Pages: DeclarationKey {
+    package typealias Value = String
+    package static func describe(_ value: String) -> String { "Gives the \(value) page" }
+  }
+  /// The realm saves data: on a costly network transfers are held back and thumbnails wait, a folder's title says so,
+  /// and the file index is built when a search asks for it.
+  package enum SavesData: DeclarationKey {
+    package typealias Value = Bool
+    package static func describe(_ value: Bool) -> String { "Saves data" }
+  }
   /// Websites on other machines on the host's network open through the host.
-  package enum ReachesOtherMachines: DeclarationKey { package typealias Value = Bool }
+  package enum ReachesOtherMachines: DeclarationKey {
+    package typealias Value = Bool
+    package static func describe(_ value: Bool) -> String { "Opens other machines" }
+  }
   /// Pinned websites keep their pictures.
-  package enum PinsWebsites: DeclarationKey { package typealias Value = Bool }
-  /// Folders and files can be pinned to Places, and pinned folders are indexed for search.
-  package enum PinsPlaces: DeclarationKey { package typealias Value = Bool }
+  package enum PinsWebsites: DeclarationKey {
+    package typealias Value = Bool
+    package static func describe(_ value: Bool) -> String { "Keeps pinned websites" }
+  }
+  /// Folders and files can be pinned to Places, the saved pinned places are listed, and pinned folders are indexed
+  /// for search.
+  package enum PinsPlaces: DeclarationKey {
+    package typealias Value = Bool
+    package static func describe(_ value: Bool) -> String { "Lists pinned places" }
+  }
   /// The host's files are indexed by name for search.
-  package enum IndexesFiles: DeclarationKey { package typealias Value = Bool }
+  package enum IndexesFiles: DeclarationKey {
+    package typealias Value = Bool
+    package static func describe(_ value: Bool) -> String { "Indexes files" }
+  }
+}
+
+/// Where a mobile plugin's nodes go and what they are made from: the app's root (no host) or one host's realm.
+package struct MobilePluginPlace {
+  /// The host whose realm this is; nil at the app's root.
+  package let host: Profile?
+  /// The choices the tree is being built from.
+  package let choices: Preferences
+  let preferences: PreferenceStore<Preferences>
+  let pins: PreferenceStore<[String: Identity]>
+  let policy: TransferPolicy
+  let searchDirectory: URL
+  /// The catalog of the mounted reader plugins.
+  let kinds: KindCatalog
+}
+
+/// One switchable part of the mobile app, written in its own file: its descriptor, what it declares wherever it is
+/// placed, and the nodes it mounts (with any fallback mounted while it is off). The tree only says where each plugin
+/// goes; nothing outside the plugin's file writes its declarations.
+package struct MobilePlugin {
+  package let descriptor: PluginDescriptor
+  /// What it declares in every place it is placed: known when the tree is planned, before any node loads.
+  package let declares: [PluginDeclaration]
+  let nodes: @MainActor (MobilePluginPlace) -> [FeatureNode]
+  let fallback: @MainActor (MobilePluginPlace) -> [FeatureNode]
+
+  package init(
+    _ descriptor: PluginDescriptor, declares: [PluginDeclaration] = [],
+    nodes: @escaping @MainActor (MobilePluginPlace) -> [FeatureNode],
+    fallback: @escaping @MainActor (MobilePluginPlace) -> [FeatureNode] = { _ in [] }
+  ) {
+    self.descriptor = descriptor
+    self.declares = declares
+    self.nodes = nodes
+    self.fallback = fallback
+  }
+
+  /// Its place in the tree: its own nodes while `enabled`, its fallback's otherwise, with what it declares.
+  @MainActor func node(_ place: MobilePluginPlace, enabled: Bool) -> FeatureNode {
+    .plugin(descriptor, enabled: enabled, declares: declares) { nodes(place) } fallback: { fallback(place) }
+  }
+
+  /// Its place in a host's realm, by the host's choice, else the app's.
+  @MainActor func node(in place: MobilePluginPlace) -> FeatureNode {
+    node(place, enabled: place.host.map { place.choices.enabled(descriptor, host: $0.id) }
+      ?? place.choices.plugins.isEnabled(descriptor))
+  }
 }
 
 /// What a host's realm declares, read when asked: the reader and the screens decide from these, never from a saved

@@ -3,6 +3,7 @@ import Foundation
 import HouseStyle
 import PDFKit
 import MarkdownRendering
+import ReaderCore
 
 /// The PDF on show in a reader (Task 118): the shared reader opened from the bytes in the document cache, so a saved
 /// copy opens offline, its outline, the page being read and its find. The view that draws it reports the page and
@@ -88,10 +89,10 @@ import MarkdownRendering
   }
 
   /// A PDF from its bytes as the reader opens it, for the screen gallery.
-  package nonisolated static func document(path: String, data: Data) -> ReadDocument {
+  package nonisolated static func document(path: String, data: Data, kinds: KindCatalog) -> ReadDocument {
     ReadDocument(
       path: path, format: .pdf, file: CachedFile(stamp: FileStamp(size: UInt64(data.count), directory: false), data: data, date: Date()),
-      title: (path as NSString).lastPathComponent)
+      title: (path as NSString).lastPathComponent, kinds: kinds)
   }
 
   /// The reader is left: a find under way stops and never answers.

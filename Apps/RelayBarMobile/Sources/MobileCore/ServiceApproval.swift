@@ -223,3 +223,13 @@ struct NetworkFeature: Feature {
     return (.useCredential, URLCredential(trust: trust))
   }
 }
+
+extension MobilePlugin {
+  /// The Host's Network: websites on other machines the host can reach open through the host.
+  static let hostNetwork = MobilePlugin(
+    networkPlugin, declares: [.declare(MobileDeclarations.ReachesOtherMachines.self, true)]
+  ) { place in
+    guard let host = place.host else { return [] }
+    return [FeatureNode("routes.network") { NetworkFeature(profile: host, preferences: place.preferences) }]
+  }
+}

@@ -2,6 +2,7 @@ import Combine
 import Composition
 import DocumentReview
 import Foundation
+import PreviewSupport
 import ReaderCore
 import SwiftUI
 
@@ -125,21 +126,29 @@ struct BuiltInEntries: Feature {
   }
 }
 
-/// Pinned Places in a host's realm: what the screens show as the host's places, and what its name index keeps.
-package struct PinnedPlacesReader {
-  let preferences: PreferenceStore<Preferences>
-  let host: UUID
-  /// The host's pinned places, as Pinned Places keeps them in its settings.
-  @MainActor package var places: [Place] {
-    preferences.settings(PinnedPlacesSettings.self, scope: host.uuidString)
-      .filter { $0.path != preferences.value.homeFolders?[host] && !ReaderReservedNames.isReserved(path: $0.path) }
+package let favoritesPlugin = PluginDescriptor(
+  id: "favorites", title: "Pinned Places", summary: "Pin folders and files to Places.", symbol: "pin",
+  isOnByDefault: true, group: "Pages")
+
+extension MobilePlugin {
+  /// Pinned Places: where it is placed, a host's saved pinned places are listed in Places and indexed for search, and a
+  /// row's menu and the reader's bar pin and unpin. The list is read from the saved places through this declaration,
+  /// so it is right on the first paint, before the node loads, and stays while the node has failed.
+  static let pinnedPlaces = MobilePlugin(favoritesPlugin, declares: [.declare(MobileDeclarations.PinsPlaces.self, true)]) {
+    place in
+    guard let host = place.host else { return [] }
+    return [FeatureNode("saved-files") { FavouritesFeature(host: host.id, preferences: place.preferences) }]
+  }
+  /// Prompt Search: an opened image's prompt text is kept, and `prompt:` in Go to finds it.
+  static let promptSearch = MobilePlugin(PreviewPlugins.promptSearch) { place in
+    guard let host = place.host else { return [] }
+    return [FeatureNode("prompt-search") { PromptSearchFeature(host: host.id, preferences: place.preferences) }]
   }
 }
-package enum PinnedPlaces: ServiceKey { package typealias Value = PinnedPlacesReader }
 
+/// Pinned Places' node: pinning and unpinning from a row's menu and the reader's bar.
 struct FavouritesFeature: Feature {
   let host: UUID
-  @Offer(PinnedPlaces.self) var pinned
   @Contribute(ReaderKeys.FileActions.self) var actions
   @Constant var preferences: PreferenceStore<Preferences>
   func run(_ context: FeatureContext) async throws {
@@ -161,7 +170,6 @@ struct FavouritesFeature: Feature {
         guard let target = action.target else { return }
         try preferences.update { $0.togglePin(.init(path: target.path, directory: target.isFolder), host: host) }
       })
-    pinned.set(PinnedPlacesReader(preferences: preferences, host: host))
   }
 }
 
