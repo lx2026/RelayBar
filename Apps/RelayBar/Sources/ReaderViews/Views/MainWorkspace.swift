@@ -168,29 +168,17 @@ private struct FileRow: View {
         .help("\(store.rootName) / \(store.documentPath(photo))").accessibilityLabel(photo.relativePath)
         .padding(.trailing, 2)
       KindChip(text: photo.kindChip)
-      if photo.format == .markdown || photo.format == .html {
+      if ReaderComposition.showsSourceSwitch(photo) {
         SourceSwitch(store: store, renderer: store.documentRenderer).padding(.leading, 12)
       } else {
         StructuredSourceSwitch(store: store, renderer: store.documentRenderer, path: store.documentPath(photo))
       }
-      switch photo.format.viewer {
-      case .page:
+      if store.previews.showsReadingProgress(photo) {
         DocumentProgress(renderer: store.documentRenderer, path: store.documentPath(photo), location: store.documentLocation)
-      // A PDF in its viewer has no page progress or comments; with PDF off it is another file, as before.
-      case .pdf:
-        if !store.previews.showsPDF(photo) {
-          DocumentProgress(renderer: store.documentRenderer, path: store.documentPath(photo), location: store.documentLocation)
-        }
-      case .image, .video: EmptyView()
       }
       Spacer(minLength: 12)
-      switch photo.format.viewer {
-      case .page: CommentsButton(comments: store.previews.comments, documentPath: store.documentPath(photo))
-      case .pdf:
-        if !store.previews.showsPDF(photo) {
-          CommentsButton(comments: store.previews.comments, documentPath: store.documentPath(photo))
-        }
-      case .image, .video: EmptyView()
+      if store.previews.showsCommentsButton(photo) {
+        CommentsButton(comments: store.previews.comments, documentPath: store.documentPath(photo))
       }
       if store.isSelecting {
         Button("Done", action: store.toggleSelectMode).buttonStyle(TextButtonStyle(isOn: true))
@@ -270,12 +258,8 @@ struct MoreActions: View {
         .help("Download full-resolution original")
     }
     Button("Full Screen", action: store.toggleFullScreen).disabled(!store.canInspect)
-    if store.viewMode == .inspect, let photo = store.selectedPhoto {
-      switch photo.format.viewer {
-      case .page: DocumentHistoryItems(renderer: store.documentRenderer)
-      case .pdf: if !store.previews.showsPDF(photo) { DocumentHistoryItems(renderer: store.documentRenderer) }
-      case .image, .video: EmptyView()
-      }
+    if store.viewMode == .inspect, let photo = store.selectedPhoto, store.previews.showsPageHistory(photo) {
+      DocumentHistoryItems(renderer: store.documentRenderer)
     }
     Button("Open in Default App", action: store.openSelectedInDefaultApp).disabled(!store.canOpenSelectedInDefaultApp)
     Divider()
@@ -304,15 +288,16 @@ struct FileView: View {
   }
   /// Where a file is shown: the page viewer, the stage or the PDF viewer. A change of place is what the held picture
   /// covers.
-  private enum Place { case reader, stage, pdf }
-  private func place(_ photo: PhotoItem) -> Place {
+  enum Place: String { case reader, stage, pdf }
+  static func place(_ photo: PhotoItem, previews: ReaderComposition) -> Place {
     switch photo.format.viewer {
     case .page: .reader
     case .image, .video: .stage
     // With PDF off in Settings, a PDF is another file in the page viewer, as before Task 118.
-    case .pdf: store.previews.showsPDF(photo) ? .pdf : .reader
+    case .pdf: previews.showsPDF(photo) ? .pdf : .reader
     }
   }
+  private func place(_ photo: PhotoItem) -> Place { Self.place(photo, previews: store.previews) }
   var body: some View {
     ZStack {
       switch place(shown) {
@@ -920,3 +905,35 @@ struct LoadedImageView: View {
   }
 }
 
+extension ReaderComposition {
+  /// Rendered and Source for Markdown and HTML; any other file has the notebook and table switch, shown only when one
+  /// of those renders.
+  static func showsSourceSwitch(_ photo: PhotoItem) -> Bool { photo.format == .markdown || photo.format == .html }
+
+  /// A page's reading progress in the top row. A PDF in its viewer has none; with PDF off it is another file, as before.
+  func showsReadingProgress(_ photo: PhotoItem) -> Bool {
+    switch photo.format.viewer {
+    case .page: true
+    case .pdf: !showsPDF(photo)
+    case .image, .video: false
+    }
+  }
+
+  /// The Comments button in the top row: a page, and a PDF while PDF is off in Settings.
+  func showsCommentsButton(_ photo: PhotoItem) -> Bool {
+    switch photo.format.viewer {
+    case .page: true
+    case .pdf: !showsPDF(photo)
+    case .image, .video: false
+    }
+  }
+
+  /// Back and Forward within a page in More: a page, and a PDF while PDF is off in Settings.
+  func showsPageHistory(_ photo: PhotoItem) -> Bool {
+    switch photo.format.viewer {
+    case .page: true
+    case .pdf: !showsPDF(photo)
+    case .image, .video: false
+    }
+  }
+}

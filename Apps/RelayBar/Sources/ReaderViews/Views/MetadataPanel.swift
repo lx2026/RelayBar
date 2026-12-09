@@ -42,7 +42,7 @@ struct DetailsRail: View {
             prompt: store.metadata.prompt, negativePrompt: store.metadata.negativePrompt)
         }
         if !store.metadata.capture.isEmpty {
-          RailHeader(title: { switch photo.format.viewer { case .video: "Video"; case .image, .page, .pdf: "Capture" } }())
+          RailHeader(title: Self.captureHeader(photo))
           ValueGrid(rows: store.metadata.capture)
         }
         let companions = store.companionItems(of: photo)
@@ -219,5 +219,12 @@ private struct RailDisclosure<Content: View>: View {
       if isExpanded { content() }
     }
     .padding(.top, 12)
+  }
+}
+
+extension DetailsRail {
+  /// The header over a file's capture rows: a video's are its own; any other file's are its capture.
+  static func captureHeader(_ photo: PhotoItem) -> String {
+    switch photo.format.viewer { case .video: "Video"; case .image, .page, .pdf: "Capture" }
   }
 }

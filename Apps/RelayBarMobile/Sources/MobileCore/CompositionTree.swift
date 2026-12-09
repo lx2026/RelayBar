@@ -518,6 +518,22 @@ extension MobileComposition {
     }
   }
 
+  /// The format a saved document is read as while its host has no live realm, by the host's own plugin choices.
+  static func savedFormat(
+    _ path: String, moreImages: Bool, tables: Bool, formats: FilePreviewRegistry<ReadRequest, ReadDocument>
+  ) -> Format? {
+    let ext = (path as NSString).pathExtension.lowercased()
+    if PreviewFileTypes.additionalImages.contains(ext) {
+      return moreImages ? .image : nil
+    } else if Format.table.descriptor.extensions.contains(ext) {
+      return tables ? .table : .text
+    } else if Format.notebook.descriptor.extensions.contains(ext) {
+      return .notebook
+    } else {
+      return formats.descriptor(for: path).flatMap { Format(rawValue: $0.id) }
+    }
+  }
+
   package func savedDocument(_ path: String, profile: Profile) async throws -> ReadDocument? {
     guard let identity = pins.value[profile.id.uuidString],
       let visit = preferences.value.history.first(where: {
@@ -542,17 +558,9 @@ extension MobileComposition {
       await preview.close()
     } else {
       // With no live realm, use the saved host's effective format for the cached bytes.
-      let ext = (path as NSString).pathExtension.lowercased()
-      let kind: Format?
-      if PreviewFileTypes.additionalImages.contains(ext) {
-        kind = preferences.value.enabled(PreviewPlugins.moreImages, host: profile.id) ? .image : nil
-      } else if Format.table.descriptor.extensions.contains(ext) {
-        kind = preferences.value.enabled(tablePlugin, host: profile.id) ? .table : .text
-      } else if Format.notebook.descriptor.extensions.contains(ext) {
-        kind = .notebook
-      } else {
-        kind = formats.descriptor(for: path).flatMap { Format(rawValue: $0.id) }
-      }
+      let kind = Self.savedFormat(
+        path, moreImages: preferences.value.enabled(PreviewPlugins.moreImages, host: profile.id),
+        tables: preferences.value.enabled(tablePlugin, host: profile.id), formats: formats)
       guard let kind, entry.data.count <= kind.descriptor.maximumBytes else { return nil }
       doc = try await kind.render(path: path, file: entry, form: form)
     }

@@ -718,14 +718,8 @@ struct NativeContactSheet: NSViewRepresentable {
   func configure(_ photo: PhotoItem, favorite: Bool, changed: Bool, active: Bool, selecting: Bool, pixelSize: Int,
                  previews: ReaderComposition, companion: String?, cacheImage: Bool = true) {
     let settingsID = previews.settingsID(for: photo)
-    let drawsPage = switch photo.format.viewer {
-    case .page: true
-    // A PDF on this Mac shows its first page; with PDF off it is another file, drawn as a page, as before.
-    case .pdf: !previews.showsPDF(photo)
-    case .image, .video: false
-    }
-    // A PDF on a host shows the PDF glyph: its first page would need the whole file (Task 118).
-    let pdfGlyph = photo.format == .pdf && photo.remote != nil && !drawsPage
+    let drawsPage = previews.drawsPageTile(photo)
+    let pdfGlyph = previews.drawsGlyphTile(photo)
     if renderedPhoto == photo, renderedCompanion == companion, previewSettingsID == settingsID,
        card.favorite == favorite, card.changed == changed, card.selecting == selecting, card.active == active,
        drawsPage || pdfGlyph || max(loadedPixels, requestedPixels) >= pixelSize { return }
@@ -748,7 +742,7 @@ struct NativeContactSheet: NSViewRepresentable {
       previewSettingsID = settingsID
       loadedPixels = 0
       card.picture = nil
-      card.chip = photo.format.isVideo ? .duration(nil) : photo.format == .pdf ? .kind(photo.kindChip) : nil
+      card.chip = ReaderComposition.firstTileChip(photo)
     }
     if drawsPage {
       cancelLoad()
@@ -784,8 +778,7 @@ struct NativeContactSheet: NSViewRepresentable {
       card.picture = session?.content.image.map { NSImage(cgImage: $0, size: .zero) }
       // A host with no Python 3 makes no thumbnails: its tiles show the file's kind, not a failed preview.
       if card.picture == nil {
-        card.placeholder = photo.format.isVideo ? (photo.remote?.limitedHost == true ? "film" : "play.slash")
-          : photo.format == .pdf ? photo.format.symbol : "photo"
+        card.placeholder = ReaderComposition.missingPictureSymbol(photo)
       }
       if photo.format.isVideo {
         let info = try? await previews.media.videoInfo(photo)
@@ -797,7 +790,7 @@ struct NativeContactSheet: NSViewRepresentable {
 }
 
 /// One tile: a 3:4 well on the stage colour with the picture, page or folder, and the name below it.
-@MainActor private final class ThumbnailCard: NSView {
+@MainActor final class ThumbnailCard: NSView {
   /// A drawing of a page, so documents read as documents at a glance.
   enum Page: Equatable {
     case markdown, html, json, text
@@ -1029,5 +1022,31 @@ struct NativeContactSheet: NSViewRepresentable {
     case .text:
       for fraction in [1, 1, 0.68, 1, 0.68] as [CGFloat] { bar(fraction, height: 3, color: line) }
     }
+  }
+}
+
+extension ReaderComposition {
+  /// A tile drawn as a page rather than a picture.
+  func drawsPageTile(_ photo: PhotoItem) -> Bool {
+    switch photo.format.viewer {
+    case .page: true
+    // A PDF on this Mac shows its first page; with PDF off it is another file, drawn as a page, as before.
+    case .pdf: !showsPDF(photo)
+    case .image, .video: false
+    }
+  }
+
+  /// A PDF on a host shows the PDF glyph: its first page would need the whole file (Task 118).
+  func drawsGlyphTile(_ photo: PhotoItem) -> Bool { photo.format == .pdf && photo.remote != nil && !drawsPageTile(photo) }
+
+  /// The chip a media tile starts with, before its picture or a video's length is known.
+  static func firstTileChip(_ photo: PhotoItem) -> ThumbnailCard.Chip? {
+    photo.format.isVideo ? .duration(nil) : photo.format == .pdf ? .kind(photo.kindChip) : nil
+  }
+
+  /// The symbol a media tile shows when it has no picture.
+  static func missingPictureSymbol(_ photo: PhotoItem) -> String {
+    photo.format.isVideo ? (photo.remote?.limitedHost == true ? "film" : "play.slash")
+      : photo.format == .pdf ? photo.format.symbol : "photo"
   }
 }

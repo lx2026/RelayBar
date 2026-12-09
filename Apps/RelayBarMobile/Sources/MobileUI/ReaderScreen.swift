@@ -241,8 +241,7 @@ struct ReaderScreen: View {
                 label: "Open beside reader", symbol: "rectangle.split.2x1", circle: false,
                 action: controls.split)
             }
-            let takesComments = switch doc.viewer { case .page: true; case .image, .video, .pdf: false }
-            if takesComments && files.value?.reviewFiles != nil {
+            if Self.takesComments(doc) && files.value?.reviewFiles != nil {
               Button {
                 comments.listed = true
               } label: {
@@ -296,8 +295,7 @@ struct ReaderScreen: View {
             }
           }.padding(.leading, pad ? 12 : 22).padding(.trailing, 14)
         }
-        let findsText = switch doc.viewer { case .page, .pdf: true; case .image, .video: false }
-        if find.presented && findsText {
+        if find.presented && Self.findsText(doc) {
           HStack(spacing: 4) {
             HStack(spacing: 6) {
               Glyph("magnifyingglass").foregroundStyle(HouseColor.muted)
@@ -505,10 +503,7 @@ struct ReaderScreen: View {
     // What needs no page drawn is ready once it is read: a video, a failure, and the screen gallery's pictures.
     .onChange(of: document?.id) {
       guard let document else { return }
-      switch document.viewer {
-      case .video: contentSwap.ready()
-      case .page, .image, .pdf: break
-      }
+      if Self.readyWhenOpened(document) { contentSwap.ready() }
     }
     .onChange(of: error) { if !error.isEmpty { contentSwap.ready() } }
     .onAppear { if snapshot || galleryImage != nil { contentSwap.ready() } }
@@ -849,3 +844,21 @@ struct ImagePage: View {
     func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
   }
 #endif
+
+extension ReaderScreen {
+  /// The Comments button: a page takes comments.
+  static func takesComments(_ doc: ReadDocument) -> Bool {
+    switch doc.viewer { case .page: true; case .image, .video, .pdf: false }
+  }
+  /// The find bar: a page or a PDF.
+  static func findsText(_ doc: ReadDocument) -> Bool {
+    switch doc.viewer { case .page, .pdf: true; case .image, .video: false }
+  }
+  /// What needs no page drawn is ready once it is read: a video.
+  static func readyWhenOpened(_ doc: ReadDocument) -> Bool {
+    switch doc.viewer {
+    case .video: true
+    case .page, .image, .pdf: false
+    }
+  }
+}

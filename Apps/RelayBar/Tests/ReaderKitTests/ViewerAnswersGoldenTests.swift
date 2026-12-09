@@ -1,0 +1,186 @@
+import AssetGrouping
+import Composition
+import Foundation
+import PreviewSupport
+import RemoteFileProtocol
+import XCTest
+@testable import ReaderKit
+@testable import ReaderViews
+
+/// Every answer the reader gives about a file because of its kind, recorded once before the kinds became open
+/// identifiers a plugin declares (Task 120, item 5) and compared with the live answers on every run since. A file of
+/// each extension the reader knows, and a few it does not, is asked about on this Mac, on a host and on a host with no
+/// Python 3, with every Settings > Previews kind on and each one off, a lowered limit, and each preview plugin off.
+///
+/// The record is `Tests/Golden/viewer-answers.jsonl`. It is written again only when `READER_GOLDEN_RECORD=1` is set,
+/// which no change that keeps what a person can do should need.
+@MainActor
+final class ViewerAnswersGoldenTests: XCTestCase {
+  static let record = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+    .appendingPathComponent("Golden/viewer-answers.jsonl")
+
+  /// Each extension of `PreviewFileTypes`, none, the notebook and table ones, one nobody knows, and three in capitals.
+  static var extensions: [String] {
+    let known = PreviewFileTypes.markdown.union(PreviewFileTypes.html).union(PreviewFileTypes.json)
+      .union(PreviewFileTypes.notebook).union(PreviewFileTypes.table).union(PreviewFileTypes.text)
+      .union(PreviewFileTypes.video).union(PreviewFileTypes.pdf).union(PreviewFileTypes.images(extended: true))
+    return known.union(["", "ipynb", "csv", "tsv", "xyz", "out"]).sorted() + ["JPG", "Md", "PDF"]
+  }
+
+  enum Place: String, CaseIterable { case local, host, limitedHost }
+
+  struct Config {
+    let name: String
+    let apply: @MainActor (ReaderComposition) async throws -> Void
+  }
+
+  static var configs: [Config] {
+    var configs = [Config(name: "default") { _ in }]
+    for kind in ReaderComposition.descriptors.map(\.id) {
+      configs.append(Config(name: "\(kind) off") { try await $0.setEnabled(kind, false) })
+    }
+    configs.append(Config(name: "pdf at 40 MiB") { try await $0.setMaximumBytes("pdf", 40 << 20) })
+    configs.append(Config(name: "text at 1 MiB") { try await $0.setMaximumBytes("text", 1 << 20) })
+    for plugin in [ReaderPlugins.moreImages, ReaderPlugins.notebook, ReaderPlugins.table, ReaderPlugins.promptSearch,
+                   ReaderPlugins.comments] {
+      configs.append(Config(name: "\(plugin.id) off") { try await $0.setPlugin(plugin, enabled: false) })
+    }
+    return configs
+  }
+
+  static let sizes: [Int64] = [0, 11 << 20, 50 << 20, 150 << 20, 600 << 20]
+
+  static func name(_ ext: String) -> String { ext.isEmpty ? "sample" : "sample.\(ext)" }
+
+  static func photo(_ ext: String, place: Place, size: Int64 = 1024) -> PhotoItem {
+    let name = name(ext)
+    let rootID = UUID(uuidString: "00000000-0000-0000-0000-000000000001")!
+    var photo = PhotoItem(id: name, rootID: rootID, url: URL(fileURLWithPath: "/golden/\(name)"), relativePath: name,
+                          folderRelativePath: "", name: name, format: .browsing(pathExtension: ext), fileSize: size,
+                          createdAt: nil, modifiedAt: Date(timeIntervalSince1970: 1_700_000_000), fileIdentifier: nil)
+    if place != .local {
+      var remote = RemoteAssetReference(source: HostSource(id: String(repeating: "a", count: 64), name: "Golden"),
+        listingID: UUID(uuidString: "00000000-0000-0000-0000-000000000002")!,
+        entry: HostEntry(name: name, path: "/golden/\(name)", directory: false, size: size, modified: "1"))
+      remote.limitedHost = place == .limitedHost
+      photo.remote = remote
+    }
+    return photo
+  }
+
+  /// What a file of `ext` is, whatever the settings: its format, viewer, words and pictures.
+  static func fixedAnswers(_ ext: String) -> [String: Any] {
+    let local = photo(ext, place: .local)
+    let format = local.format
+    var row: [String: Any] = [
+      "section": "kind", "ext": ext,
+      "scannedFormat": PhotoFormat(pathExtension: ext)?.rawValue ?? NSNull(),
+      "browsingFormat": format.rawValue,
+      "viewer": format.viewer.rawValue,
+      "isImage": format.isImage, "isVideo": format.isVideo, "isMedia": format.isMedia,
+      "symbol": format.symbol,
+      "chip": local.kindChip,
+      "words": local.kindDescription,
+      "typeRow": format.rawValue,
+      "filters": FileTypeFilter.allCases.filter { $0.includes(format) }.map(\.rawValue),
+      "thumbnailSource": ImageRepository.thumbnailSource(forExtension: ext).rawValue,
+      "readsFileFactsOnly": ImageMetadataReader.readsFileFactsOnly(local),
+      "captureHeader": DetailsRail.captureHeader(local),
+      "showsSourceSwitch": ReaderComposition.showsSourceSwitch(local),
+      "firstTileChip": ReaderComposition.firstTileChip(local).map { String(describing: $0) } ?? NSNull(),
+      "tileIsFirstPage": ReaderComposition.tileIsFirstPage(local),
+      "findsText": LibraryStore.findsText(in: local),
+      "refreshReloadsPage": LibraryStore.refreshReloadsPage(local),
+      "keysByContent": RelayRemoteClient.keysByContent(local),
+      "hostTakesComments": PreviewFileTypes.commentDocuments.contains(ext.lowercased()),
+      "pairsAsMedia": AssetCompanionNames.isMedia(name(ext), extendedImages: true),
+      "pairsAsMediaWithoutMoreImages": AssetCompanionNames.isMedia(name(ext), extendedImages: false),
+      "hostOriginalLimit": PreviewLimits.original(named: name(ext)),
+      "settingsKinds": ReaderComposition.descriptors.filter { $0.extensions.contains(ext.lowercased()) }.map(\.id),
+      "structuredPlugin": ReaderComposition.structuredPlugins.first { $0.extensions.contains(ext.lowercased()) }?.plugin.id
+        ?? NSNull()
+    ]
+    for place in Place.allCases {
+      row["missingPictureSymbol.\(place.rawValue)"] = ReaderComposition.missingPictureSymbol(photo(ext, place: place))
+    }
+    return row
+  }
+
+  /// What the reader does with a file of `ext` at `place` under the current settings.
+  static func liveAnswers(_ ext: String, place: Place, config: String, store: LibraryStore) -> [String: Any] {
+    let previews = store.previews
+    let file = photo(ext, place: place)
+    let descriptor = previews.registry.descriptor(for: file.name)
+    var row: [String: Any] = [
+      "section": "answers", "ext": ext, "place": place.rawValue, "config": config,
+      "kind": previews.kind(for: file),
+      "showsPDF": previews.showsPDF(file),
+      "mayRenderStructured": previews.mayRenderStructured(file),
+      "registryKind": descriptor?.id ?? NSNull(),
+      "registryLimit": descriptor.map { NSNumber(value: $0.maximumBytes) } ?? NSNull(),
+      "settingsLimit": previews.maximumBytes(previews.kind(for: file)).map { NSNumber(value: $0) } ?? NSNull(),
+      "infoFlag": store.infoFlag(for: file).rawValue,
+      "fileViewPlace": FileView.place(file, previews: previews).rawValue,
+      "showsReadingProgress": previews.showsReadingProgress(file),
+      "showsCommentsButton": previews.showsCommentsButton(file),
+      "showsPageHistory": previews.showsPageHistory(file),
+      "drawsPageTile": previews.drawsPageTile(file),
+      "drawsGlyphTile": previews.drawsGlyphTile(file)
+    ]
+    for size in sizes {
+      let sized = photo(ext, place: place, size: size)
+      row["exceedsViewingLimit@\(size >> 20)MiB"] = store.exceedsViewingLimit(sized)
+      row["hasNoPreview@\(size >> 20)MiB"] = store.hasNoPreview(sized)
+    }
+    return row
+  }
+
+  static func line(_ row: [String: Any]) throws -> String {
+    String(decoding: try JSONSerialization.data(withJSONObject: row, options: [.sortedKeys, .withoutEscapingSlashes]),
+           as: UTF8.self)
+  }
+
+  func currentAnswers() async throws -> [String] {
+    var lines = try Self.extensions.map { try Self.line(Self.fixedAnswers($0)) }
+    lines.append(try Self.line(["section": "settings", "descriptors": ReaderComposition.descriptors.map {
+      ["id": $0.id, "title": $0.title, "extensions": $0.extensions.sorted(), "maximumBytes": NSNumber(value: $0.maximumBytes)]
+    }]))
+    for config in Self.configs {
+      let suite = "ReaderGolden.\(UUID())"
+      let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+      defer { defaults.removePersistentDomain(forName: suite) }
+      let preferences = FileManager.default.temporaryDirectory.appendingPathComponent("golden-\(UUID()).json")
+      defer { try? FileManager.default.removeItem(at: preferences) }
+      let store = LibraryStore(defaults: defaults,
+                               previews: ReaderComposition(preferencesURL: preferences).startingWith(subfolders: false))
+      try await store.previews.start()
+      await store.previews.runtime.settled()
+      try await config.apply(store.previews)
+      await store.previews.runtime.settled()
+      for ext in Self.extensions {
+        for place in Place.allCases {
+          lines.append(try Self.line(Self.liveAnswers(ext, place: place, config: config.name, store: store)))
+        }
+      }
+      await store.shutdown()
+    }
+    return lines
+  }
+
+  func testEveryAnswerIsAsRecorded() async throws {
+    let lines = try await currentAnswers()
+    if ProcessInfo.processInfo.environment["READER_GOLDEN_RECORD"] == "1" {
+      try FileManager.default.createDirectory(at: Self.record.deletingLastPathComponent(), withIntermediateDirectories: true)
+      try (lines.joined(separator: "\n") + "\n").write(to: Self.record, atomically: true, encoding: .utf8)
+      return
+    }
+    let recorded = try String(contentsOf: Self.record, encoding: .utf8).split(separator: "\n").map(String.init)
+    XCTAssertEqual(lines.count, recorded.count, "the number of cases changed")
+    var differences = 0
+    for (live, old) in zip(lines, recorded) where live != old {
+      differences += 1
+      if differences <= 20 { XCTFail("was \(old)\nnow \(live)") }
+    }
+    XCTAssertEqual(differences, 0, "answers that differ from the record")
+  }
+}

@@ -4,14 +4,20 @@ import Foundation
 import ImageIO
 
 public enum ImageMetadataReader {
+  /// A page's or a PDF's details are its kind and size only; an image's and a video's are read from the file.
+  static func readsFileFactsOnly(_ photo: PhotoItem) -> Bool {
+    switch photo.format.viewer {
+    case .page, .pdf: true
+    case .image, .video: false
+    }
+  }
+
   public static func read(photo: PhotoItem, remoteClient: (any RemoteFileReading)? = nil,
                           remotePreview: (any RemotePreviewServing)? = nil,
                           videoMetadata: VideoMetadataReader = VideoMetadataReader()) async -> ImageMetadata {
-    switch photo.format.viewer {
-    case .page, .pdf:
+    if readsFileFactsOnly(photo) {
       return ImageMetadata(identity: [MetadataRow(label: "Type", value: photo.format.rawValue),
         MetadataRow(label: "File size", value: ByteCountFormatter.string(fromByteCount: photo.fileSize, countStyle: .file))])
-    case .image, .video: break
     }
     if let remote = photo.remote {
       guard let remoteClient else { return ImageMetadata() }

@@ -18,7 +18,7 @@ func displayPath(_ path: String, home: String?) -> String {
   return path.hasPathPrefix(prefix) ? "~/" + path.droppingPathPrefix(prefix) : path
 }
 
-private enum FileKind: Int {
+enum FileKind: Int {
   case document, html, data, image, video, other, pdf
   init(_ name: String, extended: Bool = true) {
     switch (name as NSString).pathExtension.lowercased() {

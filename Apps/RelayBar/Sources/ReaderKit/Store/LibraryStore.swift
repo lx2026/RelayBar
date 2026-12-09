@@ -59,24 +59,31 @@ public final class LibraryStore: ObservableObject {
   /// A Markdown file's details are its "On this page" outline, shown until Hide Details.
   @Published public var showsDocumentOutline = true
   @Published public private(set) var showsMediaInfo = true
-  public var showsInfo: Bool {
-    guard let photo = selectedPhoto else { return showsMediaInfo }
-    if photo.format == .markdown { return showsDocumentOutline }
+  /// Which of the three Show/Hide Details flags a file follows; with nothing selected, the media one.
+  public enum InfoFlag: String, Sendable { case documentOutline, documentInfo, mediaInfo }
+  public func infoFlag(for photo: PhotoItem?) -> InfoFlag {
+    guard let photo else { return .mediaInfo }
+    if photo.format == .markdown { return .documentOutline }
     switch photo.format.viewer {
-    case .page: return showsDocumentInfo
+    case .page: return .documentInfo
     // A PDF's details stand with its outline in "On this page", shown until Hide Details as a Markdown file's are;
     // off, it is another file.
-    case .pdf: return previews.showsPDF(photo) ? showsDocumentOutline : showsDocumentInfo
-    case .image, .video: return showsMediaInfo
+    case .pdf: return previews.showsPDF(photo) ? .documentOutline : .documentInfo
+    case .image, .video: return .mediaInfo
+    }
+  }
+  public var showsInfo: Bool {
+    switch infoFlag(for: selectedPhoto) {
+    case .documentOutline: showsDocumentOutline
+    case .documentInfo: showsDocumentInfo
+    case .mediaInfo: showsMediaInfo
     }
   }
   public func toggleInfo() {
-    if selectedPhoto?.format == .markdown { showsDocumentOutline.toggle(); return }
-    switch selectedPhoto?.format.viewer {
-    case .page: showsDocumentInfo.toggle()
-    case .pdf:
-      if let photo = selectedPhoto, previews.showsPDF(photo) { showsDocumentOutline.toggle() } else { showsDocumentInfo.toggle() }
-    case .image, .video, nil: enqueuePreference { $0.showsMediaInfo.toggle() }
+    switch infoFlag(for: selectedPhoto) {
+    case .documentOutline: showsDocumentOutline.toggle()
+    case .documentInfo: showsDocumentInfo.toggle()
+    case .mediaInfo: enqueuePreference { $0.showsMediaInfo.toggle() }
     }
   }
   /// Rendered or Source for Markdown and HTML. Starts as Rendered and holds while the app runs.
@@ -1713,12 +1720,24 @@ public final class LibraryStore: ObservableObject {
   /// Brings the search field into view, leaving the full-screen viewer and showing the folders column, then
   /// gives it the focus once it exists.
   public var showsSearchableDocument: Bool {
-    let findsText = switch selectedPhoto?.format.viewer {
+    return viewMode == .inspect && Self.findsText(in: selectedPhoto) && !selectionMissing &&
+      !isReadingFolder && folderReadError == nil && remoteError == nil && isSearchAvailable
+  }
+
+  /// Whether the file's viewer has the find bar: a page or a PDF.
+  static func findsText(in photo: PhotoItem?) -> Bool {
+    switch photo?.format.viewer {
     case .page, .pdf: true
     case .image, .video, nil: false
     }
-    return viewMode == .inspect && findsText && !selectionMissing &&
-      !isReadingFolder && folderReadError == nil && remoteError == nil && isSearchAvailable
+  }
+
+  /// Whether Refresh reads the file on show again: a page or a PDF.
+  static func refreshReloadsPage(_ photo: PhotoItem?) -> Bool {
+    switch photo?.format.viewer {
+    case .page, .pdf: true
+    case .image, .video, nil: false
+    }
   }
 
   public func revealFind() {
@@ -1893,11 +1912,7 @@ public final class LibraryStore: ObservableObject {
     // Refresh, and Retry with it, is when a host found to have no Python 3 is asked again.
     let recheck: HostSource? = isLimitedHost ? remoteSource : nil
     let library = previews.remoteLibrary.feature
-    let refreshesPage = switch selectedPhoto?.format.viewer {
-    case .page, .pdf: true
-    case .image, .video, nil: false
-    }
-    if refreshesPage, canRefresh, filter != .archive {
+    if Self.refreshReloadsPage(selectedPhoto), canRefresh, filter != .archive {
       let path = selectedFolderPath, rootID = activeRootID
       let remote = remoteFolders, local = localFolders
       // Icons mode with Subfolders on scans again too, so the incomplete-scan notice's Retry always retries.

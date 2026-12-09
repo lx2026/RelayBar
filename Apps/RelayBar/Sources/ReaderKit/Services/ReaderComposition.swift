@@ -715,8 +715,11 @@ public final class ReaderComposition: ObservableObject {
         // A PDF's tile is its first page, read by the PDF format.
         return try await previews.open(filename: photo.name, bytes: photo.fileSize,
             request: ReaderPreviewRequest(photo: photo, pixels: pixels, priority: priority, cacheImage: cacheImage,
-                                          firstPage: photo.format == .pdf))
+                                          firstPage: Self.tileIsFirstPage(photo)))
     }
+
+    /// A tile asks the PDF format for the file's first page rather than for the file.
+    static func tileIsFirstPage(_ photo: PhotoItem) -> Bool { photo.format == .pdf }
 
     /// Opens a PDF for the PDF viewer.
     public func pdf(_ photo: PhotoItem) async throws -> PreviewSession<ReaderPreviewContent> {

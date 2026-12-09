@@ -1,0 +1,173 @@
+import AssetGrouping
+import Composition
+import Foundation
+import PreviewSupport
+import Testing
+
+@testable import MobileCore
+@testable import MobileUI
+
+/// Every answer the mobile reader gives about a file because of its kind, recorded once before the kinds became open
+/// identifiers a plugin declares (Task 120, item 5) and compared with the live answers on every run since. A file of
+/// each extension the reader knows, and a few it does not, is asked about in the app's root and in a host's realm of
+/// the running composition, with every preview plugin on and each one off for that host, and with the host saved but
+/// not connected.
+///
+/// The record is `Tests/Golden/viewer-answers.jsonl`. It is written again only when `READER_GOLDEN_RECORD=1` is set,
+/// which no change that keeps what a person can do should need.
+private let record = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+  .appendingPathComponent("Golden/viewer-answers.jsonl")
+
+private var extensions: [String] {
+  let known = PreviewFileTypes.markdown.union(PreviewFileTypes.html).union(PreviewFileTypes.json)
+    .union(PreviewFileTypes.notebook).union(PreviewFileTypes.table).union(PreviewFileTypes.text)
+    .union(PreviewFileTypes.video).union(PreviewFileTypes.pdf).union(PreviewFileTypes.images(extended: true))
+  return known.union(["", "ipynb", "csv", "tsv", "xyz", "out", "err"]).sorted() + ["JPG", "Md", "PDF"]
+}
+
+private func name(_ ext: String) -> String { ext.isEmpty ? "sample" : "sample.\(ext)" }
+
+private func line(_ row: [String: Any]) throws -> String {
+  String(
+    decoding: try JSONSerialization.data(withJSONObject: row, options: [.sortedKeys, .withoutEscapingSlashes]),
+    as: UTF8.self)
+}
+
+private func document(_ format: Format, _ path: String) -> ReadDocument {
+  ReadDocument(
+    path: path, format: format,
+    file: CachedFile(stamp: FileStamp(size: 0, directory: false), data: Data(), date: Date(timeIntervalSince1970: 0)),
+    title: (path as NSString).lastPathComponent)
+}
+
+/// What a format answers on its own: its viewer, what is kept offline, its registration and the reader screen's
+/// questions of a document read as it.
+@MainActor private func formatAnswers(_ format: Format) -> [String: Any] {
+  let doc = document(format, "/golden/" + name("x"))
+  var row: [String: Any] = [
+    "section": "format", "format": format.rawValue,
+    "viewer": format.viewer.rawValue,
+    "offlineLimit": format.offlineLimit.map { NSNumber(value: $0) } ?? NSNull(),
+    "isHTML": doc.isHTML,
+    "takesComments": ReaderScreen.takesComments(doc),
+    "findsText": ReaderScreen.findsText(doc),
+    "readyWhenOpened": ReaderScreen.readyWhenOpened(doc),
+  ]
+  for extended in [true, false] {
+    let descriptor = format.descriptor(extendedImages: extended)
+    row["descriptor.\(extended ? "moreImages" : "coreImages")"] = [
+      "id": descriptor.id, "title": descriptor.title, "extensions": descriptor.extensions.sorted(),
+      "maximumBytes": NSNumber(value: descriptor.maximumBytes),
+    ]
+  }
+  return row
+}
+
+/// What a file of `ext` is by its name alone.
+@MainActor private func kindAnswers(_ ext: String) -> [String: Any] {
+  let file = "/golden/" + name(ext)
+  return [
+    "section": "kind", "ext": ext,
+    "glyph": FileKind(file, extended: true).glyph,
+    "glyphWithoutMoreImages": FileKind(file, extended: false).glyph,
+    "listsAsDocument": FileKind(file, extended: true) == .document,
+    "isDocument": Format.isDocument(file),
+    "canFollow": canFollow(file),
+    "drawsWhileHeld": HostWorkspace.drawsWhileHeld(.document(file)),
+    "reportsReady": HostWorkspace.reportsReady(.document(file)),
+    "pairsAsMedia": AssetCompanionNames.isMedia(file, extendedImages: true),
+    "pairsAsMediaWithoutMoreImages": AssetCompanionNames.isMedia(file, extendedImages: false),
+    "commentDocument": PreviewFileTypes.commentDocuments.contains(ext.lowercased()),
+  ]
+}
+
+private struct Config {
+  let name: String
+  let plugin: PluginDescriptor?
+}
+
+private let configs: [Config] =
+  [Config(name: "default", plugin: nil)]
+  + ["more-images", "notebook-preview", "table-preview", "html-scripts"].map { id in
+    let plugin = MobileComposition.plugins.first { $0.id == id }!
+    return Config(name: "\(id) off", plugin: plugin)
+  }
+
+@MainActor private func liveAnswers(
+  _ ext: String, config: String, core: MobileComposition, profile: Profile, prefs: PreferenceStore<Preferences>
+) -> [String: Any] {
+  let file = "/golden/" + name(ext)
+  let host = core.runtime.service(Formats.self, realm: profile.realm)?.descriptor(for: file)
+  let root = core.runtime.service(Formats.self)?.descriptor(for: file)
+  let formats = core.runtime.service(Formats.self)!
+  let saved = MobileComposition.savedFormat(
+    file, moreImages: prefs.value.enabled(PreviewPlugins.moreImages, host: profile.id),
+    tables: prefs.value.enabled(tablePlugin, host: profile.id), formats: formats)
+  func describe(_ descriptor: PreviewDescriptor?) -> Any {
+    descriptor.map { ["id": $0.id, "maximumBytes": NSNumber(value: $0.maximumBytes)] } ?? NSNull()
+  }
+  return [
+    "section": "answers", "ext": ext, "config": config,
+    "hostFormat": describe(host),
+    "rootFormat": describe(root),
+    "savedFormat": saved?.rawValue ?? NSNull(),
+    "missingPlugin.document": prefs.value.missingPlugin(kind: "document", path: file, host: profile.id)?.id ?? NSNull(),
+    "missingPlugin.image": prefs.value.missingPlugin(kind: "image", path: file, host: profile.id)?.id ?? NSNull(),
+    "extendedImages": prefs.value.enabled(PreviewPlugins.moreImages, host: profile.id),
+  ]
+}
+
+@MainActor private func settle(_ runtime: FeatureRuntime) async throws {
+  await runtime.settled()
+  for _ in 0..<5 {
+    try await Task.sleep(for: .milliseconds(20))
+    await runtime.settled()
+  }
+}
+
+@MainActor private func currentAnswers() async throws -> [String] {
+  var lines = try Format.allCases.map { try line(formatAnswers($0)) }
+  lines += try extensions.map { try line(kindAnswers($0)) }
+  let dir = URL.temporaryDirectory.appending(path: UUID().uuidString)
+  defer { try? FileManager.default.removeItem(at: dir) }
+  let demo = try DemoHost()
+  let core = try MobileComposition(directory: dir, cache: dir.appending(path: "cache"), keys: DemoKeys()) { _, _, _ in
+    demo
+  }
+  do {
+    let profile = try await demo.install(in: core)
+    core.runtime.service(Demand.self)?.show(profile.id, in: UUID())
+    let until = ContinuousClock.now + .seconds(15)
+    while core.runtime.service(Formats.self, realm: profile.realm) == nil, ContinuousClock.now < until {
+      try await Task.sleep(for: .milliseconds(10))
+    }
+    let prefs = try #require(core.runtime.service(Profiles.self))
+    for config in configs {
+      if let plugin = config.plugin { try prefs.update { $0.set(plugin, for: profile.id, enabled: false) } }
+      try await settle(core.runtime)
+      lines += try extensions.map {
+        try line(liveAnswers($0, config: config.name, core: core, profile: profile, prefs: prefs))
+      }
+      if let plugin = config.plugin { try prefs.update { $0.set(plugin, for: profile.id, enabled: nil) } }
+    }
+  } catch {
+    await core.runtime.shutdown()
+    throw error
+  }
+  await core.runtime.shutdown()
+  return lines
+}
+
+@Test @MainActor func everyViewerAnswerIsAsRecorded() async throws {
+  let lines = try await currentAnswers()
+  if ProcessInfo.processInfo.environment["READER_GOLDEN_RECORD"] == "1" {
+    try FileManager.default.createDirectory(at: record.deletingLastPathComponent(), withIntermediateDirectories: true)
+    try (lines.joined(separator: "\n") + "\n").write(to: record, atomically: true, encoding: .utf8)
+    return
+  }
+  let recorded = try String(contentsOf: record, encoding: .utf8).split(separator: "\n").map(String.init)
+  #expect(lines.count == recorded.count, "the number of cases changed")
+  let differences = zip(lines, recorded).filter { $0 != $1 }
+  for (live, old) in differences.prefix(20) { Issue.record("was \(old)\nnow \(live)") }
+  #expect(differences.isEmpty, "\(differences.count) answers differ from the record")
+}

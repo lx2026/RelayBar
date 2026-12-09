@@ -97,13 +97,11 @@ public actor ImageRepository {
     if let cached = cache.object(forKey: key) { await slots.release(); return cached.image }
     let task = Task.detached(priority: .userInitiated) {
       let result: CGImage?
-      if PhotoFormat(pathExtension: url.pathExtension)?.isVideo == true {
-        result = await Self.poster(url: url, maxPixelSize: normalizedSize)
-      } else if PreviewFileTypes.pdf.contains(url.pathExtension.lowercased()) {
-        // A PDF's first page, for its tile (Task 118); nil when it is locked or cannot be read.
-        result = PDFReading.firstPage(url: url, maxPixels: normalizedSize)
-      } else {
-        result = Self.downsample(url: url, maxPixelSize: normalizedSize)
+      switch Self.thumbnailSource(forExtension: url.pathExtension) {
+      case .poster: result = await Self.poster(url: url, maxPixelSize: normalizedSize)
+      // A PDF's first page, for its tile (Task 118); nil when it is locked or cannot be read.
+      case .firstPage: result = PDFReading.firstPage(url: url, maxPixels: normalizedSize)
+      case .image: result = Self.downsample(url: url, maxPixelSize: normalizedSize)
       }
       await slots.release()
       return result
@@ -164,5 +162,15 @@ actor MediaDecodeSlots {
   }
   func release() {
     if waiting.isEmpty { active -= 1 } else { waiting.removeFirst().resume() }
+  }
+}
+
+extension ImageRepository {
+  /// What a local file's tile is drawn from: a video's poster frame, a PDF's first page, or the image itself.
+  public enum ThumbnailSource: String, Sendable { case poster, firstPage, image }
+  public nonisolated static func thumbnailSource(forExtension ext: String) -> ThumbnailSource {
+    if PhotoFormat(pathExtension: ext)?.isVideo == true { return .poster }
+    if PreviewFileTypes.pdf.contains(ext.lowercased()) { return .firstPage }
+    return .image
   }
 }
