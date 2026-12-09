@@ -13,6 +13,28 @@ final class DocumentPageBuilderTests: XCTestCase {
                                                      sourcePositions: true, structured: structured))
     }
 
+    /// The mobile app counts a Markdown file's bytes against the enrichment limit, RelayBar its text's; with a byte
+    /// order mark a file whose text is exactly at the limit is enriched in RelayBar and plain in the mobile app.
+    func testEnrichmentCountsTheFileBytesOnlyWhenAsked() throws {
+        let head = "```swift\nlet answer = 42\n```\n"
+        let source = head + String(repeating: "a", count: MarkdownRenderer.maximumEnrichedByteCount - head.utf8.count)
+        XCTAssertEqual(source.utf8.count, MarkdownRenderer.maximumEnrichedByteCount)
+        let marked = Data([0xEF, 0xBB, 0xBF]) + Data(source.utf8)
+        func page(_ data: Data, countingFileBytes: Bool) throws -> String {
+            try DocumentPageBuilder.build(data, source: source, kind: .markdown,
+                                          options: .init(referenceToken: "t", palette: palette,
+                                                         enrichmentCountsFileBytes: countingFileBytes)).html
+        }
+        func expected(enriched: Bool) -> String {
+            MarkdownRenderer.body(MarkdownRenderer.page(source, options: .init(referenceToken: "t", images: .passthrough,
+                                                                               enriched: enriched)), palette: palette)
+        }
+        XCTAssertNotEqual(expected(enriched: true), expected(enriched: false), "the code block is highlighted only when enriched")
+        XCTAssertEqual(try page(marked, countingFileBytes: false), expected(enriched: true), "RelayBar counts the text")
+        XCTAssertEqual(try page(marked, countingFileBytes: true), expected(enriched: false), "the mobile app counts the file")
+        XCTAssertEqual(try page(Data(source.utf8), countingFileBytes: true), expected(enriched: true), "at the limit is enriched")
+    }
+
     func testTextJSONAndHTMLPagesKeepTheirMarkup() throws {
         let text = try build("a < b & c", .text)
         XCTAssertEqual(text.html, "<style>" + MarkdownRenderer.stylesheet + palette + "</style><article><pre>a &lt; b &amp; c</pre></article>")

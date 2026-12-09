@@ -16,7 +16,7 @@ struct TitleFeature: Feature {
 }
 /// A website's title through its host's proxies: the shared probe with the website policy, which follows no redirect.
 /// Only a whole 2xx answer names the page.
-private func fetchTitle(_ url: URL, _ proxies: [ProxyConfiguration], _ userAgent: String?) async
+func fetchTitle(_ url: URL, _ proxies: [ProxyConfiguration], _ userAgent: String?) async
   -> String?
 {
   guard let fetched = await HTTPServiceProbe(policy: .website(userAgent: userAgent, proxies: proxies)).fetch(url),
