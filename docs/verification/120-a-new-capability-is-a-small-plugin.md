@@ -248,6 +248,26 @@ this commit:
   package 105 (2 skipped), 0 failures; the mobile package and its WebKit check pass; parity 0 rows to fix;
   `git diff --check` clean.
 
+**Item 4 at its end (branch `refactor/host-contracts`, commits `acea50a` to `35b161e` and this record).**
+- Builds: the Release build of RelayBar (`xcodebuild … -configuration Release -destination "generic/platform=macOS"
+  CODE_SIGNING_ALLOWED=NO build`) and the mobile app's build against the iOS Simulator SDK, as
+  `build-and-release.md` gives it, both succeed. `RemoteListings.swift` is in `ReaderKit`, a package target the Xcode
+  project takes as a product, so the project file needed no new entry; no file was added under `Sources/RelayBar`.
+- The mobile app: no file under `Apps/RelayBarMobile` changed. The shared package lost the `RemoteFileProtocol`
+  target, its file and its test (`Package.swift`, `RemoteFileWire.swift`, `RemotePathValidationTests.swift`); the
+  mobile app never used it. Its package suite and WebKit check pass.
+- Production Swift (`Apps/RelayBar/Sources` and `Packages/AppComposition/Sources`): 48,438 lines before the item,
+  48,535 after (+97). Largest cuts: `ReaderRemoteLink.swift` −144, `ChangeTracking.swift` −41, `RemoteServerCatalog`
+  −26, `RemoteFile.swift` −24, `RemoteFileBroker.swift` −21. Largest additions: the six contracts and the reader's
+  preview value (`RemoteHostContracts.swift`, +98), the one listing store (`RemoteListings.swift`, +94), a master per
+  host in the SSH session (+79) and the preview file's framing with its old-file check (+27). Nothing a person can do
+  was cut to shorten it.
+- `ux-parity.md`: no row changed. A ninth host now answering where build 44 said "Remote viewer is busy. Retry
+  shortly." while work ran is RelayBar only; the mobile app has no broker and connects to each host itself.
+- Not exercised in a running app (unproven): `--check-remote-files` against a live host, a ninth live host while
+  another's work runs, a document's pictures shown from a tree's listing, the preview cache written by installed build
+  44 being ignored and made again on a real Mac, and an upload's progress in the strip. These rest on the tests above.
+
 ## Work item 5, first part: golden answers, ReaderCore and the built-in kinds
 
 Branch `feat/reader-core`, from `1f25eb1`. Built from the ReaderCore design's sections 1 and 3 (steps 0 and 1) and its
