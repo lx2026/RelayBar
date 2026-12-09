@@ -126,6 +126,18 @@ private struct PDFConnection: HostConnection {
     // A PDF over 64 MiB opens while connected but is not kept for offline reading.
     let big = try await reader.open(PDFFiles.big)
     #expect(big.viewer == .pdf && big.file.data == remote.files[PDFFiles.big])
+    // The host reconnects, as after the app returns from the background: the reader is made again and the screen opens
+    // its file again, handing back the bytes it shows, so the PDF over 64 MiB is not fetched whole again. Without them
+    // it would be.
+    let generation = port.generation
+    events.yield(.lost)
+    events.yield(.ready)
+    let again = try await eventually { port.generation >= generation + 2 ? port.value : nil }
+    let reopened = try await again.open(PDFFiles.big, holding: big.file)
+    #expect(reopened.file.data == big.file.data && reopened.viewer == .pdf)
+    #expect(await remote.reads.filter { $0 == PDFFiles.big }.count == 1, "the bytes on show are used again")
+    _ = try await again.open(PDFFiles.big)
+    #expect(await remote.reads.filter { $0 == PDFFiles.big }.count == 2, "without them the whole file is fetched again")
 
     demand.show(nil, in: screen)
     await core.runtime.settled()

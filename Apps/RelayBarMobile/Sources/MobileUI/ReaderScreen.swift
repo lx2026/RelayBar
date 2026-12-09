@@ -527,7 +527,8 @@ struct ReaderScreen: View {
       do {
         if snapshot { return }
         if let live = reader.value {
-          let result = try await live.open(path)
+          // The bytes on show are handed back, so a file too large to keep offline is not fetched whole again.
+          let result = try await live.open(path, holding: document?.file)
           try Task.checkCancellation()
           if document?.file.stamp != result.file.stamp
             || (document?.html == nil) != (result.html == nil)

@@ -168,7 +168,12 @@ package actor DocumentCache {
   /// Reads the file at `key`, from the cache when its stamp still matches. A file larger than `keepsAtMost` opens but
   /// is not kept for offline reading: its bytes are put in a temporary file that is mapped and removed at once, so
   /// its space is given back when the reader lets go of it.
-  func load(_ key: CacheIdentity, files: any RemoteFiles, limit: Int, keepsAtMost: Int? = nil) async throws -> CachedFile {
+  ///
+  /// `held` is the file a reader's screen still holds, as one too large to keep: while its stamp matches, it is used
+  /// again rather than read whole again, as when the screen comes back from the background or the host reconnects.
+  func load(_ key: CacheIdentity, files: any RemoteFiles, limit: Int, keepsAtMost: Int? = nil, held: CachedFile? = nil)
+    async throws -> CachedFile
+  {
     let generation = generations[key.profile, default: 0]
     let stamp = try await files.stat(key.path)
     guard !stamp.directory, stamp.size ?? 0 <= UInt64(limit) else {
@@ -177,6 +182,9 @@ package actor DocumentCache {
     let identifier = try id(key)
     if stamp.modified != nil, stamp.size != nil, let previous = hit(identifier, matching: stamp) {
       return previous
+    }
+    if stamp.modified != nil, stamp.size != nil, let held, held.stamp == stamp, held.data.count <= limit {
+      return held
     }
     let data = try await files.read(key.path, limit: limit)
     guard data.count <= limit, try await files.stat(key.path) == stamp,

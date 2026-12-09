@@ -283,10 +283,12 @@ struct ReadRequest {
       }
     }
   }
-  package func open(_ path: String) async throws -> ReadDocument {
-    try await context.perform("Read document") { try await load(path) }
+  /// `holding` is the file the screen already shows, used again while it has not changed, so a file too large to keep
+  /// for offline reading is not fetched whole again when the screen returns from the background or the host reconnects.
+  package func open(_ path: String, holding: CachedFile? = nil) async throws -> ReadDocument {
+    try await context.perform("Read document") { try await load(path, holding: holding) }
   }
-  private func load(_ path: String) async throws -> ReadDocument {
+  private func load(_ path: String, holding: CachedFile?) async throws -> ReadDocument {
     guard let descriptor = registry.descriptor(for: path) else {
       throw CompositionError("No preview for this format.")
     }
@@ -298,7 +300,7 @@ struct ReadRequest {
     } else {
       entry = try await cache.load(
         key, files: files, limit: Int(descriptor.maximumBytes),
-        keepsAtMost: Format(rawValue: descriptor.id)?.offlineLimit)
+        keepsAtMost: Format(rawValue: descriptor.id)?.offlineLimit, held: holding)
     }
     let preview = try await registry.open(
       filename: path, bytes: Int64(entry.data.count),
