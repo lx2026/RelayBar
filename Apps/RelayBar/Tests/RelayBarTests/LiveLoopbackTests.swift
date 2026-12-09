@@ -184,11 +184,11 @@ final class LiveLoopbackTests: XCTestCase {
             XCTAssertTrue(listed.limitedHost, sftp)
             XCTAssertEqual(Set(listed.files.map { Array($0.name.utf8) }), Set(names.map { Array($0.utf8) }), sftp)
             var outcome: [String] = []
-            do { _ = try await service.loadPath(server: server, path: root.path + "/gone.md"); outcome.append("listed") }
+            do { _ = try await service.statFile(server: server, path: root.path + "/gone.md"); outcome.append("listed") }
             catch { outcome.append(String(describing: error)) }
             let doomed = root.appendingPathComponent("doomed-\(sftp).md")
             try Data("x".utf8).write(to: doomed)
-            guard case .file(let entry) = try await service.loadPath(server: server, path: doomed.path) else {
+            guard let entry = try await service.statFile(server: server, path: doomed.path) else {
                 return XCTFail("Not a file")
             }
             try FileManager.default.removeItem(at: doomed)

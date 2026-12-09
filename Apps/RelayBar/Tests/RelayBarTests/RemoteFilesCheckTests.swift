@@ -152,8 +152,8 @@ private final class CopyFails: RemoteFileServing, @unchecked Sendable {
         try await host.readerAsset(server: server, input: input)
     }
     func home(server: RemoteServer) async throws -> String { try await host.home(server: server) }
-    func loadPath(server: RemoteServer, path: String) async throws -> RemotePathLoadResult {
-        try await host.loadPath(server: server, path: path)
+    func statFile(server: RemoteServer, path: String) async throws -> RemoteFileEntry? {
+        try await host.statFile(server: server, path: path)
     }
     func list(server: RemoteServer, path: String) async throws -> [RemoteFileEntry] {
         try await host.list(server: server, path: path)

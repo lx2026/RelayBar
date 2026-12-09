@@ -9,8 +9,9 @@ extension RemoteFileServing {
         throw HostError("No \(input.action) expected.")
     }
     func home(server: RemoteServer) async throws -> String { throw HostError("No home folder expected.") }
-    func loadPath(server: RemoteServer, path: String) async throws -> RemotePathLoadResult {
-        .directory(try await list(server: server, path: path))
+    func statFile(server: RemoteServer, path: String) async throws -> RemoteFileEntry? {
+        _ = try await list(server: server, path: path)
+        return nil
     }
     func uploadWithProgress(server: RemoteServer, localFile: URL, remoteDirectory: String, replaceExisting: Bool,
                             update: @escaping @Sendable (RemoteUploadUpdate) -> Void) async throws {

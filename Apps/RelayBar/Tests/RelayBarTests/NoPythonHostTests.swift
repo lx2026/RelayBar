@@ -324,15 +324,15 @@ actor NoPythonHost: RemoteFileServing {
         return try SFTPListingParser.parse(lines.joined(separator: "\n"), parentPath: path)
     }
 
-    func loadPath(server: RemoteServer, path: String) async throws -> RemotePathLoadResult {
+    func statFile(server: RemoteServer, path: String) async throws -> RemoteFileEntry? {
         try checkSFTP()
         actions.append("stat " + path)
         let url = local(path)
         guard let type = try? FileManager.default.attributesOfItem(atPath: url.path)[.type] as? FileAttributeType else {
             throw missingStat
         }
-        if type == .typeDirectory { return .directory(try await list(server: server, path: path)) }
-        return try SFTPListingParser.parsePath(try line(url, listedAs: path), path: path)
+        if type == .typeDirectory { _ = try await list(server: server, path: path); return nil }
+        return try SFTPListingParser.parseFile(try line(url, listedAs: path), path: path)
     }
 
     func prepareOriginal(server: RemoteServer, entry: RemoteFileEntry, maximumBytes: Int64,
@@ -371,7 +371,7 @@ actor NoPythonHost: RemoteFileServing {
     /// As the window's delete: one listed regular file, checked again just before `rm`.
     func delete(server: RemoteServer, entry: RemoteFileEntry) async throws {
         guard entry.kind == .file else { throw RemoteFileError.deleteNotSubmitted("Only one listed regular file can be deleted.") }
-        guard case .file(let current) = try await loadPath(server: server, path: entry.path),
+        guard let current = try await statFile(server: server, path: entry.path),
               current.size == entry.size, current.modificationText == entry.modificationText else {
             throw RemoteFileError.deleteTargetChanged
         }

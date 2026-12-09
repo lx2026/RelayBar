@@ -967,14 +967,14 @@ final class SFTPListingParserTests: XCTestCase {
         let output = "-rw-r--r-- 1 reader staff 4096 Aug 3 20:30 \(path)"
 
         XCTAssertEqual(
-            try SFTPListingParser.parsePath(output, path: path),
-            .file(RemoteFileEntry(
+            try SFTPListingParser.parseFile(output, path: path),
+            RemoteFileEntry(
                 name: "PROJECT_LEARNINGS.md",
                 path: path,
                 kind: .file,
                 size: 4_096,
                 modificationText: "Aug 3 20:30"
-            ))
+            )
         )
     }
 
@@ -984,16 +984,10 @@ final class SFTPListingParserTests: XCTestCase {
         drwxr-xr-x 3 alice staff 96 Aug 3 20:30 ..
         -rw-r--r-- 1 alice staff 128 Aug 3 20:30 app
         """
-        XCTAssertEqual(
-            try SFTPListingParser.parsePath(directoryOutput, path: "/srv/app"),
-            .directory([RemoteFileEntry(
-                name: "app",
-                path: "/srv/app/app",
-                kind: .file,
-                size: 128,
-                modificationText: "Aug 3 20:30"
-            )])
-        )
+        XCTAssertNil(try SFTPListingParser.parseFile(directoryOutput, path: "/srv/app"),
+                     "A folder's file of the same name is not the path asked for")
+        XCTAssertThrowsError(try SFTPListingParser.parseFile(String(repeating: "x", count: 70_000), path: "/srv/app"),
+                             "A folder's listing RelayBar cannot read is refused")
     }
 
     // A host's home folder is the one sftp starts in, read from its `pwd` and nothing else.
@@ -1166,20 +1160,20 @@ final class SFTPRemoteFileServiceTests: XCTestCase {
         let service = makeFixtureService()
         let path = "/home/reader/workspace/2026/notes/PROJECT_LEARNINGS.md"
 
-        let result = try await service.loadPath(
+        let result = try await service.statFile(
             server: makeFixtureServer(host: "directfile"),
             path: path
         )
 
         XCTAssertEqual(
             result,
-            .file(RemoteFileEntry(
+            RemoteFileEntry(
                 name: "PROJECT_LEARNINGS.md",
                 path: path,
                 kind: .file,
                 size: 4_096,
                 modificationText: "Aug 3 20:30"
-            ))
+            )
         )
     }
 
@@ -1831,9 +1825,8 @@ final class SFTPRemoteFileServiceTests: XCTestCase {
             } ?? []
         )
 
-        let result = try await service.loadPath(server: server, path: remotePath)
         if environment["RELAYBAR_LIVE_REMOTE_EXPECT_FILE"] == "1" {
-            guard case .file(let entry) = result else {
+            guard let entry = try await service.statFile(server: server, path: remotePath) else {
                 return XCTFail("Expected the configured live path to resolve as a file.")
             }
             XCTAssertEqual(entry.path, RemotePath.normalized(remotePath))
@@ -1842,9 +1835,9 @@ final class SFTPRemoteFileServiceTests: XCTestCase {
             defer { try? FileManager.default.removeItem(at: original.deletingLastPathComponent()) }
             XCTAssertFalse(try Data(contentsOf: original).isEmpty)
         } else if environment["RELAYBAR_LIVE_REMOTE_EXPECT_NONEMPTY"] == "1" {
-            guard case .directory(let entries) = result else {
-                return XCTFail("Expected the configured live path to resolve as a folder.")
-            }
+            let file = try await service.statFile(server: server, path: remotePath)
+            XCTAssertNil(file, "Expected the configured live path to resolve as a folder.")
+            let entries = try await service.list(server: server, path: remotePath)
             XCTAssertFalse(entries.isEmpty)
         }
     }

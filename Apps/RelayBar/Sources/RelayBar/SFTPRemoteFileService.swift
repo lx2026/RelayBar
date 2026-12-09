@@ -9,7 +9,8 @@ protocol RemoteFileServing: AnyObject, Sendable {
     func readerAsset(server: RemoteServer, input: HostAssetInput) async throws -> HostAssetResult
     /// The login's home folder: the folder SFTP starts in, the same on a host with Python 3 and on one without.
     func home(server: RemoteServer) async throws -> String
-    func loadPath(server: RemoteServer, path: String) async throws -> RemotePathLoadResult
+    /// What SFTP says `path` is when it is not a folder, or nil when it is one. A missing path throws `.notFound`.
+    func statFile(server: RemoteServer, path: String) async throws -> RemoteFileEntry?
     func list(server: RemoteServer, path: String) async throws -> [RemoteFileEntry]
     func download(
         server: RemoteServer,
@@ -380,9 +381,9 @@ final class SFTPRemoteFileService: RemoteFileServing, @unchecked Sendable {
         return try SFTPListingParser.parse(output, parentPath: normalizedPath)
     }
 
-    func loadPath(server: RemoteServer, path: String) async throws -> RemotePathLoadResult {
+    func statFile(server: RemoteServer, path: String) async throws -> RemoteFileEntry? {
         let (output, normalizedPath) = try await listingOutput(server: server, path: path)
-        return try SFTPListingParser.parsePath(output, path: normalizedPath)
+        return try SFTPListingParser.parseFile(output, path: normalizedPath)
     }
 
     private func listingOutput(
@@ -607,11 +608,10 @@ final class SFTPRemoteFileService: RemoteFileServing, @unchecked Sendable {
                                 path: staging,
                                 requiredSessionToken: capabilityContext.sessionToken
                             )
-                            let result = try SFTPListingParser.parsePath(
+                            guard let stagingEntry = try SFTPListingParser.parseFile(
                                 measured.output,
                                 path: measured.normalizedPath
-                            )
-                            guard case .file(let stagingEntry) = result,
+                            ),
                                   let size = stagingEntry.size
                             else { continue }
                             let advanced = progress.advance(to: size)
@@ -755,7 +755,7 @@ final class SFTPRemoteFileService: RemoteFileServing, @unchecked Sendable {
                 path: entry.path,
                 requiredSessionToken: sessionToken
             )
-            guard case .file(let current) = try SFTPListingParser.parsePath(
+            guard let current = try SFTPListingParser.parseFile(
                 preflight.output,
                 path: preflight.normalizedPath
             ) else {

@@ -420,11 +420,11 @@ final class SFTPListingPathBytesTests: XCTestCase {
         XCTAssertTrue(RemotePath.isValid("/\(mark)notes.md"))
         XCTAssertFalse(RemotePath.isValid("\(mark)/notes.md"))
         let decomposed = "/srv/cafe\u{0301}/a.md", precomposed = "/srv/caf\u{00E9}/a.md"
-        guard case .file(let entry) = try SFTPListingParser.parsePath("-rw-r--r-- 1 alice staff 4 Aug 24 12:00 \(decomposed)",
+        guard let entry = try SFTPListingParser.parseFile("-rw-r--r-- 1 alice staff 4 Aug 24 12:00 \(decomposed)",
                                                                        path: decomposed) else { return XCTFail("not a file") }
         XCTAssertEqual(entry.path, decomposed)
-        XCTAssertThrowsError(try SFTPListingParser.parsePath("-rw-r--r-- 1 alice staff 4 Aug 24 12:00 \(precomposed)", path: decomposed))
-        guard case .file(let atRoot) = try SFTPListingParser.parsePath("-rw-r--r-- 1 alice staff 4 Aug 24 12:00 /\(mark)n.md",
+        XCTAssertThrowsError(try SFTPListingParser.parseFile("-rw-r--r-- 1 alice staff 4 Aug 24 12:00 \(precomposed)", path: decomposed))
+        guard let atRoot = try SFTPListingParser.parseFile("-rw-r--r-- 1 alice staff 4 Aug 24 12:00 /\(mark)n.md",
                                                                         path: "/\(mark)n.md") else { return XCTFail("not a file") }
         XCTAssertEqual(atRoot.name, "\(mark)n.md")
     }

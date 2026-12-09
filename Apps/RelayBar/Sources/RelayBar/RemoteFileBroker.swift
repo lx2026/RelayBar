@@ -590,7 +590,7 @@ final class RemoteFileBroker {
     /// The SFTP stat that stands in for the helper's: the file is still a regular file of the size and time listed.
     nonisolated private static func sftpUnchanged(_ service: any RemoteFileServing, _ server: RemoteServer, _ listed: RemoteFileEntry,
                                                   changed: any Error = HostError("File changed. Refresh the folder and retry.")) async throws {
-        guard case .file(let current) = try await service.loadPath(server: server, path: listed.path), current.kind == .file,
+        guard let current = try await service.statFile(server: server, path: listed.path), current.kind == .file,
               current.size == listed.size, current.modificationText == listed.modificationText else { throw changed }
     }
     /// Document resources on a host with no Python 3: an SFTP stat of each. A missing file is left out, as the helper
@@ -602,7 +602,7 @@ final class RemoteFileBroker {
         for path in paths {
             try Task.checkCancellation()
             do {
-                guard case .file(let entry) = try await service.loadPath(server: server, path: path), entry.kind == .file else {
+                guard let entry = try await service.statFile(server: server, path: path), entry.kind == .file else {
                     throw HostError("Only regular files are supported.")
                 }
                 entries.append(hostEntry(entry, dates))

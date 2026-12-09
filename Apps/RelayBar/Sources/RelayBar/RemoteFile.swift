@@ -88,11 +88,6 @@ struct RemoteFileEntry: Hashable, Sendable {
 
 }
 
-enum RemotePathLoadResult: Equatable, Sendable {
-    case directory([RemoteFileEntry])
-    case file(RemoteFileEntry)
-}
-
 /// How much of an upload's staged copy has reached the host.
 struct RemoteUploadUpdate: Equatable, Sendable {
     let completedBytes: Int64
@@ -379,7 +374,9 @@ enum SFTPListingParser {
         return RemoteFileRules.validPath(path) ? path : nil
     }
 
-    static func parsePath(_ output: String, path: String) throws -> RemotePathLoadResult {
+    /// The entry `ls -la` printed for `path` itself, or nil when it listed a folder's contents instead. A folder's
+    /// listing is still read, so a listing RelayBar cannot read is refused as a folder's would be.
+    static func parseFile(_ output: String, path: String) throws -> RemoteFileEntry? {
         let normalizedPath = RemotePath.normalized(path)
 
         for rawLine in output.split(whereSeparator: \.isNewline) {
@@ -390,11 +387,12 @@ enum SFTPListingParser {
                 from: String(rawLine),
                 requestedPath: normalizedPath
             ) {
-                return .file(entry)
+                return entry
             }
         }
 
-        return .directory(try parse(output, parentPath: normalizedPath))
+        _ = try parse(output, parentPath: normalizedPath)
+        return nil
     }
 
     static func parse(_ output: String, parentPath: String, now: Date = Date()) throws -> [RemoteFileEntry] {
