@@ -21,11 +21,10 @@ final class PluginNameScanTests: XCTestCase {
     /// literal adds its text. A plugin's own file, under a `Plugins` folder, names it freely; the trees that place
     /// plugins name none, and no entry may allow one.
     static let allowed: [String: String] = [
-        // Words a plugin's own feature uses for its store or its search source.
+        // Words a plugin's own feature uses for its store.
         "ReaderKit/Comments/CommentsFeature.swift:CommentsFeature.run:\"comments\"": "Comments' own feature names its store",
         "ReaderKit/Comments/RemoteComments.swift:RemoteCommentsFeature.run:\"comments\"":
             "Comments' own feature names its store on a host",
-        "ReaderKit/Services/ReaderPromptSearch.swift:ReaderPromptSearch.source:\"prompt-search\"": "Prompt Search's own search source",
         "ReaderKit/Models/BuiltInKinds.swift:BuiltInKinds.moreImages": "More Image Formats' kind addition, listed with the reader extensions",
         // The one list of the plugins RelayBar mounts, and what is read from it as a whole.
         "RelayBar/RelayBarComposition.swift:RelayBarComposition.plugins": "the plugins RelayBar mounts",

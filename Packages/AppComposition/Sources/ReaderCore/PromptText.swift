@@ -3,8 +3,9 @@ import PreviewSupport
 
 /// Prompt Search's text for an image or a video, written once for both apps: the text of its companion files, then a
 /// PNG's own text chunks, within the companion budgets. RelayBar reads it for library search through the search's
-/// access (`ReaderPromptSearch`); the mobile app reads it from an image it opened, for its `prompt:` places. A
-/// companion that could not be read, or a read cancelled part way, makes the text incomplete.
+/// access (`ReaderPromptSearch`); the mobile app reads it for File Search through the same source on a host
+/// (`hostSource`), and from an image it opened, for its `prompt:` places. A companion that could not be read, or a read
+/// cancelled part way, makes the text incomplete.
 public enum PromptText {
     /// Companion characters read per file.
     public static let budget = PreviewLimits.companionCharacters
@@ -47,5 +48,20 @@ public enum PromptText {
     public static func host(_ companions: [String?]) -> SearchTextResult {
         SearchTextResult(text: companions.compactMap { $0 }.joined(separator: "\n"),
                          isComplete: !Task.isCancelled && !companions.contains { $0 == nil })
+    }
+}
+
+extension PromptText {
+    /// A companion's text as a host search reads it from the companion's bytes: a JSON file pretty-printed with sorted
+    /// keys, as RelayBar's host helper gives it, so escaped characters are searched as the characters they stand for;
+    /// other text, or JSON that does not parse, as UTF-8; nil for bytes that hold a zero byte or are not UTF-8.
+    public static func companionText(data: Data, name: String) -> String? {
+        if (name as NSString).pathExtension.lowercased() == "json",
+           let object = try? JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed]),
+           let pretty = try? JSONSerialization.data(withJSONObject: object, options: [.prettyPrinted, .sortedKeys, .fragmentsAllowed]) {
+            return String(decoding: pretty, as: UTF8.self)
+        }
+        guard !data.contains(0) else { return nil }
+        return String(data: data, encoding: .utf8)
     }
 }

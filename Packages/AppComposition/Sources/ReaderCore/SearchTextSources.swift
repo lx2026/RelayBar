@@ -62,6 +62,10 @@ public struct SearchTextSourceContribution: Identifiable, Sendable {
     public let reads: @Sendable (SearchFile) -> Bool
     /// Differs whenever anything its text comes from has changed; a cached text with another stamp is read again.
     public let stamp: @Sendable (SearchFile) -> String
+    /// The bytes a read of this file fetches, for a search that keeps a budget of bytes read (mobile's File Search, whose
+    /// reads cross the network): the file's size unless the source reads other files instead, as Prompt Search on a
+    /// host reads an image's companions and not the image.
+    public let cost: @Sendable (SearchFile) -> Int64
     /// One file's text; nil when there is nothing to search, such as a locked file.
     public let read: @Sendable (SearchFile, any SearchTextAccess) async throws -> SearchTextResult?
     /// A batch reader for one search, where the source reads several files at once; nil reads one at a time.
@@ -69,9 +73,10 @@ public struct SearchTextSourceContribution: Identifiable, Sendable {
 
     public init(id: String, order: Int, reads: @escaping @Sendable (SearchFile) -> Bool,
                 stamp: @escaping @Sendable (SearchFile) -> String = { $0.file.stamp },
+                cost: @escaping @Sendable (SearchFile) -> Int64 = { $0.file.size },
                 read: @escaping @Sendable (SearchFile, any SearchTextAccess) async throws -> SearchTextResult?,
                 batch: (@Sendable (any SearchTextAccess) -> SearchTextBatch)? = nil) {
-        self.id = id; self.order = order; self.reads = reads; self.stamp = stamp
+        self.id = id; self.order = order; self.reads = reads; self.stamp = stamp; self.cost = cost
         self.read = read; self.batch = batch
     }
 }

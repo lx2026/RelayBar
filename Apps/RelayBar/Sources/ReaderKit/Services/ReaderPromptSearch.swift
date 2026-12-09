@@ -12,34 +12,30 @@ enum ReaderPromptSearch {
   /// Images and videos with something to read: companions, or a PNG's own text (`PromptText`, shared with mobile).
   static func reads(_ file: SearchFile, kinds: KindCatalog) -> Bool { PromptText.reads(file, kinds: kinds) }
 
-  /// The source of one place: on a host, the companion text the session gives; on this Mac, each companion file and a
-  /// PNG's text chunks, within the companion budgets. The text is read again when the asset or any of its companions
-  /// changes, or a companion is added, removed or renamed. A companion that could not be read, or a read cancelled part
-  /// way, makes the text incomplete, so it is not cached.
+  /// The source of one place: on a host, the companion text the session gives, through the host source both apps
+  /// give (`PromptText.hostSource`); on this Mac, each companion file and a PNG's text chunks, within the companion
+  /// budgets. The text is read again when the asset or any of its companions changes, or a companion is added, removed
+  /// or renamed. A companion that could not be read, or a read cancelled part way, makes the text incomplete, so it is
+  /// not cached.
   @MainActor static func source(_ work: ReaderFeatureWork, remote: Bool, kinds: KindCatalog) -> SearchTextSourceContribution {
-    let read: @Sendable (SearchFile, any SearchTextAccess) async throws -> SearchTextResult = { file, access in
-      guard file.file.isOnHost == remote else { throw CompositionError("Search location changed.") }
-      return remote ? await hostText(file, access) : await localText(file, access)
-    }
-    let owned: @Sendable (SearchFile, any SearchTextAccess) async throws -> SearchTextResult? = { file, access in
-      // Owned by the feature, so it is joined before the feature finishes unloading; a withdrawn feature or a
-      // cancelled caller gets an error, never text.
-      let text = try await work.run(roots: []) { try await read(file, access) }
+    // Owned by the feature, so it is joined before the feature finishes unloading; a withdrawn feature or a cancelled
+    // caller gets an error, never text.
+    let own: @Sendable (@escaping @Sendable () async throws -> SearchTextResult) async throws -> SearchTextResult = { read in
+      let text = try await work.run(roots: []) { try await read() }
       guard await work.isActive else { throw CancellationError() }
       return text
     }
     // A host reads each asset's companions in one request, so only this Mac reads in batches.
-    var batch: (@Sendable (any SearchTextAccess) -> SearchTextBatch)?
-    if !remote {
-      batch = { access in { files in try await work.readSearchBatch(files) { file in try await read(file, access) } } }
+    if remote { return PromptText.hostSource(kinds: kinds, own: own) }
+    let read: @Sendable (SearchFile, any SearchTextAccess) async throws -> SearchTextResult = { file, access in
+      guard !file.file.isOnHost else { throw CompositionError("Search location changed.") }
+      return await localText(file, access)
     }
     return SearchTextSourceContribution(
-      id: "prompt-search", order: 2,
-      reads: { reads($0, kinds: kinds) }, stamp: { $0.groupStamp }, read: owned, batch: batch)
-  }
-
-  private static func hostText(_ file: SearchFile, _ access: any SearchTextAccess) async -> SearchTextResult {
-    PromptText.host(await access.hostCompanionText(of: file))
+      id: PromptText.sourceID, order: PromptText.sourceOrder,
+      reads: { reads($0, kinds: kinds) }, stamp: { $0.groupStamp },
+      read: { file, access in try await own { try await read(file, access) } },
+      batch: { access in { files in try await work.readSearchBatch(files) { file in try await read(file, access) } } })
   }
 
   private static func localText(_ file: SearchFile, _ access: any SearchTextAccess) async -> SearchTextResult {
