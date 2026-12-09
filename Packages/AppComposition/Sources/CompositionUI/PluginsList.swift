@@ -163,12 +163,22 @@ struct PluginsList: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.85)
                     .padding(.trailing, 48)
-                Text(plugin.summary)
-                    .font(.system(size: 11))
-                    .foregroundStyle(HouseColor.muted)
-                    .lineLimit(4)
-                    .fixedSize(horizontal: false, vertical: true)
-                states(row).padding(.top, 2)
+                // A plain Running follows the summary on its line, so every row fits the window as before the
+                // groups and status lines; any other state, or a host's own choice, keeps its own lines.
+                if row.exceptions == nil, let status = row.status, status.kind == .running {
+                    (Text(plugin.summary).foregroundStyle(HouseColor.muted) + Text("  ")
+                        + Text(Image(systemName: "circle.fill")).font(.system(size: 7))
+                            .foregroundStyle(HouseColor.running).baselineOffset(1)
+                        + Text("\u{00A0}" + status.text).font(style.statusFont).foregroundStyle(HouseColor.muted))
+                        .font(.system(size: 11))
+                        .fixedSize(horizontal: false, vertical: true)
+                } else {
+                    Text(plugin.summary)
+                        .font(.system(size: 11))
+                        .foregroundStyle(HouseColor.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                    states(row).padding(.top, 2)
+                }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

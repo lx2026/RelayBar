@@ -201,6 +201,20 @@
             PluginsWorkspace(composer: composer, layout: .columns, realmTitle: realmTitle))
         ),
         (
+          "PadPluginsSplitHalf",
+          AnyView(
+            NavigationStack {
+              PluginsWorkspace(composer: composer, layout: .touch, realmTitle: realmTitle)
+            })
+        ),
+        (
+          "PadPluginsSplitTwoThirds",
+          AnyView(
+            NavigationStack {
+              PluginsWorkspace(composer: composer, layout: .touch, realmTitle: realmTitle)
+            })
+        ),
+        (
           "DeleteConfirmation",
           AnyView(
             folder.bottomPanel(shown: true, fraction: 0.5) {
@@ -591,7 +605,7 @@
             ))
         }
         for (name, view) in variants
-        where ["Home", "LongFolder", "GoCompletion", "Folder", "Browser", "Offer", "Tabs", "Go"]
+        where ["Home", "LongFolder", "GoCompletion", "Folder", "Browser", "Offer", "Tabs", "Go", "Plugins", "PadPlugins"]
           .contains(name)
         {
           for (suffix, size) in [
@@ -602,13 +616,15 @@
         }
         for (name, view) in variants where [
           "Comments", "PadComments", "CommentEditor", "PadCommentEditor", "ReaderFind", "PadReaderFind",
-          "FileSearch", "PadFind", "FileSearchRecent", "PadRecent", "FileSearchLetters", "PadLetters", "FileSearchLimit"
+          "FileSearch", "PadFind", "FileSearchRecent", "PadRecent", "FileSearchLetters", "PadLetters", "FileSearchLimit",
+          "Plugins", "PadPlugins",
         ].contains(name) {
           variants.append((name + "-xxxLarge", AnyView(view.dynamicTypeSize(.xxxLarge))))
         }
         for (name, view) in variants where only.isEmpty || only.contains(name) {
           let pad = name.hasPrefix("Pad")
-          let width = pad ? 1376 : 390
+          // An iPad in split view: half and two thirds of the 13-inch screen's landscape width.
+          let width = name == "PadPluginsSplitHalf" ? 678 : name == "PadPluginsSplitTwoThirds" ? 900 : pad ? 1376 : 390
           let height = pad ? 1032 : 844
           let sheet = name == "Offer" || name == "FirstConnection"
           let content = view.padding(.bottom, pad || sheet ? 0 : 30).background(
@@ -626,7 +642,7 @@
           let folderScreen = name.contains("Folder") || name.hasPrefix("Delete") || name.hasSuffix("Failed")
             || name.hasSuffix("VideoDownload")
           if folderScreen || pad || name.contains("Comment") || name == "HiddenItems" || name.hasPrefix("PDF")
-            || ["Plugins", "PadPlugins", "PluginDetail", "Settings", "LogFollow"].contains(name)
+            || name.hasPrefix("Plugins") || ["PluginDetail", "Settings", "LogFollow"].contains(name)
           {
             pixels = try await hosted(
               content, size: NSSize(width: width, height: height), scheme: scheme)

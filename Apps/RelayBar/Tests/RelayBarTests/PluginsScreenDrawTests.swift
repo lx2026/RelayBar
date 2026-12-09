@@ -213,4 +213,87 @@ final class PluginsScreenDrawTests: XCTestCase {
         }
         await app.endReader()?.value
     }
+
+    /// P13: the plugin page's sheet closes on Escape, the cancel action, as a key equivalent reaches it from the
+    /// window; drawn off screen, with no key window and no real key press.
+    func testThePluginSheetClosesOnEscape() async throws {
+        let app = try fixture().app
+        await app.start()
+        var closed = false
+        let sheet = PluginSheet(composer: app.makePluginComposer(), plugin: ReaderPlugins.comments, realmTitle: { $0 },
+                                nativeSwitch: true) { closed = true }
+        let window = QuietWindow(size: NSSize(width: 460, height: 500))
+        let host = NSHostingView(rootView: sheet)
+        window.contentView = host
+        host.frame = NSRect(x: 0, y: 0, width: 460, height: 500)
+        host.layoutSubtreeIfNeeded()
+        host.display()
+        // The sheet asks for no more height than the window's smallest content area gives it.
+        XCTAssertLessThanOrEqual(host.fittingSize.height, 540 - 28)
+        let escape = try XCTUnwrap(NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber,
+            context: nil, characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53))
+        XCTAssertTrue(window.performKeyEquivalent(with: escape))
+        XCTAssertTrue(closed)
+        window.contentView = nil
+    }
+
+    /// Writes the window with the test-only plugins in trouble, from the running app, and the plugin page's sheet,
+    /// when `RELAYBAR_SNAPSHOT_DIR` is set.
+    func testWritesTroubleAndSheetPicturesWhenAsked() async throws {
+        guard let path = ProcessInfo.processInfo.environment["RELAYBAR_SNAPSHOT_DIR"], !path.isEmpty else {
+            throw XCTSkip("Set RELAYBAR_SNAPSHOT_DIR to write these pictures.")
+        }
+        let directory = URL(fileURLWithPath: path, isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        // As the window pictures: overlay scrollers, as on a trackpad Mac. Run alone, so no earlier window in the
+        // process has fixed the scroller style first.
+        QuietWindow.prepareTestProcess()
+        var arguments = UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)
+        let shownScrollBars = arguments["AppleShowScrollBars"] as? String
+        addTeardownBlock {
+            var restored = UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)
+            restored["AppleShowScrollBars"] = shownScrollBars
+            UserDefaults.standard.setVolatileDomain(restored, forName: UserDefaults.argumentDomain)
+        }
+        arguments["AppleShowScrollBars"] = "WhenScrolling"
+        UserDefaults.standard.setVolatileDomain(arguments, forName: UserDefaults.argumentDomain)
+        let app = try fixture().app
+        await app.start()
+        let before = app.makePluginComposer()
+        try write(PluginSheet(composer: before, plugin: ReaderPlugins.comments, realmTitle: { $0 }, nativeSwitch: true) {},
+                  size: NSSize(width: 460, height: 500), to: directory.appendingPathComponent("relaybar-plugins-sheet-light.png"))
+        try write(PluginSheet(composer: before, plugin: ReaderPlugins.comments, realmTitle: { $0 }, nativeSwitch: true) {},
+                  size: NSSize(width: 460, height: 420), to: directory.appendingPathComponent("relaybar-plugins-sheet-minimum-light.png"))
+        await app.startReaderClosed()
+        await app.runtime.settled()
+        let composer = app.makePluginComposer()
+        for (look, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
+            composer.selection = "reader/screen-test.failing"
+            try write(PluginsWorkspace(composer: composer, layout: .window), size: NSSize(width: 1180, height: 1100),
+                      appearance: appearance, to: directory.appendingPathComponent("relaybar-plugins-trouble-\(look).png"))
+        }
+        composer.selection = nil
+        try write(PluginsWorkspace(composer: composer, layout: .window), size: NSSize(width: 1180, height: 720),
+                  to: directory.appendingPathComponent("relaybar-plugins-trouble-default-light.png"))
+    }
+
+    private func write(_ view: some View, size: NSSize, appearance: NSAppearance.Name = .aqua, to url: URL) throws {
+        let host = NSHostingView(rootView: view.background(Color(nsColor: .windowBackgroundColor)))
+        let window = QuietWindow(size: size)
+        window.appearance = NSAppearance(named: appearance)
+        window.contentView = host
+        host.frame = NSRect(origin: .zero, size: size)
+        host.layoutSubtreeIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.5))
+        host.layoutSubtreeIfNeeded()
+        let bitmap = try XCTUnwrap(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(size.width * 2),
+                                                    pixelsHigh: Int(size.height * 2), bitsPerSample: 8, samplesPerPixel: 4,
+                                                    hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
+                                                    bytesPerRow: 0, bitsPerPixel: 0))
+        bitmap.size = size
+        host.cacheDisplay(in: host.bounds, to: bitmap)
+        window.contentView = nil
+        try XCTUnwrap(bitmap.representation(using: .png, properties: [:])).write(to: url)
+    }
 }

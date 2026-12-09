@@ -5,6 +5,11 @@ import HouseStyle
 import PreviewSupport
 import ReaderCore
 import Testing
+#if os(macOS)
+import AppKit
+import CompositionFixtures
+import SwiftUI
+#endif
 
 @testable import MobileCore
 
@@ -388,6 +393,12 @@ private let orderAt8e6d4d5: [(String, [String])] = [
     #expect(composer.groups.map { $0.plugins.map(\.id) } == orderAt8e6d4d5.map(\.1))
     let rows = composer.rows(hostRealms: nil, realmTitle: { $0 })
     #expect(rows.map { $0.rows.map(\.id) } == orderAt8e6d4d5.map(\.1))
+    // The plugins both apps have, defined once, stand in the same order in each: RelayBar checks the same.
+    let shared = [PreviewPlugins.notebook, PreviewPlugins.table, PreviewPlugins.moreImages,
+                  PreviewPlugins.promptSearch, PreviewPlugins.websiteLabels, PaperAppearance.plugin]
+    #expect(composer.plugins.filter { shared.contains($0) }.map(\.id) == shared.sorted(by: PluginComposer.declaredOrder).map(\.id))
+    #expect(shared.sorted(by: PluginComposer.declaredOrder).map(\.id)
+      == ["notebook-preview", "table-preview", "more-images", "prompt-search", "service-labels", "paper"])
     // Declared: by the heading's position, then the plugin's own.
     for group in composer.groups {
       #expect(group.plugins.map(\.position) == group.plugins.map(\.position).sorted())
@@ -465,6 +476,65 @@ private let orderAt8e6d4d5: [(String, [String])] = [
                               selection: node.id)
       #expect(drawn.offers[[node.id]] == composer.report(of: plugin).offers.filter { $0.provider == node.id }, "\(plugin.id)")
     }
+  }
+}
+#endif
+
+#if os(macOS)
+/// Writes the Plugins screen with the test-only plugins in trouble, from the running app, when
+/// `COMPOSITION_SNAPSHOT_DIR` is set: a failure beside a host's own choice, and a refused entry. The app at `8e6d4d5`
+/// neither listed nor ran a plugin mounted only through the reader plugins input, so these have no picture before.
+@Test @MainActor func writesThePluginsScreenWithPluginsInTroubleWhenAsked() async throws {
+  guard let path = ProcessInfo.processInfo.environment["COMPOSITION_SNAPSHOT_DIR"], !path.isEmpty else { return }
+  let directory = URL(fileURLWithPath: path, isDirectory: true)
+  try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+  try await withDemo(readerPlugins: MobileComposition.readerPlugins + MobileScreenTestPlugins.plugins) { core, profile, _ in
+    let composer = core.composer
+    await composer.setHostChoice(.on, for: MobileScreenTestPlugins.failing, in: profile.realm)
+    try await settle(core.runtime)
+    let title: (String) -> String = { $0 == profile.realm ? profile.host : $0 }
+    let realms = core.profiles.value.hosts.map(\.realm)
+    let failing = try #require(composer.members(of: MobileScreenTestPlugins.failing).first { !$0.isContainer })
+    let shots: [(String, NSSize, AnyView)] = [
+      ("trouble-phone", NSSize(width: 390, height: 844), AnyView(NavigationStack {
+        PluginsWorkspace(composer: composer, layout: .stack, realmTitle: title)
+      })),
+      // The whole list at the phone's width, so the rows below the first screen are seen too.
+      ("trouble-phone-whole", NSSize(width: 390, height: 1900), AnyView(NavigationStack {
+        PluginsWorkspace(composer: composer, layout: .stack, realmTitle: title)
+      })),
+      ("trouble-detail", NSSize(width: 390, height: 844), AnyView(NavigationStack {
+        PluginDetail(composer: composer, plugin: MobileScreenTestPlugins.failing, realmTitle: title)
+      })),
+      ("trouble-pad", NSSize(width: 1376, height: 1032), AnyView(
+        PluginsWorkspace(composer: composer, layout: .columns, realmTitle: title))),
+    ]
+    for (name, size, view) in shots {
+      composer.selection = name == "trouble-pad" ? failing.id : nil
+      for (look, scheme) in [("light", ColorScheme.light), ("dark", .dark)] {
+        let content = view.environment(\.pluginHostRealms, realms)
+          .frame(width: size.width, height: size.height).background(HouseColor.paper)
+          .foregroundStyle(HouseColor.ink).environment(\.colorScheme, scheme)
+        let window = QuietWindow(size: size)
+        window.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
+        let host = NSHostingView(rootView: content)
+        window.contentView = host
+        host.frame = NSRect(origin: .zero, size: size)
+        host.layoutSubtreeIfNeeded()
+        try await Task.sleep(for: .milliseconds(300))
+        host.layoutSubtreeIfNeeded()
+        let bitmap = try #require(NSBitmapImageRep(
+          bitmapDataPlanes: nil, pixelsWide: Int(size.width), pixelsHigh: Int(size.height), bitsPerSample: 8,
+          samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0,
+          bitsPerPixel: 0))
+        bitmap.size = size
+        host.cacheDisplay(in: host.bounds, to: bitmap)
+        window.contentView = nil
+        try #require(bitmap.representation(using: .png, properties: [:]))
+          .write(to: directory.appending(path: "mobile-plugins-\(name)-\(look).png"))
+      }
+    }
+    composer.selection = nil
   }
 }
 #endif

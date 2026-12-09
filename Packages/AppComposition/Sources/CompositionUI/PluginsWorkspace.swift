@@ -154,6 +154,11 @@ private struct PluginColumns: View {
             PluginMap(composer: composer, graph: graph, style: style, realmTitle: realmTitle)
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: style.isWindow ? 14 : 8) { legend }
+                // Narrower: the five states on one line, the plugin's outline on the next.
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: style.isWindow ? 14 : 8) { states }
+                    plugin
+                }
                 VStack(alignment: .leading) { legend }
             }
             .font(style.isWindow ? .system(size: 11) : .caption)
@@ -167,11 +172,19 @@ private struct PluginColumns: View {
 
     /// The five states, each with its mark, and the outline a plugin's feature has on the map.
     private var legend: some View {
+        PhaseLegend(markSpacing: style.isWindow ? 5 : 4, font: style.isWindow ? .system(size: 11) : .caption) { plugin }
+    }
+
+    private var states: some View {
         PhaseLegend(markSpacing: style.isWindow ? 5 : 4, font: style.isWindow ? .system(size: 11) : .caption) {
-            Label("Plugin", systemImage: "rectangle")
-                .font(style.isWindow ? .system(size: 11) : .caption)
-                .foregroundStyle(style.isWindow ? Color.accentColor : HouseColor.accent)
+            EmptyView()
         }
+    }
+
+    private var plugin: some View {
+        Label("Plugin", systemImage: "rectangle")
+            .font(style.isWindow ? .system(size: 11) : .caption)
+            .foregroundStyle(style.isWindow ? Color.accentColor : HouseColor.accent)
     }
 
     private var hostBinding: Binding<String?> {
