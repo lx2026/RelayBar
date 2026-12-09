@@ -222,6 +222,22 @@ final class PDFReadingTests: XCTestCase {
     XCTAssertNil(PDFReading.firstPage(url: try write(locked), maxPixels: 64))
   }
 
+  /// A link on a page is found where it is drawn, from bytes, so a view can refuse its own long press there; plain text
+  /// and the margins are not links.
+  func testALinkIsFoundWhereItIsOnThePage() throws {
+    let reading = try PDFReading(data: PDFFixtures.make(link: URL(string: "https://example.com/report")!))
+    let page = try XCTUnwrap(reading.document.page(at: 0))
+    XCTAssertTrue(PDFReading.isLink(at: CGPoint(x: 100, y: 610), on: page), "the link's rectangle")
+    XCTAssertFalse(PDFReading.isLink(at: CGPoint(x: 100, y: 300), on: page), "text below it")
+    XCTAssertFalse(PDFReading.isLink(at: CGPoint(x: 5, y: 5), on: page), "the margin")
+    let plain = try XCTUnwrap(try PDFReading(data: PDFFixtures.make()).document.page(at: 0))
+    XCTAssertFalse(PDFReading.isLink(at: CGPoint(x: 100, y: 610), on: plain))
+    let actions = try XCTUnwrap(try PDFReading(data: PDFFixtures.actions()).document.page(at: 0))
+    let links = actions.annotations.filter { $0.type == "Link" }
+    XCTAssertFalse(links.isEmpty)
+    for link in links { XCTAssertTrue(PDFReading.isLink(at: CGPoint(x: link.bounds.midX, y: link.bounds.midY), on: actions)) }
+  }
+
   func testTheFirstPageAsAPicture() throws {
     let reading = try PDFReading(data: PDFFixtures.make())
     let image = try XCTUnwrap(reading.firstPage(maxPixels: 200))

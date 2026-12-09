@@ -93,6 +93,24 @@ struct PDFPane: View {
         displayMode = .singlePageContinuous
         displayDirection = .vertical
         displaysPageBreaks = true
+        // PDFKit makes a page's view as it scrolls into sight; its long press is switched off there too. The centre
+        // drops the observation when this view goes.
+        NotificationCenter.default.addObserver(
+          self, selector: #selector(pagesShown), name: .PDFViewVisiblePagesChanged, object: self)
+      }
+
+      @objc private func pagesShown() { Self.quietenLongPress(in: self) }
+
+      /// A long press that would start on a link is refused, whatever PDFKit names it: PDFView is its own gesture
+      /// recognizers' delegate, and the view a recognizer is on is asked too. A tap on a link still reaches `Links`.
+      override func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
+        if recognizer is UILongPressGestureRecognizer, isOnLink(recognizer.location(in: self)) { return false }
+        return super.gestureRecognizerShouldBegin(recognizer)
+      }
+
+      private func isOnLink(_ point: CGPoint) -> Bool {
+        guard let page = page(for: point, nearest: false) else { return false }
+        return PDFReading.isLink(at: convert(point, to: page), on: page)
       }
 
       required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }

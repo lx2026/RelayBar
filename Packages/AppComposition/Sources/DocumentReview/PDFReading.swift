@@ -198,6 +198,14 @@ public final class PDFReading {
 
   // MARK: Untrusted content
 
+  /// True when `point`, in `page`'s own space, is on a link: an annotation of the Link kind, or one carrying an address
+  /// or an action. A view refuses its own long press there, so only a tap, which the app's link rule takes, follows it.
+  public static func isLink(at point: CGPoint, on page: PDFPage) -> Bool {
+    guard let annotation = page.annotation(at: point) else { return false }
+    return annotation.type == PDFAnnotationSubtype.link.rawValue.replacingOccurrences(of: "/", with: "")
+      || annotation.url != nil || annotation.action != nil
+  }
+
   /// Leaves a link within the document and a link to an address, which each app opens at once only for HTTP, HTTPS and
   /// email; turns a link to another file into a plain link, which each app refuses, or drops it when PDFKit gives no
   /// file URL; drops every other action, a Launch PDFKit presents as a URL action with no URL among them (named actions other than
