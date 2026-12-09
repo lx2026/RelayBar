@@ -186,7 +186,8 @@ enum PDFRail { case none, details, outline }
       self.finder = finder
       view.document = reading.document
       view.layoutDocumentView()
-      place?.restore(in: view)
+      // PDFKit's layout goes back to the top of the page itself; a PDF just opened shows the paper above it.
+      if let place { place.restore(in: view) } else { view.showTop() }
       outline = reading.outline
       if place == nil { page = 0 }
       // Shown once as a PDF of more than one page opens; the same file read again keeps it as it was.
@@ -310,14 +311,22 @@ final class ReaderPDFView: PDFView {
     guard document != nil else { return }
     let width = columnWidth
     guard newDocument || opening || abs(width - fittedWidth) > 0.5 else { return }
+    // A change of scale zooms around the middle of the view; a column at its top stays at its top.
+    let atTop = isAtTop
     let fitted = newDocument || opening ? fit.reset(self, width: width) : fit.refit(self, width: width)
     guard fitted else { return }
     fittedWidth = width
     layoutDocumentView()
-    if opening {
+    if opening || atTop {
       opening = false
       showTop()
     }
+  }
+
+  /// True when the paper above the first page is on show.
+  private var isAtTop: Bool {
+    guard let documentView, let clip = documentView.enclosingScrollView?.contentView else { return false }
+    return documentView.isFlipped ? clip.bounds.minY <= 0.5 : clip.bounds.maxY >= documentView.frame.height - 0.5
   }
 
   /// Scrolls to the top of the column, with the paper above the first page on show.

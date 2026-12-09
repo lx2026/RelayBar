@@ -446,6 +446,29 @@ final class PDFViewerTests: XCTestCase {
     model.close(find: find)
   }
 
+  /// In the reader's window, a PDF just opened shows the paper above its first page and 20 points at its sides, once
+  /// the column has settled its width, at two window sizes.
+  func testAPDFOpenedInTheReaderShowsTheTopOfItsFirstPage() async throws {
+    QuietWindow.prepareTestProcess()
+    let (store, catalog) = try await openLibrary(["Report.pdf": PDFFixtures.make(), "Other.pdf": PDFFixtures.pages(4)])
+    let host = NSHostingView(rootView: ReaderRootView(store: store, modelContainer: catalog))
+    let window = QuietWindow(size: NSSize(width: 1400, height: 760), styleMask: [.titled, .fullSizeContentView])
+    window.contentView = host
+    window.orderInOffscreen()
+    defer { window.orderOut(nil); window.contentView = nil }
+    for (name, size) in [("Report.pdf", NSSize(width: 1400, height: 760)), ("Other.pdf", NSSize(width: 1000, height: 700))] {
+      window.setContentSize(size)
+      store.showFile(try photo(name, in: store))
+      try await waitUntil(seconds: 10, failing: "\(name) is shown") { self.pdfView(in: host)?.document?.pageCount ?? 0 > 0 }
+      for _ in 0..<10 { host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(40)) }
+      let view = try XCTUnwrap(pdfView(in: host))
+      let first = try pageFrame(0, in: view)
+      XCTAssertEqual(first.minY, 16, accuracy: 1, "\(name): the paper above page 1")
+      XCTAssertEqual(first.minX, 20, accuracy: 1, "\(name): the left side")
+      XCTAssertEqual(view.columnWidth - first.maxX, 20, accuracy: 1, "\(name): the right side")
+    }
+  }
+
   // MARK: Fit and margins
 
   /// A page's frame in the PDF view, measured from the view's top left, in points on screen.
