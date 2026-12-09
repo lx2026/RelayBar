@@ -6,7 +6,7 @@ import XCTest
 @testable import ReaderKit
 
 /// The test-only plugin mounted through the reader's own plugins input, as RelayBar mounts its list
-/// (`RelayBarComposition.readerPlugins`): a file of its kind is listed with the plugin's chip, words and icon, and
+/// (`RelayBarComposition.plugins`): a file of its kind is listed with the plugin's chip, words and icon, and
 /// counted under its group. Opening it in the plugin's own viewer needs the stage to take viewers that plugins
 /// contribute (Task 120, design §3, stage step 2); until then that check is an expected failure.
 @MainActor

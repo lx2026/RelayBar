@@ -497,6 +497,10 @@ private struct FakeConnection: HostConnection {
     #expect(core.runtime.service(Formats.self)?.descriptor(for: "report.tsv") != nil)
     #expect(core.runtime.contributions(Pages.self).entries.count == 6)
     #expect(PaperAppearance.form(core.runtime.placements) == .paper)
+    // What the host's screens draw: the catalog both read gives paper, and Places lists the pinned document.
+    let catalog = core.catalog(for: profile)
+    #expect(catalog.form == .paper)
+    #expect(catalog.canPin && prefs.value.places(for: profile.id).map(\.path).contains(doc.path))
     #expect(core.runtime.service(Formats.self)?.descriptor(for: "file.json") != nil)
     try prefs.update { value in
       for option in MobileComposition.plugins.descriptors { value.plugins.set(option, enabled: false) }
@@ -504,6 +508,9 @@ private struct FakeConnection: HostConnection {
     await core.runtime.settled()
     #expect(PaperAppearance.form(core.runtime.placements) == .standard)
     #expect(!core.declarations(for: profile).declares(MobileDeclarations.PinsPlaces.self))
+    // With every plugin off the screens draw the standard form and Places lists nothing, from the same catalog.
+    #expect(catalog.form == .standard)
+    #expect(!catalog.canPin)
     #expect(!locations.entries.contains { $0.id == "prompt" })
     #expect(!actions.entries.contains { $0.id == "favourite" })
     #expect(core.runtime.service(ThumbnailLimit.self, realm: profile.realm) == nil)
@@ -687,6 +694,7 @@ private struct Build44Preferences: Encodable {
   var destinations: [UUID: Set<Destination>]?
   var certificates: [UUID: [Destination: CertificateInfo]]?
   var plugins = PluginChoices()
+  var hostPlugins: [UUID: PluginChoices]?
 }
 
 @Test func aDocumentSavedBeforePluginSettingsLoadsEveryHostsValuesAndForgetsThemWithTheHost() throws {
@@ -763,4 +771,31 @@ private struct Build44Preferences: Encodable {
   let (picture, _) = try #require(try await page.answer(URLRequest(url: image)))
   #expect(!(picture is HTTPURLResponse) && picture.mimeType == "image/png" && picture.textEncodingName == nil)
   #expect(DocumentSchemeHandler(path: "/notes/a.md", html: "", files: nil).policy.budget.requests == .max)
+}
+
+/// The plugins keep the ids build 44 saved its choices under, so the app's and each host's choices written by build 44
+/// read as before: every plugin flipped from its default for the app, and back again for one host.
+@Test func build44PluginChoicesLoadForTheAppAndEachHost() throws {
+  let build44 = [
+    "data-saver", "delete-undo", "favorites", "file-search", "host-network", "html-scripts", "localhost", "log-follow",
+    "more-images", "notebook-preview", "paper", "pinned-services", "prompt-search", "service-labels", "table-preview",
+  ]
+  let plugins = MobileComposition.plugins.descriptors
+  #expect(plugins.map(\.id).sorted() == build44)
+  let host = Profile(host: "host", account: "account")
+  let app = Dictionary(uniqueKeysWithValues: plugins.map { ($0.id, !$0.isOnByDefault) })
+  let own = Dictionary(uniqueKeysWithValues: plugins.map { ($0.id, $0.isOnByDefault) })
+  // Choices as build 44 encoded them: a plain object of ids.
+  func choices(_ overrides: [String: Bool]) throws -> PluginChoices {
+    try JSONDecoder().decode(PluginChoices.self, from: JSONSerialization.data(withJSONObject: overrides))
+  }
+  var old = Build44Preferences(hosts: [host])
+  old.plugins = try choices(app)
+  old.hostPlugins = [host.id: try choices(own)]
+  let prefs = try JSONDecoder().decode(Preferences.self, from: JSONEncoder().encode(old))
+  for plugin in plugins {
+    #expect(prefs.plugins.isEnabled(plugin) == !plugin.isOnByDefault, "\(plugin.id)")
+    #expect(prefs.enabled(plugin, host: host.id) == plugin.isOnByDefault, "\(plugin.id)")
+    #expect(prefs.enabled(plugin, host: UUID()) == !plugin.isOnByDefault, "\(plugin.id)")
+  }
 }

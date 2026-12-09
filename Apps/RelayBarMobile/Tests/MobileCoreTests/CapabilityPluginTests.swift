@@ -184,24 +184,29 @@ private func productionFilesNaming(_ names: [String]) throws -> [String] {
 /// Every offer the Plugins screens list for any plugin has a reader in production, with every plugin on and a host
 /// shown: a feature that needs or collects it, or a screen that reads it through the runtime.
 @Test(.timeLimit(.minutes(1))) @MainActor func everyOfferAPluginIsListedWithHasAReader() async throws {
+  QuietWindow.prepareTestProcess()
   let (core, profile, directory) = try await composition(adding: [])
   defer { try? FileManager.default.removeItem(at: directory) }
   try core.profiles.update { value in
     for plugin in MobileComposition.plugins.descriptors { value.plugins.set(plugin, enabled: true) }
   }
   try await show(core, profile)
-  let offers = MobileComposition.plugins.descriptors.flatMap { plugin in
-    core.composer.report(of: plugin).offers.map {
-      OfferReaders.Offer(plugin: plugin.title, service: $0.service, readers: $0.readers)
-    }
-  }
+  // The host's screens read what the plugins offer as a person opens them: the workspace, a folder, a document, and
+  // a website on another machine, which asks before it loads anything.
+  let workspace = workspace(core, profile)
+  _ = workspace.resolvers
+  _ = workspace.pins
+  _ = workspace.folder("/")
+  _ = workspace.reader("/notes.md")
+  let browser = ServiceBrowser()
+  let address = try #require(ServiceAddress.external("http://dashboard:6006/", profile: profile))
+  await browser.start(
+    core: core, profile: profile, address: address, generation: 1, routes: [.privateName, .network],
+    requested: nil, remembered: nil, saveTitle: { _ in })
+  browser.stop()
+  let offers = OfferReaders.offers(core.composer)
   #expect(!offers.isEmpty)
-  let repository = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-    .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-  let roots = ["Apps/RelayBarMobile/Sources", "Packages/AppComposition/Sources"].map(repository.appendingPathComponent)
-  #expect(try OfferReaders.unread(offers, sources: roots) == [])
-  // An offer nothing reads is caught.
-  let unread = OfferReaders.Offer(plugin: "Sample", service: "NothingReadsThisKey", readers: 0)
-  #expect(try OfferReaders.unread([unread], sources: roots) == [unread])
+  let unread = OfferReaders.unread(offers, runtime: core.runtime)
+  #expect(unread == [], "\(unread)")
   await core.runtime.shutdown()
 }

@@ -151,6 +151,9 @@ public final class FeatureRuntime: ObservableObject {
     private var table: [SlotID: Binding] = [:]
     private var ports: [SlotID: (owner: AnyObject, refresh: () -> Void)] = [:]
     private var collections: [SlotID: (owner: AnyObject, refresh: () -> Void)] = [:]
+    /// The slots code outside the features has asked for (`service`, `port`, `contributions`), with the key's name and,
+    /// for a contribution key, whether its collectors see enclosing realms.
+    private var outsideSlots: [SlotID: (name: String, contribution: Bool, inherits: Bool)] = [:]
     private var positions: [String: Int] = [:]
     /// Each place the tree declares a plugin, with what it declares there, as of the tree last set: changed the moment
     /// the tree is planned, before any feature loads.
@@ -348,11 +351,33 @@ public final class FeatureRuntime: ObservableObject {
 
     /// The current value of a service, for the composition root. `realm` is the id of the isolating node.
     public func service<K: ServiceKey>(_ key: K.Type, realm: String? = nil) -> K.Value? {
-        table[SlotID(realm: realm, key: ObjectIdentifier(K.self))]?.value as? K.Value
+        let slot = SlotID(realm: realm, key: ObjectIdentifier(K.self))
+        outsideSlots[slot] = (K.name, false, false)
+        return table[slot]?.value as? K.Value
+    }
+
+    /// One thing code outside the features resolves through the runtime: the node that provides it and the key's
+    /// name, as the Plugins screens name an offer.
+    public struct OutsideRead: Hashable, Sendable {
+        public let provider: String
+        public let service: String
+        public init(provider: String, service: String) { self.provider = provider; self.service = service }
+    }
+
+    /// Who resolves what for code outside the features: for each slot such code has asked for through `service`,
+    /// `port` or `contributions`, the node that provides the service there now, or each node whose entry it sees. An
+    /// offer a screen reads appears here only if the screen asked where the offer can be seen.
+    public var outsideReads: Set<OutsideRead> {
+        Set(outsideSlots.flatMap { slot, read -> [OutsideRead] in
+            read.contribution
+                ? visible(slot, inherits: read.inherits).map { OutsideRead(provider: $0.owner, service: read.name) }
+                : table[slot].map { [OutsideRead(provider: $0.owner, service: read.name)] } ?? []
+        })
     }
 
     public func port<K: ServiceKey>(_ key: K.Type, realm: String? = nil) -> ServicePort<K.Value> {
         let slot = SlotID(realm: realm, key: ObjectIdentifier(K.self))
+        outsideSlots[slot] = (K.name, false, false)
         if let existing = ports[slot]?.owner as? ServicePort<K.Value> { return existing }
         let port = ServicePort<K.Value>()
         let refresh = { [weak self, weak port] in
@@ -377,7 +402,9 @@ public final class FeatureRuntime: ObservableObject {
 
     /// What a collector in `realm` sees of a contribution key, for the shell. `realm` is the id of the isolating node.
     public func contributions<K: ContributionKey>(_ key: K.Type, realm: String? = nil) -> Contributions<K.Entry> {
-        collection(key, slot: SlotID(realm: realm, key: ObjectIdentifier(K.self)))
+        let slot = SlotID(realm: realm, key: ObjectIdentifier(K.self))
+        outsideSlots[slot] = (K.name, true, K.inherits)
+        return collection(key, slot: slot)
     }
 
     func collection<K: ContributionKey>(_ key: K.Type, slot: SlotID) -> Contributions<K.Entry> {

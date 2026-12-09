@@ -1043,3 +1043,23 @@ private extension NSColor {
         return result
     }
 }
+
+/// The plugins keep the ids build 44 saved its choices under, so a preference document build 44 wrote, with every
+/// plugin switched away from its default as a plain object of ids, reads each choice as before.
+final class Build44PluginChoicesTests: XCTestCase {
+    @MainActor func testBuild44ChoicesLoadForEveryPlugin() throws {
+        let plugins = RelayBarComposition.plugins.descriptors
+        XCTAssertEqual(plugins.map(\.id).sorted(), [
+            "comments", "more-images", "notebook-preview", "paper", "prompt-search", "recovery",
+            "service-labels", "table-preview",
+        ])
+        let flipped = Dictionary(uniqueKeysWithValues: plugins.map { ($0.id, !$0.isOnByDefault) })
+        let saved: [String: Any] = [
+            "retryLimit": 7, "automaticallyChecksForUpdates": true, "plugins": flipped,
+        ]
+        let prefs = try JSONDecoder().decode(RelayBarPreferences.self, from: JSONSerialization.data(withJSONObject: saved))
+        XCTAssertEqual(prefs.retryLimit, 7)
+        XCTAssertTrue(prefs.automaticallyChecksForUpdates)
+        for plugin in plugins { XCTAssertEqual(prefs.plugins.isEnabled(plugin), !plugin.isOnByDefault, plugin.id) }
+    }
+}
