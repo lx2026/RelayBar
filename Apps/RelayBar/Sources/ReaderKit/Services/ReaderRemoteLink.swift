@@ -14,9 +14,15 @@ public final class ReaderRemoteLink: ObservableObject {
         case unavailable(String)
     }
 
+    /// A session with the app's remote-file service: its six contracts and how to end it.
+    public struct Connection {
+        public let host: RemoteHost
+        public let close: @MainActor () -> Void
+        public init(host: RemoteHost, close: @escaping @MainActor () -> Void) { self.host = host; self.close = close }
+    }
     /// Opens a session with the app's remote-file service, or nil when there is none. `ended` is called once if the
     /// service ends it.
-    public typealias Connector = @MainActor (_ ended: @escaping @MainActor (HostError) -> Void) -> (any RemoteFileHost)?
+    public typealias Connector = @MainActor (_ ended: @escaping @MainActor (HostError) -> Void) -> Connection?
 
     /// One load of the link feature.
     @MainActor
@@ -24,11 +30,11 @@ public final class ReaderRemoteLink: ObservableObject {
         let context: FeatureContext
         let slot: Slot<any RemoteSessionServing>
         var client: RelayRemoteClient?
-        var host: (any RemoteFileHost)?
+        var host: Connection?
         /// Identifies one authenticated session, so a late result from an earlier one is ignored.
         var session = UUID()
         var probe: Task<Void, Never>?
-        var retiring: [(client: RelayRemoteClient, host: (any RemoteFileHost)?)] = []
+        var retiring: [(client: RelayRemoteClient, host: Connection?)] = []
         var releases: [UUID: Task<Void, Never>] = [:]
         init(context: FeatureContext, slot: Slot<any RemoteSessionServing>) { self.context = context; self.slot = slot }
     }
@@ -145,7 +151,7 @@ public final class ReaderRemoteLink: ObservableObject {
         // A new session is opened afresh; RelayBar ending it ends the session at once.
         let kinds = kinds
         let host = existing == nil && kinds != nil ? connector { [weak self] error in self?.failed(error, session: token) } : nil
-        guard let client = existing ?? host.flatMap({ host in kinds.map { RelayRemoteClient(kinds: $0, host: host, progress: progress,
+        guard let client = existing ?? host.flatMap({ host in kinds.map { RelayRemoteClient(kinds: $0, host: host.host, progress: progress,
             sessionFailure: { [weak self] error in await self?.failed(error, session: token) }) } }) else {
             withdraw("Remote folders are unavailable.")
             return
@@ -239,7 +245,7 @@ public final class ComposedRemoteAccess: RemoteAssetServing {
     init(link: ReaderRemoteLink, access: ServicePort<ReaderRemoteAccess>) { self.link = link; self.access = access }
 
     private func use<Result>(_ body: @escaping @MainActor (any RemoteAssetServing) async throws -> Result) async throws -> Result {
-        guard let access = access.value else { throw HostError(link.message, sessionFailure: .unavailable) }
+        guard let access = access.value else { throw HostError(link.message, reason: .ended) }
         return try await access.perform(body)
     }
     public func catalog() async throws -> HostCatalog {
@@ -271,7 +277,7 @@ public final class ComposedRemoteAccess: RemoteAssetServing {
     public func pin(_ photo: PhotoItem?) async {
         try? await use { await $0.pin(photo) }
     }
-    public func preview(_ photo: PhotoItem, pixels: Int, priority: Int) async throws -> HostAssetResult {
+    public func preview(_ photo: PhotoItem, pixels: Int, priority: Int) async throws -> HostPreview {
         try await use { try await $0.preview(photo, pixels: pixels, priority: priority) }
     }
     public func mutate(_ photo: PhotoItem, _ change: HostChange, root: String) async throws -> UUID? {

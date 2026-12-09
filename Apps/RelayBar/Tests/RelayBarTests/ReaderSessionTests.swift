@@ -32,7 +32,7 @@ final class ReaderSessionTests: XCTestCase {
     func testTheHomeFolderComesOverSFTPOnAHostWithTheHelper() async throws {
         let fixture = try fixture()
         let session = fixture.broker.openSession { _ in }
-        let client = RelayRemoteClient(kinds: BuiltInKinds.catalog, host: session, cacheRoot: fixture.root.appendingPathComponent("cache"))
+        let client = RelayRemoteClient(kinds: BuiltInKinds.catalog, host: RemoteHost(session), cacheRoot: fixture.root.appendingPathComponent("cache"))
         let home = try await client.home(fixture.source)
         XCTAssertEqual(home, "/home/fixture")
         let actions = await fixture.service.actions
@@ -51,7 +51,7 @@ final class ReaderSessionTests: XCTestCase {
         let fixture = try fixture()
         var ended: [String] = []
         let session = fixture.broker.openSession { ended.append($0.localizedDescription) }
-        let client = RelayRemoteClient(kinds: BuiltInKinds.catalog, host: session, cacheRoot: fixture.root.appendingPathComponent("cache"))
+        let client = RelayRemoteClient(kinds: BuiltInKinds.catalog, host: RemoteHost(session), cacheRoot: fixture.root.appendingPathComponent("cache"))
 
         // Listing opens the library the reader searches and comments in.
         let listed = try await client.openReviewLibrary(source: fixture.source, path: "/docs")
@@ -90,7 +90,7 @@ final class ReaderSessionTests: XCTestCase {
     func testClosingTheSessionStopsItsWorkAndForgetsItsLibraries() async throws {
         let fixture = try fixture()
         let session = fixture.broker.openSession { _ in XCTFail("The reader ended it; it is not told") }
-        let client = RelayRemoteClient(kinds: BuiltInKinds.catalog, host: session)
+        let client = RelayRemoteClient(kinds: BuiltInKinds.catalog, host: RemoteHost(session))
         let opened = try await client.openReviewLibrary(source: fixture.source, path: "/docs")
         let library = try XCTUnwrap(opened.reviewLibrary)
         let source = fixture.source

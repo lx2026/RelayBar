@@ -80,7 +80,7 @@ final class RemoteFileBroker {
         open.forEach(retire)
         retireServices(waitingFor: draining)
         listings.removeAll(); servers.removeAll(); libraries.removeAll()
-        for session in open { session.ended(HostError(Self.closing, sessionFailure: .unavailable)) }
+        for session in open { session.ended(HostError(Self.closing, reason: .ended)) }
         let drains = draining
         retirement = Task {
             for drain in drains { await drain.value }
@@ -113,7 +113,7 @@ final class RemoteFileBroker {
         if services.count >= 8, activeWork == 0, serviceRetirement == nil {
             retireServices()
             await serviceRetirement?.value
-            guard !stopped else { throw HostError(Self.closing, sessionFailure: .unavailable) }
+            guard !stopped else { throw HostError(Self.closing, reason: .ended) }
             try Task.checkCancellation()
             // Other calls may have started while this one waited: the limit of four is the caller's check, made again.
             guard activeWork < 4 else { throw HostError(Self.busy, reason: .busy) }
@@ -219,7 +219,8 @@ final class RemoteFileBroker {
     // MARK: Session
 
     /// One opening of the reader. Its calls are refused once it closes or RelayBar stops.
-    final class Session: RemoteFileHost {
+    final class Session: RemoteCatalogServing, RemoteBrowsingServing, RemoteMediaPreviewServing,
+                         RemoteAssetMutationServing, RemoteTransferServing, RemoteReviewServing {
         let id = UUID()
         private weak var broker: RemoteFileBroker?
         fileprivate let ended: @MainActor (HostError) -> Void
@@ -234,12 +235,13 @@ final class RemoteFileBroker {
 
         private func admitted() throws -> RemoteFileBroker {
             guard let broker, !broker.stopped, broker.available(), broker.sessions[id] === self else {
-                throw HostError(RemoteFileBroker.closing, sessionFailure: .unavailable)
+                throw HostError(RemoteFileBroker.closing, reason: .ended)
             }
             broker.expire()
             return broker
         }
 
+        /// Ends the session: its libraries are forgotten and its work stops now.
         func close() { broker?.endSession(self) }
 
         func catalog() throws -> HostCatalog {
@@ -350,7 +352,7 @@ final class RemoteFileBroker {
             }
         }
 
-        func preview(listingID: UUID, name: String, path: String, pixels: Int, fingerprint: String?) async throws -> HostAssetResult {
+        func preview(listingID: UUID, name: String, path: String, pixels: Int, fingerprint: String?) async throws -> HostPreview {
             let broker = try admitted()
             let listing = broker.listings[listingID]
             guard let listing else { throw HostError(RemoteFileBroker.staleDownload, reason: .staleDownload) }
@@ -359,7 +361,7 @@ final class RemoteFileBroker {
             input.members = try broker.members(listingID, name: name, path: path)
             guard AssetCompanionNames.isMedia(name) else { throw HostError(RemoteFileBroker.staleDownload, reason: .staleDownload) }
             input.pixels = pixels; input.fingerprint = fingerprint
-            return try await broker.helper(self, listing.sourceID, input)
+            return try await broker.helper(self, listing.sourceID, input).preview
         }
 
         func change(_ change: HostChange, sourceID: String, root: String, listingID: UUID, name: String, path: String,

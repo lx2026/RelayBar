@@ -84,7 +84,7 @@ final class ReaderRemoteTransfersFeature {
     init(_ context: FeatureContext, session: any RemoteSessionServing) {
         self.context = context; self.session = session
     }
-    private func transfers() throws -> (FeatureContext, any RemoteTransferServing) {
+    private func transfers() throws -> (FeatureContext, any RemoteTransferring) {
         guard let context else { throw CompositionError("Remote transfers are unavailable.") }
         return (context, session)
     }

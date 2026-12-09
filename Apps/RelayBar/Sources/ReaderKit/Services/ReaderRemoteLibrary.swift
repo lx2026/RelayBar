@@ -72,11 +72,11 @@ final class ReaderRemoteLibraryFeature {
         }
     }
     func names(_ library: RemoteReviewLibrary) async throws -> HostNames {
-        guard let context, isActive, let review = session as? any RemoteReviewServing else { throw CancellationError() }
+        guard let context, isActive, let review = session as? any RemoteReviewing else { throw CancellationError() }
         return try await context.perform { try await review.names(library) }
     }
     func search(_ library: RemoteReviewLibrary, query: String) async throws -> SearchProgress {
-        guard let context, isActive, let review = session as? any RemoteReviewServing else { throw CancellationError() }
+        guard let context, isActive, let review = session as? any RemoteReviewing else { throw CancellationError() }
         return try await context.perform { try await review.searchLibrary(library, query: query) }
     }
     func makeIndex(source: HostSource, path: String) throws -> RemoteFolderIndex {
@@ -87,7 +87,7 @@ final class ReaderRemoteLibraryFeature {
             guard let context else { throw CancellationError() }
             try context.checkActive()
         }, rootLoader: { source, path in
-            if let review = session as? any RemoteReviewServing { return try await review.openReviewLibrary(source: source, path: path) }
+            if let review = session as? any RemoteReviewing { return try await review.openReviewLibrary(source: source, path: path) }
             return try await session.list(source: source, path: path)
         }, loader: { [weak context] source, path in
             guard let context else { throw CancellationError() }

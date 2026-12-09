@@ -20,33 +20,33 @@ private actor LinkFixture {
     func isWaiting() -> Bool { pending != nil }
     func release() { holdList = false; holdDelete = false; holdCatalog = false; pending?.resume(); pending = nil }
     func count(_ operation: String) -> Int { requests.filter { $0 == operation }.count }
-    nonisolated var host: HostFixture {
+    nonisolated var host: RemoteHost {
         let source = source
-        return HostFixture(catalog: {
+        return RemoteHost.doubles(catalog: CatalogDouble(catalog: {
             try await self.answer("catalog")
             return .fixture([source])
-        }, list: { _, _, _, _ in
+        }), browsing: BrowsingDouble(list: { _, _, _, _ in
             try await self.answer("list")
             return HostListing(id: UUID(), entries: [HostEntry(name: "image.png", path: "/images/image.png", directory: false, size: 10, modified: "1")])
-        }, preview: { _, _, _, _ in
+        }), previews: PreviewDouble(preview: { _, _, _, _ in
             try await self.answer("preview")
-            var asset = HostAssetResult()
+            var asset = HostPreview()
             asset.image = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl2+XQAAAAASUVORK5CYII=")
             asset.fingerprint = "fixture"
             return asset
-        }, change: { _, _, _, _ in
+        }), mutations: MutationDouble(change: { _, _, _, _ in
             try await self.answer("archive")
             throw HostError("File is no longer available.")
         }, delete: { _, targets in
             try await self.answer("deleteBatch")
             return targets.map { HostDeleteOutcome(path: $0.path) }
-        })
+        }))
     }
     @MainActor func link() -> ReaderRemoteLink { ReaderRemoteLink(host: host) }
     /// Records the call, ends it as RelayBar would in the fixture's mode, and holds it when asked.
     func answer(_ operation: String) async throws {
         requests.append(operation)
-        if mode == .ended { throw HostError("RelayBar is closing.", sessionFailure: .unavailable) }
+        if mode == .ended { throw HostError("RelayBar is closing.", reason: .ended) }
         if operation == "preview", mode == .helperMissing { throw HostError("Preview helper unavailable.") }
         let held = operation == "list" ? holdList : operation == "deleteBatch" ? holdDelete : operation == "catalog" ? holdCatalog : false
         if held { await withCheckedContinuation { pending = $0 } }
@@ -66,17 +66,17 @@ private final class ConnectorCalls {
             let session = UUID()
             opened.append(session); ends[session] = ended
             let source = source
-            return HostFixture(catalog: { [weak self] in
+            return ReaderRemoteLink.Connection(host: RemoteHost.doubles(catalog: CatalogDouble(catalog: { [weak self] in
                 await self?.record("catalog")
                 return .fixture([source])
-            }, onClose: { [weak self] in self?.closed.insert(session) })
+            })), close: { [weak self] in self?.closed.insert(session) })
         }
     }
     private func record(_ operation: String) { operations.append(operation) }
     /// The app ends every open session, as it does when it stops.
     func endAll() {
         let current = ends; ends.removeAll()
-        for end in current.values { end(HostError("RelayBar is closing.", sessionFailure: .unavailable)) }
+        for end in current.values { end(HostError("RelayBar is closing.", reason: .ended)) }
     }
 }
 
@@ -88,14 +88,14 @@ final class RemoteCompositionTests: XCTestCase {
             let sourceVideo = Bundle.module.resourceURL!.appendingPathComponent("Fixtures/landscape.mp4")
             let bytes = try Data(contentsOf: sourceVideo)
             let source = HostSource(id: String(repeating: "a", count: 64), name: "Cached read fixture")
-            let link = ReaderRemoteLink(host: HostFixture(catalog: { .fixture([source]) }, list: { _, _, _, _ in
+            let link = ReaderRemoteLink(host: RemoteHost.doubles(catalog: CatalogDouble(catalog: { .fixture([source]) }), browsing: BrowsingDouble(list: { _, _, _, _ in
                 HostListing(id: UUID(), entries: [HostEntry(name: "video.mp4", path: "/media/video.mp4", directory: false,
                                                                 size: Int64(bytes.count), modified: "1")])
-            }, fetch: { _, name, _, directory, _ in
+            }), transfers: TransferDouble(fetch: { _, name, _, directory, _ in
                 let file = directory.appendingPathComponent(name)
                 try bytes.write(to: file)
                 return file
-            }))
+            })))
             let gate = CachedReadGate()
             addTeardownBlock { await gate.release() }
             var operations = ReaderMediaOperations()
@@ -394,11 +394,11 @@ private actor CachedReadGate {
 private actor LateReplyFixture {
     private var continuation: CheckedContinuation<Void, Never>?
     var isWaiting: Bool { continuation != nil }
-    nonisolated var host: HostFixture {
-        HostFixture(list: { _, path, _, _ in
+    nonisolated var host: RemoteHost {
+        RemoteHost.doubles(browsing: BrowsingDouble(list: { _, path, _, _ in
             await self.hold()
             return HostListing(id: UUID(), entries: [HostEntry(name: "late.png", path: path + "/late.png", directory: false, size: 1, modified: "1")])
-        })
+        }))
     }
     private func hold() async { await withCheckedContinuation { continuation = $0 } }
     func complete() { continuation?.resume(); continuation = nil }

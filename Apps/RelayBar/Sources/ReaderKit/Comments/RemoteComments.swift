@@ -13,9 +13,9 @@ import Foundation
 
 @MainActor final class ReaderRemoteComments: DocumentCommentServing {
   private let context: FeatureContext
-  private let session: any RemoteReviewServing
+  private let session: any RemoteReviewing
   var isActive: Bool { context.isActive }
-  init(context: FeatureContext, session: any RemoteReviewServing) { self.context = context; self.session = session }
+  init(context: FeatureContext, session: any RemoteReviewing) { self.context = context; self.session = session }
 
   private func readFile(_ target: DocumentComments.Target) async throws -> CommentsSnapshot {
     guard let library = target.remote else { throw CancellationError() }
@@ -62,6 +62,6 @@ struct RemoteCommentsFeature: Feature {
   @Need(ReaderServices.RelaySession.self) var session
   @Offer(ReaderServices.RemoteComments.self) var comments
   func run(_ context: FeatureContext) async throws {
-    if let review = session as? any RemoteReviewServing { comments.set(ReaderRemoteComments(context: context, session: review)) }
+    if let review = session as? any RemoteReviewing { comments.set(ReaderRemoteComments(context: context, session: review)) }
   }
 }

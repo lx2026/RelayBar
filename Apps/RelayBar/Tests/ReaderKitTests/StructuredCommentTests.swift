@@ -382,15 +382,14 @@ private actor TablePeer {
     try? file.apply(.add(comment))
     self.file = file
   }
-  nonisolated var host: HostFixture {
-    HostFixture(catalog: {
+  nonisolated var host: RemoteHost {
+    RemoteHost.doubles(catalog: CatalogDouble(catalog: {
       .fixture([RemoteSearchTests.source], locations: [HostLocation(id: "docs", source: RemoteSearchTests.source, path: "/docs")])
-    }, list: { _, path, openLibrary, _ in await self.list(path, openLibrary) }, stats: { _, paths in await self.stats(paths) },
-    fetch: { _, name, _, directory, _ in
+    }), browsing: BrowsingDouble(list: { _, path, openLibrary, _ in await self.list(path, openLibrary) }, stats: { _, paths in await self.stats(paths) }), transfers: TransferDouble(fetch: { _, name, _, directory, _ in
       let url = directory.appendingPathComponent(name)
       try Data((name.hasPrefix("plain") ? "a,b\n1,2\n" : self.csv).utf8).write(to: url)
       return url
-    }, comments: { try await self.comments($0, $1, $2, $3) })
+    }), review: ReviewDouble(comments: { try await self.comments($0, $1, $2, $3) }))
   }
   private var entries: [HostEntry] {
     [HostEntry(name: "rows.csv", path: "/docs/rows.csv", directory: false, size: Int64(csv.utf8.count), modified: "2026-12-01T12:00:00Z",

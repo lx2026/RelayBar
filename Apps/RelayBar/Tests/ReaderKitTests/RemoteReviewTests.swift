@@ -161,16 +161,14 @@ private actor ReviewPeer {
     revision += 1
   }
 
-  nonisolated var host: HostFixture {
-    HostFixture(catalog: {
+  nonisolated var host: RemoteHost {
+    RemoteHost.doubles(catalog: CatalogDouble(catalog: {
       .fixture([RemoteSearchTests.source], locations: [HostLocation(id: "docs", source: RemoteSearchTests.source, path: "/docs")])
-    }, list: { _, path, openLibrary, _ in await self.list(path, openLibrary) }, stats: { _, paths in await self.stats(paths) },
-    fetch: { _, name, _, directory, _ in
+    }), browsing: BrowsingDouble(list: { _, path, openLibrary, _ in await self.list(path, openLibrary) }, stats: { _, paths in await self.stats(paths) }), transfers: TransferDouble(fetch: { _, name, _, directory, _ in
       let file = directory.appendingPathComponent(name)
       try Data(self.doc.utf8).write(to: file)
       return file
-    }, names: { try await self.names($0) }, search: { try await self.search($0, $1) },
-    comments: { try await self.comments($0, $1, $2, $3) })
+    }), review: ReviewDouble(names: { try await self.names($0) }, search: { try await self.search($0, $1) }, comments: { try await self.comments($0, $1, $2, $3) }))
   }
   private var entry: HostEntry {
     HostEntry(name: "plan.md", path: names ? "/docs/one/two/three/plan.md" : "/docs/nested/plan.md", directory: false,

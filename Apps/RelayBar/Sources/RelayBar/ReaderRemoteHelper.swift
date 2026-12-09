@@ -20,6 +20,30 @@ struct HostAssetInput: Codable, Sendable {
     init(action: String, root: String) { self.action = action; self.root = root }
 }
 
+/// The helper's reply to any action, as it prints it. Only RelayBar reads it; the reader is given the part it asked for.
+struct HostAssetResult: Codable, Sendable {
+    var names: HostNames?
+    var search: HostSearchResult?
+    var comments: HostComments?
+    var companions: [HostCompanionText]?
+    var entries: [HostEntry]?
+    var fingerprint: String?
+    var unchanged: Bool?
+    var image: Data?
+    var metadata: [String: String]?
+    var text: [String: String]?
+    var sidecar: String?
+    var records: [HostStoredAsset]?
+    var recordID: UUID?
+    var error: String?
+    var resolvedFolder: String?
+    var outcomes: [HostDeleteOutcome]?
+    /// What a preview reply says of the picture, without the rest of the bag.
+    var preview: HostPreview {
+        HostPreview(fingerprint: fingerprint, unchanged: unchanged, image: image, metadata: metadata, text: text, sidecar: sidecar)
+    }
+}
+
 /// The helper did not start because the host has no Python 3. RelayBar then serves the reader over SFTP alone.
 struct ReaderHelperMissing: LocalizedError, Equatable {
     var errorDescription: String? { ReaderRemoteHelper.missingPython }

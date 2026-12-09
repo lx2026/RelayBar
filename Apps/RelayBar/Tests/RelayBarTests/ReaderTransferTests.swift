@@ -35,7 +35,7 @@ final class ReaderTransferTests: XCTestCase {
         let service = ScriptedReaderService(folder: root.appendingPathComponent("host"), transfers: real)
         let broker = RemoteFileBroker(catalog: catalog, makeService: { service })
         let session = broker.openSession { XCTFail("RelayBar ended the session: \($0.localizedDescription)") }
-        let client = RelayRemoteClient(kinds: BuiltInKinds.catalog, host: session)
+        let client = RelayRemoteClient(kinds: BuiltInKinds.catalog, host: RemoteHost(session))
         addTeardownBlock { await client.shutdown(); await session.close(); real?.shutdown(); await broker.shutdown() }
         return Fixture(broker: broker, catalog: catalog, service: service, client: client, session: session, root: root,
                        defaults: defaults)

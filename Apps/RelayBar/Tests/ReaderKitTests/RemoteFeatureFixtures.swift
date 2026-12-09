@@ -21,7 +21,7 @@ extension ReaderComposition {
     static func fixture(preferencesURL: URL? = nil, mediaFeatures: ReaderMediaFeatures? = nil,
                         library: (any RemoteLibraryServing)? = nil, files: (any RemoteFileReading)? = nil,
                         previews: (any RemotePreviewServing)? = nil, actions: (any RemoteActionServing)? = nil,
-                        transfers: (any RemoteTransferServing)? = nil, hosts: (any RemoteHostServing)? = nil) -> ReaderComposition {
+                        transfers: (any RemoteTransferring)? = nil, hosts: (any RemoteHostServing)? = nil) -> ReaderComposition {
         ReaderComposition(preferencesURL: preferencesURL, mediaFeatures: mediaFeatures,
                          remoteSession: FixedRemoteSession(PartialRemoteSession(library: library, files: files, previews: previews,
                                                                                 actions: actions, transfers: transfers, hosts: hosts)))
@@ -58,7 +58,7 @@ struct FixtureRemoteActions: RemoteActionServing {
     @MainActor func composition() -> ReaderComposition { .fixture(actions: self) }
 }
 
-struct FixtureRemoteTransfers: RemoteTransferServing {
+struct FixtureRemoteTransfers: RemoteTransferring {
     var uploading: @Sendable (URL, HostSource, String, Bool, @escaping @Sendable (RemoteTransferProgress) -> Void) async throws -> Void = { _, _, _, _, _ in
         XCTFail("Unexpected fixture upload"); throw HostError("Fixture upload unavailable")
     }
@@ -90,16 +90,16 @@ struct FixtureRemoteHosts: RemoteHostServing {
 
 /// A session assembled from whichever capabilities a fixture supplies.
 /// A missing capability reports that it is unavailable.
-struct PartialRemoteSession: RemoteAssetServing, RemoteTransferServing, RemoteHostServing {
+struct PartialRemoteSession: RemoteAssetServing, RemoteTransferring, RemoteHostServing {
     private let library: (any RemoteLibraryServing)?
     private let files: (any RemoteFileReading)?
     private let previews: (any RemotePreviewServing)?
     private let actions: (any RemoteActionServing)?
-    private let transfers: (any RemoteTransferServing)?
+    private let transfers: (any RemoteTransferring)?
     private let hosts: (any RemoteHostServing)?
     init(library: (any RemoteLibraryServing)? = nil, files: (any RemoteFileReading)? = nil,
                 previews: (any RemotePreviewServing)? = nil, actions: (any RemoteActionServing)? = nil,
-                transfers: (any RemoteTransferServing)? = nil, hosts: (any RemoteHostServing)? = nil) {
+                transfers: (any RemoteTransferring)? = nil, hosts: (any RemoteHostServing)? = nil) {
         self.library = library; self.files = files; self.previews = previews; self.actions = actions
         self.transfers = transfers; self.hosts = hosts
     }
@@ -126,7 +126,7 @@ struct PartialRemoteSession: RemoteAssetServing, RemoteTransferServing, RemoteHo
     func cachedMedia(_ photo: PhotoItem) async -> PhotoItem? { await files?.cachedMedia(photo) }
     func companionText(_ photo: PhotoItem) async -> [HostCompanionText] { await files?.companionText(photo) ?? [] }
     func pin(_ photo: PhotoItem?) async { await files?.pin(photo) }
-    func preview(_ photo: PhotoItem, pixels: Int, priority: Int) async throws -> HostAssetResult {
+    func preview(_ photo: PhotoItem, pixels: Int, priority: Int) async throws -> HostPreview {
         guard let previews else { throw missing("Remote preview") }
         return try await previews.preview(photo, pixels: pixels, priority: priority)
     }

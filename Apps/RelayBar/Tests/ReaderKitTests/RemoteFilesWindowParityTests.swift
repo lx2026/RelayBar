@@ -95,9 +95,9 @@ final class RemoteFilesWindowParityTests: XCTestCase {
     XCTAssertEqual(RelayRemoteClient.defaultListingDeadline, .seconds(75))
     XCTAssertGreaterThan(RelayRemoteClient.defaultDeadline, RelayRemoteClient.defaultListingDeadline)
     // A listing has its own, shorter limit; a host that never answers is given up on at that limit.
-    let host = HostFixture(list: { _, _, _, _ in
+    let host = RemoteHost.doubles(browsing: BrowsingDouble(list: { _, _, _, _ in
       try await Task.sleep(for: .seconds(60)); return HostListing(id: UUID(), entries: [])
-    })
+    }))
     let client = RelayRemoteClient(kinds: BuiltInKinds.catalog, host: host, deadline: .seconds(30), listingDeadline: .milliseconds(150))
     addTeardownBlock { await client.shutdown() }
     let started = ContinuousClock.now
@@ -262,7 +262,7 @@ extension RemoteFilesWindowParityTests {
   /// downloads are recorded.
   private func rowStore(_ host: RowHost) async throws -> LibraryStore { try await rowStoreAndCatalog(host).0 }
   private func rowStoreAndCatalog(_ host: RowHost) async throws -> (LibraryStore, ModelContainer) {
-    let client = RelayRemoteClient(kinds: BuiltInKinds.catalog, host: HostFixture(list: { _, path, _, _ in await host.list(path) }))
+    let client = RelayRemoteClient(kinds: BuiltInKinds.catalog, host: RemoteHost.doubles(browsing: BrowsingDouble(list: { _, path, _, _ in await host.list(path) })))
     let actions = FixtureRemoteActions(deletion: { photos, _ in await host.deleted(photos.map(\.name)); return [] })
     let transfers = FixtureRemoteTransfers(downloading: { _, path, directory, destination, _ in
       await host.downloaded(path + (directory ? "/" : ""))
@@ -387,14 +387,14 @@ extension RemoteFilesWindowParityTests {
     addTeardownBlock { try? FileManager.default.removeItem(at: root) }
     let reports = OSAllocatedUnfairLock(initialState: [(String, String?)]())
     let size = Int64(3 << 20)
-    let host = HostFixture(list: { _, path, _, _ in
+    let host = RemoteHost.doubles(browsing: BrowsingDouble(list: { _, path, _, _ in
       HostListing(id: UUID(), entries: [HostEntry(name: "notes.md", path: path + "/notes.md", directory: false, size: size, modified: "fixture")])
-    }, fetch: { _, name, _, directory, progress in
+    }), transfers: TransferDouble(fetch: { _, name, _, directory, progress in
       progress(size / 4)
       let file = directory.appendingPathComponent(name)
       try Data(count: Int(size)).write(to: file)
       return file
-    })
+    }))
     let client = RelayRemoteClient(kinds: BuiltInKinds.catalog, host: host, cacheRoot: root, progress: { id, message in reports.withLock { $0.append((id, message)) } })
     addTeardownBlock { await client.shutdown() }
     let photo = try await client.list(source: source, path: "/docs").photos[0]
@@ -406,9 +406,9 @@ extension RemoteFilesWindowParityTests {
   /// Item 9: a video being fetched from a host can be cancelled; the poster offers Play original again.
   func testAVideoBeingFetchedCanBeCancelled() async throws {
     let gate = KeyedGate(failure: "The fetch did not start", timeout: CancellationError())
-    let client = RelayRemoteClient(kinds: BuiltInKinds.catalog, host: HostFixture(list: { _, path, _, _ in
+    let client = RelayRemoteClient(kinds: BuiltInKinds.catalog, host: RemoteHost.doubles(browsing: BrowsingDouble(list: { _, path, _, _ in
       HostListing(id: UUID(), entries: [HostEntry(name: "take.mov", path: path + "/take.mov", directory: false, size: 4_096, modified: "fixture")])
-    }))
+    })))
     let library = FixtureRemoteLibrary(loader: { try await client.list(source: $0, path: $1) })
     let composition = ReaderComposition.fixture(library: library, files: HeldFiles(gate: gate))
     let store = LibraryStore(defaults: UserDefaults(suiteName: "Parity.\(UUID())")!, previews: composition)
@@ -561,9 +561,9 @@ extension RemoteFilesWindowParityTests {
 
     // A video whose original is being fetched, with Cancel.
     let gate = KeyedGate(failure: "The fetch did not start", timeout: CancellationError())
-    let client = RelayRemoteClient(kinds: BuiltInKinds.catalog, host: HostFixture(list: { _, path, _, _ in
+    let client = RelayRemoteClient(kinds: BuiltInKinds.catalog, host: RemoteHost.doubles(browsing: BrowsingDouble(list: { _, path, _, _ in
       HostListing(id: UUID(), entries: [HostEntry(name: "take.mov", path: path + "/take.mov", directory: false, size: 4_096, modified: "fixture")])
-    }))
+    })))
     let library = FixtureRemoteLibrary(loader: { try await client.list(source: $0, path: $1) })
     let composition = ReaderComposition.fixture(library: library, files: HeldFiles(gate: gate))
     let video = LibraryStore(defaults: UserDefaults(suiteName: "Parity.\(UUID())")!, previews: composition)

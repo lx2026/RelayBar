@@ -64,10 +64,6 @@ public struct HostDeleteOutcome: Codable, Sendable {
   public var path: String
   public var error: String?
 }
-/// Marks an error that ends the reader's session, such as RelayBar stopping, as opposed to one about a file.
-public enum HostSessionFailure: String, Codable, Sendable {
-  case unavailable
-}
 /// The hosts RelayBar knows and the folders it remembers.
 public struct HostCatalog: Sendable {
   public init(sources: [HostSource], removableSources: [String], locations: [HostLocation], opened: [String: Date] = [:]) {
@@ -104,71 +100,26 @@ public enum HostChange: String, Sendable {
   case archive, restore
 }
 
-/// What RelayBar offers one reader session, as calls in this process. Every call is checked against the hosts
-/// RelayBar keeps and the listings it made; a path the reader names must be one RelayBar listed. A call that reaches a
-/// host runs as work the session owns: cancelling the caller cancels it, and closing the session cancels all of it. An
-/// error whose `sessionFailure` is set means the session is over; any other error is about the request.
-@MainActor public protocol RemoteFileHost: AnyObject, Sendable {
-  func catalog() async throws -> HostCatalog
-  /// The login's home folder on a saved host, as an absolute path. It lists nothing and opens no library.
-  func home(sourceID: String) async throws -> String
-  /// `recheck` tries the host's helper again even though this session found the host has no Python 3 (Refresh,
-  /// Retry). `openLibrary` grants search and comments below `path`.
-  func list(sourceID: String, path: String, openLibrary: Bool, recheck: Bool) async throws -> HostListing
-  func documentStats(sourceID: String, root: String, paths: [String]) async throws -> [HostEntry]
-  /// Moves a listed file, of at most 100 MiB, into `directory` and returns where it is.
-  func fetch(listingID: UUID, name: String, path: String, into directory: URL,
-             progress: @escaping @Sendable (Int64) -> Void) async throws -> URL
-  func preview(listingID: UUID, name: String, path: String, pixels: Int, fingerprint: String?) async throws -> HostAssetResult
-  /// Returns the record an archived asset is kept under.
-  func change(_ change: HostChange, sourceID: String, root: String, listingID: UUID, name: String, path: String,
-              recordID: UUID?) async throws -> UUID?
-  func archived(sourceID: String, root: String) async throws -> HostArchive
-  func delete(sourceID: String, root: String, targets: [HostDeleteTarget]) async throws -> [HostDeleteOutcome]
-  /// Puts one regular file into a listed folder. Without `replacing`, a remote item of the same name refuses it with
-  /// `RemoteFileRules.uploadConflict`. `progress` gets the bytes sent and the total.
-  func upload(_ file: URL, sourceID: String, folder: String, replacing: Bool,
-              progress: @escaping @Sendable (Int64, Int64?) -> Void) async throws
-  /// Copies a listed file or folder to `destination`, with no size limit; a folder has no total.
-  func download(sourceID: String, path: String, directory: Bool, to destination: URL,
-                progress: @escaping @Sendable (Int64, Int64?) -> Void) async throws
-  func addHost(name: String, sshHost: String) async throws -> HostSource
-  func removeHost(sourceID: String) async throws
-  /// Records a folder the reader opened, which must have been listed, in RelayBar's one history.
-  func recordOpen(sourceID: String, path: String) async throws
-  func removeRecent(id: UUID) async throws
-  func clearRecents() async throws
-  func names(libraryID: UUID) async throws -> HostNames
-  func search(libraryID: UUID, query: String) async throws -> HostSearchResult
-  /// Reads a document's comments, or saves `text` when the file is still at `expected` ("none" for no file).
-  func comments(libraryID: UUID, document: String, text: String?, expected: String?) async throws -> HostComments
-  /// Ends the session: its libraries are forgotten and its work stops now.
-  func close()
-}
 public struct HostStoredAsset: Codable, Sendable {
   public init(id: UUID, members: [HostEntry], originals: [String]) { self.id = id; self.members = members; self.originals = originals }
   public var id: UUID
   public var members: [HostEntry]
   public var originals: [String]
 }
-public struct HostAssetResult: Codable, Sendable {
-  public var names: HostNames?
-  public var search: HostSearchResult?
-  public var comments: HostComments?
-  public var companions: [HostCompanionText]?
-  public var entries: [HostEntry]?
+/// A picture of a media file the host made, with what the helper read beside it. `unchanged` says the picture the
+/// caller named by `fingerprint` still stands, and then there are no bytes.
+public struct HostPreview: Codable, Sendable {
   public var fingerprint: String?
   public var unchanged: Bool?
   public var image: Data?
   public var metadata: [String: String]?
   public var text: [String: String]?
   public var sidecar: String?
-  public var records: [HostStoredAsset]?
-  public var recordID: UUID?
-  public var error: String?
-  public var resolvedFolder: String?
-  public var outcomes: [HostDeleteOutcome]?
-  public init() {}
+  public init(fingerprint: String? = nil, unchanged: Bool? = nil, image: Data? = nil, metadata: [String: String]? = nil,
+              text: [String: String]? = nil, sidecar: String? = nil) {
+    self.fingerprint = fingerprint; self.unchanged = unchanged; self.image = image; self.metadata = metadata
+    self.text = text; self.sidecar = sidecar
+  }
 }
 public struct HostError: LocalizedError, Sendable {
   /// Why RelayBar refused a call, for the refusals the reader answers with a retry or a question. The reader decides by
@@ -184,13 +135,14 @@ public struct HostError: LocalizedError, Sendable {
     case uploadConflict
     /// RelayBar is running all the work it takes at once.
     case busy
+    /// The session is over, as when RelayBar is closing; the error is not about the file asked for.
+    case ended
   }
   public let message: String
   public let reason: Reason?
-  public let sessionFailure: HostSessionFailure?
   public let resolvedFolder: String?
-  public init(_ message: String, reason: Reason? = nil, sessionFailure: HostSessionFailure? = nil, resolvedFolder: String? = nil) {
-    self.message = message; self.reason = reason; self.sessionFailure = sessionFailure; self.resolvedFolder = resolvedFolder
+  public init(_ message: String, reason: Reason? = nil, resolvedFolder: String? = nil) {
+    self.message = message; self.reason = reason; self.resolvedFolder = resolvedFolder
   }
   public var errorDescription: String? { message }
 }

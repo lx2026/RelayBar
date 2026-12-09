@@ -239,7 +239,7 @@ import XCTest
         let f = try fixture()
         let cache = FileManager.default.temporaryDirectory.appendingPathComponent("BrokerPathBytes-\(UUID())")
         addTeardownBlock { try? FileManager.default.removeItem(at: cache) }
-        let client = RelayRemoteClient(kinds: BuiltInKinds.catalog, host: f.session, cacheRoot: cache)
+        let client = RelayRemoteClient(kinds: BuiltInKinds.catalog, host: RemoteHost(f.session), cacheRoot: cache)
         addTeardownBlock { await client.shutdown() }
         _ = try await client.documentStats(source: f.source, root: "/a/b", paths: ["/a/b/\(mark)x.md"])
         for (root, path) in [(nfc, nfd + "/n.md"), ("/a/b", "/a/bc/s.md"), ("/a/b", "/a/b/../\(mark)x.md")] {

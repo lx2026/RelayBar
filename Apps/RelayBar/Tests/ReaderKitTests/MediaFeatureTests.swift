@@ -276,8 +276,8 @@ private struct MediaRemoteFixture: RemoteFileReading, RemotePreviewServing {
     func cachedMedia(_ photo: PhotoItem) async -> PhotoItem? { cached }
     func companionText(_ photo: PhotoItem) async -> [HostCompanionText] { [] }
     func pin(_ photo: PhotoItem?) async {}
-    func preview(_ photo: PhotoItem, pixels: Int, priority: Int) async throws -> HostAssetResult {
-        var result = HostAssetResult()
+    func preview(_ photo: PhotoItem, pixels: Int, priority: Int) async throws -> HostPreview {
+        var result = HostPreview()
         result.metadata = ["Dimensions": "1 × 1"]
         result.image = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl2+XQAAAAASUVORK5CYII=")!
         return result

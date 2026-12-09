@@ -34,7 +34,7 @@ final class MediaRemoteAccess: RemoteFileReading, RemotePreviewServing {
     func pin(_ photo: PhotoItem?) async {
         try? await use { await $0.pin(photo) }
     }
-    func preview(_ photo: PhotoItem, pixels: Int, priority: Int) async throws -> HostAssetResult {
+    func preview(_ photo: PhotoItem, pixels: Int, priority: Int) async throws -> HostPreview {
         try await use { try await $0.preview(photo, pixels: pixels, priority: priority) }
     }
 }

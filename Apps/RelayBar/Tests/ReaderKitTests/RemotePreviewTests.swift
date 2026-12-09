@@ -30,11 +30,36 @@ final class RemotePreviewTests: XCTestCase {
     XCTAssertNil(counts["fetch"])
     XCTAssertEqual(transfers, 1, "New client validates a cached fingerprint without transferring image again")
   }
+  func testPreviewFileKeepsPictureBytesOutsideTheJSONAndRoundTrips() throws {
+    let picture = Data((0..<4_096).map { UInt8($0 % 251) })
+    let preview = HostPreview(fingerprint: "f1", image: picture, metadata: ["Dimensions": "3000 × 2000"],
+                              text: ["ocr": "caption"], sidecar: "{\"prompt\":\"fixture\"}")
+    let data = try RemotePreviewCache.encode(preview)
+    XCTAssertEqual(data.suffix(picture.count), picture, "The picture is stored as its own bytes")
+    XCTAssertNil(data.range(of: picture.base64EncodedData()), "No base64 copy of the picture")
+    let read = try XCTUnwrap(RemotePreviewCache.decode(data))
+    XCTAssertEqual(read.fingerprint, "f1")
+    XCTAssertEqual(read.image, picture)
+    XCTAssertEqual(read.metadata, ["Dimensions": "3000 × 2000"])
+    XCTAssertEqual(read.text, ["ocr": "caption"])
+    XCTAssertEqual(read.sidecar, "{\"prompt\":\"fixture\"}")
+    let empty = try XCTUnwrap(RemotePreviewCache.decode(try RemotePreviewCache.encode(HostPreview(fingerprint: "f2"))))
+    XCTAssertNil(empty.image)
+  }
+
+  func testPreviewFileWrittenByBuild44IsIgnoredSoThePreviewIsMadeAgain() throws {
+    // The shape build 44 wrote: the helper's reply as JSON, the picture in base64.
+    let old = Data(#"{"fingerprint":"f1","unchanged":false,"image":"iVBORw0KGgo=","metadata":{"Dimensions":"3000 × 2000"},"companions":[]}"#.utf8)
+    XCTAssertNil(RemotePreviewCache.decode(old))
+    XCTAssertNil(RemotePreviewCache.decode(Data()))
+    XCTAssertNil(RemotePreviewCache.decode(Data([0, 0, 0, 200, 1, 2])))
+  }
+
   func testNewCacheDoesNotReadPreviousSessionAndClearRemovesFiles() async throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent("ReaderPreviewTests-\(UUID())")
     defer { try? FileManager.default.removeItem(at: root) }
     let first = RemotePreviewCache(root: root)
-    var value = HostAssetResult(); value.fingerprint = "one"; value.image = Data([1, 2, 3])
+    var value = HostPreview(); value.fingerprint = "one"; value.image = Data([1, 2, 3])
     try await first.write(value, key: "photo")
     let hit = await first.read("photo")
     XCTAssertNotNil(hit)
@@ -78,7 +103,7 @@ final class RemotePreviewTests: XCTestCase {
     _ = try await (a,b)
     let counts = await fixture.counts
     XCTAssertEqual(counts["preview"], 1)
-    var result = HostAssetResult(); result.image = Data(repeating: 1, count: 10_000); result.fingerprint = "test"
+    var result = HostPreview(); result.image = Data(repeating: 1, count: 10_000); result.fingerprint = "test"
     try await cache.write(result, key: "one")
     try await cache.write(result, key: "two")
     let evicted = await cache.read("one"), retained = await cache.read("two")
@@ -93,19 +118,19 @@ private actor PreviewFixture {
   let failure: String?
   init(failure: String? = nil) { self.failure = failure }
   func change() { version += 1 }
-  nonisolated var host: HostFixture {
-    HostFixture(list: { _, _, _, _ in await self.list() }, preview: { _, _, _, fingerprint in try await self.preview(fingerprint) })
+  nonisolated var host: RemoteHost {
+    RemoteHost.doubles(browsing: BrowsingDouble(list: { _, _, _, _ in await self.list() }), previews: PreviewDouble(preview: { _, _, _, fingerprint in try await self.preview(fingerprint) }))
   }
   private func list() -> HostListing {
     counts["list", default: 0] += 1
     return HostListing(id: UUID(), entries: [HostEntry(name: "a.png", path: "/photos/a.png", directory: false,
       size: 12, modified: String(version), fingerprint: "version-\(version)")])
   }
-  private func preview(_ fingerprint: String?) async throws -> HostAssetResult {
+  private func preview(_ fingerprint: String?) async throws -> HostPreview {
     counts["preview", default: 0] += 1
     if let failure { throw HostError(failure) }
     try await Task.sleep(for: .milliseconds(10))
-    var result = HostAssetResult(); result.fingerprint = "version-\(version)"
+    var result = HostPreview(); result.fingerprint = "version-\(version)"
     if fingerprint == result.fingerprint { result.unchanged = true }
     else {
       imageTransfers += 1; result.image = Data([1,2,3])

@@ -25,10 +25,10 @@ public extension RemoteFileReading {
 }
 
 public protocol RemotePreviewServing: Sendable {
-    func preview(_ photo: PhotoItem, pixels: Int, priority: Int) async throws -> HostAssetResult
+    func preview(_ photo: PhotoItem, pixels: Int, priority: Int) async throws -> HostPreview
 }
 public extension RemotePreviewServing {
-    func preview(_ photo: PhotoItem, pixels: Int) async throws -> HostAssetResult {
+    func preview(_ photo: PhotoItem, pixels: Int) async throws -> HostPreview {
         try await preview(photo, pixels: pixels, priority: 0)
     }
 }

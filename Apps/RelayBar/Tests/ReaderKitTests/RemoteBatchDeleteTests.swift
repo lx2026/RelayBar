@@ -31,8 +31,8 @@ final class RemoteBatchDeleteTests: XCTestCase {
 
 private actor RetainedDeleteFixture {
   var retained: [UUID] = [], invocations = 0
-  nonisolated var host: HostFixture {
-    HostFixture(list: { _, path, _, _ in await self.list(path) }, delete: { _, targets in try await self.delete(targets) })
+  nonisolated var host: RemoteHost {
+    RemoteHost.doubles(browsing: BrowsingDouble(list: { _, path, _, _ in await self.list(path) }), mutations: MutationDouble(delete: { _, targets in try await self.delete(targets) }))
   }
   private func list(_ path: String) -> HostListing {
     let id = UUID(); retained.append(id)
@@ -48,8 +48,8 @@ private actor RetainedDeleteFixture {
 
 private actor BatchDeleteFixture {
   var deletes: [Int] = [], lists = 0
-  nonisolated var host: HostFixture {
-    HostFixture(list: { _, _, _, _ in await self.list() }, delete: { _, targets in await self.delete(targets) })
+  nonisolated var host: RemoteHost {
+    RemoteHost.doubles(browsing: BrowsingDouble(list: { _, _, _, _ in await self.list() }), mutations: MutationDouble(delete: { _, targets in await self.delete(targets) }))
   }
   private func list() -> HostListing {
     lists += 1

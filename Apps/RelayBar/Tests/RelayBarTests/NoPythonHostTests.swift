@@ -31,7 +31,7 @@ final class NoPythonHostTests: XCTestCase {
         let host = try NoPythonHost(folder: root.appendingPathComponent("host"))
         let broker = RemoteFileBroker(catalog: catalog, makeService: { host })
         let session = broker.openSession { XCTFail("RelayBar ended the session: \($0.localizedDescription)") }
-        let client = RelayRemoteClient(kinds: BuiltInKinds.catalog, host: session, cacheRoot: root.appendingPathComponent("cache"))
+        let client = RelayRemoteClient(kinds: BuiltInKinds.catalog, host: RemoteHost(session), cacheRoot: root.appendingPathComponent("cache"))
         addTeardownBlock { await client.shutdown(); await session.close(); await broker.shutdown() }
         return Fixture(broker: broker, host: host, source: broker.source(server), root: root, session: session, client: client)
     }
@@ -56,7 +56,7 @@ final class NoPythonHostTests: XCTestCase {
         XCTAssertEqual(actions, ["ls /docs/sub"], "the session remembers the host has no Python 3")
 
         let other = fixture.broker.openSession { _ in }
-        let second = RelayRemoteClient(kinds: BuiltInKinds.catalog, host: other, cacheRoot: fixture.root.appendingPathComponent("cache2"))
+        let second = RelayRemoteClient(kinds: BuiltInKinds.catalog, host: RemoteHost(other), cacheRoot: fixture.root.appendingPathComponent("cache2"))
         _ = try await second.list(source: fixture.source, path: "/docs")
         actions = await fixture.host.takeActions()
         XCTAssertEqual(actions, ["helper list", "ls /docs"], "a new session asks the helper again")

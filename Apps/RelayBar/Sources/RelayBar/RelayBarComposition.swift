@@ -361,7 +361,12 @@ final class RelayBarComposition: ObservableObject {
     /// broker, or none when it is not running.
     private var readerConnector: ReaderRemoteLink.Connector {
         let port = hostPort
-        return { ended in port.value?.openSession(ended: ended) }
+        return { ended in
+            port.value.map { broker in
+                let session = broker.openSession(ended: ended)
+                return ReaderRemoteLink.Connection(host: RemoteHost(session), close: { session.close() })
+            }
+        }
     }
 
     /// Opens the reader and returns once its window feature is mounted; the reader's own features follow as it starts.

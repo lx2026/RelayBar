@@ -193,18 +193,11 @@ private actor RefusingHost {
   var deletes: [[HostDeleteTarget]] = []
   init(refusal: HostError, change: Change = .none) { self.refusal = refusal; self.change = change }
 
-  nonisolated var fixture: HostFixture {
-    HostFixture(
-      list: { _, path, _, _ in await self.list(path) },
-      fetch: { _, name, _, directory, _ in try await self.fetch(name, into: directory) },
-      preview: { _, _, _, _ in try await self.preview() },
-      change: { _, _, _, _ in try await self.mutate() },
-      delete: { _, targets in try await self.delete(targets) },
-      upload: { _, _, _ in try await self.transfer() },
-      download: { _, destination, _ in
+  nonisolated var fixture: RemoteHost {
+    RemoteHost.doubles(browsing: BrowsingDouble(list: { _, path, _, _ in await self.list(path) }), previews: PreviewDouble(preview: { _, _, _, _ in try await self.preview() }), mutations: MutationDouble(change: { _, _, _, _ in try await self.mutate() }, delete: { _, targets in try await self.delete(targets) }), transfers: TransferDouble(fetch: { _, name, _, directory, _ in try await self.fetch(name, into: directory) }, upload: { _, _, _ in try await self.transfer() }, download: { _, destination, _ in
         try await self.transfer()
         try Data("copy".utf8).write(to: destination)
-      })
+      }))
   }
 
   private func list(_ path: String) -> HostListing {
@@ -230,10 +223,10 @@ private actor RefusingHost {
     try Data("image-bytes!".utf8).write(to: file)
     return file
   }
-  private func preview() throws -> HostAssetResult {
+  private func preview() throws -> HostPreview {
     previews += 1
     if previews == 1 { throw refusal }
-    var result = HostAssetResult(); result.image = Data([1, 2, 3]); result.fingerprint = "preview"
+    var result = HostPreview(); result.image = Data([1, 2, 3]); result.fingerprint = "preview"
     return result
   }
   private func mutate() throws -> UUID? {

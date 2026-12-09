@@ -972,12 +972,12 @@ public final class LibraryStore: ObservableObject {
         _ = try await folder.load(path)
         try Task.checkCancellation()
         return await openPrepared(HostLocation(id: "", source: source, path: path), tree: folder, file: nil)
-      } catch let failure as HostError where failure.sessionFailure == nil && failure.resolvedFolder != nil {
+      } catch let failure as HostError where failure.reason != .ended && failure.resolvedFolder != nil {
         // A link to a folder: the library opens at the folder it names, as Open Recent does.
         folder.stop()
         await openQuickLibrary(HostLocation(id: "", source: source, path: path))
         return remoteError
-      } catch let failure as HostError where failure.sessionFailure == nil && path != "/" {
+      } catch let failure as HostError where failure.reason != .ended && path != "/" {
         folder.stop()
         // Not a folder: perhaps a file in one.
         let parent = (path as NSString).deletingLastPathComponent
@@ -1103,7 +1103,7 @@ public final class LibraryStore: ObservableObject {
       if remoteIncludesSubfolders { startRemoteScan() }
     } catch {
       guard scanGeneration == token else { return }
-      if resolveSelectedFolder, let failure = error as? HostError, failure.sessionFailure == nil,
+      if resolveSelectedFolder, let failure = error as? HostError, failure.reason != .ended,
          let target = failure.resolvedFolder, target != path, RemoteFileRules.validPath(target) {
         // Retry the chosen library once. All later reads and actions use the physical root.
         await openRemote(source, path: target, focus: focus, preserveSelection: false, browseFolder: false,

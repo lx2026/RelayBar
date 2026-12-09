@@ -9,7 +9,7 @@ final class RemoteTests: XCTestCase {
     HostEntry(name: name, path: "/photos/" + name, directory: directory, size: size, modified: "fixture time")
   }
   private func client(_ entries: [HostEntry]) -> RelayRemoteClient {
-    RelayRemoteClient(kinds: BuiltInKinds.catalog, host: HostFixture.listing(entries))
+    RelayRemoteClient(kinds: BuiltInKinds.catalog, host: RemoteHost.doubles(browsing: .listing(entries)))
   }
   func testPathAndSourceValidation() {
     for path in ["relative", "/a/../secret", "/a/./b", "/a\nb", "/a\0b"] { XCTAssertFalse(RemoteFileRules.validPath(path)) }
@@ -38,7 +38,7 @@ final class RemoteTests: XCTestCase {
   }
   func testRepeatedOrUnrequestedEntriesInRepliesAreRejected() async throws {
     func stats(_ entries: [HostEntry]) -> RelayRemoteClient {
-      RelayRemoteClient(kinds: BuiltInKinds.catalog, host: HostFixture(stats: { _, _ in entries }))
+      RelayRemoteClient(kinds: BuiltInKinds.catalog, host: RemoteHost.doubles(browsing: BrowsingDouble(stats: { _, _ in entries })))
     }
     let page = entry("page.html"), style = entry("style.css")
     for reply in [[page, page], [page, entry("other.css")], [page, entry("style.css", directory: true)]] {
@@ -56,7 +56,7 @@ final class RemoteTests: XCTestCase {
     catch { XCTAssertEqual(error.localizedDescription, "Invalid resource response.") }
 
     func archive(_ records: [HostStoredAsset]) -> RelayRemoteClient {
-      RelayRemoteClient(kinds: BuiltInKinds.catalog, host: HostFixture(archived: { _ in HostArchive(listingID: UUID(), records: records) }))
+      RelayRemoteClient(kinds: BuiltInKinds.catalog, host: RemoteHost.doubles(mutations: MutationDouble(archived: { _ in HostArchive(listingID: UUID(), records: records) })))
     }
     let id = UUID()
     func record(_ id: UUID, folder: String) -> HostStoredAsset {
@@ -74,9 +74,9 @@ final class RemoteTests: XCTestCase {
   /// each under its own name. Cut by character, both became `x.png` and the reply trapped the app on a repeated key.
   func testStatisticsKeepAFileWhoseNameStartsWithACombiningMarkApart() async throws {
     let marked = "\u{0301}x.png"
-    let stats = RelayRemoteClient(kinds: BuiltInKinds.catalog, host: HostFixture(stats: { _, paths in
+    let stats = RelayRemoteClient(kinds: BuiltInKinds.catalog, host: RemoteHost.doubles(browsing: BrowsingDouble(stats: { _, paths in
       paths.map { HostEntry(name: String($0.split(separator: "/").last ?? ""), path: $0, directory: false, size: 4, modified: "1", fingerprint: "f") }
-    }))
+    })))
     let resources = DocumentResources(location: .remote(source, "/photos"), client: stats)
     for name in ["x.png", marked] { do { _ = try await resources.data(at: name) } catch {} }
     _ = try await resources.refresh()
@@ -84,9 +84,9 @@ final class RemoteTests: XCTestCase {
     XCTAssertEqual(LibraryStore.documentPath(remote: "/\(marked)", root: "/").unicodeScalars.map(\.value), marked.unicodeScalars.map(\.value))
     XCTAssertEqual(LibraryStore.documentPath(remote: "/photos/a/b.md", root: "/photos"), "a/b.md")
     // A reply in the other Unicode spelling of what was asked is not the file asked about.
-    let spelled = RelayRemoteClient(kinds: BuiltInKinds.catalog, host: HostFixture(stats: { _, _ in
+    let spelled = RelayRemoteClient(kinds: BuiltInKinds.catalog, host: RemoteHost.doubles(browsing: BrowsingDouble(stats: { _, _ in
       [HostEntry(name: "cafe\u{0301}.md", path: "/photos/cafe\u{0301}.md", directory: false, size: 4, modified: "1")]
-    }))
+    })))
     do { _ = try await spelled.documentStats(source: source, root: "/photos", paths: ["/photos/caf\u{00E9}.md"]); XCTFail("Accepted another spelling") }
     catch { XCTAssertEqual(error.localizedDescription, "Invalid resource response.") }
   }
@@ -157,8 +157,8 @@ final class RemoteTests: XCTestCase {
   }
   func testOnlyAFailureMarkedUnavailableEndsTheSession() async throws {
     let told = Told()
-    for (failure, ends) in [(HostError("File missing."), false), (HostError("Closing.", sessionFailure: .unavailable), true)] {
-      let client = RelayRemoteClient(kinds: BuiltInKinds.catalog, host: HostFixture(list: { _, _, _, _ in throw failure }), sessionFailure: { await told.add($0) })
+    for (failure, ends) in [(HostError("File missing."), false), (HostError("Closing.", reason: .ended), true)] {
+      let client = RelayRemoteClient(kinds: BuiltInKinds.catalog, host: RemoteHost.doubles(browsing: BrowsingDouble(list: { _, _, _, _ in throw failure })), sessionFailure: { await told.add($0) })
       do { _ = try await client.list(source: source, path: "/photos"); XCTFail("Expected \(failure.message)") }
       catch { XCTAssertEqual(error.localizedDescription, failure.message) }
       let count = await told.errors.count
@@ -257,13 +257,13 @@ private actor ExpiringListingHost {
   var targetLists = 0, downloads = 0
   var counts: (Int, Int) { (targetLists, downloads) }
   init(changed: Bool) { self.changed = changed }
-  nonisolated var host: HostFixture {
-    HostFixture(list: { _, path, _, _ in await self.list(path) }, fetch: { id, name, _, directory, _ in
+  nonisolated var host: RemoteHost {
+    RemoteHost.doubles(browsing: BrowsingDouble(list: { _, path, _, _ in await self.list(path) }), mutations: MutationDouble(change: { _, id, _, _ in try await self.use(id); return UUID() }), transfers: TransferDouble(fetch: { id, name, _, directory, _ in
       try await self.use(id)
       let file = directory.appendingPathComponent(name)
       try Data("image-bytes!".utf8).write(to: file)
       return file
-    }, change: { _, id, _, _ in try await self.use(id); return UUID() })
+    }))
   }
   private func list(_ path: String) -> HostListing {
     let id = UUID(); listings.append(id)
@@ -285,10 +285,10 @@ private actor FixtureHost {
   var fetches = 0
   var previewRequests = 0
   init(entries: [HostEntry], data: Data) { self.entries = entries; self.data = data }
-  nonisolated var host: HostFixture {
-    HostFixture(list: { _, _, _, _ in HostListing(id: UUID(), entries: self.entries) }, fetch: { _, name, _, directory, _ in
+  nonisolated var host: RemoteHost {
+    RemoteHost.doubles(browsing: BrowsingDouble(list: { _, _, _, _ in HostListing(id: UUID(), entries: self.entries) }), previews: PreviewDouble(preview: { _, _, _, _ in try await self.refusePreview() }), transfers: TransferDouble(fetch: { _, name, _, directory, _ in
       try await self.fetch(name, into: directory)
-    }, preview: { _, _, _, _ in try await self.refusePreview() })
+    }))
   }
   private func fetch(_ name: String, into directory: URL) async throws -> URL {
     fetches += 1; try await Task.sleep(for: .milliseconds(30))
@@ -296,15 +296,15 @@ private actor FixtureHost {
     try data.write(to: file)
     return file
   }
-  private func refusePreview() throws -> HostAssetResult { previewRequests += 1; throw HostError("ffmpeg not installed") }
+  private func refusePreview() throws -> HostPreview { previewRequests += 1; throw HostError("ffmpeg not installed") }
 }
 
 /// Holds every listing and upload until cancelled.
 private actor PendingHost {
   var cancelled = false
   var uploads = 0
-  nonisolated var host: HostFixture {
-    HostFixture(list: { _, _, _, _ in try await self.hold() }, upload: { _, _, _ in await self.upload(); _ = try await self.hold() })
+  nonisolated var host: RemoteHost {
+    RemoteHost.doubles(browsing: BrowsingDouble(list: { _, _, _, _ in try await self.hold() }), transfers: TransferDouble(upload: { _, _, _ in await self.upload(); _ = try await self.hold() }))
   }
   private func upload() { uploads += 1 }
   private func hold() async throws -> HostListing {
