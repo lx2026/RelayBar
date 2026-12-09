@@ -56,8 +56,9 @@ struct ReaderPreferenceDocument: Codable, Equatable {
     func validate() throws {
         try display.validate()
         for (kind, preview) in previews {
-            guard let base = ReaderComposition.descriptors.first(where: { $0.id == kind }),
-                  preview.maximumBytes > 0, (kind == "image" || preview.maximumBytes <= base.maximumBytes) else {
+            // A kind this build does not have, such as one a plugin declares, is kept as it is and not checked.
+            guard let base = ReaderComposition.descriptors.first(where: { $0.id == kind }) else { continue }
+            guard preview.maximumBytes > 0, (kind == "image" || preview.maximumBytes <= base.maximumBytes) else {
                 throw CompositionError("Invalid preview size limit.")
             }
         }

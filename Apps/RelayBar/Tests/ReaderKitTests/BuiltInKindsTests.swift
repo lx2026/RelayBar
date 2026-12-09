@@ -151,6 +151,31 @@ final class BuiltInKindsTests: XCTestCase {
     await composition.stop()
   }
 
+  /// A preview choice for a kind this build does not have, as a build with another plugin would write it, opens and is
+  /// kept when the document is saved again; a known kind's choice is still checked.
+  func testAChoiceForAKindThisBuildDoesNotHaveIsKept() async throws {
+    let url = FileManager.default.temporaryDirectory.appendingPathComponent("unknown-kind-\(UUID()).json")
+    addTeardownBlock { try? FileManager.default.removeItem(at: url) }
+    let written = #"{"preferences":{"display":{"layouts":{},"localIncludesSubfolders":true,"showsMediaInfo":true,"#
+      + #""showsRemoteFolders":true,"thumbnailWidth":180},"importedDocumentLayouts":true,"previews":{"#
+      + #""test-sample-kind":{"enabled":false,"maximumBytes":999999999999},"pdf":{"enabled":true,"maximumBytes":5000}},"#
+      + #""recentFiles":{}},"version":1}"#
+    try Data(written.utf8).write(to: url)
+    let composition = ReaderComposition(preferencesURL: url)
+    try await composition.start()
+    XCTAssertEqual(composition.maximumBytes("pdf"), 5000)
+    try composition.preferences.store.update { $0.display.showsMediaInfo = false }
+    let saved = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+    let previews = try XCTUnwrap((saved["preferences"] as? [String: Any])?["previews"] as? [String: Any])
+    XCTAssertEqual(Set(previews.keys), ["test-sample-kind", "pdf"])
+    XCTAssertEqual((previews["test-sample-kind"] as? [String: Any])?["maximumBytes"] as? Int64, 999_999_999_999)
+    await composition.stop()
+
+    var invalid = ReaderPreferenceDocument()
+    invalid.previews["pdf"] = .init(enabled: true, maximumBytes: Int64(PreviewLimits.pdf) + 1)
+    XCTAssertThrowsError(try invalid.validate(), "a known kind over its limit is still refused")
+  }
+
   /// A kind a plugin declares only in this test target: the catalog of the built-in extensions and that plugin sees
   /// it, through the plugin's static declaration and through its feature's contribution, and the built-in catalog
   /// does not. No production file names it.
