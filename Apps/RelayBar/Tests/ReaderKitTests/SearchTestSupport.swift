@@ -237,8 +237,8 @@ extension ReaderComposition {
   /// Whether the feature that gave the source is still active: false from the moment it begins to unload, while a
   /// read it owns may still be running.
   var isActive: Bool { runtime.status(contributor)?.isActive == true }
-  func read(_ photo: PhotoItem) async throws -> SearchTextResult? {
-    let (access, release) = try open([photo])
+  func read(_ photo: PhotoItem, afterOpening: (@Sendable () throws -> Void)? = nil) async throws -> SearchTextResult? {
+    let (access, release) = try open([photo], afterOpening: afterOpening)
     defer { release() }
     return try await source.read(photo.searchFile, access)
   }
@@ -248,9 +248,10 @@ extension ReaderComposition {
     let batch = try XCTUnwrap(source.batch?(access))
     return try await batch(photos.map(\.searchFile))
   }
-  private func open(_ photos: [PhotoItem]) throws -> (LibrarySearchAccess, () -> Void) {
+  private func open(_ photos: [PhotoItem], afterOpening: (@Sendable () throws -> Void)? = nil) throws
+    -> (LibrarySearchAccess, () -> Void) {
     let current = place?.current
-    let access = LibrarySearchAccess(remote: current?.remote)
+    let access = LibrarySearchAccess(remote: current?.remote, afterOpening: afterOpening)
     access.admit(photos)
     guard let first = photos.first, first.remote == nil, let lend = current?.lend else { return (access, {}) }
     let folder = try lend(first.rootID)

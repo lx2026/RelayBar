@@ -76,7 +76,12 @@ final class LibrarySearchAccess: SearchTextAccess, @unchecked Sendable {
   private let remote: (any RemoteFileReading)?
   private let scratch = ScratchRegions()
 
-  init(remote: (any RemoteFileReading)?) { self.remote = remote }
+  /// Called in tests between opening a file and checking it, to change the file in that window.
+  private let afterOpening: (@Sendable () throws -> Void)?
+
+  init(remote: (any RemoteFileReading)?, afterOpening: (@Sendable () throws -> Void)? = nil) {
+    self.remote = remote; self.afterOpening = afterOpening
+  }
 
   /// Lets sources read these files, and their companions, until they are dismissed.
   func admit(_ photos: [PhotoItem]) {
@@ -120,23 +125,37 @@ final class LibrarySearchAccess: SearchTextAccess, @unchecked Sendable {
     return found
   }
 
-  /// The file's bytes, read below its library's folder with every folder between checked and no link followed. A file
-  /// that fits is read into one of this search's scratch regions, given back when the bytes are dropped.
+
+  /// The file's bytes, read below its library's folder with every folder between checked and no link followed. The
+  /// file is opened first, then checked against the file as listed, and the open file must be the very entry that
+  /// was checked: a regular file of exactly the listed size, on the same device and inode as its path names. A file
+  /// swapped for another at any point before the check is refused. A file that fits is read into one of this
+  /// search's scratch regions, given back when the bytes are dropped.
   func bytes(of file: ViewerFile, limit: Int) async throws -> Data {
     let (asset, owner) = try local(file)
-    try SearchReadTiming.measure("validation") { try asset.validate() }
     let place: (root: URL, path: String) = asset == owner.mediaFile ? PDFFileRead.place(of: owner)
       : (asset.url.deletingLastPathComponent(), asset.url.lastPathComponent)
-    return try SearchReadTiming.measure("read") {
+    let fd = try SearchReadTiming.measure("validation") { () throws -> Int32 in
       let fd = try DocumentResources.descriptor(root: place.root, path: place.path)
-      defer { close(fd) }
+      do {
+        try afterOpening?()
+        try asset.validate()
+        try Self.identify(fd, as: asset)
+        return fd
+      } catch {
+        close(fd)
+        throw error
+      }
+    }
+    defer { close(fd) }
+    return try SearchReadTiming.measure("read") {
       let before = try DocumentResources.stamp(fd)
       guard before.1 <= limit else { throw CompositionError("This file exceeds the search limit.") }
       guard before.1 > 0 else { return Data() }
-      guard before.1 <= ScratchRegions.capacity else {
-        return try PDFFileRead.read(root: place.root, path: place.path, limit: limit, title: "search")
-      }
-      let region = try scratch.take()
+      let large = before.1 > ScratchRegions.capacity
+      let region = large ? UnsafeMutableRawPointer.allocate(byteCount: before.1, alignment: 16) : try scratch.take()
+      let scratch = scratch
+      let giveBack = { large ? region.deallocate() : scratch.give(region) }
       do {
         var offset = 0
         while offset < before.1 {
@@ -148,16 +167,31 @@ final class LibrarySearchAccess: SearchTextAccess, @unchecked Sendable {
         }
         guard try DocumentResources.stamp(fd).0 == before.0 else { throw HostError("File is changing. Retry shortly.") }
       } catch {
-        scratch.give(region)
+        giveBack()
         throw error
       }
-      let scratch = scratch
-      return Data(bytesNoCopy: region, count: before.1, deallocator: .custom { _, _ in scratch.give(region) })
+      return Data(bytesNoCopy: region, count: before.1, deallocator: .custom { _, _ in giveBack() })
     }
   }
 
+  /// The open file is the listed one: regular, of exactly its listed size, and the entry its path names now.
+  private static func identify(_ fd: Int32, as asset: AssetFile) throws {
+    var opened = stat(), listed = stat()
+    guard fstat(fd, &opened) == 0, lstat(asset.url.path, &listed) == 0, opened.st_mode & S_IFMT == S_IFREG,
+          Int64(opened.st_size) == asset.size, opened.st_dev == listed.st_dev, opened.st_ino == listed.st_ino else {
+      throw AssetError("\(asset.relativePath) changed since it was scanned.")
+    }
+  }
+
+  /// A document's or companion's whole text, read through `bytes(of:limit:)` and so checked as every source's bytes
+  /// are; nil for one over 2 MiB, with a zero byte or not UTF-8.
   func text(of file: ViewerFile) async throws -> String? {
-    try SidecarReader.searchableText(try local(file).asset)
+    let asset = try local(file).asset
+    guard asset.size <= SidecarReader.maximumBytes else {
+      try SearchReadTiming.measure("validation") { try asset.validate() }
+      return nil
+    }
+    return SidecarReader.searchableText(data: try await bytes(of: file, limit: SidecarReader.maximumBytes))
   }
 
   /// Each companion's text the host gives, nil for one it could not read; a companion too large or not text has

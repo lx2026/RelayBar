@@ -112,6 +112,33 @@ final class PromptSearchTests: XCTestCase {
         XCTAssertEqual(values.map { $0?.text }, [nil, "kept", nil])
     }
 
+    /// Every source reads a file's bytes through the search's one access, which opens the file and then checks that
+    /// the open file is the entry that was listed and checked. A file swapped for another of the same size and date
+    /// right after it is opened is refused; only its device and inode tell the two apart.
+    func testAFileSwappedForAnotherAfterItIsOpenedIsNotRead() async throws {
+        let root = try makeSearchLibrary(self, ["swap.md": "original"])
+        let (store, catalog) = try await openSearchStore(self, root)
+        defer { withExtendedLifetime(catalog) {} }
+        let feature = try SearchSourceProbe(store.previews.runtime, "documents")
+        let listed = try XCTUnwrap(store.files(in: "").first { $0.name == "swap.md" })
+        let snapshot = try AssetFile.snapshot(listed.url, relativePath: "swap.md")
+        let asset = AssetFile(url: snapshot.url, relativePath: snapshot.relativePath, size: snapshot.size,
+                              modifiedAt: snapshot.modifiedAt, identifier: nil)
+        let item = FileScanner.item(asset, rootID: listed.rootID, format: .markdown)
+        let read = try await feature.read(item)
+        XCTAssertEqual(read?.text, "original", "the listed file is read")
+
+        let url = asset.url, date = try XCTUnwrap(asset.modifiedAt)
+        let swap: @Sendable () throws -> Void = {
+            try FileManager.default.moveItem(at: url, to: url.deletingLastPathComponent().appendingPathComponent(".old"))
+            try Data("replaced".utf8).write(to: url)
+            try FileManager.default.setAttributes([.modificationDate: date], ofItemAtPath: url.path)
+        }
+        let swapped = try? await feature.read(item, afterOpening: swap)
+        XCTAssertNil(swapped?.text, "a file swapped after it was opened is not read")
+        XCTAssertNoThrow(try asset.validate(), "the new file matches the listing in all but its identity")
+    }
+
     func testTheSharedDescriptionSaysThePluginAddsTheTextOfImages() {
         XCTAssertEqual(ReaderPlugins.promptSearch.summary, PreviewPlugins.promptSearch.summary)
         XCTAssertEqual(PreviewPlugins.promptSearch.summary, "Lets search find images by the words in their prompts and notes.")

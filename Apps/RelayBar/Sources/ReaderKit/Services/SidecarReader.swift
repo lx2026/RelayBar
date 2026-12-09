@@ -17,6 +17,11 @@ public enum SidecarReader {
     defer { try? handle.close() }
     let data = try handle.read(upToCount: min(maximumBytes, max(0, Int(file.size))) + 1) ?? Data()
     guard data.count == file.size else { throw AssetError("File changed while reading.") }
+    return searchableText(data: data)
+  }
+
+  /// The text of a file's whole bytes: nil when they are too many, hold a zero byte or are not UTF-8.
+  public static func searchableText(data: Data) -> String? {
     guard data.count <= maximumBytes, !data.contains(0) else { return nil }
     return String(data: data, encoding: .utf8)
   }
