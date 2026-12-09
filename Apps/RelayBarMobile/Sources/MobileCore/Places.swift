@@ -30,7 +30,7 @@ extension Preferences {
   }
 
   package func places(for host: UUID) -> [Place] {
-    guard enabled("favorites", host: host) else { return [] }
+    guard enabled(favoritesPlugin, host: host) else { return [] }
     return (pinnedPlaces?[host] ?? []).filter { $0.path != homeFolders?[host] && !ReaderReservedNames.isReserved(path: $0.path) }
   }
 

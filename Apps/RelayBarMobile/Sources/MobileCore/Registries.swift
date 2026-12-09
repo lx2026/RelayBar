@@ -25,11 +25,59 @@ package struct HomeSection: Identifiable {
   package let order: Int
   package let render: @MainActor (any WorkspaceViews) -> AnyView
 }
+/// The file a file action is offered for, as the screen showing it knows it.
+package struct FileActionContext {
+  package let path: String
+  package var isDirectory = false
+  package var isHome = false
+  package var isPinned = false
+  package var canRemove = false
+  package init(path: String, isDirectory: Bool = false, isHome: Bool = false, isPinned: Bool = false,
+               canRemove: Bool = false) {
+    self.path = path
+    self.isDirectory = isDirectory
+    self.isHome = isHome
+    self.isPinned = isPinned
+    self.canRemove = canRemove
+  }
+}
+
+/// What a screen lets a file action do beyond its own work: open the file, open the log view, or ask first and run
+/// the given step once the person agrees.
+package struct FileActionEffects {
+  package let open: () -> Void
+  package var follow: () -> Void = {}
+  package var confirm: (@escaping @MainActor () throws -> Void) -> Void = { _ in }
+  package init(open: @escaping () -> Void, follow: @escaping () -> Void = {},
+               confirm: @escaping (@escaping @MainActor () throws -> Void) -> Void = { _ in }) {
+    self.open = open
+    self.follow = follow
+    self.confirm = confirm
+  }
+}
+
+/// One thing a person can do to a file, given by the feature that does it: whether it is offered for a file and
+/// what its button reads, the symbol of its button over an image, and what a tap does.
 package struct FileAction: Identifiable {
   package let id: String
-  package let title: String
-  package var command: FileCommand = .ordinary
-  package let perform: @MainActor (String, () -> Void) throws -> Void
+  /// The button's title for this file; nil when the action is not offered for it.
+  package let title: @MainActor (FileActionContext) -> String?
+  /// The symbol of its button over an image on show; nil when it has none there.
+  package var symbol: (@MainActor (FileActionContext) -> String)?
+  package var isDestructive = false
+  /// Whether a tap on the file's row runs it.
+  package var isPrimary = false
+  package let perform: @MainActor (FileActionContext, FileActionEffects) throws -> Void
+  package init(id: String, title: @escaping @MainActor (FileActionContext) -> String?,
+               symbol: (@MainActor (FileActionContext) -> String)? = nil, isDestructive: Bool = false,
+               isPrimary: Bool = false, perform: @escaping @MainActor (FileActionContext, FileActionEffects) throws -> Void) {
+    self.id = id
+    self.title = title
+    self.symbol = symbol
+    self.isDestructive = isDestructive
+    self.isPrimary = isPrimary
+    self.perform = perform
+  }
 }
 package struct LocationResolver: Identifiable {
   package let id: String
@@ -86,7 +134,9 @@ struct BuiltInEntries: Feature {
     try sections.add(.init(id: "places", order: 1) { $0.places() })
     try sections.add(.init(id: "recent", order: 3) { $0.recent() })
     try sections.add(.init(id: "services", order: 4) { $0.services() })
-    try actions.add(.init(id: "open", title: "Open") { _, open in open() })
+    try actions.add(.init(id: "open", title: { $0.isDirectory ? "Open Folder" : "Open" }, isPrimary: true) { _, effects in
+      effects.open()
+    })
     try locations.add(
       .init(id: "host") { input in
         guard !input.isEmpty, UInt16(input) == nil, !input.contains("/"),
@@ -105,8 +155,11 @@ struct FavouritesFeature: Feature {
   func run(_ context: FeatureContext) async throws {
     let preferences = preferences
     try actions.add(
-      .init(id: "favourite", title: "Pin") { path, _ in
-        try preferences.update { $0.togglePin(.init(path: path, directory: false), host: host) }
+      .init(
+        id: "favourite", title: { $0.isHome ? nil : ($0.isPinned ? "Unpin" : "Pin") },
+        symbol: { $0.isPinned ? "pin.fill" : "pin" }
+      ) { file, _ in
+        try preferences.update { $0.togglePin(.init(path: file.path, directory: file.isDirectory), host: host) }
       })
   }
 }

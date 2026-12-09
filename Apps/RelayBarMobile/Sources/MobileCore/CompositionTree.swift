@@ -149,7 +149,7 @@ struct FileFeature: Feature {
 }
 
 let notebookPlugin = PreviewPlugins.notebook
-let tablePlugin = PreviewPlugins.table
+package let tablePlugin = PreviewPlugins.table
 let moreImagesPlugin = PreviewPlugins.moreImages
 package let scriptsPlugin = PluginDescriptor(
   id: "html-scripts", title: "HTML Scripts", summary: "Run scripts in HTML files.",
@@ -332,7 +332,7 @@ struct ReaderFeature: Feature {
         prefs.hosts.flatMap { host -> [CacheIdentity] in
           guard let identity = identities[host.id.uuidString] else { return [] }
           let pins =
-            prefs.enabled("pinned-services", host: host.id)
+            prefs.enabled(pinsPlugin, host: host.id)
             ? prefs.pinnedServices?[host.id] ?? [] : []
           return (pins + (prefs.serviceTabs?[host.id] ?? [])).compactMap {
             Self.pictureKey($0, host, identity)

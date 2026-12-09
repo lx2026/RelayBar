@@ -98,31 +98,17 @@ struct FileActionButtons: View {
   let registry: Contributions<FileAction>
   let row: FileRow
   let path: String
-  let open: () -> Void
-  let follow: () -> Void
-  let confirm: (FileAction) -> Void
+  let effects: FileActionEffects
   let failure: (String) -> Void
   var body: some View {
     Entries(registry: registry) { entries in
+      let file = FileActionContext(
+        path: path, isDirectory: row.stamp.directory, isHome: path == workspace.homePath,
+        isPinned: workspace.pinned.contains { $0.path == path }, canRemove: row.remove != nil)
       ForEach(entries) { action in
-        switch action.command {
-        case .deleteFile:
-          if row.remove != nil { Button("Delete…", role: .destructive) { confirm(action) } }
-        case .follow:
-          if !row.stamp.directory && canFollow(path) {
-            Button(action.title, action: follow)
-          }
-        case .ordinary:
-          if action.id == "favourite" {
-            if path != workspace.homePath {
-              Button(workspace.pinned.contains { $0.path == path } ? "Unpin" : "Pin") {
-                workspace.togglePin(.init(path: path, directory: row.stamp.directory))
-              }
-            }
-          } else {
-            Button(row.stamp.directory && action.id == "open" ? "Open Folder" : action.title) {
-              do { try action.perform(path, open) } catch { failure(error.localizedDescription) }
-            }
+        if let title = action.title(file) {
+          Button(title, role: action.isDestructive ? .destructive : nil) {
+            do { try action.perform(file, effects) } catch { failure(error.localizedDescription) }
           }
         }
       }
@@ -132,7 +118,8 @@ struct FileActionButtons: View {
 
 struct RemovalTarget: Identifiable {
   let path: String
-  let action: FileAction
+  /// The action's own step, run once the person has agreed and before the file is removed.
+  let commit: @MainActor () throws -> Void
   let row: FileRow
   var id: String { path }
 }
@@ -151,7 +138,7 @@ struct RemovalPrompt: ViewModifier {
           guard pending == nil, let remove = selection.row.remove else { return }
           pending = selection
           removal.schedule {
-            try selection.action.perform(selection.path) {}
+            try selection.commit()
             try await remove()
           } finish: { error in
             pending = nil

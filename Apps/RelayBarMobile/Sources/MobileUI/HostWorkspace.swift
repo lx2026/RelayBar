@@ -138,7 +138,7 @@ struct HostWorkspace: View, WorkspaceViews {
   var state: HostState { states.values[profile.id] ?? .connecting }
   var visits: [Visit] { profiles.value.history.filter { $0.profile == profile.id && !ReaderReservedNames.isReserved(path: $0.path) } }
   var pinned: [Place] { profiles.value.places(for: profile.id) }
-  var canPin: Bool { profiles.value.enabled("favorites", host: profile.id) }
+  var canPin: Bool { profiles.value.enabled(favoritesPlugin, host: profile.id) }
   func update(_ change: (inout Preferences) -> Void) {
     do { try profiles.update(change) } catch { message = error.localizedDescription }
   }
@@ -336,7 +336,7 @@ struct HostWorkspace: View, WorkspaceViews {
     var selection = route
     if route.kind == "document",
       ["csv", "tsv"].contains((route.path as NSString).pathExtension.lowercased()),
-      !profiles.value.enabled("table-preview", host: profile.id)
+      !profiles.value.enabled(tablePlugin, host: profile.id)
     {
       selection.plainTable = true
     }

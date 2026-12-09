@@ -118,9 +118,6 @@ package struct Preferences: Codable, Equatable {
   package func enabled(_ plugin: PluginDescriptor, host: UUID) -> Bool {
     hostPlugins?[host]?.overrides[plugin.id] ?? plugins.isEnabled(plugin)
   }
-  package func enabled(_ id: String, host: UUID) -> Bool {
-    MobileComposition.plugins.first { $0.id == id }.map { enabled($0, host: host) } ?? false
-  }
   package func missingPlugin(kind: String, path: String, host: UUID) -> PluginDescriptor? {
     let plugin: PluginDescriptor
     switch (kind, (path as NSString).pathExtension.lowercased()) {

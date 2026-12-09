@@ -16,14 +16,13 @@ package func canFollow(_ path: String) -> Bool {
   return Format.text.descriptor.extensions.contains(ext)
     || ["out", "err", "text", "md", "json", "csv", "tsv"].contains(ext)
 }
-package enum FileCommand { case ordinary, deleteFile, follow }
 struct DeleteFeature: Feature {
   @Contribute(FileActions.self) var actions
   @Need(Files.self) var files
   func run(_ context: FeatureContext) async throws {
     try actions.add(
-      .init(id: "delete", title: "Delete…", command: .deleteFile) { _, _ in
-        try context.checkActive()
+      .init(id: "delete", title: { $0.canRemove ? "Delete…" : nil }, isDestructive: true) { _, effects in
+        effects.confirm { try context.checkActive() }
       })
   }
 }
@@ -33,8 +32,9 @@ struct LogFeature: Feature {
   func run(_ context: FeatureContext) async throws {
     try pages.add(.init(id: "log") { view, path in view.log(path) })
     try actions.add(
-      .init(id: "follow", title: "Follow log", command: .follow) { _, _ in
+      .init(id: "follow", title: { !$0.isDirectory && canFollow($0.path) ? "Follow log" : nil }) { _, effects in
         try context.checkActive()
+        effects.follow()
       })
   }
 }

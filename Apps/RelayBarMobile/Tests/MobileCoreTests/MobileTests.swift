@@ -461,7 +461,7 @@ private struct FakeConnection: HostConnection {
     let sections = core.runtime.contributions(Sections.self, realm: profile.realm)
     let fav = try #require(actions.entries.first { $0.id == "favourite" })
     let places = prefs.value.places(for: profile.id).map(\.path)
-    try fav.perform(doc.path) {}
+    try fav.perform(FileActionContext(path: doc.path), FileActionEffects(open: {}))
     #expect(prefs.value.places(for: profile.id).map(\.path) == places + [doc.path])
     #expect(
       sections.entries.sorted { $0.order < $1.order }.map(\.id) == [

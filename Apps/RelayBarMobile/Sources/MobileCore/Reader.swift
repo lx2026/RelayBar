@@ -239,7 +239,7 @@ struct ReadRequest {
       .init(
         profile: profile.id, account: profile.account, fingerprint: identity.fingerprint, path: path
       ),
-      stamp: stamp, files: files, saver: prefs.value.enabled("data-saver", host: profile.id))
+      stamp: stamp, files: files, saver: prefs.value.enabled(dataSaverPlugin, host: profile.id))
   }
   package func thumbnail(path: String, stamp: FileStamp, limit: Int) async throws -> Data? {
     guard limit > 0 else { return nil }

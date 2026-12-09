@@ -189,7 +189,7 @@ struct FolderScreen: View {
   private var showsHidden: Bool { pad ? workspace.revealedFolder == path : revealed }
   private var cards: Bool { pad && !listOnPad }
   private var saver: Bool {
-    workspace.profiles.value.enabled("data-saver", host: workspace.profile.id)
+    workspace.profiles.value.enabled(dataSaverPlugin, host: workspace.profile.id)
   }
   private var listing: (shown: [FileRow], hidden: Int) { FolderListing.split(rows, name: \.name, revealed: showsHidden) }
   var hiddenCount: Int { listing.hidden }
@@ -474,7 +474,8 @@ struct FolderScreen: View {
       row.stamp.directory
       ? Route.folder(child) : Route(kind: imageFile(child, extended: reader?.extendedImages ?? true) ? "image" : "document", path: child)
     func run(_ action: FileAction) {
-      do { try action.perform(child) { open(route) } } catch {
+      let file = FileActionContext(path: child, isDirectory: row.stamp.directory)
+      do { try action.perform(file, FileActionEffects(open: { open(route) })) } catch {
         message = error.localizedDescription
       }
     }
@@ -487,16 +488,17 @@ struct FolderScreen: View {
           (path as NSString).appendingPathComponent($0.name)
         }
       }
-      if let action = actions?.entries.first(where: { $0.id == "open" }) { run(action) }
+      if let action = actions?.entries.first(where: \.isPrimary) { run(action) }
     }.contextMenu {
       ForEach(row.companions, id: \.self) { name in
         Button("Open " + name) { open(.document((path as NSString).appendingPathComponent(name))) }
       }
       if let actions {
         FileActionButtons(
-          workspace: workspace, registry: actions, row: row, path: child, open: { open(route) },
-          follow: { open(.init(kind: "log", path: child)) },
-          confirm: { deletion = .init(path: child, action: $0, row: row) },
+          workspace: workspace, registry: actions, row: row, path: child,
+          effects: FileActionEffects(
+            open: { open(route) }, follow: { open(.init(kind: "log", path: child)) },
+            confirm: { deletion = .init(path: child, commit: $0, row: row) }),
           failure: { message = $0 })
       }
     }

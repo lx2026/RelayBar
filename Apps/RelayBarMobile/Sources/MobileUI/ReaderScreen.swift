@@ -163,13 +163,13 @@ struct ReaderScreen: View {
             case .pin:
               do {
                 Entries(registry: core.runtime.contributions(FileActions.self, realm: profile.realm)) { entries in
-                  if let favourite = entries.first(where: { $0.id == "favourite" }) {
-                    let saved = profiles.value.places(for: profile.id).contains { $0.path == path }
+                  let file = FileActionContext(
+                    path: path, isPinned: profiles.value.places(for: profile.id).contains { $0.path == path })
+                  ForEach(entries.filter { $0.symbol != nil && $0.title(file) != nil }) { action in
                     IconButton(
-                      label: saved ? "Unpin" : "Pin",
-                      symbol: saved ? "pin.fill" : "pin", circle: false
+                      label: action.title(file) ?? "", symbol: action.symbol?(file) ?? "", circle: false
                     ) {
-                      do { try favourite.perform(path) {} } catch {
+                      do { try action.perform(file, FileActionEffects(open: {})) } catch {
                         self.error = error.localizedDescription
                       }
                     }.card(22)
