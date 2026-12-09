@@ -238,7 +238,6 @@ public final class LibraryStore: ObservableObject {
   }
   @Published public internal(set) var metadata = ImageMetadata()
   @Published public internal(set) var isScanning = false
-  @Published public internal(set) var isExporting = false
   @Published public internal(set) var viewMode: ReaderViewMode = .contactSheet
   @Published public internal(set) var isFocusMode = false
   @Published public internal(set) var notice: ReaderNotice?
@@ -258,16 +257,6 @@ public final class LibraryStore: ObservableObject {
   @Published public internal(set) var operationProgress = 0
   @Published public internal(set) var operationTotal = 0
   @Published public internal(set) var operationTitle = ""
-  /// An upload or a download: what the strip shows while it runs, and after it failed until Retry or Dismiss.
-  @Published public internal(set) var transfer: FileTransfer?
-  var transferID: UUID?
-  var transferTask: Task<Void, Never>?
-  /// Retry for the failed transfer on show, with the reason the host gave for the failure.
-  var transferRetry: (@MainActor () -> Void)?
-  /// The panels and alerts the reader's file commands show; tests answer them instead.
-  public var panels = ReaderPanels.live
-  /// Reveal in Finder, after an export or a download; replaceable so tests leave Finder alone.
-  public var revealInFinder: @MainActor (URL) -> Void = { NSWorkspace.shared.activateFileViewerSelecting([$0]) }
   /// The catalog's hosts saved in RelayBar, which the start page offers to remove.
   @Published public private(set) var removableHosts: Set<String> = []
   @Published public var fileActionFailures: [FileActionFailure] = []
@@ -351,6 +340,9 @@ public final class LibraryStore: ObservableObject {
 
   private var preferencesObservation: AnyCancellable?
   private var preferenceTask: Task<Void, Never>?
+  /// The parts the store is made of. Each tells the views of its own changes through the store.
+  public let transfers = Transfers()
+  var partObservations: [AnyCancellable] = []
 
   /// `scanner` replaces the whole-library scan's own breadth-first walk with one finished result, as tests do.
   public init(defaults: UserDefaults = .standard, scanner: Scanner? = nil, previews: ReaderComposition) {
@@ -400,6 +392,7 @@ public final class LibraryStore: ObservableObject {
       guard player != nil, let self, let photo = self.selectedPhoto, photo.remote != nil else { return }
       self.loadMetadata(for: photo)
     }
+    attachParts()
   }
 
   public func setThumbnailWidth(_ value: Double) async {
@@ -483,7 +476,7 @@ public final class LibraryStore: ObservableObject {
     local?.stop(); remoteFolders?.stop()
     localTreeSubscription = nil; remoteTreeSubscription = nil
     remoteTask?.cancel(); remoteScanTask?.cancel()
-    metadataTask?.cancel(); originalTask?.cancel(); noticeTask?.cancel(); transferTask?.cancel()
+    metadataTask?.cancel(); originalTask?.cancel(); noticeTask?.cancel(); transfers.stop()
     previews.files.cancel()
     afterCancellation()
     next("save preferences")
@@ -649,10 +642,6 @@ public final class LibraryStore: ObservableObject {
   public var hasAvailableSelection: Bool {
     !isClosing && selectedPhoto != nil && !selectionMissing && !rootUnavailable && !isScanning && !isFileOperation && !showsOpenChooser
   }
-  public var canExport: Bool {
-    previews.files.canExport && hasAvailableSelection && visibleSelectedPhoto != nil && (!isRemote || (hasRemoteAuthority && previews.files.canRemoteTransfer)) && selectedPhoto?.companionOwnerID == nil && !isExporting &&
-      (viewMode == .inspect || (batchSelection.ids.count == 1 && batchSelection.ids.contains(selectionID ?? "")))
-  }
   public var canFavorite: Bool { hasAvailableSelection && !favoritePhotos.isEmpty && previews.library.canFavorite }
   public var canOpenLocalFolder: Bool { !isClosing && !isFileOperation && previews.library.canUseCatalog && previews.library.canScan }
   /// Open Folder…: the folder panel needs no catalog, so it is offered from the moment the window opens. While the
@@ -678,14 +667,14 @@ public final class LibraryStore: ObservableObject {
   /// The selected asset while the list shows it, so nothing a search or filter hides can be acted on. While a
   /// search is active the file on show in Files mode is shown by the reader, so it stays actionable even when it
   /// is not a result.
-  private var visibleSelectedPhoto: PhotoItem? {
+  var visibleSelectedPhoto: PhotoItem? {
     selectedPhoto.flatMap { photo in
       if search.isActive, viewMode == .inspect, !isSelecting { return photo }
       return visiblePhotos.contains { $0.id == photo.id } ? photo : nil
     }
   }
   private var canMutateSelection: Bool {
-    !isClosing && (!isRemote || hasRemoteAuthority) && !showsOpenChooser && !actionPhotos.isEmpty && actionPhotos.allSatisfy { $0.companionOwnerID == nil && AssetCompanionNames.isPrimary($0.name) } && !rootUnavailable && !isScanning && !isFileOperation && !isExporting
+    !isClosing && (!isRemote || hasRemoteAuthority) && !showsOpenChooser && !actionPhotos.isEmpty && actionPhotos.allSatisfy { $0.companionOwnerID == nil && AssetCompanionNames.isPrimary($0.name) } && !rootUnavailable && !isScanning && !isFileOperation && !transfers.isExporting
       && (viewMode == .contactSheet || !selectionMissing)
   }
   public var canDelete: Bool { canMutateSelection && (isRemote ? previews.files.canRemoteDelete : previews.files.canTrash) }
@@ -936,7 +925,7 @@ public final class LibraryStore: ObservableObject {
 
   var canLeaveForStartPage: Bool {
     let comments = previews.comments
-    return !isClosing && !isFileOperation && !isExporting && comments.draft == nil && !comments.editorHasFocus && !comments.saving
+    return !isClosing && !isFileOperation && !transfers.isExporting && comments.draft == nil && !comments.editorHasFocus && !comments.saving
   }
 
   /// Remote Files…: the start page, with the focus in its field. While a file operation runs or a comment is being

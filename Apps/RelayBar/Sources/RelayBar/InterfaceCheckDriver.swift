@@ -554,11 +554,11 @@ final class InterfaceCheckDriver: NSObject {
         try? FileManager.default.removeItem(at: destination)
         // The window closes, as its red button closes it, the moment the export starts and while it runs.
         var closedWhileExporting = false
-        let watch = store.$isExporting.dropFirst().first { $0 }.sink { [weak self] _ in
+        let watch = store.transfers.$isExporting.dropFirst().first { $0 }.sink { [weak self] _ in
             self?.readerWindow?.performClose(nil)
             closedWhileExporting = true
         }
-        await store.export(document, to: ExportDestination(chosen: destination))
+        await store.transfers.export(document, to: ExportDestination(chosen: destination))
         watch.cancel()
         let finished = closedWhileExporting && !composition.readerWindowOpen
             && FileManager.default.contentsEqual(atPath: destination.path, andPath: document.url.path)

@@ -366,19 +366,19 @@ final class AssetTests: XCTestCase {
     // Nothing was at the chosen name; another app puts a file there before the export publishes.
     let free = ExportDestination(chosen: destination)
     try Data("arrived".utf8).write(to: destination)
-    await store.export(photo, to: free)
+    await store.transfers.export(photo, to: free)
     XCTAssertTrue(store.errorMessage?.contains("same name") == true, store.errorMessage ?? "no error")
     XCTAssertEqual(try Data(contentsOf: destination), Data("arrived".utf8))
     // The person agreed to replace the file there then; another app has since put a different one there.
     let agreed = ExportDestination(chosen: destination)
     try Data("replaced by another app".utf8).write(to: destination, options: .atomic)
     store.errorMessage = nil
-    await store.export(photo, to: agreed)
+    await store.transfers.export(photo, to: agreed)
     XCTAssertTrue(store.errorMessage?.contains("same name") == true, store.errorMessage ?? "no error")
     XCTAssertEqual(try Data(contentsOf: destination), Data("replaced by another app".utf8))
     // The file agreed to is still there, so it is replaced.
     store.errorMessage = nil
-    await store.export(photo, to: ExportDestination(chosen: destination))
+    await store.transfers.export(photo, to: ExportDestination(chosen: destination))
     XCTAssertNil(store.errorMessage)
     XCTAssertEqual(try Data(contentsOf: destination), try Data(contentsOf: photo.url))
     XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: root.path).sorted(), ["copy.png", "source"])

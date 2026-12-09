@@ -206,11 +206,11 @@ final class ClosingTheFileWindowTests: XCTestCase {
         let photo = try XCTUnwrap(store.photos.first { $0.name == "alpha.md" })
         // The window closes the moment the export starts, while it runs.
         var closedWhileExporting = false
-        let watch = store.$isExporting.dropFirst().first { $0 }.sink { _ in
+        let watch = store.transfers.$isExporting.dropFirst().first { $0 }.sink { _ in
             fixture.app.readerWindowClosed()
             closedWhileExporting = true
         }
-        await store.export(photo, to: ExportDestination(chosen: destination))
+        await store.transfers.export(photo, to: ExportDestination(chosen: destination))
         watch.cancel()
         XCTAssertTrue(closedWhileExporting, "the export was running when the window closed")
         XCTAssertFalse(fixture.app.readerWindowOpen)

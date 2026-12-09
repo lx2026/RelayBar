@@ -68,8 +68,8 @@ struct PDFReader: View {
                     Button("Retry") { retry += 1 }.buttonStyle(FilledButtonStyle())
                   }
                   if store.exceedsViewingLimit(photo) {
-                    Button("Export Exact Copy…", action: store.exportSelected).buttonStyle(FilledButtonStyle(prominent: false))
-                      .disabled(!store.canExport)
+                    Button("Export Exact Copy…", action: store.transfers.exportSelected).buttonStyle(FilledButtonStyle(prominent: false))
+                      .disabled(!store.transfers.canExport)
                   }
                   Button("Open in Default App", action: store.openSelectedInDefaultApp)
                     .buttonStyle(FilledButtonStyle(prominent: !retries))

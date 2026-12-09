@@ -227,7 +227,7 @@ struct FileTree: NSViewRepresentable {
         expansion = expanded
       }
       // Pins, the root row's actions and its progress are drawn by the cells; refresh them in place.
-      let state = "\(store.favorites.hashValue)|\(store.openedTimes.hashValue)|\(store.folderBaselines.hashValue)|\(store.isScanning || store.isScanningSubfolders)|\(store.isFileOperation)|\(store.canRefresh)|\(store.canUpload)|\(store.remotePath)"
+      let state = "\(store.favorites.hashValue)|\(store.openedTimes.hashValue)|\(store.folderBaselines.hashValue)|\(store.isScanning || store.isScanningSubfolders)|\(store.isFileOperation)|\(store.canRefresh)|\(store.transfers.canUpload)|\(store.remotePath)"
       if state != decoration {
         decoration = state
         let rows = outline.rows(in: outline.visibleRect)
@@ -297,14 +297,14 @@ struct FileTree: NSViewRepresentable {
       let store = store
       if let file = node.file {
         return [RowAction(title: "Open", enabled: !store.isFileOperation) { store.showFile(file) },
-                RowAction(title: "Export Exact Copy…", enabled: store.canExport(file)) { store.exportFile(file) },
+                RowAction(title: "Export Exact Copy…", enabled: store.transfers.canExport(file)) { store.transfers.exportFile(file) },
                 RowAction(title: store.deleteTitle, enabled: store.canDelete(file)) { store.deleteFile(file) }]
       }
       let path = node.path
       var actions = [RowAction(title: "Open", enabled: !store.isFileOperation) { store.selectFolder(path) }]
       if store.isRemote {
-        actions.append(RowAction(title: "Download Folder…", enabled: store.canDownloadFolder(at: path)) {
-          store.downloadFolder(path)
+        actions.append(RowAction(title: "Download Folder…", enabled: store.transfers.canDownloadFolder(at: path)) {
+          store.transfers.downloadFolder(path)
         })
       }
       return actions
@@ -355,8 +355,8 @@ struct FileTree: NSViewRepresentable {
       }
       if store.isRemote {
         menu.addItem(.separator())
-        add("Upload…", key: "", enabled: store.canUpload) { [weak self] in self?.store.uploadFile() }
-        add("Download Folder…", key: "", enabled: store.canDownloadFolder) { [weak self] in self?.store.downloadFolder() }
+        add("Upload…", key: "", enabled: store.transfers.canUpload) { [weak self] in self?.store.transfers.uploadFile() }
+        add("Download Folder…", key: "", enabled: store.transfers.canDownloadFolder) { [weak self] in self?.store.transfers.downloadFolder() }
       }
       return menu
     }

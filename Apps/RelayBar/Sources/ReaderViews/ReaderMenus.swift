@@ -166,7 +166,7 @@ public final class ReaderMenus: NSObject, NSMenuItemValidation, NSMenuDelegate {
     case .delete:
       item.title = "\(store.deleteTitle) \(store.actionPhotos.count) Assets"
       return store.canDelete
-    case .export: return store.canExport
+    case .export: return store.transfers.canExport
     case .parentFolder:
       item.isHidden = !store.isRemote
       return store.isRemote && store.remotePath != "/" && !store.isFileOperation
@@ -177,10 +177,10 @@ public final class ReaderMenus: NSObject, NSMenuItemValidation, NSMenuDelegate {
     case .back: return store.canGoBack
     case .upload:
       item.isHidden = !store.isRemote
-      return store.canUpload
+      return store.transfers.canUpload
     case .downloadFolder:
       item.isHidden = !store.isRemote
-      return store.canDownloadFolder
+      return store.transfers.canDownloadFolder
 #if DEBUG
     case .bundledVerification, .lightAppearance, .darkAppearance, .systemAppearance,
          .minimumWindow, .defaultWindow: return true
@@ -219,11 +219,11 @@ public final class ReaderMenus: NSObject, NSMenuItemValidation, NSMenuDelegate {
     case .play: store.togglePlayback()
     case .archive: store.archiveSelected()
     case .delete: store.deleteSelected()
-    case .export: store.exportSelected()
+    case .export: store.transfers.exportSelected()
     case .parentFolder: store.remoteParent()
     case .refresh: store.refresh()
-    case .upload: store.uploadFile()
-    case .downloadFolder: store.downloadFolder()
+    case .upload: store.transfers.uploadFile()
+    case .downloadFolder: store.transfers.downloadFolder()
     case .addPath: store.showsOpenChooser = false; store.presentAddPath()
     case .back: store.goBack()
 #if DEBUG

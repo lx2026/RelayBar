@@ -21,7 +21,7 @@ struct ReaderColumn: View {
   let leading: LeadingControls
 
   var body: some View {
-    let strip = store.isFileOperation || store.transfer != nil
+    let strip = store.isFileOperation || store.transfers.transfer != nil
     VStack(spacing: 0) {
       content
       if strip {
@@ -251,8 +251,8 @@ struct FileActions: View {
 struct MoreActions: View {
   @ObservedObject var store: LibraryStore
   var body: some View {
-    Button(store.isExporting ? "Exporting…" : "Export Exact Copy…", action: store.exportSelected)
-      .disabled(!store.canExport).help(store.exportHelp)
+    Button(store.transfers.isExporting ? "Exporting…" : "Export Exact Copy…", action: store.transfers.exportSelected)
+      .disabled(!store.transfers.canExport).help(store.exportHelp)
     if let photo = store.selectedPhoto, photo.remote != nil, photo.isImage {
       Button("Original", action: store.loadOriginal)
         .disabled(store.isLoadingOriginal || store.originalPreview != nil || !store.hasAvailableSelection)
@@ -603,7 +603,7 @@ struct OperationStrip: View {
   @ObservedObject var store: LibraryStore
   var body: some View {
     HStack(spacing: 10) {
-      if let transfer = store.transfer { transferRow(transfer) } else { operationRow }
+      if let transfer = store.transfers.transfer { transferRow(transfer) } else { operationRow }
     }
     .padding(.leading, ReaderMetrics.readerLeading).padding(.trailing, ReaderMetrics.readerTrailing)
     .frame(height: 32)
@@ -628,8 +628,8 @@ struct OperationStrip: View {
       Text("\(transfer.title) · \(failure)")
         .font(.system(size: 12)).foregroundStyle(ReaderPalette.ink).lineLimit(1).truncationMode(.middle).help(failure)
       Spacer(minLength: 8)
-      Button("Retry", action: store.retryTransfer).controlSize(.small)
-      Button("Dismiss", action: store.dismissTransfer).controlSize(.small)
+      Button("Retry", action: store.transfers.retryTransfer).controlSize(.small)
+      Button("Dismiss", action: store.transfers.dismissTransfer).controlSize(.small)
     } else {
       if let total = transfer.progress.total, total > 0 {
         ProgressView(value: Double(min(transfer.progress.completed, total)), total: Double(total))
@@ -643,7 +643,7 @@ struct OperationStrip: View {
       if transfer.phase == .cancelling {
         Button("Canceling…") {}.controlSize(.small).disabled(true)
       } else {
-        Button("Cancel", action: store.cancelTransfer).controlSize(.small)
+        Button("Cancel", action: store.transfers.cancelTransfer).controlSize(.small)
       }
     }
   }
@@ -769,8 +769,8 @@ struct VideoStage: View {
             HStack(spacing: 10) {
               Button("Retry") { previews.preparePlayback(photo, downloadOriginal: true) }.buttonStyle(FilledButtonStyle())
               if let store, store.exceedsViewingLimit(photo) {
-                Button("Export Exact Copy…", action: store.exportSelected).buttonStyle(FilledButtonStyle(prominent: false))
-                  .disabled(!store.canExport)
+                Button("Export Exact Copy…", action: store.transfers.exportSelected).buttonStyle(FilledButtonStyle(prominent: false))
+                  .disabled(!store.transfers.canExport)
               }
             }
           }

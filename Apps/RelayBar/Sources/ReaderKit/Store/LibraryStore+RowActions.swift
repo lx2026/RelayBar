@@ -8,22 +8,13 @@ extension LibraryStore {
 
   /// A row in the tree acts on itself from its right-click menu and its accessibility actions, as a row of the Remote
   /// Files window did: it is shown first, then the action runs on it (Task 109).
-  private var canActOnRow: Bool {
-    !isClosing && !isFileOperation && !isExporting && !showsOpenChooser && !rootUnavailable && !isScanning
+  var canActOnRow: Bool {
+    !isClosing && !isFileOperation && !transfers.isExporting && !showsOpenChooser && !rootUnavailable && !isScanning
       && (!isRemote || hasRemoteAuthority)
-  }
-  public func canExport(_ photo: PhotoItem) -> Bool {
-    canActOnRow && previews.files.canExport && photo.companionOwnerID == nil && (!isRemote || previews.files.canRemoteTransfer)
   }
   public func canDelete(_ photo: PhotoItem) -> Bool {
     canActOnRow && photo.companionOwnerID == nil && AssetCompanionNames.isPrimary(photo.name)
       && (isRemote ? previews.files.canRemoteDelete : previews.files.canTrash)
-  }
-  /// Export Exact Copy… on a row.
-  public func exportFile(_ photo: PhotoItem) {
-    guard canExport(photo) else { return }
-    showFile(photo)
-    exportSelected()
   }
   /// Move to Trash or Delete on a row.
   public func deleteFile(_ photo: PhotoItem) {
@@ -47,12 +38,12 @@ extension LibraryStore {
   /// may render has a page is known once its bytes are read, so the offer waits until its page is drawn or has failed.
   public func exportIfNoPreview(_ photo: PhotoItem) {
     guard decidedOnceShown(photo) else {
-      if hasNoPreview(photo) { exportFile(photo) }
+      if hasNoPreview(photo) { transfers.exportFile(photo) }
       return
     }
     Task { [weak self] in
       guard let self, await hasNoPreviewOnceShown(photo), selectedPhoto?.id == photo.id else { return }
-      exportFile(photo)
+      transfers.exportFile(photo)
     }
   }
 
@@ -127,7 +118,7 @@ extension LibraryStore {
     guard let pending = pendingDeletion else { return }
     pendingDeletion = nil
     _ = try? presentation.task { [self] in
-      while isFileOperation || isExporting {
+      while isFileOperation || transfers.isExporting {
         try? await Task.sleep(for: .milliseconds(100))
         guard !Task.isCancelled, !isClosing else { break }
       }
@@ -231,7 +222,7 @@ extension LibraryStore {
   }
   func setOperationProgress(_ count: Int) { operationProgress = count }
   func beginFileOperation(_ title: String, total: Int, stopsPlayback: Bool) {
-    if case .failed = transfer?.phase { transfer = nil; transferRetry = nil }
+    transfers.dismissTransfer()
     isFileOperation = true
     operationTitle = title
     operationTotal = total
@@ -271,81 +262,9 @@ extension LibraryStore {
   public func performNoticeAction() {
     if let id = pendingDeletion?.noticeID, notice?.id == id { undoPendingDeletion() }
     else if notice?.actionTitle == "Undo" { undoTrash() }
-    else if let url = notice?.reveal { revealInFinder(url) }
+    else if let url = notice?.reveal { transfers.revealInFinder(url) }
   }
   public func dismissNotice() { noticeTask?.cancel(); notice = nil }
-
-  public func exportSelected() {
-    validateSourceAvailability()
-    guard canExport, let photo = selectedPhoto else { return }
-    if photo.remote != nil { exportRemote(photo); return }
-    presentExport(photo)
-  }
-
-  private func presentExport(_ photo: PhotoItem) {
-    guard !isClosing, previews.files.canExport else { return }
-    if !photo.companions.isEmpty { exportPaired(photo); return }
-    let panel = NSSavePanel()
-    panel.title = "Export"
-    panel.prompt = "Export"
-    panel.nameFieldStringValue = photo.name
-    panel.canCreateDirectories = true
-    panel.isExtensionHidden = false
-    panel.allowedContentTypes = [UTType(filenameExtension: photo.url.pathExtension) ?? .data]
-    guard panel.runModal() == .OK, let url = panel.url else { return }
-    // Looked at as soon as the panel returns: only the file there now may be replaced.
-    let destination = ExportDestination(chosen: url)
-    _ = try? presentation.task { [self] in await export(photo, to: destination) }
-  }
-
-  private func exportPaired(_ photo: PhotoItem) {
-    guard !isClosing, !isExporting else { return }
-    let panel = NSOpenPanel()
-    panel.title = "Export"
-    panel.message = "Includes \(photo.companions.count) companion files."
-    panel.canChooseDirectories = true; panel.canChooseFiles = false
-    panel.canCreateDirectories = true; panel.prompt = "Export Here"
-    guard panel.runModal() == .OK, let destination = panel.url else { return }
-    guard !isClosing, let feature = previews.files.exporter, feature.isActive else { return }
-    let sourceRoot = rootURL
-    isExporting = true
-    do {
-      try presentation.task { [self] in
-        defer { isExporting = false }
-        do {
-          let plan = try await feature.plan(photo, root: sourceRoot, folder: destination)
-          try Task.checkCancellation()
-          guard !isClosing, feature.isActive else { return }
-          if !plan.replacementNames.isEmpty {
-            let alert = NSAlert()
-            alert.messageText = "Replace exported files?"
-            alert.informativeText = "These files and all their metadata will be replaced:\n" + plan.replacementNames.joined(separator: "\n")
-            alert.addButton(withTitle: "Replace"); alert.addButton(withTitle: "Cancel")
-            guard alert.runModal() == .alertFirstButtonReturn else { return }
-          }
-          try Task.checkCancellation()
-          guard !isClosing else { return }
-          try await feature.export(plan, root: sourceRoot)
-          if !isClosing { showNotice("Exported to \(destination.lastPathComponent)", reveal: destination) }
-        } catch { if !isClosing { errorMessage = error.localizedDescription } }
-      }
-    } catch { isExporting = false; if !isClosing { errorMessage = error.localizedDescription } }
-  }
-
-  /// Exports an exact copy. Only the file the person agreed to replace may be replaced; any other file found at the
-  /// name is reported, not replaced.
-  public func export(_ photo: PhotoItem, to destination: ExportDestination) async {
-    guard !isClosing, !isExporting else { return }
-    isExporting = true
-    let sourceRoot = rootURL
-    defer { isExporting = false }
-    do {
-      try await previews.start()
-      guard !isClosing, let feature = previews.files.exporter else { return }
-      try await feature.copy(photo, root: sourceRoot, to: destination.url, replacing: destination.replacing)
-      if !isClosing { showNotice("Exported exact copy to \(destination.url.lastPathComponent)", reveal: destination.url) }
-    } catch { if !isClosing { errorMessage = "Could not export \(photo.name): \(error.localizedDescription)" } }
-  }
 
   /// Opens, reopens or relocates a local library: the top level is listed and shown first, and only then does the
   /// whole-library scan start, when Subfolders needs it. Nothing here waits for the scan.

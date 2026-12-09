@@ -125,7 +125,7 @@ final class BatchSelectionTests: XCTestCase {
     let ids = Set(photos.prefix(3).map(\.id))
     store.updateGridSelection(ids, currentID: photos[1].id)
     XCTAssertEqual(store.actionPhotos.count, 3)
-    XCTAssertFalse(store.canExport)
+    XCTAssertFalse(store.transfers.canExport)
     store.inspect(photos[1])
     XCTAssertEqual(store.actionPhotos.count, 1)
     XCTAssertEqual(store.batchSelection.ids.count, 3)
@@ -145,7 +145,7 @@ final class BatchSelectionTests: XCTestCase {
     store.setFilter(.favorites)
     XCTAssertTrue(store.batchSelection.ids.isEmpty)
     XCTAssertFalse(store.canDelete)
-    XCTAssertFalse(store.canExport)
+    XCTAssertFalse(store.transfers.canExport)
   }
 
   func testRangeAnchorPersistsAcrossRepeatedShiftAndResetsAfterReload() {
@@ -182,7 +182,7 @@ final class BatchSelectionTests: XCTestCase {
     store.setFilter(.favorites)
     XCTAssertEqual(store.visiblePhotos.count, 1)
     XCTAssertEqual(store.batchSelection.ids.count, 1)
-    XCTAssertTrue(store.canExport)
+    XCTAssertTrue(store.transfers.canExport)
     store.select(try XCTUnwrap(store.selectedPhoto))
     store.selectFolder("")
     XCTAssertEqual(store.batchSelection.ids.count, 1)
@@ -193,7 +193,7 @@ final class BatchSelectionTests: XCTestCase {
     XCTAssertTrue(store.metadata.identity.isEmpty)
     XCTAssertFalse(store.canInspect)
     XCTAssertFalse(store.canDelete)
-    XCTAssertFalse(store.canExport)
+    XCTAssertFalse(store.transfers.canExport)
   }
 
   @MainActor func testInspectTrashPreservesSurvivingBatchAndLocksNavigation() async throws {

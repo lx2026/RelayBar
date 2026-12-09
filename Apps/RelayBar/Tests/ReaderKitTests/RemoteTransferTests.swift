@@ -74,7 +74,7 @@ final class RemoteTransferTests: XCTestCase {
     let store = makeRemoteStore(defaults: UserDefaults(suiteName: "RemoteTransfer.\(UUID())")!,
                                 remoteFolderLoader: { try await client.list(source: $0, path: $1) },
                                 transfers: transfers, hosts: hosts)
-    if let panels { store.panels = panels }
+    if let panels { store.transfers.panels = panels }
     addTeardownBlock { await store.shutdown(); await client.shutdown() }
     await store.start(modelContext: container.mainContext)
     await store.openRemote(host.source, path: "/photos")
@@ -109,11 +109,11 @@ final class RemoteTransferTests: XCTestCase {
     let host = Host(), answers = Answers()
     answers.upload = try local("new.png")
     let store = try await store(host, panels: answers.panels())
-    XCTAssertTrue(store.canUpload)
-    XCTAssertTrue(store.canDownloadFolder)
-    store.uploadFile()
-    XCTAssertEqual(store.transfer?.title, "Uploading new.png")
-    try await waitUntil { store.transfer == nil && !store.isFileOperation && store.selectedPhoto?.name == "new.png" }
+    XCTAssertTrue(store.transfers.canUpload)
+    XCTAssertTrue(store.transfers.canDownloadFolder)
+    store.transfers.uploadFile()
+    XCTAssertEqual(store.transfers.transfer?.title, "Uploading new.png")
+    try await waitUntil { store.transfers.transfer == nil && !store.isFileOperation && store.selectedPhoto?.name == "new.png" }
     XCTAssertEqual(store.notice?.message, "Uploaded new.png")
     let uploads = await host.uploads
     XCTAssertEqual(uploads, ["new.png"])
@@ -124,13 +124,13 @@ final class RemoteTransferTests: XCTestCase {
     let host = Host(), answers = Answers()
     let store = try await store(host, panels: answers.panels())
     answers.upload = try local("a.jpg")
-    store.uploadFile()
-    XCTAssertNil(store.transfer, "Declining the replace alert uploads nothing")
+    store.transfers.uploadFile()
+    XCTAssertNil(store.transfers.transfer, "Declining the replace alert uploads nothing")
     answers.replace = true
-    store.uploadFile()
-    try await waitUntil { store.transfer == nil && !store.isFileOperation }
+    store.transfers.uploadFile()
+    try await waitUntil { store.transfers.transfer == nil && !store.isFileOperation }
     answers.upload = try local("sub")
-    store.uploadFile()
+    store.transfers.uploadFile()
     XCTAssertEqual(store.errorMessage, "RelayBar will not replace a remote folder or symbolic link.")
     XCTAssertEqual(answers.asked, ["upload", "replace a.jpg", "upload", "replace a.jpg", "upload"])
     let uploads = await host.uploads
@@ -142,15 +142,15 @@ final class RemoteTransferTests: XCTestCase {
     answers.upload = try local("slow.bin")
     await host.hold(gate)
     let store = try await store(host, panels: answers.panels())
-    store.uploadFile()
+    store.transfers.uploadFile()
     try await gate.waitFor()
-    try await waitUntil { store.transfer?.progress.completed == 512 }
-    XCTAssertEqual(store.transfer?.bytes, "50% · 512 bytes of 1 KB", "A percentage and the bytes, as in the Remote Files window (Task 109)")
-    XCTAssertFalse(store.canUpload, "One transfer at a time")
-    store.cancelTransfer()
-    XCTAssertEqual(store.transfer?.title, "Canceling slow.bin")
+    try await waitUntil { store.transfers.transfer?.progress.completed == 512 }
+    XCTAssertEqual(store.transfers.transfer?.bytes, "50% · 512 bytes of 1 KB", "A percentage and the bytes, as in the Remote Files window (Task 109)")
+    XCTAssertFalse(store.transfers.canUpload, "One transfer at a time")
+    store.transfers.cancelTransfer()
+    XCTAssertEqual(store.transfers.transfer?.title, "Canceling slow.bin")
     await gate.releaseAll()
-    try await waitUntil { store.transfer == nil && !store.isFileOperation }
+    try await waitUntil { store.transfers.transfer == nil && !store.isFileOperation }
     XCTAssertEqual(store.notice?.message, "Canceled slow.bin")
     let files = await host.files
     XCTAssertNil(files["slow.bin"])
@@ -161,13 +161,13 @@ final class RemoteTransferTests: XCTestCase {
     answers.upload = try local("retry.txt")
     await host.fail(1)
     let store = try await store(host, panels: answers.panels())
-    store.uploadFile()
-    try await waitUntil { store.transfer?.failure != nil }
-    XCTAssertEqual(store.transfer?.title, "Couldn’t upload retry.txt")
-    XCTAssertEqual(store.transfer?.failure, "Permission denied")
+    store.transfers.uploadFile()
+    try await waitUntil { store.transfers.transfer?.failure != nil }
+    XCTAssertEqual(store.transfers.transfer?.title, "Couldn’t upload retry.txt")
+    XCTAssertEqual(store.transfers.transfer?.failure, "Permission denied")
     XCTAssertFalse(store.isFileOperation)
-    store.retryTransfer()
-    try await waitUntil { store.transfer == nil && store.selectedPhoto?.name == "retry.txt" }
+    store.transfers.retryTransfer()
+    try await waitUntil { store.transfers.transfer == nil && store.selectedPhoto?.name == "retry.txt" }
     let uploads = await host.uploads
     XCTAssertEqual(uploads, ["retry.txt", "retry.txt"])
     XCTAssertEqual(answers.asked, ["upload"], "Retry sends the same file without asking again")
@@ -181,11 +181,11 @@ final class RemoteTransferTests: XCTestCase {
     answers.replace = true
     await host.conflict(HostError("Someone got there first.", reason: .uploadConflict))
     let store = try await store(host, panels: answers.panels())
-    store.uploadFile()
-    try await waitUntil { store.transfer?.failure != nil }
-    XCTAssertEqual(store.transfer?.failure, "Someone got there first.")
-    store.retryTransfer()
-    try await waitUntil { store.transfer == nil && store.selectedPhoto?.name == "late.txt" }
+    store.transfers.uploadFile()
+    try await waitUntil { store.transfers.transfer?.failure != nil }
+    XCTAssertEqual(store.transfers.transfer?.failure, "Someone got there first.")
+    store.transfers.retryTransfer()
+    try await waitUntil { store.transfers.transfer == nil && store.selectedPhoto?.name == "late.txt" }
     let uploads = await host.uploads
     XCTAssertEqual(uploads, ["late.txt", "late.txt replacing"])
     XCTAssertEqual(answers.asked, ["upload", "replace late.txt"])
@@ -199,11 +199,11 @@ final class RemoteTransferTests: XCTestCase {
     answers.replace = true
     await host.conflict(HostError(RemoteFileRules.uploadConflict))
     let store = try await store(host, panels: answers.panels())
-    store.uploadFile()
-    try await waitUntil { store.transfer?.failure != nil }
-    XCTAssertEqual(store.transfer?.failure, RemoteFileRules.uploadConflict)
-    store.retryTransfer()
-    try await waitUntil { store.transfer == nil && store.selectedPhoto?.name == "late.txt" }
+    store.transfers.uploadFile()
+    try await waitUntil { store.transfers.transfer?.failure != nil }
+    XCTAssertEqual(store.transfers.transfer?.failure, RemoteFileRules.uploadConflict)
+    store.transfers.retryTransfer()
+    try await waitUntil { store.transfers.transfer == nil && store.selectedPhoto?.name == "late.txt" }
     let uploads = await host.uploads
     XCTAssertEqual(uploads, ["late.txt", "late.txt"])
     XCTAssertEqual(answers.asked, ["upload"])
@@ -215,19 +215,19 @@ final class RemoteTransferTests: XCTestCase {
     let gate = KeyedGate(failure: "Download did not start", timeout: CancellationError())
     await host.hold(gate)
     let store = try await store(host, panels: answers.panels())
-    store.downloadFolder()
+    store.transfers.downloadFolder()
     try await gate.waitFor()
-    try await waitUntil { store.transfer?.progress.completed == 4_096 }
-    XCTAssertEqual(store.transfer?.title, "Downloading photos")
-    XCTAssertNil(store.transfer?.progress.total)
-    XCTAssertEqual(store.transfer?.bytes, "4 KB")
+    try await waitUntil { store.transfers.transfer?.progress.completed == 4_096 }
+    XCTAssertEqual(store.transfers.transfer?.title, "Downloading photos")
+    XCTAssertNil(store.transfers.transfer?.progress.total)
+    XCTAssertEqual(store.transfers.transfer?.bytes, "4 KB")
     await gate.releaseAll()
-    try await waitUntil { store.transfer == nil && !store.isFileOperation }
+    try await waitUntil { store.transfers.transfer == nil && !store.isFileOperation }
     XCTAssertEqual(store.notice?.message, "Downloaded photos")
     // The notice offers Reveal in Finder for what was downloaded, as the Remote Files window did (Task 109).
     XCTAssertEqual(store.notice?.actionTitle, "Reveal in Finder")
     var revealed: [URL] = []
-    store.revealInFinder = { revealed.append($0) }
+    store.transfers.revealInFinder = { revealed.append($0) }
     store.performNoticeAction()
     XCTAssertEqual(revealed, [answers.folder!])
     XCTAssertEqual(answers.asked, ["folder photos"])
@@ -265,13 +265,13 @@ final class RemoteTransferTests: XCTestCase {
     // A video is played from a host up to 512 MiB, as before Task 100 (Task 109).
     XCTAssertFalse(store.exceedsViewingLimit(try XCTUnwrap(store.visiblePhotos.first { $0.name == "clip.mp4" })))
     store.selectFile(take)
-    XCTAssertTrue(store.canExport)
-    store.exportSelected()
-    try await waitUntil { store.transfer == nil && !store.isFileOperation }
+    XCTAssertTrue(store.transfers.canExport)
+    store.transfers.exportSelected()
+    try await waitUntil { store.transfers.transfer == nil && !store.isFileOperation }
     XCTAssertEqual(store.notice?.message, "Exported exact copy to take.mov")
     XCTAssertEqual(store.notice?.actionTitle, "Reveal in Finder")
     var revealed: [URL] = []
-    store.revealInFinder = { revealed.append($0) }
+    store.transfers.revealInFinder = { revealed.append($0) }
     store.performNoticeAction()
     XCTAssertEqual(revealed, [answers.export!])
     XCTAssertEqual(try String(contentsOf: answers.export!, encoding: .utf8), "copy")

@@ -95,7 +95,7 @@ final class ReviewWorkspaceTests: XCTestCase {
       store.updateGridSelection([outside.id], currentID: outside.id)
       XCTAssertTrue(store.batchSelection.ids.isEmpty)
       XCTAssertNil(store.selectedPhoto)
-      XCTAssertFalse(store.canExport)
+      XCTAssertFalse(store.transfers.canExport)
     }
   }
 
@@ -105,13 +105,13 @@ final class ReviewWorkspaceTests: XCTestCase {
       store.presentOpenChooser()
       XCTAssertFalse(store.canDelete)
       XCTAssertFalse(store.canArchive)
-      XCTAssertFalse(store.canExport)
+      XCTAssertFalse(store.transfers.canExport)
       XCTAssertFalse(store.hasAvailableSelection)
       store.toggleFavorite()
       XCTAssertTrue(store.favorites.isEmpty)
       store.showsOpenChooser = false
       XCTAssertEqual(store.selectionID, selected)
-      XCTAssertTrue(store.canExport)
+      XCTAssertTrue(store.transfers.canExport)
     }
   }
   @MainActor func testInverseFavoriteFilterUsesCurrentFolderScope() async throws {

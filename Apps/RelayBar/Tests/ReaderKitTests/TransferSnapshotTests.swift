@@ -24,7 +24,7 @@ final class TransferSnapshotTests: XCTestCase {
     let expected = ["uploading": "Uploading report.pdf 43% · 1.4 MB of 3.2 MB", "downloading": "Downloading photos 48 MB",
                     "failed": "Couldn’t upload report.pdf · Permission denied"]
     for (name, transfer, notice) in cases {
-      store.transfer = transfer
+      store.transfers.transfer = transfer
       if let notice { store.showNotice(notice, action: "Undo") } else { store.dismissNotice() }
       if let transfer {
         let shown = transfer.failure.map { "\(transfer.title) · \($0)" } ?? "\(transfer.title) \(transfer.bytes)"
@@ -35,7 +35,7 @@ final class TransferSnapshotTests: XCTestCase {
       let view = ZStack(alignment: .bottom) {
         VStack(spacing: 0) {
           Spacer()
-          if store.transfer != nil { OperationStrip(store: store) }
+          if store.transfers.transfer != nil { OperationStrip(store: store) }
         }
         if let notice = store.notice {
           NoticeView(notice: notice, store: store).padding(.bottom, 16).padding(.horizontal, ReaderMetrics.inset)

@@ -111,7 +111,7 @@ final class FolderBrowsingTests: XCTestCase {
     XCTAssertEqual(store.selectedMemberCount, 2)
     XCTAssertEqual(store.selectedByteCount, 14)
     XCTAssertFalse(store.canDelete)
-    XCTAssertFalse(store.canExport)
+    XCTAssertFalse(store.transfers.canExport)
     store.deleteSelected()
     XCTAssertEqual(store.notice?.message, store.groupedActionHelp)
     store.setFileTypeFilter(.images)

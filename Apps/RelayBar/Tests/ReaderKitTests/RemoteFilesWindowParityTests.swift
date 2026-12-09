@@ -306,11 +306,11 @@ extension RemoteFilesWindowParityTests {
     // Download Folder… on a folder row copies that folder, not the one on show.
     let destination = FileManager.default.temporaryDirectory.appendingPathComponent("Parity.\(UUID())")
     addTeardownBlock { try? FileManager.default.removeItem(at: destination) }
-    store.panels = ReaderPanels(chooseUploadFile: { nil }, confirmUploadReplacement: { _ in false },
+    store.transfers.panels = ReaderPanels(chooseUploadFile: { nil }, confirmUploadReplacement: { _ in false },
                                 chooseFolderDownload: { _ in destination }, chooseExportFile: { _ in nil },
                                 chooseExportFolder: { _ in nil }, confirmExportReplacement: { _ in false })
     tree.rowActions(folder)[1].run()
-    try await waitUntil { store.transfer == nil && !store.isFileOperation && store.notice?.message == "Downloaded sub" }
+    try await waitUntil { store.transfers.transfer == nil && !store.isFileOperation && store.notice?.message == "Downloaded sub" }
     let downloads = await host.downloads
     XCTAssertEqual(downloads, ["/photos/sub/"])
     // Delete on a row shows it, then deletes it with Undo; when it reaches the host VoiceOver hears it.
@@ -344,10 +344,10 @@ extension RemoteFilesWindowParityTests {
     XCTAssertTrue(store.hasNoPreview(binary))
     XCTAssertFalse(store.hasNoPreview(try XCTUnwrap(store.visiblePhotos.first { $0.name == "notes.md" })))
     var asked: [String] = []
-    store.panels = ReaderPanels(chooseUploadFile: { nil }, confirmUploadReplacement: { _ in false },
+    store.transfers.panels = ReaderPanels(chooseUploadFile: { nil }, confirmUploadReplacement: { _ in false },
                                 chooseFolderDownload: { _ in nil }, chooseExportFile: { asked.append($0.name); return nil },
                                 chooseExportFolder: { _ in nil }, confirmExportReplacement: { _ in false })
-    store.exportFile(binary)
+    store.transfers.exportFile(binary)
     XCTAssertEqual(asked, ["data.bin"])
     XCTAssertEqual(store.selectedPhoto?.name, "data.bin")
   }

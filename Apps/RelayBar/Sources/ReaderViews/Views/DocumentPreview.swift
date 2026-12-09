@@ -37,7 +37,7 @@ struct DocumentPreview: View {
           Spacer(minLength: 0)
           Button("Retry") { if photo.remote == nil { renderer.retry() } else { show() } }
           if store.exceedsViewingLimit(photo) {
-            Button("Export Exact Copy…", action: store.exportSelected).disabled(!store.canExport)
+            Button("Export Exact Copy…", action: store.transfers.exportSelected).disabled(!store.transfers.canExport)
           }
           Button("Open in Default App", action: store.openSelectedInDefaultApp).disabled(!store.canOpenSelectedInDefaultApp)
         }.buttonStyle(.plain).padding(.horizontal, ReaderMetrics.readerLeading).frame(height: ReaderMetrics.barHeight)

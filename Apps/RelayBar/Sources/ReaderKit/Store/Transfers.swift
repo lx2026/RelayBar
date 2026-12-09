@@ -1,8 +1,11 @@
 import AppKit
 import RemoteHostContracts
+import Combine
+import Composition
 import Foundation
 import PreviewSupport
 import UniformTypeIdentifiers
+
 
 /// An upload or a download, as the operation strip shows it.
 public struct FileTransfer: Equatable, Sendable {
@@ -130,23 +133,47 @@ public struct ReaderPanels {
   }
 }
 
-extension LibraryStore {
-  // MARK: Transfers
+/// Upload…, Download Folder… and Export Exact Copy…: the strip of the transfer on show, its Retry and Cancel, and the
+/// panels behind them. What it needs of the window it asks through `TransfersContext`.
+@MainActor public final class Transfers: ObservableObject {
+  private weak var context: (any TransfersContext)?
+  private var host: any TransfersContext { context! }
+  init() {}
+  func attach(_ context: any TransfersContext) { self.context = context }
+  /// Ends the transfer that is running, as the window closes.
+  func stop() { transferTask?.cancel() }
+
+  /// An upload or a download: what the strip shows while it runs, and after it failed until Retry or Dismiss.
+  @Published public internal(set) var transfer: FileTransfer?
+  var transferID: UUID?
+  var transferTask: Task<Void, Never>?
+  /// Retry for the failed transfer on show, with the reason the host gave for the failure.
+  var transferRetry: (@MainActor () -> Void)?
+  /// The panels and alerts the reader's file commands show; tests answer them instead.
+  public var panels = ReaderPanels.live
+  /// Reveal in Finder, after an export or a download; replaceable so tests leave Finder alone.
+  public var revealInFinder: @MainActor (URL) -> Void = { NSWorkspace.shared.activateFileViewerSelecting([$0]) }
+  @Published public internal(set) var isExporting = false
+
+  public var canExport: Bool {
+    host.previews.files.canExport && host.hasAvailableSelection && host.visibleSelectedPhoto != nil && (!host.isRemote || (host.hasRemoteAuthority && host.previews.files.canRemoteTransfer)) && host.selectedPhoto?.companionOwnerID == nil && !isExporting &&
+      (host.viewMode == .inspect || (host.batchSelection.ids.count == 1 && host.batchSelection.ids.contains(host.selectionID ?? "")))
+  }
 
   /// The remote folder on show: where Upload… puts a file and what Download Folder… copies.
   public var transferFolder: String? {
-    guard isRemote, let tree = remoteFolders else { return nil }
-    let folder = selectedFolderPath.isEmpty ? remotePath : selectedFolderPath
+    guard host.isRemote, let tree = host.remoteFolders else { return nil }
+    let folder = host.selectedFolderPath.isEmpty ? host.remotePath : host.selectedFolderPath
     return RemoteFolderIndex.contains(folder, in: tree.rootPath) ? folder : nil
   }
   private var canTransfer: Bool { canTransferNow && transferFolder != nil }
   private var canTransferNow: Bool {
-    !isClosing && isRemote && hasRemoteAuthority && previews.files.canRemoteTransfer
-      && !isScanning && !isFileOperation && !isExporting && filter != .archive && !showsOpenChooser
+    !host.isClosing && host.isRemote && host.hasRemoteAuthority && host.previews.files.canRemoteTransfer
+      && !host.isScanning && !host.isFileOperation && !isExporting && host.filter != .archive && !host.showsOpenChooser
   }
   /// Download Folder… on a folder row of the tree, which need not be the folder on show (Task 109).
   public func canDownloadFolder(at folder: String) -> Bool {
-    guard canTransferNow, let tree = remoteFolders else { return false }
+    guard canTransferNow, let tree = host.remoteFolders else { return false }
     return folder != "/" && RemoteFolderIndex.contains(folder, in: tree.rootPath)
   }
   /// Upload…, for the remote folder on show. Absent for a folder on this Mac.
@@ -162,10 +189,10 @@ extension LibraryStore {
   }
 
   func upload(_ file: URL) {
-    guard canUpload, let source = remoteSource, let folder = transferFolder, let tree = remoteFolders else { return }
+    guard canUpload, let source = host.remoteSource, let folder = transferFolder, let tree = host.remoteFolders else { return }
     let name = file.lastPathComponent
     if tree.nodes[folder]?.children.contains(where: { ($0 as NSString).lastPathComponent == name }) == true {
-      errorMessage = "RelayBar will not replace a remote folder or symbolic link."
+      host.errorMessage = "RelayBar will not replace a remote folder or symbolic link."
       return
     }
     var replacing = false
@@ -177,14 +204,14 @@ extension LibraryStore {
   }
 
   private func startUpload(_ file: URL, source: HostSource, folder: String, replacing: Bool) {
-    guard let feature = previews.files.remoteTransfers else { return }
+    guard let feature = host.previews.files.remoteTransfers else { return }
     let name = file.lastPathComponent
     let size = (try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize).map(Int64.init)
     runTransfer(FileTransfer(kind: .upload, name: name, progress: RemoteTransferProgress(completed: 0, total: size)),
       retry: { [weak self] reason in
         guard let self else { return }
-        guard remoteSource == source, remoteFolders != nil else {
-          errorMessage = "Return to the original remote folder and choose Upload again."
+        guard host.remoteSource == source, host.remoteFolders != nil else {
+          host.errorMessage = "Return to the original remote folder and choose Upload again."
           return
         }
         // Someone made a file of that name meanwhile: the window asked before replacing it, and so does Retry.
@@ -201,24 +228,24 @@ extension LibraryStore {
 
   /// After an upload: the folder is listed again and the file selected.
   private func showUploaded(_ name: String, source: HostSource, folder: String) async {
-    guard !isClosing, remoteSource == source, let tree = remoteFolders else { return }
+    guard !host.isClosing, host.remoteSource == source, let tree = host.remoteFolders else { return }
     tree.invalidate(folder)
     do {
       let result = try await tree.load(folder)
-      guard !isClosing, remoteSource == source, remoteFolders === tree else { return }
-      installDirectory(folder, result)
-    } catch { errorMessage = error.localizedDescription }
+      guard !host.isClosing, host.remoteSource == source, host.remoteFolders === tree else { return }
+      host.installDirectory(folder, result)
+    } catch { host.errorMessage = error.localizedDescription }
     let path = (folder == "/" ? "" : folder) + "/" + name
-    if let item = photos.first(where: { $0.relativePath == path }) ?? files(in: folder).first(where: { $0.relativePath == path }) {
-      selectFile(item)
+    if let item = host.photos.first(where: { $0.relativePath == path }) ?? host.files(in: folder).first(where: { $0.relativePath == path }) {
+      host.selectFile(item)
     }
-    showNotice("Uploaded \(name)")
+    host.showNotice("Uploaded \(name)")
   }
 
   /// Download Folder…: the folder on show, copied whole to a place chosen on this Mac.
   public func downloadFolder(_ chosen: String? = nil) {
-    guard chosen.map(canDownloadFolder(at:)) ?? canDownloadFolder, let source = remoteSource,
-          let folder = chosen ?? transferFolder, let feature = previews.files.remoteTransfers else { return }
+    guard chosen.map(canDownloadFolder(at:)) ?? canDownloadFolder, let source = host.remoteSource,
+          let folder = chosen ?? transferFolder, let feature = host.previews.files.remoteTransfers else { return }
     let name = (folder as NSString).lastPathComponent
     guard let destination = panels.chooseFolderDownload(name) else { return }
     download(FileTransfer(kind: .download, name: name, progress: RemoteTransferProgress(completed: 0, total: nil)),
@@ -229,7 +256,7 @@ extension LibraryStore {
   /// Export Exact Copy… of a remote file: copied straight from the host to the chosen place, whatever its size.
   /// With its companions, into a chosen folder.
   func exportRemote(_ photo: PhotoItem) {
-    guard canExport, let remote = photo.remote, let feature = previews.files.remoteTransfers else { return }
+    guard canExport, let remote = photo.remote, let feature = host.previews.files.remoteTransfers else { return }
     let members = [remote.entry] + remote.companions
     let files: [(String, URL, Int64?)]
     let notice: String
@@ -267,7 +294,7 @@ extension LibraryStore {
         }
         before += file.size ?? 0
       }
-    }, done: { [weak self] in self?.showNotice(notice, reveal: reveal) })
+    }, done: { [weak self] in self?.host.showNotice(notice, reveal: reveal) })
   }
 
   /// Runs one transfer behind the strip: its bytes while it runs; on success `done`; on Cancel the strip goes and
@@ -277,23 +304,23 @@ extension LibraryStore {
                            done: @escaping @MainActor () async -> Void) {
     let id = UUID()
     transferID = id; transfer = value; transferRetry = nil
-    isFileOperation = true
+    host.isFileOperation = true
     let report: @Sendable (RemoteTransferProgress) -> Void = { [weak self] progress in
       Task { @MainActor in self?.transferProgressed(id, progress) }
     }
-    transferTask = try? presentation.task { [weak self] in
+    transferTask = try? host.presentation.task { [weak self] in
       do {
         try await work(report)
         guard let self, transferID == id else { return }
-        isFileOperation = false; transfer = nil; transferRetry = nil; transferTask = nil
-        if !isClosing { await done() }
+        host.isFileOperation = false; transfer = nil; transferRetry = nil; transferTask = nil
+        if !host.isClosing { await done() }
       } catch {
         guard let self, transferID == id else { return }
-        isFileOperation = false; transferTask = nil
+        host.isFileOperation = false; transferTask = nil
         let cancelled = transfer?.phase == .cancelling || error is CancellationError
-        if isClosing || cancelled {
+        if host.isClosing || cancelled {
           transfer = nil; transferRetry = nil
-          if !isClosing { showNotice("Canceled \(value.name)") }
+          if !host.isClosing { host.showNotice("Canceled \(value.name)") }
         } else {
           transfer?.phase = .failed(error.localizedDescription)
           let reason = (error as? HostError)?.reason
@@ -301,7 +328,7 @@ extension LibraryStore {
         }
       }
     }
-    if transferTask == nil { isFileOperation = false; transfer = nil; transferRetry = nil }
+    if transferTask == nil { host.isFileOperation = false; transfer = nil; transferRetry = nil }
   }
 
   private func transferProgressed(_ id: UUID, _ progress: RemoteTransferProgress) {
@@ -330,70 +357,128 @@ extension LibraryStore {
     transfer = nil; transferRetry = nil
   }
 
-  /// Where the reader stops showing a file at its limit, it offers Export Exact Copy… instead.
-  public func exceedsViewingLimit(_ photo: PhotoItem) -> Bool {
-    guard photo.remote != nil else { return false }
-    switch photo.viewer {
-    case .video: return photo.fileSize > Int64(PreviewLimits.video)
-    case .page: return photo.fileSize > Int64(documentRenderer.documentLimit)
-    case .pdf:
-      guard previews.showsPDF(photo) else { return photo.fileSize > Int64(documentRenderer.documentLimit) }
-      return photo.fileSize > (previews.maximumBytes("pdf") ?? Int64(PreviewLimits.pdf))
-    case .image: return false
-    }
+  public func canExport(_ photo: PhotoItem) -> Bool {
+    host.canActOnRow && host.previews.files.canExport && photo.companionOwnerID == nil && (!host.isRemote || host.previews.files.canRemoteTransfer)
+  }
+  /// Export Exact Copy… on a row.
+  public func exportFile(_ photo: PhotoItem) {
+    guard canExport(photo) else { return }
+    host.showFile(photo)
+    exportSelected()
   }
 
-  // MARK: Hosts
-
-  /// Add SSH Host, from Add Path…: RelayBar checks and saves the host; the catalog is read again.
-  public func addHost(name: String, sshHost: String) async throws -> HostSource {
-    let feature = try await previews.connectLibrary()
-    let source = try await feature.addHost(name: name, sshHost: sshHost)
-    await refreshRemoteLocations()
-    return source
+  public func exportSelected() {
+    host.validateSourceAvailability()
+    guard canExport, let photo = host.selectedPhoto else { return }
+    if photo.remote != nil { exportRemote(photo); return }
+    presentExport(photo)
   }
 
-  /// Remove Saved Host…, on the start page's host rows.
-  public func removeHost(_ source: HostSource) async {
+  private func presentExport(_ photo: PhotoItem) {
+    guard !host.isClosing, host.previews.files.canExport else { return }
+    if !photo.companions.isEmpty { exportPaired(photo); return }
+    let panel = NSSavePanel()
+    panel.title = "Export"
+    panel.prompt = "Export"
+    panel.nameFieldStringValue = photo.name
+    panel.canCreateDirectories = true
+    panel.isExtensionHidden = false
+    panel.allowedContentTypes = [UTType(filenameExtension: photo.url.pathExtension) ?? .data]
+    guard panel.runModal() == .OK, let url = panel.url else { return }
+    // Looked at as soon as the panel returns: only the file there now may be replaced.
+    let destination = ExportDestination(chosen: url)
+    // The task holds the window, as it did when the store ran it.
+    _ = try? host.presentation.task { [self, host] in _ = host; await export(photo, to: destination) }
+  }
+
+  private func exportPaired(_ photo: PhotoItem) {
+    guard !host.isClosing, !isExporting else { return }
+    let panel = NSOpenPanel()
+    panel.title = "Export"
+    panel.message = "Includes \(photo.companions.count) companion files."
+    panel.canChooseDirectories = true; panel.canChooseFiles = false
+    panel.canCreateDirectories = true; panel.prompt = "Export Here"
+    guard panel.runModal() == .OK, let destination = panel.url else { return }
+    guard !host.isClosing, let feature = host.previews.files.exporter, feature.isActive else { return }
+    let sourceRoot = host.rootURL
+    isExporting = true
     do {
-      let feature = try await previews.connectLibrary()
-      try await feature.removeHost(source)
-    } catch { if !isClosing { errorMessage = error.localizedDescription } }
-    await refreshRemoteLocations()
+      try host.presentation.task { [self, host] in
+        defer { isExporting = false }
+        do {
+          let plan = try await feature.plan(photo, root: sourceRoot, folder: destination)
+          try Task.checkCancellation()
+          guard !host.isClosing, feature.isActive else { return }
+          if !plan.replacementNames.isEmpty {
+            let alert = NSAlert()
+            alert.messageText = "Replace exported files?"
+            alert.informativeText = "These files and all their metadata will be replaced:\n" + plan.replacementNames.joined(separator: "\n")
+            alert.addButton(withTitle: "Replace"); alert.addButton(withTitle: "Cancel")
+            guard alert.runModal() == .alertFirstButtonReturn else { return }
+          }
+          try Task.checkCancellation()
+          guard !host.isClosing else { return }
+          try await feature.export(plan, root: sourceRoot)
+          if !host.isClosing { host.showNotice("Exported to \(destination.lastPathComponent)", reveal: destination) }
+        } catch { if !host.isClosing { host.errorMessage = error.localizedDescription } }
+      }
+    } catch { isExporting = false; if !host.isClosing { host.errorMessage = error.localizedDescription } }
   }
 
-  /// Remove from Recents on a remote folder: RelayBar's history loses it, and so do the files the reader
-  /// remembers reading there.
-  public func removeRemoteRecent(_ location: HostLocation) async {
+  /// Exports an exact copy. Only the file the person agreed to replace may be replaced; any other file found at the
+  /// name is reported, not replaced.
+  public func export(_ photo: PhotoItem, to destination: ExportDestination) async {
+    guard !host.isClosing, !isExporting else { return }
+    isExporting = true
+    let sourceRoot = host.rootURL
+    defer { isExporting = false }
     do {
-      let feature = try await previews.connectLibrary()
-      try await feature.removeRecent(location)
-      forgetRemoteFiles { $0 == Self.remoteRecentKey(location) }
-    } catch { if !isClosing { errorMessage = error.localizedDescription } }
-    await refreshRemoteLocations()
+      try await host.previews.start()
+      guard !host.isClosing, let feature = host.previews.files.exporter else { return }
+      try await feature.copy(photo, root: sourceRoot, to: destination.url, replacing: destination.replacing)
+      if !host.isClosing { host.showNotice("Exported exact copy to \(destination.url.lastPathComponent)", reveal: destination.url) }
+    } catch { if !host.isClosing { host.errorMessage = "Could not export \(photo.name): \(error.localizedDescription)" } }
   }
+}
 
-  /// Clear Recent Locations: RelayBar's history of remote folders is emptied with the files remembered in them.
-  /// Saved hosts and folders on this Mac stay.
-  public func clearRemoteRecents() async {
-    do {
-      let feature = try await previews.connectLibrary()
-      let keys = Set(remoteLocations.map(Self.remoteRecentKey))
-      try await feature.clearRecents()
-      forgetRemoteFiles { keys.contains($0) }
-    } catch { if !isClosing { errorMessage = error.localizedDescription } }
-    await refreshRemoteLocations()
-  }
+/// What `Transfers` needs of the window: whether it may act, where the library is and what is selected, to list a
+/// folder again and select the uploaded file, to show a notice or an error, and to mark the window busy while a
+/// copy runs.
+@MainActor protocol TransfersContext: AnyObject {
+  var isClosing: Bool { get }
+  var previews: ReaderComposition { get }
+  var presentation: EffectScope { get }
+  var errorMessage: String? { get set }
+  /// The window is busy with a file operation; a transfer holds it while it runs.
+  var isFileOperation: Bool { get set }
+  var isScanning: Bool { get }
+  var showsOpenChooser: Bool { get }
+  var isRemote: Bool { get }
+  var hasRemoteAuthority: Bool { get }
+  var remoteSource: HostSource? { get }
+  var remoteFolders: RemoteFolderIndex? { get }
+  var remotePath: String { get }
+  var rootURL: URL? { get }
+  var filter: PhotoFilter { get }
+  var selectedFolderPath: String { get }
+  var selectedPhoto: PhotoItem? { get }
+  var visibleSelectedPhoto: PhotoItem? { get }
+  var hasAvailableSelection: Bool { get }
+  var selectionID: PhotoItem.ID? { get }
+  var batchSelection: MediaSelection { get }
+  var viewMode: ReaderViewMode { get }
+  var canActOnRow: Bool { get }
+  var photos: [PhotoItem] { get }
+  func files(in path: String) -> [PhotoItem]
+  func installDirectory(_ path: String, _ result: ScanResult)
+  func selectFile(_ photo: PhotoItem, keepingSelection: Bool)
+  func showFile(_ photo: PhotoItem, keepingSelection: Bool)
+  func showNotice(_ message: String, action: String?, reveal: URL?)
+  func validateSourceAvailability()
+}
 
-  /// The key Task 094's recent files use for a remote folder.
-  static func remoteRecentKey(_ location: HostLocation) -> String {
-    RelayRemoteClient.rootID(location.source.id).uuidString + ":" + RemoteFolderIndex.normalize(location.path)
-  }
-
-  private func forgetRemoteFiles(_ matches: (String) -> Bool) {
-    let preferences = previews.preferences.store
-    guard preferences.isLoaded, preferences.value.recentFiles.keys.contains(where: matches) else { return }
-    do { try preferences.update { $0.recentFiles = $0.recentFiles.filter { !matches($0.key) } } }
-    catch { errorMessage = error.localizedDescription }
-  }
+extension TransfersContext {
+  func selectFile(_ photo: PhotoItem) { selectFile(photo, keepingSelection: false) }
+  func showFile(_ photo: PhotoItem) { showFile(photo, keepingSelection: false) }
+  func showNotice(_ message: String, reveal: URL? = nil) { showNotice(message, action: nil, reveal: reveal) }
 }

@@ -187,7 +187,7 @@ The search cases in [Search fixtures] cover the rank tiers, every word, diacriti
 [Mobile comments]: ../../../Apps/RelayBarMobile/Sources/MobileCore/ReaderComments.swift
 [Reader delete]: ../../../Apps/RelayBar/Sources/ReaderKit/Store/LibraryStore+RowActions.swift
 [Reader library store]: ../../../Apps/RelayBar/Sources/ReaderKit/Store/LibraryStore.swift
-[Reader transfers]: ../../../Apps/RelayBar/Sources/ReaderKit/Store/LibraryStore+Transfers.swift
+[Reader transfers]: ../../../Apps/RelayBar/Sources/ReaderKit/Store/Transfers.swift
 [Broker]: ../../../Apps/RelayBar/Sources/RelayBar/RemoteFileBroker.swift
 [Start page view]: ../../../Apps/RelayBar/Sources/ReaderViews/Views/StartPageView.swift
 [Shared JSON]: ../../../Packages/AppComposition/Sources/MarkdownRendering/CodeHighlighter.swift

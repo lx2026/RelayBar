@@ -123,7 +123,7 @@ final class RedesignTests: XCTestCase {
     store.setFilter(.favorites)
     XCTAssertNil(store.selectedPhoto)
     XCTAssertNil(store.playback.player)
-    XCTAssertFalse(store.canExport)
+    XCTAssertFalse(store.transfers.canExport)
   }
 
   /// Closing the window pauses the video on show and keeps it, ready to play on from where it stopped.
@@ -248,7 +248,7 @@ final class RedesignTests: XCTestCase {
     store.validateSourceAvailability()
     XCTAssertTrue(store.selectionMissing)
     XCTAssertFalse(store.hasAvailableSelection)
-    XCTAssertFalse(store.canExport)
+    XCTAssertFalse(store.transfers.canExport)
     XCTAssertNil(store.playback.player)
     XCTAssertTrue(store.metadata.identity.isEmpty)
   }
@@ -307,9 +307,9 @@ final class RedesignTests: XCTestCase {
     let original = try Data(contentsOf: source)
     let photo = try XCTUnwrap(FileScanner.scan(rootURL: root, rootID: UUID()).photos.first { $0.name == source.lastPathComponent })
     let store = store()
-    await store.export(photo, to: ExportDestination(chosen: destination))
+    await store.transfers.export(photo, to: ExportDestination(chosen: destination))
     XCTAssertNil(store.errorMessage)
-    XCTAssertFalse(store.isExporting)
+    XCTAssertFalse(store.transfers.isExporting)
     XCTAssertEqual(try Data(contentsOf: destination), original)
     XCTAssertEqual(try Data(contentsOf: source), original)
   }

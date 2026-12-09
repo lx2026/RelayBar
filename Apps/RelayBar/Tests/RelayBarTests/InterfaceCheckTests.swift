@@ -203,7 +203,7 @@ final class InterfaceCheckTests: XCTestCase {
 
         let destination = library.deletingLastPathComponent().appendingPathComponent("exported-\(document.name)")
         XCTAssertNil(InterfaceCheckDriver.revealOffered(store, file: destination))
-        await store.export(document, to: ExportDestination(chosen: destination))
+        await store.transfers.export(document, to: ExportDestination(chosen: destination))
         XCTAssertNotNil(InterfaceCheckDriver.revealOffered(store, file: destination), "the notice offers Reveal in Finder")
         XCTAssertNil(InterfaceCheckDriver.revealOffered(store, file: library), "only for the copy made")
 
