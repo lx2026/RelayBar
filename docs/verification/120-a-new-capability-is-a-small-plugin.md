@@ -1830,3 +1830,138 @@ mobile app for the iOS Simulator: succeeded. Both `Tests/Golden/viewer-answers.j
 
 Not exercised in a running app: nothing was launched or installed. Remote folders appearing and going as Show remote
 folders is switched, "RelayBar is closing." on quit, and the Plugins window's wording are unproven on screen.
+
+## Items 1 to 3: fourth round
+
+Branch `fix/kernel-review-4`, from `merge/kernel-seam`, with `fix/plugins-screen-review` brought in by one merge
+(`9d10557`, no conflicts). The fourth review's rulings Q1 to Q7, in the order they were done.
+
+### Q2: one plugin type (`737fad6`)
+
+Fixed. `Plugin` (`Composition/Plugin.swift`) is the one type in both apps: a descriptor (none for a built-in part),
+declarations, settings owners, static parts and nodes per site. Every plugin of both apps is one value in its own file
+in a `Plugins/` folder; each app keeps one list, `RelayBarComposition.plugins` and `MobileComposition.plugins`, one line
+per plugin; each tree writes `plugins.place(.site(…))` at each of its sites and names no plugin. `MobilePlugin`,
+`ReaderPlugin`, the reader's and RelayBar's separate plugin lists and `wantsRemoteSession` are gone. Plugin ids,
+settings owners and the Plugins screen's order and labels are unchanged; its order tests pass unchanged.
+
+What is shared and what stays per app:
+
+| Plugin | Shared | Per app | Unified by |
+| --- | --- | --- | --- |
+| Paper Appearance | the whole plugin (`HouseStyle/Plugins/PaperAppearancePlugin.swift`) | nothing | done |
+| More Image Formats | descriptor and kind addition (`ReaderCore/Plugins/MoreImageFormatsPlugin.swift`) | each app's check node (`adding`) | the viewer stage |
+| Notebook Preview, Table Preview | descriptors (`SharedPlugins`) | declarations, kinds and nodes | the viewer stage |
+| Prompt Search, Website Labels | descriptors (`SharedPlugins`) | declarations and nodes | the shared search and website stages |
+| Images, Video, Pages, PDF | nothing (built in, written per app) | everything | the viewer stage |
+| Comments, Reconnect on Wake, the reader's host session | (RelayBar only) | everything | no mobile surface |
+| HTML Scripts, Log Follow, Delete with Undo, Pinned Places, Pinned Websites, File Search, Data Saver, Localhost Compatibility, The Host's Network | (mobile only) | everything | no Mac surface in this form |
+
+What a new plugin costs:
+
+- **Reader plugin on the Mac:** its file in `Apps/RelayBar/Sources/ReaderKit/Plugins/` and one line in
+  `RelayBarComposition.plugins`. The test-only `SampleKindPlugin` (`Tests/ReaderKitTests/SampleKindPlugin.swift`) is
+  mounted with `ReaderTestHost.plugins + [SampleKindPlugin.plugin]`.
+- **RelayBar plugin:** its file in `Apps/RelayBar/Sources/RelayBar/Plugins/`, one line in the list, and the file's four
+  lines in `RelayBar.xcodeproj` (the Xcode project lists RelayBar's own sources; the reader's come from the package).
+- **Mobile plugin:** its file in `Apps/RelayBarMobile/Sources/MobileCore/Plugins/` and one line in
+  `MobileComposition.plugins`. The test-only `SampleKindPlugin` (`Tests/MobileCoreTests/SampleKindPlugin.swift`) is
+  mounted with `MobileComposition.plugins + [SampleKindPlugin.plugin]`.
+- **A plugin both apps have:** one shared file plus a per-app file where something is still per app, and one line in
+  each list.
+
+Session node, by rule: a node that exists for a reader feature and must load before it and unload after it is placed
+by the reader's tree at a reader site in the same subtree, so the runtime's ordinary ordering holds; the app supplies it
+as a built-in plugin of its list. So `Plugin.readerHostSession` (`RelayBar/Plugins/ReaderHostSessionPlugin.swift`) goes
+at `MacReaderSites.RemoteSession`, before `relay.link`, while remote folders are shown; its node keeps the id
+`reader/host.session`. The seam's contracts and the mount and unmount tests, the fifty-mounts test included, pass
+unchanged.
+
+Build 44 (`375855e`) data: new tests read a preference document as build 44 wrote it, every plugin switched from its
+default, on the Mac (`Build44PluginChoicesTests`) and on mobile for the app and for one host
+(`build44PluginChoicesLoadForTheAppAndEachHost`), and hold each app's ids to build 44's. The settings tests that read
+build 44's documents (`aDocumentSavedBeforePluginSettingsLoads…`, `testBuild44PreviewChoicesAreKindsAndOpenIntact`)
+pass unchanged.
+
+### Q1: what a person saw when a plugin's node failed (`6b825b3`)
+
+Fixed. Each declaration says in the plugin's own file whether it holds alone or needs a named node
+(`declare(_:_:needs:)`). The report lists as "Still in effect" only what holds; what needs a node that is not running
+is listed as "Not working until fixed: … (Failed: reason)" in the same row model and screen in both apps. Each real
+plugin's node is forced to fail in a test that compares what the app does with the report
+(`RealPluginNodeFailureTests` on mobile; `PluginReportTests`, `NotebookAndTableTests` and `PaperNodeFailureTests` on
+the Mac). Off-screen pictures of each app's Plugins screen with a real plugin's node failed were written and looked at
+(kept under `.build/`).
+
+| App | Plugin | Declaration | Holds or needs | What the app does with the node failed (as at `8e6d4d5`) | Report |
+| --- | --- | --- | --- | --- | --- |
+| Mac | Comments | offers comments | needs `comments` (and `remote/comments`) | Add Comment still offered; nothing stored | not working |
+| Mac | Notebook, Table Preview | renders `.ipynb` / delimited files | needs `preview.notebook` / `preview.table` | file read as text, no error | not working |
+| Mac | More Image Formats | adds image types | holds | types still listed as images | still in effect |
+| Mac | Paper Appearance | paper colours | holds | palette applied before the tree (`prepare`) | still in effect |
+| Mobile | Data Saver | saves data | holds | thumbnails and previews still held back | still in effect |
+| Mobile | Pinned Places | lists pinned places | holds | Places still listed; pinning needs `saved-files` | still in effect |
+| Mobile | File Search | indexes files | needs `search.files` | no index, and the host's files do not load (`search.files` also offers `Files`) | not working |
+| Mobile | Pinned Websites | keeps pinned websites | needs `services.pins` | Home shows none | not working |
+| Mobile | Log Follow | shows the follow page | needs `pages.follow` | no page, no notice | not working |
+| Mobile | The Host's Network | reaches other machines | needs `routes.network` | no network access, no notice | not working |
+| Mobile | Notebook, Table Preview | their kinds | need their format nodes | listed as their kind; opening fails | not working |
+| Mobile | More Image Formats | adds image types | holds | types still listed as images | still in effect |
+| Mobile | Paper Appearance | paper colours | holds | host drawn on paper | still in effect |
+
+Reconnect on Wake, Website Labels and Prompt Search declare nothing. Finding, unchanged: on mobile File Search's failed
+node also takes the host's file list, since the same node offers `Files`; this was so at `8e6d4d5`.
+
+### Q3: one source for mobile paper (`5a9ae37`)
+
+Fixed. A host's scenes and documents read their form from the host's `PlaceCatalog.form`, from what the plugins placed
+for the host declare, so the first paint is right and stays right with the node failed. `PaperSurface` is gone; the
+host's paper node offers nothing, so its plugin page no longer lists "Offers PaperSurface". This is the visible change
+Q3 allows.
+
+### Q4: who resolved what
+
+Fixed. The runtime records which provider each read from outside the features resolved (`runtime.service`, `port`,
+`contributions`; `FeatureRuntime.outsideReads`). `OfferReaders` (`CompositionFixtures`) lists every offer the Plugins
+screens show from the composer and reports one unread when no feature needs or collects it and no outside read resolved
+that provider. Its own tests (`CompositionTests/OfferReadersTests`) cover a read, a read of another provider and no
+read. Each app's check opens what a person opens: on the Mac the comment stores for a local and a remote document; on
+mobile the host's workspace, a folder, a document and a website on another machine, which asks before it loads. The
+check found one offer nothing ever read: mobile HTML Scripts' node at the app's root, whose answer only a host's reader
+reads (each host isolates `HTMLScripts`); the node is removed, so the plugin's page lists one node fewer. It was so at
+`8e6d4d5`.
+
+### Q5: the scan
+
+Fixed. The scan states that plugins are constructed only in files in a `Plugins/` folder and that tree builders name
+none. It catches construction in any spelling (`Plugin(`, `.init(`, a type alias, `describedBy:`, `builtIn:`,
+`PluginDescriptor(`, `isOnByDefault:`, `.adding(`) and a plugin constant in its leading-dot spelling, with words that
+another type uses for a case or member left to the typed-list rule. Its self-tests write each dodge. Limit, recorded:
+selecting a plugin from a list by a property (`first { $0.id == … }`) is not caught; `composition.md` states it is
+forbidden outside the plugin's file, the kernel and the composers.
+
+### Q6: mobile node output
+
+Fixed. `contributionsFollowTheirHostRealm` checks again what the host's screens draw, beside the declaration checks:
+the host catalog's form is paper with the plugins on and standard with them off, and Places lists the pinned document
+only while pinning is declared.
+
+### Q7: costliness before the first path report
+
+Recorded only, in `mobile-app.md`: `TransferPolicy` takes the network as not costly until the path monitor first
+reports, so a folder painted before that report on a costly network can still start thumbnail fetches, as at `8e6d4d5`.
+
+### Checks (fourth round)
+
+`./scripts/test.sh all`, warnings as errors, after `09d8640`, three times, counts identical each run: transport 48;
+shared `CompositionTests` 167 (2 skipped), `ReaderCoreTests` 9, `MarkdownRenderingTests` 59 (2 skipped),
+`DocumentReviewTests` 54; RelayBar `RelayBarTests` 461 (40 skipped), `ReaderKitTests` 549 (17 skipped) with its one
+expected failure (`TestPluginMountTests`, the stage not yet showing the test plugin's viewer); mobile 175 Swift tests
+with its one known issue (the same step) and 8 XCTest cases; `WebViewCheck` and the script tests passing. No failure,
+intermittent or not, in any run. `./scripts/test.sh parity`: 0 rows to fix. RelayBar Release build and the mobile app
+for the iOS Simulator: succeeded, no warning from the repository's sources. Both `Tests/Golden/viewer-answers.jsonl`
+files are byte-identical to `8e6d4d5`. `git diff --check`: clean.
+
+Not exercised in a running app: nothing was launched or installed. The Plugins screens' "Not working until fixed" line
+was seen only in off-screen pictures; a host's first paint in paper, the Plugins page of HTML Scripts with one node, and
+remote folders appearing and going with the host session placed by the reader's tree are unproven on screen.
