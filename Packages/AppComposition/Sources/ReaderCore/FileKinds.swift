@@ -194,12 +194,19 @@ public final class KindCatalog: Sendable {
         groups = facts.mapValues(\.group)
     }
 
-    /// The catalog of every kind and addition of `extensions`, in order.
-    public convenience init(extensions: [ReaderExtension]) {
-        let switched = extensions.filter { $0.plugin != nil }
+    /// The catalog of every kind and addition of `extensions`, in order; those of `switched` are each on in a place only
+    /// while a plugin placed there declares it.
+    public convenience init(extensions: [ReaderExtension], switched: [ReaderExtension] = []) {
         self.init(extensions.flatMap(\.kinds), additions: extensions.flatMap(\.additions),
                   switchableAdditions: Set(switched.flatMap(\.additions).map(\.id)),
                   switchableKinds: Set(switched.flatMap(\.kinds).map(\.id)))
+    }
+
+    /// The catalog of every kind and addition the reader parts of `plugins` declare, in list order. The parts of a
+    /// plugin a person can switch are switchable.
+    public convenience init(plugins: [Plugin]) {
+        self.init(extensions: plugins.flatMap { $0.parts(ReaderExtension.self) },
+                  switched: plugins.filter { $0.descriptor != nil }.flatMap { $0.parts(ReaderExtension.self) })
     }
 
     /// What a file with this extension is listed as, with every addition; `file` when nothing claims it.
@@ -295,7 +302,7 @@ public final class KindCatalog: Sendable {
 }
 
 /// What the reader's plugins declare about kinds in a place, known the moment the tree is planned
-/// (`PluginDeclaration`). The tree declares an extension's own with `[ReaderPlugin].declarations(of:)`.
+/// (`PluginDeclaration`). Each plugin's file declares its own.
 public enum ReaderDeclarations {
     /// A kind addition that is on in the place, by its id.
     public enum KindAdditions: DeclarationKey {

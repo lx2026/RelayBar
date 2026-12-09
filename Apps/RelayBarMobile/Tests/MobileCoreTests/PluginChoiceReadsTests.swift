@@ -1,3 +1,5 @@
+import ReaderCore
+import PreviewSupport
 import CompositionFixtures
 import Foundation
 import Testing
@@ -8,9 +10,10 @@ import Testing
 private let sources = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
   .deletingLastPathComponent().appending(path: "Sources")
 
-/// A read of a saved plugin choice: the document's own accessors, the per-host overrides, or the composer's answer.
+/// A read of a saved plugin choice: the document's own accessors, the choices' answer called or handed on as a
+/// function, the per-host overrides, or the composer's answer.
 private let choiceRead = try! NSRegularExpression(
-  pattern: #"\.enabled\(\s*[A-Za-z.]*(?:[Pp]lugin|PaperAppearance)|plugins\.isEnabled\(|hostPlugins|\.overrides\[|composer\.isEnabled\("#)
+  pattern: #"\.enabled\(\s*[A-Za-z.]*(?:[Pp]lugin|PaperAppearance)|plugins\.isEnabled\b|hostPlugins|\.overrides\[|composer\.isEnabled\("#)
 
 /// Where a choice is read on purpose: the document that saves the choices, property by property, and the tree and
 /// composer that turn them into placements. The Plugins screen asks the composer, which answers from these. Each entry
@@ -26,7 +29,6 @@ private let kernelInputs: Set<String> = [
   "MobileCore/Stores.swift:Preferences.init",
   // The tree places each plugin's nodes from its choice, the host's or the app's.
   "MobileCore/CompositionTree.swift:MobileComposition.tree",
-  "MobileCore/PluginPresence.swift:MobilePlugin.node",
   // The Plugins screen's composer reads and writes the choices.
   "MobileCore/CompositionTree.swift:MobileComposition.composer",
   // The tree is planned again when the choices change.
@@ -74,9 +76,9 @@ private let notYet: Set<String> = []
 /// The scan finds a read where one is written, so an empty result means none, not a pattern that matches nothing.
 @Test func theChoiceScanFindsTheReadsItLooksFor() {
   for sample in [
-    "if prefs.value.enabled(tablePlugin, host: id) {", "choices.plugins.isEnabled(notebookPlugin)",
+    "if prefs.value.enabled(PreviewPlugins.table, host: id) {", "choices.plugins.isEnabled(PreviewPlugins.notebook)",
     "let local = profiles.value.hostPlugins?[id]", "x.enabled(PaperAppearance.plugin, host: h)",
-    "core.composer.isEnabled(plugin)",
+    "core.composer.isEnabled(plugin)", "plugins.place(.site(AppRoot.self), enabled: choices.plugins.isEnabled)",
   ] {
     #expect(choiceRead.firstMatch(in: sample, range: NSRange(sample.startIndex..., in: sample)) != nil, "\(sample)")
   }

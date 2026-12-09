@@ -1,3 +1,4 @@
+import PreviewSupport
 import Composition
 import Foundation
 import ReaderCore
@@ -6,13 +7,13 @@ import Testing
 @testable import MobileCore
 @testable import MobileUI
 
-@MainActor private func composition(_ readerPlugins: [ReaderPlugin] = MobileComposition.readerPlugins)
+@MainActor private func composition(_ plugins: [Plugin] = MobileComposition.plugins)
   throws -> (MobileComposition, DemoHost, URL)
 {
   let directory = URL.temporaryDirectory.appending(path: UUID().uuidString)
   let demo = try DemoHost()
   let core = try MobileComposition(
-    directory: directory, cache: directory.appending(path: "cache"), readerPlugins: readerPlugins, keys: DemoKeys()
+    directory: directory, cache: directory.appending(path: "cache"), plugins: plugins, keys: DemoKeys()
   ) { _, _, _ in demo }
   return (core, demo, directory)
 }
@@ -36,7 +37,7 @@ import Testing
 
   // Switched off for the host: the catalog says so at once, with nothing loaded.
   try core.profiles.update {
-    $0.set(moreImagesPlugin, for: profile.id, enabled: false)
+    $0.set(PreviewPlugins.moreImages, for: profile.id, enabled: false)
     $0.set(dataSaverPlugin, for: profile.id, enabled: true)
   }
   #expect(catalog.kinds.facts(forName: "a.heic").id == "file")
@@ -60,7 +61,7 @@ import Testing
 /// A kind addition from any reader plugin the app mounts, the test-only plugin's included, reaches every list, the
 /// host's formats and companion grouping through the catalog.
 @Test(.timeLimit(.minutes(1))) @MainActor func aMountedPluginsKindAdditionReachesRowsAndFormats() async throws {
-  let (core, demo, directory) = try composition(MobileComposition.readerPlugins + [SampleKindPlugin.plugin])
+  let (core, demo, directory) = try composition(MobileComposition.plugins + [SampleKindPlugin.plugin])
   defer { try? FileManager.default.removeItem(at: directory) }
   let profile = try await demo.install(in: core)
   let name = "a." + SampleKindPlugin.addedExt

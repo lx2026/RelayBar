@@ -23,8 +23,10 @@ enum SampleCapabilityPlugin {
     }
   }
 
-  static func plugin(_ declares: [PluginDeclaration], fails: Bool = false) -> MobilePlugin {
-    MobilePlugin(descriptor, declares: declares) { _ in [FeatureNode("test.capabilities") { Node(fails: fails) }] }
+  static func plugin(_ declares: [PluginDeclaration], fails: Bool = false) -> Plugin {
+    Plugin(describedBy: descriptor, declares: declares, nodes: [
+      .at(MobileSites.Host.self) { _ in [FeatureNode("test.capabilities") { Node(fails: fails) }] }
+    ])
   }
 
   /// Every capability a host's realm reads from what its plugins declare.
@@ -37,12 +39,12 @@ enum SampleCapabilityPlugin {
   static let appsOwn = [dataSaverPlugin, favoritesPlugin, pinsPlugin, fileSearchPlugin, networkPlugin, logPlugin]
 }
 
-@MainActor private func composition(adding plugins: [MobilePlugin]) async throws -> (MobileComposition, Profile, URL) {
+@MainActor private func composition(adding plugins: [Plugin]) async throws -> (MobileComposition, Profile, URL) {
   let directory = URL.temporaryDirectory.appending(path: UUID().uuidString)
   let demo = try DemoHost()
   let core = try MobileComposition(
-    directory: directory, cache: directory.appending(path: "cache"), readerPlugins: MobileComposition.readerPlugins,
-    addedPlugins: plugins, keys: DemoKeys()
+    directory: directory, cache: directory.appending(path: "cache"), plugins: MobileComposition.plugins + plugins,
+    keys: DemoKeys()
   ) { _, _, _ in demo }
   let profile = try await demo.install(in: core)
   return (core, profile, directory)
@@ -185,10 +187,10 @@ private func productionFilesNaming(_ names: [String]) throws -> [String] {
   let (core, profile, directory) = try await composition(adding: [])
   defer { try? FileManager.default.removeItem(at: directory) }
   try core.profiles.update { value in
-    for plugin in MobileComposition.plugins { value.plugins.set(plugin, enabled: true) }
+    for plugin in MobileComposition.plugins.descriptors { value.plugins.set(plugin, enabled: true) }
   }
   try await show(core, profile)
-  let offers = MobileComposition.plugins.flatMap { plugin in
+  let offers = MobileComposition.plugins.descriptors.flatMap { plugin in
     core.composer.report(of: plugin).offers.map {
       OfferReaders.Offer(plugin: plugin.title, service: $0.service, readers: $0.readers)
     }

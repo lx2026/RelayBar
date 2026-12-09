@@ -69,7 +69,7 @@ private struct PDFConnection: HostConnection {
   defer { try? FileManager.default.removeItem(at: folder) }
   let remote = PDFFiles()
   let (stream, events) = AsyncStream<ConnectionEvent>.makeStream()
-  let core = try MobileComposition(directory: folder, cache: folder.appending(path: "cache"), readerPlugins: MobileComposition.readerPlugins) { _, _, _ in
+  let core = try MobileComposition(directory: folder, cache: folder.appending(path: "cache"), plugins: MobileComposition.plugins) { _, _, _ in
     PDFConnection(remote: remote, stream: stream)
   }
   let profile = Profile(host: "example.invalid", account: "reader")

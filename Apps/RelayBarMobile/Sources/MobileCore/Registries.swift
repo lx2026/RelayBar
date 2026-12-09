@@ -126,25 +126,6 @@ struct BuiltInEntries: Feature {
   }
 }
 
-package let favoritesPlugin = PluginDescriptor(
-  id: "favorites", title: "Pinned Places", summary: "Pin folders and files to Places.", symbol: "pin",
-  isOnByDefault: true, group: .pages, position: 20)
-
-extension MobilePlugin {
-  /// Pinned Places: where it is placed, a host's saved pinned places are listed in Places and indexed for search, and a
-  /// row's menu and the reader's bar pin and unpin. The list is read from the saved places through this declaration,
-  /// so it is right on the first paint, before the node loads, and stays while the node has failed.
-  static let pinnedPlaces = MobilePlugin(favoritesPlugin, declares: [.declare(MobileDeclarations.PinsPlaces.self, true)]) {
-    place in
-    guard let host = place.host else { return [] }
-    return [FeatureNode("saved-files") { FavouritesFeature(host: host.id, preferences: place.preferences) }]
-  }
-  /// Prompt Search: an opened image's prompt text is kept, and `prompt:` in Go to finds it.
-  static let promptSearch = MobilePlugin(PreviewPlugins.promptSearch) { place in
-    guard let host = place.host else { return [] }
-    return [FeatureNode("prompt-search") { PromptSearchFeature(host: host.id, preferences: place.preferences) }]
-  }
-}
 
 /// Pinned Places' node: pinning and unpinning from a row's menu and the reader's bar.
 struct FavouritesFeature: Feature {

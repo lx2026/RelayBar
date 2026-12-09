@@ -11,42 +11,39 @@ private var pluginChoicesKey: UInt8 = 0
 private var testHostKey: UInt8 = 0
 
 /// Owns a runtime for a reader built on its own, as RelayBar owns the one the reader runs in. The reader sets its own
-/// subtree at the root; the host sets the rest of the tree, RelayBar's side, again each time the reader asks for a
-/// session or stops asking, as the app does.
+/// subtree at the root; RelayBar's side of a remote session is a plugin of the list it is given (`HostOffer.plugin`),
+/// placed by the reader's tree beside the session, as in the app.
 @MainActor
 final class ReaderTestHost {
   let runtime = FeatureRuntime()
   weak var reader: ReaderComposition?
-  /// RelayBar's side, offered beside the reader's tree as the app offers it.
-  var offer: HostOffer?
-  fileprivate var sessionWants: AnyCancellable?
 
-  func apply() throws {
-    guard let reader else { try runtime.set([]); return }
-    try runtime.set(offer?.nodes(for: reader) ?? [])
-  }
+  /// The reader's plugins RelayBar mounts, in the order of its list (`RelayBarComposition.plugins`, whose reader part
+  /// `ReaderPluginListTests` checks is this).
+  nonisolated static let plugins: [Plugin] = [
+    .images, .video, .pages, .pdf, .moreImageFormats, .notebookPreview, .tablePreview, .promptSearch, .comments,
+  ]
 }
 
 extension ReaderComposition {
   /// A reader in a runtime of its own, with plugin choices of its own that `setPlugin` changes. The host lives as long
   /// as the reader does. `host` or `offer` is RelayBar's side; `remoteSession` stands in for the reader's own session
   /// instead. The reader's subtree sits at the root here, so tests name features by the ids the reader gives them.
-  convenience init(plugins: [ReaderPlugin] = BuiltInKinds.plugins, host remote: RemoteHost? = nil, offer: HostOffer? = nil,
+  convenience init(plugins: [Plugin] = ReaderTestHost.plugins, host remote: RemoteHost? = nil, offer: HostOffer? = nil,
                    preferences: ReaderPreferences? = nil, preferencesURL: URL? = nil,
                    fileFeatures: ReaderFileFeatures? = nil, mediaFeatures: ReaderMediaFeatures? = nil,
                    libraryFeatures: ReaderLibraryFeatures? = nil, remoteSession: SessionDoubles? = nil,
                    additionalFeatures: [FeatureNode] = []) {
     let host = ReaderTestHost()
     let choices = CurrentValueSubject<PluginChoices, Never>(PluginChoices())
-    self.init(runtime: host.runtime, at: nil, plugins: plugins,
+    let offer = offer ?? remote.map(HostOffer.init)
+    self.init(runtime: host.runtime, at: nil, plugins: plugins + (offer.map { [$0.plugin] } ?? []),
               preferences: preferences, preferencesURL: preferencesURL, pluginChoices: choices.eraseToAnyPublisher(),
               fileFeatures: fileFeatures, mediaFeatures: mediaFeatures, libraryFeatures: libraryFeatures,
               additionalFeatures: additionalFeatures)
     sessionFixture = remoteSession?.node
-    host.offer = offer ?? remote.map(HostOffer.init)
-    host.offer?.testHost = host
+    offer?.reader = self
     host.reader = self
-    host.sessionWants = remoteSessionWants.sink { [weak host] _ in try? host?.apply() }
     objc_setAssociatedObject(self, &pluginChoicesKey, choices, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
     objc_setAssociatedObject(self, &testHostKey, host, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
   }

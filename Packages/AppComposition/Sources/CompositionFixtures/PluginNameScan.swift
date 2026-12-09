@@ -30,6 +30,14 @@ public enum PluginNameScan {
         public var constants: Set<String> = []
         /// Constants a type holds that hold a plugin, as `Type.name`.
         public var members: Set<String> = []
+        /// Each word another type declares, as a case or a member, with where (`Route.localhost`, `case localhost`).
+        var otherDeclarations: [String: Set<String>] = [:]
+        /// Words another type declares too, as a case or a member that holds no plugin (`Route.localhost`): a
+        /// leading-dot reference to one may be that type's, so the leading-dot spelling of a plugin by such a word is
+        /// not looked for.
+        public var ambiguous: Set<String> {
+            Set(otherDeclarations.filter { !$0.value.isSubset(of: members) }.keys)
+        }
     }
 
     /// The file kinds read besides Swift: text resources and property lists.
@@ -58,7 +66,9 @@ public enum PluginNameScan {
             names.ids.formUnion(plugin.formerIDs)
             names.titles.insert(plugin.title)
         }
-        try names.findConstants(in: sources.map(SwiftOutline.init))
+        let outlines = sources.map(SwiftOutline.init)
+        names.otherDeclarations = try PluginNameScan.Names.otherTypesWords(in: outlines)
+        try names.findConstants(in: outlines)
         return names
     }
 
@@ -100,6 +110,7 @@ public enum PluginNameScan {
                             text: outline.lineText(offset)))
         }
         for match in try names.matches(in: outline) { hit(match.location) }
+        for match in try names.implicitMatches(in: outline) { hit(match.range.location, suffix: ":." + match.name) }
         for literal in outline.literals where names.ids.contains(literal.text) || names.titles.contains(literal.text) {
             hit(literal.offset, suffix: ":\"" + literal.text + "\"")
         }
@@ -121,32 +132,52 @@ public enum PluginNameScan {
         return hits
     }
 
+    /// Whether a file, relative to a sources folder, is a plugin's own file: one in a folder named `Plugins`. A plugin's
+    /// own file names that plugin freely: its descriptor, id, title, declarations, settings and nodes.
+    public static func isPluginFile(_ relative: String) -> Bool {
+        relative.split(separator: "/").dropLast().contains("Plugins")
+    }
+
+    /// The code that constructs a plugin, in any spelling: a `Plugin` or `PluginDescriptor` built by its type's name,
+    /// through `.init`, `Self` or a type alias, or a plugin derived from another with `adding`. The labels only the
+    /// plugin types' initialisers take (`describedBy:`, `builtIn:`, `isOnByDefault:`) catch a construction whose type
+    /// is inferred or renamed.
+    static func constructionPattern(aliases: Set<String>) throws -> NSRegularExpression {
+        let types = (["Plugin", "PluginDescriptor"] + aliases.sorted()).map(NSRegularExpression.escapedPattern(for:))
+            .joined(separator: "|")
+        return try NSRegularExpression(pattern: #"\b(?:"# + types + #")\s*(?:\.\s*init\s*)?\(|"#
+            + #"\b(?:describedBy|builtIn|isOnByDefault)\s*:|\.\s*adding\s*\(\s*(?:declares|settings|parts|nodes)\s*:|"#
+            + #"\btypealias\s+\w+\s*=\s*(?:\w+\s*\.\s*)?(?:Plugin|PluginDescriptor)\b"#)
+    }
+
+    /// Each construction of a plugin in one Swift source, outside comments and strings, keyed as `hits` keys them.
+    public static func constructions(swift text: String, file: String) throws -> [Hit] {
+        let outline = SwiftOutline(text)
+        let alias = try NSRegularExpression(pattern: #"\btypealias\s+(\w+)\s*=\s*(?:\w+\s*\.\s*)?(?:Plugin|PluginDescriptor)\b"#)
+        let code = outline.code as NSString
+        let aliases = Set(alias.matches(in: outline.code, range: NSRange(location: 0, length: code.length))
+            .map { code.substring(with: $0.range(at: 1)) })
+        return try places(of: constructionPattern(aliases: aliases), swift: text, file: file)
+    }
+
+    /// Each construction of a plugin in the Swift files of `folder` outside a plugin's own file and outside `exempt`,
+    /// files relative to `folder`: none may be found, since a plugin is constructed only in its own file.
+    public static func constructionsOutsidePluginFiles(in folder: URL, exempt: Set<String> = []) throws -> [Hit] {
+        let root = folder.resolvingSymlinksInPath().path
+        return try swiftFiles(in: folder).flatMap { file -> [Hit] in
+            let relative = String(file.resolvingSymlinksInPath().path.dropFirst(root.count + 1))
+            guard !isPluginFile(relative), !exempt.contains(relative) else { return [] }
+            return try constructions(swift: String(contentsOf: file, encoding: .utf8), file: relative)
+        }
+    }
+
+    /// The shared files that define the plugin types themselves, whose initialisers the construction scan would read.
+    public static let pluginTypeFiles: Set<String> = ["Composition/Plugin.swift", "Composition/Plugins.swift"]
+
     /// Where the shared sources name a shared plugin on purpose, each declaration with its reason. Each app's scan
     /// reads the shared sources too, with its own plugins' names, and adds the words its own ids share there.
     public static let sharedAllowed: [String: String] = [
-        // Each shared plugin's own declarations: its descriptor, its id, title and former ids.
-        "PreviewSupport/PreviewPolicy.swift:PreviewPlugins.notebook": "Notebook Preview's descriptor",
-        "PreviewSupport/PreviewPolicy.swift:PreviewPlugins.notebook:\"notebook-preview\"": "Notebook Preview's id",
-        "PreviewSupport/PreviewPolicy.swift:PreviewPlugins.notebook:\"Notebook Preview\"": "Notebook Preview's title",
-        "PreviewSupport/PreviewPolicy.swift:PreviewPlugins.table": "Table Preview's descriptor",
-        "PreviewSupport/PreviewPolicy.swift:PreviewPlugins.table:\"table-preview\"": "Table Preview's id",
-        "PreviewSupport/PreviewPolicy.swift:PreviewPlugins.table:\"Table Preview\"": "Table Preview's title",
-        "PreviewSupport/PreviewPolicy.swift:PreviewPlugins.moreImages": "More Image Formats' descriptor",
-        "PreviewSupport/PreviewPolicy.swift:PreviewPlugins.moreImages:\"more-images\"": "More Image Formats' id",
-        "PreviewSupport/PreviewPolicy.swift:PreviewPlugins.moreImages:\"More Image Formats\"": "More Image Formats' title",
-        "PreviewSupport/PreviewPolicy.swift:PreviewPlugins.promptSearch": "Prompt Search's descriptor",
-        "PreviewSupport/PreviewPolicy.swift:PreviewPlugins.promptSearch:\"prompt-search\"": "Prompt Search's id",
-        "PreviewSupport/PreviewPolicy.swift:PreviewPlugins.promptSearch:\"Prompt Search\"": "Prompt Search's title",
-        "PreviewSupport/PreviewPolicy.swift:PreviewPlugins.websiteLabels": "Website Labels' descriptor",
-        "PreviewSupport/PreviewPolicy.swift:PreviewPlugins.websiteLabels:\"service-labels\"": "Website Labels' id",
-        "PreviewSupport/PreviewPolicy.swift:PreviewPlugins.websiteLabels:\"Website Labels\"": "Website Labels' title",
-        "PreviewSupport/PreviewPolicy.swift:PreviewPlugins.websiteLabels:\"services\"":
-            "Website Labels' former id, so saved choices still load",
-        "HouseStyle/PaperAppearance.swift:PaperAppearance.plugin": "Paper Appearance's descriptor",
-        "HouseStyle/PaperAppearance.swift:PaperAppearance.plugin:\"paper\"": "Paper Appearance's id",
-        "HouseStyle/PaperAppearance.swift:PaperAppearance.plugin:\"Paper Appearance\"": "Paper Appearance's title",
-        "HouseStyle/PaperAppearance.swift:PaperAppearance.node": "Paper Appearance's app-wide node, in its own file",
-        "HouseStyle/PaperAppearance.swift:PaperAppearance.hostNode": "Paper Appearance's node in a host, in its own file",
+        // A shared plugin's own declarations are in its own file, under a `Plugins` folder, which the scan passes.
         "ReaderCore/FileKinds.swift:KindAddition.moreImages": "More Image Formats' kind addition, with its extensions",
         "ReaderCore/FileKinds.swift:KindAddition.shipped": "the kind additions the apps ship, for archives written before",
         "AssetGrouping/AssetCompanionNames.swift:AssetCompanionNames.allMedia":
@@ -155,15 +186,24 @@ public enum PluginNameScan {
         "HouseStyle/HousePalette.swift:HousePalette.paper:\"paper\"": "the paper colour's name",
     ]
 
-    /// The hits not allowed, as lines to report.
+    /// The hits not allowed, as lines to report: a hit in a plugin's own file is allowed, and a leading-dot hit
+    /// (`decl:.word`) is allowed by its word there or by its whole declaration.
     public static func unexplained(_ hits: [Hit], allowed: [String: String]) -> [String] {
-        hits.filter { allowed[$0.place] == nil }.map(\.description)
+        hits.filter { hit in
+            !keys(of: hit).contains { allowed[$0] != nil } && !isPluginFile(String(hit.place.prefix { $0 != ":" }))
+        }.map(\.description)
     }
 
     /// The allowances no hit uses: each must still be needed.
     public static func unused(_ allowed: [String: String], hits: [Hit]) -> [String] {
-        let used = Set(hits.map(\.place))
+        let used = Set(hits.flatMap(keys))
         return allowed.keys.filter { !used.contains($0) }.sorted()
+    }
+
+    /// The keys that may allow a hit: its place, and for a leading-dot hit its declaration too.
+    static func keys(of hit: Hit) -> [String] {
+        guard let dot = hit.place.range(of: ":.", options: .backwards) else { return [hit.place] }
+        return [hit.place, String(hit.place[..<dot.lowerBound])]
     }
 }
 
@@ -176,6 +216,26 @@ extension PluginNameScan.Names {
             return #"\b"# + parts.joined(separator: #"\s*\.\s*"#) + #"\b"#
         }
         return try NSRegularExpression(pattern: ([#"\bPluginDescriptor\s*\("#] + constants + members).joined(separator: "|"))
+    }
+
+    /// The pattern of a plugin value written with a leading dot where its type is inferred (`[.comments]`,
+    /// `place(.comments)`): a member of `Plugin` or `PluginDescriptor` named without its type. Nil when there is none.
+    /// The same word may be another type's member (`ViewerCapabilities.comments`), so such a hit is keyed with its word
+    /// (`File.swift:decl:.comments`), and an allowance for it covers that word there only.
+    func implicitPattern() throws -> NSRegularExpression? {
+        let names = members.filter { $0.hasPrefix("Plugin.") || $0.hasPrefix("PluginDescriptor.") }
+            .map { String($0.split(separator: ".").last!) }.filter { !ambiguous.contains($0) }
+            .map(NSRegularExpression.escapedPattern(for:)).sorted()
+        guard !names.isEmpty else { return nil }
+        return try NSRegularExpression(pattern: #"(?<![\w)\]?!>"])\.\s*("# + names.joined(separator: "|") + #")\b(?!\s*:(?!:))"#)
+    }
+
+    /// Each leading-dot plugin value in an outline's code, with the word it names.
+    func implicitMatches(in outline: SwiftOutline) throws -> [(range: NSRange, name: String)] {
+        guard let pattern = try implicitPattern() else { return [] }
+        let code = outline.code as NSString
+        return pattern.matches(in: outline.code, range: NSRange(location: 0, length: code.length))
+            .map { ($0.range, code.substring(with: $0.range(at: 1))) }
     }
 
     /// The places in an outline's code that name a plugin: what `codePattern` finds, and inside a type that holds a plugin
@@ -223,6 +283,8 @@ extension PluginNameScan.Names {
         let end = match.location + match.length
         let rest = code.substring(with: NSRange(location: end, length: min(120, code.length - end)))
         guard let read = rest.range(of: #"^\s*\??\s*\.\s*\w+"#, options: .regularExpression) else { return false }
+        // A plugin derived from another with more parts (`shared.adding(nodes: …)`) is still that plugin.
+        if rest[read].hasSuffix("adding") { return false }
         return rest[read.upperBound...].range(of: #"^\s*\{"#, options: .regularExpression) == nil
     }
 
@@ -239,6 +301,36 @@ extension PluginNameScan.Names {
     static func isFunctionAnswer(_ code: NSString, _ declaration: SwiftOutline.Declaration) -> Bool {
         let text = code.substring(with: NSRange(location: declaration.start, length: declaration.end - declaration.start))
         return text.range(of: #"^[^=\n{]*=\s*(?:try\s+)?[a-z]\w*\s*\("#, options: .regularExpression) != nil
+    }
+
+    /// The words types other than `Plugin` and `PluginDescriptor` declare as an enum case or a member, each with where.
+    static func otherTypesWords(in outlines: [SwiftOutline]) throws -> [String: Set<String>] {
+        let cases = try NSRegularExpression(pattern: #"\bcase\s+([A-Za-z_]\w*(?:\s*\([^)]*\))?(?:\s*=\s*[^,\n]+)?(?:\s*,\s*[A-Za-z_]\w*(?:\s*\([^)]*\))?(?:\s*=\s*[^,\n]+)?)*)"#)
+        let word = try NSRegularExpression(pattern: #"(?:^|,)\s*([A-Za-z_]\w*)"#)
+        var words: [String: Set<String>] = [:]
+        for outline in outlines {
+            let code = outline.code as NSString
+            for declaration in outline.declarations where declaration.kind != .type {
+                guard let holder = declaration.holders.last, !["Plugin", "PluginDescriptor"].contains(holder) else { continue }
+                words[declaration.name, default: []].insert(holder + "." + declaration.name)
+            }
+            for match in cases.matches(in: outline.code, range: NSRange(location: 0, length: code.length)) {
+                // Not a `switch` arm (`case .a, .b:`), whose words start with a dot or a value.
+                let list = code.substring(with: match.range(at: 1))
+                let text = list as NSString
+                for name in word.matches(in: list, range: NSRange(location: 0, length: text.length)) {
+                    let name = text.substring(with: name.range(at: 1))
+                    words[name, default: []].insert("case " + name)
+                }
+            }
+        }
+        return words
+    }
+
+    /// Whether a value's written type is a plugin or a list of plugins (`let x: [Plugin] = …`).
+    static func isTypedAsPlugins(_ code: NSString, _ declaration: SwiftOutline.Declaration) -> Bool {
+        let text = code.substring(with: NSRange(location: declaration.start, length: declaration.end - declaration.start))
+        return text.range(of: #"^[^=\n{]*:\s*\[?\s*(?:Plugin|PluginDescriptor)\s*\]?\s*="#, options: .regularExpression) != nil
     }
 
     /// Whether the code just before `offset` reads `id:`.
@@ -269,12 +361,15 @@ extension PluginNameScan.Names {
                         range.contains($0.location)
                             && (!Self.isDerived(code, after: $0) || Self.isIDArgument(code, before: $0.location))
                     }
+                    // A value whose type is written as plugins (`static let plugins: [Plugin] = [.comments]`)
+                    // holds plugins, however they are spelled.
+                    let inferred = Self.isTypedAsPlugins(code, declaration)
                     // A plugin's id given as a value's own id (`id: "more-images"`): that plugin's value.
                     let literal = outline.literals.contains { literal in
                         range.contains(literal.offset) && ids.contains(literal.text)
                             && Self.isIDArgument(code, before: literal.offset)
                     }
-                    guard named || literal, !Self.isFunctionAnswer(code, declaration) else { continue }
+                    guard named || literal || inferred, !Self.isFunctionAnswer(code, declaration) else { continue }
                     if let holder = declaration.holders.last, declaration.isStatic {
                         changed = members.insert(holder + "." + declaration.name).inserted || changed
                     } else if declaration.holders.isEmpty {

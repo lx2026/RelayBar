@@ -122,7 +122,7 @@ package struct Preferences: Codable, Equatable {
   /// Saves `plugin`'s choice for `host`, nil to follow the app's. The host keeps the choices of the plugins in `listed`
   /// (those the Plugins screen lists) and drops any other, such as a plugin that no longer exists.
   package mutating func set(
-    _ plugin: PluginDescriptor, for host: UUID, enabled: Bool?, listed: [PluginDescriptor] = MobileComposition.plugins
+    _ plugin: PluginDescriptor, for host: UUID, enabled: Bool?, listed: [PluginDescriptor] = MobileComposition.plugins.descriptors
   ) {
     var choices = hostPlugins ?? [:]
     var overrides = choices[host]?.overrides ?? [:]
@@ -165,40 +165,7 @@ package struct Preferences: Codable, Equatable {
 
 // MARK: Plugin settings
 
-package enum PinnedPlacesSettings: PluginSettingsKey {
-  package static let owner = favoritesPlugin.id
-  package static let defaultValue: [Place] = []
-}
-
-package enum PinnedWebsitesSettings: PluginSettingsKey {
-  package static let owner = pinsPlugin.id
-  package static let defaultValue: [ServiceAddress] = []
-}
-
-package enum WebsiteLabelsSettings: PluginSettingsKey {
-  package static let owner = labelsPlugin.id
-  package static let defaultValue: [UInt16: String] = [:]
-}
-
-package enum LocalhostSettings: PluginSettingsKey {
-  package static let owner = localhostPlugin.id
-  package static let defaultValue: [UInt16: Bool] = [:]
-}
-
-package enum PromptSearchSettings: PluginSettingsKey {
-  package static let owner = PreviewPlugins.promptSearch.id
-  package static let defaultValue: [String: String] = [:]
-}
-
-/// The Host's Network keeps two things for a host: the machines it may open and the certificates it trusts.
-package enum HostNetworkSettings: PluginSettingsKey {
-  package struct Value: Codable, Equatable, Sendable {
-    package var destinations: Set<Destination> = []
-    package var certificates: [Destination: CertificateInfo] = [:]
-  }
-  package static let owner = networkPlugin.id
-  package static let defaultValue = Value()
-}
+/// Each plugin's settings key is in its own file, under `Plugins`.
 
 /// Each plugin's values are kept as its own settings, read and changed through the preference store.
 extension Preferences: PluginSettingsDocument {}

@@ -244,8 +244,8 @@ struct PluginStatusLine: View {
                     .foregroundStyle(status.isTrouble ? HouseColor.ink : HouseColor.muted)
                     .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
-                if let effects = status.stillInEffect {
-                    Text(effects)
+                ForEach([status.stillInEffect, status.notWorking].compactMap { $0 }, id: \.self) { line in
+                    Text(line)
                         .font(font)
                         .foregroundStyle(HouseColor.muted)
                         .textSelection(.enabled)

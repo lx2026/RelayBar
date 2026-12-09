@@ -11,7 +11,7 @@ final class PluginDependencyTests: XCTestCase {
         let fixture = try HostFixture(showsWindows: false)
         addTeardownBlock { await fixture.close() }
         await fixture.app.start()
-        for plugin in RelayPlugins.all { try await fixture.app.setPlugin(plugin, enabled: true) }
+        for plugin in RelayBarComposition.plugins.descriptors { try await fixture.app.setPlugin(plugin, enabled: true) }
         await fixture.app.startReaderClosed()
         await fixture.app.runtime.settled()
         func notRunning() -> [String: String] {
@@ -24,7 +24,7 @@ final class PluginDependencyTests: XCTestCase {
         let running = fixture.app.runtime.graph.nodes.filter { !$0.isContainer && $0.plugin != nil && $0.phase == .active }
         XCTAssertGreaterThanOrEqual(Set(running.compactMap(\.plugin)).count, 6, "most plugins run: \(running.map(\.id))")
         var needs: [String] = []
-        for off in RelayPlugins.all {
+        for off in RelayBarComposition.plugins.descriptors {
             try await fixture.app.setPlugin(off, enabled: false)
             await fixture.app.runtime.settled()
             for (id, plugin) in notRunning() where plugin != off.id && !waiting.contains(id) {
@@ -34,6 +34,6 @@ final class PluginDependencyTests: XCTestCase {
             await fixture.app.runtime.settled()
         }
         XCTAssertEqual(needs, [])
-        XCTAssertTrue(RelayPlugins.all.allSatisfy { $0.requires.isEmpty })
+        XCTAssertTrue(RelayBarComposition.plugins.descriptors.allSatisfy { $0.requires.isEmpty })
     }
 }

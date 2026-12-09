@@ -6,8 +6,10 @@ import Foundation
 /// it cannot say a plugin is off or failed while it acts, or running while part of it failed.
 ///
 /// "In effect" and a node's status are separate facts: a plugin's declarations count while its nodes are mounted,
-/// whatever phase they are in, so a plugin whose node failed can still be acting through what it declares. The report
-/// says so (`isFailingWhileInEffect`) and gives both.
+/// whatever phase they are in. Each declaration says whether its effect holds from the declaration alone or needs one of
+/// the plugin's nodes; the report lists as working only effects that hold now, and the others as not working, each with
+/// the node it waits for and that node's reason. So a plugin whose node failed is reported as still acting through
+/// what holds without that node, and as not doing what needs it.
 public struct PluginReport: Equatable, Sendable {
     /// One declaration that counts in a place now.
     public struct Effect: Hashable, Sendable {
@@ -16,6 +18,17 @@ public struct PluginReport: Equatable, Sendable {
         /// What it does, in the words a person reads, such as "Saves data".
         public let text: String
         public init(key: String, text: String) { self.key = key; self.text = text }
+    }
+
+    /// An effect that is not working because the node it needs is not running.
+    public struct Blocked: Equatable, Sendable {
+        public let effect: Effect
+        public let node: NodeState
+        public init(effect: Effect, node: NodeState) { self.effect = effect; self.node = node }
+        /// "Renders .ipynb files (Failed: reason)".
+        public var text: String {
+            effect.text + " (" + ([node.word, node.reason].compactMap { $0 }.joined(separator: ": ")) + ")"
+        }
     }
 
     /// One of the plugin's nodes, with the word and reason a person is shown.
@@ -48,8 +61,12 @@ public struct PluginReport: Equatable, Sendable {
         public let isEnabled: Bool
         /// Its nodes are mounted there: it is enabled, and so is every plugin it requires.
         public let isMounted: Bool
-        /// Its declarations that count there now, read from the same catalog the place's behaviour reads.
+        /// Its declarations that count there now and whose effect is working: each holds from the declaration alone or
+        /// its node runs. Read from the same catalog the place's behaviour reads.
         public let inEffect: [Effect]
+        /// Its declarations that count there whose effect is not working, because the node each needs is not running,
+        /// with that node's state and reason.
+        public let notWorking: [Blocked]
         /// Its nodes there, each with its status and reason, in tree order.
         public let nodes: [NodeState]
         /// The nodes that failed or are stuck.
@@ -77,13 +94,23 @@ public struct PluginReport: Equatable, Sendable {
         places.contains { !$0.failing.isEmpty && !$0.inEffect.isEmpty }
     }
 
-    /// The line a screen shows under a failure while the plugin still acts, such as "Still in effect: Saves data";
-    /// nil otherwise.
+    /// The line a screen shows under a failure while the plugin still acts through effects that hold without the
+    /// failing node, such as "Still in effect: Saves data"; nil otherwise.
     public var stillInEffect: String? {
         guard isFailingWhileInEffect else { return nil }
         let effects = places.filter { !$0.failing.isEmpty }.flatMap(\.inEffect)
         var seen = Set<Effect>()
         return "Still in effect: " + effects.filter { seen.insert($0).inserted }.map(\.text).joined(separator: ", ")
+    }
+
+    /// The line a screen shows under a failure for what the plugin declares but does not do until the node it needs
+    /// runs again, such as "Not working until fixed: Renders .ipynb files (Failed: reason)"; nil when nothing it
+    /// declares waits on a failing node.
+    public var notWorking: String? {
+        let blocked = places.filter { !$0.failing.isEmpty }.flatMap(\.notWorking)
+        guard !blocked.isEmpty else { return nil }
+        var seen = Set<String>()
+        return "Not working until fixed: " + blocked.map(\.text).filter { seen.insert($0).inserted }.joined(separator: ", ")
     }
 }
 
@@ -93,11 +120,19 @@ extension PluginComposer {
     public func report(of plugin: PluginDescriptor) -> PluginReport {
         let members = members(of: plugin)
         let places = graph.placements.filter { $0.plugin.id == plugin.id }.map { placement in
-            let effects = graph.placements.declarations(in: placement.realm).inEffect(of: plugin)
-                .map { PluginReport.Effect(key: $0.name, text: $0.text) }
+            var working: [PluginReport.Effect] = [], blocked: [PluginReport.Blocked] = []
+            for declaration in graph.placements.declarations(in: placement.realm).inEffect(of: plugin) {
+                let effect = PluginReport.Effect(key: declaration.name, text: declaration.text)
+                if let node = graph.blocking(declaration, of: plugin, in: placement.realm) {
+                    blocked.append(PluginReport.Blocked(effect: effect, node: PluginReport.NodeState(node)))
+                } else {
+                    working.append(effect)
+                }
+            }
             let nodes = members.filter { !$0.isContainer && $0.container == placement.realm }.map(PluginReport.NodeState.init)
             return PluginReport.Place(realm: placement.realm, isEnabled: placement.isEnabled,
-                                      isMounted: placement.isActive, inEffect: Self.unique(effects), nodes: nodes)
+                                      isMounted: placement.isActive, inEffect: Self.unique(working),
+                                      notWorking: Self.unique(blocked), nodes: nodes)
         }
         let offers = offers(of: members).map {
             PluginReport.Offer(provider: $0.provider, service: $0.service, readers: $0.consumers)

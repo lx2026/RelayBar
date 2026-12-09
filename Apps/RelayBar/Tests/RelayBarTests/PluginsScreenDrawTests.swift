@@ -1,3 +1,4 @@
+import PreviewSupport
 import AppKit
 import Composition
 import CompositionFixtures
@@ -27,19 +28,20 @@ enum ScreenTestPlugins {
                                           summary: "Its feature cannot start.", symbol: "testtube.2",
                                           isOnByDefault: true, group: heading, position: 30)
     static let reason = "The sample feature could not start."
+    static let failingExtension = ReaderExtension(
+        id: "screen-test-failing", additions: [KindAddition(id: "screen-test-addition", kind: "image", extensions: ["scrtst"])])
 
-    static let plugins: [ReaderPlugin] = [
-        ReaderPlugin(shared: ReaderExtension(id: "screen-test-sample", plugin: sample) { place in
+    static let plugins: [Plugin] = [
+        Plugin(describedBy: sample, nodes: [.at(ReaderSite.self) { place in
             [FeatureNode("screen-test.field") { Field(id: place == .localRoot ? field : "\(field) \(place)") }]
-        }),
-        ReaderPlugin(shared: ReaderExtension(id: "screen-test-rival", plugin: rival) { place in
+        }]),
+        Plugin(describedBy: rival, nodes: [.at(ReaderSite.self) { place in
             place == .localRoot ? [FeatureNode("screen-test.rival") { Field(id: field) }] : []
-        }),
-        ReaderPlugin(shared: ReaderExtension(
-            id: "screen-test-failing", plugin: failing,
-            additions: [KindAddition(id: "screen-test-addition", kind: "image", extensions: ["scrtst"])]) { place in
-            place == .localRoot ? [FeatureNode("screen-test.failing") { Failing() }] : []
-        }),
+        }]),
+        Plugin(describedBy: failing, declares: failingExtension.declarations(), parts: [failingExtension],
+               nodes: [.at(ReaderSite.self) { place in
+                   place == .localRoot ? [FeatureNode("screen-test.failing") { Failing() }] : []
+               }]),
     ]
 
     struct Field: Feature {
@@ -59,8 +61,8 @@ enum ScreenTestPlugins {
 /// with what the runtime reports, and the reader's plugins listed and switched from the reader's own tree function.
 @MainActor
 final class PluginsScreenDrawTests: XCTestCase {
-    private func fixture(_ extra: [ReaderPlugin] = ScreenTestPlugins.plugins) throws -> HostFixture {
-        let fixture = try HostFixture(showsWindows: false, readerPlugins: RelayBarComposition.readerPlugins + extra)
+    private func fixture(_ extra: [Plugin] = ScreenTestPlugins.plugins) throws -> HostFixture {
+        let fixture = try HostFixture(showsWindows: false, plugins: RelayBarComposition.plugins + extra)
         addTeardownBlock { await fixture.close() }
         return fixture
     }
@@ -144,7 +146,7 @@ final class PluginsScreenDrawTests: XCTestCase {
         XCTAssertEqual(refused.kind, .refused)
         XCTAssertTrue(refused.text.hasPrefix("Refused · "), refused.text)
         XCTAssertEqual(refused.retry, "reader/screen-test.rival")
-        XCTAssertEqual(rows[RelayPlugins.services.id]?.status?.kind, .off, "Website Labels is off by default")
+        XCTAssertEqual(rows[PreviewPlugins.websiteLabels.id]?.status?.kind, .off, "Website Labels is off by default")
 
         // The offers the inspector lists for each plugin's features are those its report gives.
         for plugin in composer.plugins {
@@ -202,7 +204,7 @@ final class PluginsScreenDrawTests: XCTestCase {
         for change in [{ () async throws -> Void in },
                        { try await app.setPlugin(ReaderPlugins.comments, enabled: false) },
                        { try await app.setPlugin(ScreenTestPlugins.sample, enabled: false) },
-                       { try await app.setPlugin(ReaderPlugins.table, enabled: false) },
+                       { try await app.setPlugin(PreviewPlugins.table, enabled: false) },
                        { await app.openReaderNow() }] {
             try await change()
             await app.runtime.settled()

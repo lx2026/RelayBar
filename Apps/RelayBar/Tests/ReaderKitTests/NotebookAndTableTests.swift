@@ -1,3 +1,4 @@
+import ReaderCore
 import AppKit
 import CompositionFixtures
 import DocumentReview
@@ -80,11 +81,11 @@ final class NotebookAndTableTests: XCTestCase {
     XCTAssertFalse(try tried("Notes.txt"))
     XCTAssertFalse(previews.enabledKinds.contains("notebook") || previews.enabledKinds.contains("table"))
 
-    try await previews.setPlugin(ReaderPlugins.table, enabled: false)
+    try await previews.setPlugin(PreviewPlugins.table, enabled: false)
     XCTAssertEqual(try kind("Rows.csv"), "text", "with Table Preview off a table reads as text")
     XCTAssertFalse(try tried("Rows.csv"))
     XCTAssertTrue(try tried("Cells.ipynb"))
-    try await previews.setPlugin(ReaderPlugins.notebook, enabled: false)
+    try await previews.setPlugin(PreviewPlugins.notebook, enabled: false)
     XCTAssertEqual(try kind("Cells.ipynb"), "file", "with Notebook Preview off a notebook reads as text")
     XCTAssertFalse(try tried("Cells.ipynb"))
   }
@@ -112,7 +113,7 @@ final class NotebookAndTableTests: XCTestCase {
     store.setShowsDocumentSource(false)
     try await waitUntil(seconds: 10, failing: "the notebook is drawn again") { renderer.displayedDocument?.kind == Self.rendered(notebook) }
 
-    try await store.previews.setPlugin(ReaderPlugins.table, enabled: false)
+    try await store.previews.setPlugin(PreviewPlugins.table, enabled: false)
     let text = try await show("Rows.csv", in: store, answering: "document.querySelector('article pre')?.textContent") as? String
     XCTAssertEqual(text, String(decoding: Self.csv, as: UTF8.self), "with the plugin off the file reads as text")
     XCTAssertEqual(renderer.displayedDocument?.kind, .text)
@@ -271,16 +272,16 @@ final class NotebookAndTableTests: XCTestCase {
       }
     }
     let ids = (rows: previews.settingsID(for: rows), cells: previews.settingsID(for: cells))
-    try await previews.setPlugin(ReaderPlugins.table, enabled: false)
+    try await previews.setPlugin(PreviewPlugins.table, enabled: false)
     viewFollows()
     XCTAssertNotEqual(previews.settingsID(for: rows), ids.rows, "an open table goes to text")
     XCTAssertEqual(previews.settingsID(for: cells), ids.cells)
-    try await previews.setPlugin(ReaderPlugins.notebook, enabled: false)
+    try await previews.setPlugin(PreviewPlugins.notebook, enabled: false)
     viewFollows()
     XCTAssertNotEqual(previews.settingsID(for: cells), ids.cells, "an open notebook goes to text")
-    try await previews.setPlugin(ReaderPlugins.table, enabled: true)
+    try await previews.setPlugin(PreviewPlugins.table, enabled: true)
     viewFollows()
-    try await previews.setPlugin(ReaderPlugins.notebook, enabled: true)
+    try await previews.setPlugin(PreviewPlugins.notebook, enabled: true)
     viewFollows()
     XCTAssertEqual(previews.settingsID(for: rows), ids.rows)
     XCTAssertEqual(previews.settingsID(for: cells), ids.cells)
@@ -299,7 +300,7 @@ final class NotebookAndTableTests: XCTestCase {
     }
     for (enabled, kind) in [(false, CommentPageKind.text), (true, Self.renderedCSV)] {
       let before = previews.settingsID(for: rows)
-      try await previews.setPlugin(ReaderPlugins.table, enabled: enabled)
+      try await previews.setPlugin(PreviewPlugins.table, enabled: enabled)
       XCTAssertNotEqual(previews.settingsID(for: rows), before)
       previews.showDocument(rows, path: rowsPath, location: location)
       try await waitUntil(seconds: 10, failing: "the table is drawn as \(kind)") {
@@ -334,7 +335,7 @@ final class NotebookAndTableTests: XCTestCase {
       XCTAssertEqual(decided, offered, photo.name)
     }
 
-    try await store.previews.setPlugin(ReaderPlugins.notebook, enabled: false)
+    try await store.previews.setPlugin(PreviewPlugins.notebook, enabled: false)
     _ = try await showSettled(cells, in: store)
     XCTAssertTrue(store.hasNoPreview(cells), "with Notebook Preview off, as before")
     let decided = await store.hasNoPreviewOnceShown(cells)

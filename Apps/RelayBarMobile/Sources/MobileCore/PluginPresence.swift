@@ -5,7 +5,7 @@ import HouseStyle
 import ReaderCore
 
 /// Capabilities a plugin may declare for a host's realm, besides the reader's kinds and Paper Appearance's form. Each
-/// names what the place does, not who does it: any plugin may declare any of them in its own file (`MobilePlugin`), the
+/// names what the place does, not who does it: any plugin may declare any of them in its own file (`Plugin`), the
 /// tree places what it declares with it, and a screen or feature asks the realm's catalog and gets the same answer
 /// whichever plugin gave it. While a plugin's nodes are mounted its declarations count, whatever phase its nodes are
 /// in; the Plugins screens report them as in effect beside each node's status. New capabilities of this kind are not
@@ -45,7 +45,8 @@ package enum MobileDeclarations {
   }
 }
 
-/// Where a mobile plugin's nodes go and what they are made from: the app's root (no host) or one host's realm.
+/// What a mobile plugin's nodes are made from at a mobile site (`MobileSites`): the app's root (no host) or one host's
+/// realm.
 package struct MobilePluginPlace {
   /// The host whose realm this is; nil at the app's root.
   package let host: Profile?
@@ -59,38 +60,6 @@ package struct MobilePluginPlace {
   let kinds: KindCatalog
 }
 
-/// One switchable part of the mobile app, written in its own file: its descriptor, what it declares wherever it is
-/// placed, and the nodes it mounts (with any fallback mounted while it is off). The tree only says where each plugin
-/// goes; nothing outside the plugin's file writes its declarations.
-package struct MobilePlugin {
-  package let descriptor: PluginDescriptor
-  /// What it declares in every place it is placed: known when the tree is planned, before any node loads.
-  package let declares: [PluginDeclaration]
-  let nodes: @MainActor (MobilePluginPlace) -> [FeatureNode]
-  let fallback: @MainActor (MobilePluginPlace) -> [FeatureNode]
-
-  package init(
-    _ descriptor: PluginDescriptor, declares: [PluginDeclaration] = [],
-    nodes: @escaping @MainActor (MobilePluginPlace) -> [FeatureNode],
-    fallback: @escaping @MainActor (MobilePluginPlace) -> [FeatureNode] = { _ in [] }
-  ) {
-    self.descriptor = descriptor
-    self.declares = declares
-    self.nodes = nodes
-    self.fallback = fallback
-  }
-
-  /// Its place in the tree: its own nodes while `enabled`, its fallback's otherwise, with what it declares.
-  @MainActor func node(_ place: MobilePluginPlace, enabled: Bool) -> FeatureNode {
-    .plugin(descriptor, enabled: enabled, declares: declares) { nodes(place) } fallback: { fallback(place) }
-  }
-
-  /// Its place in a host's realm, by the host's choice, else the app's.
-  @MainActor func node(in place: MobilePluginPlace) -> FeatureNode {
-    node(place, enabled: place.host.map { place.choices.enabled(descriptor, host: $0.id) }
-      ?? place.choices.plugins.isEnabled(descriptor))
-  }
-}
 
 /// What a host's realm declares, read when asked: the reader and the screens decide from these, never from a saved
 /// choice and never by waiting for a node to load. A plugin's declarations hold from the moment the tree places its

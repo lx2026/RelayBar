@@ -16,14 +16,14 @@ import SwiftUI
 /// The Plugins screens against the running tree: what each plugin declares is mounted, and what a switch names is what
 /// it changes. Everything runs in process against the demo host.
 @MainActor private func withDemo(
-  readerPlugins: [ReaderPlugin] = MobileComposition.readerPlugins,
+  plugins: [Plugin] = MobileComposition.plugins,
   _ body: (MobileComposition, Profile, PreferenceStore<Preferences>) async throws -> Void
 ) async throws {
   let dir = URL.temporaryDirectory.appending(path: UUID().uuidString)
   defer { try? FileManager.default.removeItem(at: dir) }
   let demo = try DemoHost()
   let core = try MobileComposition(
-    directory: dir, cache: dir.appending(path: "cache"), readerPlugins: readerPlugins, keys: DemoKeys()
+    directory: dir, cache: dir.appending(path: "cache"), plugins: plugins, keys: DemoKeys()
   ) { _, _, _ in demo }
   do {
     let profile = try await demo.install(in: core)
@@ -69,13 +69,13 @@ private func changed(_ before: [String: UInt64], _ after: [String: UInt64]) -> S
 @Test @MainActor func everyPluginHasNodesTheRuntimeStampedWhileItIsOn() async throws {
   try await withDemo { core, profile, prefs in
     try prefs.update { value in
-      for plugin in MobileComposition.plugins { value.plugins.set(plugin, enabled: true) }
+      for plugin in MobileComposition.plugins.descriptors { value.plugins.set(plugin, enabled: true) }
     }
     try await settle(core.runtime)
-    let ids = Set(MobileComposition.plugins.map(\.id))
+    let ids = Set(MobileComposition.plugins.descriptors.map(\.id))
     #expect(Set(core.runtime.graph.placements.map(\.plugin.id)) == ids)
     #expect(Set(core.composer.declaredPlacements.map(\.plugin.id)) == ids)
-    for plugin in MobileComposition.plugins {
+    for plugin in MobileComposition.plugins.descriptors {
       let nodes = core.runtime.graph.nodes.filter { $0.plugin == plugin.id }
       #expect(nodes.contains { $0.container == profile.realm }, "\(plugin.id) in the host")
       #expect(core.composer.isChosenPerHost(plugin), "\(plugin.id)")
@@ -94,17 +94,17 @@ private func changed(_ before: [String: UInt64], _ after: [String: UInt64]) -> S
     PaperAppearance.plugin,
   ]
   for plugin in shared {
-    let mine = try #require(MobileComposition.plugins.first { $0.id == plugin.id })
+    let mine = try #require(MobileComposition.plugins.descriptors.first { $0.id == plugin.id })
     #expect([mine.title, mine.summary, mine.symbol] == [plugin.title, plugin.summary, plugin.symbol])
     #expect(mine.isOnByDefault == plugin.isOnByDefault)
   }
-  #expect(MobileComposition.plugins.first { $0.id == "prompt-search" }?.symbol == "text.magnifyingglass")
+  #expect(MobileComposition.plugins.descriptors.first { $0.id == "prompt-search" }?.symbol == "text.magnifyingglass")
 }
 
 /// Switching a plugin off and on again changes exactly the features its page names, each way.
 @MainActor private func expectSwitchChangesWhatItNames(_ id: String) async throws {
   try await withDemo { core, _, prefs in
-    let plugin = try #require(MobileComposition.plugins.first { $0.id == id })
+    let plugin = try #require(MobileComposition.plugins.descriptors.first { $0.id == id })
     let composer = core.composer
     try await settle(core.runtime)
     #expect(composer.isEnabled(plugin), "\(id) starts on")
@@ -145,7 +145,7 @@ private func changed(_ before: [String: UInt64], _ after: [String: UInt64]) -> S
   try await withDemo { core, profile, prefs in
     let composer = core.composer
     let plugins = ["more-images", "notebook-preview", "table-preview"].compactMap { id in
-      MobileComposition.plugins.first { $0.id == id }
+      MobileComposition.plugins.descriptors.first { $0.id == id }
     }
     #expect(plugins.count == 3)
     for plugin in plugins {
@@ -176,12 +176,12 @@ private func changed(_ before: [String: UInt64], _ after: [String: UInt64]) -> S
     #expect(core.missingPlugin(page: "log", path: "/saved.log", host: profile) == logPlugin)
     #expect(core.missingPlugin(for: address, host: profile) == networkPlugin)
     try prefs.update {
-      $0.set(notebookPlugin, for: profile.id, enabled: false)
+      $0.set(PreviewPlugins.notebook, for: profile.id, enabled: false)
       $0.plugins.set(logPlugin, enabled: true)
       $0.plugins.set(networkPlugin, enabled: true)
     }
     try await settle(core.runtime)
-    #expect(core.missingPlugin(page: "document", path: "/saved.ipynb", host: profile) == notebookPlugin)
+    #expect(core.missingPlugin(page: "document", path: "/saved.ipynb", host: profile) == PreviewPlugins.notebook)
     #expect(core.missingPlugin(page: "document", path: "/saved.md", host: profile) == nil)
     #expect(core.missingPlugin(page: "image", path: "/saved.ipynb", host: profile) == nil)
     #expect(core.missingPlugin(page: "log", path: "/saved.log", host: profile) == nil)
@@ -295,19 +295,19 @@ private struct TakeoverRowAction: Feature {
   try Data(saved.utf8).write(to: url)
   let demo = try DemoHost()
   let core = try MobileComposition(
-    directory: dir, cache: dir.appending(path: "cache"), readerPlugins: MobileComposition.readerPlugins, keys: DemoKeys()
+    directory: dir, cache: dir.appending(path: "cache"), plugins: MobileComposition.plugins, keys: DemoKeys()
   ) { _, _, _ in demo }
   await core.runtime.settled()
   let prefs = core.profiles
   let host = try #require(prefs.value.hosts.first)
-  for plugin in MobileComposition.plugins {
+  for plugin in MobileComposition.plugins.descriptors {
     let global = ["more-images", "table-preview"].contains(plugin.id) ? false : plugin.isOnByDefault
     #expect(prefs.value.plugins.isEnabled(plugin) == global, "\(plugin.id)")
     #expect(core.composer.isEnabled(plugin) == global, "\(plugin.id)")
     let onHost = ["more-images": true, "prompt-search": false][plugin.id] ?? global
     #expect(prefs.value.enabled(plugin, host: host.id) == onHost, "\(plugin.id) on the host")
   }
-  #expect(core.composer.hostChoice(for: moreImagesPlugin, in: host.realm) == .on)
+  #expect(core.composer.hostChoice(for: PreviewPlugins.moreImages, in: host.realm) == .on)
   #expect(core.runtime.status("preview.more-images") == nil)
   #expect(core.runtime.status("preview.table") == nil)
   #expect(try Data(contentsOf: url) == Data(saved.utf8), "loading rewrites nothing")
@@ -320,7 +320,7 @@ private struct TakeoverRowAction: Feature {
 @Test @MainActor func everyNodeTheMapMarksAsAPluginsIsOneTheRuntimeStampedWithIt() async throws {
   try await withDemo { core, profile, prefs in
     try prefs.update { value in
-      for plugin in MobileComposition.plugins { value.plugins.set(plugin, enabled: true) }
+      for plugin in MobileComposition.plugins.descriptors { value.plugins.set(plugin, enabled: true) }
     }
     try await settle(core.runtime)
     let composer = core.composer
@@ -329,7 +329,7 @@ private struct TakeoverRowAction: Feature {
     let placed = (composer.declaredPlacements + core.runtime.placements).map(\.plugin).filter { seen.insert($0.id).inserted }
     #expect(Set(composer.plugins.map(\.id)) == Set(placed.map(\.id)))
     #expect(composer.plugins.count == placed.count)
-    #expect(Set(composer.plugins.map(\.id)) == Set(MobileComposition.plugins.map(\.id)))
+    #expect(Set(composer.plugins.map(\.id)) == Set(MobileComposition.plugins.descriptors.map(\.id)))
     #expect(Set(composer.groups.flatMap(\.plugins).map(\.id)) == Set(composer.plugins.map(\.id)))
     #expect(composer.groups.flatMap(\.plugins).count == composer.plugins.count)
     for node in graph.nodes {
@@ -357,7 +357,7 @@ private struct TakeoverRowAction: Feature {
 /// under its group from the tree the app declares, chosen per host, its node in the host's realm stamped with it and
 /// its typing field among its offers. No screen code names it.
 @Test @MainActor func aTestOnlyPluginIsOnTheScreensWithItsOffersWithNoChangeToAnyScreen() async throws {
-  try await withDemo(readerPlugins: MobileComposition.readerPlugins + [SampleKindPlugin.screenPlugin]) { core, profile, _ in
+  try await withDemo(plugins: MobileComposition.plugins + [SampleKindPlugin.screenPlugin]) { core, profile, _ in
     try await settle(core.runtime)
     let composer = core.composer
     let plugin = SampleKindPlugin.switchable
@@ -417,7 +417,7 @@ private let orderAt8e6d4d5: [(String, [String])] = [
   let dir = URL.temporaryDirectory.appending(path: UUID().uuidString)
   defer { try? FileManager.default.removeItem(at: dir) }
   let core = try MobileComposition(
-    directory: dir, cache: dir.appending(path: "cache"), readerPlugins: MobileComposition.readerPlugins, keys: DemoKeys()
+    directory: dir, cache: dir.appending(path: "cache"), plugins: MobileComposition.plugins, keys: DemoKeys()
   ) { _, _, _ in demo }
   #expect(core.composer.groups.map { $0.plugins.map(\.id) } == orderAt8e6d4d5.map(\.1))
   await core.runtime.shutdown()
@@ -429,7 +429,7 @@ private let orderAt8e6d4d5: [(String, [String])] = [
 /// choice differs that the plugin's report and choices give, and the inspector lists the offers the report gives, for
 /// every plugin, the test-only ones included.
 @Test @MainActor func theScreenDrawsTheRowsGroupsStatusesAndOffersTheRuntimeReports() async throws {
-  try await withDemo(readerPlugins: MobileComposition.readerPlugins + MobileScreenTestPlugins.plugins) { core, profile, prefs in
+  try await withDemo(plugins: MobileComposition.plugins + MobileScreenTestPlugins.plugins) { core, profile, prefs in
     let composer = core.composer
     // Chosen on the screen for the host, as a person would: the screen saves what it lists.
     await composer.setHostChoice(.on, for: MobileScreenTestPlugins.failing, in: profile.realm)
@@ -496,7 +496,7 @@ private let orderAt8e6d4d5: [(String, [String])] = [
   guard let path = ProcessInfo.processInfo.environment["COMPOSITION_SNAPSHOT_DIR"], !path.isEmpty else { return }
   let directory = URL(fileURLWithPath: path, isDirectory: true)
   try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-  try await withDemo(readerPlugins: MobileComposition.readerPlugins + MobileScreenTestPlugins.plugins) { core, profile, _ in
+  try await withDemo(plugins: MobileComposition.plugins + MobileScreenTestPlugins.plugins) { core, profile, _ in
     let composer = core.composer
     await composer.setHostChoice(.on, for: MobileScreenTestPlugins.failing, in: profile.realm)
     try await settle(core.runtime)

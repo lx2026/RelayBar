@@ -18,7 +18,8 @@ public extension DeclarationKey {
 }
 
 /// One value a plugin declares under a key, given where the tree places the plugin
-/// (`FeatureNode.plugin(_:enabled:declares:build:fallback:)`).
+/// (`FeatureNode.plugin(_:enabled:declares:build:fallback:)`), and whether what it does holds from the declaration
+/// alone or needs one of the plugin's nodes to run.
 public struct PluginDeclaration: Hashable, @unchecked Sendable {
     let key: ObjectIdentifier
     /// The key's name, such as `SavesData`.
@@ -27,10 +28,23 @@ public struct PluginDeclaration: Hashable, @unchecked Sendable {
     let value: AnyHashable
     /// What it does, as the key describes the value.
     public let text: String
+    /// The id the plugin gives the node its effect needs, such as `preview.notebook`; nil when the effect holds from the
+    /// declaration alone. While that node of the plugin, in the same place, is not running (it failed, is stuck or is
+    /// still loading), the effect is not working, and the Plugins screens say so with the node's reason.
+    public let needs: String?
 
-    /// Declares `value` under `key`.
+    /// Declares `value` under `key`, its effect holding from the declaration alone: what reads it acts on it whatever
+    /// phase the plugin's nodes are in.
     public static func declare<K: DeclarationKey>(_ key: K.Type, _ value: K.Value) -> PluginDeclaration {
-        PluginDeclaration(key: ObjectIdentifier(K.self), name: K.name, value: AnyHashable(value), text: K.describe(value))
+        PluginDeclaration(key: ObjectIdentifier(K.self), name: K.name, value: AnyHashable(value), text: K.describe(value),
+                          needs: nil)
+    }
+
+    /// Declares `value` under `key`, its effect needing the plugin's node `node` (the id the plugin gives it) to run in
+    /// the same place.
+    public static func declare<K: DeclarationKey>(_ key: K.Type, _ value: K.Value, needs node: String) -> PluginDeclaration {
+        PluginDeclaration(key: ObjectIdentifier(K.self), name: K.name, value: AnyHashable(value), text: K.describe(value),
+                          needs: node)
     }
 
     /// Whether it is a value of `key`.

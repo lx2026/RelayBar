@@ -156,14 +156,37 @@ struct ReaderHostSessionFeature: Feature {
 
 // MARK: - Composition root
 
+/// Where RelayBar's own tree places plugin nodes. A plugin's file names the site; the tree places every plugin of the
+/// app's list there and names none.
+enum RelayBarSites {
+    /// RelayBar's root, beside its tunnels: given the app's environment.
+    enum Root: PluginSite { typealias Environment = RelayBarEnvironment }
+}
+
 /// The app's one composition root: it owns the only feature runtime and is the only code that sets its tree. The
 /// reader's features are one subtree in it, under `reader`, from the window first opening until RelayBar quits.
 @MainActor
 final class RelayBarComposition: ObservableObject {
     /// The node the reader's features are mounted under.
     nonisolated static let readerID = "reader"
-    /// The reader plugins RelayBar mounts, in order: one line mounts one plugin, and its kinds join the reader's catalog.
-    nonisolated static let readerPlugins: [ReaderPlugin] = BuiltInKinds.plugins
+    /// The plugins RelayBar mounts, RelayBar's own and the reader's, in order: one line mounts one plugin. RelayBar's
+    /// tree places each at RelayBar's sites and the reader's tree at the reader's; their kinds make the reader's
+    /// catalog, and the switchable ones are what the Plugins window lists.
+    nonisolated static let plugins: [Plugin] = [
+        .reconnectOnWake,
+        .websiteLabels,
+        .paperAppearance,
+        .images,
+        .video,
+        .pages,
+        .pdf,
+        .moreImageFormats,
+        .notebookPreview,
+        .tablePreview,
+        .promptSearch,
+        .comments,
+        .readerHostSession,
+    ]
     @Published var errorMessage: String?
     let runtime = FeatureRuntime()
     /// The reader, from the window first opening until RelayBar quits. Closing the window keeps it, as the separate
@@ -181,7 +204,6 @@ final class RelayBarComposition: ObservableObject {
     private var stopping = false
     private var failureReports: AnyCancellable?
     private var observations: Set<AnyCancellable> = []
-    private var readerSessionWants: AnyCancellable?
     private var storeObservation: AnyCancellable?
     private var labelsObservation: AnyCancellable?
     private let unavailableUpdates = UpdateModel(service: UnavailableUpdateService())
@@ -191,10 +213,10 @@ final class RelayBarComposition: ObservableObject {
     private(set) var pluginsWindow: RelayPluginsWindowController?
     /// Made the first time Settings opens; closed and released when the app stops.
     private(set) var settingsWindow: RelaySettingsWindowController?
-    /// The one catalog: RelayBar's plugins and the reader's.
-    let plugins = RelayPlugins.all
-    /// The reader plugins this app mounts: `RelayBarComposition.readerPlugins`, or a test's list through the same input.
-    let mountedReaderPlugins: [ReaderPlugin]
+    /// The plugins this app mounts: `RelayBarComposition.plugins`, or a test's list through the same input.
+    let mountedPlugins: [Plugin]
+    /// The switchable ones, RelayBar's and the reader's: the one catalog.
+    var plugins: [PluginDescriptor] { mountedPlugins.descriptors }
 
     private let tunnelsPort: ServicePort<TunnelStore>
     private let loginPort: ServicePort<LaunchAtLoginModel>
@@ -221,7 +243,7 @@ final class RelayBarComposition: ObservableObject {
          recoveryDebounce: Duration = .seconds(2),
          serviceProbe: any ServiceProbing = HTTPServiceProbe(),
          shell: AppShell = .live, readerStorage: ReaderStorage = .inMemory, stopDeadline: Duration = .seconds(20),
-         additionalFeatures: [FeatureNode] = [], readerPlugins: [ReaderPlugin] = RelayBarComposition.readerPlugins) {
+         additionalFeatures: [FeatureNode] = [], plugins: [Plugin] = RelayBarComposition.plugins) {
         environment = RelayBarEnvironment(defaults: defaults, catalog: makeCatalog(), makeTunnels: makeTunnels ?? {
             TunnelStore(defaults: defaults, browserOpener: browser, persistsRetryLimit: false)
         }, makeFileService: makeFileService, makeUpdates: makeUpdates, loginService: loginService, showsWindows: showsWindows,
@@ -231,7 +253,7 @@ final class RelayBarComposition: ObservableObject {
         preferences = PreferenceStore(url: preferencesURL, initial: RelayBarPreferences()) { try $0.validate() }
         readerPreferences = ReaderPreferences(url: readerStorage.preferencesURL)
         self.additionalFeatures = additionalFeatures
-        mountedReaderPlugins = readerPlugins
+        mountedPlugins = plugins
         tunnelsPort = runtime.port(RelayServices.Tunnels.self)
         loginPort = runtime.port(RelayServices.Login.self)
         updatesPort = runtime.port(RelayServices.Updates.self)
@@ -252,8 +274,8 @@ final class RelayBarComposition: ObservableObject {
         }
         runtime.$statuses.sink { [weak self] _ in self?.updates.refresh() }.store(in: &observations)
         readerWindow.onClose = { [weak self] in self?.readerWindowClosed() }
-        // Paper Appearance as the tree will place it applies before the first window; each later change is applied by
-        // its node.
+        // Paper Appearance as the tree will place it applies before the first window, and again each time the tree is
+        // set: the palette follows what the tree declares, whatever phase the plugin's node is in.
         PaperAppearance.prepare(tree(preferences.peek() ?? preferences.value).pluginPlacements)
     }
 
@@ -263,15 +285,8 @@ final class RelayBarComposition: ObservableObject {
         let environment = environment, chosen = document ?? preferences.value
         FeatureNode("tunnels") { TunnelsFeature(environment: environment) }
         FeatureNode("tunnels.retry-limit") { RetryLimitSetting(limit: chosen.retryLimit) }
-        FeatureNode.plugin(RelayPlugins.recovery, enabled: chosen.plugins.isEnabled(RelayPlugins.recovery)) {
-            FeatureNode("recovery") {
-                RecoveryFeature(debounce: environment.recoveryDebounce, events: environment.recoveryEvents)
-            }
-        }
-        FeatureNode.plugin(RelayPlugins.services, enabled: chosen.plugins.isEnabled(RelayPlugins.services)) {
-            FeatureNode("service-labels") { ServiceLabelsFeature(probe: environment.serviceProbe) }
-        }
-        PaperAppearance.node(enabled: chosen.plugins.isEnabled(RelayPlugins.paperAppearance))
+        mountedPlugins.place(.site(RelayBarSites.Root.self, environment), .site(PluginSites.AppRoot.self),
+                             enabled: chosen.plugins.isEnabled)
         FeatureNode("updates") { UpdatesFeature(environment: environment) }
         FeatureNode("updates.schedule") { AutomaticUpdateSetting(enabled: chosen.automaticallyChecksForUpdates) }
         FeatureNode("login") { LoginFeature(environment: environment) }
@@ -281,7 +296,6 @@ final class RelayBarComposition: ObservableObject {
                 ReaderWindowFeature(session: reader, window: window, showsWindow: shows)
             } children: {
                 FeatureNode("host") { ReaderHostFeature(environment: environment) }
-                if reader.composition.wantsRemoteSession { FeatureNode("host.session") { ReaderHostSessionFeature() } }
             }
         }
         additionalFeatures
@@ -289,7 +303,9 @@ final class RelayBarComposition: ObservableObject {
 
     /// Sets the tree from the current state. The reader sets its own part through its mount.
     private func apply() async throws {
-        try runtime.set(tree())
+        let tree = tree()
+        PaperAppearance.prepare(tree.pluginPlacements)
+        try runtime.set(tree)
         await runtime.settled()
     }
 
@@ -387,18 +403,12 @@ final class RelayBarComposition: ObservableObject {
 
     private func makeReader(showingWindow: Bool) -> ReaderSession? {
         let session: ReaderSession
-        do { session = try ReaderSession(runtime: runtime, at: Self.readerID, plugins: mountedReaderPlugins, storage: environment.readerStorage,
+        do { session = try ReaderSession(runtime: runtime, at: Self.readerID, plugins: mountedPlugins, storage: environment.readerStorage,
                                          preferences: readerPreferences,
                                          pluginChoices: preferences.$value.map(\.plugins).eraseToAnyPublisher()) }
         catch { errorMessage = error.localizedDescription; return nil }
         readerMountShowsWindow = showingWindow
         reader = session
-        // RelayBar's contracts are in the tree exactly while the reader asks for a session: its subtree is its own, so
-        // the tree is set again at once each time that changes, before the reader's session goes in and after it leaves.
-        readerSessionWants = session.composition.remoteSessionWants.sink { [weak self, weak session] _ in
-            guard let self, let session, reader === session else { return }
-            do { try runtime.set(tree()) } catch { errorMessage = error.localizedDescription }
-        }
         // Open Quickly… chosen while another of RelayBar's windows is key brings the file window forward in an active app.
         session.menus.broughtForward = { [weak self] in
             self?.readerWindow.logShown(asked: .menu)
@@ -441,7 +451,6 @@ final class RelayBarComposition: ObservableObject {
             await session.shutDown()
             guard let self else { return }
             reader = nil
-            readerSessionWants = nil
             do { try await apply() } catch { NSLog("RelayBar: could not unmount the reader: %@", error.localizedDescription) }
             readerEnding = nil
         }
@@ -498,7 +507,7 @@ final class RelayBarComposition: ObservableObject {
     func listedPlacements() -> [PluginPlacement] {
         let chosen = preferences.peek() ?? preferences.value
         return tree(chosen).pluginPlacements
-            + ReaderComposition.declaredPlacements(chosen.plugins, readerPlugins: mountedReaderPlugins, at: Self.readerID)
+            + ReaderComposition.declaredPlacements(chosen.plugins, plugins: mountedPlugins, at: Self.readerID)
     }
 
     /// Shows the Settings window, creating it the first time; a second request focuses it.

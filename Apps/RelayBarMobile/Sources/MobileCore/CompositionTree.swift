@@ -151,9 +151,6 @@ struct FileFeature: Feature {
   }
 }
 
-let notebookPlugin = PreviewPlugins.notebook
-package let tablePlugin = PreviewPlugins.table
-let moreImagesPlugin = PreviewPlugins.moreImages
 
 /// A kind addition's node in a realm. The realm's formats read the addition from what the tree declares there; this
 /// node fails, with a reason, when the catalog holds no addition the plugin declares.
@@ -168,22 +165,6 @@ struct KindAdditionFeature: Feature {
   static func == (a: Self, b: Self) -> Bool { a.kinds === b.kinds }
 }
 
-extension MobilePlugin {
-  /// More Image Formats: what the mounted reader plugins' extensions for it declare (its kind addition), with the
-  /// node that checks the catalog holds that addition.
-  static func moreImages(_ plugins: [ReaderPlugin], kinds: KindCatalog) -> MobilePlugin {
-    MobilePlugin(moreImagesPlugin, declares: plugins.declarations(of: moreImagesPlugin)) { _ in
-      [FeatureNode("preview.more-images") { KindAdditionFeature(kinds: kinds) }]
-    }
-  }
-  /// Notebook Preview or Table Preview: the kind its reader extension declares, with the node that adds its format.
-  static func preview(_ format: Format, _ plugins: [ReaderPlugin], kinds: KindCatalog) -> MobilePlugin {
-    let descriptor = format == .notebook ? notebookPlugin : tablePlugin
-    return MobilePlugin(descriptor, declares: plugins.declarations(of: descriptor)) { _ in
-      [FeatureNode("preview.\(format.rawValue)") { PluginFormatFeature(format: format, kinds: kinds) }]
-    }
-  }
-}
 
 /// The built-in formats; a PDF is built in, as video is (Task 118). Each takes its kind's extensions with the kind
 /// additions placed in the realm; text takes delimited files while the table kind is not placed there. Read from what
@@ -282,20 +263,33 @@ struct ReaderFeature: Feature {
   var forgetPassword: (String) throws -> Void = Keychain.remove
   package private(set) var treeError: String?
   private var subscriptions = Set<AnyCancellable>()
-  /// The reader plugins the app mounts, in order: one line mounts one plugin, and its kinds join the catalog.
-  package static let readerPlugins: [ReaderPlugin] = BuiltInKinds.plugins
-  /// The catalog of the mounted reader plugins' kinds, handed to each host's reader.
-  package let kinds: KindCatalog
-  /// The reader plugins this composition mounts.
-  package let readerPlugins: [ReaderPlugin]
-  nonisolated package static let plugins: [PluginDescriptor] = [
-    notebookPlugin, tablePlugin, scriptsPlugin, pinsPlugin, moreImagesPlugin, favoritesPlugin,
-    PreviewPlugins.promptSearch, fileSearchPlugin, logPlugin, localhostPlugin, networkPlugin, labelsPlugin,
-    dataSaverPlugin, deletePlugin, PaperAppearance.plugin,
+  /// The plugins the app mounts, in order: one line mounts one plugin. Each is one value in its own file under
+  /// `Plugins`; its kinds join the catalog in this order, and at each site the tree places its nodes in this order.
+  nonisolated package static let plugins: [Plugin] = [
+    .paperAppearance,
+    .pages,
+    .images,
+    .video,
+    .moreImageFormats,
+    .notebookPreview,
+    .tablePreview,
+    .pdf,
+    .htmlScripts,
+    .deleteWithUndo,
+    .logFollow,
+    .hostNetwork,
+    .localhost,
+    .pinnedWebsites,
+    .websiteLabels,
+    .pinnedPlaces,
+    .promptSearch,
+    .dataSaver,
+    .fileSearch,
   ]
-
-  /// Plugins given to this composition beyond its own list, placed in each host's realm with what they declare.
-  package let addedPlugins: [MobilePlugin]
+  /// The catalog of the mounted plugins' kinds, handed to each host's reader.
+  package let kinds: KindCatalog
+  /// The plugins this composition mounts: `MobileComposition.plugins`, or a test's list through the same input.
+  package let mountedPlugins: [Plugin]
 
   package lazy var composer = PluginComposer(
     runtime: runtime, placements: declaredPlacements,
@@ -318,15 +312,13 @@ struct ReaderFeature: Feature {
       }
     })
 
-  /// `readerPlugins` are the reader plugins the app mounts (`MobileComposition.readerPlugins`); `addedPlugins` are
-  /// placed in each host's realm besides the app's own.
+  /// `plugins` are the plugins the app mounts (`MobileComposition.plugins`).
   package init(
-    directory: URL, cache: URL, readerPlugins: [ReaderPlugin], addedPlugins: [MobilePlugin] = [],
+    directory: URL, cache: URL, plugins: [Plugin],
     keys: any KeyProvider = EnclaveKeys(), factory: @escaping ConnectionFactory = TransportConnection.init
   ) throws {
-    kinds = readerPlugins.catalog
-    self.readerPlugins = readerPlugins
-    self.addedPlugins = addedPlugins
+    kinds = plugins.catalog
+    mountedPlugins = plugins
     preferences = PreferenceStore(
       url: directory.appendingPathComponent("preferences.json"), initial: Preferences()
     ) { value in
@@ -449,27 +441,25 @@ struct ReaderFeature: Feature {
       self.preferences, self.pins, self.keys, self.cache, self.factory, self.attempts
     )
     let kinds = self.kinds
-    let readerPlugins = self.readerPlugins
+    let mounted = mountedPlugins
     let runtime = self.runtime
     let searchDirectory = self.searchDirectory
     let states = states
     let policy = policy
-    let addedPlugins = self.addedPlugins
     let app = MobilePluginPlace(
       host: nil, choices: choices, preferences: preferences, pins: pins, policy: policy, searchDirectory: searchDirectory,
       kinds: kinds)
-      PaperAppearance.node(enabled: choices.plugins.isEnabled(PaperAppearance.plugin))
+      mounted.place(.site(PluginSites.AppRoot.self), enabled: choices.plugins.isEnabled)
       FeatureNode("preview-formats") { PreviewFormatsFeature() }
       FeatureNode("built-in-entries") { BuiltInEntries() }
       FeatureNode("formats") { FormatFeature(kinds: kinds) }
-      MobilePlugin.moreImages(readerPlugins, kinds: kinds).node(in: app)
-      MobilePlugin.preview(.notebook, readerPlugins, kinds: kinds).node(in: app)
-      MobilePlugin.preview(.table, readerPlugins, kinds: kinds).node(in: app)
-      MobilePlugin.htmlScripts.node(in: app)
+      mounted.place(.site(MobileSites.AppFormats.self, app), enabled: choices.plugins.isEnabled)
       for host in hosts {
         let place = MobilePluginPlace(
           host: host, choices: choices, preferences: preferences, pins: pins, policy: policy,
           searchDirectory: searchDirectory, kinds: kinds)
+        // Each plugin in a host's realm by the host's choice, else the app's.
+        let enabled = { (plugin: PluginDescriptor) in choices.enabled(plugin, host: host.id) }
         FeatureNode.realm(
           host.realm,
           isolating: [
@@ -480,42 +470,29 @@ struct ReaderFeature: Feature {
             WebRoutes.self, WebUpstream.self, PinnedServices.self, ServiceLabellers.self,
           ]
         ) {
-          PaperAppearance.hostNode(enabled: choices.enabled(PaperAppearance.plugin, host: host.id))
+          mounted.place(.site(PluginSites.EachHost.self, host.id), enabled: enabled)
           FeatureNode("preview-formats") { PreviewFormatsFeature() }
           FeatureNode("formats") { FormatFeature(kinds: kinds) }
-          MobilePlugin.moreImages(readerPlugins, kinds: kinds).node(in: place)
-          MobilePlugin.preview(.notebook, readerPlugins, kinds: kinds).node(in: place)
-          MobilePlugin.preview(.table, readerPlugins, kinds: kinds).node(in: place)
-          MobilePlugin.htmlScripts.node(in: place)
-          MobilePlugin.deleteWithUndo.node(in: place)
-          MobilePlugin.logFollow.node(in: place)
-          MobilePlugin.hostNetwork.node(in: place)
+          mounted.place(.site(MobileSites.HostFormats.self, place), enabled: enabled)
           FeatureNode("direct") { RouteFeature(route: .direct) }
           FeatureNode("private-name") { RouteFeature(route: .privateName) }
           FeatureNode("file-locations") { PathResolverFeature() }
           FeatureNode("service-locations") { ServiceResolvers(preferences: preferences, profile: host) }
-          MobilePlugin.localhost.node(in: place)
-          MobilePlugin.pinnedWebsites.node(in: place)
-          MobilePlugin.websiteLabels.node(in: place)
-          MobilePlugin.pinnedPlaces.node(in: place)
-          MobilePlugin.promptSearch.node(in: place)
-          MobilePlugin.dataSaver.node(in: place)
+          mounted.place(.site(MobileSites.HostLocations.self, place), enabled: enabled)
           FeatureNode("session") {
             SessionFeature(
               profile: host, states: states, policy: policy, attempt: attempts[host.id, default: 0],
               factory: factory, pins: pins, profiles: preferences, keys: keys)
           }
           FeatureNode("files") { FileFeature(policy: policy, host: host.id, states: states) }
-          MobilePlugin.fileSearch.node(in: place)
+          mounted.place(.site(MobileSites.HostFiles.self, place), enabled: enabled)
           FeatureNode("readers") {
             ReaderFeature(
               profile: host, cache: cache, kinds: kinds, place: RealmServices(runtime: runtime, realm: host.realm, catalog: kinds),
               preferences: preferences, pins: pins)
           }
-          // Plugins the app was given beyond its own list, each with what it declares.
-          for plugin in addedPlugins { plugin.node(in: place) }
-          // Each plugin of the plugins input that runs features in a host, with its own choice for this host.
-          readerPlugins.placedFeatures(at: .host(host.id)) { choices.enabled($0, host: host.id) }
+          mounted.place(
+            .site(MobileSites.Host.self, place), .site(ReaderSite.self, .host(host.id)), enabled: enabled)
         }
       }
   }

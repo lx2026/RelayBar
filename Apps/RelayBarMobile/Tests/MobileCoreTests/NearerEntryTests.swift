@@ -52,11 +52,11 @@ private struct HostOpenFeature: Feature {
   defer { try? FileManager.default.removeItem(at: dir) }
   let demo = try DemoHost()
   let core = try MobileComposition(
-    directory: dir, cache: dir.appending(path: "cache"), readerPlugins: MobileComposition.readerPlugins, keys: DemoKeys()
+    directory: dir, cache: dir.appending(path: "cache"), plugins: MobileComposition.plugins, keys: DemoKeys()
   ) { _, _, _ in demo }
   let profile = try await demo.install(in: core)
   try core.profiles.update { prefs in
-    for plugin in MobileComposition.plugins {
+    for plugin in MobileComposition.plugins.descriptors {
       prefs.plugins.set(plugin, enabled: true)
       prefs.set(plugin, for: profile.id, enabled: true)
     }

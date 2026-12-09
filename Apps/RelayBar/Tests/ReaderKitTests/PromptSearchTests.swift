@@ -54,7 +54,7 @@ final class PromptSearchTests: XCTestCase {
     func testImagesMatchByTheirCompanionsAndPNGTextWhileThePluginIsOnAndByNameWhenItIsOff() async throws {
         let (store, catalog) = try await openSearchStore(self, try promptLibrary())
         defer { withExtendedLifetime(catalog) {} }
-        let composition = store.previews, plugin = ReaderPlugins.promptSearch
+        let composition = store.previews, plugin = PreviewPlugins.promptSearch
         try await searchAndSettle(store, "golden")
         XCTAssertEqual(names(store), ["harbor.jpg", "retriever.png"])
         XCTAssertTrue(store.searchResults.allSatisfy(\.isTextMatch))
@@ -140,7 +140,7 @@ final class PromptSearchTests: XCTestCase {
     }
 
     func testTheSharedDescriptionSaysThePluginAddsTheTextOfImages() {
-        XCTAssertEqual(ReaderPlugins.promptSearch.summary, PreviewPlugins.promptSearch.summary)
+        XCTAssertEqual(PreviewPlugins.promptSearch.summary, PreviewPlugins.promptSearch.summary)
         XCTAssertEqual(PreviewPlugins.promptSearch.summary, "Lets search find images by the words in their prompts and notes.")
     }
 
@@ -148,7 +148,7 @@ final class PromptSearchTests: XCTestCase {
         let composition = ReaderComposition(remoteSession: SessionDoubles())
         try await composition.start()
         await composition.runtime.settled()
-        let stamped = Set(composition.runtime.graph.nodes.filter { $0.plugin == ReaderPlugins.promptSearch.id }.map(\.id))
+        let stamped = Set(composition.runtime.graph.nodes.filter { $0.plugin == PreviewPlugins.promptSearch.id }.map(\.id))
         XCTAssertEqual(stamped, Self.promptSearchIDs)
         await composition.stop()
     }
@@ -174,7 +174,7 @@ final class PromptSearchTests: XCTestCase {
         try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSinceNow: 120)], ofItemAtPath: notes.path)
         let after = try FileScanner.scan(rootURL: root, rootID: rootID).photos
         XCTAssertEqual(after.first?.companions.first?.size, before.first?.companions.first?.size)
-        let kinds = KindCatalog(extensions: BuiltInKinds.plugins.map(\.shared))
+        let kinds = KindCatalog(extensions: ReaderTestHost.plugins.readerExtensions)
         XCTAssertTrue(ReaderPromptSearch.reads(try XCTUnwrap(after.first).searchFile, kinds: kinds))
         // Prompt Search's stamp is the group's: the asset's and its companions' content identifiers.
         XCTAssertNotEqual(try XCTUnwrap(before.first).searchFile.groupStamp, try XCTUnwrap(after.first).searchFile.groupStamp)

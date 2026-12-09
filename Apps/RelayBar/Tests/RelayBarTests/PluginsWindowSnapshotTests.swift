@@ -1,3 +1,5 @@
+import PreviewSupport
+import ReaderCore
 import AppKit
 import CompositionFixtures
 import CompositionUI
@@ -51,7 +53,7 @@ final class PluginsWindowSnapshotTests: XCTestCase {
                   to: directory.appendingPathComponent("relaybar-plugins-minimum-light.png"))
 
         // Both plugins on.
-        try await app.setPlugin(RelayPlugins.services, enabled: true)
+        try await app.setPlugin(PreviewPlugins.websiteLabels, enabled: true)
         await app.runtime.settled()
         try write(app, selection: nil, appearance: .aqua, to: directory.appendingPathComponent("relaybar-plugins-all-on-light.png"))
         try write(app, selection: "service-labels", appearance: .aqua,

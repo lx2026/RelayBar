@@ -86,7 +86,7 @@ enum ReaderRemoteHelper {
 
     /// The helper RelayBar runs on a host, listing as images every extension the catalog of the plugins it mounts
     /// gives the image kind, each addition included.
-    static let script = script(kinds: RelayBarComposition.readerPlugins.catalog)
+    static let script = script(kinds: RelayBarComposition.plugins.catalog)
 
     /// The helper for a catalog: its image extensions are the image kind's with every addition, as a host's files are
     /// listed; whether an addition is on is applied where a file is shown.

@@ -10,7 +10,7 @@ final class HostOffer {
     typealias Session = (host: RemoteHost, close: @MainActor () -> Void)
     private let open: @MainActor () -> Session
     private(set) var present = true
-    weak var testHost: ReaderTestHost?
+    weak var reader: ReaderComposition?
     fileprivate var withdrawals: [@MainActor () -> Void] = []
 
     /// Every session is `host`.
@@ -18,10 +18,14 @@ final class HostOffer {
     /// Each session is a new one from `open`.
     init(open: @escaping @MainActor () -> Session) { self.open = open }
 
-    func nodes(for reader: ReaderComposition) -> [FeatureNode] {
-        guard present, reader.wantsRemoteSession else { return [] }
-        let offer = self
-        return [FeatureNode("host.session") { HostOfferFeature(offer: offer) }]
+    /// RelayBar's side as a plugin of the reader's list: its contracts, placed by the reader's tree beside the session
+    /// while remote folders are shown, as RelayBar's own `readerHostSession` is, and while this side is present.
+    var plugin: Plugin {
+        Plugin(builtIn: "test-host-offer", nodes: [
+            .at(MacReaderSites.RemoteSession.self) { [self] _ in
+                if present { FeatureNode("host.session") { HostOfferFeature(offer: self) } }
+            }
+        ])
     }
 
     /// RelayBar's side goes: every remote feature stops admitting work before this returns.
@@ -29,11 +33,11 @@ final class HostOffer {
         present = false
         let current = withdrawals; withdrawals.removeAll()
         current.forEach { $0() }
-        try? testHost?.apply()
+        try? reader?.setTreeAgain()
     }
 
     /// RelayBar's side is there again; the reader's next session is a new one.
-    func restore() { present = true; try? testHost?.apply() }
+    func restore() { present = true; try? reader?.setTreeAgain() }
 
     fileprivate func session() -> Session { open() }
 }

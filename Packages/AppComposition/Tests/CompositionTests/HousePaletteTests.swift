@@ -237,7 +237,8 @@ final class HousePaletteTests: XCTestCase {
         XCTAssertNotNil(NSImage(systemSymbolName: plugin.symbol, accessibilityDescription: nil))
         // The form is read from where the tree places the plugin, never from the choice itself.
         func form(_ choices: PluginChoices) -> HouseForm {
-            PaperAppearance.form([PaperAppearance.node(enabled: choices.isEnabled(plugin))].pluginPlacements)
+            PaperAppearance.form([Plugin.paperAppearance].place(.site(PluginSites.AppRoot.self), enabled: choices.isEnabled)
+                .pluginPlacements)
         }
         var choices = PluginChoices()
         XCTAssertEqual(form(choices), .paper)

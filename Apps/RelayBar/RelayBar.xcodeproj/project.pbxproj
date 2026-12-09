@@ -43,6 +43,9 @@
 		400000000000000000000035 /* RelayBarComposition.swift in Sources */ = {isa = PBXBuildFile; fileRef = 300000000000000000000035 /* RelayBarComposition.swift */; };
 		400000000000000000000036 /* RelayPreferences.swift in Sources */ = {isa = PBXBuildFile; fileRef = 300000000000000000000036 /* RelayPreferences.swift */; };
 		40000000000000000000003A /* RelayPlugins.swift in Sources */ = {isa = PBXBuildFile; fileRef = 30000000000000000000003A /* RelayPlugins.swift */; };
+		4000000000000000000000C1 /* ReconnectOnWakePlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3000000000000000000000C1 /* ReconnectOnWakePlugin.swift */; };
+		4000000000000000000000C2 /* WebsiteLabelsPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3000000000000000000000C2 /* WebsiteLabelsPlugin.swift */; };
+		4000000000000000000000C3 /* ReaderHostSessionPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3000000000000000000000C3 /* ReaderHostSessionPlugin.swift */; };
 		40000000000000000000003B /* ReconnectOnWake.swift in Sources */ = {isa = PBXBuildFile; fileRef = 30000000000000000000003B /* ReconnectOnWake.swift */; };
 		40000000000000000000003C /* ServiceLabels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 30000000000000000000003C /* ServiceLabels.swift */; };
 		40000000000000000000003D /* StatusItemGlyph.swift in Sources */ = {isa = PBXBuildFile; fileRef = 30000000000000000000003D /* StatusItemGlyph.swift */; };
@@ -87,6 +90,9 @@
 		300000000000000000000035 /* RelayBarComposition.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RelayBarComposition.swift; sourceTree = "<group>"; };
 		300000000000000000000036 /* RelayPreferences.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RelayPreferences.swift; sourceTree = "<group>"; };
 		30000000000000000000003A /* RelayPlugins.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RelayPlugins.swift; sourceTree = "<group>"; };
+		3000000000000000000000C1 /* ReconnectOnWakePlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Plugins/ReconnectOnWakePlugin.swift; sourceTree = "<group>"; };
+		3000000000000000000000C2 /* WebsiteLabelsPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Plugins/WebsiteLabelsPlugin.swift; sourceTree = "<group>"; };
+		3000000000000000000000C3 /* ReaderHostSessionPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Plugins/ReaderHostSessionPlugin.swift; sourceTree = "<group>"; };
 		30000000000000000000003B /* ReconnectOnWake.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReconnectOnWake.swift; sourceTree = "<group>"; };
 		30000000000000000000003C /* ServiceLabels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ServiceLabels.swift; sourceTree = "<group>"; };
 		30000000000000000000003D /* StatusItemGlyph.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StatusItemGlyph.swift; sourceTree = "<group>"; };
@@ -159,6 +165,9 @@
 		300000000000000000000035 /* RelayBarComposition.swift */,
 		300000000000000000000036 /* RelayPreferences.swift */,
 				30000000000000000000003A /* RelayPlugins.swift */,
+				3000000000000000000000C1 /* ReconnectOnWakePlugin.swift */,
+				3000000000000000000000C2 /* WebsiteLabelsPlugin.swift */,
+				3000000000000000000000C3 /* ReaderHostSessionPlugin.swift */,
 				30000000000000000000003B /* ReconnectOnWake.swift */,
 				30000000000000000000003C /* ServiceLabels.swift */,
 				30000000000000000000003D /* StatusItemGlyph.swift */,
@@ -328,6 +337,9 @@
 		400000000000000000000035 /* RelayBarComposition.swift in Sources */,
 		400000000000000000000036 /* RelayPreferences.swift in Sources */,
 				40000000000000000000003A /* RelayPlugins.swift in Sources */,
+				4000000000000000000000C1 /* ReconnectOnWakePlugin.swift in Sources */,
+				4000000000000000000000C2 /* WebsiteLabelsPlugin.swift in Sources */,
+				4000000000000000000000C3 /* ReaderHostSessionPlugin.swift in Sources */,
 				40000000000000000000003B /* ReconnectOnWake.swift in Sources */,
 				40000000000000000000003C /* ServiceLabels.swift in Sources */,
 				40000000000000000000003D /* StatusItemGlyph.swift in Sources */,

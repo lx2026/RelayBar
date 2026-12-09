@@ -87,14 +87,18 @@ private func document(_ format: Format) -> ReadDocument {
     #expect(decoded == format.kind)
     #expect(BuiltInKinds.catalog.contains(format.kind), "\(format)")
   }
-  #expect(BuiltInKinds.extensions.first { $0.kinds.contains { $0.id == "notebook" } }?.plugin?.id == "notebook-preview")
-  #expect(BuiltInKinds.extensions.first { $0.kinds.contains { $0.id == "table" } }?.plugin?.id == "table-preview")
+  func plugin(giving kind: FileKindID) -> PluginDescriptor? {
+    MobileComposition.plugins.first { $0.parts(ReaderExtension.self).contains { $0.kinds.contains { $0.id == kind } } }?
+      .descriptor
+  }
+  #expect(plugin(giving: "notebook")?.id == "notebook-preview")
+  #expect(plugin(giving: "table")?.id == "table-preview")
 }
 
 /// A kind declared only in the test target reaches the catalog of the plugins it is mounted with, and the built-in
 /// catalog does not have it. No production file names it.
 @Test @MainActor func aKindDeclaredOnlyInTheTestTargetIsSeenByTheCatalog() throws {
-  let plugins = BuiltInKinds.plugins + [SampleKindPlugin.plugin]
+  let plugins = MobileComposition.plugins + [SampleKindPlugin.plugin]
   #expect(plugins.catalog.kind(forExtension: SampleKindPlugin.ext) == SampleKindPlugin.kind.id)
   #expect(plugins.catalog.facts(forName: "a." + SampleKindPlugin.ext).listGlyph == "testtube.2")
   #expect(BuiltInKinds.catalog.kind(forExtension: SampleKindPlugin.ext) == .file)
@@ -107,7 +111,7 @@ private func document(_ format: Format) -> ReadDocument {
 @Test @MainActor func everyImageListReadsMoreImageFormatsFromItsOneAddition() throws {
   let added = KindAddition.moreImages.extensions
   #expect(BuiltInKinds.moreImages == KindAddition.moreImages)
-  #expect(try BuiltInKinds.catalog.extensions(addedBy: moreImagesPlugin.id) == added)
+  #expect(try BuiltInKinds.catalog.extensions(addedBy: PreviewPlugins.moreImages.id) == added)
   #expect(placeKinds(extended: true).extensions(of: "image") == PreviewFileTypes.coreImages.union(added))
   #expect(placeKinds(extended: false).extensions(of: "image") == PreviewFileTypes.coreImages)
   let formats = FilePreviewRegistry<ReadRequest, ReadDocument>()

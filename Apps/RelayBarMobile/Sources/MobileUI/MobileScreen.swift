@@ -13,7 +13,7 @@ import SwiftUI
         let host = try DemoHost()
         let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
         core = try MobileComposition(
-          directory: folder, cache: folder.appending(path: "cache"), readerPlugins: MobileComposition.readerPlugins, keys: DemoKeys()
+          directory: folder, cache: folder.appending(path: "cache"), plugins: MobileComposition.plugins, keys: DemoKeys()
         ) {
           _, _, _ in host
         }
@@ -21,7 +21,7 @@ import SwiftUI
       } else {
         core = try MobileComposition(
           directory: .applicationSupportDirectory,
-          cache: URL.cachesDirectory.appending(path: "Documents"), readerPlugins: MobileComposition.readerPlugins)
+          cache: URL.cachesDirectory.appending(path: "Documents"), plugins: MobileComposition.plugins)
         demo = nil
       }
       error = nil

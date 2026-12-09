@@ -42,7 +42,7 @@ final class ViewerAnswersGoldenTests: XCTestCase {
     }
     configs.append(Config(name: "pdf at 40 MiB") { try await $0.setMaximumBytes("pdf", 40 << 20) })
     configs.append(Config(name: "text at 1 MiB") { try await $0.setMaximumBytes("text", 1 << 20) })
-    for plugin in [ReaderPlugins.moreImages, ReaderPlugins.notebook, ReaderPlugins.table, ReaderPlugins.promptSearch,
+    for plugin in [PreviewPlugins.moreImages, PreviewPlugins.notebook, PreviewPlugins.table, PreviewPlugins.promptSearch,
                    ReaderPlugins.comments] {
       configs.append(Config(name: "\(plugin.id) off") { try await $0.setPlugin(plugin, enabled: false) })
     }

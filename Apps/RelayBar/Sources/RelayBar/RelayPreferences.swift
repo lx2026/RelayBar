@@ -33,6 +33,6 @@ extension RelayBarPreferences {
         retryLimit = try container.decode(Int.self, forKey: .retryLimit)
         automaticallyChecksForUpdates = try container.decode(Bool.self, forKey: .automaticallyChecksForUpdates)
         plugins = (try container.decodeIfPresent(PluginChoices.self, forKey: .plugins) ?? PluginChoices())
-            .renamingFormerIDs(of: RelayPlugins.all)
+            .renamingFormerIDs(of: RelayBarComposition.plugins.descriptors)
     }
 }

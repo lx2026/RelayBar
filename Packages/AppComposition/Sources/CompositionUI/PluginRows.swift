@@ -17,7 +17,7 @@ public struct PluginRow: Identifiable, Equatable, Sendable {
 
     /// The words VoiceOver reads for the row, the switch aside: its title, On or Off, the source, the summary and status.
     public var accessibilityLabel: String {
-        [plugin.title, isOn ? "On" : "Off", source, plugin.summary, exceptions, status?.text, status?.stillInEffect]
+        [plugin.title, isOn ? "On" : "Off", source, plugin.summary, exceptions, status?.text, status?.stillInEffect, status?.notWorking]
             .compactMap { $0 }.joined(separator: ", ")
     }
 }
@@ -35,6 +35,14 @@ public struct PluginRowStatus: Equatable, Sendable {
     public let retry: String?
     /// What the plugin still does while that feature fails: "Still in effect: Saves data".
     public let stillInEffect: String?
+    /// What the plugin declares but does not do until that feature runs again:
+    /// "Not working until fixed: Renders .ipynb files (Failed: reason)".
+    public let notWorking: String?
+
+    public init(kind: Kind, text: String, retry: String?, stillInEffect: String?, notWorking: String? = nil) {
+        self.kind = kind; self.text = text; self.retry = retry; self.stillInEffect = stillInEffect
+        self.notWorking = notWorking
+    }
 
     /// A failure a person must see: drawn in ink, not muted.
     public var isTrouble: Bool { kind == .failed || kind == .stuck || kind == .refused }
@@ -97,6 +105,7 @@ extension PluginComposer {
         return PluginRowStatus(kind: state.state.rowKind,
                                text: [state.word + host, state.reason].compactMap { $0 }.joined(separator: " · "),
                                retry: state.canRetry ? node.id : nil,
-                               stillInEffect: state.isFailing ? report.stillInEffect : nil)
+                               stillInEffect: state.isFailing ? report.stillInEffect : nil,
+                               notWorking: state.isFailing ? report.notWorking : nil)
     }
 }

@@ -35,87 +35,40 @@ public struct PreviewSetting: Sendable, Identifiable, Equatable {
 /// Where the reader is mounted: this Mac's root, RelayBar's remote realm, or one host's realm on mobile.
 public enum ReaderPlace: Hashable, Sendable { case localRoot, remoteRealm, host(UUID) }
 
-/// One capability, the same value in both apps. Its kinds, the extensions it adds to other kinds, settings, checks and
-/// boards are static, read before any feature loads; its viewers, tools, actions, sources and sections come from the
-/// features it runs.
-public struct ReaderExtension: Sendable, Identifiable {
+/// Each place the reader is mounted, in either app: a plugin's nodes here run wherever the reader does, given the place.
+public enum ReaderSite: PluginSite { public typealias Environment = ReaderPlace }
+
+/// What a plugin adds to the reader before any of its nodes loads: its kinds, the extensions it adds to other kinds,
+/// its Settings > Previews rows, its checks and gallery boards. A part of a plugin (`Plugin.parts`), the same value in
+/// both apps; the viewers, tools, actions, sources and sections it gives come from its nodes at `ReaderSite`.
+public struct ReaderExtension: PluginPart, Identifiable {
     public let id: String
-    /// Switchable on the Plugins screen; nil when built in.
-    public let plugin: PluginDescriptor?
     public let settings: [PreviewSetting]
     public let kinds: [FileKindDefinition]
     /// Extensions it adds to kinds other extensions declare, on while its plugin is on.
     public let additions: [KindAddition]
     public let checks: [ReaderCheckContribution]
     public let boards: [GalleryBoardContribution]
-    /// The features it runs in each place the reader is mounted.
-    public let features: @MainActor @Sendable (ReaderPlace) -> [FeatureNode]
 
-    public init(id: String, plugin: PluginDescriptor? = nil, settings: [PreviewSetting] = [], kinds: [FileKindDefinition] = [],
-                additions: [KindAddition] = [], checks: [ReaderCheckContribution] = [], boards: [GalleryBoardContribution] = [],
-                features: @escaping @MainActor @Sendable (ReaderPlace) -> [FeatureNode] = { _ in [] }) {
-        self.id = id; self.plugin = plugin; self.settings = settings; self.kinds = kinds; self.additions = additions
-        self.checks = checks
-        self.boards = boards; self.features = features
-    }
-}
-
-/// The same extension with the app's half: its views and any action only that app has. Each app declares its list
-/// where its tree is declared; one line mounts one plugin.
-public struct ReaderPlugin: Sendable, Identifiable {
-    public let shared: ReaderExtension
-    public let appFeatures: @MainActor @Sendable (ReaderPlace) -> [FeatureNode]
-    public init(shared: ReaderExtension, appFeatures: @escaping @MainActor @Sendable (ReaderPlace) -> [FeatureNode] = { _ in [] }) {
-        self.shared = shared; self.appFeatures = appFeatures
-    }
-    public var id: String { shared.id }
-
-    /// Everything the plugin runs at `place`: the shared features, then the app's.
-    @MainActor public func features(at place: ReaderPlace) -> [FeatureNode] { shared.features(place) + appFeatures(place) }
-}
-
-public extension Array where Element == ReaderPlugin {
-    /// The catalog of every kind and addition these plugins declare, in order.
-    var catalog: KindCatalog { KindCatalog(extensions: map(\.shared)) }
-
-    /// The plugins input's own nodes at `place`: each switchable plugin that runs features there, placed with its
-    /// declarations, its features mounted while it is on. A plugin whose features the tree places itself runs none
-    /// here (its `features` are empty). The Plugins screens list what this places with no change of their own.
-    @MainActor func placedFeatures(at place: ReaderPlace, enabled: (PluginDescriptor) -> Bool) -> [FeatureNode] {
-        compactMap { plugin in
-            guard let descriptor = plugin.shared.plugin else { return nil }
-            let features = plugin.features(at: place)
-            guard !features.isEmpty else { return nil }
-            return FeatureNode.plugin(descriptor, enabled: enabled(descriptor), declares: plugin.shared.declarations) {
-                features
-            }
-        }
+    public init(id: String, settings: [PreviewSetting] = [], kinds: [FileKindDefinition] = [],
+                additions: [KindAddition] = [], checks: [ReaderCheckContribution] = [], boards: [GalleryBoardContribution] = []) {
+        self.id = id; self.settings = settings; self.kinds = kinds; self.additions = additions
+        self.checks = checks; self.boards = boards
     }
 
-    /// What the extensions of `plugin` among these declare wherever the tree places it: their kinds and the kinds
-    /// they add to. The tree passes these with the plugin's node, so a place knows them before anything loads.
-    func declarations(of plugin: PluginDescriptor) -> [PluginDeclaration] {
-        filter { $0.shared.plugin?.id == plugin.id }.flatMap(\.shared.declarations)
-    }
-}
-
-public extension ReaderExtension {
-    /// Its kinds and kind additions, as declarations of the place where its plugin is mounted.
-    var declarations: [PluginDeclaration] {
-        kinds.map { .declare(ReaderDeclarations.Kinds.self, $0.id) }
+    /// Its kinds and kind additions as a plugin declares them where it is placed, each holding from the declaration
+    /// alone, or a kind needing `viewerNode` when one is named: the node that shows it.
+    public func declarations(kindsNeed viewerNode: String? = nil) -> [PluginDeclaration] {
+        kinds.map { kind in viewerNode.map { .declare(ReaderDeclarations.Kinds.self, kind.id, needs: $0) }
+            ?? .declare(ReaderDeclarations.Kinds.self, kind.id) }
             + additions.map { .declare(ReaderDeclarations.KindAdditions.self, $0.id) }
     }
 }
 
-public extension Array where Element == ReaderExtension {
-    /// The plugin whose extension declares what a file of this name is listed as in `catalog`: the extension of its
-    /// kind, or of the addition that lists it. Nil for a kind no plugin switches. Read from the extensions' own
-    /// declarations, so the notice for a file whose plugin is off can never name another.
-    func plugin(listing name: String, in catalog: KindCatalog) -> PluginDescriptor? {
-        let facts = catalog.facts(forName: name)
-        if let addition = facts.addition {
-            return first { $0.additions.contains { $0.id == addition } }?.plugin
-        }
-        return first { $0.kinds.contains { $0.id == facts.id } }?.plugin
-    }
+public extension Array where Element == Plugin {
+    /// The catalog of every kind and addition these plugins' reader parts declare, in order.
+    var catalog: KindCatalog { KindCatalog(plugins: self) }
+
+    /// Every reader part of these plugins, in order.
+    var readerExtensions: [ReaderExtension] { flatMap { $0.parts(ReaderExtension.self) } }
 }

@@ -1,3 +1,5 @@
+import PreviewSupport
+import ReaderCore
 import AppKit
 import RemoteHostContracts
 import SwiftUI
@@ -397,7 +399,7 @@ final class ReviewAidsTests: XCTestCase {
     let root = try folder(["a.md"])
     let container = try catalog()
     let store = try await store(container, root: root)
-    try await store.previews.setPlugin(ReaderPlugins.promptSearch, enabled: false)
+    try await store.previews.setPlugin(PreviewPlugins.promptSearch, enabled: false)
     XCTAssertTrue(store.isSearchAvailable)
     var requests = store.searchFocusRequests
     store.revealSearch()

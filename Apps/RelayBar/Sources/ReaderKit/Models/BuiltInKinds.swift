@@ -86,22 +86,23 @@ public enum BuiltInKinds {
     /// More Image Formats: WebP, HEIC, GIF, TIFF and BMP read as images while its plugin is on.
     public static let moreImages = KindAddition.moreImages
 
-    /// The built-in extensions, one per viewer, each declaring its kinds and Settings > Previews rows, and More Image
-    /// Formats, which adds to the image kind.
-    public static let extensions: [ReaderExtension] = [
-        ReaderExtension(id: "image", settings: [setting("image", "Images", Int64(PreviewLimits.original), 0)], kinds: [image]),
-        ReaderExtension(id: "video", settings: [setting("video", "Video", Int64.max, 1)], kinds: [video]),
-        ReaderExtension(id: "page", settings: [
-            setting("markdown", "Markdown", Int64(PreviewLimits.document), 2),
-            setting("html", "HTML", Int64(PreviewLimits.document), 3),
-            setting("text", "Text files", Int64(PreviewLimits.document), 4),
-            setting("file", "Other files", Int64(PreviewLimits.document), 6)
-        ], kinds: [markdown, html, text, file]),
-        ReaderExtension(id: "pdf", settings: [setting("pdf", "PDF", Int64(PreviewLimits.pdf), 5)], kinds: [pdf]),
-        ReaderExtension(id: "more-images", plugin: ReaderPlugins.moreImages, additions: [moreImages])
-    ]
-    /// The built-in extensions as the plugins RelayBar mounts, in the same order.
-    public static let plugins: [ReaderPlugin] = extensions.map { ReaderPlugin(shared: $0) }
+    /// The built-in kinds, each with its Settings > Previews rows, as the reader's built-in plugins carry them
+    /// (`Plugin.images`, `.video`, `.pages`, `.pdf`).
+    public static let imagesExtension = ReaderExtension(
+        id: "image", settings: [setting("image", "Images", Int64(PreviewLimits.original), 0)], kinds: [image])
+    public static let videoExtension = ReaderExtension(id: "video", settings: [setting("video", "Video", Int64.max, 1)], kinds: [video])
+    public static let pagesExtension = ReaderExtension(id: "page", settings: [
+        setting("markdown", "Markdown", Int64(PreviewLimits.document), 2),
+        setting("html", "HTML", Int64(PreviewLimits.document), 3),
+        setting("text", "Text files", Int64(PreviewLimits.document), 4),
+        setting("file", "Other files", Int64(PreviewLimits.document), 6)
+    ], kinds: [markdown, html, text, file])
+    public static let pdfExtension = ReaderExtension(
+        id: "pdf", settings: [setting("pdf", "PDF", Int64(PreviewLimits.pdf), 5)], kinds: [pdf])
+    /// The reader extensions of the plugins RelayBar mounts, in their order: the built-in kinds and More Image Formats'
+    /// addition to the image kind.
+    public static let extensions: [ReaderExtension] = [imagesExtension, videoExtension, pagesExtension, pdfExtension,
+                                                       SharedPlugins.moreImagesExtension]
     public static let viewers: [FileViewerDefinition] = [page, imageViewer, videoViewer, pdfViewer]
 
     private static func setting(_ id: String, _ title: String, _ bytes: Int64, _ order: Int) -> PreviewSetting {

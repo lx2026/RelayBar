@@ -1,3 +1,4 @@
+import Composition
 import Foundation
 import ReaderCore
 import SwiftData
@@ -10,7 +11,7 @@ import XCTest
 /// contribute (Task 120, design §3, stage step 2); until then that check is an expected failure.
 @MainActor
 final class TestPluginMountTests: XCTestCase {
-  private func openLibrary(plugins: [ReaderPlugin], files: [String: Data]) async throws -> LibraryStore {
+  private func openLibrary(plugins: [Plugin], files: [String: Data]) async throws -> LibraryStore {
     let temporary = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     let root = temporary.appendingPathComponent("Plugin")
     addTeardownBlock { try? FileManager.default.removeItem(at: temporary) }
@@ -39,7 +40,7 @@ final class TestPluginMountTests: XCTestCase {
     let name = "notes." + SampleKindPlugin.ext
     let added = "picture." + SampleKindPlugin.addedExt
     let files = [name: Data("sample".utf8), "plain.txt": Data("text".utf8), added: Data("picture".utf8)]
-    let store = try await openLibrary(plugins: BuiltInKinds.plugins + [SampleKindPlugin.plugin], files: files)
+    let store = try await openLibrary(plugins: ReaderTestHost.plugins + [SampleKindPlugin.plugin], files: files)
     try await waitUntil(seconds: 10) { store.photos.contains { $0.name == name } }
     let file = try XCTUnwrap(store.photos.first { $0.name == name })
     XCTAssertEqual(file.kind, SampleKindPlugin.kind.id)
@@ -60,7 +61,7 @@ final class TestPluginMountTests: XCTestCase {
     }
 
     // Without the plugin in the list, the same file is another file.
-    let without = try await openLibrary(plugins: BuiltInKinds.plugins, files: files)
+    let without = try await openLibrary(plugins: ReaderTestHost.plugins, files: files)
     try await waitUntil(seconds: 10) { without.photos.contains { $0.name == name } }
     XCTAssertEqual(without.photos.first { $0.name == name }?.kind, .file)
 

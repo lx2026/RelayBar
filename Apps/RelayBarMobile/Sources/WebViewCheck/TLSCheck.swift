@@ -77,7 +77,7 @@
     let directory = URL.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: directory) }
     let core = try MobileComposition(
-      directory: directory, cache: directory.appending(path: "cache"), readerPlugins: MobileComposition.readerPlugins, keys: DemoKeys())
+      directory: directory, cache: directory.appending(path: "cache"), plugins: MobileComposition.plugins, keys: DemoKeys())
     await core.runtime.settled()
     let prefs = core.profiles
     let pool = WebRoutePool()

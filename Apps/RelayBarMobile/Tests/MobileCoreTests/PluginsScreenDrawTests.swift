@@ -26,19 +26,22 @@ enum MobileScreenTestPlugins {
     id: "mobile-screen-test-failing", title: "Failing Sample", summary: "Its feature cannot start.",
     symbol: "testtube.2", isOnByDefault: false, group: heading, position: 30)
 
-  static let plugins: [ReaderPlugin] = [
+  static let plugins: [Plugin] = [
     SampleKindPlugin.screenPlugin,
-    ReaderPlugin(shared: ReaderExtension(id: "mobile-screen-test-rival", plugin: rival) { place in
-      [FeatureNode("mobile-screen-test.rival") {
-        RivalField(id: place == .localRoot ? SampleKindPlugin.field : "\(SampleKindPlugin.field) \(place)")
-      }]
-    }),
-    ReaderPlugin(
-      shared: ReaderExtension(
-        id: "mobile-screen-test-failing", plugin: failing,
-        additions: [KindAddition(id: "mobile-screen-test-addition", kind: "image", extensions: ["mscrtst"])]
-      ) { _ in [FeatureNode("mobile-screen-test.failing") { Failing() }] }),
+    Plugin(describedBy: rival, nodes: [
+      .at(ReaderSite.self) { place in
+        [FeatureNode("mobile-screen-test.rival") {
+          RivalField(id: place == .localRoot ? SampleKindPlugin.field : "\(SampleKindPlugin.field) \(place)")
+        }]
+      }
+    ]),
+    Plugin(
+      describedBy: failing, declares: failingExtension.declarations(), parts: [failingExtension],
+      nodes: [.at(ReaderSite.self) { _ in [FeatureNode("mobile-screen-test.failing") { Failing() }] }]),
   ]
+  static let failingExtension = ReaderExtension(
+    id: "mobile-screen-test-failing",
+    additions: [KindAddition(id: "mobile-screen-test-addition", kind: "image", extensions: ["mscrtst"])])
 
   /// Gives the field the sample plugin gives in a host, under the same id.
   struct RivalField: Feature {

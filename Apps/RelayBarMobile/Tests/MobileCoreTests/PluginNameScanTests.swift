@@ -1,3 +1,5 @@
+import ReaderCore
+import PreviewSupport
 import Composition
 import CompositionFixtures
 import Foundation
@@ -13,75 +15,18 @@ private let shared = repository.appending(path: "Packages/AppComposition/Sources
 /// The app's own files beside its sources: its property list.
 private let app = repository.appending(path: "Apps/RelayBarMobile/App")
 
-/// Where the mobile app's sources name a plugin on purpose, each declaration with its reason. A key is the file and the
-/// exact declaration, `Type.member`, whose extent the scan finds by its braces; a literal adds its text.
+/// Where the mobile app's sources name a plugin on purpose, outside a plugin's own file, each declaration with its
+/// reason. A key is the file and the exact declaration, `Type.member`, whose extent the scan finds by its braces; a
+/// literal adds its text. A plugin's own file, under a `Plugins` folder, names it freely: its descriptor, id, title,
+/// declarations, settings key and nodes. The tree that places plugins names none, and no entry may allow it.
 private let allowed: [String: String] = [
-  // Each plugin's own declarations, in its own file: its descriptor, its id and title, and the plugin value that
-  // gives its nodes and what it declares.
-  "MobileCore/CompositionTree.swift:notebookPlugin": "Notebook Preview's descriptor, from the shared one",
-  "MobileCore/CompositionTree.swift:tablePlugin": "Table Preview's descriptor, from the shared one",
-  "MobileCore/CompositionTree.swift:moreImagesPlugin": "More Image Formats' descriptor, from the shared one",
-  "MobileCore/CompositionTree.swift:MobilePlugin.moreImages": "More Image Formats' plugin value",
-  "MobileCore/CompositionTree.swift:MobilePlugin.preview": "the preview plugins' values, from their shared descriptors",
-  "MobileCore/HTMLPreview.swift:scriptsPlugin": "HTML Scripts' descriptor",
-  "MobileCore/HTMLPreview.swift:scriptsPlugin:\"html-scripts\"": "HTML Scripts' id",
-  "MobileCore/HTMLPreview.swift:scriptsPlugin:\"HTML Scripts\"": "HTML Scripts' title",
-  "MobileCore/HTMLPreview.swift:MobilePlugin.htmlScripts": "HTML Scripts' plugin value",
-  "MobileCore/Registries.swift:favoritesPlugin": "Pinned Places' descriptor",
-  "MobileCore/Registries.swift:favoritesPlugin:\"favorites\"": "Pinned Places' id",
-  "MobileCore/Registries.swift:favoritesPlugin:\"Pinned Places\"": "Pinned Places' title",
-  "MobileCore/Registries.swift:MobilePlugin.pinnedPlaces": "Pinned Places' plugin value",
-  "MobileCore/Registries.swift:MobilePlugin.promptSearch": "Prompt Search's plugin value",
-  "MobileCore/Registries.swift:MobilePlugin.promptSearch:\"prompt-search\"": "the node id of Prompt Search's feature",
-  "MobileCore/TransferPolicy.swift:dataSaverPlugin": "Data Saver's descriptor",
-  "MobileCore/TransferPolicy.swift:dataSaverPlugin:\"data-saver\"": "Data Saver's id",
-  "MobileCore/TransferPolicy.swift:dataSaverPlugin:\"Data Saver\"": "Data Saver's title",
-  "MobileCore/TransferPolicy.swift:MobilePlugin.dataSaver": "Data Saver's plugin value",
-  "MobileCore/FilePlugins.swift:logPlugin": "Log Follow's descriptor",
-  "MobileCore/FilePlugins.swift:logPlugin:\"log-follow\"": "Log Follow's id",
-  "MobileCore/FilePlugins.swift:logPlugin:\"Log Follow\"": "Log Follow's title",
-  "MobileCore/FilePlugins.swift:MobilePlugin.logFollow": "Log Follow's plugin value",
-  "MobileCore/FilePlugins.swift:deletePlugin": "Delete with Undo's descriptor",
-  "MobileCore/FilePlugins.swift:deletePlugin:\"delete-undo\"": "Delete with Undo's id",
-  "MobileCore/FilePlugins.swift:deletePlugin:\"Delete with Undo\"": "Delete with Undo's title",
-  "MobileCore/FilePlugins.swift:MobilePlugin.deleteWithUndo": "Delete with Undo's plugin value",
-  "MobileCore/FileSearch.swift:fileSearchPlugin": "File Search's descriptor",
-  "MobileCore/FileSearch.swift:fileSearchPlugin:\"file-search\"": "File Search's id",
-  "MobileCore/FileSearch.swift:fileSearchPlugin:\"File Search\"": "File Search's title",
-  "MobileCore/FileSearch.swift:MobilePlugin.fileSearch": "File Search's plugin value",
-  "MobileCore/ServiceAddress.swift:localhostPlugin": "Localhost Compatibility's descriptor",
-  "MobileCore/ServiceAddress.swift:localhostPlugin:\"localhost\"": "Localhost Compatibility's id",
-  "MobileCore/ServiceAddress.swift:localhostPlugin:\"Localhost Compatibility\"": "Localhost Compatibility's title",
-  "MobileCore/ServiceAddress.swift:MobilePlugin.localhost": "Localhost Compatibility's plugin value",
-  "MobileCore/ServiceAddress.swift:pinsPlugin": "Pinned Websites' descriptor",
-  "MobileCore/ServiceAddress.swift:pinsPlugin:\"pinned-services\"": "Pinned Websites' id",
-  "MobileCore/ServiceAddress.swift:pinsPlugin:\"Pinned Websites\"": "Pinned Websites' title",
-  "MobileCore/ServiceAddress.swift:MobilePlugin.pinnedWebsites": "Pinned Websites' plugin value",
-  "MobileCore/ServiceAddress.swift:labelsPlugin": "Website Labels' descriptor, from the shared one",
-  "MobileCore/ServiceLabels.swift:MobilePlugin.websiteLabels": "Website Labels' plugin value",
-  "MobileCore/ServiceLabels.swift:MobilePlugin.websiteLabels:\"service-labels\"": "the node id of Website Labels' feature",
-  "MobileCore/ServiceApproval.swift:networkPlugin": "The Host's Network's descriptor",
-  "MobileCore/ServiceApproval.swift:networkPlugin:\"host-network\"": "The Host's Network's id",
-  "MobileCore/ServiceApproval.swift:networkPlugin:\"The Host’s Network\"": "The Host's Network's title",
-  "MobileCore/ServiceApproval.swift:MobilePlugin.hostNetwork": "The Host's Network's plugin value",
   "MobileCore/BuiltInKinds.swift:BuiltInKinds.moreImages": "More Image Formats' kind addition, listed with the reader extensions",
-  // The plugin each kind of saved data belongs to, so the Plugins screen can forget it.
-  "MobileCore/Stores.swift:PinnedPlacesSettings.owner": "pinned places belong to Pinned Places",
-  "MobileCore/Stores.swift:PinnedWebsitesSettings.owner": "pinned websites belong to Pinned Websites",
-  "MobileCore/Stores.swift:WebsiteLabelsSettings.owner": "website labels belong to Website Labels",
-  "MobileCore/Stores.swift:LocalhostSettings.owner": "localhost rules belong to Localhost Compatibility",
-  "MobileCore/Stores.swift:PromptSearchSettings.owner": "saved prompts belong to Prompt Search",
-  "MobileCore/Stores.swift:HostNetworkSettings.owner": "approved destinations belong to The Host's Network",
   // The document that saves the choices: setting one checks the plugin is one the app mounts.
   "MobileCore/Stores.swift:Preferences.set": "setting a choice reads the plugins the app mounts",
   // The place the app lists the plugins it mounts: the plugins, the reader extensions, and the tree that places them.
-  "MobileCore/CompositionTree.swift:MobileComposition.plugins": "the plugins the app mounts",
-  "MobileCore/CompositionTree.swift:MobileComposition.tree": "the tree places each plugin's nodes from its choice",
-  "MobileCore/BuiltInKinds.swift:BuiltInKinds.extensions": "the reader extensions the app mounts, each with its plugin",
-  "MobileCore/BuiltInKinds.swift:BuiltInKinds.plugins": "the reader extensions as the plugins the app mounts",
-  "MobileCore/CompositionTree.swift:MobileComposition.readerPlugins": "the reader plugins the app mounts",
-  "MobileUI/MobileScreen.swift:MobileApplication.core": "the app mounts its reader plugins",
-  "MobileCore/BuiltInKinds.swift:BuiltInKinds.extensions:\"more-images\"": "More Image Formats' reader extension id",
+  "MobileCore/CompositionTree.swift:MobileComposition.plugins": "the one list of the plugins the app mounts",
+  "MobileCore/BuiltInKinds.swift:BuiltInKinds.extensions": "the reader extensions, More Image Formats' included",
+  "MobileUI/MobileScreen.swift:MobileApplication.core": "the app mounts its plugins",
   // Words that are also an id or a title, used for something else.
   "MobileCore/CompositionTree.swift:MobileComposition.init:\"file-search\"": "the name of the search index's cache folder",
   "MobileCore/Registries.swift:BuiltInEntries.run:\"services\"": "the Websites start section's id",
@@ -114,8 +59,8 @@ private let inShared: [String: String] = [
 private let later: [String: String] = [:]
 
 @Test func outsideItsOwnDeclarationsTheListAndThePluginsScreensNoMobileCodeNamesAPlugin() throws {
-  let names = try PluginNameScan.names(of: MobileComposition.plugins, in: [sources, shared])
-  #expect(names.ids.count > 15 && names.constants.count > 10)
+  let names = try PluginNameScan.names(of: MobileComposition.plugins.descriptors, in: [sources, shared])
+  #expect(names.ids.count > 15 && names.constants.count + names.members.count > 20)
   let hits = try PluginNameScan.hits(in: sources, names: names) + PluginNameScan.hits(in: app, names: names)
   let all = allowed.merging(later) { a, _ in a }
   let unexplained = PluginNameScan.unexplained(hits, allowed: all)
@@ -128,6 +73,13 @@ private let later: [String: String] = [:]
     sharedHits, allowed: PluginNameScan.sharedAllowed.merging(inShared) { a, _ in a })
   #expect(sharedUnexplained.isEmpty, "A mobile plugin named in shared code:\n\(sharedUnexplained.joined(separator: "\n"))")
   #expect(PluginNameScan.unused(inShared, hits: sharedHits).isEmpty)
+}
+
+/// The tree names no plugin, and a plugin is constructed only in its own file, under a `Plugins` folder.
+@Test func noMobileCodeOutsideAPluginsFileConstructsAPluginAndTheTreeNamesNone() throws {
+  let found = try PluginNameScan.constructionsOutsidePluginFiles(in: sources)
+  #expect(found.isEmpty, "A plugin constructed outside its own file:\n\(found.map(\.description).joined(separator: "\n"))")
+  #expect(!allowed.keys.contains { $0.contains(":MobileComposition.tree") }, "the tree names no plugin")
 }
 
 /// A plugin for the scan's samples, standing for the app's real list.

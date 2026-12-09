@@ -339,8 +339,9 @@ public final class ReaderComposition: ObservableObject {
     /// The remote realm's id in the app's runtime.
     public var remoteRealm: String { mount.realm("remote") }
     public let files: ReaderFileFeatures
-    /// The reader's plugins, as the app mounts them: their kinds decide what every listed file is.
-    public let plugins: [ReaderPlugin]
+    /// The app's plugins, its one list: the reader places the nodes each brings to the reader's sites, and their kinds
+    /// decide what every listed file is.
+    public let plugins: [Plugin]
     /// The catalog of the plugins' kinds and additions, handed to everything that lists files.
     public let kinds: KindCatalog
     public let remoteLibrary = ReaderRemoteLibrary()
@@ -417,12 +418,12 @@ public final class ReaderComposition: ObservableObject {
         .init(id: "file", title: "Other files", extensions: ["*"], maximumBytes: Int64(PreviewLimits.document))
     ]
 
-    /// Remote folders come from RelayBar's six contracts, which the app offers through the runtime while the reader
-    /// shows them (`wantsRemoteSession`). `preferences` defaults to a document of this opening's own at `preferencesURL`.
+    /// Remote folders come from RelayBar's six contracts, offered by the node RelayBar's list places at the reader's
+    /// `MacReaderSites.RemoteSession` beside the session, while the reader shows them. `preferences` defaults to a document of this opening's own at `preferencesURL`.
     /// `pluginChoices` publishes the app's plugin choices, the current ones first; without it every plugin is as by default.
     /// `runtime` is the app's; the reader's features hang under the node at `path` of its tree, at the root for nil.
-    /// `plugins` is the app's mounting list (`RelayBarComposition.readerPlugins`).
-    public init(runtime: FeatureRuntime, at path: String?, plugins: [ReaderPlugin],
+    /// `plugins` is the app's list (`RelayBarComposition.plugins`).
+    public init(runtime: FeatureRuntime, at path: String?, plugins: [Plugin],
                 preferences: ReaderPreferences? = nil, preferencesURL: URL? = nil,
                 pluginChoices: AnyPublisher<PluginChoices, Never>? = nil,
                 fileFeatures: ReaderFileFeatures? = nil, mediaFeatures: ReaderMediaFeatures? = nil,
@@ -430,7 +431,7 @@ public final class ReaderComposition: ObservableObject {
         self.runtime = runtime
         mount = runtime.mount(at: path)
         self.plugins = plugins
-        let kinds = KindCatalog(extensions: plugins.map(\.shared))
+        let kinds = plugins.catalog
         self.kinds = kinds
         files = fileFeatures ?? ReaderFileFeatures()
         library = libraryFeatures ?? ReaderLibraryFeatures()
@@ -544,11 +545,11 @@ public final class ReaderComposition: ObservableObject {
         let additionalFeatures: [FeatureNode]
     }
 
-    /// Thumbnails, metadata, the enabled preview formats and the plugins' nodes, More Image Formats, Notebook Preview,
-    /// Table Preview, Prompt Search, then each plugin of the plugins input that runs features there: the same nodes at
-    /// the root (this Mac) and inside the remote realm (RelayBar). Without parts, only the plugins' nodes.
+    /// Thumbnails, metadata, the enabled preview formats, then the nodes each plugin of the app's list brings beside
+    /// a place's formats and wherever the reader runs: the same nodes at the root (this Mac) and inside the remote
+    /// realm (RelayBar). Without parts, only the plugins' nodes.
     @MainActor @FeatureTreeBuilder
-    static func mediaNodes(_ plugins: PluginChoices, readerPlugins: [ReaderPlugin], kinds: KindCatalog,
+    static func mediaNodes(_ choices: PluginChoices, plugins: [Plugin], kinds: KindCatalog,
                            parts: TreeParts?, at place: ReaderPlace) -> [FeatureNode] {
         if let parts {
             let operations = parts.operations, registries = parts.registries
@@ -558,26 +559,8 @@ public final class ReaderComposition: ObservableObject {
             FeatureNode("search") { LibrarySearchFeature() }
             previewNodes(parts.document, kinds: kinds)
         }
-        FeatureNode.plugin(ReaderPlugins.moreImages, enabled: plugins.isEnabled(ReaderPlugins.moreImages),
-                           declares: readerPlugins.declarations(of: ReaderPlugins.moreImages)) {
-            FeatureNode("preview.more-images") { [kinds] in MoreImageFormatsFeature(kinds: kinds) }
-        }
-        // Notebooks and tables, each rendered while its plugin is on (Notebook Preview, Table Preview). The file keeps
-        // the kind it had before Task 116, a notebook another file and a table text, and is read with that kind's
-        // limit; it renders only if its bytes are within `StructuredPreview.limit` and the page accepts them, else it
-        // reads as text, as before. With that kind off in Settings the file has no preview, as before.
-        for format in [(plugin: ReaderPlugins.notebook, feature: "preview.notebook", extensions: PreviewFileTypes.notebook),
-                       (plugin: ReaderPlugins.table, feature: "preview.table", extensions: PreviewFileTypes.table)] {
-            let id = format.plugin.id, extensions = format.extensions
-            FeatureNode.plugin(format.plugin, enabled: plugins.isEnabled(format.plugin),
-                               declares: extensions.sorted().map { .declare(ReaderDeclarations.Rendered.self, $0) }) {
-                FeatureNode(format.feature) { StructuredPreviewPlugin(id: id, extensions: extensions) }
-            }
-        }
-        FeatureNode.plugin(ReaderPlugins.promptSearch, enabled: plugins.isEnabled(ReaderPlugins.promptSearch)) {
-            FeatureNode("prompt-search") { [kinds] in PromptSearchFeature(kinds: kinds) }
-        }
-        readerPlugins.placedFeatures(at: place, enabled: plugins.isEnabled)
+        plugins.place(.site(MacReaderSites.Formats.self, ReaderFormatsSite(place: place, kinds: kinds)),
+                      .site(ReaderSite.self, place), enabled: choices.isEnabled)
     }
 
     /// The preview formats Settings > Previews has on.
@@ -603,9 +586,9 @@ public final class ReaderComposition: ObservableObject {
     /// The reader's places for each plugin as they will be when it is mounted under the node at `path`: what an app's
     /// Plugins screen lists for the reader while no reader runs, read from the reader's own tree function.
     @MainActor
-    public static func declaredPlacements(_ plugins: PluginChoices, readerPlugins: [ReaderPlugin],
+    public static func declaredPlacements(_ choices: PluginChoices, plugins: [Plugin],
                                           at path: String?) -> [PluginPlacement] {
-        tree(plugins, readerPlugins: readerPlugins, kinds: readerPlugins.catalog, parts: nil).pluginPlacements.map { placement in
+        tree(choices, plugins: plugins, kinds: plugins.catalog, parts: nil).pluginPlacements.map { placement in
             PluginPlacement(plugin: placement.plugin, realm: placement.realm.map { realm in path.map { "\($0)/\(realm)" } ?? realm },
                             isEnabled: placement.isEnabled, isActive: placement.isActive,
                             declarations: placement.declarations)
@@ -615,7 +598,7 @@ public final class ReaderComposition: ObservableObject {
     /// The whole tree, decided in one place from the plugin choices and, for the running reader, its parts: the
     /// preference document, whether the catalog is open, and what each feature is built from.
     @MainActor @FeatureTreeBuilder
-    static func tree(_ plugins: PluginChoices, readerPlugins: [ReaderPlugin], kinds: KindCatalog,
+    static func tree(_ choices: PluginChoices, plugins: [Plugin], kinds: KindCatalog,
                      parts: TreeParts?) -> [FeatureNode] {
         if let parts {
             let files = parts.files, library = parts.library, player = parts.player, owner = parts.owner
@@ -636,19 +619,17 @@ public final class ReaderComposition: ObservableObject {
                 FeatureNode("search.pdf") { PDFTextFeature() }
             }
         }
-        FeatureNode.plugin(ReaderPlugins.comments, enabled: plugins.isEnabled(ReaderPlugins.comments),
-                           declares: [.declare(ReaderDeclarations.Comments.self, true)]) {
-            if let storage = parts?.storage {
-                FeatureNode("comments") { CommentsFeature(makeStorage: storage) }
-            }
-        }
-        mediaNodes(plugins, readerPlugins: readerPlugins, kinds: kinds, parts: parts, at: .localRoot)
+        plugins.place(.site(MacReaderSites.Documents.self, ReaderDocumentsSite(place: .localRoot, commentStorage: parts?.storage)),
+                      enabled: choices.isEnabled)
+        mediaNodes(choices, plugins: plugins, kinds: kinds, parts: parts, at: .localRoot)
 
         if let parts {
             let link = parts.link
             if let sessionFixture = parts.sessionFixture {
                 sessionFixture
             } else if parts.document.display.showsRemoteFolders {
+                // RelayBar's contracts, from the node its list places here, come and go with the session that needs them.
+                plugins.place(.site(MacReaderSites.RemoteSession.self), enabled: choices.isEnabled)
                 FeatureNode("relay.link") { [kinds] in RemoteSessionFeature(link: link, kinds: kinds) }
             }
         }
@@ -656,16 +637,14 @@ public final class ReaderComposition: ObservableObject {
             if parts != nil {
                 FeatureNode("source") { RemoteSourceFeature() }
             }
-            mediaNodes(plugins, readerPlugins: readerPlugins, kinds: kinds, parts: parts, at: .remoteRealm)
+            mediaNodes(choices, plugins: plugins, kinds: kinds, parts: parts, at: .remoteRealm)
             if let operations = parts?.operations {
                 FeatureNode("metadata-helper") { HelperMetadataFeature(operations: operations) }
                 FeatureNode("originals") { OriginalsFeature() }
                 FeatureNode("library") { RemoteLibraryFeature() }
             }
-            FeatureNode.plugin(ReaderPlugins.comments, enabled: plugins.isEnabled(ReaderPlugins.comments),
-                               declares: [.declare(ReaderDeclarations.Comments.self, true)]) {
-                FeatureNode("comments") { RemoteCommentsFeature() }
-            }
+            plugins.place(.site(MacReaderSites.Documents.self, ReaderDocumentsSite(place: .remoteRealm, commentStorage: nil)),
+                          enabled: choices.isEnabled)
             if parts != nil {
                 FeatureNode("delete") { RemoteDeleteFeature() }
                 FeatureNode("archive") { RemoteArchiveFeature() }
@@ -677,34 +656,23 @@ public final class ReaderComposition: ObservableObject {
 
     /// The running reader's tree from the preference document.
     private func tree(_ document: ReaderPreferenceDocument) -> [FeatureNode] {
-        Self.tree(pluginChoices, readerPlugins: plugins, kinds: kinds, parts: TreeParts(
+        Self.tree(pluginChoices, plugins: plugins, kinds: kinds, parts: TreeParts(
             document: document, library: library, files: files, operations: media.operations, registries: registries,
             player: playback, owner: documentOwner, storage: commentStorage, link: link, sessionFixture: sessionFixture,
             additionalFeatures: additionalFeatures))
     }
 
-    /// Whether the reader asks for a session with RelayBar's remote files: from `start()` until `stop()`, while remote
-    /// folders are shown. The app offers its contracts while this is true, and sets its tree again each time it changes
-    /// (`remoteSessionWants`).
-    public private(set) var wantsRemoteSession = false {
-        didSet { if wantsRemoteSession != oldValue { sessionWants.send(wantsRemoteSession) } }
-    }
-    private let sessionWants = PassthroughSubject<Bool, Never>()
-
-    /// Publishes `wantsRemoteSession` after each change, once the new value is in place.
-    public var remoteSessionWants: AnyPublisher<Bool, Never> { sessionWants.eraseToAnyPublisher() }
-
-    /// Sets the reader's subtree from the current state. Cheap when nothing changed; never after `stop()` begins. The
-    /// app's contracts come before the session that needs them and go after it.
+    /// Sets the reader's subtree from the current state. Cheap when nothing changed; never after `stop()` begins.
+    /// RelayBar's contracts are in this subtree beside the session that needs them, so they come and go with it.
     private func reconfigure(_ document: ReaderPreferenceDocument? = nil) throws {
         guard !closing else { throw CancellationError() }
         let document = document ?? preferences.store.value
-        let wants = sessionFixture == nil && document.display.showsRemoteFolders
         link.setHidden(sessionFixture == nil && !document.display.showsRemoteFolders)
-        if wants { wantsRemoteSession = true }
         try mount.set(tree(document).excluding(excluded))
-        if !wants { wantsRemoteSession = false }
     }
+
+    /// Sets the reader's subtree again from the current state, for fixtures whose plugins' nodes changed.
+    func setTreeAgain() throws { try reconfigure() }
 
     private func apply() async throws {
         try reconfigure()
@@ -965,10 +933,8 @@ public final class ReaderComposition: ObservableObject {
         stopDocument(); clearPlayback()
         let document = documentRetirement, playback = playbackRetirement
         let task = Task {
-            // The reader's subtree goes first, then RelayBar's session, which the runtime closes once nothing uses it.
+            // The reader's subtree goes, RelayBar's session in it, which the runtime closes once nothing uses it.
             let unfinished = await mount.unmount(within: .seconds(20))
-            wantsRemoteSession = false
-            _ = await runtime.settled(within: .seconds(20))
             for status in unfinished { NSLog("Reader: %@ did not finish unloading: %@", status.id, "\(status.phase)") }
             await document?.value; await playback?.value
             started = false

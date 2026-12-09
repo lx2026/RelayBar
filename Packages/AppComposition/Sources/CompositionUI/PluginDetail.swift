@@ -92,15 +92,22 @@ public struct PluginDetail: View {
     }
 }
 
-/// What the plugin still does in a place while one of its features there fails: "Still in effect: Saves data".
+/// What the plugin still does in a place while one of its features there fails, "Still in effect: Saves data", and
+/// what it declares there but does not do until the feature it needs runs again.
 private struct StillInEffect: View {
     let report: PluginReport
     let realm: String?
 
     var body: some View {
-        if let place = report.places.first(where: { $0.realm == realm }), !place.failing.isEmpty, !place.inEffect.isEmpty {
-            Text("Still in effect: " + place.inEffect.map(\.text).joined(separator: ", "))
-                .font(.footnote).foregroundStyle(HouseColor.muted).textSelection(.enabled)
+        if let place = report.places.first(where: { $0.realm == realm }), !place.failing.isEmpty {
+            if !place.inEffect.isEmpty {
+                Text("Still in effect: " + place.inEffect.map(\.text).joined(separator: ", "))
+                    .font(.footnote).foregroundStyle(HouseColor.muted).textSelection(.enabled)
+            }
+            if !place.notWorking.isEmpty {
+                Text("Not working until fixed: " + place.notWorking.map(\.text).joined(separator: ", "))
+                    .font(.footnote).foregroundStyle(HouseColor.muted).textSelection(.enabled)
+            }
         }
     }
 }

@@ -5,7 +5,7 @@ import Testing
 @testable import MobileCore
 
 /// The test-only plugin mounted through the mobile app's own reader plugins input, as the app mounts its list
-/// (`MobileComposition.readerPlugins`): a host's file of its kind is listed with the plugin's icon, the way a folder
+/// (`MobileComposition.plugins`): a host's file of its kind is listed with the plugin's icon, the way a folder
 /// row asks the reader. Opening it in the plugin's own viewer needs the stage to take viewers that plugins contribute
 /// (Task 120, design §3, stage step 2); until then that check is a known issue.
 @Test(.timeLimit(.minutes(1))) @MainActor func aTestOnlyPluginMountedThroughThePluginsInputListsItsKind() async throws {
@@ -15,7 +15,7 @@ import Testing
   let demo = try DemoHost(extra: [path: Data("sample".utf8)])
   let core = try MobileComposition(
     directory: directory, cache: directory.appending(path: "cache"),
-    readerPlugins: MobileComposition.readerPlugins + [SampleKindPlugin.plugin], keys: DemoKeys()
+    plugins: MobileComposition.plugins + [SampleKindPlugin.plugin], keys: DemoKeys()
   ) { _, _, _ in demo }
   let profile = try await demo.install(in: core)
   let demand = core.demand
@@ -52,7 +52,7 @@ import Testing
   let demo = try DemoHost(extra: [path: Data("sample text".utf8)])
   let core = try MobileComposition(
     directory: directory, cache: directory.appending(path: "cache"),
-    readerPlugins: MobileComposition.readerPlugins + [SampleKindPlugin.textPlugin], keys: DemoKeys()
+    plugins: MobileComposition.plugins + [SampleKindPlugin.textPlugin], keys: DemoKeys()
   ) { _, _, _ in demo }
   let profile = try await demo.install(in: core)
   let readers = core.runtime.port(Readers.self, realm: profile.realm)

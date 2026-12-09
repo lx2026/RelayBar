@@ -15,12 +15,12 @@ enum SampleKindPlugin {
   /// An extension the plugin adds to the image kind, as More Image Formats adds its own: built in, so always on.
   static let addedExt = "smpx"
   static let addition = KindAddition(id: "test-sample-addition", kind: "image", extensions: [addedExt])
-  static let plugin = ReaderPlugin(shared: ReaderExtension(id: "test-sample", kinds: [kind], additions: [addition]))
+  static let plugin = Plugin(builtIn: "test-sample", parts: [ReaderExtension(id: "test-sample", kinds: [kind], additions: [addition])])
   /// An extension a second test-only plugin adds to the text kind, always on: a file of it opens as text only where
   /// the reader asks the catalog of the plugins it mounts.
   static let textExt = "smpt"
-  static let textPlugin = ReaderPlugin(shared: ReaderExtension(
-    id: "test-sample-text", additions: [KindAddition(id: "test-sample-text", kind: "text", extensions: [textExt])]))
+  static let textPlugin = Plugin(builtIn: "test-sample-text", parts: [ReaderExtension(
+    id: "test-sample-text", additions: [KindAddition(id: "test-sample-text", kind: "text", extensions: [textExt])])])
 
   /// A switchable plugin of the test target, mounted through the same plugins input: a feature of its own in each
   /// place the reader runs, offering a typing field. The Plugins screens list it, with what it offers, from the
@@ -29,11 +29,12 @@ enum SampleKindPlugin {
     id: "test-sample-switch", title: "Sample Switch", summary: "A plugin only the tests define.", symbol: "testtube.2",
     isOnByDefault: true, group: PluginHeading(title: "Tests", position: 100), position: 10)
   static let field = "test-sample-field"
-  static let screenPlugin = ReaderPlugin(
-    shared: ReaderExtension(id: "test-sample-screen", plugin: switchable) { place in
+  static let screenPlugin = Plugin(describedBy: switchable, nodes: [
+    .at(ReaderSite.self) { place in
       // One field per place: the key is seen from nested places, so each gives its own id.
       [FeatureNode("test-sample.field") { SampleField(id: place == .localRoot ? field : "\(field) \(place)") }]
-    })
+    }
+  ])
 
   /// The production sources that name the plugin, its kind or its extension; empty when none does.
   static func productionFilesNamingIt(sources: URL) throws -> [String] {

@@ -1,3 +1,5 @@
+import PreviewSupport
+import ReaderCore
 import AppKit
 import AVFoundation
 import CompositionFixtures
@@ -170,8 +172,8 @@ final class ViewerPictureTests: XCTestCase {
       }
     }
     // With Notebook Preview and Table Preview off, each reads as text as it did before Task 116.
-    try await store.previews.setPlugin(ReaderPlugins.notebook, enabled: false)
-    try await store.previews.setPlugin(ReaderPlugins.table, enabled: false)
+    try await store.previews.setPlugin(PreviewPlugins.notebook, enabled: false)
+    try await store.previews.setPlugin(PreviewPlugins.table, enabled: false)
     for (suffix, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
       window.appearance = NSAppearance(named: appearance)
       for file in Self.files where ["notebook", "table"].contains(file.picture) {

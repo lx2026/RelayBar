@@ -97,19 +97,19 @@ package enum BuiltInKinds {
 
   // MARK: Extensions and the catalog
 
-  /// The built-in extensions: one per viewer, Notebook Preview and Table Preview with their plugins, and More Image
-  /// Formats, which adds to the image kind.
+  /// The built-in extensions, each a part of its plugin (`Plugins`): one per viewer, Notebook Preview's and Table
+  /// Preview's kinds, and More Image Formats' addition to the image kind, the same value as on the Mac.
+  package static let pageExtension = ReaderExtension(id: "page", kinds: [markdown, text, json, html])
+  package static let imageExtension = ReaderExtension(id: "image", kinds: [image])
+  package static let videoExtension = ReaderExtension(id: "video", kinds: [video])
+  package static let notebookExtension = ReaderExtension(id: "notebook", kinds: [notebook])
+  package static let tableExtension = ReaderExtension(id: "table", kinds: [table])
+  package static let pdfExtension = ReaderExtension(id: "pdf", kinds: [pdf])
+  /// Every built-in extension, in the catalog's order.
   package static let extensions: [ReaderExtension] = [
-    ReaderExtension(id: "page", kinds: [markdown, text, json, html]),
-    ReaderExtension(id: "image", kinds: [image]),
-    ReaderExtension(id: "video", kinds: [video]),
-    ReaderExtension(id: "notebook", plugin: PreviewPlugins.notebook, kinds: [notebook]),
-    ReaderExtension(id: "table", plugin: PreviewPlugins.table, kinds: [table]),
-    ReaderExtension(id: "pdf", kinds: [pdf]),
-    ReaderExtension(id: "more-images", plugin: PreviewPlugins.moreImages, additions: [moreImages]),
+    pageExtension, imageExtension, videoExtension, notebookExtension, tableExtension, pdfExtension,
+    SharedPlugins.moreImagesExtension,
   ]
-  /// The built-in extensions as the plugins the mobile reader mounts, in the same order.
-  package static let plugins: [ReaderPlugin] = extensions.map { ReaderPlugin(shared: $0) }
   static let viewers: [FileViewerDefinition] = [pageViewer, imageViewer, videoViewer, pdfViewer]
 
   /// The most of an image a page's asset may read: the image viewer's own limit.

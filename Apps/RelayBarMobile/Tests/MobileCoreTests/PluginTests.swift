@@ -1,3 +1,5 @@
+import ReaderCore
+import PreviewSupport
 import Composition
 import Foundation
 import Testing
@@ -7,19 +9,19 @@ import Testing
 @Test func choicesPersistOnlyCatalogKeysAndPreserveOtherOverrides() throws {
   var prefs = Preferences()
   let host = UUID()
-  let ids = Set(MobileComposition.plugins.map(\.id))
+  let ids = Set(MobileComposition.plugins.descriptors.map(\.id))
   #expect(ids.count == 15)
   #expect(
-    MobileComposition.plugins.filter { !$0.isOnByDefault }.map(\.id).sorted()
+    MobileComposition.plugins.descriptors.filter { !$0.isOnByDefault }.map(\.id).sorted()
       == [deletePlugin.id, networkPlugin.id, logPlugin.id, labelsPlugin.id].sorted())
-  for plugin in MobileComposition.plugins {
+  for plugin in MobileComposition.plugins.descriptors {
     prefs.plugins.set(plugin, enabled: !plugin.isOnByDefault)
     prefs.set(plugin, for: host, enabled: plugin.isOnByDefault)
   }
   let copy = try JSONDecoder().decode(Preferences.self, from: JSONEncoder().encode(prefs))
   #expect(Set(copy.plugins.overrides.keys) == ids)
   #expect(Set(copy.hostPlugins![host]!.overrides.keys) == ids)
-  for plugin in MobileComposition.plugins {
+  for plugin in MobileComposition.plugins.descriptors {
     #expect(copy.enabled(plugin, host: host) == plugin.isOnByDefault)
     prefs.set(plugin, for: host, enabled: nil)
     #expect(prefs.enabled(plugin, host: host) != plugin.isOnByDefault)
@@ -39,12 +41,12 @@ import Testing
   prefs.set(stale, for: host, enabled: false, listed: [stale])
   #expect(prefs.hostPlugins?[host]?.overrides == [stale.id: false])
   // The screen lists a plugin added through the reader plugins input: its choice is kept, the stale one dropped.
-  prefs.set(added, for: host, enabled: true, listed: MobileComposition.plugins + [added])
+  prefs.set(added, for: host, enabled: true, listed: MobileComposition.plugins.descriptors + [added])
   #expect(prefs.hostPlugins?[host]?.overrides == [added.id: true])
-  prefs.set(notebookPlugin, for: host, enabled: false, listed: MobileComposition.plugins + [added])
-  #expect(prefs.hostPlugins?[host]?.overrides == [added.id: true, notebookPlugin.id: false])
-  prefs.set(added, for: host, enabled: nil, listed: MobileComposition.plugins + [added])
-  prefs.set(notebookPlugin, for: host, enabled: nil)
+  prefs.set(PreviewPlugins.notebook, for: host, enabled: false, listed: MobileComposition.plugins.descriptors + [added])
+  #expect(prefs.hostPlugins?[host]?.overrides == [added.id: true, PreviewPlugins.notebook.id: false])
+  prefs.set(added, for: host, enabled: nil, listed: MobileComposition.plugins.descriptors + [added])
+  prefs.set(PreviewPlugins.notebook, for: host, enabled: nil)
   #expect(prefs.hostPlugins?[host] == nil)
 }
 
@@ -59,14 +61,14 @@ import Testing
   prefs.remember(endpoint, host: host.id)
   let leaf = CertificateInfo(subject: "Dashboard", fingerprint: "01")
   prefs.pin(leaf, host: host.id, endpoint: endpoint)
-  prefs.set(notebookPlugin, for: host.id, enabled: false)
+  prefs.set(PreviewPlugins.notebook, for: host.id, enabled: false)
   let copy = try JSONDecoder().decode(Preferences.self, from: JSONEncoder().encode(prefs))
   #expect(copy.destinations?[host.id] == [endpoint])
   #expect(copy.destinations?[other] == nil)
   #expect(copy.serviceTabs?[host.id]?.first?.destination == endpoint.name)
   #expect(copy.serviceTabs?[host.id]?.first?.path == "/log")
-  #expect(!copy.enabled(notebookPlugin, host: host.id))
-  #expect(copy.enabled(notebookPlugin, host: other))
+  #expect(!copy.enabled(PreviewPlugins.notebook, host: host.id))
+  #expect(copy.enabled(PreviewPlugins.notebook, host: other))
   #expect(copy.certificateDecision(leaf, host: host.id, endpoint: endpoint) == .accept)
   #expect(
     copy.certificateDecision(

@@ -1,3 +1,4 @@
+import ReaderCore
 import Composition
 @testable import CompositionUI
 import HouseStyle
@@ -37,7 +38,7 @@ final class PluginsScreenTests: XCTestCase {
                        shared.sorted(by: PluginComposer.declaredOrder).map(\.id))
         XCTAssertEqual(shared.sorted(by: PluginComposer.declaredOrder).map(\.id),
                        ["notebook-preview", "table-preview", "more-images", "prompt-search", "service-labels", "paper"])
-        XCTAssertNil(composer.row(RelayPlugins.comments, hostRealms: nil, realmTitle: { $0 }).status?.text,
+        XCTAssertNil(composer.row(ReaderPlugins.comments, hostRealms: nil, realmTitle: { $0 }).status?.text,
                      "a reader plugin has no feature to report before the reader runs")
     }
 
@@ -46,7 +47,7 @@ final class PluginsScreenTests: XCTestCase {
         addTeardownBlock { await fixture.close() }
         let app = fixture.app
         await app.start()
-        for plugin in RelayPlugins.all { try await app.setPlugin(plugin, enabled: true) }
+        for plugin in RelayBarComposition.plugins.descriptors { try await app.setPlugin(plugin, enabled: true) }
         await app.startReaderClosed()
         await app.runtime.settled()
         let composer = app.makePluginComposer()
@@ -95,13 +96,13 @@ final class PluginsScreenTests: XCTestCase {
         await app.start()
         await app.startReaderClosed()
         await app.runtime.settled()
-        let reader = Set(RelayPlugins.all.map(\.id)).subtracting(["recovery", "service-labels", "paper"])
+        let reader = Set(RelayBarComposition.plugins.descriptors.map(\.id)).subtracting(["recovery", "service-labels", "paper"])
         func shape(_ placements: [PluginPlacement]) -> [String] {
             placements.filter { reader.contains($0.plugin.id) }
                 .map { "\($0.realm ?? "-")#\($0.plugin.id) on:\($0.isEnabled) \($0.declarations.count)" }
         }
         let declared = ReaderComposition.declaredPlacements(app.preferences.value.plugins,
-                                                            readerPlugins: RelayBarComposition.readerPlugins,
+                                                            plugins: RelayBarComposition.plugins,
                                                             at: RelayBarComposition.readerID)
         XCTAssertEqual(shape(declared), shape(app.runtime.placements))
         XCTAssertFalse(shape(declared).isEmpty)

@@ -1,3 +1,4 @@
+import ReaderCore
 import Composition
 import Foundation
 import HouseStyle
@@ -58,7 +59,7 @@ private func jsonFile(_ text: String) -> CachedFile {
   defer { try? FileManager.default.removeItem(at: directory) }
   let demo = try DemoHost()
   let cache = directory.appending(path: "cache")
-  let core = try MobileComposition(directory: directory, cache: cache, readerPlugins: MobileComposition.readerPlugins, keys: DemoKeys()) { _, _, _ in demo }
+  let core = try MobileComposition(directory: directory, cache: cache, plugins: MobileComposition.plugins, keys: DemoKeys()) { _, _, _ in demo }
   var forgotten: [String] = []
   core.forgetPassword = { forgotten.append($0) }
   let profile = try await demo.install(in: core)
@@ -69,8 +70,8 @@ private func jsonFile(_ text: String) -> CachedFile {
   try prefs.update {
     $0.hosts.append(other)
     $0.togglePin(Place(path: "/srv/keep", directory: true), host: other.id)
-    $0.set(tablePlugin, for: profile.id, enabled: false)
-    $0.set(tablePlugin, for: other.id, enabled: false)
+    $0.set(PreviewPlugins.table, for: profile.id, enabled: false)
+    $0.set(PreviewPlugins.table, for: other.id, enabled: false)
     $0.open(ServiceAddress(port: 6006), host: profile.id)
   }
   let demand = core.demand

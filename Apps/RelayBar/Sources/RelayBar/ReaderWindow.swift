@@ -196,7 +196,7 @@ final class ReaderSession {
     /// `preferences` are the app's for its whole run; `pluginChoices` publishes the app's plugin choices, which the
     /// reader's plugins are among; `plugins` are the reader plugins the app mounts. Remote folders come from the
     /// contracts the app offers while the reader asks for a session.
-    init(runtime: FeatureRuntime, at path: String, plugins: [ReaderPlugin], storage: ReaderStorage, preferences: ReaderPreferences,
+    init(runtime: FeatureRuntime, at path: String, plugins: [Plugin], storage: ReaderStorage, preferences: ReaderPreferences,
          pluginChoices: AnyPublisher<PluginChoices, Never>) throws {
         container = try storage.openCatalog()
         composition = ReaderComposition(runtime: runtime, at: path, plugins: plugins, preferences: preferences,

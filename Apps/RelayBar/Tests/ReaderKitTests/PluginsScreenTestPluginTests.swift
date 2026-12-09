@@ -14,13 +14,13 @@ final class PluginsScreenTestPluginTests: XCTestCase {
   func testATestOnlyPluginIsOnTheScreenWithItsOffersWithNoChangeToAnyScreen() async throws {
     let preferences = FileManager.default.temporaryDirectory.appendingPathComponent("screen-\(UUID()).json")
     defer { try? FileManager.default.removeItem(at: preferences) }
-    let plugins = BuiltInKinds.plugins + [SampleKindPlugin.screenPlugin]
+    let plugins = ReaderTestHost.plugins + [SampleKindPlugin.screenPlugin]
     let runtime = FeatureRuntime()
     let reader = ReaderComposition(runtime: runtime, at: nil, plugins: plugins, preferencesURL: preferences,
                                    pluginChoices: Just(PluginChoices()).eraseToAnyPublisher())
     reader.sessionFixture = SessionDoubles().node
     let composer = PluginComposer(
-      runtime: runtime, placements: ReaderComposition.declaredPlacements(PluginChoices(), readerPlugins: plugins, at: nil),
+      runtime: runtime, placements: ReaderComposition.declaredPlacements(PluginChoices(), plugins: plugins, at: nil),
       isEnabled: { $0.isOnByDefault }, setEnabled: { _, _ in })
     let plugin = SampleKindPlugin.switchable
 

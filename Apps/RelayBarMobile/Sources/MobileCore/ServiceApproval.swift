@@ -7,10 +7,6 @@ import RelayWebRoutes
 import Security
 import WebKit
 
-package let networkPlugin = PluginDescriptor(
-  id: "host-network", title: "The Host’s Network",
-  summary: "Open other machines the host can reach.", symbol: "network", isOnByDefault: false,
-  group: .network, position: 20)
 
 package struct Destination: Codable, Hashable, Sendable {
   package let name: String
@@ -224,12 +220,3 @@ struct NetworkFeature: Feature {
   }
 }
 
-extension MobilePlugin {
-  /// The Host's Network: websites on other machines the host can reach open through the host.
-  static let hostNetwork = MobilePlugin(
-    networkPlugin, declares: [.declare(MobileDeclarations.ReachesOtherMachines.self, true)]
-  ) { place in
-    guard let host = place.host else { return [] }
-    return [FeatureNode("routes.network") { NetworkFeature(profile: host, preferences: place.preferences) }]
-  }
-}

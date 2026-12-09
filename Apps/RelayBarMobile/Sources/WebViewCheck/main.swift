@@ -157,7 +157,7 @@
     defer { try? FileManager.default.removeItem(at: root) }
     let demo = try DemoHost()
     let core = try MobileComposition(
-      directory: root, cache: root.appending(path: "cache"), readerPlugins: MobileComposition.readerPlugins, keys: DemoKeys()
+      directory: root, cache: root.appending(path: "cache"), plugins: MobileComposition.plugins, keys: DemoKeys()
     ) { _, _, _ in demo }
     let host = try await demo.install(in: core)
     let prefs = core.profiles

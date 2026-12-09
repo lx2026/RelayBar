@@ -252,7 +252,7 @@ final class VisualSnapshotHarness: XCTestCase {
 
         for form in HouseForm.allCases {
             // Switched through the plugin, as the Plugins window does, so its switch shows the choice too.
-            try await composition.setPlugin(RelayPlugins.paperAppearance, enabled: form == .paper)
+            try await composition.setPlugin(PaperAppearance.plugin, enabled: form == .paper)
             XCTAssertEqual(HousePalette.form, form)
             let composer = composition.makePluginComposer()
             composer.selection = "tunnels"

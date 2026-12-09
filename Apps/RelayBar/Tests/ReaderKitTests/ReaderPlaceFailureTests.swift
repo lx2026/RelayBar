@@ -22,7 +22,7 @@ final class ReaderPlaceFailureTests: XCTestCase {
       }
       FeatureNode("elsewhere") { Failing() }
     }
-    let reader = ReaderComposition(runtime: runtime, at: "reader", plugins: BuiltInKinds.plugins,
+    let reader = ReaderComposition(runtime: runtime, at: "reader", plugins: ReaderTestHost.plugins,
                                    pluginChoices: Just(PluginChoices()).eraseToAnyPublisher())
     var shown: [String] = []
     reader.errorHandler = { shown.append($0.localizedDescription) }
@@ -81,7 +81,7 @@ final class ReaderFirstPaintTests: XCTestCase {
     // Off: the first answer after the switch is off, with nothing waiting on a load.
     var after: [Set<String>] = []
     let next = reader.activeAdditionChanges.dropFirst().sink { after.append($0) }
-    try await reader.setPlugin(ReaderPlugins.moreImages, enabled: false)
+    try await reader.setPlugin(PreviewPlugins.moreImages, enabled: false)
     next.cancel()
     XCTAssertEqual(after.first.map { $0.contains(moreImages) }, false, "\(after)")
     XCTAssertEqual(reader.placeKinds().facts(forName: "a.heic").id, "file")
