@@ -48,6 +48,16 @@ def behaviour_rows(ledger):
     return rows, malformed
 
 
+def active_tasks(direction, base, specs):
+    """The numbered task spec files a direction links that exist directly in `specs`, the active task specs."""
+    found = []
+    for link in re.findall(r"\]\(([^)\s]+\.md)\)", direction):
+        path = (base / link).resolve()
+        if path.is_file() and path.parent == specs and re.fullmatch(r"\d{3}-.+\.md", path.name):
+            found.append(path.name)
+    return found
+
+
 def main(ledger_path=LEDGER):
     ledger = ledger_path.read_text()
     sources = {}
@@ -66,12 +76,13 @@ def main(ledger_path=LEDGER):
     rows, malformed = behaviour_rows(ledger)
     for line in malformed:
         print(f"Ledger row not in the shape {' | '.join(COLUMNS)}: {line}", file=sys.stderr)
-    # A row may rest at "To fix" while an active task spec (one directly in docs/task-specs/) that closes it is named
-    # in its direction; such a row is owed, not outstanding.
-    specs = ledger_path.resolve().parents[2] / "task-specs"
-    active = {m[1] for p in specs.glob("[0-9][0-9][0-9]-*.md") if (m := re.match(r"(\d{3})-", p.name))}
+    # A row may rest at "To fix" while its direction links the spec of an active task that closes it: a numbered spec
+    # file directly in docs/task-specs/, not one in the archive and not a task merely named in the text. Such a row is
+    # owed, not outstanding.
+    specs = (ledger_path.resolve().parents[2] / "task-specs").resolve()
+
     def owed(row):
-        return any(f"Task {number}" in row["Direction"] for number in active)
+        return bool(active_tasks(row["Direction"], ledger_path.parent, specs))
     fixing = [row for row in rows if row["Status"] == "To fix"]
     owed_rows = [row for row in fixing if owed(row)]
     outstanding = len(fixing) - len(owed_rows)

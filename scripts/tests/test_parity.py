@@ -39,6 +39,24 @@ class ParityLedgerTests(unittest.TestCase):
             for task in tasks:
                 self.assertTrue((parity.LEDGER.parent / task).resolve().is_file(), f"{row['Behaviour']}: {task}")
 
+    def test_only_a_linked_active_task_spec_makes_a_row_owed(self):
+        with tempfile.TemporaryDirectory() as folder:
+            docs = Path(folder) / "docs"
+            shared, specs = docs / "system-specs/shared", docs / "task-specs"
+            (specs / "archive").mkdir(parents=True)
+            shared.mkdir(parents=True)
+            (specs / "120-active.md").write_text("# Task 120")
+            (specs / "archive/119-done.md").write_text("# Task 119")
+            specs = specs.resolve()
+            def owed(direction):
+                return parity.active_tasks(direction, shared, specs)
+            self.assertEqual(owed("[Task 120](../../task-specs/120-active.md) closes it."), ["120-active.md"])
+            self.assertEqual(owed("Task 120 closes it."), [], "named in the text, not linked")
+            self.assertEqual(owed("Task 1200 or Task 12 closes it."), [])
+            self.assertEqual(owed("[Task 119](../../task-specs/archive/119-done.md) closes it."), [], "archived")
+            self.assertEqual(owed("[Task 121](../../task-specs/121-missing.md) closes it."), [], "no such spec")
+            self.assertEqual(owed("[notes](../../task-specs/notes.md)"), [], "not a numbered task spec")
+
     def test_a_row_to_fix_is_counted(self):
         text = HEADER + "| Order | Newest | Oldest | [x] | To fix | Match. |\n| Size | 1 | 1 | [x] | Same | Keep. |\n"
         rows, malformed = parity.behaviour_rows(text)
