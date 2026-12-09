@@ -442,6 +442,33 @@ final class RemoteServerCatalogTests: XCTestCase {
         XCTAssertEqual(dates, dates.sorted(by: >))
     }
 
+    /// A saved folder loads by the reader's rule, the one it was recorded by: a path changed outside RelayBar to one
+    /// the reader would refuse is left out, and the rest still load.
+    func testASavedFolderLoadsOnlyByTheReadersPathRule() throws {
+        let suiteName = "RelayBar.RemoteLocations.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let server = RemoteServer(id: UUID(), name: "Development", sshHost: "devbox", additionalArguments: [])
+        RemoteServerCatalog(defaults: defaults).recordSuccessfulOpen(server, path: "/srv/project")
+        let key = "remoteFiles.recentLocations.v1"
+        var records = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(defaults.data(forKey: key))) as? [[String: Any]])
+        XCTAssertEqual(records.count, 1)
+        let refused = ["/srv/../etc", "/srv/./project", "/" + String(repeating: "a", count: 16_384)]
+        XCTAssertTrue(refused.allSatisfy(RemotePath.isValid), "Each is a path the older rule let load")
+        for path in refused {
+            var record = records[0]
+            record["id"] = UUID().uuidString
+            record["path"] = path
+            records.append(record)
+        }
+        defaults.set(try JSONSerialization.data(withJSONObject: records), forKey: key)
+
+        let catalog = RemoteServerCatalog(defaults: defaults)
+        XCTAssertEqual(catalog.recentLocations(from: []).map(\.path), ["/srv/project"])
+        catalog.recordSuccessfulOpen(server, path: "/srv/../etc")
+        XCTAssertEqual(catalog.recentLocations(from: []).map(\.path), ["/srv/project"])
+    }
+
     func testRemovingSavedHostAlsoDropsMatchingLocations() throws {
         let catalog = RemoteServerCatalog()
         let server = try catalog.add(name: "Development", sshHost: "devbox")

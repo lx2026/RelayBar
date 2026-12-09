@@ -1,4 +1,5 @@
 import Foundation
+import RemoteHostContracts
 
 enum RemoteServerCatalogError: LocalizedError, Equatable {
     case invalidHost
@@ -287,8 +288,9 @@ final class RemoteServerCatalog {
         persist(recentRecords, key: Self.recentStorageKey)
     }
 
+    /// Saved folders are for the reader, which opens only a path that passes its rule, so they are kept by that rule.
     func recordSuccessfulOpen(_ server: RemoteServer, path: String) {
-        guard RemotePath.isValid(path) else { return }
+        guard RemoteFileRules.validPath(path) else { return }
         recordSuccessfulOpen(server)
 
         let normalizedPath = RemotePath.normalized(path)
@@ -386,8 +388,10 @@ final class RemoteServerCatalog {
         var result: [LocationRecord] = []
         var seen: Set<RemoteLocation.Key> = []
         for record in decoded.prefix(limit) {
+            // The reader's rule, which every saved folder met when it was recorded: a saved file with any other path
+            // was changed outside RelayBar, and its folder could not be opened, so it is left out.
             guard
-                RemotePath.isValid(record.path),
+                RemoteFileRules.validPath(record.path),
                 !record.server.name.isEmpty,
                 record.server.name.utf8.count <= 256,
                 !record.server.name.unicodeScalars.contains(where: {
