@@ -367,6 +367,8 @@ public final class LibraryStore: ObservableObject {
       .sink { [weak self] _ in self?.searchSourcesChanged() }.store(in: &featureObservations)
     runtime.port(ReaderServices.DocumentText.self).$generation.dropFirst()
       .sink { [weak self] _ in self?.searchSourcesChanged() }.store(in: &featureObservations)
+    runtime.port(ReaderServices.PDFText.self).$generation.dropFirst()
+      .sink { [weak self] _ in self?.searchSourcesChanged() }.store(in: &featureObservations)
     runtime.port(ReaderServices.RelaySession.self).$value.dropFirst().sink { [weak self] session in
       if session == nil, self?.isRemote == true { self?.endSearchForNewLibrary() }
     }.store(in: &featureObservations)
@@ -3081,14 +3083,16 @@ public final class LibraryStore: ObservableObject {
       return [images]
     }
     let documents: (any LibrarySearchTextSource)? = previews.runtime.service(ReaderServices.DocumentText.self)
+    let pdfs: (any LibrarySearchTextSource)? = previews.runtime.service(ReaderServices.PDFText.self)
     let images: (any LibrarySearchTextSource)? = previews.runtime.service(ReaderServices.PromptSearch.self)
-    return [documents, images].compactMap { $0 }
+    return [documents, pdfs, images].compactMap { $0 }
   }
   /// A text source came, went or was replaced. Text from a source that has gone is dropped from memory.
   private func searchSourcesChanged() {
     guard !isClosing else { return }
     if previews.runtime.service(ReaderServices.PromptSearch.self) == nil { searchText.removeAll(from: "prompt-search") }
     if previews.runtime.service(ReaderServices.DocumentText.self) == nil { searchText.removeAll(from: "documents") }
+    if previews.runtime.service(ReaderServices.PDFText.self) == nil { searchText.removeAll(from: "pdf") }
     search.restart()
   }
   /// A different library, or none: its search ends with it.

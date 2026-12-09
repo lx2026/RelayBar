@@ -301,7 +301,8 @@ final class PDFViewerTests: XCTestCase {
     let chart = try XCTUnwrap(listing.files.first { $0.name == "Chart.pdf" })
     let atlas = try XCTUnwrap(listing.files.first { $0.name == "Atlas.pdf" })
     XCTAssertEqual(chart.format, .pdf)
-    XCTAssertFalse(ReaderDocumentTextFeature.reads(chart), "a host's PDF is not read for search")
+    XCTAssertFalse(ReaderPDFTextFeature.reads(chart), "a host's PDF is not read for search")
+    XCTAssertFalse(ReaderDocumentTextFeature.reads(chart))
     let session = try await features.pdf(chart)
     XCTAssertEqual(session.content.pdf?.pageCount, 1)
     XCTAssertTrue(session.content.pdf?.text(page: 0).contains("A large harbour chart") == true)
@@ -363,14 +364,35 @@ final class PDFViewerTests: XCTestCase {
   func testSearchReadsAPDFsTextOnThisMacAndItsFirstPageMakesItsTile() async throws {
     let (store, _) = try await openLibrary(["Report.pdf": PDFFixtures.make()])
     let pdf = try photo("Report.pdf", in: store)
-    XCTAssertTrue(ReaderDocumentTextFeature.reads(pdf))
-    let text = try XCTUnwrap(try ReaderDocumentTextFeature.text(pdf)).text
+    XCTAssertTrue(ReaderPDFTextFeature.reads(pdf))
+    let text = try XCTUnwrap(try ReaderPDFTextFeature.text(pdf)).text
     XCTAssertTrue(text.contains("Boats returned to the harbour each evening."))
     let session = try await store.previews.image(pdf, pixels: 256)
     XCTAssertEqual(session.content.image?.height, 256)
     await session.close()
     try await store.previews.setEnabled("pdf", false)
     do { _ = try await store.previews.image(pdf, pixels: 256); XCTFail("a first page with PDF off") } catch {}
+  }
+
+  /// With PDF switched off in Settings a PDF is not searched by its text, as before it had a viewer; on, it is. Its
+  /// text is read only while it is unlocked and whole, up to the page and character caps.
+  func testFileSearchReadsAPDFsTextOnlyWhilePDFIsOn() async throws {
+    let (store, _) = try await openLibrary(["Report.pdf": PDFFixtures.make(), "Locked.pdf": PDFFixtures.make(password: "fixture-secret")])
+    try await searchAndSettle(store, "boats returned")
+    XCTAssertEqual(store.searchResults.map(\.photo.name), ["Report.pdf"], "on, a PDF is found by its text")
+    store.setSearchQuery("")
+    try await store.previews.setEnabled("pdf", false)
+    try await searchAndSettle(store, "evening")
+    XCTAssertEqual(store.searchResults.map(\.photo.name), [], "off, a PDF is not searched by its text")
+    store.setSearchQuery("")
+    try await store.previews.setEnabled("pdf", true)
+    try await searchAndSettle(store, "evening")
+    XCTAssertEqual(store.searchResults.map(\.photo.name), ["Report.pdf"])
+    store.setSearchQuery("")
+    try await waitUntil(seconds: 10, failing: "the folder is listed again") { store.visiblePhotos.count == 2 }
+    XCTAssertNil(try ReaderPDFTextFeature.text(try photo("Locked.pdf", in: store)), "a locked PDF gives no text")
+    let capped = try XCTUnwrap(try PDFReading.searchText(url: try photo("Report.pdf", in: store).url, maximumCharacters: 1_000, maximumPages: 1))
+    XCTAssertTrue(capped.contains("Boats returned") && !capped.contains("Tides at"), "reading stops at the page cap")
   }
 
   func testAPDFsLinksGoNoFurtherThanAHostPagesLinks() {

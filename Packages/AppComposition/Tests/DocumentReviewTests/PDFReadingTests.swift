@@ -128,7 +128,7 @@ final class PDFReadingTests: XCTestCase {
     XCTAssertThrowsError(try PDFReading(data: locked)) { XCTAssertEqual($0 as? PDFReadingFailure, .locked) }
     XCTAssertThrowsError(try PDFReading(data: Data("not a pdf".utf8))) { XCTAssertEqual($0 as? PDFReadingFailure, .damaged) }
     XCTAssertEqual(PDFReadingFailure.locked.localizedDescription, "This PDF is protected by a password.")
-    XCTAssertNil(PDFReading.searchText(url: try write(locked), maximumCharacters: 100))
+    XCTAssertNil(try PDFReading.searchText(url: try write(locked), maximumCharacters: 100))
     XCTAssertNil(PDFReading.firstPage(url: try write(locked), maxPixels: 64))
   }
 
@@ -143,10 +143,10 @@ final class PDFReadingTests: XCTestCase {
 
   func testSearchTextIsBounded() throws {
     let url = try write(PDFFixtures.make())
-    let text = try XCTUnwrap(PDFReading.searchText(url: url, maximumCharacters: 10_000))
+    let text = try XCTUnwrap(try PDFReading.searchText(url: url, maximumCharacters: 10_000))
     XCTAssertTrue(text.contains("Boats returned to the harbour each evening."))
     XCTAssertTrue(text.contains("End of report."))
-    XCTAssertEqual(PDFReading.searchText(url: url, maximumCharacters: 12)?.count, 12)
+    XCTAssertEqual(try PDFReading.searchText(url: url, maximumCharacters: 12)?.count, 12)
   }
 
   func testLinksAreKeptForTheAppToAskAboutAndOtherActionsGo() throws {

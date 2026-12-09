@@ -30,6 +30,7 @@ enum ReaderServices {
     enum Documents: ServiceKey { typealias Value = DocumentRendererOwner }
     /// The text library search reads for Markdown and plain-text files on this Mac. Core, local only.
     enum DocumentText: ServiceKey { typealias Value = ReaderDocumentTextFeature }
+    enum PDFText: ServiceKey { typealias Value = ReaderPDFTextFeature }
 
     // Local only.
     enum Catalog: ServiceKey { typealias Value = ReaderCatalogFeature }

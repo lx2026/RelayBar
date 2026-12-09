@@ -480,6 +480,10 @@ public final class ReaderComposition: ObservableObject {
         FeatureNode("playback") { PlaybackFeature(controller: player) }
         FeatureNode("documents") { DocumentsFeature(owner: owner) }
         FeatureNode("search.documents") { DocumentTextFeature() }
+        // A PDF's text is searched on this Mac only while PDF is on, as before it had a viewer.
+        if document.preview("pdf").enabled {
+            FeatureNode("search.pdf") { PDFTextFeature() }
+        }
         if plugins.isEnabled(ReaderPlugins.comments) {
             let storage = commentStorage
             FeatureNode("comments") { CommentsFeature(makeStorage: storage) }

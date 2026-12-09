@@ -130,15 +130,20 @@ public final class PDFReading {
 
   // MARK: Reading without a view
 
-  /// Up to `maximumCharacters` of a PDF's text, page by page, for file search; nil when it cannot be read or is locked.
-  public static func searchText(url: URL, maximumCharacters: Int) -> String? {
+  /// Up to `maximumCharacters` of a PDF's text from at most `maximumPages` pages, page by page, for file search; nil
+  /// when it cannot be read or is locked. Throws `CancellationError` between pages once the task is cancelled. Each
+  /// page's text is let go of before the next is read.
+  public static func searchText(url: URL, maximumCharacters: Int, maximumPages: Int = .max) throws -> String? {
     guard let document = PDFDocument(url: url), !document.isLocked else { return nil }
     var text = "", remaining = maximumCharacters
-    for index in 0..<document.pageCount where remaining > 0 {
-      guard let page = document.page(at: index)?.string, !page.isEmpty else { continue }
-      let part = String(page.prefix(remaining))
-      text += (text.isEmpty ? "" : "\n") + part
-      remaining -= part.count
+    for index in 0..<min(document.pageCount, maximumPages) where remaining > 0 {
+      try Task.checkCancellation()
+      autoreleasepool {
+        guard let page = document.page(at: index)?.string, !page.isEmpty else { return }
+        let part = String(page.prefix(remaining))
+        text += (text.isEmpty ? "" : "\n") + part
+        remaining -= part.count
+      }
     }
     return text
   }
