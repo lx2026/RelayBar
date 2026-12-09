@@ -784,3 +784,100 @@ The shared copies are longer than either app's because they carry both apps' rul
 Not exercised in a running app: nothing was launched or installed and no live host was used. The find bar, the
 pages, the scheme's answers and the website labels on screen in either app are unproven for this piece; the mobile app
 was built, not run.
+
+## Work item on file actions: one system in both apps
+
+Branch `feat/file-actions`, from `fix/kernel-review` at `cc08501`. Every action of the design's §5.1 table, and the ones
+it left out, is one `FileActionContribution` given to `ReaderKeys.FileActions` and drawn from the registry in every
+place it appeared at `8e6d4d5`. How the system works is in [Composition](../system-specs/shared/composition.md); the
+mobile side in [Mobile app](../system-specs/modules/mobile-app.md). Commits:
+
+- `f9086bf`, `56b69a1`: golden data recorded from the code as it was, before anything moved: RelayBar's
+  `Tests/Golden/file-actions.txt` (every menu bar item, a file's and a folder's row menu and accessibility actions,
+  the library menu, the top row and More, the stage's keys, the window's keys in every mode, the find bar, in 15 local
+  and 4 remote states) and the mobile app's (a row's menu and tap for each kind, a folder and the home folder, with
+  the optional plugins at their defaults, all on and all off; the reader's bar, More menu for each viewer, find bar,
+  navigation and Focus). Neither file changed after.
+- `e566923`: both apps draw every action from the registry.
+- `312ad6c`: the test-only plugin's file action, in both apps.
+
+### The actions
+
+| Action | Apps | Where | Defined |
+|---|---|---|---|
+| Open | both | Mac: row menu, ⌘↓ in the tree; mobile: row tap, row menu | once, `BuiltInActions.open` |
+| Pin / Unpin (and Next) | both | Mac: Media, top row, F; mobile: row menu, reader bar | once, `BuiltInActions.pin`; mobile's pins come with Pinned Places |
+| Delete / Move to Trash / Delete… | both | Mac: Media, top row, file row menu, ⌫ ⌘⌫ ⌦ in the window and the tree; mobile: row menu | once, `BuiltInActions.delete` |
+| Export Exact Copy… / Save to Files | both | Mac: Media ⇧⌘E, More, file row menu, double click on a file with no preview; mobile: reader menu | once, `BuiltInActions.export` |
+| Find… / Find in Document | both | Mac: Edit ⌘F, ⇧F; mobile: reader menu ⌘F | once, `BuiltInActions.find` |
+| Find Next, Find Previous | both | Mac: Edit ⌘G ⇧⌘G, find bar; mobile: find bar ⌘G ⇧⌘G | once each |
+| Previous file, Next file | both | Mac: Media, top row, ← → in the viewer; mobile: navigation beside the position or in its menu | once each |
+| Add Comment / Comment on selection | both | Mac: Edit ⌥⌘M; mobile: reader menu | once, `BuiltInActions.addComment` |
+| Open Quickly… / Open…, Open Folder…, Add Path…, Upload…, Download Folder…, Close, Undo, Redo Typing, Cut, Copy, Paste, Paste and Match Style, Delete, Select All, Search Library…, Back, Parent Folder, Refresh, Contact Sheet, Open Viewer, Full Screen, Play / Pause, Archive / Restore, Escape, Original, page Back and Forward, Open in Default App, Show / Hide Details, Done, Select, Verification's six | RelayBar | menu bar, library menu, folder rows, top row, More, Select mode, viewer keys | `LibraryActions`: the mobile app has no menu bar, library, local folders, contact sheet, archive, Select mode or originals |
+| Follow log, Clear search highlights, Share file, Focus | mobile | row menu; reader menu; end of the reader bar | `MobileActions`: RelayBar has no log page, no highlight to clear from a search outside the find bar, no share sheet, and Full Screen is not Focus |
+
+The table paired some actions that are not the same behaviour, and they stay apart so nothing a person does changes:
+Open Viewer (Media, Return) shows the viewer for the selection while a row's Open shows that row; Full Screen is not
+mobile's Focus; Open in Default App is not Share file. The Comments button is a page tool, not a file action.
+
+Actions the table left out, now file actions: Escape in the viewer; ⌘↓ and ⌫ in the tree; the Mac find bar's
+Previous and Next match; Select mode's Done; mobile's Clear search highlights; RelayBar's Edit items that go along the
+responder chain (as `responderAction`). Not made file actions, as they act on no file: mobile's companion rows
+("Open" and a companion's name), "Back to" the folder, the Comments list button, and the buttons inside messages
+(Retry, Reveal in Finder, Remove from Recents, Dismiss).
+
+### M1 settled
+
+- `show(_:page:)` is gone from `FileActionHost`. Follow log asks the mobile service `PageShowing`.
+- One way to confirm: an action's `confirmation`, asked by the host before it runs. Mobile's Delete… asks it with the
+  file's path as the question's `subject`, which the question dialog shows as the Delete sheet; the five seconds to
+  undo follow, and the removal first asks `checkStillOffered()`, so a plugin turned off during the wait removes
+  nothing. `remove(_:commit:)` and `canRemove` are gone.
+- `targets` names the files chosen for a `.selection` scope; `target` is the one when there is one.
+- The host has no notion of one app: files chosen, file on show, ask, report, and services found by protocol.
+
+### What adding an action costs now
+
+Its value and one line in a feature's `run`, in the app's plugins list or a plugin's own features. The test-only plugin
+in each app does exactly that and touches no production file; its action shows in the Mac's Media menu and a row's
+menu and in mobile's row and reader menus, runs from there (a counter, no panel), and is nowhere without the plugin
+(`testATestOnlyPluginsFileActionAppearsInTheMenusItsPlacementsName`,
+`aTestOnlyPluginsFileActionAppearsInTheMenusItsPlacementsName`). No edit is needed to `MainWorkspace.swift`,
+`ReaderMenus.swift`, `LibraryStore*.swift`, `ReaderScreen.swift` or the folder screen; an action that needs something
+no host gives yet adds a service to the app's host (`LibraryActionHost`, `ReaderActionServices`).
+
+### What a person could notice
+
+Nothing is meant to be noticed: every title, symbol, shortcut, order, separator, enabled rule and confirmation word is
+in the golden data, which is unchanged. Two timings move: mobile's row tap and menu items act within the tap rather
+than on the next turn of the main actor, and ⌘↓ on a folder expands it through the store, after which the tree is
+brought up to date at once (`InterfaceCheckTests` holds that it is expanded and shown when the key returns).
+
+### Counts
+
+Production Swift lines at `cc08501` and now: RelayBar 36,200 → 36,716; mobile 12,662 → 12,890; shared 15,910 →
+16,339. The registry costs lines: every action now carries its own words, placements and rules, and both apps' screens
+gained a host with services.
+
+### Checks run
+
+- `./scripts/test.sh all`, exit 0, warnings as errors: CompositionTests 157 (2 skipped), DocumentReviewTests 51,
+  MarkdownRenderingTests 59 (2 skipped), ReaderCoreTests 9, RelayBar's 509 (17 skipped) and 434 (38 skipped), the
+  mobile package's 132 Swift tests and 6 XCTest cases, RelayTransport's 48. Each app keeps its one expected failure,
+  the test plugin's viewer that the stage does not show yet. Both `Tests/Golden/viewer-answers.jsonl` and both
+  `Tests/Golden/file-actions.txt` are unchanged and their tests passed.
+- Tests changed with the move, each asserting what it did before: the key tests compare action ids in place of the old
+  enum's cases; ⌘↓ in the tree is checked through the tree's own key lookup; menu items are named by action id in
+  place of a tag; the mobile viewer-site count is 10, as Find in Document now asks the screen's one `findsText`; a
+  mobile test host gives the Open service, which a row's Open now asks for.
+- Once, in a full mobile run, `selectedPassageWritesSharedFormatAndConcurrentEditIsReapplied` threw its own timeout:
+  it gives WebKit 6 seconds to report a text selection, and 131 tests ran beside it. It passed alone three times and
+  in the next two full runs. It touches no file action code.
+- `./scripts/test.sh parity`, exit 0: 2 definitions outside AppComposition, 36/36 fixture cases, 62 rows, 0 to fix.
+- RelayBar Release build (`CODE_SIGNING_ALLOWED=NO`) and the mobile app for the iOS Simulator SDK: both succeeded.
+- `git diff --check` clean.
+
+Not exercised in a running app: nothing was launched or installed and no key, click, menu or sheet was used in either
+app. Every menu, button, key, the Delete sheet and its five seconds, Share and Save to Files on screen are unproven;
+the golden data shows what each place offers and its enabled state, read from the code that draws it, and the mobile
+app was built, not run.
