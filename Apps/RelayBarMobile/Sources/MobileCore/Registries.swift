@@ -166,7 +166,8 @@ struct FavouritesFeature: Feature {
 }
 
 struct PromptSearchFeature: Feature {
-  /// An image's prompt is kept for search when it is read; no other file has one.
+  /// An image's prompt text is kept for search when it is read; no other file has one. The text is `PromptText`'s,
+  /// the same RelayBar's library search reads: the image's companions' text, then a PNG's text chunks.
   static func recordsPrompt(_ doc: ReadDocument) -> Bool {
     switch doc.viewer { case .image: true; case .page, .video, .pdf: false }
   }
@@ -179,7 +180,7 @@ struct PromptSearchFeature: Feature {
       .init(id: "image-prompt") { doc, preferences in
         guard Self.recordsPrompt(doc) else { return }
         var prompts = preferences.prompts ?? [:]
-        prompts[host, default: [:]][doc.path] = doc.imagePrompt.map { String($0.prefix(4096)) }
+        prompts[host, default: [:]][doc.path] = doc.promptText.flatMap { $0.isEmpty ? nil : String($0.prefix(4096)) }
         preferences.prompts = prompts
       })
     let preferences = preferences

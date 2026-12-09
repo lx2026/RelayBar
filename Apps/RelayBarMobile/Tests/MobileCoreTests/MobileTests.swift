@@ -482,6 +482,12 @@ private struct FakeConnection: HostConnection {
       ])
     #expect(
       locations.entries.first { $0.id == "prompt" }?.resolve("prompt:poster") == .path(doc.path))
+    // The text kept is Prompt Search's shared text, as RelayBar's library search reads it: here the PNG's text chunks.
+    let chunks = PNGTextReader.read(data: doc.file.data)
+    let expected = await PromptText.read(companions: [String](), read: { $0 }, chunks: { chunks }).text
+    #expect(!expected.isEmpty)
+    #expect(doc.promptText == expected)
+    #expect(prefs.value.prompts?[profile.id]?[doc.path] == String(expected.prefix(4096)))
     #expect(
       [0, DocumentCache.thumbnailSourceLimit].contains(
         core.runtime.service(ThumbnailLimit.self, realm: profile.realm) ?? -1)

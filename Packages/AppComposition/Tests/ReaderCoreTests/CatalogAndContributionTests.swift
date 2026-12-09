@@ -41,6 +41,28 @@ final class CatalogAndContributionTests: XCTestCase {
         XCTAssertEqual(catalog.chip(forName: "a", kind: .file), "FILE")
     }
 
+    /// Prompt Search's text, read the same way in both apps: companions in order within the budget, then a PNG's text
+    /// chunks within what is left; a companion that cannot be read makes it incomplete.
+    func testPromptTextReadsCompanionsThenPNGChunksWithinOneBudget() async {
+        struct Unreadable: Error {}
+        let whole = await PromptText.read(companions: ["harbour", "", "dusk"], read: { $0 },
+                                          chunks: { ["parameters": "golden retriever"] })
+        XCTAssertEqual(whole.text, "harbour\n\ndusk\ngolden retriever")
+        XCTAssertTrue(whole.isComplete)
+        let failed = await PromptText.read(companions: ["a", "b"], read: { name -> String? in
+            if name == "a" { throw Unreadable() }
+            return name
+        }, chunks: nil)
+        XCTAssertEqual(failed.text, "b")
+        XCTAssertFalse(failed.isComplete)
+        let long = String(repeating: "x", count: PromptText.budget)
+        let clipped = await PromptText.read(companions: [long], read: { $0 }, chunks: { ["parameters": "never read"] })
+        XCTAssertEqual(clipped.text, long, "nothing is left for the chunks")
+        XCTAssertEqual(PromptText.host(["one", nil, "two"]).text, "one\ntwo")
+        XCTAssertFalse(PromptText.host(["one", nil]).isComplete)
+        XCTAssertTrue(PromptText.isPNG("A.PNG"))
+    }
+
     /// More Image Formats' extensions are written once, in its addition; a switch no addition answers to fails with
     /// a reason rather than adding nothing.
     func testAnAdditionsExtensionsComeFromTheOneAdditionAndAnUnknownSwitchFails() throws {

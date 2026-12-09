@@ -8,15 +8,8 @@ import ReaderCore
 /// companion text. Every read goes through the search's access, which checks the file is as it was listed; the search
 /// caches what it reads, and this feature reads and never writes anything.
 enum ReaderPromptSearch {
-  /// Companion characters searched per asset.
-  static let textBudget = PreviewLimits.companionCharacters
-
-  /// Images and videos with something to read: companions, or a PNG's own text.
-  static func reads(_ file: SearchFile, kinds: KindCatalog) -> Bool {
-    kinds.facts(file.file.kind).isMedia && !file.isArchived && (!file.companions.isEmpty || isPNG(file.file))
-  }
-
-  static func isPNG(_ file: ViewerFile) -> Bool { (file.name as NSString).pathExtension.lowercased() == "png" }
+  /// Images and videos with something to read: companions, or a PNG's own text (`PromptText`, shared with mobile).
+  static func reads(_ file: SearchFile, kinds: KindCatalog) -> Bool { PromptText.reads(file, kinds: kinds) }
 
   /// The source of one place: on a host, the companion text the session gives; on this Mac, each companion file and a
   /// PNG's text chunks, within the companion budgets. The text is read again when the asset or any of its companions
@@ -45,31 +38,18 @@ enum ReaderPromptSearch {
   }
 
   private static func hostText(_ file: SearchFile, _ access: any SearchTextAccess) async -> SearchTextResult {
-    let texts = await access.hostCompanionText(of: file)
-    let complete = !Task.isCancelled && !texts.contains { $0 == nil }
-    return SearchTextResult(text: texts.compactMap { $0 }.joined(separator: "\n"), isComplete: complete)
+    PromptText.host(await access.hostCompanionText(of: file))
   }
 
   private static func localText(_ file: SearchFile, _ access: any SearchTextAccess) async -> SearchTextResult {
-    var remaining = textBudget
-    var complete = true
-    var parts = await CompanionText.read(file.companions, remaining: &remaining) { companion in
-      do { return try await access.text(of: companion) } catch {
-        complete = false
-        return nil
-      }
-    }.map(\.text)
-    if isPNG(file.file), remaining > 0 {
-      do {
+    let png = PromptText.isPNG(file.file.name)
+    return await PromptText.read(
+      companions: file.companions, read: { try await access.text(of: $0) },
+      chunks: !png ? nil : {
         // Lent bytes: the chunks are copied out as strings, and the bytes are dropped before this read returns.
         let data = try await access.lentBytes(of: file.file, limit: Int(file.file.size))
-        let chunks = SearchReadTiming.measure("prompt") { PNGTextReader.read(data: data) }
-        parts.append(String(chunks.values.joined(separator: "\n").prefix(remaining)))
-      } catch {
-        complete = false
-      }
-    }
-    return SearchTextResult(text: parts.joined(separator: "\n"), isComplete: complete)
+        return SearchReadTiming.measure("prompt") { PNGTextReader.read(data: data) }
+      })
   }
 }
 

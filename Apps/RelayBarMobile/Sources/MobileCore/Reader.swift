@@ -83,6 +83,9 @@ package struct ReadDocument: Identifiable, Sendable {
     ImageDetails.interpret(pngText: details, flattened: cameraFields)
   }
   package var imagePrompt: String? { imageDetails.prompt }
+  /// Prompt Search's text for an opened image, read as RelayBar's search reads it (`PromptText`): its companions'
+  /// text, then a PNG's text chunks. Nil for a document of another kind.
+  package var promptText: String?
   /// An HTML file, shown as its own page with its scripts and the host's internet permission.
   package var isHTML: Bool { format == .html }
   package var changed = false
@@ -304,6 +307,10 @@ struct ReadRequest {
         bytes[name] = data
         return text
       }
+      doc.promptText = await PromptText.read(
+        companions: texts.map(\.text), read: { $0 },
+        chunks: PromptText.isPNG(path) ? { [data = entry.data] in PNGTextReader.read(data: data) } : nil
+      ).text
       for companion in texts {
         if companion.whole, let data = bytes[companion.name],
           let fields = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
