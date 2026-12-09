@@ -23,6 +23,9 @@ struct PDFReader: View {
 
   /// What stands beside the pages: the outline with the details under it when the PDF on show has one and there is
   /// room, else the details alone, as the PDF had before it had a viewer.
+  /// Retry is offered for every PDF that failed, on this Mac or a host, as the page viewer offers it for any document.
+  static let offersRetry = true
+
   static func rail(showsRail: Bool, outline: Bool, shown: Bool, width: CGFloat) -> PDFRail {
     guard showsRail else { return .none }
     return outline && shown && width >= DocumentReader.outlineRoom ? .outline : .details
@@ -59,7 +62,7 @@ struct PDFReader: View {
             if let failure = model.failure, model.loaded == photo.fileStamp {
               WorkspaceMessage(symbol: "doc.richtext", title: PDFReaderModel.failureTitle, detail: failure) {
                 HStack(spacing: 10) {
-                  if photo.remote != nil {
+                  if Self.offersRetry {
                     Button("Retry") { retry += 1 }.buttonStyle(FilledButtonStyle())
                   }
                   if store.exceedsViewingLimit(photo) {
@@ -67,7 +70,7 @@ struct PDFReader: View {
                       .disabled(!store.canExport)
                   }
                   Button("Open in Default App", action: store.openSelectedInDefaultApp)
-                    .buttonStyle(FilledButtonStyle(prominent: photo.remote == nil))
+                    .buttonStyle(FilledButtonStyle(prominent: !Self.offersRetry))
                     .disabled(!store.canOpenSelectedInDefaultApp)
                 }
               }
@@ -114,6 +117,10 @@ struct PDFReader: View {
       await model.load(photo, previews: previews, find: find)
       if !Task.isCancelled { contentSwap.ready() }
     }
+    // Refresh, or any new reading of the folder, tries a PDF that failed again; one on show is left as it is.
+    .onChange(of: store.documentRevision) { _, _ in
+      if model.failure != nil, model.loaded == photo.fileStamp { retry += 1 }
+    }
     .onDisappear { model.close(find: find) }
   }
 }
@@ -151,6 +158,7 @@ enum PDFRail { case none, details, outline }
   init(capsule: PageCapsule? = nil) {
     self.capsule = capsule ?? PageCapsule()
     view.capsule = self.capsule
+    view.model = self
     pageObserver = NotificationCenter.default.addObserver(forName: .PDFViewPageChanged, object: view, queue: .main) { [weak self] _ in
       MainActor.assumeIsolated { self?.notePage() }
     }
@@ -296,6 +304,8 @@ final class ReaderPDFView: PDFView {
   let fit = PDFFit(margins: .reader)
   /// The page-number capsule over these pages, so a picture of them can show it where it stands.
   weak var capsule: PageCapsule?
+  /// The model that shows these pages.
+  weak var model: PDFReaderModel?
   /// Set by a new document until the view has a width to fit it to and its first page's top is on show.
   private var opening = false
   private var fittedWidth: CGFloat = 0

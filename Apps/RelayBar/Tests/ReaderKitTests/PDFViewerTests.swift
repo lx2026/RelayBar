@@ -196,6 +196,35 @@ final class PDFViewerTests: XCTestCase {
     XCTAssertEqual(view.currentPage.map(second.index(for:)), 1, "the page is kept")
   }
 
+  /// A local PDF that failed for a passing reason is tried again by Refresh, and Retry is offered for it as the page
+  /// viewer offers it for a local Markdown file; an unchanged PDF on show is still not read again by Refresh.
+  func testRefreshTriesAFailedLocalPDFAgain() async throws {
+    QuietWindow.prepareTestProcess()
+    let (store, catalog) = try await openLibrary(["Report.pdf": PDFFixtures.make()])
+    let host = NSHostingView(rootView: ReaderRootView(store: store, modelContainer: catalog))
+    let window = QuietWindow(size: NSSize(width: 1100, height: 680), styleMask: [.titled, .fullSizeContentView])
+    window.contentView = host
+    window.orderInOffscreen()
+    defer { window.orderOut(nil); window.contentView = nil }
+    let report = try photo("Report.pdf", in: store)
+    // Unreadable for a while: its listing, date and size stay as they were.
+    try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: report.url.path)
+    defer { try? FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: report.url.path) }
+    store.showFile(report)
+    try await waitUntil(seconds: 10, failing: "the unreadable PDF fails") { self.pdfView(in: host)?.model?.failure != nil }
+    XCTAssertNil(pdfView(in: host)?.document)
+    XCTAssertTrue(PDFReader.offersRetry, "Retry is offered for a local PDF, as the page viewer offers it for a local Markdown file")
+    try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: report.url.path)
+    store.refresh()
+    try await waitUntil(seconds: 10, failing: "Refresh reads the failed PDF again") { self.pdfView(in: host)?.document != nil }
+    let shown = try XCTUnwrap(pdfView(in: host)?.document)
+    let revision = store.documentRevision
+    store.refresh()
+    try await waitUntil(seconds: 10, failing: "the folder is read again") { store.documentRevision > revision }
+    try await Task.sleep(for: .milliseconds(400))
+    XCTAssertTrue(pdfView(in: host)?.document === shown, "an unchanged PDF on show is not read again")
+  }
+
   /// One PDF replacing another from a slow host, as the page viewer replaces a page: the PDF before becomes a picture
   /// that takes no clicks or keys, find lets go of it, the spinner comes after the wait, then the next PDF is on show.
   func testAPDFReplacingAPDFFromASlowHostIsHeldAsAPictureThenTheSpinner() async throws {
