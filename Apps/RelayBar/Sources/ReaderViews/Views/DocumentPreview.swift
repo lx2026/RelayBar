@@ -14,6 +14,11 @@ struct DocumentKey: Hashable {
 struct DocumentPreview: View {
   let photo: PhotoItem
   @ObservedObject var store: LibraryStore
+  @EnvironmentObject private var fileWork: FileWork
+  @EnvironmentObject private var scans: LibraryScans
+  @EnvironmentObject private var searchState: LibrarySearchState
+  @EnvironmentObject private var mutations: FileMutations
+  @EnvironmentObject private var transfers: Transfers
   @ObservedObject private var renderer: DocumentRenderer
   @ObservedObject private var comments: DocumentComments
   /// Keeps the page before on show while the next loads, as a picture of it over the web view (Task 119).
@@ -37,7 +42,7 @@ struct DocumentPreview: View {
           Spacer(minLength: 0)
           Button("Retry") { if photo.remote == nil { renderer.retry() } else { show() } }
           if store.exceedsViewingLimit(photo) {
-            Button("Export Exact Copy…", action: store.transfers.exportSelected).disabled(!store.transfers.canExport)
+            Button("Export Exact Copy…", action: transfers.exportSelected).disabled(!transfers.canExport)
           }
           Button("Open in Default App", action: store.openSelectedInDefaultApp).disabled(!store.canOpenSelectedInDefaultApp)
         }.buttonStyle(.plain).padding(.horizontal, ReaderMetrics.readerLeading).frame(height: ReaderMetrics.barHeight)
@@ -96,8 +101,8 @@ struct DocumentPreview: View {
     .animation(Motion.movement(Motion.space), value: comments.isUnreadable)
     .clipped()
     .onAppear { show() }
-    .onChange(of: store.searchState.searchRevealRequest) { _, _ in markSearchResult() }
-    .onChange(of: store.searchState.searchMarks) { _, _ in markSearchResult() }
+    .onChange(of: searchState.searchRevealRequest) { _, _ in markSearchResult() }
+    .onChange(of: searchState.searchMarks) { _, _ in markSearchResult() }
     .onChange(of: store.remoteFolders?.reviewLibrary) { _, _ in show() }
     .onChange(of: photo.id) { _, _ in show() }
     .onChange(of: store.previews.settingsID(for: photo)) { _, _ in
@@ -149,7 +154,7 @@ struct DocumentPreview: View {
     }
   }
   private func markSearchResult() {
-    renderer.find.mark(store.searchState.searchMarks, path: store.documentPath(photo), location: store.documentLocation, reveal: store.searchState.searchRevealRequest)
+    renderer.find.mark(searchState.searchMarks, path: store.documentPath(photo), location: store.documentLocation, reveal: searchState.searchRevealRequest)
   }
 
   private func show() {

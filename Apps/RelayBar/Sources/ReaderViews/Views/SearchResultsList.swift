@@ -7,8 +7,12 @@ import SwiftUI
 /// the results, and a line when more exist than the list shows.
 struct SearchResultsColumn: View {
   @ObservedObject var store: LibraryStore
+  @EnvironmentObject private var fileWork: FileWork
+  @EnvironmentObject private var scans: LibraryScans
+  @EnvironmentObject private var searchState: LibrarySearchState
+  @EnvironmentObject private var mutations: FileMutations
   var body: some View {
-    let summary = store.searchState.searchSummary
+    let summary = searchState.searchSummary
     VStack(alignment: .leading, spacing: 0) {
       VStack(alignment: .leading, spacing: 2) {
         Text(summary.line).foregroundStyle(ReaderPalette.ink)
@@ -33,6 +37,10 @@ struct SearchResultsColumn: View {
 /// click opens one, and Escape ends the search with the focus back in the empty field.
 struct SearchResultsList: NSViewRepresentable {
   @ObservedObject var store: LibraryStore
+  @EnvironmentObject private var fileWork: FileWork
+  @EnvironmentObject private var scans: LibraryScans
+  @EnvironmentObject private var searchState: LibrarySearchState
+  @EnvironmentObject private var mutations: FileMutations
   func makeCoordinator() -> Coordinator { Coordinator(store) }
   func makeNSView(context: Context) -> NSScrollView {
     let scroll = OverlayScrollView(), table = SearchResultsTable()

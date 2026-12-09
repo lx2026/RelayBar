@@ -7,18 +7,13 @@ import RemoteHostContracts
 /// what happened to state the store owns; the store changes that state. The parts' links to one another run one way:
 /// `FileMutations` → `Transfers` (an export running) and `LibraryScans`; `Transfers` → `LibraryScans`;
 /// `LibrarySearchState` → `FileMutations` (what a Delete hides) and `LibraryScans`; all four hold `FileWork`.
-/// Each one's changes reach the views through the store's own change notice, exactly as they did when the store held
-/// them.
+/// The store passes none of their change notices on: a view observes each part it reads (`observingParts`).
 extension LibraryStore {
   func attachParts() {
     transfers.attach(self, scans: scans)
     mutations.attach(self, exports: transfers, scans: scans)
     searchState.attach(self, deletions: mutations, scans: scans)
     scans.attach(self)
-    for part in [fileWork.objectWillChange, transfers.objectWillChange, mutations.objectWillChange,
-                 searchState.objectWillChange, scans.objectWillChange] {
-      partObservations.append(part.sink { [weak self] _ in self?.objectWillChange.send() })
-    }
   }
 }
 

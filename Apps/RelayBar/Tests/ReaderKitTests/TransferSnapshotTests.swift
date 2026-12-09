@@ -41,7 +41,7 @@ final class TransferSnapshotTests: XCTestCase {
           NoticeView(notice: notice, store: store).padding(.bottom, 16).padding(.horizontal, ReaderMetrics.inset)
         }
       }
-      .frame(width: 640, height: 160).background(ReaderPalette.paper)
+      .frame(width: 640, height: 160).background(ReaderPalette.paper).observingParts(of: store)
       let window = QuietWindow(size: NSSize(width: 640, height: 160))
       let host = NSHostingView(rootView: view)
       window.contentView = host

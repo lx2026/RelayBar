@@ -133,7 +133,7 @@ final class CommentsPageTests: XCTestCase {
       switch surface {
       case "palette":
         store.showsOpenChooser = true
-        panel.contentView = NSHostingView(rootView: QuickOpenPalette(store: store))
+        panel.contentView = NSHostingView(rootView: QuickOpenPalette(store: store).observingParts(of: store))
       case "find":
         page.renderer.find.open()
         XCTAssertTrue(page.renderer.find.isOpen)

@@ -313,7 +313,7 @@ final class FolderOpeningTests: XCTestCase {
     XCTAssertEqual(baselines, 1 + 20 + 20 * 10 * 24)
     print("[090] generated tree: first listing \(firstListing), main-actor apply \(store.scans.scanApplyTime)")
 
-    let host = NSHostingView(rootView: LibraryColumn(store: store).frame(width: 260, height: 700))
+    let host = NSHostingView(rootView: LibraryColumn(store: store).observingParts(of: store).frame(width: 260, height: 700))
     let window = QuietWindow(size: NSSize(width: 260, height: 700))
     window.contentView = host
     window.orderInOffscreen()
@@ -626,7 +626,7 @@ final class FolderOpeningTests: XCTestCase {
     let previous = ReadingFolderView.cancelDelay
     ReadingFolderView.cancelDelay = .milliseconds(200)
     defer { ReadingFolderView.cancelDelay = previous }
-    let host = NSHostingView(rootView: ReadingFolderView(store: store).frame(width: 400, height: 300))
+    let host = NSHostingView(rootView: ReadingFolderView(store: store).observingParts(of: store).frame(width: 400, height: 300))
     let window = QuietWindow(size: NSSize(width: 400, height: 300))
     window.contentView = host
     window.orderInOffscreen()

@@ -8,6 +8,10 @@ import SwiftUI
 struct DetailsRail: View {
   let photo: PhotoItem
   @ObservedObject var store: LibraryStore
+  @EnvironmentObject private var fileWork: FileWork
+  @EnvironmentObject private var scans: LibraryScans
+  @EnvironmentObject private var searchState: LibrarySearchState
+  @EnvironmentObject private var mutations: FileMutations
   @State private var fileExpanded = false
   @State private var embeddedExpanded = false
   private var sidecar: SidecarSummary { SidecarSummary(text: store.metadata.sidecarText) }

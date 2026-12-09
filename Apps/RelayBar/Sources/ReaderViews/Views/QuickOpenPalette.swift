@@ -6,6 +6,10 @@ import SwiftUI
 
 struct QuickOpenPalette: View {
   @ObservedObject var store: LibraryStore
+  @EnvironmentObject private var fileWork: FileWork
+  @EnvironmentObject private var scans: LibraryScans
+  @EnvironmentObject private var searchState: LibrarySearchState
+  @EnvironmentObject private var mutations: FileMutations
   @State private var query = ""
   @State private var appliedQuery: String?
   @State private var matchID: UUID?
@@ -37,7 +41,7 @@ struct QuickOpenPalette: View {
   }
   private var revision: Revision {
     Revision(query: query, root: store.activeRootID, tree: store.remoteFolders?.revision ?? store.localFolders?.revision ?? 0,
-      scan: store.scans.libraryScan.revision, host: store.searchState.namesRevision, recent: store.recentFolders.map(\.id), remote: store.remoteLocations)
+      scan: scans.libraryScan.revision, host: searchState.namesRevision, recent: store.recentFolders.map(\.id), remote: store.remoteLocations)
   }
   private func enabled(_ row: QuickOpenRow) -> Bool {
     switch row.destination {
@@ -78,7 +82,7 @@ struct QuickOpenPalette: View {
         ScrollViewReader { proxy in
           ScrollView {
             LazyVStack(alignment: .leading, spacing: 2) {
-              if let status = store.searchState.quickOpenStatus { Text(status).font(.caption).foregroundStyle(.secondary).padding(6) }
+              if let status = searchState.quickOpenStatus { Text(status).font(.caption).foregroundStyle(.secondary).padding(6) }
               if store.showsRemoteFolders && store.isLoadingRemoteLocations {
                 Text("Loading remote locations…").font(.caption).padding(6)
               } else if store.showsRemoteFolders, let error = store.remoteCatalogError {
@@ -112,8 +116,8 @@ struct QuickOpenPalette: View {
       .offset(y: arrived || Motion.reducesMotion ? 0 : Motion.rise)
     }
     .onAppear { Motion.withFade(Motion.content, .arrive) { arrived = true } }
-    .task(id: IndexRequest(grant: store.remoteFolders?.reviewLibrary?.id, refresh: store.searchState.namesRefresh)) {
-      await store.searchState.maintainQuickIndex()
+    .task(id: IndexRequest(grant: store.remoteFolders?.reviewLibrary?.id, refresh: searchState.namesRefresh)) {
+      await searchState.maintainQuickIndex()
     }
     .task { if store.showsRemoteFolders { await store.refreshRemoteLocations() } }
     .clearRecentLocationsDialog(isPresented: $clearingRecents, store: store)
@@ -129,7 +133,7 @@ struct QuickOpenPalette: View {
     defer { if matchID == token { matchID = nil } }
     repeat {
       let start = revision
-      guard let result = try? await store.searchState.quickOpenRows(query), !Task.isCancelled else { return }
+      guard let result = try? await searchState.quickOpenRows(query), !Task.isCancelled else { return }
       guard start.query == query, start.root == store.activeRootID else { return }
       if appliedQuery != query || !result.contains(where: { $0.id == selection && enabled($0) }) {
         selection = result.first(where: enabled)?.id

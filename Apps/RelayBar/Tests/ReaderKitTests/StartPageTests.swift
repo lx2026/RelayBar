@@ -367,7 +367,7 @@ import XCTest
     XCTAssertTrue(localDelegate.control(localField, textView: try XCTUnwrap(localField.currentEditor() as? NSTextView),
                                         doCommandBy: #selector(NSResponder.insertNewline(_:))))
     try await waitUntil { store.selectedPhoto?.name == "journal.md" }
-    let (panel, sheet) = host(AddPathSheet(store: store, hosts: [Self.nightly, Self.staging], host: Self.staging.id),
+    let (panel, sheet) = host(AddPathSheet(store: store, hosts: [Self.nightly, Self.staging], host: Self.staging.id).observingParts(of: store),
                               size: NSSize(width: 430, height: Self.sheetHeight))
     let pathField = try await Self.pathField(sheet)
     try await waitUntil { pathField.stringValue == "/runs/" }
@@ -666,7 +666,7 @@ import XCTest
   /// The field starts at the host's home folder; ↓, Tab, ⌘↓ and ⌘↑ move through folders, and ↩ opens the selected one.
   func testAddPathSheetGoesTwoFoldersDownFromTheHomeFolder() async throws {
     let (store, _, _) = try await fixture()
-    let (_, sheet) = host(AddPathSheet(store: store, hosts: store.startHosts, host: Self.nightly.id),
+    let (_, sheet) = host(AddPathSheet(store: store, hosts: store.startHosts, host: Self.nightly.id).observingParts(of: store),
                           size: NSSize(width: 430, height: Self.sheetHeight))
     let field = try await Self.pathField(sheet)
     try await waitUntil { field.stringValue == "/runs/" }
@@ -687,7 +687,7 @@ import XCTest
   /// Typing narrows the list and ↩ opens the best match.
   func testAddPathSheetOpensTheBestMatchForWhatIsTyped() async throws {
     let (store, _, _) = try await fixture()
-    let (window, sheet) = host(AddPathSheet(store: store, hosts: store.startHosts, host: Self.nightly.id),
+    let (window, sheet) = host(AddPathSheet(store: store, hosts: store.startHosts, host: Self.nightly.id).observingParts(of: store),
                                size: NSSize(width: 430, height: Self.sheetHeight))
     let field = try await Self.pathField(sheet)
     try await waitUntil { field.stringValue == "/runs/" }
@@ -713,7 +713,7 @@ import XCTest
     let (store, _) = try await openSearchStore(self, root.appendingPathComponent("Notes", isDirectory: true),
                                                composition: .fixture(library: library))
     await store.refreshRemoteLocations()
-    let (window, sheet) = host(AddPathSheet(store: store, hosts: store.startHosts, host: Self.staging.id),
+    let (window, sheet) = host(AddPathSheet(store: store, hosts: store.startHosts, host: Self.staging.id).observingParts(of: store),
                                size: NSSize(width: 430, height: Self.sheetHeight))
     let field = try await Self.pathField(sheet)
     var asked = 0
@@ -749,7 +749,7 @@ import XCTest
                                                composition: .fixture(library: library))
     await store.refreshRemoteLocations()
     let shown = store.activeRootID
-    let (window, sheet) = host(AddPathSheet(store: store, hosts: store.startHosts, host: staging.id),
+    let (window, sheet) = host(AddPathSheet(store: store, hosts: store.startHosts, host: staging.id).observingParts(of: store),
                                size: NSSize(width: 430, height: Self.sheetHeight))
     let field = try await Self.pathField(sheet)
     try await waitUntil { field.stringValue == "/srv/" }
@@ -773,7 +773,7 @@ import XCTest
 
   func testAddPathSheetOpensOnlyAnAbsolutePathOnTheChosenHost() async throws {
     let (store, _, _) = try await fixture()
-    let (window, sheet) = host(AddPathSheet(store: store, hosts: store.startHosts, host: Self.staging.id),
+    let (window, sheet) = host(AddPathSheet(store: store, hosts: store.startHosts, host: Self.staging.id).observingParts(of: store),
                                size: NSSize(width: 430, height: Self.sheetHeight))
     sheet.layoutSubtreeIfNeeded()
     let field = try await Self.pathField(sheet)

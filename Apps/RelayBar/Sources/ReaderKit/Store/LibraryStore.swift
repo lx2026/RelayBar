@@ -272,7 +272,6 @@ public final class LibraryStore: ObservableObject {
   public let mutations: FileMutations
   public let searchState: LibrarySearchState
   public let scans: LibraryScans
-  var partObservations: [AnyCancellable] = []
 
   /// `scanner` replaces the whole-library scan's own breadth-first walk with one finished result, as tests do.
   public init(defaults: UserDefaults = .standard, scanner: Scanner? = nil, previews: ReaderComposition) {

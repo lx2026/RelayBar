@@ -7,6 +7,10 @@ import SwiftUI
 /// the results) and the filters.
 struct LibraryColumn: View {
   @ObservedObject var store: LibraryStore
+  @EnvironmentObject private var fileWork: FileWork
+  @EnvironmentObject private var scans: LibraryScans
+  @EnvironmentObject private var searchState: LibrarySearchState
+  @EnvironmentObject private var mutations: FileMutations
   private var hasLibrary: Bool { store.activeRootID != nil && !store.rootUnavailable }
   var body: some View {
     VStack(spacing: 0) {
@@ -22,10 +26,10 @@ struct LibraryColumn: View {
       .background(WindowDragArea())
       if hasLibrary {
         SearchBar(store: store).padding(.horizontal, 8).padding(.bottom, 6)
-        if store.searchState.isSearching {
-          SearchResultsColumn(store: store).disabled(store.fileWork.isFileOperation)
+        if searchState.isSearching {
+          SearchResultsColumn(store: store).disabled(fileWork.isFileOperation)
         } else {
-          FileTree(store: store).disabled(store.fileWork.isFileOperation)
+          FileTree(store: store).disabled(fileWork.isFileOperation)
         }
         LibraryFooter(store: store)
       } else {
@@ -38,6 +42,7 @@ struct LibraryColumn: View {
 
 private struct SearchBar: View {
   @ObservedObject var store: LibraryStore
+  @EnvironmentObject private var fileWork: FileWork
   var body: some View {
     HStack(spacing: 4) {
       LibrarySearchField(store: store)
@@ -45,13 +50,17 @@ private struct SearchBar: View {
     .padding(.leading, 3).padding(.trailing, 2)
     .frame(height: 28)
     .background(ReaderPalette.fill, in: RoundedRectangle(cornerRadius: ReaderMetrics.radius, style: .continuous))
-    .disabled(store.fileWork.isFileOperation)
+    .disabled(fileWork.isFileOperation)
   }
 }
 
 /// The kind filter, favourites only and Archive.
 private struct LibraryFooter: View {
   @ObservedObject var store: LibraryStore
+  @EnvironmentObject private var fileWork: FileWork
+  @EnvironmentObject private var scans: LibraryScans
+  @EnvironmentObject private var searchState: LibrarySearchState
+  @EnvironmentObject private var mutations: FileMutations
   var body: some View {
     let favoritesOnly = store.filter == .favorites
     let archive = store.filter == .archive
@@ -79,13 +88,17 @@ private struct LibraryFooter: View {
     .padding(.horizontal, 8)
     .frame(height: ReaderMetrics.footerHeight)
     .overlay(alignment: .top) { Hairline() }
-    .disabled(store.fileWork.isFileOperation)
+    .disabled(fileWork.isFileOperation)
   }
 }
 
 /// Every filter on the files a folder shows, apart from search and Archive.
 struct KindFilterMenu: View {
   @ObservedObject var store: LibraryStore
+  @EnvironmentObject private var fileWork: FileWork
+  @EnvironmentObject private var scans: LibraryScans
+  @EnvironmentObject private var searchState: LibrarySearchState
+  @EnvironmentObject private var mutations: FileMutations
   var body: some View {
     Menu {
       Picker("Kind", selection: Binding(get: { store.fileTypeFilter }, set: store.setFileTypeFilter)) {
@@ -112,7 +125,7 @@ struct KindFilterMenu: View {
     .padding(.leading, 8).padding(.trailing, 6).frame(height: 24)
     .accessibilityLabel("File filter: \(store.fileFilterLabel)")
     .help("Filter by file type and pins")
-    .disabled(store.fileWork.isFileOperation)
+    .disabled(fileWork.isFileOperation)
   }
 }
 
@@ -120,6 +133,11 @@ struct KindFilterMenu: View {
 /// store keeps by folder, so a tree change costs what is on show rather than everything a scan found.
 struct FileTree: NSViewRepresentable {
   @ObservedObject var store: LibraryStore
+  @EnvironmentObject private var fileWork: FileWork
+  @EnvironmentObject private var scans: LibraryScans
+  @EnvironmentObject private var searchState: LibrarySearchState
+  @EnvironmentObject private var mutations: FileMutations
+  @EnvironmentObject private var transfers: Transfers
   func makeCoordinator() -> Coordinator { Coordinator(store) }
   func makeNSView(context: Context) -> NSScrollView {
     let scroll = OverlayScrollView(), outline = FileOutline()
