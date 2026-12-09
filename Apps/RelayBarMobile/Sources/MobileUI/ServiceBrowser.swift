@@ -138,7 +138,7 @@ import WebKit
     self.address = address
     pictureCache = core.cache
     pictureKey = core.websiteKey(address, host: profile)
-    self.labeller = core.runtime.service(ServiceLabellers.self, realm: profile.realm)?.entries.first
+    self.labeller = core.runtime.contributions(ServiceLabellers.self, realm: profile.realm).entries.first
     self.saveTitle = saveTitle
     reason = ""
     do {
@@ -505,8 +505,7 @@ struct ServicePage: View {
       ) { text in
         // Titles are keyed by the host's port, so another machine's page must not label it.
         guard address.destination == nil,
-          core.runtime.service(ServiceLabellers.self, realm: profile.realm)?.entries.isEmpty
-            == false
+          !core.runtime.contributions(ServiceLabellers.self, realm: profile.realm).entries.isEmpty
         else { return }
         do {
           try prefs.update { value in

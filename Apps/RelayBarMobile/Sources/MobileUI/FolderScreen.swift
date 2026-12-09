@@ -157,7 +157,7 @@ struct FolderScreen: View {
   let reader: Reader?
   let limit: Int
   let history: [Visit]
-  let actions: Registry<FileAction>?
+  let actions: Contributions<FileAction>?
   let open: (Route) -> Void
   @State var rows: [FileRow] = []
   /// Why the folder did not open; Retry, Unpin for a pinned folder, and Dismiss sit beside it (Task 117).

@@ -93,22 +93,22 @@ extension ServiceAddress {
 package enum NetworkAccess: ServiceKey { package typealias Value = HostNetwork }
 struct NetworkFeature: Feature {
   let profile: Profile
-  @Need(WebRoutes.self) var routes
+  @Contribute(WebRoutes.self) var routes
   @Need(WebUpstream.self) var upstream
-  @Need(Locations.self) var locations
+  @Contribute(Locations.self) var locations
   @Need(Profiles.self) var preferences
   @Offer(NetworkAccess.self) var access
   func run(_ context: FeatureContext) async throws {
-    try routes.register(.network, in: context)
+    try routes.add(.network, id: WebRoute.network.rawValue)
     let prefs = preferences
-    try locations.register(
+    try locations.add(
       .init(id: "remote-address") { text in
         guard text.contains("://") || text.contains(":"),
           let address = ServiceAddress.external(text, profile: profile),
           !prefs.value.hosts.contains(where: { $0.host.lowercased() == address.destination })
         else { return nil }
         return .service(address)
-      }, in: context)
+      })
     let service = HostNetwork(profile: profile, opener: upstream)
     access.set(service)
     try context.effect("External service proxies", cancel: { service.active = false }) {

@@ -161,8 +161,8 @@ struct ReaderScreen: View {
             Spacer()
             switch Self.barControl(doc) {
             case .pin:
-              if let actions = core.runtime.service(FileActions.self, realm: profile.realm) {
-                Entries(registry: actions) { entries in
+              do {
+                Entries(registry: core.runtime.contributions(FileActions.self, realm: profile.realm)) { entries in
                   if let favourite = entries.first(where: { $0.id == "favourite" }) {
                     let saved = profiles.value.places(for: profile.id).contains { $0.path == path }
                     IconButton(

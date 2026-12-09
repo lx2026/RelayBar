@@ -221,7 +221,7 @@ struct ReadRequest {
   let profile: Profile
   let identity: Identity
   let prefs: PreferenceStore<Preferences>
-  let observers: Registry<DocumentObserver>
+  let observers: Contributions<DocumentObserver>
   let context: FeatureContext
   /// The catalog of the reader plugins the app mounts, which decides what every listed file is.
   package let kinds: KindCatalog

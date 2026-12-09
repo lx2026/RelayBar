@@ -7,11 +7,14 @@ package struct ServiceLabeller: Identifiable {
   package let id: String
   package let read: @Sendable (URL, [ProxyConfiguration], String?) async -> String?
 }
-package enum ServiceLabellers: ServiceKey { package typealias Value = Registry<ServiceLabeller> }
+package enum ServiceLabellers: ContributionKey {
+  package typealias Entry = ServiceLabeller
+  package static let inherits = false
+}
 struct TitleFeature: Feature {
-  @Need(ServiceLabellers.self) var registry
+  @Contribute(ServiceLabellers.self) var registry
   func run(_ context: FeatureContext) async throws {
-    try registry.register(.init(id: "title", read: fetchTitle), in: context)
+    try registry.add(.init(id: "title", read: fetchTitle))
   }
 }
 /// A website's title through its host's proxies: the shared probe with the website policy, which follows no redirect.

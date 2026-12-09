@@ -456,9 +456,9 @@ private struct FakeConnection: HostConnection {
     let prefs = try #require(core.runtime.service(Profiles.self))
     let doc = try await reader.open(DemoHost.image)
     #expect(doc.details["Prompt"]?.contains("poster") == true)
-    let locations = try #require(core.runtime.service(Locations.self, realm: profile.realm))
-    let actions = try #require(core.runtime.service(FileActions.self, realm: profile.realm))
-    let sections = try #require(core.runtime.service(Sections.self, realm: profile.realm))
+    let locations = core.runtime.contributions(Locations.self, realm: profile.realm)
+    let actions = core.runtime.contributions(FileActions.self, realm: profile.realm)
+    let sections = core.runtime.contributions(Sections.self, realm: profile.realm)
     let fav = try #require(actions.entries.first { $0.id == "favourite" })
     let places = prefs.value.places(for: profile.id).map(\.path)
     try fav.perform(doc.path) {}
@@ -475,7 +475,7 @@ private struct FakeConnection: HostConnection {
     )
     #expect(core.runtime.service(Formats.self)?.descriptor(for: "report.ipynb") != nil)
     #expect(core.runtime.service(Formats.self)?.descriptor(for: "report.tsv") != nil)
-    #expect(core.runtime.service(Pages.self)?.entries.count == 6)
+    #expect(core.runtime.contributions(Pages.self).entries.count == 6)
     #expect(core.runtime.service(PaperSurface.self) == .paper)
     #expect(core.runtime.service(Formats.self)?.descriptor(for: "file.json") != nil)
     try prefs.update { value in

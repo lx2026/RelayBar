@@ -18,24 +18,24 @@ package func canFollow(_ path: String) -> Bool {
 }
 package enum FileCommand { case ordinary, deleteFile, follow }
 struct DeleteFeature: Feature {
-  @Need(FileActions.self) var actions
+  @Contribute(FileActions.self) var actions
   @Need(Files.self) var files
   func run(_ context: FeatureContext) async throws {
-    try actions.register(
+    try actions.add(
       .init(id: "delete", title: "Delete…", command: .deleteFile) { _, _ in
         try context.checkActive()
-      }, in: context)
+      })
   }
 }
 struct LogFeature: Feature {
-  @Need(FileActions.self) var actions
-  @Need(Pages.self) var pages
+  @Contribute(FileActions.self) var actions
+  @Contribute(Pages.self) var pages
   func run(_ context: FeatureContext) async throws {
-    try pages.register(.init(id: "log") { view, path in view.log(path) }, in: context)
-    try actions.register(
+    try pages.add(.init(id: "log") { view, path in view.log(path) })
+    try actions.add(
       .init(id: "follow", title: "Follow log", command: .follow) { _, _ in
         try context.checkActive()
-      }, in: context)
+      })
   }
 }
 

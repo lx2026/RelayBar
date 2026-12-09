@@ -77,9 +77,9 @@ struct HostWorkspace: View, WorkspaceViews {
   @ObservedObject var fileSearch: ServicePort<NameIndex>
   @ObservedObject var readerPort: ServicePort<Reader>
   @ObservedObject var states: HostStates
-  @ObservedObject var pages: ServicePort<Registry<PageKind>>
-  @ObservedObject var webRoutes: ServicePort<Registry<WebRoute>>
-  @ObservedObject var sections: ServicePort<Registry<HomeSection>>
+  @ObservedObject var pages: Contributions<PageKind>
+  @ObservedObject var webRoutes: Contributions<WebRoute>
+  @ObservedObject var sections: Contributions<HomeSection>
   @Environment(\.scenePhase) private var phase
   @StateObject private var servicePages = ServicePages()
   @State var stack: [Route]
@@ -98,7 +98,7 @@ struct HostWorkspace: View, WorkspaceViews {
   @State fileprivate var message = ""
   var homePath: String? { profiles.value.homeFolders?[profile.id] }
   var resolvers: [LocationResolver] {
-    core.runtime.service(Locations.self, realm: profile.realm)?.entries ?? []
+    core.runtime.contributions(Locations.self, realm: profile.realm).entries
   }
   init(
     core: MobileComposition, profile: Profile, profiles: PreferenceStore<Preferences>,
@@ -124,9 +124,9 @@ struct HostWorkspace: View, WorkspaceViews {
     files = core.runtime.port(Files.self, realm: profile.realm)
     fileSearch = core.runtime.port(FileSearch.self, realm: profile.realm)
     readerPort = core.runtime.port(Readers.self, realm: profile.realm)
-    pages = core.runtime.port(Pages.self, realm: profile.realm)
-    webRoutes = core.runtime.port(WebRoutes.self, realm: profile.realm)
-    sections = core.runtime.port(Sections.self, realm: profile.realm)
+    pages = core.runtime.contributions(Pages.self, realm: profile.realm)
+    webRoutes = core.runtime.contributions(WebRoutes.self, realm: profile.realm)
+    sections = core.runtime.contributions(Sections.self, realm: profile.realm)
   }
   var usesPadLayout: Bool {
     #if os(iOS)
@@ -196,10 +196,8 @@ struct HostWorkspace: View, WorkspaceViews {
         ContentUnavailableView(
           "Turn on " + missing.title, systemImage: missing.symbol,
           description: Text((route.path as NSString).lastPathComponent))
-      } else if let registry = pages.value {
-        Entries(registry: registry) { entries in
-          entries.first { $0.id == route.kind }?.render(self, route.path).environment(\.readerMarks, route.marks)
-        }
+      } else {
+        pages[route.kind]?.render(self, route.path).environment(\.readerMarks, route.marks)
       }
     }
   }
@@ -380,11 +378,7 @@ struct HostWorkspace: View, WorkspaceViews {
             Spacer()
             IconButton(label: "Settings", symbol: "gearshape", action: settings)
           }.padding(.bottom, 6)
-          if let registry = sections.value {
-            Entries(registry: registry) { entries in
-              ForEach(entries.sorted { $0.order < $1.order }) { section in section.render(self) }
-            }
-          }
+          ForEach(sections.entries.sorted { $0.order < $1.order }) { section in section.render(self) }
         }.padding(.horizontal, 20)
       }.background(HouseColor.paper))
   }
@@ -540,7 +534,7 @@ struct HostWorkspace: View, WorkspaceViews {
     guard
       let address = ServiceAddress.parse(url, profile: profile, kind: "address")
         ?? ServiceAddress.external(url, profile: profile),
-      let registry = webRoutes.value
+      !webRoutes.entries.isEmpty
     else {
       return AnyView(Text("Waiting for website routes…"))
     }
@@ -548,7 +542,7 @@ struct HostWorkspace: View, WorkspaceViews {
       return AnyView(Text("Turn on " + missing.title))
     }
     return AnyView(
-      Entries(registry: registry) { entries in
+      Entries(registry: webRoutes) { entries in
         ServicePage(
           core: core, profile: profile, address: address, routes: entries, visible: !go,
           browser: servicePages.page(address), prefs: profiles,
@@ -578,7 +572,7 @@ struct HostWorkspace: View, WorkspaceViews {
       FolderScreen(
         workspace: self, path: path, homePath: homePath, files: files, reader: readerPort.value,
         limit: thumbnailLimit, history: visits,
-        actions: core.runtime.service(FileActions.self, realm: profile.realm)
+        actions: core.runtime.contributions(FileActions.self, realm: profile.realm)
       ) { push(fresh($0)) })
   }
   func log(_ path: String) -> AnyView {
@@ -606,7 +600,7 @@ struct HostWorkspace: View, WorkspaceViews {
   }
   func openLocation(_ input: String) {
     let query = input.trimmingCharacters(in: .whitespacesAndNewlines)
-    let entries = core.runtime.service(Locations.self, realm: profile.realm)?.entries ?? []
+    let entries = core.runtime.contributions(Locations.self, realm: profile.realm).entries
     let candidates = LocationResolver.candidates(
       query, resolvers: entries, hosts: profiles.value.hosts)
     guard candidates.count == 1, let only = candidates.first else {
@@ -691,8 +685,8 @@ struct HostWorkspace: View, WorkspaceViews {
   }
 }
 
-struct Entries<Entry: Identifiable, Content: View>: View {
-  @ObservedObject var registry: Registry<Entry>
+struct Entries<Entry, Content: View>: View {
+  @ObservedObject var registry: Contributions<Entry>
   @ViewBuilder let content: ([Entry]) -> Content
   var body: some View { content(registry.entries) }
 }

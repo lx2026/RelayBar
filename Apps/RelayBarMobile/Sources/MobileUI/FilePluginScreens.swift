@@ -95,7 +95,7 @@ struct LogContent: View {
 
 struct FileActionButtons: View {
   let workspace: HostWorkspace
-  let registry: Registry<FileAction>
+  let registry: Contributions<FileAction>
   let row: FileRow
   let path: String
   let open: () -> Void

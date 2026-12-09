@@ -16,10 +16,12 @@ package enum Files: ServiceKey { package typealias Value = any RemoteFiles }
 package enum Readers: ServiceKey { package typealias Value = Reader }
 enum Formats: ServiceKey { typealias Value = FilePreviewRegistry<ReadRequest, ReadDocument> }
 package enum Demand: ServiceKey { package typealias Value = SceneDemand }
-package enum Pages: ServiceKey { package typealias Value = Registry<PageKind> }
-package enum Sections: ServiceKey { package typealias Value = Registry<HomeSection> }
-package enum FileActions: ServiceKey { package typealias Value = Registry<FileAction> }
-package enum Locations: ServiceKey { package typealias Value = Registry<LocationResolver> }
+/// What features give a host's workspace: its page kinds, start sections, file actions and the places typed text can
+/// go. A host's realm sees its own first, then the app's.
+package enum Pages: ContributionKey { package typealias Entry = PageKind }
+package enum Sections: ContributionKey { package typealias Entry = HomeSection }
+package enum FileActions: ContributionKey { package typealias Entry = FileAction }
+package enum Locations: ContributionKey { package typealias Entry = LocationResolver }
 
 package enum Location: Equatable {
   case path(String)
@@ -230,7 +232,7 @@ struct ReaderFeature: Feature {
   @Constant var cache: DocumentCache
   @Constant var kinds: KindCatalog
   @Need(Files.self) var files
-  @Need(DocumentObservers.self) var observers
+  @Collect(DocumentObservers.self) var observers
   @Need(Profiles.self) var preferences
   @Need(Trust.self) var pins
   @Need(Formats.self) var formats
@@ -257,10 +259,6 @@ struct ReaderFeature: Feature {
   package let routes = WebRoutePool()
   package let states = HostStates()
   package let runtime = FeatureRuntime()
-  private let basePages = Registry<PageKind>()
-  private let baseSections = Registry<HomeSection>()
-  private let baseLocations = Registry<LocationResolver>()
-  private let baseActions = Registry<FileAction>()
   private let preferences: PreferenceStore<Preferences>
   private let pins: PreferenceStore<[String: Identity]>
   private let keys: any KeyProvider
@@ -407,8 +405,6 @@ struct ReaderFeature: Feature {
       self.preferences, self.pins, self.keys, self.demand, self.cache, self.factory, self.attempts
     )
     let searchDirectory = self.searchDirectory
-    let (sections, locations, actions) = (baseSections, baseLocations, baseActions)
-    let pages = basePages
     let states = states
     let policy = policy
       PaperAppearance.node(enabled: choices.plugins.isEnabled(PaperAppearance.plugin))
@@ -417,10 +413,6 @@ struct ReaderFeature: Feature {
       FeatureNode("keys") { Provide(Keys.self, keys) }
       FeatureNode("scene-demand") { Provide(Demand.self, demand) }
       FeatureNode("preview-formats") { Provide(Formats.self, FilePreviewRegistry()) }
-      FeatureNode("page-kinds") { Provide(Pages.self, pages) }
-      FeatureNode("locations") { Provide(Locations.self, locations) }
-      FeatureNode("start-sections") { Provide(Sections.self, sections) }
-      FeatureNode("file-actions") { Provide(FileActions.self, actions) }
       FeatureNode("built-in-entries") { BuiltInEntries() }
       FeatureNode("formats") { FormatFeature() }
       FeatureNode.plugin(moreImagesPlugin, enabled: choices.plugins.isEnabled(moreImagesPlugin)) {
@@ -448,7 +440,6 @@ struct ReaderFeature: Feature {
           ]
         ) {
           PaperAppearance.hostNode(enabled: on(PaperAppearance.plugin))
-          FeatureNode("pages") { Provide(Pages.self, Registry(parent: pages)) }
           FeatureNode("preview-formats") { Provide(Formats.self, FilePreviewRegistry()) }
           FeatureNode("formats") { FormatFeature() }
           FeatureNode.plugin(moreImagesPlugin, enabled: on(moreImagesPlugin)) {
@@ -472,8 +463,6 @@ struct ReaderFeature: Feature {
           FeatureNode.plugin(networkPlugin, enabled: on(networkPlugin)) {
             FeatureNode("routes.network") { NetworkFeature(profile: host) }
           }
-          FeatureNode("web-routes") { Provide(WebRoutes.self, Registry()) }
-          FeatureNode("service-labellers") { Provide(ServiceLabellers.self, Registry()) }
           FeatureNode("direct") { RouteFeature(route: .direct) }
           FeatureNode("private-name") { RouteFeature(route: .privateName) }
           FeatureNode("file-locations") { PathResolverFeature() }
@@ -487,10 +476,6 @@ struct ReaderFeature: Feature {
           FeatureNode.plugin(labelsPlugin, enabled: on(labelsPlugin)) {
             FeatureNode("service-labels") { TitleFeature() }
           }
-          FeatureNode("document-observers") { Provide(DocumentObservers.self, Registry()) }
-          FeatureNode("locations") { Provide(Locations.self, Registry(parent: locations)) }
-          FeatureNode("start-sections") { Provide(Sections.self, Registry(parent: sections)) }
-          FeatureNode("file-actions") { Provide(FileActions.self, Registry(parent: actions)) }
           FeatureNode.plugin(favoritesPlugin, enabled: on(favoritesPlugin)) {
             FeatureNode("saved-files") { FavouritesFeature(host: host.id) }
           }

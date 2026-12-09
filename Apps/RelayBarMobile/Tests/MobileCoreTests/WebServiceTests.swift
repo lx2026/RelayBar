@@ -134,7 +134,7 @@ import WebKit
   await core.runtime.settled()
   do {
     let prefs = try #require(core.runtime.service(Profiles.self))
-    let registry = try #require(core.runtime.service(Locations.self, realm: host.realm))
+    let registry = core.runtime.contributions(Locations.self, realm: host.realm)
     func resolve(_ text: String) -> [Location] {
       LocationResolver.candidates(text, resolvers: registry.entries, hosts: prefs.value.hosts)
     }
@@ -145,7 +145,7 @@ import WebKit
     #expect(resolve("poster-studio") == [.profile(host)])
     #expect(resolve("poster-studio:6006") == [.service(.init(port: 6006))])
     #expect(resolve("http://poster-studio:6006/a") == [.service(.init(port: 6006, path: "/a"))])
-    let routes = try #require(core.runtime.service(WebRoutes.self, realm: host.realm))
+    let routes = core.runtime.contributions(WebRoutes.self, realm: host.realm)
     #expect(Set(routes.entries) == [.direct, .privateName, .localhost])
     try prefs.update {
       $0.set(localhostPlugin, for: host.id, enabled: false)
@@ -155,7 +155,7 @@ import WebKit
     await core.runtime.settled()
     #expect(Set(routes.entries) == [.direct, .privateName])
     #expect(!registry.entries.contains { $0.id == "pinned" })
-    #expect(core.runtime.service(ServiceLabellers.self, realm: host.realm)?.entries.count == 1)
+    #expect(core.runtime.contributions(ServiceLabellers.self, realm: host.realm).entries.count == 1)
   } catch {
     await core.runtime.shutdown()
     throw error
