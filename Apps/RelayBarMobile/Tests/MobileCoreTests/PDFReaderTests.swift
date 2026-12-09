@@ -183,34 +183,24 @@ private struct PDFConnection: HostConnection {
   #expect(find.position == 1)
 }
 
-@MainActor private final class Ticks {
-  var on = true
-  var longest: Duration = .zero
-}
-
-/// A PDF is opened and cleaned off the main thread, as on the Mac: the main actor keeps ticking while a long one
+/// A PDF is opened and cleaned off the main thread, as on the Mac: the main actor runs other work while a long one
 /// opens. After a failed load, find lets go of the PDF before.
 @Test @MainActor func aPDFOpensOffTheMainThreadAndFindLetsGoAfterAFailure() async throws {
   let long = ReaderPDF.document(path: "/papers/long.pdf", data: PDFFixtures.long(800, lines: 4))
   let model = ReaderPDF()
   let find = ReaderFind()
-  let ticks = Ticks()
-  let ticker = Task { @MainActor in
-    var last = ContinuousClock.now
-    while ticks.on {
-      try? await Task.sleep(for: .milliseconds(2))
-      let now = ContinuousClock.now
-      ticks.longest = max(ticks.longest, now - last)
-      last = now
-    }
+  // The load's only suspension is the open: this test's own main-actor code running while the model is opening
+  // shows the open was not on the main actor. A gap timed on the main actor is not a measure here, as other tests
+  // running in parallel share it (alone the longest was 3 ms; with the whole package 100 to 140 ms).
+  let loading = Task { @MainActor in await model.load(long, find: find) }
+  var sawOpening = false
+  while !sawOpening, model.pageCount == 0 {
+    await Task.yield()
+    sawOpening = model.isOpening
   }
-  try await Task.sleep(for: .milliseconds(20))
-  await model.load(long, find: find)
-  ticks.on = false
-  await ticker.value
-  print("PDF-OPEN mobile longest main-actor gap opening 800 pages: \(ticks.longest)")
+  await loading.value
   #expect(model.pageCount == 800)
-  #expect(ticks.longest < .milliseconds(30), "the main actor was blocked for \(ticks.longest)")
+  #expect(sawOpening, "the main actor ran other work while the PDF was opened")
   #expect(find.currentViewer is PDFFind)
   let broken = ReadDocument(
     path: "/papers/broken.pdf", format: .pdf,

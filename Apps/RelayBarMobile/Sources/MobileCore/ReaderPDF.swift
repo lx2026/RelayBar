@@ -16,6 +16,8 @@ import MarkdownRendering
   /// "Page 3 of 12" over the pages while the page on show changes, as in RelayBar.
   package let capsule = PageCapsule()
   package private(set) var finder: PDFFind?
+  /// True while a PDF is parsed and cleaned away from the main actor.
+  package private(set) var isOpening = false
   private var loaded: UUID?
   private var loadedPath: String?
   /// True when the PDF on show is the same file read again after it changed: the view keeps its page and zoom.
@@ -44,9 +46,11 @@ import MarkdownRendering
     loadedPath = doc.path
     finder?.cancel()
     let data = doc.file.data
+    isOpening = true
     let opened = await Task.detached(priority: .userInitiated) { () -> Result<Opened, Error> in
       Result { Opened(reading: try PDFReading(data: data)) }
     }.value
+    isOpening = false
     guard loaded == doc.id else { return }
     keepsPlace = again
     if !again {
