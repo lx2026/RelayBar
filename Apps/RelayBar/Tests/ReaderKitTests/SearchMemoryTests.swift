@@ -47,6 +47,25 @@ final class SearchMemoryTests: XCTestCase {
     XCTAssertEqual(pdfs.lastScratchRegionCount, 0, "PDFs are read into bytes they own")
   }
 
+  /// A PNG larger than a scratch region is mapped from the open, identified file, as build 44 read it with
+  /// `mappedIfSafe`, never copied into a heap buffer of its full size; its text is read as before.
+  func testAPNGOverThirtyTwoMebibytesIsMappedNotCopied() async throws {
+    let root = try makeSearchLibrary(self, ["one.md": "harbour one"])
+    var large = PNGTextFixture.data(text: "a whale under the ice")
+    large.append(Data(count: (33 << 20) - large.count))
+    try large.write(to: root.appendingPathComponent("large.png"))
+    let (store, catalog) = try await openSearchStore(self, root)
+    defer { withExtendedLifetime(catalog) {} }
+    let file = try XCTUnwrap(store.files(in: "").first { $0.name == "large.png" })
+    XCTAssertGreaterThan(file.fileSize, Int64(32 << 20))
+    let before = LibrarySearchAccess.mappedReads.withLock { $0 }
+    let prompts = try SearchSourceProbe(store.previews.runtime, "prompt-search")
+    let texts = try await prompts.readBatch([file])
+    XCTAssertTrue(texts.first??.text.contains("a whale under the ice") == true)
+    XCTAssertEqual(LibrarySearchAccess.mappedReads.withLock { $0 } - before, 1, "mapped from the file")
+    XCTAssertEqual(prompts.lastScratchRegionCount, 0, "no scratch region and no copy")
+  }
+
   /// A PDF document made from search's bytes owns them: reading other files through a scratch region, again and
   /// again, while the document is alive leaves its text as it was.
   func testAPDFDocumentKeepsItsBytesWhileAScratchRegionIsReused() async throws {

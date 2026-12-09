@@ -166,7 +166,10 @@ final class LibrarySearchAccess: SearchTextAccess, @unchecked Sendable {
       let before = try DocumentResources.stamp(fd)
       guard before.1 <= limit else { throw CompositionError("This file exceeds the search limit.") }
       guard before.1 > 0 else { return Data() }
-      let useScratch = lent && before.1 <= ScratchRegions.capacity
+      // A PNG larger than a scratch region is mapped from the file opened and identified above, as build 44 read it
+      // (`mappedIfSafe`), rather than copied into a heap buffer of its full size.
+      if lent && before.1 > ScratchRegions.capacity { return try Self.map(fd, count: before.1, stamp: before.0) }
+      let useScratch = lent
       let region = useScratch ? try scratch.take() : UnsafeMutableRawPointer.allocate(byteCount: before.1, alignment: 16)
       let scratch = scratch
       let giveBack = { useScratch ? scratch.give(region) : region.deallocate() }
@@ -186,6 +189,22 @@ final class LibrarySearchAccess: SearchTextAccess, @unchecked Sendable {
       }
       return Data(bytesNoCopy: region, count: before.1, deallocator: .custom { _, _ in giveBack() })
     }
+  }
+
+  /// How many lent reads were mapped from their file because they were larger than a scratch region.
+  static let mappedReads = OSAllocatedUnfairLock(initialState: 0)
+
+  /// The open file's bytes as a read-only mapping, unmapped when the bytes are dropped; refused if the file changed
+  /// while it was mapped.
+  private static func map(_ fd: Int32, count: Int, stamp: String) throws -> Data {
+    let address = mmap(nil, count, PROT_READ, MAP_PRIVATE, fd, 0)
+    guard let address, address != MAP_FAILED else { throw AssetError("File could not be read completely.") }
+    guard (try? DocumentResources.stamp(fd).0) == stamp else {
+      munmap(address, count)
+      throw HostError("File is changing. Retry shortly.")
+    }
+    mappedReads.withLock { $0 += 1 }
+    return Data(bytesNoCopy: address, count: count, deallocator: .custom { pointer, size in munmap(pointer, size) })
   }
 
   /// The open file is the listed one: regular, of exactly its listed size, and the entry its path names now.
