@@ -10,6 +10,7 @@ import RelayTransport
 import Testing
 
 @testable import MobileCore
+@testable import MobileUI
 
 private actor InitiallyLockedKeys: KeyProvider {
   let privateKey: P256.Signing.PrivateKey
@@ -501,6 +502,11 @@ private struct FakeConnection: HostConnection {
     let catalog = core.catalog(for: profile)
     #expect(catalog.form == .paper)
     #expect(catalog.canPin && prefs.value.places(for: profile.id).map(\.path).contains(doc.path))
+    // What Places reads, the host workspace's pinned list, holds the document.
+    let screen = { HostWorkspace(
+      core: core, profile: profile, profiles: core.profiles, initialRoute: nil, choose: { _ in }, resume: { _, _ in },
+      add: { _ in }, settings: {}, hosts: {}) }
+    #expect(screen().pinned.map(\.path).contains(doc.path))
     #expect(core.runtime.service(Formats.self)?.descriptor(for: "file.json") != nil)
     try prefs.update { value in
       for option in MobileComposition.plugins.descriptors { value.plugins.set(option, enabled: false) }
@@ -511,6 +517,7 @@ private struct FakeConnection: HostConnection {
     // With every plugin off the screens draw the standard form and Places lists nothing, from the same catalog.
     #expect(catalog.form == .standard)
     #expect(!catalog.canPin)
+    #expect(screen().pinned.isEmpty, "what Places reads lists nothing")
     #expect(!locations.entries.contains { $0.id == "prompt" })
     #expect(!actions.entries.contains { $0.id == "favourite" })
     #expect(core.runtime.service(ThumbnailLimit.self, realm: profile.realm) == nil)
