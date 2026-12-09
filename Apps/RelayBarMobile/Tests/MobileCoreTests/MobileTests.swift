@@ -474,6 +474,8 @@ private struct FakeConnection: HostConnection {
       registry.items(for: .mobileFileMenu(order: 0)).filter { $0.action.isVisible(context) }.map { $0.action.title(context) }
         == ["Unpin", "Open"])
     #expect(registry.items(for: .mobileRow).map(\.action.id) == ["open"])
+    // Pinned Places is offered in the host's own realm, where the host's screens read their places.
+    #expect(core.runtime.service(PinnedPlaces.self, realm: profile.realm) != nil)
     #expect(registry.items(for: .mobileReaderBar(order: 0)).map(\.action.id) == ["pin"])
     #expect(fav.symbol?(context) == "pin.fill")
     #expect(

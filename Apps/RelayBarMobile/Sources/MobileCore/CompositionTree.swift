@@ -482,7 +482,7 @@ struct ReaderFeature: Feature {
             Session.self, SessionFiles.self, FileSearch.self, Files.self, Readers.self,
             AuthenticationPort.self, Sections.self, MoreImageFormats.self, TablePreview.self, DataSaving.self,
             Locations.self, ReaderKeys.FileActions.self, ThumbnailLimit.self, DocumentObservers.self,
-            WebRoutes.self, WebUpstream.self, PinnedServices.self, ServiceLabellers.self,
+            WebRoutes.self, WebUpstream.self, PinnedServices.self, PinnedPlaces.self, ServiceLabellers.self,
           ]
         ) {
           PaperAppearance.hostNode(enabled: choices.enabled(PaperAppearance.plugin, host: host.id))
