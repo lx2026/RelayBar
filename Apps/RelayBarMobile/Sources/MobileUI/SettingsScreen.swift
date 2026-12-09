@@ -148,7 +148,9 @@ struct HostPluginSettings: View {
           ForEach(PluginHostChoice.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0) }
         }
       }
-      if plugin == networkPlugin, let destinations = profiles.value.destinations?[host.id],
+      // The destinations a host allows belong to the plugin placed for it that opens other machines.
+      if core.declarations(for: host).declaring(MobileDeclarations.ReachesOtherMachines.self, true) == plugin,
+        let destinations = profiles.value.destinations?[host.id],
         !destinations.isEmpty
       {
         Text("Allowed destinations · " + host.host).font(.headline)

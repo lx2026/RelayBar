@@ -145,7 +145,9 @@ import WebKit
       let prefs = core.profiles
       if let name = address.destination {
         guard let network = core.runtime.service(NetworkAccess.self, realm: profile.realm) else {
-          throw CompositionError("Turn on " + networkPlugin.title)
+          // The plugin placed for the host that opens websites on other machines, on or still loading.
+          let plugin = core.declarations(for: profile).declaring(MobileDeclarations.ReachesOtherMachines.self, true)
+          throw CompositionError(plugin.map { "Turn on " + $0.title } ?? "This website is on another machine.")
         }
         let endpoint = Destination(name: name, port: address.port)
         let (id, view) = try await network.open(address) { [weak self] _ in
