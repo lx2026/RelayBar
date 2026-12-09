@@ -211,10 +211,13 @@ is key.
   (Option-Command-M, while Comments is on), and one Find group (Find…,
   Find Next, Find Previous, Search Library…); Parent Folder (Command-Up Arrow,
   remote folders) and Refresh Folder (Command-R); and the Media commands. Each
-  item is one of the reader's file actions at its `.menu` placement, drawn from
+  item is one of the reader's file actions at its `.appMenu` placement, drawn from
   the reader's registry (`ReaderKeys.FileActions`) and redrawn when a plugin
-  adds or removes one; its title, state and visibility follow the reader
-  whenever AppKit validates it. View also shows Enter Full Screen, which AppKit adds itself.
+  adds or removes one; its key equivalent is the action's shared shortcut, and an
+  item the focused view carries out, such as Copy, sends the selector RelayBar maps
+  its `StandardCommand` to; its title, state and visibility follow the reader
+  whenever AppKit validates it. No two items answer one key equivalent: a plugin
+  whose action takes one another action holds fails on the Plugins screen. View also shows Enter Full Screen, which AppKit adds itself.
   The Window menu is the standard one. The Help menu is the app's `helpMenu`,
   so AppKit gives it the search field that finds menu items. Debug builds add
   the reader's Verification menu. Settings… and Plugins… open RelayBar's own
