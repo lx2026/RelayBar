@@ -61,7 +61,8 @@ enum ReaderPromptSearch {
     }.map(\.text)
     if isPNG(file.file), remaining > 0 {
       do {
-        let data = try await access.bytes(of: file.file, limit: Int(file.file.size))
+        // Lent bytes: the chunks are copied out as strings, and the bytes are dropped before this read returns.
+        let data = try await access.lentBytes(of: file.file, limit: Int(file.file.size))
         let chunks = SearchReadTiming.measure("prompt") { PNGTextReader.read(data: data) }
         parts.append(String(chunks.values.joined(separator: "\n").prefix(remaining)))
       } catch {

@@ -126,12 +126,26 @@ final class LibrarySearchAccess: SearchTextAccess, @unchecked Sendable {
   }
 
 
-  /// The file's bytes, read below its library's folder with every folder between checked and no link followed. The
-  /// file is opened first, then checked against the file as listed, and the open file must be the very entry that
-  /// was checked: a regular file of exactly the listed size, on the same device and inode as its path names. A file
-  /// swapped for another at any point before the check is refused. A file that fits is read into one of this
-  /// search's scratch regions, given back when the bytes are dropped.
+  /// The file's bytes, read below its library's folder with every folder between checked and no link followed, into
+  /// memory they own: a PDF document made from them may outlive the read. The file is opened first, then checked
+  /// against the file as listed, and the open file must be the very entry that was checked: a regular file of
+  /// exactly the listed size, on the same device and inode as its path names. A file swapped for another at any
+  /// point before the check is refused.
   func bytes(of file: ViewerFile, limit: Int) async throws -> Data {
+    try read(file, limit: limit, lent: false)
+  }
+
+  /// The same, read into one of this search's scratch regions, given back when the bytes are dropped. Only Prompt
+  /// Search reads this way, as it read PNGs into its own per-search buffers at build 44: it copies the text chunks out
+  /// and drops the bytes before its read returns.
+  func lentBytes(of file: ViewerFile, limit: Int) async throws -> Data {
+    try read(file, limit: limit, lent: true)
+  }
+
+  /// How many scratch regions this search has mapped: at most one per read lent bytes at the same moment.
+  var scratchRegionCount: Int { scratch.mapped }
+
+  private func read(_ file: ViewerFile, limit: Int, lent: Bool) throws -> Data {
     let (asset, owner) = try local(file)
     let place: (root: URL, path: String) = asset == owner.mediaFile ? PDFFileRead.place(of: owner)
       : (asset.url.deletingLastPathComponent(), asset.url.lastPathComponent)
@@ -152,10 +166,10 @@ final class LibrarySearchAccess: SearchTextAccess, @unchecked Sendable {
       let before = try DocumentResources.stamp(fd)
       guard before.1 <= limit else { throw CompositionError("This file exceeds the search limit.") }
       guard before.1 > 0 else { return Data() }
-      let large = before.1 > ScratchRegions.capacity
-      let region = large ? UnsafeMutableRawPointer.allocate(byteCount: before.1, alignment: 16) : try scratch.take()
+      let useScratch = lent && before.1 <= ScratchRegions.capacity
+      let region = useScratch ? try scratch.take() : UnsafeMutableRawPointer.allocate(byteCount: before.1, alignment: 16)
       let scratch = scratch
-      let giveBack = { large ? region.deallocate() : scratch.give(region) }
+      let giveBack = { useScratch ? scratch.give(region) : region.deallocate() }
       do {
         var offset = 0
         while offset < before.1 {
@@ -206,16 +220,25 @@ final class LibrarySearchAccess: SearchTextAccess, @unchecked Sendable {
   }
 }
 
-/// Scratch regions for one search's reads, each lent to one read at a time and taken back when its bytes are dropped,
-/// so a search reads its files without a new allocation per file. A read touches only the pages it fills; the regions
-/// are unmapped once the search and the last of its bytes are gone.
+/// Scratch regions for one search's lent reads (Prompt Search's PNGs), each lent to one read at a time and taken back
+/// when its bytes are dropped, so a search reads its files without a new allocation per file. A read touches only the
+/// pages it fills; the regions are unmapped once the search and the last of its bytes are gone.
+///
+/// The bound: a region is mapped only when every mapped one is lent, and a lent read drops its bytes before it
+/// returns, so a search maps at most one region per batch worker reading at the same moment, and holds at most that
+/// many times the largest PNG it read (each region at most 32 MiB). Build 44 held the same: one 32 MiB buffer per
+/// batch worker, kept for the search, touched only as far as the largest PNG it read. Documents and PDFs are read
+/// into bytes they own, freed when dropped, as they were then.
 private final class ScratchRegions: @unchecked Sendable {
   static let capacity = 32 << 20
   private let free = OSAllocatedUnfairLock(uncheckedState: [UnsafeMutableRawPointer]())
+  private let count = OSAllocatedUnfairLock(initialState: 0)
+  var mapped: Int { count.withLock { $0 } }
   func take() throws -> UnsafeMutableRawPointer {
     if let region = free.withLockUnchecked({ $0.popLast() }) { return region }
     let address = mmap(nil, Self.capacity, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0)
     guard let address, address != MAP_FAILED else { throw POSIXError(.ENOMEM) }
+    count.withLock { $0 += 1 }
     return address
   }
   func give(_ region: UnsafeMutableRawPointer) { free.withLockUnchecked { $0.append(region) } }

@@ -246,7 +246,17 @@ extension ReaderComposition {
     let (access, release) = try open(photos)
     defer { release() }
     let batch = try XCTUnwrap(source.batch?(access))
-    return try await batch(photos.map(\.searchFile))
+    let values = try await batch(photos.map(\.searchFile))
+    lastScratchRegionCount = access.scratchRegionCount
+    return values
+  }
+  /// How many scratch regions the last batch's access mapped.
+  private(set) var lastScratchRegionCount = 0
+  /// One access for `photos`, with their folder lent, for as long as `body` runs.
+  func withAccess<T>(_ photos: [PhotoItem], _ body: (LibrarySearchAccess) async throws -> T) async throws -> T {
+    let (access, release) = try open(photos)
+    defer { release() }
+    return try await body(access)
   }
   private func open(_ photos: [PhotoItem], afterOpening: (@Sendable () throws -> Void)? = nil) throws
     -> (LibrarySearchAccess, () -> Void) {

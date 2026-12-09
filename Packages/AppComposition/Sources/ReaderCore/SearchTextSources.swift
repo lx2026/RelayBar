@@ -33,11 +33,19 @@ public struct SearchTextResult: Hashable, Sendable {
 /// listed, and every read from a host, stays in the app's implementation.
 public protocol SearchTextAccess: Sendable {
     /// At most `limit` bytes of `file`, checked against the file as listed. Throws when it changed or was cancelled.
+    /// The bytes are the caller's own: a document made from them may outlive the read.
     func bytes(of file: ViewerFile, limit: Int) async throws -> Data
+    /// The same bytes, lent from a buffer the search keeps for its reads, for a source that is done with them before
+    /// its read returns: nothing made from them may keep them. An access that keeps no such buffer gives `bytes`.
+    func lentBytes(of file: ViewerFile, limit: Int) async throws -> Data
     /// The file read as UTF-8 text the way search reads text, or nil when it is too large, binary or not UTF-8.
     func text(of file: ViewerFile) async throws -> String?
     /// The text of each companion a host gives for `file`, nil for one it could not read; empty on this Mac.
     func hostCompanionText(of file: SearchFile) async -> [String?]
+}
+
+extension SearchTextAccess {
+    public func lentBytes(of file: ViewerFile, limit: Int) async throws -> Data { try await bytes(of: file, limit: limit) }
 }
 
 /// Reads several files under one borrowing of their folder: one result per file, nil for a failed read. Made once per
