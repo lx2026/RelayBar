@@ -57,9 +57,10 @@ extension PluginComposer {
         let consumers: Int
     }
 
+    /// What the nodes offer and what they contribute to, each with how many features use it.
     func offers(of nodes: [FeatureGraph.Node]) -> [Offer] {
         nodes.flatMap { node in
-            node.offers.map { service in
+            (node.offers + node.contributes).map { service in
                 let edges = graph.edges.filter { $0.provider == node.id && $0.service == service }
                 return Offer(provider: node.id, service: service, consumers: Set(edges.map(\.consumer)).count)
             }
