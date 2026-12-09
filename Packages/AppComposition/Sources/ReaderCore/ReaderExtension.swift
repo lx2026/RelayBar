@@ -1,19 +1,24 @@
 import Composition
 import Foundation
 
-/// The keys the reader's extensions contribute to while they run. A kind is not among them: kinds and their additions
-/// are static values of an extension (`ReaderExtension.kinds`, `.additions`), read before any feature loads, because a
-/// listing on any thread and Settings > Previews with the reader closed need them.
+/// The kernel's contribution keys the reader's extensions give to while they run: their viewers and the views each
+/// app draws them with, tools on a page, file actions, search text sources, details sections and typing fields. A kind
+/// is not among them, nor are checks and gallery boards: those are static values of an extension (`ReaderExtension`),
+/// read before any feature loads, because a listing on any thread, Settings > Previews with the reader closed, the
+/// interface check and the gallery need them.
 public enum ReaderKeys {
-    public enum FileViewers: ReaderContributionKey { public typealias Entry = FileViewerDefinition }
-    public enum ViewerViews: ReaderContributionKey { public typealias Entry = ViewerViewContribution }
-    public enum PageTools: ReaderContributionKey { public typealias Entry = PageToolContribution }
-    public enum FileActions: ReaderContributionKey { public typealias Entry = FileActionContribution }
-    public enum SearchTextSources: ReaderContributionKey { public typealias Entry = SearchTextSourceContribution }
-    public enum DetailsSections: ReaderContributionKey { public typealias Entry = DetailsSectionContribution }
-    public enum TypingFields: ReaderContributionKey { public typealias Entry = TypingFieldEntry }
-    public enum ReaderChecks: ReaderContributionKey { public typealias Entry = ReaderCheckContribution }
-    public enum GalleryBoards: ReaderContributionKey { public typealias Entry = GalleryBoardContribution }
+    public enum FileViewers: ContributionKey { public typealias Entry = FileViewerDefinition }
+    public enum ViewerViews: ContributionKey { public typealias Entry = ViewerViewContribution }
+    public enum PageTools: ContributionKey { public typealias Entry = PageToolContribution }
+    /// A host's realm sees its own actions first, then the app's.
+    public enum FileActions: ContributionKey { public typealias Entry = FileActionContribution }
+    /// Each place reads its own: this Mac's sources are not a host's, and a host's are not another's.
+    public enum SearchTextSources: ContributionKey {
+        public typealias Entry = SearchTextSourceContribution
+        public static let inherits = false
+    }
+    public enum DetailsSections: ContributionKey { public typealias Entry = DetailsSectionContribution }
+    public enum TypingFields: ContributionKey { public typealias Entry = TypingFieldEntry }
 }
 
 /// A row of the Mac's Settings > Previews: on or off and a size limit, kept in the reader's preferences under `id`.

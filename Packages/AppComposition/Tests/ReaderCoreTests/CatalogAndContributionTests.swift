@@ -62,28 +62,35 @@ final class CatalogAndContributionTests: XCTestCase {
 
     private struct Contributing: Feature {
         let id: String
-        @Constant var into: ReaderContributions<ReaderKeys.TypingFields>
+        @Contribute(ReaderKeys.TypingFields.self) var fields
         func run(_ context: FeatureContext) async throws {
-            try into.add(TypingFieldEntry(TypingField(identifier: id, leavesOn: [])), in: context)
+            try fields.add(TypingFieldEntry(TypingField(identifier: id, leavesOn: [])))
         }
-        static func == (a: Self, b: Self) -> Bool { a.id == b.id }
     }
 
+    /// ReaderCore's keys are the kernel's: an entry lives as long as the feature that gave it, a second of the same id
+    /// in one place fails its feature, and an entry named by an open identifier is given under that identifier.
     func testAContributionLivesAsLongAsItsFeatureAndASecondOfTheSameIdIsRefused() async throws {
         let runtime = FeatureRuntime()
-        let kinds = ReaderContributions<ReaderKeys.TypingFields>()
+        let fields = runtime.contributions(ReaderKeys.TypingFields.self)
         try runtime.set([
-            FeatureNode("a") { Contributing(id: "sample", into: kinds) },
-            FeatureNode("b") { Contributing(id: "sample", into: kinds) }
+            FeatureNode("a") { Contributing(id: "sample") },
+            FeatureNode("b") { Contributing(id: "sample") }
         ])
         await runtime.settled()
-        XCTAssertEqual(kinds.entries.map(\.id), ["sample"])
-        XCTAssertEqual(Set(kinds.owners.values).count, 1)
+        XCTAssertEqual(fields.entries.map(\.id), ["sample"])
+        XCTAssertEqual(Set(fields.all.map(\.contributor)).count, 1)
         let failed = runtime.statuses.filter { if case .failed = $0.phase { true } else { false } }
         XCTAssertEqual(failed.count, 1, "the second contribution of one id fails its feature")
         try runtime.set([])
         await runtime.settled()
-        XCTAssertEqual(kinds.entries.map(\.id), [], "the entry leaves with its feature")
+        XCTAssertEqual(fields.entries.map(\.id), [], "the entry leaves with its feature")
         _ = await runtime.shutdown()
+    }
+
+    /// Search text sources are each place's own: a realm that isolates the key does not see the root's.
+    func testSearchTextSourcesAreNotInherited() {
+        XCTAssertFalse(ReaderKeys.SearchTextSources.inherits)
+        XCTAssertTrue(ReaderKeys.FileActions.inherits)
     }
 }
