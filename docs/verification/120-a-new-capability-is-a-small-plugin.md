@@ -2068,3 +2068,26 @@ The first results are not held: a name query is answered while a companion read 
 (`aNameIsAnsweredWhileACompanionIsStillBeingRead`), and the existing `testANameQueryIsAnsweredWhileADocumentIsBeingFolded`
 passes. The existing `FileSearchPerformanceTests` figures: names 47.9–50.4 ms (base 49.1), document text 44.2–46.8 ms
 (base 46.7).
+
+### Checks
+
+- `./scripts/test.sh all` exits 0: transport 48; shared CompositionTests 167 (2 skipped), DocumentReview 54,
+  MarkdownRendering 59; RelayBarTests 461 (40 skipped); ReaderKitTests 550 (17 skipped) with its one expected
+  failure; mobile 184 Swift tests with its one known issue, and 10 XCTest cases. `./scripts/test.sh parity`: 62 rows,
+  0 to fix. Both `Tests/Golden/viewer-answers.jsonl` unchanged from `8e6d4d5`. `git diff --check` clean. The plugin-name
+  scans pass in both apps with one allowance fewer (RelayBar's `prompt-search` entry, no longer used) and none added.
+- RelayBar's Release build and the mobile app's iOS Simulator build compile with warnings as errors.
+- The mobile suite run 20 times after the last change, off screen, warnings as errors, from a clean test build:
+  runs 5 to 20 passed (184 Swift tests with the known issue, 10 XCTest cases each). Runs 1 to 4 failed. They ran from
+  13:07 to 14:44 with the lid closed on battery, when the Mac was asleep except for short dark wakes; the power log
+  shows the full wake at 14:44:33, and every run after it passed. The failures were wall-clock guards that count sleep
+  (`ContinuousClock`: `aStepWhileAPDFSearchRunsGoesToTheFirstMatchAndCounts`, `aHostsPDFOpens…`,
+  `compositionAndHistory`, `openSSHContinueReading`, `externalRedirectNeedsANewApproval`, a URL load timing out in
+  `aCommentOnARenderedTableRecordsTheLineOfItsCell`), plus processor-time budgets read at about 2.7 times the usual
+  figure on a throttled processor. These include the existing `testFileSearchRespondsAtTheNameAndDocumentLimits`
+  at 130–135 ms, against 47–50 ms when awake, and the new documents-only images check at 118 ms. Before the 20 runs,
+  one earlier batch passed four runs, then a fifth failed only `aStepWhileAPDFSearchRuns…` when the lid closed at
+  10:16:36. No failure came from a test this change added or altered, and none repeated with the Mac awake.
+
+Not exercised, so unproven: the change in a running app on iPhone or iPad, a live SSH host, the Plugins screen seen
+on screen, and Data Saver on a real costly network.
