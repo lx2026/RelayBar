@@ -1,5 +1,5 @@
+import PreviewSupport
 import DocumentReview
-import CryptoKit
 import Darwin
 import Foundation
 
@@ -186,10 +186,5 @@ public struct LocalCommentStorage: CommentStorage {
       let fd = try openDirectory(Array(parts.dropLast()) + [CommentsFile.folder, CommentsFile.subfolder], create: create)
       return (fd, parts.last! + ".json")
     } catch let error as CocoaError where error.code == .fileNoSuchFile && !create { return nil }
-  }
-
-  /// The SHA-256 of the bytes, in lowercase hexadecimal.
-  public static func sha256(_ data: Data) -> String {
-    SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
   }
 }

@@ -26,6 +26,22 @@ final class SearchTextCacheTests: XCTestCase {
         XCTAssertEqual(cache.cost, 0)
     }
 
+    func testACompactAndAPlainEntryFindTheSameWordsAndOnlyTheCompactOneIsCompressed() {
+        let texts = [String(repeating: "Alpha Beta gamma ", count: 200), "Ünïcode Straße and Ärger " + String(repeating: "x", count: 2_000), "short Text"]
+        for text in texts {
+            let compact = KeyedSearchTextCache<String>.Entry(stamp: "1", source: "text", text: text)
+            let plain = KeyedSearchTextCache<String>.Entry(stamp: "1", source: "text", text: text, compact: false)
+            XCTAssertEqual(compact.text, text)
+            XCTAssertEqual(plain.text, text)
+            for words in [["beta"], ["gamma", "alpha"], ["strasse"], ["arger"], ["text"], ["missing"]] {
+                XCTAssertEqual(compact.match(words), plain.match(words), "\(words)")
+            }
+        }
+        let long = String(repeating: "Alpha Beta gamma ", count: 200)
+        XCTAssertLessThan(KeyedSearchTextCache<String>.Entry(stamp: "1", source: "text", text: long).cost, long.utf8.count)
+        XCTAssertGreaterThanOrEqual(KeyedSearchTextCache<String>.Entry(stamp: "1", source: "text", text: long, compact: false).cost, long.utf8.count)
+    }
+
     func testAnUnboundedCacheKeepsEverythingAndPeekingChangesNothing() {
         let cache = KeyedSearchTextCache<[UInt8]>(limit: .max)
         for index in 0..<500 { cache.store(Array("/\(index).md".utf8), .init(stamp: "s", source: "text", text: String(repeating: "word ", count: 400))) }

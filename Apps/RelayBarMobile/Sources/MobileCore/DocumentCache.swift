@@ -1,5 +1,5 @@
+import PreviewSupport
 import Composition
-import CryptoKit
 import Foundation
 import ImageIO
 import UniformTypeIdentifiers
@@ -37,8 +37,7 @@ package actor DocumentCache {
   }
   private var previewSlots = 4
   private var previewWaiters: [(id: UUID, ready: CheckedContinuation<Bool, Never>)] = []
-  private var thumbnailSlots = 2
-  private var thumbnailWaiters: [CheckedContinuation<Void, Never>] = []
+  private let thumbnailSlots = AsyncSemaphore(slots: 2)
   private var records: [String: Record] = [:]
   private var generations: [UUID: UInt64] = [:]
   private let directory: URL
@@ -72,7 +71,7 @@ package actor DocumentCache {
   private func id(_ key: CacheIdentity) throws -> String {
     let encoder = JSONEncoder()
     encoder.outputFormatting = .sortedKeys
-    return SHA256.hash(data: try encoder.encode(key)).map { String(format: "%02x", $0) }.joined()
+    return ContentDigest.sha256Hex(try encoder.encode(key))
   }
 
   private func commit(_ next: [String: Record]) throws {
@@ -270,18 +269,8 @@ package actor DocumentCache {
     let identifier = try id(key) + "-thumbnail"
     let generation = generations[key.profile, default: 0]
     if stamp.modified != nil, let cached = hit(identifier, matching: stamp) { return cached.data }
-    if thumbnailSlots > 0 {
-      thumbnailSlots -= 1
-    } else {
-      await withCheckedContinuation { thumbnailWaiters.append($0) }
-    }
-    defer {
-      if thumbnailWaiters.isEmpty {
-        thumbnailSlots += 1
-      } else {
-        thumbnailWaiters.removeFirst().resume()
-      }
-    }
+    await thumbnailSlots.acquire()
+    defer { thumbnailSlots.release() }
     try Task.checkCancellation()
     let original: Data
     if let ranged = files as? any RangeFiles {

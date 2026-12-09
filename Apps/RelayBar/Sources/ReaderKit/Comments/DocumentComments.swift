@@ -1,3 +1,4 @@
+import PreviewSupport
 import DocumentReview
 import AppKit
 import Combine
@@ -175,7 +176,7 @@ public final class DocumentComments: ObservableObject {
       if document?.id != id {
         let aligned = await Task.detached {
           let mapper = CommentLineMapper(text: String(decoding: page.data, as: UTF8.self), kind: page.kind)
-          let facts = CommentDocumentFacts(name: (target.path as NSString).lastPathComponent, sha256: LocalCommentStorage.sha256(page.data))
+          let facts = CommentDocumentFacts(name: (target.path as NSString).lastPathComponent, sha256: ContentDigest.sha256Hex(page.data))
           return (id, mapper, facts)
         }.value
         guard !Task.isCancelled, revision == token, self.target == target, renderer.displayedDocument?.id == id else { return }

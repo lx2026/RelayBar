@@ -1,3 +1,4 @@
+import PreviewSupport
 import AVFoundation
 import Foundation
 
@@ -23,7 +24,7 @@ public actor VideoMetadataReader {
   private let remoteClient: (any RemoteFileReading)?
   public init(remoteClient: (any RemoteFileReading)? = nil) { self.remoteClient = remoteClient }
   private var cache: [String: VideoInfo] = [:]
-  private let readers = MediaDecodeSlots()
+  private let readers = AsyncSemaphore(slots: 4)
   private var generation = UUID()
 
   public func info(for photo: PhotoItem) async -> VideoInfo {
@@ -36,10 +37,10 @@ public actor VideoMetadataReader {
     let token = generation
     if let value = cache[photo.contentID] { return value }
     await readers.acquire()
-    guard !Task.isCancelled else { await readers.release(); return VideoInfo() }
-    if let value = cache[photo.contentID] { await readers.release(); return value }
+    guard !Task.isCancelled else { readers.release(); return VideoInfo() }
+    if let value = cache[photo.contentID] { readers.release(); return value }
     let value = await Self.inspect(photo.url)
-    await readers.release()
+    readers.release()
     guard !Task.isCancelled, generation == token else { return VideoInfo() }
     if cache.count >= 256 { cache.removeAll(keepingCapacity: true) }
     cache[photo.contentID] = value

@@ -26,7 +26,7 @@ public actor ImageRepository {
   private let remoteClient: (any RemoteFileReading & RemotePreviewServing)?
 
   private let cache: NSCache<NSString, CachedCGImage>
-  private let decoders = MediaDecodeSlots()
+  private let decoders = AsyncSemaphore(slots: 4)
   private var generation = UUID()
 
   public init(totalCostLimit: Int = 128 * 1_024 * 1_024, remoteClient: (any RemoteFileReading & RemotePreviewServing)? = nil) {
@@ -63,7 +63,7 @@ public actor ImageRepository {
     let key = (key + "|preview|" + String(maxPixelSize / 64)) as NSString
     if let value = cache.object(forKey: key) { return value.image }
     await decoders.acquire()
-    guard !Task.isCancelled, generation == token else { await decoders.release(); return nil }
+    guard !Task.isCancelled, generation == token else { decoders.release(); return nil }
     let task = Task.detached {
       guard !Task.isCancelled else { return nil as CGImage? }
       guard let source = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary) else { return nil as CGImage? }
@@ -74,7 +74,7 @@ public actor ImageRepository {
       ] as CFDictionary)
     }
     let value = await withTaskCancellationHandler { await task.value } onCancel: { task.cancel() }
-    await decoders.release()
+    decoders.release()
     guard !Task.isCancelled, generation == token else { return nil }
     if cacheImage, let value { cache.setObject(CachedCGImage(value), forKey: key, cost: value.bytesPerRow * value.height) }
     return value
@@ -93,8 +93,8 @@ public actor ImageRepository {
     let token = generation
     let slots = decoders
     await slots.acquire()
-    guard !Task.isCancelled, generation == token else { await slots.release(); return nil }
-    if let cached = cache.object(forKey: key) { await slots.release(); return cached.image }
+    guard !Task.isCancelled, generation == token else { slots.release(); return nil }
+    if let cached = cache.object(forKey: key) { slots.release(); return cached.image }
     let task = Task.detached(priority: .userInitiated) {
       let result: CGImage?
       switch Self.thumbnailSource(forExtension: url.pathExtension) {
@@ -103,7 +103,7 @@ public actor ImageRepository {
       case .firstPage: result = PDFReading.firstPage(url: url, maxPixels: normalizedSize)
       case .image: result = Self.downsample(url: url, maxPixelSize: normalizedSize)
       }
-      await slots.release()
+      slots.release()
       return result
     }
     let image = await withTaskCancellationHandler { await task.value } onCancel: { task.cancel() }
@@ -150,18 +150,6 @@ public actor ImageRepository {
       kCGImageSourceThumbnailMaxPixelSize: maxPixelSize,
     ]
     return CGImageSourceCreateThumbnailAtIndex(source, 0, thumbnailOptions as CFDictionary)
-  }
-}
-
-actor MediaDecodeSlots {
-  private var active = 0
-  private var waiting: [CheckedContinuation<Void, Never>] = []
-  func acquire() async {
-    if active < 4 { active += 1; return }
-    await withCheckedContinuation { waiting.append($0) }
-  }
-  func release() {
-    if waiting.isEmpty { active -= 1 } else { waiting.removeFirst().resume() }
   }
 }
 

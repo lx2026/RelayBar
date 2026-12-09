@@ -79,10 +79,7 @@ extension FileAttributes {
 private actor Listing {
   var rows: [FileRow] = []
   func add(_ entry: DirectoryEntry, parent: String, client: SFTPClient) async throws {
-    guard let name = String(data: entry.filename, encoding: .utf8), !name.isEmpty,
-      ![".", ".."].contains(name),
-      !name.containsPathByte("/"), name.rangeOfCharacter(from: .controlCharacters) == nil
-    else { return }
+    guard let name = String(data: entry.filename, encoding: .utf8), name.isValidRemoteName else { return }
     guard rows.count < PreviewLimits.entries else { throw CompositionError("This folder exceeds 10,000 entries.") }
     try await NameIndex.walker?.yieldToPages()
     var stamp = entry.attributes.stamp

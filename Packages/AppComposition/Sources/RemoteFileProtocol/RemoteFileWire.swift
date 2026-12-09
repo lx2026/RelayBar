@@ -1,3 +1,4 @@
+import DocumentReview
 #if os(macOS)
 import Foundation
 
@@ -207,16 +208,10 @@ public enum RemoteFileRules {
   /// The upload refused because a remote item already has the file's name and replacing was not agreed.
   public static let uploadConflict = "A remote item with this name already exists."
   // Slashes are found byte by byte: a slash followed by a combining mark is one Character, and the file system
-  // still splits the path there. That holds for the leading slash too, before a name at the host root.
-  public static func validPath(_ value: String) -> Bool {
-    value.utf8.first == UInt8(ascii: "/") && value.utf8.count <= 16_384
-      && !value.unicodeScalars.contains { CharacterSet.controlCharacters.contains($0) }
-      && !value.utf8.split(separator: UInt8(ascii: "/")).contains(where: { $0.elementsEqual(".".utf8) || $0.elementsEqual("..".utf8) })
-  }
-  public static func validName(_ value: String) -> Bool {
-    !value.isEmpty && value != "." && value != ".." && !value.utf8.contains(UInt8(ascii: "/")) && value.utf8.count <= 4_096
-      && !value.unicodeScalars.contains { CharacterSet.controlCharacters.contains($0) }
-  }
+  // still splits the path there. That holds for the leading slash too, before a name at the host root. The rules are
+  // the shared `isValidRemotePath` and `isValidRemoteName`, which the mobile app checks its host's paths by too.
+  public static let validPath: @Sendable (String) -> Bool = { $0.isValidRemotePath }
+  public static let validName: @Sendable (String) -> Bool = { $0.isValidRemoteName }
   public static func validSource(_ source: HostSource) -> Bool {
     source.id.count == 64 && source.id.allSatisfy { "0123456789abcdef".contains($0) }
       && !source.name.isEmpty && source.name.utf8.count <= 4_096

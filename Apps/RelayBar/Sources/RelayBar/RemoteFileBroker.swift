@@ -2,7 +2,6 @@ import DocumentReview
 import PreviewSupport
 import RemoteFileProtocol
 import AssetGrouping
-import CryptoKit
 import Foundation
 import Composition
 
@@ -99,7 +98,7 @@ final class RemoteFileBroker {
     /// A host's id is a digest of how RelayBar reaches it, so it is the same in every session and every run.
     static func sourceID(_ server: RemoteServer) -> String {
         let identity = ([server.sshHost] + server.additionalArguments).map { "\($0.utf8.count):\($0)" }.joined()
-        return SHA256.hash(data: Data(identity.utf8)).map { String(format: "%02x", $0) }.joined()
+        return ContentDigest.sha256Hex(identity)
     }
     /// Names a host to the reader and remembers it, so calls may use it.
     func source(_ server: RemoteServer) -> HostSource {

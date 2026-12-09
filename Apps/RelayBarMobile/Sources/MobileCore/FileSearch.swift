@@ -1,6 +1,5 @@
 import DocumentReview
 import Composition
-import CryptoKit
 import Foundation
 import PreviewSupport
 import RelayTransport
@@ -46,7 +45,7 @@ enum NameMatcher {
   /// spelling are two places on the host and each keeps its own text. Hits are keyed by `String`: a hit's id is its
   /// path, which takes the two spellings as one, so the better ranked stands for both, as before item 10, until a
   /// file's identity is byte-exact everywhere.
-  static func matches(_ query: String, candidates: some Sequence<Candidate>, foldedTitles: [PathKey: String], recency: [PathKey: Int] = [:], bodies: KeyedSearchTextCache<PathKey>? = nil)
+  static func matches(_ query: String, candidates: some Sequence<Candidate>, foldedTitles: [PathKey: String], recency: [PathKey: Int] = [:], bodies: [PathKey: KeyedSearchTextCache<PathKey>.Entry] = [:])
     -> [NameHit]
   {
     guard let query = SearchMatching.Query(query) else { return [] }
@@ -67,7 +66,7 @@ enum NameMatcher {
       }
       var found: SearchTextMatch.Found?
       if nameTier == nil {
-        if let stamp = item.entry.stamp, let body = bodies?.entry(key, stamp: stamp.searchStamp, source: IndexedBody.source) {
+        if let body = bodies[key], let stamp = item.entry.stamp, body.stamp == stamp.searchStamp {
           if title == nil { missing = SearchMatching.missingWords(query, in: [prepared.name, prepared.path]) }
           found = body.match(missing)
         }
@@ -107,7 +106,7 @@ struct IndexedBody: Codable, Sendable {
   let stamp: FileStamp
   let text: String
   /// The text as the cache keeps it.
-  var entry: KeyedSearchTextCache<PathKey>.Entry { .init(stamp: stamp.searchStamp, source: Self.source, text: text) }
+  var entry: KeyedSearchTextCache<PathKey>.Entry { .init(stamp: stamp.searchStamp, source: Self.source, text: text, compact: false) }
 }
 
 extension FileStamp {
@@ -231,7 +230,7 @@ package actor NameIndex {
   }
 
   private static func hash(_ text: String) -> String {
-    SHA256.hash(data: Data(text.utf8)).map { String(format: "%02x", $0) }.joined()
+    ContentDigest.sha256Hex(text)
   }
 
   // Place directories let an offline unpin remove every account/key version of that place.
@@ -643,12 +642,14 @@ package actor NameIndex {
       : textLimited ? Self.textLimitNotice(bodies.count)
         : trees.values.contains(where: \.limited) ? Self.limitNotice : nil
     let current = revision
-    let hits = await Self.match(query, visits: visits.filter { $0.profile == profileID }, groups: roots.flatMap { candidates[$0.pathKey]?.values.map { $0 } ?? [] }, bodies: bodies)
+    let hits = await Self.match(query, visits: visits.filter { $0.profile == profileID }, groups: roots.flatMap { candidates[$0.pathKey]?.values.map { $0 } ?? [] },
+      // One copy of the texts per query, as the index held them when it was asked.
+      bodies: Dictionary(bodies.snapshot, uniquingKeysWith: { first, _ in first }))
     return (current, hits, status)
   }
 
   @concurrent private static func match(
-    _ query: String, visits: [Visit], groups: [[NameMatcher.Candidate]], bodies: KeyedSearchTextCache<PathKey>
+    _ query: String, visits: [Visit], groups: [[NameMatcher.Candidate]], bodies: [PathKey: KeyedSearchTextCache<PathKey>.Entry]
   ) async -> [NameHit] {
     let ordered = visits.filter { !ReaderReservedNames.isReserved(path: $0.path) }.sorted { $0.date > $1.date }
     if SearchMatching.Query(query) == nil {

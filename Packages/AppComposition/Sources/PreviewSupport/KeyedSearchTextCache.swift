@@ -23,22 +23,25 @@ public final class KeyedSearchTextCache<Key: Hashable & Sendable>: SearchTextCac
     let ascii: Bool
     private let lowercaseOnRead: Bool
 
-    /// `folded` and `cost` are `SearchTextMatch.prepare(text)`'s.
-    public init(stamp: String, source: String, text: String, folded: String, cost: Int) {
+    /// `folded` and `cost` are `SearchTextMatch.prepare(text)`'s. A `compact` entry keeps a longer text
+    /// LZ4-compressed and an ASCII text's folding undone until it is matched, which saves memory at the price of that
+    /// work on every match. RelayBar's budgeted cache is compact; the mobile index, which matches every kept document
+    /// on each typed letter, keeps texts and their folding as they are, as it did before this cache was shared.
+    public init(stamp: String, source: String, text: String, folded: String, cost: Int, compact: Bool = true) {
       self.stamp = stamp; self.source = source
-      original = Payload(text)
+      original = Payload(text, compress: compact)
       let originalASCII = text.utf8.allSatisfy { $0 < 128 }
       let identical = cost == text.utf8.count && text.utf8.elementsEqual(folded.utf8)
-      lowercaseOnRead = originalASCII && !identical
-      self.folded = originalASCII || identical ? nil : Payload(folded)
+      lowercaseOnRead = compact && originalASCII && !identical
+      self.folded = identical || (compact && originalASCII) ? nil : Payload(folded, compress: compact)
       self.cost = original.cost + (self.folded?.cost ?? 0)
       ascii = folded.utf8.allSatisfy { $0 < 128 }
     }
 
     /// An entry for `text`, folded here.
-    public init(stamp: String, source: String, text: String) {
+    public init(stamp: String, source: String, text: String, compact: Bool = true) {
       let prepared = SearchTextMatch.prepare(text)
-      self.init(stamp: stamp, source: source, text: text, folded: prepared.folded, cost: prepared.cost)
+      self.init(stamp: stamp, source: source, text: text, folded: prepared.folded, cost: prepared.cost, compact: compact)
     }
 
     /// The text as it was read.
@@ -58,9 +61,9 @@ public final class KeyedSearchTextCache<Key: Hashable & Sendable>: SearchTextCac
   private enum Payload: Sendable {
     case plain(String)
     case compressed(Data, length: Int)
-    init(_ text: String) {
+    init(_ text: String, compress: Bool) {
       var text = text
-      guard text.utf8.count >= 1_024 else { self = .plain(text); return }
+      guard compress, text.utf8.count >= 1_024 else { self = .plain(text); return }
       let length = text.utf8.count
       var bytes = Data(count: length / 2)
       let size = text.withUTF8 { source in

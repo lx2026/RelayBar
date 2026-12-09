@@ -1,5 +1,5 @@
+import PreviewSupport
 import RemoteFileProtocol
-import CryptoKit
 import Foundation
 
 /// Session-only derivatives and metadata; never reloads a previous session's index.
@@ -17,7 +17,7 @@ public actor RemotePreviewCache {
     try? FileManager.default.removeItem(at: root)
   }
   private func url(_ key: String) -> URL {
-    let digest = SHA256.hash(data: Data(key.utf8)).map { String(format: "%02x", $0) }.joined()
+    let digest = ContentDigest.sha256Hex(key)
     return root.appendingPathComponent(digest + ".json")
   }
   public func read(_ key: String) -> HostAssetResult? {

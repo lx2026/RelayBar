@@ -1,5 +1,5 @@
+import PreviewSupport
 import Combine
-import CryptoKit
 import DocumentReview
 import WebKit
 
@@ -70,7 +70,7 @@ package protocol ReviewFiles: Sendable {
     guard files != nil else { entries = []; changed = []; return }
     let prepared = await Task.detached {
       let kind: CommentPageKind = literal ? .text : document.positionedSource.map { .markdown(positioned: $0) } ?? .html
-      let digest = SHA256.hash(data: document.file.data).map { String(format: "%02x", $0) }.joined()
+      let digest = ContentDigest.sha256Hex(document.file.data)
       return (CommentLineMapper(text: document.source, kind: kind), CommentDocumentFacts(
         name: (document.path as NSString).lastPathComponent, sha256: digest,
         modified: document.file.stamp.modified.map { Date(timeIntervalSince1970: Double($0)) }))
