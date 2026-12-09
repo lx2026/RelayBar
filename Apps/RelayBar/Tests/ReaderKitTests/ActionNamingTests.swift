@@ -14,8 +14,10 @@ final class ActionNamingTests: XCTestCase {
     addTeardownBlock { try? FileManager.default.removeItem(at: url) }
     let composition = ReaderComposition(preferencesURL: url)
     try await composition.start()
+    // Every plugin on, so the actions of a plugin that is off by default are scanned too.
+    for plugin in ReaderPlugins.all { try await composition.setPlugin(plugin, enabled: true) }
     await composition.runtime.settled()
-    let registered = [false, true].flatMap { composition.fileActions(remote: $0).entries.map(\.id) }
+    let registered = [false, true].flatMap { composition.fileActions(remote: $0).entries.filter { !$0.isReservation }.map(\.id) }
     await composition.stop()
     let ids = Set(registered).union(LibraryActions.reader.map(\.id))
     XCTAssertTrue(Set(registered).isSuperset(of: ["open", "delete", "export", "find", "pin-and-next", "escape", "select-mode"]))
@@ -35,28 +37,50 @@ final class ActionNamingTests: XCTestCase {
     "Packages/AppComposition/Sources/ReaderCore/BuiltInActions.swift", "Apps/RelayBar/Sources/ReaderKit/Actions/LibraryActions.swift",
   ]
 
-  /// Literals equal to an action's id that mean something else where they are.
+  /// Literals equal to an action's id that mean something else where they are, each in the declaration or call that
+  /// holds it.
   static let allowances: [ActionNamingScan.Allowance] = [
-    .init("Apps/RelayBar/Sources/RelayBar/InterfaceCheck.swift", "export", because: "a row of the interface check"),
-    .init("Apps/RelayBar/Sources/RelayBar/InterfaceCheckDriver.swift", "export", because: "a row of the interface check"),
-    .init("Apps/RelayBar/Sources/RelayBar/RemoteFileBroker.swift", "delete", because: "the broker's operation"),
-    .init("Apps/RelayBar/Sources/RelayBar/RemoteFilesCheck.swift", "upload", because: "a step of the remote files check"),
-    .init("Apps/RelayBar/Sources/RelayBar/RemoteFilesCheck.swift", "find", because: "a step of the remote files check"),
-    .init("Apps/RelayBar/Sources/RelayBar/RemoteFilesCheck.swift", "delete", because: "a step of the remote files check"),
-    .init("Apps/RelayBar/Sources/ReaderKit/Comments/DocumentComments.swift", "open", because: "a comment's status"),
-    .init("Apps/RelayBar/Sources/ReaderKit/Services/ReaderComposition.swift", "delete", because: "a feature of the remote realm"),
-    .init("Apps/RelayBar/Sources/ReaderKit/Services/ReaderComposition.swift", "archive", because: "a feature of the remote realm"),
-    .init("Apps/RelayBar/Sources/ReaderKit/Store/LibraryStore.swift", "delete", because: "the broker's operation"),
-    .init("Apps/RelayBar/Sources/ReaderKit/Store/LibraryStore.swift", "archive", because: "the broker's operation"),
-    .init("Apps/RelayBar/Sources/ReaderKit/Store/LibraryStore+RowActions.swift", "delete", because: "the broker's operation"),
-    .init("Apps/RelayBar/Sources/ReaderKit/Store/LibraryStore+RowActions.swift", "archive", because: "the broker's operation"),
+    .init("Apps/RelayBar/Sources/RelayBar/InterfaceCheck.swift", "export", in: "\"export\"]",
+          because: "the last of the interface check's stages"),
+    .init("Apps/RelayBar/Sources/RelayBar/InterfaceCheckDriver.swift", "export", in: "report(\"export\"",
+          because: "a row of the interface check"),
+    .init("Apps/RelayBar/Sources/RelayBar/InterfaceCheckDriver.swift", "export", in: "returned(\"export\")",
+          because: "a stage of the interface check"),
+    .init("Apps/RelayBar/Sources/RelayBar/RemoteFileBroker.swift", "delete", in: "HostAssetInput(action: \"delete\"",
+          because: "the broker's operation"),
+    .init("Apps/RelayBar/Sources/RelayBar/RemoteFilesCheck.swift", "upload", in: "line(\"upload\"",
+          because: "a step of the remote files check"),
+    .init("Apps/RelayBar/Sources/RelayBar/RemoteFilesCheck.swift", "upload", in: "appendingPathComponent(\"upload\", isDirectory: true)",
+          because: "the remote files check's own folder"),
+    .init("Apps/RelayBar/Sources/RelayBar/RemoteFilesCheck.swift", "find", in: "line(\"find\"",
+          because: "a step of the remote files check"),
+    .init("Apps/RelayBar/Sources/RelayBar/RemoteFilesCheck.swift", "delete", in: "line(\"delete\"",
+          because: "a step of the remote files check"),
+  ] + ["upload", "find", "delete"].map {
+    .init("Apps/RelayBar/Sources/RelayBar/RemoteFilesCheck.swift", $0, in: "[\"home\", \"list\", \"upload\"",
+          because: "the remote files check's steps, in order")
+  } + [
+    .init("Apps/RelayBar/Sources/ReaderKit/Comments/DocumentComments.swift", "open", in: "case \"open\":",
+          because: "a comment's status"),
+    .init("Apps/RelayBar/Sources/ReaderKit/Services/ReaderComposition.swift", "delete", in: "FeatureNode(\"delete\")",
+          because: "a feature of the remote realm"),
+    .init("Apps/RelayBar/Sources/ReaderKit/Services/ReaderComposition.swift", "archive", in: "FeatureNode(\"archive\")",
+          because: "a feature of the remote realm"),
+    .init("Apps/RelayBar/Sources/ReaderKit/Store/LibraryStore.swift", "delete", in: "action == \"delete\"",
+          because: "the broker's operation that `remoteAction` was asked for"),
+    .init("Apps/RelayBar/Sources/ReaderKit/Store/LibraryStore.swift", "archive", in: "action == \"archive\"",
+          because: "the broker's operation that `remoteAction` was asked for"),
+    .init("Apps/RelayBar/Sources/ReaderKit/Store/LibraryStore+RowActions.swift", "delete", in: "remoteAction(\"delete\"",
+          because: "the broker's operation"),
+    .init("Apps/RelayBar/Sources/ReaderKit/Store/LibraryStore+RowActions.swift", "archive", in: "remoteAction(filter == .archive",
+          because: "the broker's operation"),
   ] + sharedAllowances
 
   /// The shared package's, the same in both apps' scans.
   static let sharedAllowances: [ActionNamingScan.Allowance] = [
-    .init("Packages/AppComposition/Sources/CompositionFixtures/DocumentReviewFixture.swift", "open", because: "a comment's status"),
-    .init("Packages/AppComposition/Sources/Composition/PreferenceStore.swift", "previous", because: "a backup's extension"),
-    .init("Packages/AppComposition/Sources/MarkdownRendering/ObsidianMarkdownCompatibility.swift", "open",
+    .init("Packages/AppComposition/Sources/Composition/PreferenceStore.swift", "previous", in: "appendingPathExtension(\"previous\")",
+          because: "a backup's extension"),
+    .init("Packages/AppComposition/Sources/MarkdownRendering/ObsidianMarkdownCompatibility.swift", "open", in: "kind: \"open\"",
           because: "a kind of Markdown token"),
   ]
 }

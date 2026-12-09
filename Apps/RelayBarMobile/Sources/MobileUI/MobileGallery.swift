@@ -56,7 +56,7 @@
       else { throw CompositionError("The demo reader did not start.") }
       let workspace = HostWorkspace(
         core: core, profile: profile, profiles: prefs, initialRoute: nil,
-        choose: { _ in }, resume: { _, _ in }, add: { _ in }, settings: {}, hosts: {})
+        choose: { _ in }, resume: { _, _ in }, add: { _ in }, settings: {}, hosts: {}, questions: ActionQuestions())
       for name in ["monday-planning", "eval-protocol-v2", "check-in"] {
         _ = try await live.open(DemoHost.sessions + "/" + name + ".md")
       }

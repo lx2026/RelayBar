@@ -317,7 +317,7 @@ extension OpeningHost: FileOpening {
     try await settle(core.runtime)
     let workspace = HostWorkspace(
       core: core, profile: profile, profiles: core.profiles, initialRoute: nil,
-      choose: { _ in }, resume: { _, _ in }, add: { _ in }, settings: {}, hosts: {})
+      choose: { _ in }, resume: { _, _ in }, add: { _ in }, settings: {}, hosts: {}, questions: ActionQuestions())
     let folder = DemoHost.folder + "/samples"
     @MainActor func offered() -> [PlacedAction] {
       let registry = FileActionRegistry(core.runtime.contributions(ReaderKeys.FileActions.self, realm: profile.realm).entries)

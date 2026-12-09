@@ -100,8 +100,8 @@ public extension LibraryActionHost {
   func shortcutKey(_ event: NSEvent) -> (action: FileActionContribution, context: FileActionContext)? {
     guard let key = MediaKeyAction.key(event) else { return nil }
     let pressed = MediaKeyAction.modifiers(event.modifierFlags)
-    return registry.screenShortcuts(takenBy: { $0.role == .appMenu }, context: context)
-      .first { $0.action.shortcut == KeyShortcut(key, modifiers: pressed) }.map { ($0.action, $0.context) }
+    return registry.screenShortcuts(in: .relayBar, context: context)
+      .first { $0.action.shortcut?.isPressed(key, pressed) == true }.map { ($0.action, $0.context) }
   }
 
   /// The action the focused viewer takes for an unmodified key by its character, if one shows now: the viewer's own

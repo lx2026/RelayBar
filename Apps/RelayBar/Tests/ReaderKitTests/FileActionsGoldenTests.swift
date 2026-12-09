@@ -328,7 +328,7 @@ enum TopRow {
     }
     lines += buttons(store, .viewerBar(order: 0))
     lines.append("top more symbol=ellipsis label=More actions")
-    for (index, item) in PlacedActions.shown(store, at: .viewerMenu(order: 0, separatorBefore: false, keyed: false)).enumerated() {
+    for (index, item) in PlacedActions.shown(store, at: .viewerMenu(order: 0, separatorBefore: false)).enumerated() {
       if item.placement.separatorBefore, index > 0 { lines.append("more ---") }
       lines.append("more \(item.action.title(item.context))" + (item.action.help?(item.context).map { " help=\($0)" } ?? "")
                    + (item.action.isEnabled(item.context) ? "" : " disabled"))

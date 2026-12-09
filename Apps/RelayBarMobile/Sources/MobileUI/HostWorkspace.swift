@@ -104,7 +104,8 @@ struct HostWorkspace: View, WorkspaceViews {
   @State fileprivate var go = false
   @State fileprivate var message = ""
   /// The questions its places' menus, the folder's bar and a folder that failed ask before an action goes on: the
-  /// workspace shows them and answers each, no once it goes away.
+  /// workspace shows them and answers each, no once it goes away. They are its window's own: each window that shows a
+  /// host gives its workspace its own, so a question is shown and answered only in the window that asked it.
   @ObservedObject var placeQuestions: ActionQuestions
   var homePath: String? { profiles.value.homeFolders?[profile.id] }
   var resolvers: [LocationResolver] {
@@ -114,7 +115,8 @@ struct HostWorkspace: View, WorkspaceViews {
     core: MobileComposition, profile: Profile, profiles: PreferenceStore<Preferences>,
     initialRoute: Route?, switchService: @escaping (Profile, Route) -> Void = { _, _ in },
     choose: @escaping (Profile) -> Void, resume: @escaping (Profile, String) -> Void,
-    add: @escaping (String) -> Void, settings: @escaping () -> Void, hosts: @escaping () -> Void
+    add: @escaping (String) -> Void, settings: @escaping () -> Void, hosts: @escaping () -> Void,
+    questions: ActionQuestions
   ) {
     _leftAt = SceneStorage(wrappedValue: 0, "workspace.left." + profile.id.uuidString)
     _savedPad = SceneStorage("workspace." + profile.id.uuidString)
@@ -124,7 +126,7 @@ struct HostWorkspace: View, WorkspaceViews {
     moreImages = core.runtime.port(MoreImageFormats.self, realm: profile.realm)
     dataSaving = core.runtime.port(DataSaving.self, realm: profile.realm)
     pinnedPlaces = core.runtime.port(PinnedPlaces.self, realm: profile.realm)
-    placeQuestions = .workspace(profile.id)
+    placeQuestions = questions
     self.core = core
     self.profile = profile
     self.profiles = profiles

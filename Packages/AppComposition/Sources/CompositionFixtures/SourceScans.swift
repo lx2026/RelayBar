@@ -168,12 +168,17 @@ public enum ScreenEffectScan {
 /// Each place in production code that names a file action outside the files that define actions: no host, screen or menu
 /// names one, so a place runs what the actions declare. A file defines actions by its path, never by its name.
 public enum ActionNamingScan {
-    /// A literal one file may hold, by the file's path from the root, with why it is not an action's id there, such as a
-    /// broker's operation called "delete".
+    /// A literal one declaration may hold, by its file's path from the root and the code that declares or uses it, as
+    /// written on its line, with why it is not an action's id there, such as a broker's operation called "delete": the
+    /// same literal elsewhere in that file is still found. An allowance no line matches is reported, so none outlives
+    /// its declaration.
     public struct Allowance: Hashable, Sendable {
-        public let path: String, literal: String, reason: String
-        public init(_ path: String, _ literal: String, because reason: String) {
-            self.path = path; self.literal = literal; self.reason = reason
+        public let path: String, literal: String, declaration: String, reason: String
+        public init(_ path: String, _ literal: String, in declaration: String, because reason: String) {
+            self.path = path; self.literal = literal; self.declaration = declaration; self.reason = reason
+        }
+        func allows(_ path: String, _ literal: String, on line: String) -> Bool {
+            self.path == path && self.literal == literal && line.contains(declaration)
         }
     }
 
@@ -196,7 +201,7 @@ public enum ActionNamingScan {
         let names = aliases(of: types, in: texts)
         let member = try NSRegularExpression(
             pattern: #"\b("# + names.sorted().map(NSRegularExpression.escapedPattern).joined(separator: "|") + #")\s*\.\s*(\w+)"#)
-        let allowed = Set(allowances.map { "\($0.path)\u{1F}\($0.literal)" })
+        var used = Set<Allowance>()
         for (url, text) in zip(files, texts) {
             let path = SourceScans.relativePath(url, root: root)
             guard !definitions.contains(path) else { continue }
@@ -207,10 +212,18 @@ public enum ActionNamingScan {
                     let name = (code as NSString).substring(with: match.range(at: 2))
                     if !lists.contains(name), !code.contains(".add(") { found.append(place) }
                 }
-                if line.literals.contains(where: { ids.contains($0) && !allowed.contains("\(path)\u{1F}\($0)") }) {
-                    found.append(place)
+                for literal in line.literals where ids.contains(literal) {
+                    if let allowance = allowances.first(where: { $0.allows(path, literal, on: line.raw) }) {
+                        used.insert(allowance)
+                    } else {
+                        found.append(place)
+                        break
+                    }
                 }
             }
+        }
+        for allowance in allowances where !used.contains(allowance) {
+            found.append("no line of \(allowance.path) holds \"\(allowance.literal)\" in \(allowance.declaration)")
         }
         return found
     }
@@ -310,6 +323,7 @@ public extension ActionNamingScan {
             "Sources/Host/AfterURL.swift": #"let link = "https://example.com"; let id = "zz-named""#,
             "Sources/Host/Lines.swift": "let text = \"\"\"\n  zz-named\n  \"\"\"",
             "Sources/Host/Clean.swift": "// \"zz-named\" in a comment\nlet all = LibraryActions.all\nlet word = \"zz-named-not\"",
+            "Sources/Host/Allowed.swift": "broker.run(operation: \"zz-named\")\nlet shown = entries.first { $0.id == \"zz-named\" }",
         ]
         for (path, text) in files {
             let url = root.appendingPathComponent(path)
@@ -317,12 +331,17 @@ public extension ActionNamingScan {
             try text.write(to: url, atomically: true, encoding: .utf8)
         }
         let found = try namings(ids: ["zz-named"], types: ["LibraryActions"], definitions: ["Sources/Defs/LibraryActions.swift"],
-                                folders: ["Sources"], root: root)
+                                folders: ["Sources"],
+                                allowing: [.init("Sources/Host/Allowed.swift", "zz-named", in: "broker.run(operation:",
+                                                 because: "the broker's operation")], root: root)
         let expected = ["Sources/Host/Literal.swift:1", "Sources/Host/Alias.swift:2", "Sources/Host/Alias2.swift:2",
                         "Sources/Host/Meta.swift:2", "Sources/Other/LibraryActions.swift:1", "Sources/Host/AfterURL.swift:1",
-                        "Sources/Host/Lines.swift:2"]
+                        "Sources/Host/Lines.swift:2", "Sources/Host/Allowed.swift:2"]
         let missed = expected.filter { place in !found.contains { $0.hasPrefix(place + " ") } }
-        let wrong = found.filter { $0.hasPrefix("Sources/Host/Clean.swift") || $0.hasPrefix("Sources/Defs/") }
+        let wrong = found.filter {
+            $0.hasPrefix("Sources/Host/Clean.swift") || $0.hasPrefix("Sources/Defs/") || $0.hasPrefix("Sources/Host/Allowed.swift:1 ")
+                || $0.hasPrefix("no line of")
+        }
         return missed.map { "missed \($0)" } + wrong.map { "flagged \($0)" }
     }
 }

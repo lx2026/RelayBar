@@ -139,8 +139,8 @@ public enum LibraryActions {
     "open-viewer", [.appMenu(.media, group: 1, order: 2)], title: { _, _ in "Open Viewer (Return)" },
     isEnabled: { library, _ in library.store.canInspect }, perform: { library, _ in library.store.openViewer() })
   public static let fullScreen = action(
-    "full-screen", [.appMenu(.media, group: 1, order: 3), .viewerMenu(order: 6, separatorBefore: false, keyed: false)],
-    shortcut: KeyShortcut("f", modifiers: [.control, .command]),
+    "full-screen", [.appMenu(.media, group: 1, order: 3), .viewerMenu(order: 6, separatorBefore: false)],
+    shortcut: KeyShortcut("f", modifiers: [.control, .command], reach: .appMenu),
     title: { _, context in context.placement.isAppMenu ? "Full Screen Viewer" : "Full Screen" }, isEnabled: { library, _ in library.store.canInspect },
     perform: { library, _ in library.store.toggleFullScreen() })
   public static let play = action(
@@ -193,7 +193,7 @@ public enum LibraryActions {
   // MARK: More
 
   public static let original = action(
-    "original", [.viewerMenu(order: 5, separatorBefore: false, keyed: false)], title: { _, _ in "Original" },
+    "original", [.viewerMenu(order: 5, separatorBefore: false)], title: { _, _ in "Original" },
     help: { _, _ in "Download full-resolution original" },
     isVisible: { library, _ in
       guard let photo = library.store.selectedPhoto else { return false }
@@ -205,7 +205,7 @@ public enum LibraryActions {
   public static let pageForward = pageStep("page-forward", order: 8, title: "Forward", canStep: { $0.canGoForward },
                                            step: { $0.forward() })
   public static let openInDefaultApp = action(
-    "open-in-default-app", [.viewerMenu(order: 9, separatorBefore: false, keyed: false), .unavailable(order: 1)],
+    "open-in-default-app", [.viewerMenu(order: 9, separatorBefore: false), .unavailable(order: 1)],
     title: { _, _ in "Open in Default App" },
     isVisible: { library, context in
       // Where a viewer cannot show a file, a page or a PDF offers it to its default app; an image or a video offers
@@ -244,7 +244,7 @@ public enum LibraryActions {
       if let photo = library.store.selectedPhoto { library.store.previews.preparePlayback(photo, downloadOriginal: true) }
     })
   public static let details = action(
-    "details", [.viewerMenu(order: 10, separatorBefore: true, keyed: false)], title: { library, _ in library.store.showsInfo ? "Hide Details" : "Show Details" },
+    "details", [.viewerMenu(order: 10, separatorBefore: true)], title: { library, _ in library.store.showsInfo ? "Hide Details" : "Show Details" },
     isEnabled: { library, _ in library.store.selectedPhoto != nil }, perform: { library, _ in library.store.toggleInfo() })
 
   // MARK: Select mode
@@ -330,7 +330,7 @@ public enum LibraryActions {
   private static func pageStep(_ id: String, order: Int, title: String,
                                canStep: @escaping @MainActor @Sendable (DocumentRenderer) -> Bool,
                                step: @escaping @MainActor @Sendable (DocumentRenderer) -> Void) -> FileActionContribution {
-    action(id, [.viewerMenu(order: order, separatorBefore: false, keyed: false)], title: { _, _ in title },
+    action(id, [.viewerMenu(order: order, separatorBefore: false)], title: { _, _ in title },
            isVisible: { library, _ in
              let store = library.store
              guard store.viewMode == .inspect, let photo = store.selectedPhoto else { return false }
@@ -382,6 +382,8 @@ public enum LibraryActions {
 struct LibraryActionsFeature: Feature {
   @Contribute(ReaderKeys.FileActions.self) var actions
   func run(_ context: FeatureContext) async throws {
+    // The keys RelayBar and mobile answer themselves first, less what the actions given here hold.
+    try actions.add(.appKeys(besides: LibraryActions.reader))
     for action in LibraryActions.reader { try actions.add(action.offered(by: context)) }
   }
 }

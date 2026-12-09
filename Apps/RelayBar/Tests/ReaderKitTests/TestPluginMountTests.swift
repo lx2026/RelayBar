@@ -12,8 +12,9 @@ import XCTest
 /// counted under its group. Opening it in the plugin's own viewer needs the stage to take viewers that plugins
 /// contribute (Task 120, design §3, stage step 2); until then that check is an expected failure.
 @MainActor
-final class TestPluginMountTests: XCTestCase {
-  private func openLibrary(plugins: [ReaderPlugin], files: [String: Data]) async throws -> LibraryStore {
+extension XCTestCase {
+  /// A library over `files`, in a reader given `plugins`.
+  func openLibrary(plugins: [ReaderPlugin], files: [String: Data]) async throws -> LibraryStore {
     let temporary = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     let root = temporary.appendingPathComponent("Plugin")
     addTeardownBlock { try? FileManager.default.removeItem(at: temporary) }
@@ -37,6 +38,10 @@ final class TestPluginMountTests: XCTestCase {
     await store.openRecent(id)
     return store
   }
+}
+
+@MainActor
+final class TestPluginMountTests: XCTestCase {
 
   func testAFileOfATestOnlyPluginsKindIsListedAsThatKind() async throws {
     let name = "notes." + SampleKindPlugin.ext
@@ -150,7 +155,7 @@ final class TestPluginMountTests: XCTestCase {
     let bar = PlacedActions.shown(store, at: .viewerBar(order: 0))
     XCTAssertEqual(bar.last?.action.id, SurfacesActionPlugin.action.id, "the top row, after the app's own")
     XCTAssertEqual(bar.last.map { $0.action.symbol?($0.context) }, "testtube.2")
-    let more = PlacedActions.shown(store, at: .viewerMenu(order: 0, separatorBefore: false, keyed: false))
+    let more = PlacedActions.shown(store, at: .viewerMenu(order: 0, separatorBefore: false))
     XCTAssertEqual(more.last?.action.id, SurfacesActionPlugin.action.id, "More, after the app's own")
     XCTAssertEqual(more.last?.placement.separatorBefore, true)
     for enabled in [true, false] {
@@ -214,11 +219,11 @@ final class TestPluginMountTests: XCTestCase {
     }
     store.showFile(try XCTUnwrap(store.photos.first { $0.name == "plain.txt" }))
     let host = LibraryActionHost(store: store)
-    let more = PlacedActions.shown(store, at: .viewerMenu(order: 0, separatorBefore: false, keyed: false))
+    let more = PlacedActions.shown(store, at: .viewerMenu(order: 0, separatorBefore: false))
     XCTAssertFalse(more.contains { $0.action.id == SessionActionPlugin.action.id }, "not offered without a session")
     XCTAssertFalse(PlacedActions.shown(store, at: .viewerBar(order: 0)).contains { $0.action.id == SessionActionPlugin.action.id })
     XCTAssertNil(host.viewerKey("k"))
-    XCTAssertEqual(SessionActionPlugin.action.unmetNeeds(host.context(.viewerMenu(order: 0, separatorBefore: false, keyed: false))),
+    XCTAssertEqual(SessionActionPlugin.action.unmetNeeds(host.context(.viewerMenu(order: 0, separatorBefore: false))),
                    ["the viewer's session"])
     XCTExpectFailure("Task 120 stage step 2 (design §3): the stage gives the host the session of the viewer on show") {
       XCTAssertTrue(more.contains { $0.action.id == SessionActionPlugin.action.id })
@@ -263,7 +268,7 @@ final class TestPluginMountTests: XCTestCase {
         item.action.start(item.context)
       }),
       ("More", {
-        let item = try XCTUnwrap(PlacedActions.shown(store, at: .viewerMenu(order: 0, separatorBefore: false, keyed: false))
+        let item = try XCTUnwrap(PlacedActions.shown(store, at: .viewerMenu(order: 0, separatorBefore: false))
           .first { $0.action.id == id })
         item.action.start(item.context)
       }),
@@ -365,7 +370,7 @@ struct ClashingActionFeature: Feature {
 /// A test-only plugin whose action needs the session of the viewer on show.
 enum SessionActionPlugin {
   static let action = FileActionContribution(
-    id: "test-session-action", placements: [.viewerMenu(order: 12, separatorBefore: true, keyed: false), .viewerBar(order: 10)],
+    id: "test-session-action", placements: [.viewerMenu(order: 12, separatorBefore: true), .viewerBar(order: 10)],
     keys: [ActionKey("k", at: .viewer)], needs: [.session], title: { _ in "Session Action" }, symbol: { _ in "testtube.2" },
     act: { _ in })
   static let descriptor = PluginDescriptor(id: "test-session", title: "Session", summary: "Needs the viewer's session.",
@@ -389,7 +394,7 @@ enum ConfirmingActionPlugin {
     id: "test-confirming-action",
     placements: [.appMenu(.media, group: 4, order: 0), .rowMenu(order: 9, separatorBefore: true),
                  .listMenu(order: 9, separatorBefore: true), .viewerBar(order: 12),
-                 .viewerMenu(order: 14, separatorBefore: true, keyed: false)],
+                 .viewerMenu(order: 14, separatorBefore: true)],
     keys: [ActionKey("e", at: .viewer)], role: .destructive, title: { _ in "Erase Sample" }, symbol: { _ in "testtube.2" },
     confirmation: { _ in question }, perform: { _ in runs += 1 })
   static let descriptor = PluginDescriptor(id: "test-confirming", title: "Confirming", summary: "Asks first.",

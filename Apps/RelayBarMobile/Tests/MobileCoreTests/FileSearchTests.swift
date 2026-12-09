@@ -28,8 +28,15 @@ private actor SearchFixture: RemoteFiles {
     }
     self.pause = pause
   }
+  private var pauseWaiters: [CheckedContinuation<Void, Never>] = []
+  /// Returns once the folder that pauses has been asked for, however long the index takes to reach it.
+  func reachedPause() async {
+    if let pause, listed.contains(pause) { return }
+    await withCheckedContinuation { pauseWaiters.append($0) }
+  }
   func list(_ path: String) async throws -> [FileRow] {
     listed.append(path)
+    if path == pause { pauseWaiters.forEach { $0.resume() }; pauseWaiters = [] }
     if let interruption { throw interruption }
     if unreadable.contains(path) { throw CocoaError(.fileReadNoPermission) }
     if path == pause { try await Task.sleep(for: .seconds(60)) }
@@ -52,7 +59,7 @@ private func finished(_ index: NameIndex, _ query: String) async throws -> ([Nam
   return (hits, status)
 }
 
-@Test func breadthFirstResumeAndDeferredSearch() async throws {
+@Test(.timeLimit(.minutes(1))) func breadthFirstResumeAndDeferredSearch() async throws {
   let store = URL.temporaryDirectory.appending(path: UUID().uuidString)
   defer { try? FileManager.default.removeItem(at: store) }
   let host = Profile(host: "test.invalid", account: "reader")
@@ -70,11 +77,8 @@ private func finished(_ index: NameIndex, _ query: String) async throws -> ([Nam
   await initial.prepare(deferred: true)
   #expect(await first.listed.isEmpty)
   _ = await initial.results("md", visits: [], since: nil)
-  let deadline = ContinuousClock.now + .seconds(3)
   // Folders in one batch are listed together, so their order is not fixed.
-  while await !first.listed.contains("/notes/b"), .now < deadline {
-    try await Task.sleep(for: .milliseconds(5))
-  }
+  await first.reachedPause()
   await initial.stop()
   #expect(await first.listed.sorted() == ["/home", "/notes", "/notes/a", "/notes/b"])
   let second = SearchFixture(tree)

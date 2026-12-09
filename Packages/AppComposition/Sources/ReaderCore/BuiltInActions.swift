@@ -124,9 +124,9 @@ public enum BuiltInActions {
     /// file it cannot show; Export Exact Copy… on the Mac and Save to Files on mobile in the viewer's menu.
     public static let export = FileActionContribution(
         id: "export",
-        placements: [.appMenu(.media, group: 2, order: 2), .viewerMenu(order: 4, separatorBefore: false, keyed: false),
+        placements: [.appMenu(.media, group: 2, order: 2), .viewerMenu(order: 4, separatorBefore: false),
                      .rowMenu(order: 1, separatorBefore: false), .unavailable(order: 0)],
-        shortcut: KeyShortcut("e", modifiers: [.command, .shift]),
+        shortcut: KeyShortcut("e", modifiers: [.command, .shift], reach: .appMenu),
         needs: [.service(FileExporting.self)],
         title: { context in context.service(FileExporting.self)?.exportTitle(context) ?? "Export Exact Copy…" },
         help: { context in context.service(FileExporting.self)?.exportHelp(context) },
@@ -138,7 +138,7 @@ public enum BuiltInActions {
     /// Both take ⌘F.
     public static let find = FileActionContribution(
         id: "find",
-        placements: [.appMenu(.edit, group: 3, order: 0), .viewerMenu(order: 0, separatorBefore: false, keyed: true)],
+        placements: [.appMenu(.edit, group: 3, order: 0), .viewerMenu(order: 0, separatorBefore: false)],
         shortcut: KeyShortcut("f", modifiers: .command),
         keys: [ActionKey("f", modifiers: .shift, at: .document)],
         requires: [.filesInView, ActionRequirement(.noAppMenu, otherwise: .hidden, at: [.viewerMenu])],
@@ -200,8 +200,8 @@ public enum BuiltInActions {
     /// Add Comment in the Edit menu, ⌥⌘M; Comment on selection in the viewer's menu where no menu bar has it.
     public static let addComment = FileActionContribution(
         id: "add-comment",
-        placements: [.appMenu(.edit, group: 2, order: 0), .viewerMenu(order: 2, separatorBefore: false, keyed: false)],
-        shortcut: KeyShortcut("m", modifiers: [.command, .option]),
+        placements: [.appMenu(.edit, group: 2, order: 0), .viewerMenu(order: 2, separatorBefore: false)],
+        shortcut: KeyShortcut("m", modifiers: [.command, .option], reach: .appMenu),
         requires: [.filesInView, ActionRequirement(.noAppMenu, otherwise: .hidden, at: [.viewerMenu])],
         needs: [.service(Commenting.self)],
         separatorFollowsVisibility: true,

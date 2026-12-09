@@ -82,24 +82,55 @@ struct PlacedFileActions<Content: View>: View {
 
 /// The shortcuts no item of the reader takes, such as that of a plugin's action in a row's menu or on the reader's bar:
 /// the reader screen takes each for the file on show, where the device has a keyboard, and lists it with the device's
-/// shortcuts. An item in More or the find bar takes its action's shortcut and draws it where its place takes keys, such
-/// as More on iPad; a More item that says it takes no keys (`keyed: false`) leaves its action without a shortcut here,
-/// as Save to Files and Comment on selection always were.
+/// shortcuts. An item in More or the find bar takes its action's shortcut and draws it (`AppSurfaces.mobile`). A
+/// shortcut that reaches only a menu bar (`ShortcutReach.appMenu`), as Save to Files' and Comment on selection's, is
+/// neither taken nor drawn here, as mobile has no menu bar. The screen sits behind the reader's bar, which Focus never
+/// hides, so its shortcuts work whether or not the reader is in Focus.
 struct ReaderShortcuts: View {
   let registry: Contributions<FileActionContribution>
   let host: MobileActionHost
-  /// Whether an item at `placement` decides its action's shortcut on this screen.
-  static func takesShortcut(_ placement: FileActionPlacement) -> Bool {
-    placement.role == .viewerMenu || placement.role == .findBar
-  }
   static func taken(_ registry: FileActionRegistry, host: MobileActionHost) -> [PlacedAction] {
-    registry.screenShortcuts(takenBy: takesShortcut) { FileActionContext(scope: .shown, placement: $0, host: host) }
+    registry.screenShortcuts(in: .mobile) { FileActionContext(scope: .shown, placement: $0, host: host) }
   }
   var body: some View {
     Entries(registry: registry) { entries in
       ForEach(Self.taken(FileActionRegistry(entries), host: host)) { item in
         Button(item.action.title(item.context)) { item.action.start(item.context) }
           .actionShortcut(item.action.shortcut).opacity(0).accessibilityHidden(true).frame(width: 0, height: 0)
+      }
+    }
+  }
+}
+
+/// The actions' keys at the reader's place, on iPad with a keyboard (`KeyPlace`): the viewer's unmodified keys while
+/// the reader shows an image or a video, and the document's modified keys while it shows a page or a PDF, unless text
+/// is being typed. Each press goes to the first action that owns it and shows for the file on show; a key an action
+/// owns is its own even when it cannot act now, and runs only as `press` allows.
+struct ReaderKeyPresses: View {
+  let registry: Contributions<FileActionContribution>
+  let host: MobileActionHost
+  /// The reader's place now; nil while text is typed or nothing is on show.
+  let place: KeyPlace?
+  /// What holds in the reader: a file is on show, and mobile chooses no files.
+  static let held: KeyConditions = [.viewing, .notSelecting, .onFile]
+  static func taken(_ registry: FileActionRegistry, at place: KeyPlace, host: MobileActionHost)
+    -> [(id: String, action: FileActionContribution, key: ActionKey, context: FileActionContext)] {
+    let context = FileActionContext(scope: .shown, placement: .key(place), host: host)
+    var pressed = Set<String>()
+    return registry.owners(at: place) { held.isSuperset(of: $0.conditions) }.compactMap { action, key in
+      let press = FileActionContribution.describe(key.key, key.modifiers)
+      guard action.isVisible(context), pressed.insert(press).inserted else { return nil }
+      return (id: press, action: action, key: key, context: context)
+    }
+  }
+  var body: some View {
+    if let place {
+      Entries(registry: registry) { entries in
+        ForEach(Self.taken(FileActionRegistry(entries), at: place, host: host), id: \.id) { item in
+          Button(item.action.title(item.context)) { item.action.press(item.context) }
+            .actionShortcut(KeyShortcut(item.key.key, modifiers: item.key.modifiers))
+            .opacity(0).accessibilityHidden(true).frame(width: 0, height: 0)
+        }
       }
     }
   }

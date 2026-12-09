@@ -107,14 +107,14 @@ package enum MobileActions {
 
   /// Clear search highlights, in the reader's More menu while a search's highlights are on the document.
   package static let clearHighlights = FileActionContribution(
-    id: "clear-highlights", placements: [.viewerMenu(order: 1, separatorBefore: false, keyed: false)],
+    id: "clear-highlights", placements: [.viewerMenu(order: 1, separatorBefore: false)],
     title: { _ in "Clear search highlights" },
     isVisible: { context in context.service(HighlightClearing.self)?.offersClear(context) ?? false },
     act: { context in context.service(HighlightClearing.self)?.clear(context) })
 
   /// Share file, in the reader's More menu.
   package static let share = FileActionContribution(
-    id: "share", placements: [.viewerMenu(order: 3, separatorBefore: false, keyed: false)],
+    id: "share", placements: [.viewerMenu(order: 3, separatorBefore: false)],
     needs: [.service(FileSharing.self)], title: { _ in "Share file" },
     act: { context in context.service(FileSharing.self)?.share(context) })
 
@@ -141,6 +141,9 @@ package enum MobileActions {
 struct ReaderActionsFeature: Feature {
   @Contribute(ReaderKeys.FileActions.self) var actions
   func run(_ context: FeatureContext) async throws {
+    // The keys RelayBar and mobile answer themselves first, less what the actions the app gives hold: these, and Open,
+    // which the app's entries give before them. Delete with Undo gives Delete without its keys, which this holds.
+    try actions.add(.appKeys(besides: MobileActions.reader + [BuiltInActions.open]))
     for action in MobileActions.reader { try actions.add(action.offered(by: context)) }
   }
 }

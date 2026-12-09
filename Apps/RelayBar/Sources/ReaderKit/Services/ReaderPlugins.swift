@@ -1,5 +1,6 @@
 import PreviewSupport
 import Composition
+import HouseStyle
 
 /// The reader's optional features. The app lists them in its one catalog and keeps the choices; each plugin's nodes in
 /// the reader's tree are declared with it (`FeatureNode.plugin`), on this Mac and in the remote realm.
@@ -22,4 +23,8 @@ public enum ReaderPlugins {
         isOnByDefault: true,
         group: "Pages"
     )
+
+    /// Every plugin with nodes in the reader's tree, as RelayBar's catalog lists them; the palette's form is also the
+    /// reader's (`PaperAppearance.plugin`).
+    public static let all = [PaperAppearance.plugin, moreImages, notebook, table, promptSearch, comments]
 }

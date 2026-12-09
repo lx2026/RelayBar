@@ -60,7 +60,7 @@ struct PlacedActions: View {
       if place.role == .viewerMenu {
         if item.placement.separatorBefore, index > 0 { Divider() }
         Button(item.action.title(item.context)) { item.action.start(item.context) }
-          .keyboardShortcut(item.placement.isKeyed ? item.action.shortcut.map(Self.shortcut) : nil)
+          .keyboardShortcut(AppSurfaces.relayBar.drawnShortcut(item.action, at: item.placement).map(Self.shortcut))
           .disabled(!item.action.isEnabled(item.context))
           .help(item.action.help?(item.context) ?? "")
       } else {

@@ -212,7 +212,7 @@ struct FileActions: View {
   var body: some View {
     HStack(spacing: 6) {
       PlacedActions(store: store, place: .viewerBar(order: 0))
-      IconMenu(systemImage: "ellipsis", label: "More actions") { PlacedActions(store: store, place: .viewerMenu(order: 0, separatorBefore: false, keyed: false)) }
+      IconMenu(systemImage: "ellipsis", label: "More actions") { PlacedActions(store: store, place: .viewerMenu(order: 0, separatorBefore: false)) }
     }
   }
 }

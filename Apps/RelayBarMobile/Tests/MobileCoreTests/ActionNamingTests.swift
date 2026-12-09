@@ -26,7 +26,8 @@ import Testing
     }
   }
   await core.runtime.settled()
-  let registered = Set(core.runtime.contributions(ReaderKeys.FileActions.self, realm: profile.realm).entries.map(\.id))
+  let registered = Set(core.runtime.contributions(ReaderKeys.FileActions.self, realm: profile.realm).entries
+    .filter { !$0.isReservation }.map(\.id))
   await core.runtime.shutdown()
   #expect(registered.isSuperset(of: ["open", "delete", "pin-place", "open-companion", "move-place-up", "follow", "find"]))
   let found = try ActionNamingScan.namings(
@@ -37,11 +38,10 @@ import Testing
     ],
     folders: ["Apps/RelayBarMobile/Sources", "Packages/AppComposition/Sources"],
     allowing: [
-      .init("Apps/RelayBarMobile/Sources/MobileCore/ReaderComments.swift", "open", because: "a comment's status"),
-      .init("Apps/RelayBarMobile/Sources/MobileUI/MobileGallery.swift", "archive", because: "a made-up host's name"),
-      .init("Packages/AppComposition/Sources/CompositionFixtures/DocumentReviewFixture.swift", "open", because: "a comment's status"),
-      .init("Packages/AppComposition/Sources/Composition/PreferenceStore.swift", "previous", because: "a backup's extension"),
-      .init("Packages/AppComposition/Sources/MarkdownRendering/ObsidianMarkdownCompatibility.swift", "open",
+      .init("Apps/RelayBarMobile/Sources/MobileCore/ReaderComments.swift", "open", in: "case \"open\":", because: "a comment's status"),
+      .init("Packages/AppComposition/Sources/Composition/PreferenceStore.swift", "previous", in: "appendingPathExtension(\"previous\")",
+            because: "a backup's extension"),
+      .init("Packages/AppComposition/Sources/MarkdownRendering/ObsidianMarkdownCompatibility.swift", "open", in: "kind: \"open\"",
             because: "a kind of Markdown token"),
     ])
   #expect(found == [], "production code names an action outside the files that define actions")

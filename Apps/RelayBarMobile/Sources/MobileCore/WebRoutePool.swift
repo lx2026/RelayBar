@@ -259,14 +259,19 @@ package enum ServiceChoice {
 }
 
 #if os(macOS)
-  // The network process can briefly retain a disposed fixture view.
-  @MainActor package func removeTestStore(_ id: UUID) async throws {
-    for attempt in 0..<30 {
+  // The network process can retain a disposed fixture view for a while, longer on a loaded machine. With `attempts`,
+  // it gives up after that many; without, it tries until the store is removed or the calling test is cancelled by its
+  // time limit, so a test does not fail on how long the network process took.
+  @MainActor package func removeTestStore(_ id: UUID, attempts: Int? = 30) async throws {
+    var attempt = 0
+    while true {
       do {
         try await WKWebsiteDataStore.remove(forIdentifier: id)
         return
       } catch {
-        if attempt == 29 { throw error }
+        attempt += 1
+        if let attempts, attempt >= attempts { throw error }
+        try Task.checkCancellation()
         try await Task.sleep(for: .milliseconds(100))
       }
     }

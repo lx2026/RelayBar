@@ -142,6 +142,8 @@ private struct SceneScreen: View {
   @ObservedObject var states: HostStates
   @Environment(\.scenePhase) var phase
   @State private var scene = UUID()
+  /// The questions this window's workspace asks, its own whichever host it shows.
+  @StateObject private var questions = ActionQuestions()
   @State private var selected: Profile?
   @State private var initialRoute: Route?
   @State private var query = ""
@@ -174,7 +176,7 @@ private struct SceneScreen: View {
           add: {
             query = $0
             prepare()
-          }, settings: { show(.settings) }, hosts: { self.selected = nil }
+          }, settings: { show(.settings) }, hosts: { self.selected = nil }, questions: questions
         )
         .id(selected.id)
       } else {

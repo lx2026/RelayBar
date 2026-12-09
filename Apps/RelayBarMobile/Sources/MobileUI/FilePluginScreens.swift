@@ -174,16 +174,6 @@ struct LogContent: View {
   /// The screen that asks has gone: a question still open is answered no, so the action waiting on it ends rather than
   /// waiting for ever with the screen's host.
   func dismissed() { if answer != nil { reply(false) } }
-
-  private static var workspaces: [UUID: ActionQuestions] = [:]
-  /// The questions of a host's workspace, one for each host: what its places' menus, the folder's bar and a folder that
-  /// failed ask, which the workspace shows.
-  static func workspace(_ host: UUID) -> ActionQuestions {
-    if let questions = workspaces[host] { return questions }
-    let questions = ActionQuestions()
-    workspaces[host] = questions
-    return questions
-  }
 }
 /// Asks an action's question: a confirmation dialog, or for a question about one file or folder, named on its own line,
 /// a sheet that shows it, as Delete… asks.

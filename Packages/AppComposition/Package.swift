@@ -30,7 +30,7 @@ let package = Package(
         .target(name: "HouseStyle", dependencies: ["Composition"]),
         .systemLibrary(name: "CZlib"),
         .target(name: "PreviewSupport", dependencies: ["Composition", "CZlib"]),
-        .target(name: "CompositionFixtures", dependencies: ["Composition", "PreviewSupport", "HouseStyle"], resources: [.copy("PNG")]),
+        .target(name: "CompositionFixtures", dependencies: ["Composition", "PreviewSupport", "HouseStyle", "ReaderCore"], resources: [.copy("PNG")]),
         .target(name: "ScreenEffectReports"),
         .target(name: "RemoteFileProtocol", dependencies: ["DocumentReview"]),
         .target(name: "AssetGrouping", dependencies: ["PreviewSupport", "ReaderCore"]),

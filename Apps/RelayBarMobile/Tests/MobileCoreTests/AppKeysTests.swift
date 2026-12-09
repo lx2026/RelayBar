@@ -1,0 +1,187 @@
+import Composition
+import CompositionFixtures
+import CompositionUI
+import Foundation
+import PreviewSupport
+import ReaderCore
+import Testing
+
+@testable import MobileCore
+@testable import MobileUI
+
+/// The mobile app's keys, against the contract's documentation (`FileActionContribution.shortcut`, `KeyPlace`,
+/// `AppSurfaces`, `AppKeys`).
+
+/// A composition with the test-only plugins given, a host installed and shown, every built-in plugin on.
+@MainActor private func composition(_ directory: URL, plugins: [ReaderPlugin] = []) async throws
+  -> (core: MobileComposition, profile: Profile) {
+  let demo = try DemoHost()
+  let core = try MobileComposition(
+    directory: directory, cache: directory.appending(path: "cache"),
+    readerPlugins: MobileComposition.readerPlugins + plugins, keys: DemoKeys()
+  ) { _, _, _ in demo }
+  let profile = try await demo.install(in: core)
+  core.demand.show(profile.id, in: UUID())
+  try core.profiles.update { value in
+    for plugin in [logPlugin, deletePlugin, networkPlugin, pinsPlugin, PreviewPlugins.promptSearch, favoritesPlugin] {
+      value.plugins.set(plugin, enabled: true)
+    }
+  }
+  await core.runtime.settled()
+  return (core, profile)
+}
+
+/// The keys the shared table holds are refused for a plugin, in mobile as in RelayBar, with the reason the Plugins
+/// screen shows: every probe of `KeyProbe` is accepted or refused as both apps' tests expect, so the two Plugins screens
+/// agree. A key neither app answers is accepted.
+@Test(.timeLimit(.minutes(1))) @MainActor func aPluginGetsTheSameAnswerAboutAKeyInBothApps() async throws {
+  let directory = URL.temporaryDirectory.appending(path: UUID().uuidString)
+  defer { try? FileManager.default.removeItem(at: directory) }
+  let probes = KeyProbe.allCases.map { probe in
+    ReaderPlugin(shared: ReaderExtension(id: probe.descriptor.id), appFeatures: { place in
+      place == .localRoot ? [.plugin(probe.descriptor, enabled: true) { FeatureNode("\(probe.descriptor.id).action") { ProbeFeature(probe: probe) } }] : []
+    })
+  }
+  let (core, profile) = try await composition(directory, plugins: probes)
+  let composer = PluginComposer(runtime: core.runtime, plugins: KeyProbe.allCases.map(\.descriptor), isEnabled: { _ in true },
+                                setEnabled: { _, _ in })
+  let given = Set(core.runtime.contributions(ReaderKeys.FileActions.self, realm: profile.realm).entries.map(\.id))
+  for probe in KeyProbe.allCases {
+    if probe.reason == "is already given by" { #expect(probe.claimsAnAppKey, "\(probe): the shared table holds its key") }
+    let trouble = composer.trouble(of: probe.descriptor)
+    if probe.refused {
+      guard case .failed(let reason)? = trouble?.phase else { Issue.record("\(probe) is accepted"); continue }
+      #expect(reason.contains(probe.reason ?? "-"), "\(probe): \(reason)")
+      #expect(!given.contains(probe.action.id))
+    } else {
+      #expect(trouble == nil, "\(probe): \(String(describing: trouble?.phase))")
+      #expect(given.contains(probe.action.id))
+    }
+  }
+  await core.runtime.shutdown()
+}
+
+private struct ProbeFeature: Feature {
+  let probe: KeyProbe
+  @Contribute(ReaderKeys.FileActions.self) var actions
+  func run(_ context: FeatureContext) async throws { try actions.add(probe.action.offered(by: context)) }
+}
+
+/// Every key the mobile app answers is a claim: each place in its sources and the shared package's that answers a key
+/// is named here with what it answers, and each answer is the shared table's or the app's actions'; every action the
+/// app gives claims only keys the table holds, so RelayBar reserves them too; and the app gives the table, less what
+/// its actions hold, ahead of every plugin.
+@Test(.timeLimit(.minutes(1))) @MainActor func everyKeyMobileAnswersIsAClaim() async throws {
+  let directory = URL.temporaryDirectory.appending(path: UUID().uuidString)
+  defer { try? FileManager.default.removeItem(at: directory) }
+  let (core, profile) = try await composition(directory)
+  let entries = core.runtime.contributions(ReaderKeys.FileActions.self, realm: profile.realm).entries
+  await core.runtime.shutdown()
+  let actions = entries.filter { !$0.isReservation }
+  let reservation = try #require(entries.first { $0.isReservation }, "the app gives its keys")
+  let claimed = Set(entries.flatMap(\.claims))
+  #expect(reservation.claims == AppKeys.claims.subtracting(actions.flatMap(\.claims)))
+  for action in actions {
+    #expect(action.claims.isSubset(of: AppKeys.claims), "\(action.id) claims a key the shared table does not hold")
+  }
+  let typing = AppKey("a text field", AppKey.every(Key.all, with: KeyModifiers.every.filter { !$0.contains(.command) }), in: [.typing])
+  let ui = "Apps/RelayBarMobile/Sources/MobileUI/"
+  let sites: [KeyHandlerScan.Site] = [
+    .init(ui + "HostWorkspace.swift", #".keyboardShortcut("o")"#, answers: [AppKey("File Search", [KeyShortcut("o", modifiers: .command)])],
+          because: "File Search on iPad"),
+    .init(ui + "PadWorkspace.swift", #".keyboardShortcut("k", modifiers: .command)"#,
+          answers: [AppKey("Open location", [KeyShortcut("k", modifiers: .command)])], because: "Open location on iPad"),
+    .init(ui + "ReaderActionServices.swift", "keyboardShortcut(shortcut.keyEquivalent", answers: [],
+          because: "the actions' own shortcuts and keys, which the actions claim"),
+    .init(ui + "HostWorkspace.swift", #"TextField("Path, port or host""#, answers: [typing], because: "the location field"),
+    .init(ui + "HostWorkspace.swift", ".onSubmit { submit() }", answers: [typing], because: "the Go page's field"),
+    .init(ui + "HostWorkspace.swift", "TextField(", answers: [typing], because: "the Go page's field"),
+    .init(ui + "HostWorkspace.swift", ".onSubmit {", answers: [typing], because: "the location field"),
+    .init(ui + "MobileScreen.swift", #"TextField("Host, or user@host""#, answers: [typing], because: "the host field"),
+    .init(ui + "FolderScreen.swift", #"TextField("Filter folder""#, answers: [typing], because: "the folder's filter"),
+    .init(ui + "AuthenticationStatus.swift", #"TextField("Account""#, answers: [typing], because: "the account field"),
+    .init(ui + "AuthenticationStatus.swift", #"SecureField("Password""#, answers: [typing], because: "the password field"),
+    .init(ui + "PadWorkspace.swift", #"TextField("Port""#, answers: [typing], because: "the port field"),
+    .init(ui + "ReaderScreen.swift", #"TextField("Find in document""#, answers: [typing], because: "the find field"),
+    .init(ui + "ReaderScreen.swift", ".focused($findFocused).onSubmit", answers: [typing], because: "the find field"),
+    .init(ui + "ReaderCommentViews.swift", "TextEditor(text: $bodyText)", answers: [typing], because: "a comment's text"),
+    .init(ui + "ServiceBrowser.swift", #"TextField("Find on page""#, answers: [typing], because: "a website's find field"),
+  ]
+  // The shared package's are RelayBar's views, named by RelayBar's own test; mobile builds none of them.
+  let found = try KeyHandlerScan.unnamed(
+    under: ["Apps/RelayBarMobile/Sources"], sites: sites, skipping: ["Apps/RelayBarMobile/Sources/WebViewCheck/"])
+  #expect(found == [], "a place answers a key no site names")
+  for site in sites {
+    for answer in site.answers {
+      #expect(answer.claims.isSubset(of: claimed), "\(site.reason): \(answer.claims.subtracting(claimed).sorted().prefix(3))")
+    }
+  }
+}
+
+/// The roles mobile's screens draw are those the contract says (`AppSurfaces.mobile`), and the reader's key place for
+/// each viewer is one of the places mobile takes keys at.
+@Test @MainActor func mobileDrawsTheRolesTheContractSays() throws {
+  let drawn = try PlacementScan.drawnRoles(under: ["Apps/RelayBarMobile/Sources/MobileUI"])
+  #expect(drawn == Set(AppSurfaces.mobile.roles.map { "\($0)" }))
+  let file = CachedFile(stamp: FileStamp(size: 1, directory: false), data: Data("x".utf8), date: Date(timeIntervalSince1970: 0))
+  let places = Set(Format.allCases.map { ReaderScreen.keyPlace(ReadDocument(path: "a", format: $0, file: file, title: "a")) })
+  #expect(places == AppSurfaces.mobile.keyPlaces)
+}
+
+/// A test-only plugin's keys and shortcut on iPad, as the contract says: its viewer key and its document key are taken
+/// in the reader for the file on show, where the reader shows that viewer; its window key is not, as mobile has no
+/// window place, and still claims; its shortcut, drawn on no item, is the reader screen's; a key runs the action only
+/// while it is enabled. The app's own Save to Files and Comment on selection reach only a menu bar, so the reader
+/// neither takes nor draws theirs.
+@Test(.timeLimit(.minutes(1))) @MainActor func aPluginsKeysAndShortcutActInTheReaderOnIPad() async throws {
+  let directory = URL.temporaryDirectory.appending(path: UUID().uuidString)
+  defer { try? FileManager.default.removeItem(at: directory) }
+  let (core, profile) = try await composition(directory, plugins: [KeyedActionPlugin.plugin])
+  let registry = FileActionRegistry(core.runtime.contributions(ReaderKeys.FileActions.self, realm: profile.realm).entries)
+  #expect(registry.actions.contains { $0.id == KeyedActionPlugin.action.id }, "accepted")
+  let reader = readerHost(core, profile, DemoHost.report)
+  for place in [KeyPlace.viewer, .document] {
+    let taken = ReaderKeyPresses.taken(registry, at: place, host: reader).filter { $0.action.id == KeyedActionPlugin.action.id }
+    #expect(taken.map { $0.key.place } == [place], "\(place)")
+    let before = KeyedActionPlugin.runs
+    for enabled in [false, true] {
+      KeyedActionPlugin.enabled = enabled
+      if let item = taken.first { item.action.press(item.context) }
+      #expect(KeyedActionPlugin.runs == before + (enabled ? 1 : 0), "\(place): a disabled action does not run")
+    }
+  }
+  #expect(!AppSurfaces.mobile.keyPlaces.contains(.window))
+  #expect(KeyedActionPlugin.action.claims.contains { $0.hasPrefix("Y\u{1F}") }, "its window key claims all the same")
+  KeyedActionPlugin.enabled = true
+  #expect(ReaderShortcuts.taken(registry, host: reader).map(\.action.id).contains(KeyedActionPlugin.action.id))
+  let menuBarOnly = registry.actions.filter { $0.shortcut?.reach == .appMenu }.map(\.id)
+  #expect(Set(menuBarOnly) == ["export", "add-comment"])
+  for id in menuBarOnly {
+    #expect(!ReaderShortcuts.taken(registry, host: reader).contains { $0.action.id == id })
+    let action = try #require(registry.actions.first { $0.id == id })
+    #expect(AppSurfaces.mobile.drawnShortcut(action, at: .viewerMenu(order: 0, separatorBefore: false)) == nil)
+  }
+  await core.runtime.shutdown()
+}
+
+/// A test-only plugin with a key at the viewer, at the document and at the window, and a shortcut, on a row's menu only.
+enum KeyedActionPlugin {
+  @MainActor static var runs = 0
+  @MainActor static var enabled = true
+  static let descriptor = PluginDescriptor(
+    id: "test-keyed-action", title: "Keyed Action", summary: "Takes keys in the reader.", symbol: "testtube.2",
+    isOnByDefault: true, group: "Test")
+  static let action = FileActionContribution(
+    id: "test-keyed-action", placements: [.rowMenu(order: 31, separatorBefore: false)],
+    shortcut: KeyShortcut("u", modifiers: [.control, .option, .command]),
+    keys: [ActionKey("x", at: .viewer), ActionKey("j", modifiers: [.control, .option, .command], at: .document), ActionKey("y", at: .window)],
+    title: { _ in "Keyed Action" }, isEnabled: { _ in enabled }, act: { _ in runs += 1 })
+  static let plugin = ReaderPlugin(shared: ReaderExtension(id: descriptor.id), appFeatures: { place in
+    place == .localRoot ? [.plugin(descriptor, enabled: true) { FeatureNode("test-keyed.action") { KeyedActionFeature() } }] : []
+  })
+}
+
+private struct KeyedActionFeature: Feature {
+  @Contribute(ReaderKeys.FileActions.self) var actions
+  func run(_ context: FeatureContext) async throws { try actions.add(KeyedActionPlugin.action.offered(by: context)) }
+}

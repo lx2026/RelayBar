@@ -85,7 +85,7 @@ import WebKit
 }
 
 #if os(macOS)
-  @Test @MainActor func exactPageGrantLifetime() async throws {
+  @Test(.timeLimit(.minutes(1))) @MainActor func exactPageGrantLifetime() async throws {
     QuietWindow.prepareTestProcess()
     let profile = Profile(host: "studio", account: "reader")
     let pool = WebRoutePool()
@@ -118,7 +118,7 @@ import WebKit
       #expect(clean)
       #expect(pool.registry.servedPorts(for: profile.id).isEmpty)
     }
-    try await removeTestStore(profile.id)
+    try await removeTestStore(profile.id, attempts: nil)
   }
 #endif
 
@@ -167,7 +167,7 @@ import WebKit
   import CompositionFixtures
   @testable import MobileUI
 
-  @Test @MainActor func leavingServiceAndBackgroundingReleaseTheGrant() async throws {
+  @Test(.timeLimit(.minutes(1))) @MainActor func leavingServiceAndBackgroundingReleaseTheGrant() async throws {
     QuietWindow.prepareTestProcess()
     let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
@@ -212,7 +212,7 @@ import WebKit
       throw error
     }
     await core.runtime.shutdown()
-    try await removeTestStore(profile.id)
+    try await removeTestStore(profile.id, attempts: nil)
   }
 #endif
 

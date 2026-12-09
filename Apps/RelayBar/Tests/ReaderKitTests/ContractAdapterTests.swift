@@ -304,7 +304,7 @@ final class ContractAdapterTests: XCTestCase {
       perform: { _ in removed += 1 })
     // Export with a replacement asked part way, once the action knows what it would replace.
     var exported = 0
-    let export = FileActionContribution(id: "export", placements: [.viewerMenu(order: 1, separatorBefore: false, keyed: false)],
+    let export = FileActionContribution(id: "export", placements: [.viewerMenu(order: 1, separatorBefore: false)],
                                         title: { _ in "Export…" }, perform: { context in
       guard await context.confirm(ActionConfirmation(title: "Replace exported files?", confirm: "Replace")) else { return }
       exported += 1

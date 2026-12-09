@@ -23,7 +23,7 @@ import SwiftUI
     var routes: [String] = []
     let workspace = HostWorkspace(
       core: core, profile: profile, profiles: core.profiles, initialRoute: nil,
-      choose: { _ in }, resume: { _, _ in }, add: { _ in }, settings: {}, hosts: {})
+      choose: { _ in }, resume: { _, _ in }, add: { _ in }, settings: {}, hosts: {}, questions: ActionQuestions())
     let home = core.profiles.value.homeFolders?[profile.id] ?? "/"
     func pins() -> [String] { core.profiles.value.places(for: profile.id).map(\.path) }
     let files = [DemoHost.report, DemoHost.image, DemoHost.folder + "/train.log", DemoHost.folder + "/weights.bin"]

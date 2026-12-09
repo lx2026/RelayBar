@@ -79,7 +79,7 @@ import Testing
       if let item = taken.first { item.action.start(item.context) }
       #expect(SampleKindPlugin.runs == before + 2)
       #expect(ReaderShortcuts.taken(registry, host: other).isEmpty, "not for a file of another kind")
-      for place in [FileActionPlacement.viewerBar(order: 0), .viewerMenu(order: 0, separatorBefore: false, keyed: false)] {
+      for place in [FileActionPlacement.viewerBar(order: 0), .viewerMenu(order: 0, separatorBefore: false)] {
         #expect(!MobileActionHost.shown(registry, at: place, .shown, host: reader).contains { $0.action.id == SampleKindPlugin.action.id })
       }
     } else {
@@ -92,7 +92,7 @@ import Testing
 }
 
 /// An action placed on the reader's surfaces shows on each, after the app's own, through the reader screen's own host:
-/// More gives it its shortcut on iPad where its item takes keys, the bar draws its symbol; the reader screen then takes
+/// More draws its shortcut and takes it on iPad (`AppSurfaces.mobile`), the bar draws its symbol; the reader screen then takes
 /// no shortcut of its own for it. A key the action owns runs it only while it is enabled.
 @Test(.timeLimit(.minutes(1))) @MainActor func anActionOnTheReadersSurfacesShowsOnEachAndRunsOnlyWhileEnabled() async throws {
   let directory = URL.temporaryDirectory.appending(path: UUID().uuidString)
@@ -107,7 +107,7 @@ import Testing
   await core.runtime.settled()
   let registry = FileActionRegistry(core.runtime.contributions(ReaderKeys.FileActions.self, realm: profile.realm).entries)
   let reader = readerHost(core, profile, DemoHost.report)
-  let more = MobileActionHost.shown(registry, at: .viewerMenu(order: 0, separatorBefore: false, keyed: false), .shown, host: reader)
+  let more = MobileActionHost.shown(registry, at: .viewerMenu(order: 0, separatorBefore: false), .shown, host: reader)
   #expect(more.last?.action.id == SurfacesActionPlugin.action.id, "More, after the app's own")
   #expect(more.last.flatMap { ReaderScreen.shortcut($0.action, $0.context) } == SurfacesActionPlugin.action.shortcut)
   let bar = MobileActionHost.shown(registry, at: .viewerBar(order: 0), .shown, host: reader)
@@ -176,9 +176,10 @@ import Testing
   core.demand.show(profile.id, in: UUID())
   await core.runtime.settled()
   let registry = FileActionRegistry(core.runtime.contributions(ReaderKeys.FileActions.self, realm: profile.realm).entries)
+  let windowQuestions = ActionQuestions()
   let workspace = HostWorkspace(
     core: core, profile: profile, profiles: core.profiles, initialRoute: nil,
-    choose: { _ in }, resume: { _, _ in }, add: { _ in }, settings: {}, hosts: {})
+    choose: { _ in }, resume: { _, _ in }, add: { _ in }, settings: {}, hosts: {}, questions: windowQuestions)
   let folder = Place(path: DemoHost.folder, directory: true)
   let id = ConfirmingActionPlugin.action.id
   var surfaces: [(String, PlacedAction?)] = [
@@ -189,16 +190,16 @@ import Testing
     ("row menu", rowMenu(core, profile, registry, DemoHost.report).first { $0.action.id == id }),
   ]
   let reader = readerHost(core, profile, DemoHost.report)
-  for place in [FileActionPlacement.viewerBar(order: 0), .viewerMenu(order: 0, separatorBefore: false, keyed: false)] {
+  for place in [FileActionPlacement.viewerBar(order: 0), .viewerMenu(order: 0, separatorBefore: false)] {
     surfaces.append(("reader \(place.role)", MobileActionHost.shown(registry, at: place, .shown, host: reader).first { $0.action.id == id }))
   }
   for (surface, found) in surfaces {
     let item = try #require(found, "\(surface) offers it")
     let host = try #require(item.context.host as? MobileActionHost)
     if surface.hasPrefix("reader") || surface == "row menu" {
-      #expect(host.questions !== ActionQuestions.workspace(profile.id), "\(surface) asks on its own screen")
+      #expect(host.questions !== windowQuestions, "\(surface) asks on its own screen")
     } else {
-      #expect(host.questions === ActionQuestions.workspace(profile.id), "\(surface) asks through the workspace")
+      #expect(host.questions === windowQuestions, "\(surface) asks through the workspace")
     }
     for answer in [false, true, nil] {
       let before = ConfirmingActionPlugin.runs
@@ -215,7 +216,45 @@ import Testing
 }
 
 /// A row's menu as the folder screen makes it: its host, with its row actions, as the screen draws the menu.
-@MainActor private func rowMenu(_ core: MobileComposition, _ profile: Profile, _ registry: FileActionRegistry,
+/// A question belongs to the window that asked it: two windows show one host, each with its own workspace, and a
+/// pinned place's action asked in one is shown only there; the other window going away leaves it open, and only the
+/// window that asked answers it. It answers no, so the action's count stays the other tests' to read.
+@Test(.timeLimit(.minutes(1))) @MainActor func aQuestionBelongsToTheWindowThatAskedIt() async throws {
+  let directory = URL.temporaryDirectory.appending(path: UUID().uuidString)
+  defer { try? FileManager.default.removeItem(at: directory) }
+  let demo = try DemoHost()
+  let core = try MobileComposition(
+    directory: directory, cache: directory.appending(path: "cache"),
+    readerPlugins: MobileComposition.readerPlugins + [ConfirmingActionPlugin.plugin], keys: DemoKeys()
+  ) { _, _, _ in demo }
+  let profile = try await demo.install(in: core)
+  core.demand.show(profile.id, in: UUID())
+  await core.runtime.settled()
+  let registry = FileActionRegistry(core.runtime.contributions(ReaderKeys.FileActions.self, realm: profile.realm).entries)
+  let window = { (questions: ActionQuestions) in
+    HostWorkspace(
+      core: core, profile: profile, profiles: core.profiles, initialRoute: nil,
+      choose: { _ in }, resume: { _, _ in }, add: { _ in }, settings: {}, hosts: {}, questions: questions)
+  }
+  let first = ActionQuestions(), second = ActionQuestions()
+  let (one, two) = (window(first), window(second))
+  let folder = Place(path: DemoHost.folder, directory: true)
+  let item = try #require(one.placeActions(registry, folder, at: .placeMenu(order: 0))
+    .first { $0.action.id == ConfirmingActionPlugin.action.id })
+  #expect(two.placeActions(registry, folder, at: .placeMenu(order: 0)).allSatisfy { ($0.context.host as? MobileActionHost)?.questions === second })
+  let task = Task { @MainActor in try await item.action.run(item.context) }
+  for _ in 0..<1_000 where first.question == nil { await Task.yield() }
+  #expect(first.question == ConfirmingActionPlugin.question, "the window that asked shows it")
+  #expect(second.question == nil, "the other window shows nothing")
+  second.dismissed()
+  #expect(first.question == ConfirmingActionPlugin.question, "the other window going away leaves it open")
+  first.reply(false)
+  try await task.value
+  #expect(first.question == nil, "the window that asked answered it")
+  await core.runtime.shutdown()
+}
+
+@MainActor func rowMenu(_ core: MobileComposition, _ profile: Profile, _ registry: FileActionRegistry,
                                 _ file: String) -> [PlacedAction] {
   let (scope, host) = FolderScreen.rowActions(
     file, row: FileRow(name: (file as NSString).lastPathComponent, stamp: FileStamp(size: 7, modified: 1, directory: false)),
@@ -225,10 +264,10 @@ import Testing
 }
 
 /// The host the reader screen makes for the file at `path` on show.
-@MainActor private func readerHost(_ core: MobileComposition, _ profile: Profile, _ path: String) -> MobileActionHost {
+@MainActor func readerHost(_ core: MobileComposition, _ profile: Profile, _ path: String) -> MobileActionHost {
   let workspace = HostWorkspace(
     core: core, profile: profile, profiles: core.profiles, initialRoute: nil,
-    choose: { _ in }, resume: { _, _ in }, add: { _ in }, settings: {}, hosts: {})
+    choose: { _ in }, resume: { _, _ in }, add: { _ in }, settings: {}, hosts: {}, questions: ActionQuestions())
   let screen = ReaderScreen(
     path: path, profile: profile, core: core, profiles: core.profiles, reader: workspace.readerPort,
     scriptPort: core.runtime.port(HTMLScripts.self, realm: profile.realm), files: workspace.files)
@@ -257,11 +296,11 @@ import Testing
   #expect(registry.actions.contains { $0.id == SessionActionPlugin.action.id })
   // The reader's host, as the reader screen makes it for the file on show.
   let reader = readerHost(core, profile, DemoHost.report)
-  let more = MobileActionHost.shown(registry, at: .viewerMenu(order: 0, separatorBefore: false, keyed: false), .shown, host: reader)
+  let more = MobileActionHost.shown(registry, at: .viewerMenu(order: 0, separatorBefore: false), .shown, host: reader)
   #expect(!more.contains { $0.action.id == SessionActionPlugin.action.id }, "not offered without a session")
   #expect(!MobileActionHost.shown(registry, at: .viewerBar(order: 0), .shown, host: reader)
     .contains { $0.action.id == SessionActionPlugin.action.id })
-  let context = FileActionContext(scope: .shown, placement: .viewerMenu(order: 0, separatorBefore: false, keyed: false), host: reader)
+  let context = FileActionContext(scope: .shown, placement: .viewerMenu(order: 0, separatorBefore: false), host: reader)
   #expect(SessionActionPlugin.action.unmetNeeds(context) == ["the viewer's session"])
   withKnownIssue("Task 120 stage step 2 (design §3): the stage gives the host the session of the viewer on show") {
     #expect(more.contains { $0.action.id == SessionActionPlugin.action.id })
@@ -272,7 +311,7 @@ import Testing
 /// A test-only plugin whose action needs the session of the viewer on show.
 enum SessionActionPlugin {
   static let action = FileActionContribution(
-    id: "test-session-action", placements: [.viewerMenu(order: 12, separatorBefore: true, keyed: false), .viewerBar(order: 10)],
+    id: "test-session-action", placements: [.viewerMenu(order: 12, separatorBefore: true), .viewerBar(order: 10)],
     needs: [.session], title: { _ in "Session Action" }, symbol: { _ in "testtube.2" }, act: { _ in })
   static let descriptor = PluginDescriptor(id: "test-session", title: "Session", summary: "Needs the viewer's session.",
                                            symbol: "testtube.2", isOnByDefault: true, group: "Test")
@@ -307,7 +346,7 @@ enum ClashingActionPlugin: CaseIterable, Sendable {
   var action: FileActionContribution {
     switch self {
     case .menuKeyEquivalent, .hostRealm:
-      FileActionContribution(id: "test-clash-menu", placements: [.viewerMenu(order: 20, separatorBefore: false, keyed: true)],
+      FileActionContribution(id: "test-clash-menu", placements: [.viewerMenu(order: 20, separatorBefore: false)],
                              shortcut: KeyShortcut("f", modifiers: .command), title: { _ in "Clash" }, act: { _ in })
     case .viewerKey:
       FileActionContribution(id: "test-clash-viewer", placements: [.viewerBar(order: 9)],
@@ -366,7 +405,7 @@ enum ConfirmingActionPlugin {
     id: "test-confirming-action",
     placements: [.placeMenu(order: 9), .rowBar(order: 9), .folderBar(order: 9), .folderUnavailable(order: 9),
                  .rowMenu(order: 9, separatorBefore: true), .viewerBar(order: 12),
-                 .viewerMenu(order: 14, separatorBefore: true, keyed: false)],
+                 .viewerMenu(order: 14, separatorBefore: true)],
     role: .destructive, title: { _ in "Erase Sample" }, symbol: { _ in "testtube.2" }, confirmation: { _ in question },
     perform: { _ in runs += 1 })
   static let descriptor = PluginDescriptor(id: "test-confirming", title: "Confirming", summary: "Asks first.",

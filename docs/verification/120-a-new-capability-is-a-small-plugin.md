@@ -1184,3 +1184,162 @@ Not exercised in a running app (unproven): nothing was launched or installed; no
 sheet or panel was used in either app. A plugin's shortcut on an iPad keyboard, the Mac's More drawing a keyed
 item's shortcut, the workspace's question dialog on screen and the stage's keys were checked only through the code
 the screens call.
+
+## Item 5: third round of review fixes
+
+Branch `feat/file-actions-4`, from `feat/file-actions-3` at `6f27df5`. Every ruling of the third review (J1 to J8) is
+answered; nothing was cut. J6 was done in `6f27df5`.
+
+### J1: the app's own keys are claims
+
+- Found: a plugin could take a key the app answered outside the file actions (⌘Q, the tree's arrows, a field's
+  typing, ⌘O on iPad), and the two apps could answer differently about one plugin.
+- Changed: `AppKeys` in ReaderCore, one table of every key either app answers itself, by part of a screen and state.
+  Each app gives it as one reservation, less its own actions' claims, first in the feature that gives its actions
+  (`FileActionContribution.appKeys(besides:)`); `FileActionRegistry` never draws or runs it. A viewer's or unhandled
+  key with modifiers, a document key without, and a key outside `Key.characters` (the ANSI keys both platforms name
+  alike) are refused. Mobile's Delete with Undo gives Delete without keys; the table holds them.
+- Tests: both apps mount the same `KeyProbe` list and must accept or refuse each alike, with the same rule
+  (`aPluginGetsTheSameAnswerAboutAKeyInBothApps`, `testAPluginGetsTheSameAnswerAboutAKeyInBothApps`). Completeness,
+  without listing the table: RelayBar walks its installed menu bar (`testEveryKeyEquivalentOfTheMenuBarIsAClaim`),
+  reads `StandardKeyBinding.dict` (79 bindings an action could name), and sends every key with all 16 modifier sets
+  to the tree, the grid, the search results and the comment editor in a quiet window, recording what each keeps; both
+  apps name every key handler in their sources with what it answers (`KeyHandlerScan`, an unnamed site or an unused
+  entry fails). The probes found two gaps, now in the table: the tree's ↑↓ and the search results' ⎋↑↓ with every
+  modifier. Video's J, K and L were not added: no handler in either app answers them (AVKit's own keys, unproven).
+
+### J2: one declaration, one meaning
+
+- Found: `viewerMenu(keyed:)` switched a shortcut off by placement.
+- Changed: `keyed` is gone. `KeyShortcut.reach` is `.everywhere` unless an app's own action says `.appMenu`: Export
+  (⇧⌘E) and Add Comment (⌥⌘M), which iPad never took at `8e6d4d5`, and Full Screen Viewer (⌃⌘F). Both apps read
+  `screenShortcuts(in:)` and `drawnShortcut(_:at:)` from `AppSurfaces`.
+- Tests: the golden files, unchanged; the roles tests; `aPluginsKeysAndShortcutActInTheReaderOnIPad`.
+
+### J3: what a shortcut acts on
+
+- Found, by reading the sources: mobile's folder rows are buttons in a scroll view; no row takes keyboard focus the
+  app reads, so a shortcut there has nothing in focus. Focus hides the sidebar, never the reader's bar, so
+  `ReaderShortcuts` behind the bar keeps working in Focus.
+- Changed: the rule is written on `shortcut` and in the system spec: it acts on the file on show or the files chosen;
+  where nothing is in focus it does nothing.
+- Tests: `aPluginsKeysAndShortcutActInTheReaderOnIPad` reads the shortcuts and keys the reader takes for the file on
+  show, which do not depend on the bar; that they work in Focus rests on reading the view (unproven on a device).
+  Full Keyboard Access focus on an iPad row: unproven.
+
+### J4: keys at places on iPad
+
+- Found: iPad took no `viewer` or `document` key, though its reader is both places.
+- Changed: `ReaderKeyPresses` takes the keys of the place on show (an image or video is `viewer`, a page or PDF
+  `document`), held `viewing`, `notSelecting`, `onFile`, and none while the find field has focus. ⇧F now opens Find in
+  the reader on iPad. Each role and place says which app has it.
+- Tests: `mobileDrawsTheRolesTheContractSays` and `testRelayBarDrawsTheRolesTheContractSays` (`PlacementScan`); the
+  iPad keys test above.
+
+### J5: a question belongs to its window
+
+- Changed: the static `ActionQuestions.workspace` is gone; each scene keeps its own and gives it to its workspace.
+- Test: `aQuestionBelongsToTheWindowThatAskedIt` (two workspaces; one going away answers its own question no and
+  leaves the other open).
+
+### J7: naming scan
+
+- Changed: an allowance names its path, its literal and the code on its line, with its reason; an unused allowance
+  fails. RelayBar's scan turns every plugin in `ReaderPlugins.all` on first. A literal made by concatenation or an
+  escape cannot be scanned and is forbidden in the system spec.
+- Test: the self-test's allowed file (line 1 allowed, line 2 flagged).
+
+### J8: a SwiftUI menu item's shortcut
+
+- Found: in a quiet window, `performKeyEquivalent` with ⌃⌘J returns false for a SwiftUI `Menu` item's shortcut while the
+  menu is closed. It is a label, so More's ⌘F never runs Find twice.
+- Test: `testAMoreItemsShortcutIsNotALiveKeyEquivalent` (the item's action does not run).
+
+### The contract, as it now reads
+
+`FileActionContribution.shortcut`: "Its shortcut, declared once, with one meaning in both apps. It acts on what is in
+focus: the file on show, or the files chosen; where nothing is in focus it does nothing and the app claims nothing for
+it. Each app takes it wherever it has a keyboard and a file in focus, while the action shows and is enabled there,
+unless text is being typed: RelayBar in the reader's window, wherever the focus is, by the action's menu bar item when
+it has one and otherwise by the window; mobile on iPad with a keyboard in the reader, the one screen with a file in
+focus (its folder rows take no keyboard focus), by the action's item in More or the find bar when it has one and
+otherwise by the reader screen, whether or not the reader's bar is hidden. A placement never switches it on or off:
+only `ShortcutReach` narrows where it reaches, and only for the app's own actions. Each app draws it beside an item at a
+role where it draws shortcuts (`AppSurfaces.drawnShortcut`)."
+
+`KeyPlace`: `window`, `fileList`, `fileGrid` and `unhandled` are RelayBar only; `viewer` is the stage on the Mac and
+the reader showing an image or video on iPad; `document` is the page on show on the Mac and the reader showing a page
+or PDF on iPad. A key at a place an app lacks still claims there.
+
+### Roles per app (`AppSurfaces`)
+
+| Role | RelayBar | Mobile | Shortcut drawn |
+| --- | --- | --- | --- |
+| appMenu | menu bar | none (no menu bar; its items sit in More) | RelayBar |
+| primary | double click | row tap | |
+| rowMenu | sidebar row menu | row context menu | |
+| rowBar | none | folder row bar | |
+| listMenu | library menu | none | |
+| placeMenu | none (no pinned places) | pinned place's menu | |
+| viewerBar | top row | reader bar | |
+| viewerBarEnd | none | reader bar's end | |
+| folderBar | none (the start page spans hosts) | folder header, Go page | |
+| viewerMenu | More | More | both |
+| navigation | Previous/Next | Previous/Next | |
+| choosing | Select mode | none | |
+| findBar | find bar | find bar | mobile |
+| unavailable | failure messages, a host video's still | none | |
+| folderUnavailable | none | a folder that failed | |
+| key | window monitor and views | reader (`ReaderKeyPresses`) | |
+
+Shortcuts taken: RelayBar by `appMenu` items or the window; mobile by `viewerMenu` and `findBar` items or the reader.
+
+### Each key and where it is claimed
+
+| Keys | Region | Claimed by |
+| --- | --- | --- |
+| ⌘, ⌘H ⌥⌘H ⌘Q ⌘M ⇧⌘/ | everywhere | `AppKeys` (RelayBar menu bar) |
+| ⌘O ⇧⌘O ⌘W ⌘Z ⇧⌘Z ⌘X ⌘C ⌘V ⌘A ⌥⇧⌘V ⇧⌘F ⌘[ ⌘↑ ⌘R ⌃⌘F | everywhere | RelayBar's `LibraryActions`; `AppKeys` on mobile |
+| G, Space (not selecting), ⎋ | viewer | RelayBar's actions; `AppKeys` on mobile |
+| F, Space (selecting), ⎋ | window, grid, unhandled | RelayBar's actions; `AppKeys` on mobile |
+| ⌘↓ (list), ↩ and G (grid) | list, grid | Open (`BuiltInActions`) |
+| ⌫ ⌦ ⌘⌫ ⌘⌦ | window, list | Delete on RelayBar; `AppKeys` on mobile (Delete gives none) |
+| ⌘F ⌘G ⇧⌘G, ⇧F | everywhere; document | Find family (`BuiltInActions`) |
+| ← → while viewing | window | Previous, Next |
+| ⇧⌘E ⌥⌘M | everywhere (menu bar only) | Export, Add Comment |
+| ⌘O ⌘K | everywhere | `AppKeys` (iPad File Search, Open location) |
+| Space ↩, ↑↓ with any modifiers, ←→ and characters with none, ⇧, ⌥, ⇧⌥ | list | `AppKeys` (the tree) |
+| ⌘A ⇧⌘A, Space and arrows with any modifiers | grid | `AppKeys` (the grid) |
+| Space and arrows, plain and ⌥ | viewer | `AppKeys` (video player) |
+| Space and arrows with none, ⇧, ⌥, ⌘, ⇧⌥, ⇧⌘ | document | `AppKeys` (scrolling) |
+| every key without ⌘; ⌘ and ⇧⌘ arrows, ⌃⌘ and ⌃⌥⌘ ↓←→, ⌘⌫, ⌘., ⌘Space ⌃⌘Space ⌥⌘Space, ⌘↩; ⎋↑↓ with any modifiers | typing | `AppKeys` (text, comment, search results) |
+
+### What a person could notice
+
+On an iPad with a keyboard, ⇧F in the reader opens Find, as in a RelayBar document. A plugin's keys at the viewer and
+the document work in the iPad reader. A plugin asking for a key either app keeps is refused in Plugins, with its
+reason. Nothing else is meant to differ from `8e6d4d5`.
+
+### Checks run
+
+- `./scripts/test.sh all`, warnings as errors: exit 0. RelayBar 531 tests, 17 skipped, 0 failures, its two expected
+  failures (the test-only plugin's viewer and the session one) unchanged; the reader's 435, 38 skipped, 0 failures;
+  mobile 149 tests passed with exactly its 2 known issues; transport 48 passed; composition 160, 2 skipped, 0
+  failures.
+- `./scripts/test.sh parity`: 63 rows, 0 to fix, 36/36 fixture cases.
+- Both `viewer-answers.jsonl` and both `file-actions.txt` files unchanged.
+- RelayBar Release build (`CODE_SIGNING_ALLOWED=NO`) and the mobile build for the iOS Simulator: succeeded.
+- `git diff --check`: clean.
+- The mobile suite, run 30 times off screen after the last code change: 30 passed with the 2 known issues. Two earlier
+  sets of 30 each failed once, in tests this round did not touch, both waits measured by the clock that a loaded
+  machine overran: `breadthFirstResumeAndDeferredSearch` gave the index three seconds to reach its paused folder (the
+  failed run took five); it now waits for the fixture to be asked for that folder. `leavingServiceAndBackgroundingReleaseTheGrant`
+  gave the network process three seconds to let go of a closed page's website data (the failed run took nineteen);
+  the tests now retry until the store is removed, bounded by a one-minute test limit (`removeTestStore(_:attempts:)`;
+  the gallery and the web view check keep their thirty attempts).
+
+Not exercised in a running app (unproven): nothing was launched or installed; no key press on an iPad, click, menu or
+panel was used in either app. Unproven by test: AVKit's own keys in a video (J, K, L), a web view's keys beyond the
+scrolling ones the table holds, whether an iPad text field takes a shifted key command before the reader, Full
+Keyboard Access focus on an iPad folder row, two readers side by side on iPad each registering the same shortcuts,
+and the Services menu's keys, which other apps choose.

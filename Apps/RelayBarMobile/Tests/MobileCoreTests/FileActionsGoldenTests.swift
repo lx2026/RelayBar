@@ -129,7 +129,7 @@ import Testing
     for viewer in ["page", "pdf", "image", "video"] {
       for marks in [false, true] {
         for selection in [false, true] {
-          let items = shown(.viewerMenu(order: 0, separatorBefore: false, keyed: false), host(viewer: viewer, marks: marks, selection: selection))
+          let items = shown(.viewerMenu(order: 0, separatorBefore: false), host(viewer: viewer, marks: marks, selection: selection))
             .map { action, context in
               action.title(context) + key(ReaderScreen.shortcut(action, context))
                 + (action.isEnabled(context) ? "" : " disabled")

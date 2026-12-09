@@ -256,7 +256,7 @@ struct ReaderScreen: View {
             }
             #if os(iOS)
               Menu {
-                PlacedFileActions(registry: actions, place: .viewerMenu(order: 0, separatorBefore: false, keyed: false), host: host,
+                PlacedFileActions(registry: actions, place: .viewerMenu(order: 0, separatorBefore: false), host: host,
                                   content: menuItem)
               } label: {
                 Glyph("ellipsis.circle").frame(width: 44, height: 44)
@@ -270,7 +270,10 @@ struct ReaderScreen: View {
                 action.start(context)
               }
             }
-          }.background { ReaderShortcuts(registry: actions, host: host) }.padding(.leading, pad ? 12 : 22).padding(.trailing, 14)
+          }.background {
+            ReaderShortcuts(registry: actions, host: host)
+            ReaderKeyPresses(registry: actions, host: host, place: findFocused ? nil : Self.keyPlace(doc))
+          }.padding(.leading, pad ? 12 : 22).padding(.trailing, 14)
         }
         if find.presented && Self.findsText(doc) {
           HStack(spacing: 4) {
@@ -694,9 +697,16 @@ struct ReaderScreen: View {
       .disabled(!action.isEnabled(context))
   }
 
-  /// The shortcut a menu item takes: the action's own, where its place takes keys, such as More on iPad.
+  /// Where the reader's keys act for what it shows (`KeyPlace`): the viewer for an image or a video, the document for a
+  /// page or a PDF.
+  static func keyPlace(_ doc: ReadDocument) -> KeyPlace {
+    switch doc.viewer { case .image, .video: .viewer; case .page, .pdf: .document }
+  }
+
+  /// The shortcut an item takes and draws: the action's own, where mobile draws shortcuts and it reaches, such as More
+  /// on iPad (`AppSurfaces.mobile`).
   static func shortcut(_ action: FileActionContribution, _ context: FileActionContext) -> KeyShortcut? {
-    context.placement.isKeyed ? action.shortcut : nil
+    AppSurfaces.mobile.drawnShortcut(action, at: context.placement)
   }
 
   #if os(iOS)
