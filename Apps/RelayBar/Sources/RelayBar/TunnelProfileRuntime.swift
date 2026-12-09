@@ -960,11 +960,12 @@ final class ChildOutput: @unchecked Sendable {
         processIdentifier.withLock { $0 = identifier }
     }
 
-    /// From the pipe's readability handler. Inert once the output is collected.
+    /// From the pipe's readability handler. Inert once the output is collected. It takes only what is already in
+    /// the pipe: a read that waited here would hold the lock that collection on the main queue needs.
     func take(from handle: FileHandle) {
         lock.withLock {
             guard !isCollected else { return }
-            let chunk = handle.availableData
+            let chunk = Self.readWithoutWaiting(handle.fileDescriptor)
             guard !chunk.isEmpty else { return }
             if let wasTaken {
                 let identifier = processIdentifier
