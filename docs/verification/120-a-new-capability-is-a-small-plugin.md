@@ -112,9 +112,10 @@ production caller. The broker's `openSession` takes no callback and its `stop()`
   folders are shown, not from the first remote request; opening it asks nothing of any host (the probe read the SSH
   configuration, the session does not). "Connecting…" can no longer show, because there is no wait to describe.
   The probe's two refusals cannot reach a person any more: "RelayBar is closing." only arises after the reader has
-  unloaded, and "Invalid remote location catalog." is still raised, with the same words, by the library's own
-  catalog call. No call ends a session now: in production a call failed with the `ended` reason only after the
-  broker had stopped, which the runtime now orders after the reader's features unload.
+  unloaded, and "Invalid remote location catalog." is raised nowhere (`35b161e` removed it; corrected in the review
+  fixes below, which also restore "RelayBar is closing."). No call ends a session now: in production a call failed
+  with the `ended` reason only after the broker had stopped, which the runtime now orders after the reader's features
+  unload.
 - Tests: `PartialRemoteSession` and `FixedRemoteSession` became `SessionDoubles` (offers the seven reader keys;
   a capability not given refuses with the old words, "Remote library is unavailable." and the rest) and
   `HostOffer` (RelayBar's side: offers the six contracts while the reader asks, one session per load; `withdraw()`
@@ -137,7 +138,8 @@ production caller. The broker's `openSession` takes no callback and its `stop()`
     place of a call failing with `ended`; every assertion after that point is unchanged.
   - `RemoteCompositionTests.testTheAppEndingTheSession…`: the connector's opened and closed sessions became
     `HostOffer(open:)`'s; the same assertions on opened, closed and requested operations hold.
-  - `PreviewPluginTests`: the waiting status reads "Needs SessionFiles from relay.link".
+  - `PreviewPluginTests`: the waiting status read "Needs SessionFiles from relay.link"; the review fixes restore
+    "Needs RelaySession from relay.link".
 
 **4. One SSH session for many hosts.** `RemoteFileSSHSession` keeps a master per connection identity (at most eight)
 in place of one `Master?`. A new identity beyond eight stops the least recently used master that is ready and held
@@ -211,7 +213,7 @@ this commit:
 - `RemoteUploadPhase`, `RemoteUploadUpdate.phase` and `.isStagingComplete`: done. No production code read them (the
   broker passes on bytes only). An update now carries bytes; the publishing and cleanup updates, which repeated the
   bytes already reported, go.
-- `RemotePathLoadResult` / `loadPath`: kept. Production callers `RemoteFileBroker.swift:594` (the SFTP stat standing in
+- `RemotePathLoadResult` / `loadPath`: kept here, replaced by `statFile` in the review fixes. Production callers `RemoteFileBroker.swift:594` (the SFTP stat standing in
   for the helper's before a fetch) and `RemoteFileBroker.swift:606` (document stats on a host without Python 3) read
   the `.file` case; a stat-only call would be a second listing path beside `listingOutput`, not less code.
 - `RemotePath.validationMessage(for:)`: done, as `RemotePath.isValid(_:)`. Every production caller tested `== nil`;
@@ -219,7 +221,7 @@ this commit:
 - `Record` / `LocationRecord` mirrors: `Record` done (`RemoteServer` is `Codable` with the same four keys). Kept:
   `LocationRecord`, which holds `openedAt` and normalises the path (`RemoteServerCatalog.swift:104`), fields
   `RemoteLocation` does not have. `RemoteLocation.key` and `RemoteFileEntry.id`: already gone before this task.
-- `prepareOriginal`: kept. Production caller `RemoteFileBroker.swift:314`. It holds the checks on a name from a reply
+- `prepareOriginal`: kept here, folded into `download` in the review fixes. Production caller `RemoteFileBroker.swift:314`. It holds the checks on a name from a reply
   (one component, the path's own last component) and the private folder the original lands in; folding it into
   `download` would move those checks, which this item must not change.
 - `HostAssetInput` / `HostAssetResult` private to RelayBar and `HostPreview`: commit 2. `HostSessionFailure`: already
@@ -232,8 +234,9 @@ this commit:
   client check data from a host (`home` at `RelayRemoteClient.swift:117`, listing entries, archive records, search
   hits and names) or a path a person typed, refused with its own sentence (`list`, `upload`, `download`), and stay.
 - English sentences: none matched anywhere in the seam (commit 5 for the last two, inside RelayBar).
-- `as?` across the seam: none. What remains in the reader are casts of a thrown error to `HostError`
-  (`LibraryStore.swift:1097`, `LibraryStore+Transfers.swift:299`), which Swift's untyped `throws` needs.
+- `as?` across the seam: none. Eight casts of a thrown error to `HostError` remained, not the two this line first
+  named: `RelayRemoteClient.swift:327,407,438`, `RemoteTransfers.swift:65`, `LibraryStore.swift:966,971,1097` and
+  `LibraryStore+Transfers.swift:299`. The review fixes remove the four in the client.
 - The client also keeps a folder listed again for a refused upload or download (`RemoteTransfers.transfer`), as it
   keeps a renewed listing; in build 44 every client listing went into `latestListings`.
 - Tests: the upload tests assert bytes in place of phases. Removed: the phase order "staging, publishing, cleaning up",
@@ -292,6 +295,84 @@ cherry-picked in order, keeping their messages.
   `./scripts/test.sh parity` 0 rows to fix,
   both golden answers tests pass unchanged, `XcodeProjectSourcesTests` passes, the RelayBar Release build and the
   mobile app's iOS Simulator build succeed. No defect was found in either piece.
+
+### Onto the reviewed kernel, and the seam review's fixes
+
+Branch `fix/seam-and-engines-review`, from `8e6d4d5` (Work item 5's review fixes). The nine commits
+`8d06d8a..merge/host-contracts` were cherry-picked in order, keeping their messages (`f680e7f` to `3f87eec`).
+
+- Conflicts, each against Work item 5's catalog of kinds, which the client now takes:
+  - `ReaderComposition.swift`: the seam's `init(mount:plugins:settings:preferencesURL:…)` with no link or connector,
+    importing `ReaderCore` and `RemoteHostContracts`; `link.kinds = kinds` went, and `relay.link` mounts
+    `RemoteSessionFeature(link:kinds:)`.
+  - `ReaderRemoteLink.swift`: the seam's file; the link lost `kinds`, and `RemoteSessionFeature` holds the catalog as a
+    constant and makes `RelayRemoteClient(kinds:host:progress:)`.
+  - `RelayRemoteClient.swift`: `init(kinds:host:cacheRoot:…)`, keeping item 5's `modifiedAt` and `kind` on each
+    listed file.
+  - `ReaderWindow.swift`, `RelayBarComposition.swift`: `ReaderSession(mount:plugins:storage:settings:)` with
+    `RelayBarComposition.readerPlugins`.
+  - Tests: `ReaderTestHost`'s convenience init has both `plugins:` (item 5) and `host:`/`offer:` (the seam); the
+    seam's tests gained `kinds: BuiltInKinds.catalog`; `ViewerAnswersGoldenTests` uses `SessionDoubles()` in place of
+    `FixedRemoteSession(PartialRemoteSession())`; `BuiltInListing.swift` imports `RemoteHostContracts`.
+  - This record merged without conflict, in work-item order.
+- After the nine: RelayBar's tests 511 and the mobile app's 435 pass, warnings as errors; parity 0 rows to fix.
+
+Each finding of the seam review, with its commit:
+
+1. **A deleted file came back in the grid** (`238031f`). Reproduced first: `RemoteListingsTests` has a document's
+   resources read a listing asked for before a delete, which put the deleted file back into the tree's grid. The
+   store (`RemoteListings`) now keeps, per folder, the newest listing with when it was asked and made, each tree's
+   shown listing, and each removal with its date. A listing asked before a newer one never replaces it; one asked
+   before a removal does not bring the removed file back; each tree shows only what it loaded itself, so another
+   writer neither changes its grid nor sends it a change. One test per writer: the client's renewal, a document's
+   resources, the transfer relist, and another tree.
+2. **The English-sentence match** (`4158804`). A missing remote path is `RemoteFileError.notFound`, with the same
+   words; the broker answers it by type. Test: `NoPythonHostTests.testAMissingResourceIsKnownByItsKindNotItsWords`.
+3. **Idle masters** (`87d196b`). Releasing a held master trims idle ones back to the limit (eight), not seven; a
+   new master still makes room for itself. Tests: `testReleasingAHeldMasterTrimsBackToTheLimitAndNoFurther` (fails on
+   the old code) and, at the broker, `testAFetchHoldsItsConnectionAcrossItsStepsWhileAnotherHostIsCalled`: a fetch's
+   stat, size check and copy run as one held call while another host's call opens a master.
+4. Declined items, now done:
+   - `loadPath` → `statFile` (`4179e4b`): the same listing and checks, nil for a folder.
+   - `prepareOriginal` folded into `download(…maximumBytes:)` (`9bad713`): the broker checks the one-component name
+     and the size, makes the 0700 folder and removes it on failure, before the copy; the seven test services lost
+     their second copy method. `ReaderSessionTests` checks the folder is removed.
+   - Timeout and slot layers (`4366878`): `RemoteCallGate` holds the client's lanes and its deadline; `RemoteGate`,
+     `within` and `ReplyRace` are gone. Every deadline (the 75-second listing, the default call deadline, none for a
+     transfer or the catalog) and the broker's four-call limit and its message are unchanged; the broker's process
+     timeouts stay, as they bound SSH, not the reader. Test: time queued in a lane does not count toward a deadline.
+   - Repeated checks on values RelayBar made (`790501e`): the folder tree's own `validPath` went; its check that a
+     load stays inside the tree stays. Kept: the broker's `validPath` on a listing (`--check-remote-files` passes a
+     folder typed on the command line) and the client's check of `home` (a host's answer). A path with a newline
+     inside a tree's root now gets the client's sentence, "Choose a saved host and enter an absolute remote folder
+     path."; no interface reaches it, as the store checks first.
+   - Typed errors (`2245664`): the six contracts are `throws(HostError)`. The broker wraps everything it lets across
+     (`HostError.across`): its own refusals as they are, a cancellation as the reason `cancelled`, anything else
+     with its `localizedDescription`, the words a person read before. The client returns a refusal as
+     `Result<_, HostError>` and turns `cancelled` back into `CancellationError` (or "Remote change was
+     interrupted…" for a change, as before). The four casts in the client went, and `RemoteFilesCheck`'s. Four
+     stay, each on an error that reaches the store through the reader's own untyped layers (the folder tree,
+     `ReaderRemoteAccess.perform`, a transfer's task), not across the seam: `LibraryStore.swift:975,980` (a folder
+     that failed, by `resolvedFolder`), `:1106` (the same when opening a remote folder) and
+     `LibraryStore+Transfers.swift:299` (a refused upload's reason). Test:
+     `TypedRefusalTests.testACancelledCallReachesTheReaderAsItsOwnCancellationAndARefusalKeepsItsReason`.
+5. **Wording** (`9053a85`). "RelayBar is closing.": a call refused with `ended` makes the link say RelayBar's words
+   and tell the window, as the separate reader app did, in place of "Remote folders are unavailable. Retry in a
+   moment."; a late word from an earlier session is ignored. The seven session keys carry one name, so the Plugins
+   window reads "Needs RelaySession from relay.link" again. Tests:
+   `RemoteCompositionTests.testASessionRelayBarEndsIsShownInRelayBarsWords`, `PreviewPluginTests`.
+6. **Record corrections.** Made above in place: "Invalid remote location catalog." is raised nowhere (`35b161e`
+   removed it). A damaged file of saved folders now loads none of them and says nothing; a record that fails a check
+   is left out on its own. Eight casts remained, not two. Saved folders now load, and are kept, by the reader's rule
+   (`f1496a9`, `RemoteFileRules.validPath`: at most 16 KiB, no `.` or `..`), the rule `recordOpen` already required,
+   so only a file changed outside RelayBar holds one that fails it, and the reader could not open that folder;
+   test `RemoteServerCatalogTests.testASavedFolderLoadsOnlyByTheReadersPathRule`. `reader.md` no longer lists a
+   connecting state.
+
+- A test that failed now and then: `PDFViewerTests.testAPDFLeftWhileTheOneBeforeWasHeldOverItIsNeverPictured` failed
+  1 run in 6 at `8e6d4d5`, before any of this. A stack taken at the failure showed PDFKit's tile pool drawing B off
+  the main thread with the view out of its window. The fix (`15715a8`) takes the view's room away once A's picture is
+  taken; 15 runs, 0 failures. The commits before it each passed their own runs.
 
 ## Work item 5, first part: golden answers, ReaderCore and the built-in kinds
 
