@@ -737,6 +737,29 @@ final class PluginTests: XCTestCase {
         await reopened.stop()
     }
 
+    // MARK: The map
+
+    /// Every feature a plugin declares is on the map while the plugin is on, the reader's included.
+    func testEveryFeatureAPluginDeclaresIsMountedWhileItIsOn() async throws {
+        let fixture = try HostFixture(showsWindows: false)
+        addTeardownBlock { await fixture.close() }
+        await fixture.app.start()
+        for plugin in RelayPlugins.all { try await fixture.app.setPlugin(plugin, enabled: true) }
+        await fixture.app.startReaderClosed()
+        await fixture.app.runtime.settled()
+        func declared() -> [String] {
+            let realms = fixture.app.runtime.graph.nodes.filter(\.isContainer).map(\.id)
+            return RelayPlugins.all.flatMap { plugin in
+                plugin.features + realms.flatMap { realm in plugin.realmRelativeFeatures.map { "\(realm)/\($0)" } }
+            }
+        }
+        let mounted = await waitUntil(seconds: 4) {
+            Set(fixture.app.runtime.graph.nodes.map(\.id)).isSuperset(of: declared())
+        }
+        let ids = Set(fixture.app.runtime.graph.nodes.map(\.id))
+        XCTAssertTrue(mounted, "missing: \(declared().filter { !ids.contains($0) })")
+    }
+
     // MARK: Fixtures
 
     private func makeApp(defaults: UserDefaults, preferencesURL: URL? = nil,

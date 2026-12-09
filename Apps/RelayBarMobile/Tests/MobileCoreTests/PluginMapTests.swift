@@ -1,0 +1,75 @@
+import Composition
+import CompositionUI
+import Foundation
+import PreviewSupport
+import Testing
+
+@testable import MobileCore
+
+/// The Plugins screens against the running tree: what each plugin declares is mounted, and what a switch names is what
+/// it changes. Everything runs in process against the demo host.
+@MainActor private func withDemo(
+  _ body: (MobileComposition, Profile, PreferenceStore<Preferences>) async throws -> Void
+) async throws {
+  let dir = URL.temporaryDirectory.appending(path: UUID().uuidString)
+  defer { try? FileManager.default.removeItem(at: dir) }
+  let demo = try DemoHost()
+  let core = try MobileComposition(
+    directory: dir, cache: dir.appending(path: "cache"), keys: DemoKeys()
+  ) { _, _, _ in demo }
+  do {
+    let profile = try await demo.install(in: core)
+    core.runtime.service(Demand.self)?.show(profile.id, in: UUID())
+    let until = ContinuousClock.now + .seconds(15)
+    while core.runtime.service(Readers.self, realm: profile.realm) == nil, ContinuousClock.now < until {
+      try await Task.sleep(for: .milliseconds(10))
+    }
+    await core.runtime.settled()
+    let prefs = try #require(core.runtime.service(Profiles.self))
+    try await body(core, profile, prefs)
+  } catch {
+    await core.runtime.shutdown()
+    throw error
+  }
+  await core.runtime.shutdown()
+}
+
+/// Each wanted feature's generation; a feature that came, went or loaded again shows as a difference.
+@MainActor private func generations(_ runtime: FeatureRuntime) -> [String: UInt64] {
+  Dictionary(runtime.statuses.map { ($0.id, $0.generation) }, uniquingKeysWith: { first, _ in first })
+}
+
+private func changed(_ before: [String: UInt64], _ after: [String: UInt64]) -> Set<String> {
+  Set(before.keys).union(after.keys).filter { before[$0] != after[$0] }
+}
+
+/// Waits until nothing has loaded again for a moment, so a reload that follows a reload is counted.
+@MainActor private func settle(_ runtime: FeatureRuntime) async throws {
+  await runtime.settled()
+  var last = generations(runtime)
+  for _ in 0..<20 {
+    try await Task.sleep(for: .milliseconds(50))
+    await runtime.settled()
+    let next = generations(runtime)
+    if next == last { return }
+    last = next
+  }
+}
+
+@Test @MainActor func everyFeatureAPluginDeclaresIsMountedWhileItIsOn() async throws {
+  try await withDemo { core, profile, prefs in
+    try prefs.update { value in
+      for plugin in MobileComposition.plugins { value.plugins.set(plugin, enabled: true) }
+    }
+    try await settle(core.runtime)
+    let mounted = Set(core.runtime.graph.nodes.map(\.id))
+    for plugin in MobileComposition.plugins {
+      for feature in plugin.features {
+        #expect(mounted.contains(feature), "\(plugin.id): \(feature)")
+      }
+      for feature in plugin.realmRelativeFeatures {
+        #expect(mounted.contains(profile.realm + "/" + feature), "\(plugin.id): \(feature)")
+      }
+    }
+  }
+}
