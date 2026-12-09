@@ -37,6 +37,10 @@ public final class PDFReading {
   /// At most this many outline rows are read, and no deeper than `outlineDepth`.
   public static let outlineLimit = 2_000
   public static let outlineDepth = 6
+  /// At most this many matches are marked in one turn of the main actor, all on one page. The cost of a turn is the
+  /// first read of that page's text by PDFKit, about 1.5 ms at most for a full page here; a hundred selections on a
+  /// page already read add little to it, and a hundred keeps a page of thousands of matches to a few dozen turns.
+  public static let sliceMatches = 100
   public let document: PDFDocument
   public let outline: [PDFOutlineEntry]
   public var pageCount: Int { document.pageCount }
@@ -46,6 +50,8 @@ public final class PDFReading {
   /// Every match of the last query, in reading order, and the current one from 1 (0 with none).
   public private(set) var matches: [PDFSelection] = []
   public private(set) var position = 0
+  /// Told after each slice of marking, with how many pages and matches it took; for tests.
+  @MainActor var sliced: ((_ pages: Int, _ matches: Int) -> Void)?
   public var current: PDFSelection? { position > 0 && position <= matches.count ? matches[position - 1] : nil }
 
   public convenience init(url: URL) throws {
@@ -106,10 +112,19 @@ public final class PDFReading {
     if !query.isEmpty {
       let ranges = try await text.matches(query, limit: FindTally.limit)
       found.reserveCapacity(ranges.count)
-      // The marks are made on the document on show, a few hundred at a time so the main thread stays free.
-      for (index, match) in ranges.enumerated() {
-        if index % 250 == 249 { await Task.yield(); try Task.checkCancellation() }
-        if let page = document.page(at: match.page), let selection = page.selection(for: match.range) { found.append(selection) }
+      // The marks are made on the document on show, where PDFKit reads a page's text the first time a selection is
+      // made on it: one page and at most `sliceMatches` of its matches per turn of the main actor.
+      var start = ranges.startIndex
+      while start < ranges.endIndex {
+        let page = ranges[start].page
+        var end = start
+        while end < ranges.endIndex, ranges[end].page == page, end - start < Self.sliceMatches { end += 1 }
+        if let shown = document.page(at: page) {
+          for match in ranges[start..<end] { if let selection = shown.selection(for: match.range) { found.append(selection) } }
+        }
+        sliced?(1, end - start)
+        start = end
+        if start < ranges.endIndex { await Task.yield(); try Task.checkCancellation() }
       }
     }
     try Task.checkCancellation()

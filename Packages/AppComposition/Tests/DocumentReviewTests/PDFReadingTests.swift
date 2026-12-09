@@ -102,6 +102,33 @@ final class PDFReadingTests: XCTestCase {
     XCTAssertEqual(replies, [])
   }
 
+  /// Marking a find's matches on the document on show never takes more than one page and `PDFReading.sliceMatches`
+  /// matches in one turn of the main actor, whether the query occurs once per page (a running header), once in the
+  /// whole document, or thousands of times; other main-actor work runs between every two slices. Counted, not timed.
+  @MainActor func testMarkingMatchesTakesASmallBoundedSliceOfTheMainActorAtATime() async throws {
+    let data = PDFFixtures.long(400)
+    for (query, expected) in [("page", 400), ("page 400", 1), ("e", FindTally.limit)] {
+      let reading = try PDFReading(data: data)
+      var slices: [(pages: Int, matches: Int, ticks: Int)] = []
+      let clock = MainTicks()
+      var ticks = 0
+      reading.sliced = { slices.append(($0, $1, ticks)) }
+      let ticker = Task { @MainActor in
+        while clock.ticking { ticks += 1; await Task.yield() }
+      }
+      let tally = try await reading.find(query)
+      clock.ticking = false
+      await ticker.value
+      XCTAssertEqual(tally.count, expected, query)
+      XCTAssertEqual(slices.reduce(0) { $0 + $1.matches }, expected, query)
+      XCTAssertLessThanOrEqual(slices.map(\.pages).max() ?? 0, 1, "\(query): one page's text read at a time")
+      XCTAssertLessThanOrEqual(slices.map(\.matches).max() ?? 0, PDFReading.sliceMatches, query)
+      for (before, after) in zip(slices, slices.dropFirst()) {
+        XCTAssertGreaterThan(after.ticks, before.ticks, "\(query): other main-actor work ran between slices")
+      }
+    }
+  }
+
   /// A viewer can wait until PDFKit has drawn the page on show: in a view, in a hidden window, it is drawn; with no
   /// view it never is, and the wait ends at its bound.
   @MainActor func testAViewerKnowsWhenThePageOnShowIsDrawn() async throws {
