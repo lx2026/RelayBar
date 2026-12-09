@@ -8,6 +8,7 @@ import MarkdownRendering
 /// How long the main actor went between ticks while a test ran.
 @MainActor private final class MainTicks {
   var ticking = true
+  var ticks = 0
   var longest: Duration = .zero
 }
 
@@ -120,14 +121,22 @@ final class PDFReadingTests: XCTestCase {
       let reading = try PDFReading(data: data)
       var slices: [(pages: Int, matches: Int, ticks: Int)] = []
       let clock = MainTicks()
-      var ticks = 0
-      reading.sliced = { slices.append(($0, $1, ticks)) }
-      let ticker = Task { @MainActor in
-        while clock.ticking { ticks += 1; await Task.yield() }
+      reading.sliced = { slices.append(($0, $1, clock.ticks)) }
+      // The ticker and the search are both children of this test, so a waiter that raises the test's priority raises
+      // both alike; a ticker in a task of its own stays behind an escalated search and misses its turns.
+      let tally = try await withThrowingTaskGroup(of: FindTally?.self) { group in
+        group.addTask { @MainActor in
+          while clock.ticking { clock.ticks += 1; await Task.yield() }
+          return nil
+        }
+        group.addTask { @MainActor in
+          defer { clock.ticking = false }
+          return try await reading.find(query)
+        }
+        var tally: FindTally?
+        for try await value in group where value != nil { tally = value }
+        return try XCTUnwrap(tally)
       }
-      let tally = try await reading.find(query)
-      clock.ticking = false
-      await ticker.value
       XCTAssertEqual(tally.count, expected, query)
       XCTAssertEqual(slices.reduce(0) { $0 + $1.matches }, expected, query)
       XCTAssertLessThanOrEqual(slices.map(\.pages).max() ?? 0, 1, "\(query): one page's text read at a time")
