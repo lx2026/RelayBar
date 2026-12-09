@@ -294,7 +294,7 @@ final class StructuredCommentTests: XCTestCase {
                                 lines: lines(2), view: .source, position: CommentPosition(start: 11, end: 18))
     let peer = TablePeer(csv: csv, comment: comment)
     let client = RelayRemoteClient(kinds: BuiltInKinds.catalog, host: peer.host, cacheRoot: folder.appendingPathComponent("cache"))
-    let composition = ReaderComposition(preferencesURL: folder.appendingPathComponent("prefs.json"), remoteSession: FixedRemoteSession(client))
+    let composition = ReaderComposition(preferencesURL: folder.appendingPathComponent("prefs.json"), remoteSession: SessionDoubles(client))
     let (store, _) = try await openSearchStore(self, folder, composition: composition)
     await store.openRemote(RemoteSearchTests.source, path: "/docs")
     try await waitUntil(seconds: 10, failing: "the host folder opens") { store.remoteFolders?.reviewLibrary != nil && !store.isScanning }

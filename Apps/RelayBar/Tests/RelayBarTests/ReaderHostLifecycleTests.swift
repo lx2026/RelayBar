@@ -13,7 +13,7 @@ final class ReaderHostLifecycleTests: XCTestCase {
         let service = WaitingBrokerService()
         var available = true
         let broker = RemoteFileBroker(catalog: catalog, available: { available }, makeService: { service })
-        let session = broker.openSession { _ in }
+        let session = broker.openSession()
         let source = try XCTUnwrap(session.catalog().sources.first)
         let call = Task { try await session.list(sourceID: source.id, path: "/fixture", openLibrary: false, recheck: false) }
         for _ in 0..<100 {
@@ -47,7 +47,7 @@ final class ReaderHostLifecycleTests: XCTestCase {
         let service = CountingBrokerService()
         let (broker, defaults, suite) = try broker(service)
         defer { defaults.removePersistentDomain(forName: suite) }
-        let session = broker.openSession { _ in }
+        let session = broker.openSession()
         let source = try XCTUnwrap(session.catalog().sources.first)
         let call = Task { try await session.list(sourceID: source.id, path: "/fixture", openLibrary: false, recheck: false) }
         for _ in 0..<200 {
@@ -66,7 +66,7 @@ final class ReaderHostLifecycleTests: XCTestCase {
         let service = CountingBrokerService()
         let (broker, defaults, suite) = try broker(service)
         defer { defaults.removePersistentDomain(forName: suite) }
-        let gone = broker.openSession { _ in }, staying = broker.openSession { _ in }
+        let gone = broker.openSession(), staying = broker.openSession()
         let source = try XCTUnwrap(gone.catalog().sources.first)
         _ = try staying.catalog()
         let lost = Task { try await gone.list(sourceID: source.id, path: "/fixture", openLibrary: false, recheck: false) }
@@ -100,7 +100,7 @@ final class ReaderHostLifecycleTests: XCTestCase {
         let broker = RemoteFileBroker(catalog: catalog, makeService: {
             made += 1; return HeldListingService(gate, ledger, made)
         })
-        let session = broker.openSession { _ in }
+        let session = broker.openSession()
         let sources = try session.catalog().sources
         XCTAssertEqual(sources.count, 10)
         func list(_ index: Int, _ path: String = "/fixture") async throws -> HostListing {
@@ -146,7 +146,7 @@ final class ReaderHostLifecycleTests: XCTestCase {
         let service = CountingBrokerService()
         let (broker, defaults, suite) = try broker(service)
         defer { defaults.removePersistentDomain(forName: suite) }
-        let session = broker.openSession { _ in }
+        let session = broker.openSession()
         let source = try XCTUnwrap(session.catalog().sources.first)
         let calls = (0..<4).map { _ in
             Task { try await session.list(sourceID: source.id, path: "/fixture", openLibrary: false, recheck: false) }

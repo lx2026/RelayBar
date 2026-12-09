@@ -12,7 +12,7 @@ import WebKit
     let root = try makeSearchLibrary(self, [:])
     let peer = ReviewPeer(root, names: true)
     let client = RelayRemoteClient(kinds: BuiltInKinds.catalog, host: peer.host, cacheRoot: root)
-    let composition = ReaderComposition(preferencesURL: root.appendingPathComponent("prefs.json"), remoteSession: FixedRemoteSession(client))
+    let composition = ReaderComposition(preferencesURL: root.appendingPathComponent("prefs.json"), remoteSession: SessionDoubles(client))
     let (store, catalog) = try await openSearchStore(self, root, composition: composition)
     defer { withExtendedLifetime(catalog) {} }
     await store.refreshRemoteLocations()
@@ -53,7 +53,7 @@ import WebKit
     let root = try makeSearchLibrary(self, [:])
     let fixture = ReviewPeer(root)
     let client = RelayRemoteClient(kinds: BuiltInKinds.catalog, host: fixture.host, cacheRoot: root.appendingPathComponent("cache"))
-    let session = FixedRemoteSession(client)
+    let session = SessionDoubles(client)
     let composition = ReaderComposition(preferencesURL: root.appendingPathComponent("prefs.json"), remoteSession: session)
     let (store, catalog) = try await openSearchStore(self, root, composition: composition)
     await store.openRemote(RemoteSearchTests.source, path: "/docs")

@@ -155,14 +155,16 @@ final class RemoteTests: XCTestCase {
     let cancelled = await pending.cancelled
     XCTAssertTrue(cancelled, "The call had ended, cancelled, before the caller returned")
   }
-  func testOnlyAFailureMarkedUnavailableEndsTheSession() async throws {
-    let told = Told()
-    for (failure, ends) in [(HostError("File missing."), false), (HostError("Closing.", reason: .ended), true)] {
-      let client = RelayRemoteClient(kinds: BuiltInKinds.catalog, host: RemoteHost.doubles(browsing: BrowsingDouble(list: { _, _, _, _ in throw failure })), sessionFailure: { await told.add($0) })
+  /// A call's failure reaches the caller as RelayBar gave it, with its reason. The session itself ends only when
+  /// RelayBar withdraws its contracts, which the composition tests cover.
+  func testAFailureReachesTheCallerWithItsMessageAndReason() async throws {
+    for failure in [HostError("File missing."), HostError("Closing.", reason: .ended)] {
+      let client = RelayRemoteClient(kinds: BuiltInKinds.catalog, host: RemoteHost.doubles(browsing: BrowsingDouble(list: { _, _, _, _ in throw failure })))
       do { _ = try await client.list(source: source, path: "/photos"); XCTFail("Expected \(failure.message)") }
-      catch { XCTAssertEqual(error.localizedDescription, failure.message) }
-      let count = await told.errors.count
-      XCTAssertEqual(count, ends ? 1 : 0, failure.message)
+      catch {
+        XCTAssertEqual(error.localizedDescription, failure.message)
+        XCTAssertEqual((error as? HostError)?.reason, failure.reason, failure.message)
+      }
     }
   }
   func testACallThatNeverEndsFailsAtTheDeadlineAndATransferHasNone() async throws {
@@ -311,9 +313,4 @@ private actor PendingHost {
     do { try await Task.sleep(for: .seconds(60)) } catch { cancelled = true; throw error }
     throw HostError("Not reached.")
   }
-}
-
-private actor Told {
-  var errors: [HostError] = []
-  func add(_ error: HostError) { errors.append(error) }
 }

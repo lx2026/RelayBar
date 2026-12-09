@@ -37,7 +37,7 @@ enum RemoteFilesCheck {
                     print: @escaping (String) -> Void) async -> Bool {
         let catalog = RemoteServerCatalog(defaults: nil)
         let broker = makeService.map { RemoteFileBroker(catalog: catalog, makeService: $0) } ?? RemoteFileBroker(catalog: catalog)
-        let session = broker.openSession { _ in }
+        let session = broker.openSession()
         let local = FileManager.default.temporaryDirectory.appendingPathComponent("relaybar-check-\(UUID())", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: local) }
         var steps = Steps(print: print)

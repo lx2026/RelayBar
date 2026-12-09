@@ -162,7 +162,7 @@ final class SearchSnapshotTests: XCTestCase {
     let suite = "ReaderSearchSnapshot.\(UUID())"
     let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
     addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
-    let store = LibraryStore(defaults: defaults, previews: ReaderComposition(remoteSession: FixedRemoteSession(PartialRemoteSession(library: library))))
+    let store = LibraryStore(defaults: defaults, previews: ReaderComposition(remoteSession: SessionDoubles(library: library)))
     addTeardownBlock { await store.shutdown() }
     await store.openRemote(RemoteSearchTests.source, path: "/srv/shots")
     store.setViewMode(.inspect)

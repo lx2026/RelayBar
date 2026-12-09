@@ -25,26 +25,29 @@ import XCTest
                                file: StaticString = #filePath, line: UInt = #line) async {
         if await message(call) == nil { XCTFail("Served: \(note)", file: file, line: line) }
     }
-    func testAnEndedSessionIsRefusedAndStoppingTellsEveryOpenSession() async throws {
+    /// A closed session is refused, and stopping refuses every open one, each with the reason the reader goes by.
+    /// Nothing is told: the reader's features have unloaded before RelayBar's session feature or broker go.
+    func testAnEndedSessionIsRefusedAndStoppingRefusesEveryOpenSession() async throws {
         let (broker, _, _, _) = try fixture()
-        var told: [String] = []
-        let ended = broker.openSession { _ in XCTFail("An ended session is not told again") }
-        let open = broker.openSession { told.append($0.localizedDescription) }
+        let ended = broker.openSession()
+        let open = broker.openSession()
         ended.close()
         do { _ = try ended.catalog(); XCTFail("An ended session was served") } catch let error as HostError {
             XCTAssertEqual(error.message, "RelayBar is closing."); XCTAssertEqual(error.reason, .ended)
         }
         XCTAssertEqual(try open.catalog().sources.count, 1)
         broker.stop()
-        XCTAssertEqual(told, ["RelayBar is closing."])
-        XCTAssertThrowsError(try open.catalog())
-        broker.stop()
-        XCTAssertEqual(told.count, 1, "stopping twice tells a session once")
+        for _ in 0..<2 {
+            do { _ = try open.catalog(); XCTFail("A session was served after stopping") } catch let error as HostError {
+                XCTAssertEqual(error.message, "RelayBar is closing."); XCTAssertEqual(error.reason, .ended)
+            }
+            broker.stop()
+        }
     }
     func testReviewRootBelongsToTheOpeningSession() async throws {
         let (broker, _, _, service) = try fixture()
         defer { broker.stop() }
-        let owner = broker.openSession { _ in }, other = broker.openSession { _ in }
+        let owner = broker.openSession(), other = broker.openSession()
         let source = try XCTUnwrap(owner.catalog().sources.first)
         _ = try other.catalog()
         let listing = try await owner.list(sourceID: source.id, path: "/docs", openLibrary: true, recheck: false)
@@ -63,7 +66,7 @@ import XCTest
         XCTAssertEqual(service.actions, ["search", "names", "saveComments"])
         owner.close()
         await assertRefused { try await owner.names(libraryID: library) }
-        let reopened = broker.openSession { _ in }
+        let reopened = broker.openSession()
         _ = try reopened.catalog()
         await assertRefused("a library ends with the session that opened it") { try await reopened.names(libraryID: library) }
     }
@@ -74,7 +77,7 @@ import XCTest
     func testReaderListingsNeverChangeRelayBarHistory() async throws {
         let (broker, catalog, defaults, _) = try fixture()
         defer { broker.stop() }
-        let session = broker.openSession { _ in }
+        let session = broker.openSession()
         let source = try XCTUnwrap(session.catalog().sources.first)
         let result = try await list(session, source: source, path: "/photos")
         XCTAssertEqual(result.entries.map(\.name), ["a.jpg"])
@@ -93,7 +96,7 @@ import XCTest
     func testFailedAndCancelledListingsLeaveExistingHistoryUntouched() async throws {
         let (broker, catalog, _, service) = try fixture()
         defer { broker.stop() }
-        let session = broker.openSession { _ in }
+        let session = broker.openSession()
         let source = try XCTUnwrap(session.catalog().sources.first)
         catalog.recordSuccessfulOpen(try XCTUnwrap(catalog.servers(from: []).first), path: "/existing")
         do { _ = try await list(session, source: source, path: "/failure"); XCTFail("A failed listing succeeded") } catch let error as HostError {
@@ -112,7 +115,7 @@ import XCTest
     func testUnrecognizedHostAndTraversalRejected() async throws {
         let (broker, _, _, _) = try fixture()
         defer { broker.stop() }
-        let session = broker.openSession { _ in }
+        let session = broker.openSession()
         let source = try XCTUnwrap(session.catalog().sources.first)
         let unknown = HostSource(id: "unknown", name: "Unknown")
         await assertRefused { try await self.list(session, source: unknown, path: "/photos") }
@@ -122,7 +125,7 @@ import XCTest
     func testReaderMutatesOnlyListedFilesWithoutHistoryChanges() async throws {
         let (broker, catalog, _, service) = try fixture()
         defer { broker.stop() }
-        let session = broker.openSession { _ in }
+        let session = broker.openSession()
         let source = try XCTUnwrap(session.catalog().sources.first)
         let listing = try await list(session, source: source, path: "/photos")
         let refused = await message {
@@ -157,7 +160,7 @@ import XCTest
         let (broker, catalog, _, service) = try fixture()
         defer { broker.stop() }
         service.assetCount = 100
-        let session = broker.openSession { _ in }
+        let session = broker.openSession()
         let source = try XCTUnwrap(session.catalog().sources.first)
         let listing = try await list(session, source: source, path: "/photos")
         var targets = listing.entries.filter { $0.name.hasSuffix(".jpg") }.map {
@@ -183,7 +186,7 @@ import XCTest
         let (broker, _, _, service) = try fixture()
         defer { broker.stop() }
         service.assetCount = 3
-        let session = broker.openSession { _ in }
+        let session = broker.openSession()
         let source = try XCTUnwrap(session.catalog().sources.first)
         let listing = try await list(session, source: source, path: "/photos")
         for entry in listing.entries where entry.name.hasSuffix(".jpg") {

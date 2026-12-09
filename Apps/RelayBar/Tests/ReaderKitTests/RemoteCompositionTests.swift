@@ -5,7 +5,7 @@ import XCTest
 @testable import ReaderKit
 
 private actor LinkFixture {
-    enum Mode { case ready, ended, helperMissing }
+    enum Mode { case ready, helperMissing }
     var mode = Mode.ready
     var requests: [String] = []
     var holdList = false
@@ -42,42 +42,31 @@ private actor LinkFixture {
             return targets.map { HostDeleteOutcome(path: $0.path) }
         }))
     }
-    @MainActor func link() -> ReaderRemoteLink { ReaderRemoteLink(host: host) }
-    /// Records the call, ends it as RelayBar would in the fixture's mode, and holds it when asked.
+    /// Records the call, fails it as the fixture's mode says, and holds it when asked.
     func answer(_ operation: String) async throws {
         requests.append(operation)
-        if mode == .ended { throw HostError("RelayBar is closing.", reason: .ended) }
         if operation == "preview", mode == .helperMissing { throw HostError("Preview helper unavailable.") }
         let held = operation == "list" ? holdList : operation == "deleteBatch" ? holdDelete : operation == "catalog" ? holdCatalog : false
         if held { await withCheckedContinuation { pending = $0 } }
     }
 }
 
-/// The app's side of each session a link opens: what it was asked, and which sessions have been closed.
+/// RelayBar's side of each session the reader is offered: what it was asked, and which sessions have been closed.
 @MainActor
-private final class ConnectorCalls {
+private final class SessionCalls {
     private(set) var operations: [String] = []
     private(set) var opened: [UUID] = []
     private(set) var closed: Set<UUID> = []
-    private var ends: [UUID: @MainActor (HostError) -> Void] = [:]
     let source = HostSource(id: String(repeating: "c", count: 64), name: "Session fixture")
-    var connector: ReaderRemoteLink.Connector {
-        { [self] ended in
-            let session = UUID()
-            opened.append(session); ends[session] = ended
-            let source = source
-            return ReaderRemoteLink.Connection(host: RemoteHost.doubles(catalog: CatalogDouble(catalog: { [weak self] in
-                await self?.record("catalog")
-                return .fixture([source])
-            })), close: { [weak self] in self?.closed.insert(session) })
-        }
-    }
+    private(set) lazy var offer = HostOffer(open: { [unowned self] in
+        let session = UUID(), source = source
+        opened.append(session)
+        return (RemoteHost.doubles(catalog: CatalogDouble(catalog: { [weak self] in
+            await self?.record("catalog")
+            return .fixture([source])
+        })), { [weak self] in self?.closed.insert(session) })
+    })
     private func record(_ operation: String) { operations.append(operation) }
-    /// The app ends every open session, as it does when it stops.
-    func endAll() {
-        let current = ends; ends.removeAll()
-        for end in current.values { end(HostError("RelayBar is closing.", reason: .ended)) }
-    }
 }
 
 @MainActor
@@ -88,7 +77,7 @@ final class RemoteCompositionTests: XCTestCase {
             let sourceVideo = Bundle.module.resourceURL!.appendingPathComponent("Fixtures/landscape.mp4")
             let bytes = try Data(contentsOf: sourceVideo)
             let source = HostSource(id: String(repeating: "a", count: 64), name: "Cached read fixture")
-            let link = ReaderRemoteLink(host: RemoteHost.doubles(catalog: CatalogDouble(catalog: { .fixture([source]) }), browsing: BrowsingDouble(list: { _, _, _, _ in
+            let offer = HostOffer(RemoteHost.doubles(catalog: CatalogDouble(catalog: { .fixture([source]) }), browsing: BrowsingDouble(list: { _, _, _, _ in
                 HostListing(id: UUID(), entries: [HostEntry(name: "video.mp4", path: "/media/video.mp4", directory: false,
                                                                 size: Int64(bytes.count), modified: "1")])
             }), transfers: TransferDouble(fetch: { _, name, _, directory, _ in
@@ -103,7 +92,8 @@ final class RemoteCompositionTests: XCTestCase {
                 if let local = await client?.cachedMedia(photo) { await gate.wait(local.url) }
                 return await ImageMetadataReader.read(photo: photo, remoteClient: client, remotePreview: preview, videoMetadata: reader)
             }
-            let features = ReaderComposition(link: link, mediaFeatures: ReaderMediaFeatures(operations: operations))
+            let features = ReaderComposition(offer: offer, mediaFeatures: ReaderMediaFeatures(operations: operations))
+            let link = features.link
             _ = try await features.client.catalog()
             let photo = try await features.client.list(source: source, path: "/media").photos[0]
             let local = try await features.client.resolve(photo, includeCompanions: false, allowVideo: true, priority: 0)
@@ -123,8 +113,8 @@ final class RemoteCompositionTests: XCTestCase {
                     drained = true
                 }
             } else {
-                link.withdraw("First withdrawal")
-                link.withdraw("Repeated withdrawal before reconciliation")
+                offer.withdraw()
+                offer.withdraw() // Repeated before the runtime catches up.
                 retirement = Task { await link.settle(); drained = true }
             }
             for _ in 0..<100 where feature.isActive { try await Task.sleep(for: .milliseconds(10)) }
@@ -138,6 +128,8 @@ final class RemoteCompositionTests: XCTestCase {
             XCTAssertNil(features.active("remote/metadata"))
             if let removedEntry {
                 try await features.exclude(removedEntry, false)
+            } else {
+                offer.restore()
             }
             try await link.connect()
             XCTAssertNotNil(features.media.remoteMetadata)
@@ -155,8 +147,8 @@ final class RemoteCompositionTests: XCTestCase {
         let suite = "ReaderVisibility.\(UUID())", defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite); try? FileManager.default.removeItem(at: root) }
         let storage = root.appendingPathComponent("preferences.json")
-        let fixture = LinkFixture(), link = fixture.link()
-        let composition = ReaderComposition(link: link, preferencesURL: storage)
+        let fixture = LinkFixture()
+        let composition = ReaderComposition(host: fixture.host, preferencesURL: storage), link = composition.link
         let store = LibraryStore(defaults: defaults, previews: composition)
         await store.openRemote(fixture.source, path: "/images")
         let photo = try XCTUnwrap(store.selectedPhoto)
@@ -192,12 +184,13 @@ final class RemoteCompositionTests: XCTestCase {
     }
 
     func testShutdownDrainsDiscoveryAndLateRequestsCannotReopenComposition() async throws {
-        let fixture = LinkFixture(), link = fixture.link()
+        let fixture = LinkFixture()
         addTeardownBlock { await fixture.release() }
-        let features = ReaderComposition(link: link)
+        let features = ReaderComposition(host: fixture.host), link = features.link
         try await features.start()
+        try await link.connect()
         await fixture.holdDiscovery()
-        let connect = Task { try await link.connect() }
+        let connect = Task { _ = try await features.client.catalog() }
         for _ in 0..<500 {
             if await fixture.isWaiting() { break }
             try await Task.sleep(for: .milliseconds(10))
@@ -224,9 +217,9 @@ final class RemoteCompositionTests: XCTestCase {
     }
 
     func testSubmittedDeleteWithdrawsWithoutClaimingUndoOrReplayingOnReconnect() async throws {
-        let fixture = LinkFixture(), link = fixture.link()
+        let fixture = LinkFixture(), offer = HostOffer(fixture.host)
         addTeardownBlock { await fixture.release() }
-        let composition = ReaderComposition(link: link), store = LibraryStore(previews: composition)
+        let composition = ReaderComposition(offer: offer), store = LibraryStore(previews: composition), link = composition.link
         await store.openRemote(fixture.source, path: "/images")
         XCTAssertTrue(store.canDelete)
         await fixture.holdMutation()
@@ -236,7 +229,7 @@ final class RemoteCompositionTests: XCTestCase {
             try await Task.sleep(for: .milliseconds(5))
         }
         let waiting = await fixture.isWaiting(); XCTAssertTrue(waiting)
-        link.withdraw("Disconnected during deletion.")
+        offer.withdraw()
         var drained = false
         let retirement = Task { await link.settle(); drained = true }
         try await Task.sleep(for: .milliseconds(20))
@@ -249,6 +242,7 @@ final class RemoteCompositionTests: XCTestCase {
         XCTAssertTrue(store.fileActionFailures.first?.reason.contains("Refresh") == true)
         XCTAssertEqual(store.photos.count, 1, "Uncertain deletion must not be presented as a confirmed success")
         XCTAssertFalse(store.canUndoTrash)
+        offer.restore()
         await store.openRemote(fixture.source, path: "/images")
         XCTAssertTrue(store.canDelete)
         let calls = await fixture.count("deleteBatch")
@@ -257,10 +251,14 @@ final class RemoteCompositionTests: XCTestCase {
     }
 
     func testAuthenticatedCapabilitiesWithdrawAndReactivateWithoutAffectingLocalPreviews() async throws {
-        let fixture = LinkFixture(), link = fixture.link()
-        let features = ReaderComposition(link: link)
+        let fixture = LinkFixture(), offer = HostOffer(fixture.host)
+        let features = ReaderComposition(offer: offer), link = features.link
         try await features.start()
-        XCTAssertNil(features.active("remote/library"))
+        // The session is there from the start while RelayBar offers it; opening it asks nothing of the host.
+        await link.settle()
+        XCTAssertNotNil(features.active("remote/library"))
+        let catalogAtStart = await fixture.count("catalog")
+        XCTAssertEqual(catalogAtStart, 0)
         let localID = try XCTUnwrap(features.active("preview.image")).generation
         _ = try await features.client.catalog()
         let firstID = try XCTUnwrap(features.active("remote/library")).generation
@@ -268,7 +266,7 @@ final class RemoteCompositionTests: XCTestCase {
         let photo = try XCTUnwrap(scan.photos.first)
         let preview = try await features.image(photo, pixels: 128)
         XCTAssertNotNil(preview.content.image)
-        link.withdraw("Fixture connection ended.")
+        offer.withdraw()
         let catalogBeforeThumbnail = await fixture.count("catalog")
         do { _ = try await features.image(photo, pixels: 128); XCTFail("Thumbnail reconnected on its own") } catch {}
         let catalogAfterThumbnail = await fixture.count("catalog")
@@ -279,6 +277,7 @@ final class RemoteCompositionTests: XCTestCase {
         XCTAssertTrue(features.remoteRegistry.descriptors.isEmpty)
         XCTAssertNil(features.active("remote/library"))
         XCTAssertEqual(features.active("preview.image")?.generation, localID)
+        offer.restore()
         _ = try await features.client.catalog()
         XCTAssertNotEqual(features.active("remote/library")?.generation, firstID)
         XCTAssertEqual(features.active("preview.image")?.generation, localID)
@@ -287,8 +286,8 @@ final class RemoteCompositionTests: XCTestCase {
     }
 
     func testWithdrawalDrainsDelayedReadRejectsLateResultAndDoesNotReplayMutation() async throws {
-        let fixture = LinkFixture(), link = fixture.link()
-        let features = ReaderComposition(link: link)
+        let fixture = LinkFixture(), offer = HostOffer(fixture.host)
+        let features = ReaderComposition(offer: offer), link = features.link
         _ = try await features.client.catalog()
         let scan = try await features.client.list(source: fixture.source, path: "/images")
         let photo = try XCTUnwrap(scan.photos.first)
@@ -299,7 +298,7 @@ final class RemoteCompositionTests: XCTestCase {
             try await Task.sleep(for: .milliseconds(5))
         }
         let waiting = await fixture.isWaiting(); XCTAssertTrue(waiting)
-        link.withdraw("Disconnected during a read.")
+        offer.withdraw()
         var drained = false
         let retirement = Task { await link.settle(); drained = true }
         try await Task.sleep(for: .milliseconds(30))
@@ -308,18 +307,18 @@ final class RemoteCompositionTests: XCTestCase {
         await fixture.release()
         do { _ = try await read.value; XCTFail("Late read escaped withdrawal") } catch {}
         await retirement.value
+        offer.restore()
         _ = try await features.client.catalog()
         let mutationCount = await fixture.count("archive")
         XCTAssertEqual(mutationCount, 0)
         await features.stop()
     }
 
-    /// One session per connection: the app ending it is the withdrawal, with no polling, and the next request opens a
-    /// new one. Stopping the reader closes its session.
+    /// One session each time RelayBar offers it: RelayBar withdrawing it is the withdrawal, with no polling, and
+    /// offering it again opens a new one. Stopping the reader closes its session.
     func testTheAppEndingTheSessionWithdrawsItWithoutPollingAndReconnects() async throws {
-        let calls = ConnectorCalls()
-        let link = ReaderRemoteLink(connector: calls.connector)
-        let features = ReaderComposition(link: link)
+        let calls = SessionCalls()
+        let features = ReaderComposition(offer: calls.offer), link = features.link
         try await features.start()
         try await link.connect()
         XCTAssertTrue(link.isConnected)
@@ -329,7 +328,7 @@ final class RemoteCompositionTests: XCTestCase {
         let before = calls.operations
 
         // The app ends the session. Nothing is requested; being told is the signal.
-        calls.endAll()
+        calls.offer.withdraw()
         XCTAssertFalse(link.isConnected)
         XCTAssertFalse(features.remoteAvailable)
         await link.settle()
@@ -338,7 +337,8 @@ final class RemoteCompositionTests: XCTestCase {
         XCTAssertEqual(calls.operations, before, "No request was needed to notice")
         XCTAssertEqual(calls.closed, Set(calls.opened), "The ended session's connection was closed")
 
-        // The next request opens a new session.
+        // RelayBar offering it again opens a new session.
+        calls.offer.restore()
         try await link.connect()
         XCTAssertTrue(link.isConnected)
         XCTAssertNotNil(features.active("remote/library"))
@@ -351,8 +351,8 @@ final class RemoteCompositionTests: XCTestCase {
     }
 
     func testEndedSessionHiddenFoldersAndHelperAbsence() async throws {
-        let fixture = LinkFixture(), link = fixture.link()
-        let features = ReaderComposition(link: link)
+        let fixture = LinkFixture(), offer = HostOffer(fixture.host)
+        let features = ReaderComposition(offer: offer), link = features.link
         _ = try await features.client.catalog()
         let scan = try await features.client.list(source: fixture.source, path: "/images")
         let photo = try XCTUnwrap(scan.photos.first)
@@ -361,12 +361,12 @@ final class RemoteCompositionTests: XCTestCase {
         XCTAssertTrue(link.isConnected)
         XCTAssertNotNil(features.active("remote.access"))
         _ = try await features.client.list(source: fixture.source, path: "/images")
-        await fixture.set(.ended)
+        offer.withdraw()
         do { _ = try await features.client.catalog(); XCTFail("Ended session accepted") } catch {}
         await link.settle()
         XCTAssertFalse(link.isConnected)
         XCTAssertNil(features.active("remote.access"))
-        await fixture.set(.ready)
+        offer.restore()
         _ = try await features.client.catalog()
         try await features.updatePreferences { $0.showsRemoteFolders = false }
         await link.settle()

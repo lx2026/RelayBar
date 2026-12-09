@@ -22,7 +22,7 @@ final class RemoteSearchTests: XCTestCase {
     let suite = "ReaderRemoteSearch.\(UUID())"
     let defaults = UserDefaults(suiteName: suite)!
     addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
-    let session = FixedRemoteSession(PartialRemoteSession(library: FixtureRemoteLibrary(loader: loader)))
+    let session = SessionDoubles(library: FixtureRemoteLibrary(loader: loader))
     let store = LibraryStore(defaults: defaults, previews: ReaderComposition(remoteSession: session))
     addTeardownBlock { await store.shutdown() }
     return store

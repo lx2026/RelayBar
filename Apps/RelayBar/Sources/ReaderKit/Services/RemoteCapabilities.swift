@@ -39,4 +39,15 @@ public protocol RemoteActionServing: Sendable {
     func archivedAssets(source: HostSource, root: String) async throws -> [PhotoItem]
 }
 
-public protocol RemoteAssetServing: RemoteLibraryServing, RemoteFileReading, RemotePreviewServing, RemoteActionServing {}
+/// What a remote page is read with: a folder's listing, a file's bytes and a batch of stats.
+public protocol RemoteDocumentReading: Sendable {
+    func list(source: HostSource, path: String) async throws -> ScanResult
+    func resolve(_ photo: PhotoItem, allowVideo: Bool) async throws -> PhotoItem
+    func documentStats(source: HostSource, root: String, paths: [String]) async throws -> [HostEntry]
+}
+
+extension RelayRemoteClient: RemoteDocumentReading {
+    public func resolve(_ photo: PhotoItem, allowVideo: Bool) async throws -> PhotoItem {
+        try await resolve(photo, includeCompanions: false, allowVideo: allowVideo, priority: 0)
+    }
+}

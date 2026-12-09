@@ -35,7 +35,7 @@ import XCTest
             ("/", ["\(mark)root.jpg"])
         ]
         let broker = RemoteFileBroker(catalog: catalog, tunnels: { [] }, makeService: { host })
-        let session = broker.openSession { _ in }
+        let session = broker.openSession()
         addTeardownBlock { session.close(); broker.stop() }
         return Fixture(broker: broker, session: session, source: try XCTUnwrap(session.catalog().sources.first), host: host)
     }
@@ -341,7 +341,7 @@ private final class ByteHost: RemoteFileServing, @unchecked Sendable {
         _ = try catalog.add(name: "Fixture", sshHost: "fixture.invalid")
         let host = try NoPythonHost(folder: root.appendingPathComponent("host"))
         let broker = RemoteFileBroker(catalog: catalog, makeService: { host })
-        let session = broker.openSession { XCTFail("RelayBar ended the session: \($0.localizedDescription)") }
+        let session = broker.openSession()
         addTeardownBlock { await session.close(); await broker.shutdown() }
         let source = try XCTUnwrap(session.catalog().sources.first)
         let files = host.folder

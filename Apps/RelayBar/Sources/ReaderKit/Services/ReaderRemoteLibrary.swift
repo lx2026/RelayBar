@@ -5,12 +5,14 @@ import Foundation
 @MainActor
 final class ReaderRemoteLibraryFeature {
     private weak var context: FeatureContext?
-    private let session: any RemoteSessionServing
+    private let session: any RemoteLibraryServing
+    private let hostChanges: any RemoteHostServing
+    private let review: any RemoteReviewing
     private var indexes: [UUID: RemoteFolderIndex] = [:]
     private var closed = false
     var isActive: Bool { !closed && context?.isActive == true }
-    init(_ context: FeatureContext, session: any RemoteSessionServing) {
-        self.context = context; self.session = session
+    init(_ context: FeatureContext, session: any RemoteLibraryServing, hosts: any RemoteHostServing, review: any RemoteReviewing) {
+        self.context = context; self.session = session; hostChanges = hosts; self.review = review
     }
     func catalog() async throws -> HostCatalog {
         guard let context, !closed else { throw CompositionError("Remote library is unavailable.") }
@@ -19,7 +21,7 @@ final class ReaderRemoteLibraryFeature {
     }
     private func hosts() throws -> (FeatureContext, any RemoteHostServing) {
         guard let context, !closed else { throw CompositionError("Hosts are kept in RelayBar, which is unavailable.") }
-        return (context, session)
+        return (context, hostChanges)
     }
     /// Add SSH Host: RelayBar checks and saves it.
     func addHost(name: String, sshHost: String) async throws -> HostSource {
@@ -72,23 +74,24 @@ final class ReaderRemoteLibraryFeature {
         }
     }
     func names(_ library: RemoteReviewLibrary) async throws -> HostNames {
-        guard let context, isActive, let review = session as? any RemoteReviewing else { throw CancellationError() }
+        guard let context, isActive else { throw CancellationError() }
+        let review = review
         return try await context.perform { try await review.names(library) }
     }
     func search(_ library: RemoteReviewLibrary, query: String) async throws -> SearchProgress {
-        guard let context, isActive, let review = session as? any RemoteReviewing else { throw CancellationError() }
+        guard let context, isActive else { throw CancellationError() }
+        let review = review
         return try await context.perform { try await review.searchLibrary(library, query: query) }
     }
     func makeIndex(source: HostSource, path: String) throws -> RemoteFolderIndex {
         guard let context, !closed else { throw CompositionError("Remote library is unavailable.") }
         try context.checkActive()
-        let session = session
+        let session = session, review = review
         let index = RemoteFolderIndex(source: source, path: path, authorize: { [weak context] in
             guard let context else { throw CancellationError() }
             try context.checkActive()
         }, rootLoader: { source, path in
-            if let review = session as? any RemoteReviewing { return try await review.openReviewLibrary(source: source, path: path) }
-            return try await session.list(source: source, path: path)
+            try await review.openReviewLibrary(source: source, path: path)
         }, loader: { [weak context] source, path in
             guard let context else { throw CancellationError() }
             try await MainActor.run { try context.checkActive() }
@@ -115,11 +118,13 @@ final class ReaderRemoteLibraryFeature {
 
 /// Catalog calls, folder indexes and recursive scans against the session.
 struct RemoteLibraryFeature: Feature {
-    @Need(ReaderServices.RelaySession.self) var session
+    @Need(ReaderServices.SessionLibrary.self) var session
+    @Need(ReaderServices.SessionHosts.self) var hosts
+    @Need(ReaderServices.SessionReview.self) var review
     @Offer(ReaderServices.RemoteLibrary.self) var library
 
     func run(_ context: FeatureContext) async throws {
-        let feature = ReaderRemoteLibraryFeature(context, session: session)
+        let feature = ReaderRemoteLibraryFeature(context, session: session, hosts: hosts, review: review)
         try context.effect("remote library", cancel: { feature.stop() }) { await feature.shutdown() }
         library.set(feature)
     }

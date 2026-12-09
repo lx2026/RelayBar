@@ -149,7 +149,7 @@ final class PromptSearchTests: XCTestCase {
         let photos = [remotePhoto("harbor.jpg"), remotePhoto("late.jpg")]
         let files = SearchFiles(texts: [photos[0].id: "golden harbor", photos[1].id: "golden hour"], calls: SearchCalls(),
                                 hold: { photo, _ in if photo.name == "late.jpg" { await gate.wait() } })
-        let session = FixedRemoteSession(PartialRemoteSession(files: files))
+        let session = SessionDoubles(files: files)
         let composition = ReaderComposition(remoteSession: session)
         try await composition.start()
         let feature = try XCTUnwrap(composition.runtime.service(ReaderServices.PromptSearch.self, realm: "remote"))

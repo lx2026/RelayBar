@@ -378,7 +378,7 @@ public final class LibraryStore: ObservableObject {
       .sink { [weak self] _ in self?.searchSourcesChanged() }.store(in: &featureObservations)
     runtime.port(ReaderServices.PDFText.self).$generation.dropFirst()
       .sink { [weak self] _ in self?.searchSourcesChanged() }.store(in: &featureObservations)
-    runtime.port(ReaderServices.RelaySession.self).$value.dropFirst().sink { [weak self] session in
+    runtime.port(ReaderServices.SessionLibrary.self).$value.dropFirst().sink { [weak self] session in
       if session == nil, self?.isRemote == true { self?.endSearchForNewLibrary() }
     }.store(in: &featureObservations)
     search.onChange = { [weak self] in self?.searchChanged() }

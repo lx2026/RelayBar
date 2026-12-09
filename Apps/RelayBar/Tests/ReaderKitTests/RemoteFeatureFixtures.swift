@@ -23,8 +23,8 @@ extension ReaderComposition {
                         previews: (any RemotePreviewServing)? = nil, actions: (any RemoteActionServing)? = nil,
                         transfers: (any RemoteTransferring)? = nil, hosts: (any RemoteHostServing)? = nil) -> ReaderComposition {
         ReaderComposition(preferencesURL: preferencesURL, mediaFeatures: mediaFeatures,
-                         remoteSession: FixedRemoteSession(PartialRemoteSession(library: library, files: files, previews: previews,
-                                                                                actions: actions, transfers: transfers, hosts: hosts)))
+                         remoteSession: SessionDoubles(library: library, files: files, previews: previews,
+                                                                 actions: actions, transfers: transfers, hosts: hosts))
     }
 }
 
@@ -86,87 +86,4 @@ struct FixtureRemoteHosts: RemoteHostServing {
     func recordOpen(source: HostSource, path: String) async { await recording(source, path) }
     func removeRecent(_ location: HostLocation) async throws { try await removingRecent(location) }
     func clearRecents() async throws { try await clearing() }
-}
-
-/// A session assembled from whichever capabilities a fixture supplies.
-/// A missing capability reports that it is unavailable.
-struct PartialRemoteSession: RemoteAssetServing, RemoteTransferring, RemoteHostServing {
-    private let library: (any RemoteLibraryServing)?
-    private let files: (any RemoteFileReading)?
-    private let previews: (any RemotePreviewServing)?
-    private let actions: (any RemoteActionServing)?
-    private let transfers: (any RemoteTransferring)?
-    private let hosts: (any RemoteHostServing)?
-    init(library: (any RemoteLibraryServing)? = nil, files: (any RemoteFileReading)? = nil,
-                previews: (any RemotePreviewServing)? = nil, actions: (any RemoteActionServing)? = nil,
-                transfers: (any RemoteTransferring)? = nil, hosts: (any RemoteHostServing)? = nil) {
-        self.library = library; self.files = files; self.previews = previews; self.actions = actions
-        self.transfers = transfers; self.hosts = hosts
-    }
-    private func missing(_ what: String) -> HostError { HostError("\(what) is unavailable.") }
-
-    func catalog() async throws -> HostCatalog {
-        guard let library else { throw missing("Remote library") }; return try await library.catalog()
-    }
-    func list(source: HostSource, path: String) async throws -> ScanResult {
-        guard let library else { throw missing("Remote library") }; return try await library.list(source: source, path: path)
-    }
-    func home(_ source: HostSource) async throws -> String {
-        guard let library else { throw missing("Remote library") }; return try await library.home(source)
-    }
-    func recheckHelper(_ source: HostSource) async { await library?.recheckHelper(source) }
-    func resolve(_ photo: PhotoItem, includeCompanions: Bool, allowVideo: Bool, priority: Int) async throws -> PhotoItem {
-        guard let files else { throw missing("Remote file access") }
-        return try await files.resolve(photo, includeCompanions: includeCompanions, allowVideo: allowVideo, priority: priority)
-    }
-    func documentStats(source: HostSource, root: String, paths: [String]) async throws -> [HostEntry] {
-        guard let files else { throw missing("Remote file access") }
-        return try await files.documentStats(source: source, root: root, paths: paths)
-    }
-    func cachedMedia(_ photo: PhotoItem) async -> PhotoItem? { await files?.cachedMedia(photo) }
-    func companionText(_ photo: PhotoItem) async -> [HostCompanionText] { await files?.companionText(photo) ?? [] }
-    func pin(_ photo: PhotoItem?) async { await files?.pin(photo) }
-    func preview(_ photo: PhotoItem, pixels: Int, priority: Int) async throws -> HostPreview {
-        guard let previews else { throw missing("Remote preview") }
-        return try await previews.preview(photo, pixels: pixels, priority: priority)
-    }
-    func mutate(_ photo: PhotoItem, _ change: HostChange, root: String) async throws -> UUID? {
-        guard let actions else { throw missing("Remote action") }
-        return try await actions.mutate(photo, change, root: root)
-    }
-    func delete(_ photos: [PhotoItem], root: String) async -> [FileActionFailure] {
-        guard let actions else { return photos.map { FileActionFailure(photo: $0, reason: "Remote action is unavailable.") } }
-        return await actions.delete(photos, root: root)
-    }
-    func archivedAssets(source: HostSource, root: String) async throws -> [PhotoItem] {
-        guard let actions else { throw missing("Remote action") }
-        return try await actions.archivedAssets(source: source, root: root)
-    }
-    func upload(_ file: URL, source: HostSource, folder: String, replacing: Bool,
-                       progress: @escaping @Sendable (RemoteTransferProgress) -> Void) async throws {
-        guard let transfers else { throw missing("Remote transfer") }
-        try await transfers.upload(file, source: source, folder: folder, replacing: replacing, progress: progress)
-    }
-    func download(source: HostSource, path: String, directory: Bool, to destination: URL,
-                         progress: @escaping @Sendable (RemoteTransferProgress) -> Void) async throws {
-        guard let transfers else { throw missing("Remote transfer") }
-        try await transfers.download(source: source, path: path, directory: directory, to: destination, progress: progress)
-    }
-    func addHost(name: String, sshHost: String) async throws -> HostSource {
-        guard let hosts else { throw missing("Adding a host") }
-        return try await hosts.addHost(name: name, sshHost: sshHost)
-    }
-    func removeHost(_ source: HostSource) async throws {
-        guard let hosts else { throw missing("Removing a host") }
-        try await hosts.removeHost(source)
-    }
-    func recordOpen(source: HostSource, path: String) async { await hosts?.recordOpen(source: source, path: path) }
-    func removeRecent(_ location: HostLocation) async throws {
-        guard let hosts else { throw missing("Remote history") }
-        try await hosts.removeRecent(location)
-    }
-    func clearRecents() async throws {
-        guard let hosts else { throw missing("Remote history") }
-        try await hosts.clearRecents()
-    }
 }

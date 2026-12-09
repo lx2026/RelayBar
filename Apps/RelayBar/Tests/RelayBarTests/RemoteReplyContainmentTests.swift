@@ -132,7 +132,7 @@ import XCTest
         let catalog = RemoteServerCatalog(defaults: defaults, sshConfigURL: URL(fileURLWithPath: "/nonexistent"))
         _ = try catalog.add(name: "Fixture", sshHost: "success")
         let broker = RemoteFileBroker(catalog: catalog, makeService: { service })
-        let session = broker.openSession { _ in }
+        let session = broker.openSession()
         return (broker, session, try XCTUnwrap(session.catalog().sources.first))
     }
 }

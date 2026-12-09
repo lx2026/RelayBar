@@ -29,7 +29,7 @@ final class MediaFeatureTests: XCTestCase {
         let provider = MediaRemoteFixture(download: { _ in local }, cached: local)
         // The helper-backed readers come and go; file access and playback must not notice.
         let helperFeatures: Set<String> = ["remote/thumbnails", "remote/metadata-helper"]
-        let fixed = FixedRemoteSession(PartialRemoteSession(files: provider, previews: provider))
+        let fixed = SessionDoubles(files: provider, previews: provider)
         var operations = ReaderMediaOperations()
         operations.metadata = { photo, client, preview, reader in
             let value = await ImageMetadataReader.read(photo: photo, remoteClient: client, remotePreview: preview, videoMetadata: reader)
@@ -210,7 +210,7 @@ final class MediaFeatureTests: XCTestCase {
     func testRemoteMetadataAndWarmThumbnailsStopAtOnceWhenTheSessionEnds() async throws {
         let gate = mediaGate(), local = try photo(), provider = MediaRemoteFixture()
         addTeardownBlock { await gate.releaseAll() }
-        let fixed = FixedRemoteSession(PartialRemoteSession(files: provider, previews: provider))
+        let fixed = SessionDoubles(files: provider, previews: provider)
         var photo = local
         photo.remote = RemoteAssetReference(source: HostSource(id: String(repeating: "a", count: 64), name: "Media fixture"),
             listingID: UUID(), entry: HostEntry(name: local.name, path: "/media/" + local.name, directory: false, size: local.fileSize, modified: "1"))

@@ -176,7 +176,7 @@ final class ViewerAnswersGoldenTests: XCTestCase {
       let preferences = FileManager.default.temporaryDirectory.appendingPathComponent("golden-\(UUID()).json")
       defer { try? FileManager.default.removeItem(at: preferences) }
       // A host's session, so the remote realm runs its features as it does once RelayBar is connected.
-      let session = FixedRemoteSession(PartialRemoteSession())
+      let session = SessionDoubles()
       let store = LibraryStore(defaults: defaults, previews: ReaderComposition(preferencesURL: preferences,
                                remoteSession: session).startingWith(subfolders: false))
       try await store.previews.start()

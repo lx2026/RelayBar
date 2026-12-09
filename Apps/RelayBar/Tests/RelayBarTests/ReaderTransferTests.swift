@@ -34,7 +34,7 @@ final class ReaderTransferTests: XCTestCase {
         let real = sftp ? SFTPRemoteFileService(executableURL: Self.scriptedSFTP, forceStopDelay: 0.1, connectionSharing: false) : nil
         let service = ScriptedReaderService(folder: root.appendingPathComponent("host"), transfers: real)
         let broker = RemoteFileBroker(catalog: catalog, makeService: { service })
-        let session = broker.openSession { XCTFail("RelayBar ended the session: \($0.localizedDescription)") }
+        let session = broker.openSession()
         let client = RelayRemoteClient(kinds: BuiltInKinds.catalog, host: RemoteHost(session))
         addTeardownBlock { await client.shutdown(); await session.close(); real?.shutdown(); await broker.shutdown() }
         return Fixture(broker: broker, catalog: catalog, service: service, client: client, session: session, root: root,

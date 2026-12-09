@@ -63,7 +63,7 @@ final class RemoteFilesCheckTests: XCTestCase {
     /// size or time meanwhile; which entries there are is what the check could change.
     private func entries(host: String, folder: String) async throws -> [String] {
         let broker = RemoteFileBroker(catalog: RemoteServerCatalog(defaults: nil))
-        let session = broker.openSession { _ in }
+        let session = broker.openSession()
         let source = try session.addHost(name: host, sshHost: host)
         let listing = try await session.list(sourceID: source.id, path: folder, openLibrary: false, recheck: false)
         session.close()

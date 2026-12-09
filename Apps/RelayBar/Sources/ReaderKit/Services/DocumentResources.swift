@@ -19,14 +19,14 @@ public actor DocumentResources: DocumentResourceSource {
   /// The custom-scheme host WebKit reaches this source by, and nothing else. Each source has its own, so a page
   /// loaded from one source can never be served from another.
   public nonisolated let host = UUID().uuidString.lowercased()
-  private let client: (any RemoteAssetServing)?
+  private let client: (any RemoteDocumentReading)?
   private struct Cached { let data: Data; let stamp: String }
   private var cache: [String: Cached] = [:]
   private var directories: [String: ScanResult] = [:]
   private var directoryTasks: [String: Task<ScanResult, Error>] = [:]
   private var loaded: Set<String> = []
   private var generation = UUID()
-  public init(location: DocumentLocation, client: (any RemoteAssetServing)? = nil) { self.location = location; self.client = client }
+  public init(location: DocumentLocation, client: (any RemoteDocumentReading)? = nil) { self.location = location; self.client = client }
 
   public func begin() async throws {
     // Revalidate cached bytes when returning to a document, including resources from earlier pages.

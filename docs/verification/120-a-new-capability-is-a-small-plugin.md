@@ -1,5 +1,144 @@
 # Task 120 verification
 
+## Work item 4 — the seam between the reader and RelayBar
+
+Branch `refactor/host-contracts`, from `1f25eb1`.
+
+### Design note (written before the code)
+
+**Where the seam goes.** `RemoteFileProtocol` leaves `Packages/AppComposition` and becomes the target
+`RemoteHostContracts` in `Apps/RelayBar/Package.swift`. It depends on `Composition` only (for its service keys).
+`ReaderKit` depends on it and on nothing of RelayBar's; `RelayBar` implements it. The mobile app never imported it.
+
+It holds the values the reader sees (`HostSource`, `HostLocation`, `HostEntry` with `modified` as a `Date?`,
+`HostCatalog`, `HostListing`, `HostArchive`, `HostStoredAsset`, `HostNames`, `HostSearchResult`, `HostComments`,
+`HostDeleteTarget`, `HostDeleteOutcome`, `HostCompanionText`, `HostChange`), the new preview value `HostPreview`
+(fingerprint, unchanged, image bytes, metadata, text, sidecar, companions: what a preview reply carries and nothing
+else), the typed error `HostError` with its `Reason` (the Task 115 reasons, plus `ended` in place of
+`HostSessionFailure`), `RemoteFileRules`, and the six contracts. The helper's own request and reply
+(`HostAssetInput`, the full `HostAssetResult`) are private to RelayBar.
+
+**The six contracts** (all `@MainActor`, each a small protocol; RelayBar's broker session conforms to all six):
+
+| Contract | Methods |
+|---|---|
+| `RemoteCatalogServing` | `catalog()`, `addHost(name:sshHost:)`, `removeHost(sourceID:)`, `recordOpen(sourceID:path:)`, `removeRecent(id:)`, `clearRecents()` |
+| `RemoteBrowsingServing` | `home(sourceID:)`, `list(sourceID:path:openLibrary:recheck:)`, `documentStats(sourceID:root:paths:)` |
+| `RemoteMediaPreviewServing` | `preview(listingID:name:path:pixels:fingerprint:) -> HostPreview` |
+| `RemoteAssetMutationServing` | `change(_:sourceID:root:listingID:name:path:recordID:)`, `archived(sourceID:root:)`, `delete(sourceID:root:targets:)` |
+| `RemoteTransferServing` | `fetch(listingID:name:path:into:progress:)`, `upload(_:sourceID:folder:replacing:progress:)`, `download(sourceID:path:directory:to:progress:)` |
+| `RemoteReviewServing` | `names(libraryID:)`, `search(libraryID:query:)`, `comments(libraryID:document:text:expected:)` |
+
+`close()` leaves the protocol: a session's end is its feature unloading.
+
+**Who offers and who needs.** Each contract has a service key in `RemoteHostServices` (in `RemoteHostContracts`).
+
+- RelayBar's `ReaderHostFeature` (node `reader/host`, as today) owns the broker and offers `RelayServices.Broker`.
+- RelayBar's new `ReaderHostSessionFeature` (node `reader/host.session`) needs the broker, opens one broker session
+  for each load and offers all six keys from it; unloading closes the session (its libraries are forgotten and its
+  work stops, as `close()` did). It is in the tree while the reader shows remote folders, so hiding and showing them
+  ends a session and starts a new one, as the link did.
+- The reader's `RemoteSessionFeature` (node `reader/relay.link`, id kept) needs the six keys, makes the
+  `RelayRemoteClient` over them and offers the reader-side keys its features use. It replaces
+  `ReaderRemoteLink.Connector`, the connector closure, the `ended` callback and the `check()` probe. The link object
+  keeps only what views read (whether a session is there, and the words they show).
+- The reader's remote features need only the reader-side key they use, so a test offers that key with a small
+  double; `PartialRemoteSession` and `FixedRemoteSession` go. `HostFixture` is replaced by one small double per
+  contract.
+
+**Where the listing authority lives.** RelayBar's broker keeps its record of what it listed (ids, entries, expiry):
+every call is still checked against it, and that does not change. On the reader's side one store, `RemoteListings`,
+owned by the session, replaces the client's `latestListings`, `DocumentResources.directories` and
+`RemoteFolderIndex`'s cache: each asks it for a listing no older than it needs. The date is parsed once, in RelayBar,
+and passed as a `Date`.
+
+**One SSH session for many hosts.** `RemoteFileSSHSession` holds a master per connection identity, at most eight,
+and evicts the least recently used idle one for a ninth; the broker holds one `SFTPRemoteFileService` in place of a
+pool of eight.
+
+**Order of commits.** (1) The target moves out of the shared package. (2) The six contracts, `HostPreview`, the
+helper's types private to RelayBar, the preview cache without base64, small doubles for `HostFixture`. (3) Direct
+edges through the runtime; the link's connector and probe go; `PartialRemoteSession` goes. (4) One SSH session for
+many hosts. (5) One listing authority, the date as a date, the timeout and slot layers unified. (6) The audit's Tier 1
+and Tier 2 items still open. (7) Specs and this record. Each commit passes `./scripts/test.sh all` and `parity`.
+
+**Changes to the note made while building.** `HostEntry` keeps the helper's `modified` text, which the reader shows
+as "Remote modified" and which a `Date` cannot reproduce, and gains the parsed date beside it (commit 5).
+`HostPreview` has no `companions`: nothing in the reader reads them from a preview. A fixture session offers every
+reader key, refusing for a capability the test does not give, because a key that is missing would leave features
+unmounted where the old partial fixture let them load and refuse.
+
+### Commits
+
+**1. `acea50a` — the target moves.** `RemoteFileWire.swift` moved by `git mv` from the shared package to
+`Apps/RelayBar/Sources/RemoteHostContracts/`, its `#if os(macOS)` removed; `RemotePathValidationTests` moved with it
+into `ReaderKitTests`. The shared package lost the product, the target and the test dependency; the Xcode project's
+package product now points at RelayBar's package. Shared tests 105 (2 skipped), RelayBar's 488 → reader and RelayBar
+bundles pass. The mobile app's package does not name the product and is unchanged.
+
+**2. `eb5f326` — six contracts and a small preview.** `RemoteFileHost` (20 methods) is replaced by the six contracts
+above; `RemoteFileBroker.Session` conforms to all six; the client holds a `RemoteHost` of six references. The
+reader's own protocols that shared names with RelayBar's (`RemoteTransferServing`, `RemoteReviewServing`) were
+renamed `RemoteTransferring` and `RemoteReviewing`. `HostAssetResult` (16 fields) is RelayBar's own; the reader is
+given `HostPreview`. `HostSessionFailure` is gone; `HostError.Reason.ended` replaces it. The preview cache writes a
+`.preview` file: a four-byte length, the preview's fields as JSON without the picture, then the picture's bytes. A
+file in any other shape is never read, so a cache written by build 44 is ignored and the preview made again; the
+cache is per session and cleared at start, so in practice there is none to read.
+- Tests: `HostFixture` (one class answering all 20 methods) became `HostDoubles.swift`, one small double per
+  contract (`CatalogDouble`, `BrowsingDouble`, `PreviewDouble`, `MutationDouble`, `TransferDouble`, `ReviewDouble`)
+  with the same closures and the same refusal words ("No listing expected." and the rest). Every call site was
+  rewritten mechanically; no assertion was removed. `error.sessionFailure == .unavailable` became
+  `error.reason == .ended` (`RemoteTests`). Added: the preview file round trip, with no base64 copy of the picture,
+  and that build 44's JSON shape, an empty file and a short frame decode to nothing.
+- Reader bundle 490 (17 skipped), RelayBar bundle 431 (38 skipped), 0 failures; parity 0 rows to fix.
+- A first full run had one failure, `PDFViewerTests.testAPDFsFirstPageIsKeptAsAnImagesIsAndRedoneWhenTheFileChanges`
+  (resident image bytes 0 before and after). It passed alone three times and in the next full run (0.037 s against
+  1.08 s when it failed). The cause: that run overlapped a full compile of the package that I started by mistake,
+  and `NSCache` drops what it holds under memory pressure, which the test reads as "not kept". No later run
+  overlapped a build.
+
+**3. Direct edges through the runtime.** `ReaderRemoteLink.Connector`, `Connection`, the connector closure, the
+`ended` callback, the `check()` catalog probe, `withdraw(_:)`, `FixedRemoteSession` and the
+`RemoteSessionServing`, `RemoteAssetServing` and `RelaySession` names are gone. RelayBar's tree mounts
+`host.session` (`ReaderHostSessionFeature`) under `reader` while `reader.composition.wantsRemoteSession`; it needs
+the broker, opens one session per load, offers the six keys and closes the session when it unloads. The reader's
+`relay.link` (`RemoteSessionFeature`) needs the six keys and offers seven reader keys (`SessionLibrary`,
+`SessionFiles`, `SessionPreviews`, `SessionActions`, `SessionTransfers`, `SessionHosts`, `SessionReview`) from one
+client. `RemoteComments` and `RemoteLibraryFeature` need `SessionReview` instead of casting the session with `as?`;
+`MediaSource.remote` carries `ReaderRemoteMedia` (files and previews). `ComposedRemoteAccess` is narrowed to the three
+calls a document reads with (`RemoteDocumentReading`: list, resolve, document stats); the other ten had no
+production caller. The broker's `openSession` takes no callback and its `stop()` tells no one.
+- What changes for a person: nothing they can act on. The session now exists from the reader's start while remote
+  folders are shown, not from the first remote request; opening it asks nothing of any host (the probe read the SSH
+  configuration, the session does not). "Connecting…" can no longer show, because there is no wait to describe.
+  The probe's two refusals cannot reach a person any more: "RelayBar is closing." only arises after the reader has
+  unloaded, and "Invalid remote location catalog." is still raised, with the same words, by the library's own
+  catalog call. No call ends a session now: in production a call failed with the `ended` reason only after the
+  broker had stopped, which the runtime now orders after the reader's features unload.
+- Tests: `PartialRemoteSession` and `FixedRemoteSession` became `SessionDoubles` (offers the seven reader keys;
+  a capability not given refuses with the old words, "Remote library is unavailable." and the rest) and
+  `HostOffer` (RelayBar's side: offers the six contracts while the reader asks, one session per load; `withdraw()`
+  clears its slots at once, as the old slot did, then takes the node away). Tests that drove `link.withdraw("…")`
+  or a fixture's `.ended` failure now call `offer.withdraw()` and `offer.restore()`. Assertions moved or removed:
+  - `RemoteTests.testOnlyAFailureMarkedUnavailableEndsTheSession` asserted that an `ended` failure told the link
+    once and a file error did not. Removed with the callback; the test now asserts that both failures reach the
+    caller with their words and their reason (`testAFailureReachesTheCallerWithItsMessageAndReason`).
+  - `RemoteFileBrokerTests`: `told == ["RelayBar is closing."]` after `stop()`, "stopping twice tells a session
+    once", and "an ended session is not told again" were removed with the callback; added that after one and after
+    two stops an open session is refused with "RelayBar is closing." and the reason `ended`.
+  - `ReaderSessionTests`: `ended.isEmpty` and the `XCTFail` callbacks in `NoPythonHostTests`,
+    `BrokerPathBytesTests`, `ReaderTransferTests` and `ReaderSessionTests` went with the callback.
+  - `RemoteCompositionTests.testAuthenticatedCapabilities…`: "no remote library after start" became "the remote
+    library is there after start and the host was asked for nothing"; the rest of the test is unchanged.
+  - `RemoteCompositionTests.testShutdownDrains…`: the held call is now a catalog call through the session, as the
+    probe no longer exists; the assertions about draining and late requests are unchanged.
+  - `RemoteCompositionTests.testEndedSessionHiddenFoldersAndHelperAbsence` and
+    `DocumentPreviewTests.testComposedRemoteDocumentFreezes…`: the session ends by RelayBar withdrawing its side in
+    place of a call failing with `ended`; every assertion after that point is unchanged.
+  - `RemoteCompositionTests.testTheAppEndingTheSession…`: the connector's opened and closed sessions became
+    `HostOffer(open:)`'s; the same assertions on opened, closed and requested operations hold.
+  - `PreviewPluginTests`: the waiting status reads "Needs SessionFiles from relay.link".
+
 ## Work item 5, first part: golden answers, ReaderCore and the built-in kinds
 
 Branch `feat/reader-core`, from `1f25eb1`. Built from the ReaderCore design's sections 1 and 3 (steps 0 and 1) and its

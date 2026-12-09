@@ -33,10 +33,6 @@ public protocol RemoteHostServing: Sendable {
   func clearRecents() async throws
 }
 
-/// Everything the reader's session with RelayBar offers: what the shell reaches through its facade, and the transfers
-/// and hosts that only their own features use.
-public typealias RemoteSessionServing = RemoteAssetServing & RemoteTransferring & RemoteHostServing
-
 extension RelayRemoteClient: RemoteTransferring, RemoteHostServing {
   public func upload(_ file: URL, source: HostSource, folder: String, replacing: Bool,
                      progress: @escaping @Sendable (RemoteTransferProgress) -> Void) async throws {

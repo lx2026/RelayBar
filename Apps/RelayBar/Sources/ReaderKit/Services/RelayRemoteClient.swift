@@ -48,7 +48,7 @@ private actor RemoteReadSlots {
   func release() { if queue.isEmpty { active -= 1 } else { queue.removeFirst().1.resume() } }
 }
 
-public actor RelayRemoteClient: RemoteAssetServing {
+public actor RelayRemoteClient: RemoteLibraryServing, RemoteFileReading, RemotePreviewServing, RemoteActionServing {
   /// Starts the text given in place of a companion that could not be read; the reason follows.
   public static let unreadableCompanionPrefix = "Cannot preview: "
   /// The text given in place of a companion larger than a preview reads.
@@ -64,7 +64,6 @@ public actor RelayRemoteClient: RemoteAssetServing {
   let deadline: Duration
   let listingDeadline: Duration
   private let host: RemoteHost
-  private let sessionFailure: @Sendable (HostError) async -> Void
   private var stopped = false
   private var shutdownTask: Task<Void, Never>?
   private var draining: [UUID: Task<Void, Never>] = [:]
@@ -86,12 +85,11 @@ public actor RelayRemoteClient: RemoteAssetServing {
   /// Hosts whose next listing asks RelayBar to try the helper again.
   private var rechecks: Set<String> = []
 
-  /// `host` is the session RelayBar opened for this reader; `sessionFailure` is told when a call says it has ended.
+  /// `host` is the session RelayBar opened for this reader.
   /// `kinds` is the catalog of the reader's plugins, which decides what each listed file is.
   public init(kinds: KindCatalog, host: RemoteHost, cacheRoot: URL? = nil,
               previewCache: RemotePreviewCache = RemotePreviewCache(),
               progress: @escaping @Sendable (String, String?) -> Void = { _, _ in },
-              sessionFailure: @escaping @Sendable (HostError) async -> Void = { _ in },
               deadline: Duration = RelayRemoteClient.defaultDeadline,
               listingDeadline: Duration = RelayRemoteClient.defaultListingDeadline) {
     self.kinds = kinds
@@ -99,7 +97,6 @@ public actor RelayRemoteClient: RemoteAssetServing {
     self.deadline = deadline
     self.listingDeadline = min(listingDeadline, deadline)
     self.host = host
-    self.sessionFailure = sessionFailure
     self.previews = previewCache
     self.cacheRoot = cacheRoot ?? RemoteSessionStorage.root.appendingPathComponent("Originals-\(UUID())")
   }
@@ -583,9 +580,6 @@ public actor RelayRemoteClient: RemoteAssetServing {
       guard !stopped else { throw CancellationError() }
       try Task.checkCancellation()
       return value
-    } catch let error as HostError {
-      if error.reason == .ended { await sessionFailure(error) }
-      throw error
     } catch is CancellationError where change {
       throw HostError("Remote change was interrupted. Refresh to check which files remain before trying again.")
     }

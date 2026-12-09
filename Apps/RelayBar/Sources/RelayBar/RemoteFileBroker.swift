@@ -52,9 +52,9 @@ final class RemoteFileBroker {
         self.available = available
     }
 
-    /// One reader session. `ended` is told once if RelayBar ends it first.
-    func openSession(ended: @escaping @MainActor (HostError) -> Void) -> Session {
-        let session = Session(broker: self, ended: ended)
+    /// One reader session, until it is closed or the broker stops.
+    func openSession() -> Session {
+        let session = Session(broker: self)
         sessions[session.id] = session
         return session
     }
@@ -80,7 +80,6 @@ final class RemoteFileBroker {
         open.forEach(retire)
         retireServices(waitingFor: draining)
         listings.removeAll(); servers.removeAll(); libraries.removeAll()
-        for session in open { session.ended(HostError(Self.closing, reason: .ended)) }
         let drains = draining
         retirement = Task {
             for drain in drains { await drain.value }
@@ -223,15 +222,12 @@ final class RemoteFileBroker {
                          RemoteAssetMutationServing, RemoteTransferServing, RemoteReviewServing {
         let id = UUID()
         private weak var broker: RemoteFileBroker?
-        fileprivate let ended: @MainActor (HostError) -> Void
         fileprivate let work = EffectScope()
         /// Hosts this session found to have no Python 3. The helper is tried again only in a new session or when the
         /// reader asks to recheck (Refresh, Retry).
         fileprivate var limited: Set<String> = []
 
-        fileprivate init(broker: RemoteFileBroker, ended: @escaping @MainActor (HostError) -> Void) {
-            self.broker = broker; self.ended = ended
-        }
+        fileprivate init(broker: RemoteFileBroker) { self.broker = broker }
 
         private func admitted() throws -> RemoteFileBroker {
             guard let broker, !broker.stopped, broker.available(), broker.sessions[id] === self else {

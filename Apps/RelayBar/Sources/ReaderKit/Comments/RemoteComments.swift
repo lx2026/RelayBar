@@ -59,9 +59,7 @@ import Foundation
 }
 
 struct RemoteCommentsFeature: Feature {
-  @Need(ReaderServices.RelaySession.self) var session
+  @Need(ReaderServices.SessionReview.self) var review
   @Offer(ReaderServices.RemoteComments.self) var comments
-  func run(_ context: FeatureContext) async throws {
-    if let review = session as? any RemoteReviewing { comments.set(ReaderRemoteComments(context: context, session: review)) }
-  }
+  func run(_ context: FeatureContext) async throws { comments.set(ReaderRemoteComments(context: context, session: review)) }
 }

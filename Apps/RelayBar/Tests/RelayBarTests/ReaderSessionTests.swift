@@ -31,7 +31,7 @@ final class ReaderSessionTests: XCTestCase {
     /// host RelayBar does not keep is refused.
     func testTheHomeFolderComesOverSFTPOnAHostWithTheHelper() async throws {
         let fixture = try fixture()
-        let session = fixture.broker.openSession { _ in }
+        let session = fixture.broker.openSession()
         let client = RelayRemoteClient(kinds: BuiltInKinds.catalog, host: RemoteHost(session), cacheRoot: fixture.root.appendingPathComponent("cache"))
         let home = try await client.home(fixture.source)
         XCTAssertEqual(home, "/home/fixture")
@@ -49,8 +49,7 @@ final class ReaderSessionTests: XCTestCase {
 
     func testTheReaderListsFetchesSearchesCommentsAndDeletesThroughTheBrokerInProcess() async throws {
         let fixture = try fixture()
-        var ended: [String] = []
-        let session = fixture.broker.openSession { ended.append($0.localizedDescription) }
+        let session = fixture.broker.openSession()
         let client = RelayRemoteClient(kinds: BuiltInKinds.catalog, host: RemoteHost(session), cacheRoot: fixture.root.appendingPathComponent("cache"))
 
         // Listing opens the library the reader searches and comments in.
@@ -82,14 +81,13 @@ final class ReaderSessionTests: XCTestCase {
 
         let actions = await fixture.service.actions
         XCTAssertEqual(actions.filter { $0 != "stat" }, ["list", "search", "readComments", "saveComments", "readComments", "deleteBatch"])
-        XCTAssertTrue(ended.isEmpty)
         await client.shutdown()
         session.close()
     }
 
     func testClosingTheSessionStopsItsWorkAndForgetsItsLibraries() async throws {
         let fixture = try fixture()
-        let session = fixture.broker.openSession { _ in XCTFail("The reader ended it; it is not told") }
+        let session = fixture.broker.openSession()
         let client = RelayRemoteClient(kinds: BuiltInKinds.catalog, host: RemoteHost(session))
         let opened = try await client.openReviewLibrary(source: fixture.source, path: "/docs")
         let library = try XCTUnwrap(opened.reviewLibrary)

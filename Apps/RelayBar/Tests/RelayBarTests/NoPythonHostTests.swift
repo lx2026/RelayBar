@@ -30,7 +30,7 @@ final class NoPythonHostTests: XCTestCase {
         let server = try catalog.add(name: "Fixture", sshHost: "fixture.invalid")
         let host = try NoPythonHost(folder: root.appendingPathComponent("host"))
         let broker = RemoteFileBroker(catalog: catalog, makeService: { host })
-        let session = broker.openSession { XCTFail("RelayBar ended the session: \($0.localizedDescription)") }
+        let session = broker.openSession()
         let client = RelayRemoteClient(kinds: BuiltInKinds.catalog, host: RemoteHost(session), cacheRoot: root.appendingPathComponent("cache"))
         addTeardownBlock { await client.shutdown(); await session.close(); await broker.shutdown() }
         return Fixture(broker: broker, host: host, source: broker.source(server), root: root, session: session, client: client)
@@ -55,7 +55,7 @@ final class NoPythonHostTests: XCTestCase {
         actions = await fixture.host.takeActions()
         XCTAssertEqual(actions, ["ls /docs/sub"], "the session remembers the host has no Python 3")
 
-        let other = fixture.broker.openSession { _ in }
+        let other = fixture.broker.openSession()
         let second = RelayRemoteClient(kinds: BuiltInKinds.catalog, host: RemoteHost(other), cacheRoot: fixture.root.appendingPathComponent("cache2"))
         _ = try await second.list(source: fixture.source, path: "/docs")
         actions = await fixture.host.takeActions()

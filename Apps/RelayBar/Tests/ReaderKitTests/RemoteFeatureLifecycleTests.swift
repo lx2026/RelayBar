@@ -63,7 +63,7 @@ final class RemoteFeatureLifecycleTests: XCTestCase {
             await gate.wait()
             return UUID()
         })
-        let session = FixedRemoteSession(PartialRemoteSession(actions: actions))
+        let session = SessionDoubles(actions: actions)
         let composition = ReaderComposition(remoteSession: session)
         try await composition.start()
         let feature = try XCTUnwrap(composition.files.remoteArchive)
@@ -201,7 +201,7 @@ final class RemoteFeatureLifecycleTests: XCTestCase {
         let service = FixtureRemoteLibrary(readCatalog: { await gate.wait(); return .fixture() }, loader: { _, path in
             ScanResult(photos: photos, rootFolder: FolderNode(id: path, name: path, relativePath: path, photoCount: 1, children: []))
         })
-        let session = FixedRemoteSession(PartialRemoteSession(library: service))
+        let session = SessionDoubles(library: service)
         let composition = ReaderComposition(remoteSession: session)
         try await composition.start()
         let feature = try XCTUnwrap(composition.remoteLibrary.feature)
@@ -224,7 +224,7 @@ final class RemoteFeatureLifecycleTests: XCTestCase {
         let gate = remoteFeatureGate(), photo = photos(count: 1)[0]
         addTeardownBlock { await gate.release() }
         let service = FixtureRemoteTransfers(downloading: { _, _, _, _, _ in await gate.wait() })
-        let session = FixedRemoteSession(PartialRemoteSession(transfers: service))
+        let session = SessionDoubles(transfers: service)
         let composition = ReaderComposition(remoteSession: session)
         try await composition.start()
         let feature = try XCTUnwrap(composition.files.remoteTransfers)

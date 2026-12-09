@@ -131,10 +131,3 @@ extension HostCatalog {
     HostCatalog(sources: sources, removableSources: removable, locations: locations)
   }
 }
-
-extension ReaderRemoteLink {
-  /// A link whose every session is `host`.
-  convenience init(host: RemoteHost, progress: @escaping @Sendable (String, String?) -> Void = { _, _ in }) {
-    self.init(connector: { _ in Connection(host: host, close: {}) }, progress: progress)
-  }
-}

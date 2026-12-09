@@ -7,8 +7,15 @@ import PreviewSupport
 /// media features are mounted again inside the `remote` realm, which isolates the keys marked below,
 /// so one definition serves both worlds.
 enum ReaderServices {
-    /// The session with the app's remote-file service. Filled and cleared by the link while it runs.
-    enum RelaySession: ServiceKey { typealias Value = any RemoteSessionServing }
+    // The session with RelayBar's remote files, one key for each thing a feature asks of it. The session feature
+    // offers them all from one client while RelayBar's contracts are there.
+    enum SessionLibrary: ServiceKey { typealias Value = any RemoteLibraryServing }
+    enum SessionFiles: ServiceKey { typealias Value = any RemoteFileReading }
+    enum SessionPreviews: ServiceKey { typealias Value = any RemotePreviewServing }
+    enum SessionActions: ServiceKey { typealias Value = any RemoteActionServing }
+    enum SessionTransfers: ServiceKey { typealias Value = any RemoteTransferring }
+    enum SessionHosts: ServiceKey { typealias Value = any RemoteHostServing }
+    enum SessionReview: ServiceKey { typealias Value = any RemoteReviewing }
     /// The shell's owned access to the session: calls made through it are joined before the session is released.
     enum RemoteAccess: ServiceKey { typealias Value = ReaderRemoteAccess }
     enum LocalAccess: ServiceKey { typealias Value = ReaderLocalAccessFeature }
@@ -55,9 +62,15 @@ enum ReaderServices {
 /// Where a realm's media comes from. A media feature is written once against this.
 enum ReaderMediaSource {
     case local(ReaderLocalAccessFeature)
-    case remote(any RemoteAssetServing)
+    case remote(ReaderRemoteMedia)
 
     var isRemote: Bool { if case .remote = self { return true }; return false }
     var access: ReaderLocalAccessFeature? { if case .local(let access) = self { return access }; return nil }
-    var session: (any RemoteAssetServing)? { if case .remote(let session) = self { return session }; return nil }
+    var session: ReaderRemoteMedia? { if case .remote(let session) = self { return session }; return nil }
+}
+
+/// What a media feature in the remote realm reads from the session: originals and the host's previews.
+struct ReaderRemoteMedia {
+    let files: any RemoteFileReading
+    let previews: any RemotePreviewServing
 }

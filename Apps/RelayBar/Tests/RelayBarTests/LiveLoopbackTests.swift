@@ -52,7 +52,7 @@ final class LiveLoopbackTests: XCTestCase {
         _ = try catalog.add(name: "Loopback", sshHost: "127.0.0.1")
         let broker = RemoteFileBroker(catalog: catalog, tunnels: { [] }, makeService: { service })
         defer { broker.stop() }
-        let session = broker.openSession { _ in }
+        let session = broker.openSession()
         let sourceID = try XCTUnwrap(session.catalog().sources.first?.id)
         let listing = try await session.list(sourceID: sourceID, path: root.path, openLibrary: true, recheck: false)
         let library = try XCTUnwrap(listing.libraryID, "Missing library")
@@ -86,7 +86,7 @@ final class LiveLoopbackTests: XCTestCase {
         let server = try catalog.add(name: "Loopback", sshHost: "127.0.0.1")
         let broker = RemoteFileBroker(catalog: catalog, tunnels: { [] }, makeService: { service })
         let source = broker.source(server)
-        let session = broker.openSession { _ in }
+        let session = broker.openSession()
         let client = RelayRemoteClient(kinds: BuiltInKinds.catalog, host: RemoteHost(session), cacheRoot: root.appendingPathComponent("cache"))
         defer { session.close(); broker.stop(); service.shutdown() }
         let home = try await client.home(source)
@@ -138,7 +138,7 @@ final class LiveLoopbackTests: XCTestCase {
             let server = try catalog.add(name: "Loopback", sshHost: "127.0.0.1")
             let broker = RemoteFileBroker(catalog: catalog, tunnels: { [] }, makeService: { service })
             let source = broker.source(server)
-            let session = broker.openSession { _ in }
+            let session = broker.openSession()
             let client = RelayRemoteClient(kinds: BuiltInKinds.catalog, host: RemoteHost(session), cacheRoot: root.appendingPathComponent("cache-\(helper)"))
             let listed = try await client.openReviewLibrary(source: source, path: root.path)
             XCTAssertEqual(listed.limitedHost, helper == "ssh-no-python-fixture")
@@ -178,7 +178,7 @@ final class LiveLoopbackTests: XCTestCase {
             let server = try catalog.add(name: "Loopback", sshHost: "127.0.0.1")
             let broker = RemoteFileBroker(catalog: catalog, tunnels: { [] }, makeService: { service })
             let source = broker.source(server)
-            let session = broker.openSession { _ in }
+            let session = broker.openSession()
             let client = RelayRemoteClient(kinds: BuiltInKinds.catalog, host: RemoteHost(session), cacheRoot: root.appendingPathComponent("cache-\(sftp)"))
             let listed = try await client.openReviewLibrary(source: source, path: root.path)
             XCTAssertTrue(listed.limitedHost, sftp)
@@ -296,7 +296,7 @@ final class LiveLoopbackTests: XCTestCase {
             let server = try catalog.add(name: "Loopback", sshHost: "127.0.0.1")
             let broker = RemoteFileBroker(catalog: catalog, tunnels: { [] }, makeService: { service })
             let source = broker.source(server)
-            let session = broker.openSession { _ in }
+            let session = broker.openSession()
             func delete(_ root: String, _ listed: String, _ path: String) async throws -> [HostDeleteOutcome] {
                 let listing = try await session.list(sourceID: source.id, path: listed, openLibrary: false, recheck: false)
                 XCTAssertEqual(listing.limited, ssh == "ssh-no-python-fixture")

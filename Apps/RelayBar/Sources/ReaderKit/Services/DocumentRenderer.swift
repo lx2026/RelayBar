@@ -107,7 +107,7 @@ import WebKit
   private var history: [(String, Double)] = []
   private var historyIndex = -1
   private let parser = DocumentParser()
-  private let client: (any RemoteAssetServing)?
+  private let client: (any RemoteDocumentReading)?
   public private(set) var documentLimit = DocumentResources.documentLimit
   /// A notebook or a table on show is tried rendered (Notebook Preview, Table Preview); it reads as text when its bytes
   /// are over `StructuredPreview.limit` or the page refuses them.
@@ -118,7 +118,7 @@ import WebKit
   private var paperObservation: AnyCancellable?
   private var motionObservation: AnyCancellable?
 
-  public init(client: (any RemoteAssetServing)? = nil) {
+  public init(client: (any RemoteDocumentReading)? = nil) {
     self.client = client
     super.init()
     let config = WKWebViewConfiguration()
