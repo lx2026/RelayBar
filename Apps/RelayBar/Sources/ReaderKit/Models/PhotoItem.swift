@@ -23,7 +23,8 @@ public enum PhotoFormat: String, Codable, CaseIterable, Sendable {
 
   private static let kinds = Set(allCases.map(\.kind))
 
-  /// The kind this format is, in the catalog of built-in kinds every answer below is read from.
+  /// The kind this format is. What a file of a kind shows is read from the catalog of the mounted plugins, through the
+  /// file's facts (`PhotoItem.facts`), never from this closed list.
   public var kind: FileKindID {
     switch self {
     case .jpeg, .png, .additionalImage: "image"
@@ -35,29 +36,8 @@ public enum PhotoFormat: String, Codable, CaseIterable, Sendable {
     case .pdf: "pdf"
     }
   }
-  public var definition: FileKindDefinition { BuiltInKinds.catalog.definition(kind) }
-  /// The facts of the built-in kind this format is.
-  public var facts: KindFacts { BuiltInKinds.catalog.facts(kind) }
-
-  /// The viewer that shows a file of this format, as its kind declares; switched over wherever the reader differs by it.
-  public var viewer: ReaderViewer { ReaderViewer(definition.viewer) ?? .page }
-  public var isVideo: Bool { viewer == .video }
-  public var isImage: Bool { viewer == .image }
-  public var isMedia: Bool { isImage || isVideo }
-  public var symbol: String { definition.symbol }
-
-  /// A file a scan finds as media, or as a Markdown or HTML document; nil for one only listed among the others.
-  public init?(pathExtension: String) {
-    guard let facts = BuiltInKinds.catalog.scannedFacts(forExtension: pathExtension) else { return nil }
-    self.init(facts: facts, name: "x." + pathExtension)
-  }
-
   public static let textExtensions = BuiltInKinds.text.extensions
 
-  /// A file that is not media: a PDF is its own format, as a listed file beside the media, never paired with them.
-  public static func browsing(pathExtension: String) -> Self {
-    Self(facts: BuiltInKinds.catalog.facts(forExtension: pathExtension), name: "x." + pathExtension)
-  }
 }
 
 public struct PhotoItem: Identifiable, Hashable, Sendable {

@@ -3,8 +3,9 @@ import PreviewSupport
 import ReaderCore
 
 /// The kinds and viewers RelayBar's reader has built in, declared as an extension would declare them. Every answer
-/// about a file's kind (its viewer, symbol, words, chip, filter group, whether a scan finds it) is read from here
-/// through `catalog`; `PhotoFormat` keeps its cases only until every place reads the catalog instead.
+/// about a file's kind (its viewer, symbol, words, chip, filter group, whether a scan finds it) is read from the
+/// catalog of the plugins the reader mounts (`ReaderComposition.kinds`), which these extensions are among; no
+/// production code reads a catalog of these alone.
 public enum BuiltInKinds {
     // MARK: Kinds, in the order a file's extension is claimed: media a scan finds, then documents, then text.
 
@@ -102,16 +103,6 @@ public enum BuiltInKinds {
     /// The built-in extensions as the plugins RelayBar mounts, in the same order.
     public static let plugins: [ReaderPlugin] = extensions.map { ReaderPlugin(shared: $0) }
     public static let viewers: [FileViewerDefinition] = [page, imageViewer, videoViewer, pdfViewer]
-
-    /// Every built-in kind and addition, as the reader's own plugins declare them. The reader asks the catalog of the
-    /// plugins it was given (`ReaderComposition.kinds`); this one answers only for the built-in names of `PhotoFormat`.
-    public static let catalog = KindCatalog(extensions: extensions)
-
-    /// The viewer that shows a kind; the page for a kind no viewer names.
-    public static func viewer(for kind: FileKindID) -> FileViewerDefinition {
-        let id = catalog.definition(kind).viewer
-        return viewers.first { $0.id == id } ?? page
-    }
 
     private static func setting(_ id: String, _ title: String, _ bytes: Int64, _ order: Int) -> PreviewSetting {
         PreviewSetting(id: id, title: title, maximumBytes: bytes, order: order)
