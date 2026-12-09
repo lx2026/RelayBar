@@ -202,20 +202,40 @@ public enum LibraryActions {
     "open-in-default-app", [.viewerMenu(order: 9, separatorBefore: false, keyed: false), .unavailable(order: 1)],
     title: { _, _ in "Open in Default App" },
     isVisible: { library, context in
-      // A video the viewer cannot play offers its Finder location instead.
-      context.placement.role != .unavailable || library.store.selectedPhoto?.isVideo != true
+      // Where a viewer cannot show a file, a page or a PDF offers it to its default app; an image or a video offers
+      // its Finder location instead.
+      guard context.placement.role == .unavailable else { return true }
+      switch library.store.selectedPhoto?.viewer {
+      case .page, .pdf: return true
+      case .image, .video, nil: return false
+      }
     },
     isEnabled: { library, _ in library.store.canOpenSelectedInDefaultApp },
     perform: { library, _ in library.store.openSelectedInDefaultApp() })
-  /// Reveal in Finder, where the viewer cannot play a video on this Mac.
+  /// Reveal in Finder, where the viewer cannot show an image or play a video on this Mac: the file on show, which for
+  /// an image is the original once it is loaded.
   public static let revealInFinder = action(
     "reveal-in-finder", [.unavailable(order: 2)], title: { _, _ in "Reveal in Finder" },
     isVisible: { library, _ in
-      guard let photo = library.store.selectedPhoto else { return false }
-      return photo.isVideo && photo.remote == nil
+      guard let photo = library.store.originalPreview ?? library.store.selectedPhoto, photo.remote == nil else { return false }
+      return photo.viewer == .image || photo.viewer == .video
     },
     perform: { library, _ in
-      if let photo = library.store.selectedPhoto { NSWorkspace.shared.activateFileViewerSelecting([photo.url]) }
+      if let photo = library.store.originalPreview ?? library.store.selectedPhoto {
+        NSWorkspace.shared.activateFileViewerSelecting([photo.url])
+      }
+    })
+  /// Play original, over the still of a host's video before it is fetched: fetches the original and plays it.
+  public static let playOriginal = action(
+    "play-original", [.unavailable(order: 3)], title: { _, _ in "Play original" },
+    help: { _, _ in "Download original for playback" },
+    isVisible: { library, _ in
+      let store = library.store, playback = store.playback
+      guard let photo = store.selectedPhoto, photo.isVideo, photo.remote != nil else { return false }
+      return playback.player == nil && playback.failure == nil && !playback.isPreparing
+    },
+    perform: { library, _ in
+      if let photo = library.store.selectedPhoto { library.store.previews.preparePlayback(photo, downloadOriginal: true) }
     })
   public static let details = action(
     "details", [.viewerMenu(order: 10, separatorBefore: true, keyed: false)], title: { library, _ in library.store.showsInfo ? "Hide Details" : "Show Details" },
@@ -287,7 +307,8 @@ public enum LibraryActions {
   public static let all: [FileActionContribution] = [
     openQuickly, openFolder, addPath, upload, downloadFolder, close, undo, redo, cut, copy, paste, pasteAndMatchStyle,
     deleteText, selectAll, searchLibrary, back, parentFolder, refresh, contactSheet, openViewer, fullScreen, play, archive,
-    escape, pinAndNext, original, pageBack, pageForward, openInDefaultApp, revealInFinder, details, selectMode, toggleSelection
+    escape, pinAndNext, original, pageBack, pageForward, openInDefaultApp, revealInFinder, playOriginal, details, selectMode,
+    toggleSelection
   ] + verification
 
   /// The reader's actions, RelayBar's own and those both apps offer, as the built-in plugin RelayBar mounts at the

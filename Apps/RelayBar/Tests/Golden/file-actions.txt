@@ -2018,3 +2018,68 @@ tree ⇧⌫ on data.bin -> no change
 doubleclick notes.md -> nothing shown=notes.md
 doubleclick data.bin -> asks file data.bin shown=data.bin
 doubleclick sub -> nothing shown=notes.md
+# grid.local
+grid Return on sub -> shown=inner.md folder=sub
+grid Return on a.png -> mode=inspect
+grid Return on data.bin -> mode=inspect
+grid G on sub -> no change
+grid G on a.png -> mode=inspect
+grid G on data.bin -> mode=inspect
+grid F on sub -> shown=data.bin pins 0->1
+grid F on a.png -> shown=page.html pins 0->1
+grid F on data.bin -> shown=notes.md pins 0->1
+grid Escape on sub -> no change
+grid Escape on a.png -> no change
+grid Escape on data.bin -> no change
+# grid.remote
+grid Return on sub -> shown=none folder=/photos/sub expanded=true files 2->0 chosen 1->0
+grid Return on notes.md -> mode=inspect
+grid Return on data.bin -> mode=inspect
+grid G on sub -> no change
+grid G on notes.md -> mode=inspect
+grid G on data.bin -> mode=inspect
+grid F on sub -> shown=notes.md pins 0->1
+grid F on notes.md -> shown=data.bin pins 0->1
+grid F on data.bin -> shown=notes.md pins 0->1
+grid Escape on sub -> no change
+grid Escape on notes.md -> no change
+grid Escape on data.bin -> no change
+# unavailable.local
+unavailable notes.md plain -> Open in Default App
+unavailable notes.md filled -> Open in Default App prominent
+unavailable notes.md filled after Retry -> Open in Default App
+unavailable doc.pdf plain -> Open in Default App
+unavailable doc.pdf filled -> Open in Default App prominent
+unavailable doc.pdf filled after Retry -> Open in Default App
+unavailable a.png plain -> Reveal in Finder
+unavailable a.png filled -> Reveal in Finder prominent
+unavailable a.png filled after Retry -> Reveal in Finder
+unavailable clip.mov plain -> Reveal in Finder
+unavailable clip.mov filled -> Reveal in Finder prominent
+unavailable clip.mov filled after Retry -> Reveal in Finder
+unavailable clip.mov after it failed to play plain -> Reveal in Finder
+unavailable clip.mov after it failed to play filled -> Reveal in Finder prominent
+unavailable clip.mov after it failed to play filled after Retry -> Reveal in Finder
+# unavailable.remote
+unavailable notes.md plain -> Open in Default App
+unavailable notes.md filled -> Open in Default App prominent
+unavailable notes.md filled after Retry -> Open in Default App
+unavailable data.bin plain -> Open in Default App
+unavailable data.bin filled -> Open in Default App prominent
+unavailable data.bin filled after Retry -> Open in Default App
+# unavailable.remote over the limits
+unavailable big.md plain -> Export Exact Copy… | Open in Default App
+unavailable big.md filled -> Export Exact Copy… | Open in Default App prominent
+unavailable big.md filled after Retry -> Export Exact Copy… | Open in Default App
+unavailable big.mov plain -> Play original
+unavailable big.mov filled -> Play original prominent
+unavailable big.mov filled after Retry -> Play original
+unavailable big.mov after it failed to play plain -> Export Exact Copy…
+unavailable big.mov after it failed to play filled -> Export Exact Copy… prominent
+unavailable big.mov after it failed to play filled after Retry -> Export Exact Copy…
+unavailable big.pdf plain -> Export Exact Copy… | Open in Default App
+unavailable big.pdf filled -> Export Exact Copy… | Open in Default App prominent
+unavailable big.pdf filled after Retry -> Export Exact Copy… | Open in Default App
+unavailable big.png plain -> none
+unavailable big.png filled -> none
+unavailable big.png filled after Retry -> none

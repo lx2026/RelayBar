@@ -17,6 +17,8 @@ struct ViewReader {
     var label: String?
     var style: String?
     var tint: String?
+    /// A filled button's prominence, where its style has one.
+    var prominent: Bool?
     var disabled = false
     /// Inside a menu, such as More.
     var inMenu = false
@@ -28,6 +30,7 @@ struct ViewReader {
     var label: String?
     var style: String?
     var tint: String?
+    var prominent: Bool?
     var inMenu = false
   }
 
@@ -61,7 +64,8 @@ struct ViewReader {
       let symbol = label.flatMap(Self.symbol)
       controls.append(Control(kind: .button, title: symbol == nil ? label.flatMap(Self.string) : nil, symbol: symbol,
                               help: environment.help, label: environment.label, style: environment.style,
-                              tint: environment.tint, disabled: environment.disabled, inMenu: environment.inMenu))
+                              tint: environment.tint, prominent: environment.prominent, disabled: environment.disabled,
+                              inMenu: environment.inMenu))
       return
     }
     if name == "Divider" {
@@ -104,6 +108,7 @@ struct ViewReader {
       let style = Self.child(Mirror(reflecting: modifier), "style")
       result.style = style.map(Self.typeName)
       if let style, let tint = Self.child(Mirror(reflecting: style), "tint") as? Color { result.tint = colour(tint) }
+      if let style { result.prominent = Self.child(Mirror(reflecting: style), "prominent") as? Bool }
     }
     return result
   }

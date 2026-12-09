@@ -636,7 +636,7 @@ private struct MediaStage: View {
           case .image:
             GeometryReader { geometry in
               let shown = store.originalPreview ?? photo
-              LoadedImageView(photo: shown, maxPixelSize: ContactSheetMetrics.previewPixels(
+              LoadedImageView(photo: shown, store: store, maxPixelSize: ContactSheetMetrics.previewPixels(
                 width: geometry.size.width, height: geometry.size.height, scale: displayScale), alignment: .top,
                 onLoad: { size in Motion.withMovement(Motion.space) { loadedSize = (shown.contentID, size) } })
                 .frame(width: geometry.size.width, height: geometry.size.height, alignment: .top)
@@ -716,8 +716,7 @@ struct VideoStage: View {
       } else if photo.remote != nil && !playback.isPreparing {
         LoadedImageView(photo: photo, maxPixelSize: 2048)
           .overlay(alignment: .bottom) {
-            Button("Play original") { previews.preparePlayback(photo, downloadOriginal: true) }
-              .buttonStyle(FilledButtonStyle()).padding(20).help("Download original for playback")
+            if let store { UnavailableActions(store: store, style: .filled(retries: false)).padding(20) }
           }
       } else {
         AfterLoadingWait {
@@ -756,6 +755,8 @@ private struct NativeVideoPlayer: NSViewRepresentable {
 
 struct LoadedImageView: View {
   let photo: PhotoItem
+  /// Offers the file actions a viewer gives in place of an image it cannot show, such as Reveal in Finder.
+  var store: LibraryStore? = nil
   let maxPixelSize: Int
   var alignment: Alignment = .center
   var onLoad: ((CGSize) -> Void)?
@@ -791,7 +792,7 @@ struct LoadedImageView: View {
         WorkspaceMessage(symbol: "photo.badge.exclamationmark", title: "Can’t display this image",
           detail: failureMessage ?? "The file may be damaged or unavailable.") {
           if photo.remote == nil {
-            Button("Reveal in Finder") { NSWorkspace.shared.activateFileViewerSelecting([photo.url]) }.buttonStyle(FilledButtonStyle())
+            if let store { UnavailableActions(store: store, style: .filled(retries: false)) }
           } else {
             Button("Retry") {
               Task {

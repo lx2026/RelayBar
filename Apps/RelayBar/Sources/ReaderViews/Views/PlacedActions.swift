@@ -82,8 +82,9 @@ private struct ActionButton: View {
   }
 }
 
-/// What the viewer offers instead of a file it cannot show, such as Export Exact Copy… and Open in Default App: the
-/// file actions at `.unavailable` that show now, after the view's own Retry. A row of plain buttons over a page; filled
+/// What the viewer offers instead of a file it cannot show, such as Export Exact Copy… and Open in Default App, or
+/// cannot show yet, such as Play original over a host video's still: the file actions at `.unavailable` that show
+/// now, after the view's own Retry. A row of plain buttons over a page; filled
 /// buttons in a message, the last one prominent when there is no Retry.
 struct UnavailableActions: View {
   enum Style { case plain, filled(retries: Bool) }
@@ -102,6 +103,7 @@ struct UnavailableActions: View {
     ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
       let button = Button(item.action.title(item.context)) { item.action.start(item.context) }
         .disabled(!item.action.isEnabled(item.context))
+        .help(item.action.help?(item.context) ?? "")
       switch style {
       case .plain: button
       case .filled(let retries): button.buttonStyle(FilledButtonStyle(prominent: !retries && index == items.count - 1))

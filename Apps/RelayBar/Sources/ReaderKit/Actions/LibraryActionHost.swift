@@ -151,8 +151,10 @@ extension LibraryActionHost: FileExporting {
   public func offersExport(_ context: FileActionContext) -> Bool {
     switch context.placement {
     case .rowMenu: rowFile(context) != nil
-    // The viewer's message offers it for a host's file too large to show.
-    case .unavailable: store.selectedPhoto.map(store.exceedsViewingLimit) ?? false
+    // The viewer's message offers it for a host's file too large to show; a video's only once it failed to play, not
+    // over its still before it is fetched.
+    case .unavailable:
+      store.selectedPhoto.map { store.exceedsViewingLimit($0) && (!$0.isVideo || store.playback.failure != nil) } ?? false
     default: true
     }
   }

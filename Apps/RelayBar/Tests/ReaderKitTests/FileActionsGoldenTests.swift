@@ -59,11 +59,20 @@ final class FileActionsGoldenTests: XCTestCase {
     lines += try await GoldenSurfaces.describeTree(local, label: "local", rows: ["a.png", "data.bin", "sub"])
     lines += try await GoldenSurfaces.describeDoubleClick(local, label: "local", rows: ["a.png", "notes.md", "sub"])
     lines += try await GoldenSurfaces.describeWindowKeys(local, files: ["notes.md", "a.png", "clip.mov"])
+    var grid = try await GoldenSurfaces.describeGrid(local, label: "local", tiles: ["sub", "a.png", "data.bin"])
+    var unavailable = try await GoldenSurfaces.describeUnavailable(local, label: "local", files: ["notes.md", "doc.pdf", "a.png", "clip.mov"])
     await local.shutdown()
     let remote = try await remoteStore()
     lines += try await GoldenSurfaces.describeTree(remote, label: "remote", rows: ["notes.md", "data.bin"])
     lines += try await GoldenSurfaces.describeDoubleClick(remote, label: "remote", rows: ["notes.md", "data.bin", "sub"])
+    grid += try await GoldenSurfaces.describeGrid(remote, label: "remote", tiles: ["sub", "notes.md", "data.bin"])
+    unavailable += try await GoldenSurfaces.describeUnavailable(remote, label: "remote", files: ["notes.md", "data.bin"])
     await remote.shutdown()
+    let large = try await remoteStore(path: GoldenHost.large, count: GoldenHost.largeFiles.count)
+    unavailable += try await GoldenSurfaces.describeUnavailable(large, label: "remote over the limits",
+                                                          files: GoldenHost.largeFiles.keys.sorted())
+    await large.shutdown()
+    lines += grid + unavailable
     let text = lines.joined(separator: "\n") + "\n"
     if ProcessInfo.processInfo.environment["RECORD_FILE_ACTIONS"] == "1" {
       try text.write(to: Self.golden, atomically: true, encoding: .utf8)
@@ -171,7 +180,7 @@ final class FileActionsGoldenTests: XCTestCase {
     return store
   }
 
-  private func remoteStore() async throws -> LibraryStore {
+  private func remoteStore(path: String = "/photos", count: Int = 2) async throws -> LibraryStore {
     let host = GoldenHost()
     let client = RelayRemoteClient(kinds: BuiltInKinds.catalog, host: HostFixture(list: { _, path, _, _ in await host.list(path) }))
     let store = makeRemoteStore(defaults: UserDefaults(suiteName: "FileActionsGolden.\(UUID())")!,
@@ -182,8 +191,8 @@ final class FileActionsGoldenTests: XCTestCase {
     catalogs.append(model)
     addTeardownBlock { await client.shutdown() }
     await store.start(modelContext: model.mainContext)
-    await store.openRemote(GoldenHost.source, path: "/photos")
-    try await waitUntil(seconds: 10) { store.visiblePhotos.count == 2 && !store.isReadingFolder }
+    await store.openRemote(GoldenHost.source, path: path)
+    try await waitUntil(seconds: 10) { store.visiblePhotos.count == count && !store.isReadingFolder }
     return store
   }
 
@@ -365,8 +374,11 @@ enum ViewerKeys {
 
 private actor GoldenHost {
   static let source = HostSource(id: String(repeating: "f", count: 64), name: "Golden")
+  /// A folder of files each over the reader's limit for its kind, and an image, which has none.
+  static let large = "/large"
+  static let largeFiles: [String: Int64] = ["big.md": 1 << 40, "big.mov": 1 << 40, "big.pdf": 1 << 40, "big.png": 1 << 40]
   func list(_ root: String) -> HostListing {
-    let files = root == "/photos" ? ["notes.md": Int64(7), "data.bin": 9] : [:]
+    let files = root == "/photos" ? ["notes.md": Int64(7), "data.bin": 9] : root == Self.large ? Self.largeFiles : [:]
     let folders = root == "/photos" ? ["sub"] : []
     return HostListing(id: UUID(), entries: files.sorted { $0.key < $1.key }.map {
       HostEntry(name: $0.key, path: root + "/" + $0.key, directory: false, size: $0.value, modified: "fixture")

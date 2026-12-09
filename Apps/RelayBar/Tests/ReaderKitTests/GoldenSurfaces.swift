@@ -207,6 +207,88 @@ enum GoldenSurfaces {
     return lines
   }
 
+  // MARK: The icon grid's keys
+
+  /// Keys on the icon grid through the grid's own key handler, on a folder's tile and two files' tiles, and what each
+  /// changed. The grid stays off screen; Return on a file and G open the viewer, as they did.
+  static func describeGrid(_ store: LibraryStore, label: String, tiles: [String]) async throws -> [String] {
+    var lines = ["# grid.\(label)"]
+    store.viewMode = .contactSheet
+    try await settle(store)
+    let host = NSHostingView(rootView: NativeContactSheet(store: store).frame(width: 700, height: 500))
+    let window = QuietWindow(size: NSSize(width: 700, height: 500))
+    window.contentView = host
+    window.orderInOffscreen()
+    defer { window.orderOut(nil); window.contentView = nil }
+    host.layoutSubtreeIfNeeded()
+    let grid = try XCTUnwrap(view(MediaCollectionView.self, in: host))
+    let coordinator = try XCTUnwrap(grid.delegate as? NativeContactSheet.Coordinator)
+    let keys: [(UInt16, NSEvent.ModifierFlags, String)] = [(36, [], "Return"), (5, [], "G"), (3, [], "F"), (53, [], "Escape")]
+    for (code, modifiers, name) in keys {
+      for tile in tiles {
+        try await reset(store, listing: tiles[1])
+        store.viewMode = .contactSheet
+        try await settle(store)
+        host.layoutSubtreeIfNeeded()
+        let index: Int
+        if let folder = coordinator.folders.firstIndex(where: { ($0.path as NSString).lastPathComponent == tile }) {
+          index = folder
+        } else if let file = coordinator.photos.firstIndex(where: { $0.name == tile }) {
+          index = coordinator.folders.count + file
+          coordinator.preview(index)
+        } else {
+          lines.append("grid \(name) on \(tile) -> no tile"); continue
+        }
+        grid.currentIndex = index
+        try await settle(store)
+        let before = snapshot(store, nil)
+        guard let event = keyEvent(code, modifiers) else { continue }
+        grid.keyDown(with: event)
+        try await settle(store)
+        let after = snapshot(store, nil)
+        lines.append("grid \(name) on \(tile) -> " + change(before, after))
+        // Pin and Next pinned the file on show and moved on: pin back exactly what was pinned before.
+        for photo in store.visiblePhotos where store.favorites.contains(photo.id) != before.pins.contains(photo.id) {
+          store.showFile(photo)
+          store.toggleFavorite()
+        }
+      }
+    }
+    store.viewMode = .inspect
+    return lines
+  }
+
+  // MARK: What a viewer offers in place of a file
+
+  /// The buttons a viewer offers in place of a file it cannot show, after its own Retry, as the view that holds them
+  /// draws them: plain over a page, filled in a message with the last one prominent when there is no Retry.
+  static func describeUnavailable(_ store: LibraryStore, label: String, files: [String]) async throws -> [String] {
+    var lines = ["# unavailable.\(label)"]
+    let reader = ViewReader(opening: ["UnavailableActions"], colour: { _ in "other" })
+    func describe(_ name: String) {
+      for (label, style) in [("plain", UnavailableActions.Style.plain), ("filled", .filled(retries: false)),
+                             ("filled after Retry", .filled(retries: true))] {
+        let buttons = reader.read(UnavailableActions(store: store, style: style)).map { control in
+          (control.title ?? "") + (control.prominent == true ? " prominent" : "") + (control.disabled ? " disabled" : "")
+        }
+        lines.append("unavailable \(name) \(label) -> " + (buttons.isEmpty ? "none" : buttons.joined(separator: " | ")))
+      }
+    }
+    for name in files {
+      let photo = try XCTUnwrap(store.visiblePhotos.first { $0.name == name }, name)
+      store.showFile(photo)
+      store.playback.clear()
+      describe(name)
+      guard photo.isVideo else { continue }
+      // The same video once it failed to play, through the playback's own preparation, whose load fails.
+      store.playback.prepare(photo, downloadOriginal: true, load: { _ in throw CocoaError(.fileReadCorruptFile) })
+      for _ in 0..<1_000 where store.playback.failure == nil { try await Task.sleep(for: .milliseconds(2)) }
+      describe(name + " after it failed to play")
+      store.playback.clear()
+    }
+    return lines
+  }
+
   // MARK: Helpers
 
   struct Snapshot: Equatable {
@@ -298,6 +380,12 @@ enum GoldenSurfaces {
 
   static func rowIndex(_ name: String, in outline: NSOutlineView) -> Int? {
     (0..<outline.numberOfRows).first { (outline.item(atRow: $0) as? FileTree.Coordinator.Node)?.name == name }
+  }
+
+  static func view<V: NSView>(_ type: V.Type, in view: NSView) -> V? {
+    if let found = view as? V { return found }
+    for child in view.subviews { if let found = Self.view(type, in: child) { return found } }
+    return nil
   }
 
   static func outline(in view: NSView) -> NSOutlineView? {
