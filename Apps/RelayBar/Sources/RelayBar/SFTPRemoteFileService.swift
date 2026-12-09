@@ -320,6 +320,7 @@ final class SFTPRemoteFileService: RemoteFileServing, @unchecked Sendable {
         sshExecutableURL: URL = URL(fileURLWithPath: "/usr/bin/ssh"),
         sessionTemporaryDirectory: URL? = nil,
         processEnvironment: [String: String]? = nil,
+        masterCapacity: Int = 8,
         signalProcess: @escaping @Sendable (pid_t, Int32) -> Int32 = {
             Darwin.kill($0, $1)
         }
@@ -338,6 +339,7 @@ final class SFTPRemoteFileService: RemoteFileServing, @unchecked Sendable {
                 temporaryDirectory: sessionTemporaryDirectory,
                 processEnvironment: processEnvironment,
                 forceStopDelay: forceStopDelay,
+                capacity: masterCapacity,
                 signalProcess: signalProcess
             )
             : nil

@@ -2080,6 +2080,49 @@ final class SFTPRemoteFileServiceTests: XCTestCase {
         }
     }
 
+    /// When every master is held, a new host's master is started beyond the limit; once a call lets go, the idle
+    /// masters are trimmed back to the limit itself, not one below it.
+    func testReleasingAHeldMasterTrimsBackToTheLimitAndNoFurther() async throws {
+        let sharedSSH = try makeSharedSSHFixture(masterCapacity: 2)
+        defer { sharedSSH.cleanup() }
+        let service = sharedSSH.service
+        let servers = (1...3).map { makeFixtureServer(host: "shared\($0)") }
+        func begins() throws -> Int {
+            try String(contentsOf: sharedSSH.logURL, encoding: .utf8)
+                .split(whereSeparator: \.isNewline).filter { $0 == "BEGIN" }.count
+        }
+        let gates = [HeldCall(), HeldCall()]
+        let held = zip(servers.prefix(2), gates).map { server, gate in
+            Task { @MainActor in
+                try await service.holding {
+                    _ = try await service.list(server: server, path: "/srv/app")
+                    await gate.wait()
+                }
+            }
+        }
+        try await assertEventually(seconds: 5, every: .milliseconds(20)) { (try? begins()) == 2 }
+        _ = try await service.list(server: servers[2], path: "/srv/app")
+        XCTAssertEqual(try begins(), 3)
+        XCTAssertEqual(try privateSessionDirectories(in: sharedSSH.directory).count, 3, "Both held masters were kept")
+        await gates[0].open()
+        try await held[0].value
+        try await assertEventually(seconds: 2, every: .milliseconds(20)) {
+            (try? self.privateSessionDirectories(in: sharedSSH.directory).count) == 2
+        }
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertEqual(try privateSessionDirectories(in: sharedSSH.directory).count, 2, "Trimmed to the limit, not below it")
+        _ = try await service.list(server: servers[2], path: "/srv/app")
+        XCTAssertEqual(try begins(), 3, "The third host kept its master")
+        _ = try await service.list(server: servers[0], path: "/srv/app")
+        XCTAssertEqual(try begins(), 4, "The released, least recently used master was the one that went")
+        await gates[1].open()
+        try await held[1].value
+        service.shutdown()
+        try await assertEventually(seconds: 2, every: .milliseconds(20)) {
+            (try? self.privateSessionDirectories(in: sharedSSH.directory).isEmpty) == true
+        }
+    }
+
     func testMasterLossWaitsForTheNextExplicitOperationToReconnect() async throws {
         let sharedSSH = try makeSharedSSHFixture(recordsMasterPID: true)
         defer { sharedSSH.cleanup() }
@@ -2587,7 +2630,8 @@ final class SFTPRemoteFileServiceTests: XCTestCase {
         suffix: Substring = UUID().uuidString.prefix(8),
         forceStopDelay: TimeInterval = 0.1,
         recordsMasterPID: Bool = false,
-        waitsForReadyFile: Bool = false
+        waitsForReadyFile: Bool = false,
+        masterCapacity: Int = 8
     ) throws -> SharedSSHFixture {
         let directory = URL(
             fileURLWithPath: "/tmp/RelayBarSSHTests-\(suffix)",
@@ -2612,7 +2656,8 @@ final class SFTPRemoteFileServiceTests: XCTestCase {
             forceStopDelay: forceStopDelay,
             sshExecutableURL: fakeSSHExecutableURL,
             sessionTemporaryDirectory: directory,
-            processEnvironment: environment
+            processEnvironment: environment,
+            masterCapacity: masterCapacity
         )
         return SharedSSHFixture(
             directory: directory,
@@ -2751,4 +2796,15 @@ private extension Array where Element == String {
         }
         return false
     }
+}
+
+/// Holds a call open until the test lets it finish.
+actor HeldCall {
+    private var waiting: CheckedContinuation<Void, Never>?
+    private var isOpen = false
+    func wait() async {
+        if isOpen { return }
+        await withCheckedContinuation { waiting = $0 }
+    }
+    func open() { isOpen = true; waiting?.resume(); waiting = nil }
 }

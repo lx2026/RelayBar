@@ -343,16 +343,16 @@ final class RemoteFileSSHSession: @unchecked Sendable {
             return
         }
 
-        evictForNewMaster()
+        trim(to: capacity - 1)
         waiters.append(waiter)
         startMaster(for: server)
     }
 
-    /// Makes room for one more master: the least recently used ones that are ready and held by nothing are stopped
-    /// until fewer than `capacity` remain. A master still starting or in use is kept, so the count may pass
-    /// `capacity` for a while; `release` trims it again.
-    private func evictForNewMaster() {
-        while masters.count >= capacity, let idle = masters.values
+    /// Stops the least recently used masters that are ready and held by nothing until at most `limit` remain: one
+    /// fewer than `capacity` makes room for a new master, `capacity` itself trims after one is released. A master
+    /// still starting or in use is kept, so the count may pass `capacity` for a while.
+    private func trim(to limit: Int) {
+        while masters.count > limit, let idle = masters.values
             .filter({ master in master.isReady && master.holds == 0 && !waiters.contains { $0.identity == master.identity } })
             .min(by: { $0.lastUse < $1.lastUse }) {
             masters[idle.identity] = nil
@@ -368,7 +368,7 @@ final class RemoteFileSSHSession: @unchecked Sendable {
     private func release(_ identity: RemoteServer.ConnectionIdentity, socket: URL) {
         guard let master = masters[identity], master.socket == socket, master.holds > 0 else { return }
         master.holds -= 1
-        if masters.count > capacity { evictForNewMaster() }
+        trim(to: capacity)
     }
 
     private func cancelWaiter(_ request: WaiterRequest) {

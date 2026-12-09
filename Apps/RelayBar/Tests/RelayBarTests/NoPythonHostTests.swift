@@ -155,6 +155,33 @@ final class NoPythonHostTests: XCTestCase {
         XCTAssertEqual(RemoteFileError.notFound.localizedDescription, "The remote path wasn’t found.", "What a person reads is unchanged")
     }
 
+    /// A fetch is three steps on the host (stat, copy, stat). The broker runs them as one call, so the host's
+    /// connection is held throughout and is never the one evicted, while another host's call runs as its own.
+    func testAFetchHoldsItsConnectionAcrossItsStepsWhileAnotherHostIsCalled() async throws {
+        let fixture = try fixture()
+        let other = fixture.broker.source(RemoteServer(id: UUID(), name: "Other", sshHost: "other.invalid", additionalArguments: []))
+        let listed = try await fixture.client.list(source: fixture.source, path: "/docs")
+        let notes = try XCTUnwrap(listed.photos.first { $0.name == "notes.md" })
+        let gate = HeldCall()
+        await fixture.host.holdGets(gate)
+        let fetch = Task { try await fixture.client.resolve(notes) }
+        let deadline = ContinuousClock.now + .seconds(5)
+        while !(await fixture.host.calls.contains { $0.action == "get /docs/notes.md" }) {
+            guard ContinuousClock.now < deadline else { return XCTFail("The copy never began") }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        _ = try await fixture.client.list(source: other, path: "/docs/sub")
+        await gate.open()
+        _ = try await fetch.value
+        let calls = await fixture.host.calls
+        let steps = calls.filter { ["stat /docs/notes.md", "get /docs/notes.md"].contains($0.action) }
+        XCTAssertEqual(steps.map(\.action), ["stat /docs/notes.md", "get /docs/notes.md", "stat /docs/notes.md"])
+        let fetchCall = try XCTUnwrap(steps.first?.call)
+        XCTAssertTrue(steps.allSatisfy { $0.call == fetchCall }, "One held call for every step of the fetch")
+        let otherCall = try XCTUnwrap(calls.first { $0.action == "ls /docs/sub" }?.call)
+        XCTAssertNotEqual(otherCall, fetchCall, "Another host's listing, made during the copy, is a call of its own")
+    }
+
     func testUploadAndDownloadWorkAgainstTheSFTPListing() async throws {
         let fixture = try fixture()
         _ = try await fixture.client.list(source: fixture.source, path: "/docs")
@@ -297,7 +324,7 @@ actor NoPythonHost: RemoteFileServing {
     func takeActions() -> [String] { defer { actions = [] }; return actions }
 
     func readerAsset(server: RemoteServer, input: HostAssetInput) async throws -> HostAssetResult {
-        actions.append("helper " + input.action)
+        note("helper " + input.action)
         switch helper {
         case .missing: throw ReaderHelperMissing()
         case .failing: throw HostError(ReaderRemoteHelper.missingPython + " Permission was denied for this server or path.")
@@ -307,13 +334,13 @@ actor NoPythonHost: RemoteFileServing {
     /// The fixture's SFTP starts in `/docs`.
     func home(server: RemoteServer) async throws -> String {
         try checkSFTP()
-        actions.append("pwd")
+        note("pwd")
         return "/docs"
     }
 
     func list(server: RemoteServer, path: String) async throws -> [RemoteFileEntry] {
         try checkSFTP()
-        actions.append("ls " + path)
+        note("ls " + path)
         if path.hasPrefix("/many-"), let count = Int(path.dropFirst(6)) {
             let lines = (0..<count).map { "-rw-r--r-- 1 alice staff 4 Aug 24 12:00 file-\($0).txt" }
             return try SFTPListingParser.parse(lines.joined(separator: "\n"), parentPath: path)
@@ -326,7 +353,7 @@ actor NoPythonHost: RemoteFileServing {
 
     func statFile(server: RemoteServer, path: String) async throws -> RemoteFileEntry? {
         try checkSFTP()
-        actions.append("stat " + path)
+        note("stat " + path)
         let url = local(path)
         guard let type = try? FileManager.default.attributesOfItem(atPath: url.path)[.type] as? FileAttributeType else {
             throw missingStat
@@ -339,7 +366,8 @@ actor NoPythonHost: RemoteFileServing {
     func download(server: RemoteServer, entry: RemoteFileEntry, to destination: URL, maximumBytes: Int64?,
                   progress: @escaping @Sendable (Int64) -> Void) async throws {
         try checkSFTP()
-        actions.append((maximumBytes == nil ? "download " : "get ") + entry.path)
+        note((maximumBytes == nil ? "download " : "get ") + entry.path)
+        if maximumBytes != nil, let heldGet { await heldGet.wait() }
         try FileManager.default.copyItem(at: local(entry.path), to: destination)
         progress(entry.size ?? 0)
     }
@@ -347,7 +375,7 @@ actor NoPythonHost: RemoteFileServing {
     func uploadWithProgress(server: RemoteServer, localFile: URL, remoteDirectory: String, replaceExisting: Bool,
                             update: @escaping @Sendable (RemoteUploadUpdate) -> Void) async throws {
         try checkSFTP()
-        actions.append("put " + remoteDirectory + "/" + localFile.lastPathComponent)
+        note("put " + remoteDirectory + "/" + localFile.lastPathComponent)
         let target = local(remoteDirectory).appendingPathComponent(localFile.lastPathComponent)
         if FileManager.default.fileExists(atPath: target.path) {
             guard replaceExisting else { throw RemoteFileError.uploadConflict }
@@ -365,8 +393,21 @@ actor NoPythonHost: RemoteFileServing {
               current.size == entry.size, current.modificationText == entry.modificationText else {
             throw RemoteFileError.deleteTargetChanged
         }
-        actions.append("rm " + entry.path)
+        note("rm " + entry.path)
         try FileManager.default.removeItem(at: local(entry.path))
+    }
+
+    /// The call of the broker's that each step ran in, as `holding` named it, by step.
+    @TaskLocal static var call: UUID?
+    private(set) var calls: [(action: String, call: UUID?)] = []
+    /// A `get` waits here while set.
+    private var heldGet: HeldCall?
+    func holdGets(_ gate: HeldCall?) { heldGet = gate }
+    private func note(_ action: String) { actions.append(action); calls.append((action, Self.call)) }
+
+    /// As the SFTP service's: each call the broker makes runs as one, and every step in it is noted with it.
+    @MainActor func holding<Value>(_ body: @MainActor () async throws -> Value) async throws -> Value {
+        try await Self.$call.withValue(UUID()) { try await body() }
     }
 
     private func checkSFTP() throws {
