@@ -137,29 +137,20 @@ extension Array where Element == FeatureNode {
     /// The same tree without the named features (full path ids) and everything below them.
     public func excluding(_ ids: Set<String>) -> [FeatureNode] {
         guard !ids.isEmpty else { return self }
-        return pruning { id, _ in ids.contains(id) }
+        return pruning { ids.contains($0) }
     }
 
-    /// Removes the contributions of these plugins in the realms present in this tree.
-    public func excluding(plugins: [PluginDescriptor],
-                          where isExcluded: (PluginDescriptor, String?) -> Bool = { _, _ in true }) -> [FeatureNode] {
-        guard !plugins.isEmpty else { return self }
-        return pruning { id, realm in
-            plugins.contains { $0.owns(id, inRealm: realm) && isExcluded($0, realm) }
-        }
-    }
-
-    private func pruning(_ excludes: (String, String?) -> Bool) -> [FeatureNode] {
-        func prune(_ nodes: [FeatureNode], parent: String?, realm: String?) -> [FeatureNode] {
+    private func pruning(_ excludes: (String) -> Bool) -> [FeatureNode] {
+        func prune(_ nodes: [FeatureNode], parent: String?) -> [FeatureNode] {
             nodes.compactMap { node in
                 let id = parent.map { "\($0)/\(node.id)" } ?? node.id
-                guard !excludes(id, realm) else { return nil }
+                guard !excludes(id) else { return nil }
                 var kept = node
-                kept.children = prune(node.children, parent: id, realm: node.isRealm ? id : realm)
+                kept.children = prune(node.children, parent: id)
                 return kept
             }
         }
-        return prune(self, parent: nil, realm: nil)
+        return prune(self, parent: nil)
     }
 }
 

@@ -4,24 +4,29 @@ import XCTest
 
 @MainActor
 final class RealmPluginTests: XCTestCase {
-    func testRelativeMembershipTracksEachRealmAndPrunesItsSubtree() async throws {
+    func testRelativeMembershipTracksEachRealm() async throws {
         let runtime = FeatureRuntime()
         let log = Log()
         let plugin = PluginDescriptor(id: "preview", title: "Preview", summary: "", symbol: "doc",
                                       isOnByDefault: true, realmRelativeFeatures: ["readers/preview"])
-        func readers(_ host: String) -> FeatureNode {
+        // The plugin's node, with its child, is part of a realm's tree only while it is on there.
+        func readers(_ host: String, on: Bool = true) -> FeatureNode {
             FeatureNode("readers") { Probe(name: "readers", log: log) } children: {
-                FeatureNode("preview") { Probe(name: host, log: log) } children: {
-                    FeatureNode("child") { Probe(name: "child", log: log) }
+                if on {
+                    FeatureNode("preview") { Probe(name: host, log: log) } children: {
+                        FeatureNode("child") { Probe(name: "child", log: log) }
+                    }
                 }
             }
         }
-        let tree = [readers("outside"), FeatureNode.realm("alpha") {
-            readers("alpha")
-            FeatureNode.realm("beta") { readers("beta") }
-        }]
+        func tree(alpha: Bool = true, beta: Bool = true) -> [FeatureNode] {
+            [readers("outside"), FeatureNode.realm("alpha") {
+                readers("alpha", on: alpha)
+                FeatureNode.realm("beta") { readers("beta", on: beta) }
+            }]
+        }
         let composer = PluginComposer(runtime: runtime, plugins: [plugin], isEnabled: { _ in true }, setEnabled: { _, _ in })
-        try runtime.set(tree)
+        try runtime.set(tree())
         await runtime.settled()
         for realm in ["alpha", "alpha/beta"] {
             let node = try XCTUnwrap(composer.node(realm + "/readers/preview"))
@@ -38,14 +43,14 @@ final class RealmPluginTests: XCTestCase {
         let snapshot = PluginComposer(graph: FeatureGraph(nodes: runtime.graph.nodes.map { $0.id == failed.id ? failed : $0 }, edges: []),
                                       plugins: [plugin], enabled: [plugin.id])
         XCTAssertEqual(snapshot.trouble(of: plugin), failed)
-        try runtime.set(tree.excluding(plugins: [plugin]) { _, realm in realm == "alpha" })
+        try runtime.set(tree(alpha: false))
         await runtime.settled()
         XCTAssertNil(composer.node("alpha/readers/preview"))
         XCTAssertEqual(composer.node("alpha/beta/readers/preview")?.phase, .active)
         composer.reveal(plugin)
         XCTAssertEqual(composer.selection, "alpha/beta/readers/preview")
         XCTAssertEqual(log.count("beta"), 1)
-        try runtime.set(tree.excluding(plugins: [plugin]))
+        try runtime.set(tree(alpha: false, beta: false))
         await runtime.settled()
         XCTAssertNil(composer.selection)
         XCTAssertEqual(runtime.graph.nodes.map(\.id), ["readers", "readers/preview", "readers/preview/child",
