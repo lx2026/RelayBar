@@ -547,6 +547,31 @@ final class PDFViewerTests: XCTestCase {
     }
   }
 
+  /// Copies back, from `captured` into `bitmap`, the page-number capsule over the pages, where it stands: 13-point
+  /// text padded 12 by 6, 16 points above the bottom of the pages, centred. Only the capsule's own shape is copied.
+  private static func restoreCapsule(from captured: NSBitmapImageRep, into bitmap: NSBitmapImageRep, pages: NSRect, in host: NSView) {
+    guard let view = pages.isEmpty ? nil : pdfViewStatic(in: host), let text = view.capsule?.shown else { return }
+    let font = NSFont.monospacedDigitSystemFont(ofSize: 13, weight: .regular)
+    let size = (text as NSString).size(withAttributes: [.font: font])
+    let width = ceil(size.width) + 24, height = ceil(size.height) + 12
+    let scale = CGFloat(captured.pixelsWide) / host.bounds.width
+    let bottom = host.isFlipped ? pages.maxY - 16 : host.bounds.height - pages.minY - 16
+    let box = NSRect(x: pages.midX - width / 2 - 1, y: bottom - height - 1, width: width + 2, height: height + 2)
+    let radius = box.height / 2
+    for y in Int(box.minY * scale)..<min(Int(box.maxY * scale), captured.pixelsHigh) {
+      for x in Int(box.minX * scale)..<min(Int(box.maxX * scale), captured.pixelsWide) {
+        let point = CGPoint(x: CGFloat(x) / scale, y: CGFloat(y) / scale)
+        let centre = CGPoint(x: min(max(point.x, box.minX + radius), box.maxX - radius), y: box.midY)
+        guard hypot(point.x - centre.x, point.y - centre.y) <= radius, let color = captured.colorAt(x: x, y: y) else { continue }
+        bitmap.setColor(color, atX: x, y: y)
+      }
+    }
+  }
+
+  private static func pdfViewStatic(in view: NSView) -> ReaderPDFView? {
+    (view as? ReaderPDFView) ?? view.subviews.lazy.compactMap(pdfViewStatic).first
+  }
+
   private func pdfView(in view: NSView) -> ReaderPDFView? {
     (view as? ReaderPDFView) ?? view.subviews.lazy.compactMap(pdfView).first
   }
@@ -583,6 +608,7 @@ final class PDFViewerTests: XCTestCase {
       // pages, as PDFKit prints it, is drawn over the same place. Behind a message the pages are hidden, and not drawn.
       if showsPages, let pages = pdfView(in: host), let document = pages.documentView, !pages.isHiddenOrHasHiddenAncestor,
          let image = NSImage(data: document.dataWithPDF(inside: document.visibleRect)),
+         let captured = bitmap.copy() as? NSBitmapImageRep,
          let context = NSGraphicsContext(bitmapImageRep: bitmap) {
         let frame = pages.convert(pages.bounds, to: host)
         NSGraphicsContext.saveGraphicsState()
@@ -590,6 +616,8 @@ final class PDFViewerTests: XCTestCase {
         image.draw(in: NSRect(x: frame.minX, y: host.isFlipped ? host.bounds.height - frame.maxY : frame.minY,
                               width: frame.width, height: frame.height))
         NSGraphicsContext.restoreGraphicsState()
+        // The page-number capsule floats over the pages: it is put back from the window's own drawing.
+        Self.restoreCapsule(from: captured, into: bitmap, pages: frame, in: host)
       }
       try XCTUnwrap(bitmap.representation(using: .png, properties: [:])).write(to: directory.appendingPathComponent("\(name).png"))
     }

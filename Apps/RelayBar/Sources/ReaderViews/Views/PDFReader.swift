@@ -150,6 +150,7 @@ enum PDFRail { case none, details, outline }
 
   init(capsule: PageCapsule? = nil) {
     self.capsule = capsule ?? PageCapsule()
+    view.capsule = self.capsule
     pageObserver = NotificationCenter.default.addObserver(forName: .PDFViewPageChanged, object: view, queue: .main) { [weak self] _ in
       MainActor.assumeIsolated { self?.notePage() }
     }
@@ -280,6 +281,8 @@ enum PDFRail { case none, details, outline }
 final class ReaderPDFView: PDFView {
   let links = PDFLinkPolicy()
   let fit = PDFFit(margins: .reader)
+  /// The page-number capsule over these pages, so a picture of them can show it where it stands.
+  weak var capsule: PageCapsule?
   /// Set by a new document until the view has a width to fit it to and its first page's top is on show.
   private var opening = false
   private var fittedWidth: CGFloat = 0

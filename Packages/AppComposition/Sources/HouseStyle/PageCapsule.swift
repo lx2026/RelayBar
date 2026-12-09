@@ -65,20 +65,24 @@ import SwiftUI
   }
 }
 
-/// The capsule over the bottom of the pages: secondary text on the app's material, fading with the small-state timing.
+/// The capsule over the bottom of the pages: the apps' secondary text on their card colour with its hairline, as the
+/// mobile reader's "Saved copy" note is, fading with the small-state timing.
 /// With Reduce Motion it fades as ever; with motion off it comes and goes at once.
 public struct PageCapsuleView: View {
   @ObservedObject var capsule: PageCapsule
-  public init(_ capsule: PageCapsule) { self.capsule = capsule }
+  let font: Font
+  /// `font` is 13 points; the mobile app passes one that follows Dynamic Type, as its own secondary text does.
+  public init(_ capsule: PageCapsule, font: Font = .system(size: 13)) { self.capsule = capsule; self.font = font }
 
   public var body: some View {
     ZStack {
       if let text = capsule.shown {
         Text(text)
-          .font(.callout.monospacedDigit())
-          .foregroundStyle(.secondary)
+          .font(font).monospacedDigit()
+          .foregroundStyle(HouseColor.muted)
           .padding(.horizontal, 12).padding(.vertical, 6)
-          .background(.regularMaterial, in: Capsule())
+          .background(HouseColor.card, in: Capsule())
+          .overlay { Capsule().strokeBorder(HouseColor.line, lineWidth: 1) }
           .padding(.bottom, 16)
           .transition(.opacity)
       }
