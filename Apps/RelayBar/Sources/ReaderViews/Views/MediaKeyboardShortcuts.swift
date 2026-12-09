@@ -12,13 +12,6 @@ struct MediaKeyboardShortcuts: NSViewRepresentable {
     !editingText && page != .html && !(webFocused && page == nil)
   }
 
-  /// ⇧F opens Find in a document that can be searched, as `routesDocumentKey` routes it.
-  static func opensFind(key: String?, modifiers: NSEvent.ModifierFlags, searchable: Bool,
-                        editingText: Bool, webFocused: Bool, page: CommentPageKind?) -> Bool {
-    searchable && routesDocumentKey(editingText: editingText, webFocused: webFocused, page: page)
-      && BuiltInActions.find.viewerKeys.contains { MediaKeyAction.documentTakes($0, character: key, modifiers: modifiers) }
-  }
-
   let store: LibraryStore
   func makeCoordinator() -> Coordinator { Coordinator(store: store) }
   func makeNSView(context: Context) -> NSView {

@@ -50,7 +50,9 @@ final class FileActionsGoldenTests: XCTestCase {
       if state == .folder { keyEquivalents += GoldenSurfaces.describeKeyEquivalents(store, state: "remote.folder") }
       await store.shutdown()
     }
-    lines += Self.describeKeys()
+    let keys = try await localStore(opening: true)
+    lines += try Self.describeKeys(keys)
+    await keys.shutdown()
     lines += findBar
     lines += added + views + keyEquivalents
     let local = try await localStore(opening: true)
@@ -263,20 +265,32 @@ final class FileActionsGoldenTests: XCTestCase {
     }
   }
 
-  /// What `MediaKeyAction` resolves each key to, in every mode: the window's keys for delete, previous, next, the
-  /// selection and Pin.
-  static func describeKeys() -> [String] {
+  /// The action the window's key handler takes for each key, in every mode, as `LibraryActionHost.windowKey` answers it
+  /// for the store in that mode: the window's keys for delete, previous, next, the selection and Pin.
+  static func describeKeys(_ store: LibraryStore) throws -> [String] {
     var lines = ["# keys"]
     let codes: [(UInt16, String)] = [(51, "⌫"), (117, "⌦"), (49, "Space"), (3, "F"), (5, "G"), (123, "←"), (124, "→"), (36, "Return")]
     let modifierSets: [(NSEvent.ModifierFlags, String)] = [([], ""), (.command, "⌘"), (.shift, "⇧"), (.option, "⌥")]
+    let image = try XCTUnwrap(store.visiblePhotos.first { $0.name == "a.png" })
+    func set(viewing: Bool, selecting: Bool) {
+      store.showFile(image)
+      if store.isSelecting != selecting { store.toggleSelectMode() }
+      if selecting, store.batchSelection.ids.isEmpty { store.toggleCurrentSelection() }
+      if !viewing {
+        store.viewMode = .contactSheet
+        store.updateGridSelection([image.id], currentID: image.id)
+      }
+    }
     for (code, name) in codes {
       for (modifiers, prefix) in modifierSets {
         for viewing in [false, true] {
           for selecting in [false, true] {
+            set(viewing: viewing, selecting: selecting)
+            XCTAssertEqual(store.viewMode == .inspect, viewing)
+            XCTAssertEqual(store.isSelecting, selecting)
             for editing in [false, true] {
-              let action = ViewerKeys.resolve(keyCode: code, modifiers: modifiers, viewing: viewing, editingText: editing,
-                                              selecting: selecting)
-              guard let action else { continue }
+              let key = LibraryActionHost(store: store).windowKey(keyCode: code, modifiers: modifiers, editingText: editing)
+              guard let action = key.map({ ViewerKeys.names[$0.action.id] ?? $0.action.id }) else { continue }
               lines.append("key \(prefix)\(name) viewing=\(viewing) selecting=\(selecting) editing=\(editing) -> \(action)")
             }
           }
@@ -342,13 +356,7 @@ enum ViewerKeys {
   }
 
   /// The names the golden file gives the window's keys, recorded from the enum the reader had before.
-  private static let names = ["pin": "favorite", "toggle-selection": "toggleSelection"]
-
-  static func resolve(keyCode: UInt16, modifiers: NSEvent.ModifierFlags, viewing: Bool, editingText: Bool,
-                      selecting: Bool) -> String? {
-    MediaKeyAction.resolve(keyCode: keyCode, modifiers: modifiers, viewing: viewing, editingText: editingText,
-                           selecting: selecting).map { names[$0] ?? $0 }
-  }
+  static let names = ["pin": "favorite", "toggle-selection": "toggleSelection"]
 }
 
 private actor GoldenHost {
