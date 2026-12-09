@@ -134,6 +134,10 @@ public final class KindFacts: Hashable, Sendable, CustomStringConvertible {
 public final class KindCatalog: Sendable {
     public let definitions: [FileKindDefinition]
     public let additions: [KindAddition]
+    /// The extensions the additions under the switch `id` give, which a place reads as its own while that switch is on.
+    public func extensions(addedBy id: String) -> Set<String> {
+        additions.filter { $0.id == id }.reduce(into: Set<String>()) { $0.formUnion($1.extensions) }
+    }
     /// The group of every kind, for counting files by the type filter's groups.
     public let groups: [FileKindID: FileTypeGroup]
     private let facts: [FileKindID: KindFacts]

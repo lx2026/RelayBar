@@ -179,10 +179,13 @@ enum TablePreview: ServiceKey { typealias Value = Set<String> }
 /// Offered while Data Saver is on; a host's files and file search read it as an optional need.
 enum DataSaving: ServiceKey { typealias Value = TransferPolicy }
 
-/// More Image Formats: offers the extra image extensions to the realm's built-in formats.
+/// More Image Formats in a realm: marks its kind addition on there, offering the extensions the addition declares,
+/// statically, to the realm's built-in formats.
 struct MoreImagesFeature: Feature {
+  /// The addition's extensions, as the catalog has them from the plugin's extension.
+  let extensions: Set<String>
   @Offer(MoreImageFormats.self) var formats
-  func run(_ context: FeatureContext) async throws { formats.set(PreviewFileTypes.additionalImages) }
+  func run(_ context: FeatureContext) async throws { formats.set(extensions) }
 }
 package enum HTMLScripts: ServiceKey { package typealias Value = Bool }
 /// HTML Scripts: lets the reader run a page's scripts in this realm.
@@ -416,6 +419,7 @@ struct ReaderFeature: Feature {
       self.preferences, self.pins, self.keys, self.demand, self.cache, self.factory, self.attempts
     )
     let searchDirectory = self.searchDirectory
+    let moreImages = kinds.extensions(addedBy: moreImagesPlugin.id)
     let states = states
     let policy = policy
       PaperAppearance.node(enabled: choices.plugins.isEnabled(PaperAppearance.plugin))
@@ -427,7 +431,7 @@ struct ReaderFeature: Feature {
       FeatureNode("built-in-entries") { BuiltInEntries() }
       FeatureNode("formats") { FormatFeature() }
       FeatureNode.plugin(moreImagesPlugin, enabled: choices.plugins.isEnabled(moreImagesPlugin)) {
-        FeatureNode("preview.more-images") { MoreImagesFeature() }
+        FeatureNode("preview.more-images") { MoreImagesFeature(extensions: moreImages) }
       }
       FeatureNode.plugin(notebookPlugin, enabled: choices.plugins.isEnabled(notebookPlugin)) {
         FeatureNode("preview.notebook") { PluginFormatFeature(format: .notebook) }
@@ -454,7 +458,7 @@ struct ReaderFeature: Feature {
           FeatureNode("preview-formats") { PreviewFormatsFeature() }
           FeatureNode("formats") { FormatFeature() }
           FeatureNode.plugin(moreImagesPlugin, enabled: on(moreImagesPlugin)) {
-            FeatureNode("preview.more-images") { MoreImagesFeature() }
+            FeatureNode("preview.more-images") { MoreImagesFeature(extensions: moreImages) }
           }
           FeatureNode.plugin(notebookPlugin, enabled: on(notebookPlugin)) {
             FeatureNode("preview.notebook") { PluginFormatFeature(format: .notebook) }

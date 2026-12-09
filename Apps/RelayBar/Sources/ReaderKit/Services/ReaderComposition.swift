@@ -252,14 +252,14 @@ enum PDFFileRead {
     }
 }
 
-/// More Image Formats: offers its extra image formats to `preview.image` in its place. It waits with the other media
-/// nodes for its place's files.
+/// More Image Formats in a place: marks its kind addition on there, offering the extensions the addition declares,
+/// statically, to `preview.image`. It waits with the other media nodes for its place's files.
 struct MoreImageFormatsFeature: Feature {
+    /// The addition's extensions, as the catalog has them from the plugin's extension.
+    let extensions: Set<String>
     @Need(ReaderServices.MediaSource.self) var source
     @Offer(ReaderServices.MoreImageFormats.self) var formats
-    func run(_ context: FeatureContext) async throws {
-        formats.set(PreviewFileTypes.images(extended: true).subtracting(PreviewFileTypes.images(extended: false)))
-    }
+    func run(_ context: FeatureContext) async throws { formats.set(extensions) }
 }
 
 /// Notebook Preview or Table Preview: adds the extensions it renders to the document formats of its place, which read
@@ -524,7 +524,9 @@ public final class ReaderComposition: ObservableObject {
             if base.id == "video" { nodes.append(FeatureNode("playback.video") { VideoPlaybackFormat(descriptor: current) }) }
         }
         nodes.append(.plugin(ReaderPlugins.moreImages, enabled: plugins.isEnabled(ReaderPlugins.moreImages)) {
-            FeatureNode("preview.more-images") { MoreImageFormatsFeature() }
+            FeatureNode("preview.more-images") { [kinds] in
+                MoreImageFormatsFeature(extensions: kinds.extensions(addedBy: ReaderPlugins.moreImages.id))
+            }
         })
         for format in Self.structuredPlugins {
             let id = format.plugin.id, extensions = format.extensions
