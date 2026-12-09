@@ -64,8 +64,11 @@ final class ReaderRemoteLibraryFeature {
         _ = try? await context.perform { await session.recheckHelper(source) }
     }
     func owns(_ index: RemoteFolderIndex) -> Bool { indexes.values.contains { $0 === index } && !index.isStopped }
-    func scan(_ index: RemoteFolderIndex, path: String, publish: @escaping @MainActor (RemoteScanSnapshot) -> Void) async throws {
-        guard let context, !closed, owns(index) else { throw CompositionError("Remote folder is no longer active.") }
+    /// Walks the subfolders of `path` in one of this feature's own trees; any other index is no longer active.
+    func scan(_ folders: any FolderIndex, path: String, publish: @escaping @MainActor (RemoteScanSnapshot) -> Void) async throws {
+        guard let context, !closed, let index = indexes.values.first(where: { $0 === folders }), owns(index) else {
+            throw CompositionError("Remote folder is no longer active.")
+        }
         try await context.perform {
             try await RemoteSubfolderScan.run(index: index, path: path) { snapshot in
                 guard context.isActive else { return }
