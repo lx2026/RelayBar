@@ -53,7 +53,7 @@ public actor RelayRemoteClient: RemoteLibraryServing, RemoteFileReading, RemoteP
   private var shutdownTask: Task<Void, Never>?
   private var draining: [UUID: Task<Void, Never>] = [:]
   /// The lanes and deadline every call passes.
-  private let gate = RemoteCallGate()
+  private let gate: RemoteCallGate
   public nonisolated let listings = RemoteListings()
   private struct Renewal { let id: UUID; let task: Task<ScanResult, Error>; var consumers: Set<UUID> }
   private var renewals: [String: Renewal] = [:]
@@ -80,8 +80,10 @@ public actor RelayRemoteClient: RemoteLibraryServing, RemoteFileReading, RemoteP
               progress: @escaping @Sendable (String, String?) -> Void = { _, _ in },
               ended: @escaping @Sendable (HostError) async -> Void = { _ in },
               deadline: Duration = RelayRemoteClient.defaultDeadline,
-              listingDeadline: Duration = RelayRemoteClient.defaultListingDeadline) {
+              listingDeadline: Duration = RelayRemoteClient.defaultListingDeadline,
+              clock: any Clock<Duration> = ContinuousClock()) {
     self.kinds = kinds
+    self.gate = RemoteCallGate(clock: clock)
     self.progress = progress
     self.ended = ended
     self.deadline = deadline
@@ -113,14 +115,12 @@ public actor RelayRemoteClient: RemoteLibraryServing, RemoteFileReading, RemoteP
   func list(source: HostSource, path: String, openLibrary: Bool) async throws -> ScanResult {
     guard RemoteFileRules.validSource(source), RemoteFileRules.validPath(path) else { throw HostError("Choose a saved host and enter an absolute remote folder path.") }
     guard !ReaderReservedNames.isReserved(path: path) else { throw HostError("This folder stores comments. Choose a document folder.") }
-    return try await gated(.listings) {
-      try Task.checkCancellation()
-      return try await listDirectory(source: source, path: path, openLibrary: openLibrary)
-    }
+    try Task.checkCancellation()
+    return try await listDirectory(source: source, path: path, openLibrary: openLibrary)
   }
   private func listDirectory(source: HostSource, path: String, openLibrary: Bool = false) async throws -> ScanResult {
     let recheck = rechecks.remove(source.id) != nil
-    let listing = try await call(deadline: listingDeadline) { try await $0.browsing.list(sourceID: source.id, path: path, openLibrary: openLibrary, recheck: recheck) }
+    let listing = try await call(lane: .listings, deadline: listingDeadline) { try await $0.browsing.list(sourceID: source.id, path: path, openLibrary: openLibrary, recheck: recheck) }
     let listingID = listing.id, entries = listing.entries
     guard entries.count <= PreviewLimits.entries else { throw HostError("Invalid remote folder response.") }
     let prefix = path == "/" ? "/" : path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
@@ -273,7 +273,7 @@ public actor RelayRemoteClient: RemoteLibraryServing, RemoteFileReading, RemoteP
     if let value = cache[key], (try? value.0.validate()) != nil { cache[key]?.1 = .now; return value.0 }
     let limit = Int64(PreviewLimits.original(named: entry.name))
     guard entry.size <= limit else { throw HostError("\(entry.name) exceeds the remote viewer limit. Use Export Exact Copy… instead.") }
-    return try await gated(.reads, priority: priority) { try await fetch(photo, entry: entry, key: key, limit: limit) }
+    return try await gated(.reads, priority: priority) { try await self.fetch(photo, entry: entry, key: key, limit: limit) }
   }
   /// Fetches an original straight into a new private folder of this client's cache.
   private func fetch(_ photo: PhotoItem, entry: HostEntry, key: String, limit: Int64) async throws -> AssetFile {
@@ -338,25 +338,7 @@ public actor RelayRemoteClient: RemoteLibraryServing, RemoteFileReading, RemoteP
     } else {
       task = Task {
         try await self.gated(.reads, priority: priority) {
-          try Task.checkCancellation()
-          let cached = await self.previews.read(key)
-          let entry = remote.entry, fingerprint = cached?.fingerprint
-          let value = try await self.listed(photo, entry: entry) { host, listingID in
-            try await host.previews.preview(listingID: listingID, name: entry.name, path: entry.path, pixels: pixels, fingerprint: fingerprint)
-          }
-          try Task.checkCancellation()
-          let result: HostPreview
-          if value.unchanged == true, let cached, value.fingerprint == cached.fingerprint { result = cached }
-          else {
-            guard let image = value.image, image.count <= 4 * 1_024 * 1_024, value.fingerprint != nil else {
-              throw HostError("Remote preview unavailable.")
-            }
-            result = value
-            try await self.previews.write(result, key: key)
-          }
-          self.validatedPreviews[key] = validation
-          if self.validatedPreviews.count > 5_000 { self.validatedPreviews = [key: validation] }
-          return result
+          try await self.makePreview(photo, remote: remote, pixels: pixels, key: key, validation: validation)
         }
       }
       previewFlights[flightKey] = PreviewFlight(task: task, consumers: [consumer])
@@ -369,6 +351,29 @@ public actor RelayRemoteClient: RemoteLibraryServing, RemoteFileReading, RemoteP
         return value
       } catch { finishPreview(flightKey, consumer: consumer); throw error }
     } onCancel: { Task { await self.finishPreview(flightKey, consumer: consumer) } }
+  }
+  /// Makes or renews `photo`'s preview, in its read's lane.
+  private func makePreview(_ photo: PhotoItem, remote: RemoteAssetReference, pixels: Int, key: String,
+                           validation: String) async throws -> HostPreview {
+    try Task.checkCancellation()
+    let cached = await previews.read(key)
+    let entry = remote.entry, fingerprint = cached?.fingerprint
+    let value = try await listed(photo, entry: entry) { host, listingID in
+      try await host.previews.preview(listingID: listingID, name: entry.name, path: entry.path, pixels: pixels, fingerprint: fingerprint)
+    }
+    try Task.checkCancellation()
+    let result: HostPreview
+    if value.unchanged == true, let cached, value.fingerprint == cached.fingerprint { result = cached }
+    else {
+      guard let image = value.image, image.count <= 4 * 1_024 * 1_024, value.fingerprint != nil else {
+        throw HostError("Remote preview unavailable.")
+      }
+      result = value
+      try await previews.write(result, key: key)
+    }
+    validatedPreviews[key] = validation
+    if validatedPreviews.count > 5_000 { validatedPreviews = [key: validation] }
+    return result
   }
   private func finishPreview(_ key: String, consumer: UUID) {
     guard previewFlights[key]?.consumers.remove(consumer) != nil else { return }
@@ -548,25 +553,23 @@ public actor RelayRemoteClient: RemoteLibraryServing, RemoteFileReading, RemoteP
     try? FileManager.default.removeItem(at: cacheRoot)
     await previews.clear()
   }
-  /// Runs `body` once its lane has room, and makes room for the next when it ends, however it ends.
-  private func gated<Value: Sendable>(_ lane: RemoteCallGate.Lane, priority: Int = 0, _ body: () async throws -> Value) async throws -> Value {
-    await gate.enter(lane, priority: priority)
-    do {
-      let value = try await body()
-      await gate.leave(lane)
-      return value
-    } catch { await gate.leave(lane); throw error }
+  /// Runs `body`, a read of several calls, once its lane has room, and makes room for the next when it ends.
+  private func gated<Value: Sendable>(_ lane: RemoteCallGate.Lane, priority: Int = 0,
+                                      _ body: @escaping @Sendable () async throws -> Value) async throws -> Value {
+    try await gate.pass(lane, priority: priority, body)
   }
   /// One call to the session, failing with RelayBar's refusal as it gave it. A change that is cancelled says so, since
   /// some of it may have happened. Every call that reaches a host is bounded by the client's deadline, except a
   /// transfer, which reports its bytes until it ends.
-  func call<Value: Sendable>(bounded: Bool = true, deadline chosen: Duration? = nil, change: Bool = false,
+  func call<Value: Sendable>(bounded: Bool = true, lane: RemoteCallGate.Lane? = nil, deadline chosen: Duration? = nil,
+                             change: Bool = false,
                              _ body: @escaping @MainActor @Sendable (RemoteHost) async throws -> Value) async throws -> Value {
-    try await attempt(bounded: bounded, deadline: chosen, change: change, body).get()
+    try await attempt(bounded: bounded, lane: lane, deadline: chosen, change: change, body).get()
   }
   /// One call to the session, with RelayBar's refusal returned as the typed value it is, so a caller can answer a
   /// reason without a cast. A call RelayBar reports cancelled is this client's own cancellation and is thrown as such.
-  func attempt<Value: Sendable>(bounded: Bool = true, deadline chosen: Duration? = nil, change: Bool = false,
+  func attempt<Value: Sendable>(bounded: Bool = true, lane: RemoteCallGate.Lane? = nil, deadline chosen: Duration? = nil,
+                                change: Bool = false,
                                 _ body: @escaping @MainActor @Sendable (RemoteHost) async throws -> Value)
     async throws -> Result<Value, HostError> {
     guard !stopped else { throw CancellationError() }
@@ -574,7 +577,8 @@ public actor RelayRemoteClient: RemoteLibraryServing, RemoteFileReading, RemoteP
     let host = host
     let outcome: Result<Value, HostError>
     do throws(HostError) {
-      outcome = .success(try await RemoteCallGate.bounded(bounded ? chosen ?? deadline : nil, retire: { await self.retire($0) }) {
+      let limit = bounded ? (after: chosen ?? deadline, failure: HostError(RemoteCallGate.timedOut)) : nil
+      outcome = .success(try await gate.pass(lane, deadline: limit, retire: { await self.retire($0) }) {
         () async throws(HostError) -> Value in try await HostError.across { try await body(host) }
       })
     } catch { outcome = .failure(error) }
