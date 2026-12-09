@@ -14,7 +14,14 @@ private let choiceRead = try! NSRegularExpression(
 /// Where a choice is read on purpose: the document that saves the choices, and the tree and composer that turn them
 /// into placements. The Plugins screen asks the composer, which answers from these. Each entry is a file and the declaration a read sits in.
 private let kernelInputs: Set<String> = [
-  "MobileCore/Stores.swift:*",
+  // The document that saves the choices: its stored choices, the per-host choice the tree reads, setting it,
+  // forgetting a host, and its coding.
+  "MobileCore/Stores.swift:Preferences",
+  "MobileCore/Stores.swift:enabled",
+  "MobileCore/Stores.swift:set",
+  "MobileCore/Stores.swift:forget",
+  "MobileCore/Stores.swift:CodingKeys",
+  "MobileCore/Stores.swift:init",
   // The tree function places each plugin's nodes from its choice.
   "MobileCore/CompositionTree.swift:tree",
   // The Plugins screen's composer reads and writes the choices.
@@ -26,17 +33,18 @@ private let kernelInputs: Set<String> = [
 /// Reads kept until a later step of the plan; must end empty.
 private let notYet: Set<String> = []
 
-/// The declaration a line sits in: the nearest earlier line, indented less, that declares a function, an initialiser
-/// or a lazy property.
+/// The declaration a line sits in: the nearest earlier line, indented less, that declares a function, an initialiser,
+/// a lazy property or a type.
 private func enclosing(_ lines: [Substring], _ index: Int) -> String {
   func indent(_ line: Substring) -> Int { line.prefix { $0 == " " }.count }
   let depth = indent(lines[index])
   for line in lines[..<index].reversed() where indent(line) < depth && !line.trimmingCharacters(in: .whitespaces).isEmpty {
     let text = String(line)
-    for pattern in [#"func\s+(\w+)"#, #"lazy var\s+(\w+)"#, #"\b(init)\("#] {
+    for pattern in [#"func\s+(\w+)"#, #"lazy var\s+(\w+)"#, #"\b(init)\("#, #"\b(?:struct|enum|class|extension)\s+(\w+)"#] {
       if let match = text.range(of: pattern, options: .regularExpression) {
         let found = String(text[match])
-        return found.replacingOccurrences(of: #"^(func|lazy var)\s+|\($"#, with: "", options: .regularExpression)
+        return found.replacingOccurrences(of: #"^(func|lazy var|struct|enum|class|extension)\s+|\($"#, with: "",
+                                          options: .regularExpression)
       }
     }
   }
@@ -58,7 +66,7 @@ private func enclosing(_ lines: [Substring], _ index: Int) -> String {
         choiceRead.firstMatch(in: string, range: NSRange(string.startIndex..., in: string)) != nil
       else { continue }
       let place = relative + ":" + enclosing(lines, index)
-      if kernelInputs.contains(place) || kernelInputs.contains(relative + ":*") || notYet.contains(place) { continue }
+      if kernelInputs.contains(place) || notYet.contains(place) { continue }
       reads.append("\(relative):\(index + 1) in \(enclosing(lines, index)): \(string.trimmingCharacters(in: .whitespaces))")
     }
   }
