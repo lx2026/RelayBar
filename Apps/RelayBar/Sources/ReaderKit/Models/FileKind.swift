@@ -1,5 +1,6 @@
 import PreviewSupport
 import Foundation
+import ReaderCore
 
 /// A subfolder shown as a tile in Icons mode.
 public struct FolderTile: Identifiable, Hashable, Sendable {
@@ -14,32 +15,10 @@ public struct FolderTile: Identifiable, Hashable, Sendable {
 
 extension PhotoItem {
   /// The short kind label shown in chips: the extension in capitals, MD for Markdown and HTML for HTM.
-  public var kindChip: String {
-    let ext = (name as NSString).pathExtension.lowercased()
-    switch ext {
-    case "": return "FILE"
-    case _ where format == .markdown: return "MD"
-    case "htm": return "HTML"
-    case "jpeg": return "JPG"
-    default: return String(ext.uppercased().prefix(5))
-    }
-  }
+  public var kindChip: String { BuiltInKinds.catalog.chip(forName: name, kind: kind) }
 
   /// The kind in words, as the details rail's last line gives it.
-  public var kindDescription: String {
-    switch format.viewer {
-    case .image: return "\(kindChip) image"
-    case .video: return "\(kindChip) video"
-    case .page:
-      switch format {
-      case .markdown: return "Markdown document"
-      case .html: return "HTML document"
-      case .text: return "\(kindChip) text"
-      default: return "\(kindChip) file"
-      }
-    case .pdf: return "\(kindChip) file"
-    }
-  }
+  public var kindDescription: String { format.definition.words(kindChip) }
 }
 
 extension FileTypeFilter {

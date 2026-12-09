@@ -32,5 +32,5 @@ final class ViewerChoiceTests: XCTestCase {
     }
   }
 
-  static let expectedSites = 15
+  static let expectedSites = 14
 }

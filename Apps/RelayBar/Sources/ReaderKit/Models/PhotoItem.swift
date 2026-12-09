@@ -1,5 +1,6 @@
 import PreviewSupport
 import Foundation
+import ReaderCore
 
 public enum PhotoFormat: String, Codable, CaseIterable, Sendable {
   case jpeg = "JPEG"
@@ -14,40 +15,42 @@ public enum PhotoFormat: String, Codable, CaseIterable, Sendable {
   case file = "File"
   case pdf = "PDF"
 
-  /// The viewer that shows a file of this format: decided here, and switched over wherever the reader differs by it.
-  public var viewer: ReaderViewer {
+  /// The kind this format is, in the catalog of built-in kinds every answer below is read from.
+  public var kind: FileKindID {
     switch self {
-    case .jpeg, .png, .additionalImage: .image
-    case .mp4, .mov, .m4v: .video
-    case .markdown, .html, .text, .file: .page
-    case .pdf: .pdf
+    case .jpeg, .png, .additionalImage: "image"
+    case .mp4, .mov, .m4v: "video"
+    case .markdown: "markdown"
+    case .html: "html"
+    case .text: "text"
+    case .file: .file
+    case .pdf: "pdf"
     }
   }
+  public var definition: FileKindDefinition { BuiltInKinds.catalog.definition(kind) }
+
+  /// The viewer that shows a file of this format, as its kind declares; switched over wherever the reader differs by it.
+  public var viewer: ReaderViewer { ReaderViewer(definition.viewer) ?? .page }
   public var isVideo: Bool { viewer == .video }
   public var isImage: Bool { viewer == .image }
   public var isMedia: Bool { isImage || isVideo }
-  public var symbol: String {
-    isVideo ? "play.rectangle" : isImage ? "photo" : self == .html ? "globe" : self == .file ? "doc"
-      : self == .pdf ? "doc.richtext" : "doc.text"
-  }
+  public var symbol: String { definition.symbol }
 
+  /// A file a scan finds as media, or as a Markdown or HTML document; nil for one only listed among the others.
   public init?(pathExtension: String) {
     let ext = pathExtension.lowercased()
-    if PreviewFileTypes.coreImages.contains(ext) { self = ext == "png" ? .png : .jpeg }
-    else if PreviewFileTypes.additionalImages.contains(ext) { self = .additionalImage }
-    else if PreviewFileTypes.video.contains(ext), let video = Self(rawValue: ext.uppercased()) { self = video }
-    else if PreviewFileTypes.markdown.contains(ext) { self = .markdown }
-    else if PreviewFileTypes.html.contains(ext) { self = .html }
-    else { return nil }
+    guard let kind = BuiltInKinds.catalog.scannedKind(forExtension: ext, extendedImages: true) else { return nil }
+    self.init(rawValue: BuiltInKinds.catalog.definition(kind).typeName(ext))
   }
 
-  public static let textExtensions = PreviewFileTypes.text.union(PreviewFileTypes.json).union(PreviewFileTypes.table)
+  public static let textExtensions = BuiltInKinds.text.extensions
 
   /// A file that is not media: a PDF is its own format, as a listed file beside the media, never paired with them.
   public static func browsing(pathExtension: String) -> Self {
     if let format = Self(pathExtension: pathExtension) { return format }
-    if PreviewFileTypes.pdf.contains(pathExtension.lowercased()) { return .pdf }
-    return textExtensions.contains(pathExtension.lowercased()) ? .text : .file
+    let ext = pathExtension.lowercased()
+    let kind = BuiltInKinds.catalog.kind(forExtension: ext, extendedImages: true)
+    return Self(rawValue: BuiltInKinds.catalog.definition(kind).typeName(ext)) ?? .file
   }
 }
 
@@ -85,6 +88,8 @@ public struct PhotoItem: Identifiable, Hashable, Sendable {
   public var fileIdentifier: String? { info.value.fileIdentifier }
   var searchName: SearchMatching.Candidate { info.value.searchName }
   public internal(set) var format: PhotoFormat
+  /// What the file is, as the catalog of kinds names it.
+  public var kind: FileKindID { format.kind }
   public var companions: [AssetFile]
   /// The first JSON supplies the generation summary; every companion remains in the group.
   public var sidecar: AssetFile? { companions.first { $0.url.pathExtension.lowercased() == "json" } }
@@ -193,14 +198,16 @@ public enum FileTypeFilter: String, CaseIterable, Identifiable, Sendable {
   case other = "Other files"
 
   public var id: String { rawValue }
-  public func includes(_ format: PhotoFormat) -> Bool {
+  /// The group of kinds it shows; nil for every file.
+  public var group: FileTypeGroup? {
     switch self {
-    case .all: true
-    case .images: format.isImage
-    case .videos: format.isVideo
-    case .documents: format == .markdown || format == .html || format == .text
-    // A PDF was another file before it had a viewer of its own, and it stays with them.
-    case .other: format == .file || format == .pdf
+    case .all: nil
+    case .images: .images
+    case .videos: .videos
+    case .documents: .documents
+    // A PDF was another file before it had a viewer of its own, and its kind stays in this group.
+    case .other: .other
     }
   }
+  public func includes(_ format: PhotoFormat) -> Bool { group.map { format.definition.group == $0 } ?? true }
 }
