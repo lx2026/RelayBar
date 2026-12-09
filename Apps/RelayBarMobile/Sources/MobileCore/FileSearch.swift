@@ -1,7 +1,9 @@
+import AssetGrouping
 import DocumentReview
 import Composition
 import Foundation
 import PreviewSupport
+import ReaderCore
 import RelayTransport
 
 
@@ -38,7 +40,8 @@ enum NameMatcher {
     }
   }
 
-  /// Titles, recency and document text are keyed by a path's bytes: two folders whose names differ only in Unicode
+  /// `bodies` hold only text read for the file as it is listed now, from the source that reads it (`NameIndex` checks
+  /// both before it asks). Titles, recency and text are keyed by a path's bytes: two folders whose names differ only in Unicode
   /// spelling are two places on the host and each keeps its own text. Hits are keyed by `String`: a hit's id is its
   /// path, which takes the two spellings as one, so the better ranked stands for both, as before item 10, until a
   /// file's identity is byte-exact everywhere.
@@ -63,7 +66,7 @@ enum NameMatcher {
       }
       var found: SearchTextMatch.Found?
       if nameTier == nil {
-        if let body = bodies[key], let stamp = item.entry.stamp, body.stamp == stamp.searchStamp {
+        if let body = bodies[key] {
           if title == nil { missing = SearchMatching.missingWords(query, in: [prepared.name, prepared.path]) }
           found = body.match(missing)
         }
@@ -95,15 +98,25 @@ enum NameMatcher {
   }
 }
 
-/// A document's text as saved beside a place's names. In memory it is held in the shared `KeyedSearchTextCache`, under
-/// the file's stamp written as `FileStamp.searchStamp`.
+/// A file's text as saved beside a place's names, in the shape build 44 saved a document's text. In memory it is held in
+/// the shared `KeyedSearchTextCache`, under the stamp its source gives (for a document, the file's stamp written as
+/// `FileStamp.searchStamp`).
 struct IndexedBody: Codable, Sendable {
-  /// The source every document's text is cached under.
+  /// The source a text saved without one was read by: every text build 44 saved was a document's.
   static let source = "text"
   let stamp: FileStamp
   let text: String
   /// The text as the cache keeps it.
   var entry: KeyedSearchTextCache<PathKey>.Entry { .init(stamp: stamp.searchStamp, source: Self.source, text: text, compact: false) }
+}
+
+/// A file's text as a source read it, before it is folded for search.
+struct ReadText: Sendable {
+  let stamp: String
+  let source: String
+  let text: String
+  /// The text as the cache keeps it.
+  var entry: KeyedSearchTextCache<PathKey>.Entry { .init(stamp: stamp, source: source, text: text, compact: false) }
 }
 
 extension FileStamp {
@@ -163,11 +176,21 @@ package actor NameIndex {
       try values.encodeIfPresent(finished, forKey: .finished)
     }
   }
-  /// A document's text as saved: a list, for the same reason. A cache in the earlier shape, a dictionary keyed by path,
-  /// does not decode and the text is read again.
+  /// A file's text as saved: a list, for the same reason. A cache in the earlier shape, a dictionary keyed by path,
+  /// does not decode and the text is read again. A document's text is saved as build 44 saved it; text another source
+  /// read also names its source and the stamp that source gives, keys build 44 did not write and ignores.
   private struct SavedBody: Codable {
     let path: String
     let body: IndexedBody
+    var source: String?
+    var textStamp: String?
+  }
+  /// What a file's text must be for search to use it, as the last choice of what to read made it: the source that
+  /// reads the file and the stamp that source gives it as listed.
+  private struct Expected {
+    let source: String
+    let stamp: String
+    let file: FileStamp
   }
 
   package static let limitNotice = "Limit reached. Pin a deeper folder to search it."
@@ -181,16 +204,30 @@ package actor NameIndex {
   private let identity: String
   private let fileLimit: Int
   private let folderLimit: Int
-  /// Documents' text and its folding, kept as read (`IndexedBody.entry`), uncompressed. The index chooses which
-  /// documents it keeps, so the cache has no bound of its own.
+  /// Files' text and its folding, kept as read (`ReadText.entry`), uncompressed. The index chooses which files it keeps,
+  /// so the cache has no bound of its own.
   private let bodies = KeyedSearchTextCache<PathKey>(limit: .max)
   private var textPending = true
   private var textLimited = false
+  /// Per source: at most this many files' text, and this many bytes read.
   private let documentLimit: Int
   private let byteLimit: Int
-  /// Folds a document's text for search. It runs in the task that read the document, never on the index, so a query
-  /// is answered while a large document is folded; tests pass a fold that waits to pin that.
-  private let fold: @Sendable (IndexedBody) -> KeyedSearchTextCache<PathKey>.Entry
+  /// The text sources the realm's features give to `ReaderKeys.SearchTextSources`, in order: a file is read by the
+  /// first that reads it, as RelayBar's library search reads. The index names none of them.
+  private var sources: [SearchTextSourceContribution]
+  /// The kinds of the place's files, for each file as the sources see it.
+  private let kinds: PlaceKinds
+  private let access: HostSearchAccess
+  private var expected: [PathKey: Expected] = [:]
+  /// Files whose text could be read only in part: matched, never saved, and read again on the next pass.
+  private var incomplete: Set<PathKey> = []
+  /// Changes whenever a kept text or what a file's text must be changes; the texts a query matches are copied once per
+  /// change, not once per query.
+  private var textGeneration = 0
+  private var searchable: (generation: Int, bodies: [PathKey: KeyedSearchTextCache<PathKey>.Entry])?
+  /// Folds a file's text for search. It runs in the task that read the file, never on the index, so a query is
+  /// answered while a large document is folded; tests pass a fold that waits to pin that.
+  private let fold: @Sendable (ReadText) -> KeyedSearchTextCache<PathKey>.Entry
   private var trees: [PathKey: Tree] = [:]
   private var candidates: [PathKey: [PathKey: [NameMatcher.Candidate]]] = [:]
 
@@ -214,10 +251,14 @@ package actor NameIndex {
 
   init(
     files: any RemoteFiles, directory: URL, profile: Profile, fingerprint: String, home: String,
-    pins: [String], fileLimit: Int = 20_000, folderLimit: Int = 3_000, documentLimit: Int = 2_000, byteLimit: Int = 32 << 20,
-    fold: @escaping @Sendable (IndexedBody) -> KeyedSearchTextCache<PathKey>.Entry = { $0.entry }
+    pins: [String], sources: [SearchTextSourceContribution], kinds: PlaceKinds, fileLimit: Int = 20_000,
+    folderLimit: Int = 3_000, documentLimit: Int = 2_000, byteLimit: Int = 32 << 20,
+    fold: @escaping @Sendable (ReadText) -> KeyedSearchTextCache<PathKey>.Entry = { $0.entry }
   ) {
     self.files = files
+    self.sources = sources.sorted { $0.order < $1.order }
+    self.kinds = kinds
+    access = HostSearchAccess(files: files)
     profileID = profile.id
     self.directory = directory.appending(path: profile.id.uuidString)
     identity = Self.hash(profile.account + "\u{0}" + fingerprint)
@@ -268,10 +309,16 @@ package actor NameIndex {
         (try? JSONDecoder().decode(Tree.self, from: Data(contentsOf: url))) ?? Tree(pending: [root])
       if let data = try? Data(contentsOf: url.appendingPathExtension("text")),
          let saved = try? PropertyListDecoder().decode([SavedBody].self, from: data) {
-        for item in saved where bodies.peek(item.path.pathKey) == nil { bodies.store(item.path.pathKey, item.body.entry, unlessCancelled: false) }
+        for item in saved where bodies.peek(item.path.pathKey) == nil {
+          let text = ReadText(stamp: item.textStamp ?? item.body.stamp.searchStamp, source: item.source ?? IndexedBody.source,
+                              text: item.body.text)
+          bodies.store(item.path.pathKey, text.entry, unlessCancelled: false)
+        }
       }
-      if tree.textVersion == nil || tree.finished.map({ now.timeIntervalSince($0) >= 900 }) == true {
-        tree.textVersion = 1
+      // Version 2 lists every file's stamp, which a source other than documents needs; a place listed before is listed
+      // again, keeping its names and documents' text meanwhile.
+      if tree.textVersion != Self.textVersion || tree.finished.map({ now.timeIntervalSince($0) >= 900 }) == true {
+        tree.textVersion = Self.textVersion
         tree.pending = [root]
         tree.refreshing = true
         tree.finished = nil
@@ -280,7 +327,22 @@ package actor NameIndex {
       trees[root.pathKey] = tree
       for (folder, entries) in tree.folders { prepareNames(entries, root: root, folder: String(decoding: folder.bytes, as: UTF8.self)) }
     }
+    // What each file's text is to be, so text saved before is searched from the first query.
+    _ = choose()
     if !deferred { start() }
+  }
+
+  private static let textVersion = 2
+
+  /// The realm's text sources changed, as a plugin came or went: text no source reads any more is not searched from
+  /// now on, and what a new source reads is read.
+  func update(sources: [SearchTextSourceContribution]) {
+    guard !stopped else { return }
+    self.sources = sources.sorted { $0.order < $1.order }
+    _ = choose()
+    textPending = true
+    revision += 1
+    if requested { start() }
   }
 
   private func start() {
@@ -427,73 +489,130 @@ package actor NameIndex {
     }
   }
 
-  /// Choose once across overlapping places so the file and byte limits apply to the host.
-  private func indexBodies() async {
-    textPending = false
-    var candidates: [PathKey: FileStamp] = [:]
+  /// Each file as the text sources see it, the source that reads it and what its text must be; within each source,
+  /// the newest files first, up to its file and byte limits. Chosen once across overlapping places, so the limits
+  /// apply to the host. Sets `expected` and `textLimited`; gives the chosen files in reading order.
+  private func choose() -> [(key: PathKey, source: Int, file: SearchFile)] {
+    textGeneration += 1
+    expected.removeAll(keepingCapacity: true)
+    textLimited = false
+    guard !sources.isEmpty else { return [] }
+    typealias Candidate = (key: PathKey, file: SearchFile, cost: Int64, modified: UInt32)
+    var bySource = [[Candidate]](repeating: [], count: sources.count)
+    var seen = Set<PathKey>()
+    let media = kinds.mediaExtensions
+    let host = profileID.uuidString
     for tree in trees.values {
-      for (folder, names) in tree.folders {
-        for entry in names {
-          guard let stamp = entry.stamp, let size = stamp.size, stamp.modified != nil,
-                size <= PreviewLimits.companionBytes else { continue }
-          let folder = String(decoding: folder.bytes, as: UTF8.self)
-          candidates[(folder as NSString).appendingPathComponent(entry.name).pathKey] = stamp
+      for (folderKey, names) in tree.folders {
+        let folder = String(decoding: folderKey.bytes, as: UTF8.self)
+        func viewerFile(_ entry: IndexedName, _ stamp: FileStamp) -> (PathKey, ViewerFile) {
+          let path = (folder as NSString).appendingPathComponent(entry.name)
+          return (path.pathKey, ViewerFile(
+            id: path, name: entry.name, kind: kinds.facts(forName: entry.name).id, place: .host(source: host, path: path),
+            size: Int64(clamping: stamp.size ?? 0), modified: stamp.modified.map { Date(timeIntervalSince1970: TimeInterval($0)) },
+            stamp: stamp.searchStamp))
+        }
+        // An image's or a video's companions, as the folder's list shows them.
+        let fileNames = names.lazy.filter { !$0.directory }.map(\.name)
+        let owners = fileNames.filter { AssetCompanionNames.isMedia($0, media: media) }
+        var groups: [String: [String]] = [:], companions = Set<PathKey>(), byName: [PathKey: IndexedName] = [:]
+        if !owners.isEmpty {
+          groups = AssetCompanionNames.groups(media: Array(owners), files: Array(fileNames))
+          companions = Set(groups.values.joined().map(\.pathKey))
+          for entry in names where !entry.directory { byName[entry.name.pathKey] = entry }
+        }
+        for entry in names where !entry.directory {
+          guard let stamp = entry.stamp, stamp.size != nil, let modified = stamp.modified else { continue }
+          let (key, file) = viewerFile(entry, stamp)
+          guard seen.insert(key).inserted else { continue }
+          let own = groups[entry.name]?.compactMap { name in
+            byName[name.pathKey].flatMap { companion in companion.stamp.map { viewerFile(companion, $0).1 } }
+          } ?? []
+          let searched = SearchFile(file: file, isCompanion: companions.contains(entry.name.pathKey), companions: own)
+          guard let index = sources.firstIndex(where: { $0.reads(searched) }) else { continue }
+          bySource[index].append((key, searched, sources[index].cost(searched), modified))
         }
       }
     }
-    let order = candidates.keys.sorted {
-      let a = candidates[$0]?.modified ?? 0, b = candidates[$1]?.modified ?? 0
-      return a == b ? $0.bytes.lexicographicallyPrecedes($1.bytes) : a > b
+    var chosen: [(key: PathKey, source: Int, file: SearchFile)] = []
+    for (index, candidates) in bySource.enumerated() {
+      let source = sources[index]
+      let ordered = candidates.sorted {
+        $0.modified == $1.modified ? $0.key.bytes.lexicographicallyPrecedes($1.key.bytes) : $0.modified > $1.modified
+      }
+      var remaining = Int64(byteLimit), count = 0
+      for candidate in ordered {
+        guard candidate.cost <= remaining, count < documentLimit,
+              let stamp = FileStamp(searchStamp: candidate.file.file.stamp) else { continue }
+        count += 1
+        remaining -= candidate.cost
+        expected[candidate.key] = Expected(source: source.id, stamp: source.stamp(candidate.file), file: stamp)
+        chosen.append((candidate.key, index, candidate.file))
+      }
+      if count < candidates.count { textLimited = true }
     }
-    var remaining = byteLimit
-    var selected: [PathKey: FileStamp] = [:]
-    var pending: [String] = []
-    for key in order {
-      guard let stamp = candidates[key], let size = stamp.size, size <= remaining,
-            selected.count < documentLimit else { continue }
-      selected[key] = stamp
-      remaining -= Int(size)
-      if bodies.peek(key)?.stamp != stamp.searchStamp { pending.append(String(decoding: key.bytes, as: UTF8.self)) }
-    }
-    textLimited = selected.count < candidates.count
+    return chosen
+  }
+
+  /// Whether the text kept for `key` is the text search may use now.
+  private func isCurrent(_ key: PathKey, _ body: KeyedSearchTextCache<PathKey>.Entry) -> Bool {
+    guard let expected = expected[key] else { return false }
+    return expected.source == body.source && expected.stamp == body.stamp
+  }
+
+  private func indexBodies() async {
+    textPending = false
+    let chosen = choose()
     let oldCount = bodies.count
-    bodies.removeAll { key, body in selected[key]?.searchStamp != body.stamp }
+    bodies.removeAll { key, body in !isCurrent(key, body) }
+    textGeneration += 1
+    incomplete = incomplete.filter { expected[$0] != nil }
+    let pending = chosen.filter { bodies.peek($0.key) == nil || incomplete.contains($0.key) }
     guard !pending.isEmpty || bodies.count != oldCount else { return }
     defer {
       // Store each path under the deepest owning place. Unpinning deletes that place's cache.
       var groups: [PathKey: [SavedBody]] = [:]
       let deepest = roots.sorted { $0.utf8.count > $1.utf8.count }
-      for (key, body) in bodies.snapshot {
+      for (key, body) in bodies.snapshot where !incomplete.contains(key) {
         let path = String(decoding: key.bytes, as: UTF8.self)
-        if let root = deepest.first(where: { path.isPath(inside: $0) }), let stamp = FileStamp(searchStamp: body.stamp) {
-          groups[root.pathKey, default: []].append(SavedBody(path: path, body: IndexedBody(stamp: stamp, text: body.text)))
+        guard let expected = expected[key], let root = deepest.first(where: { path.isPath(inside: $0) }) else { continue }
+        var saved = SavedBody(path: path, body: IndexedBody(stamp: expected.file, text: body.text))
+        if body.source != IndexedBody.source || body.stamp != expected.file.searchStamp {
+          saved.source = body.source
+          saved.textStamp = body.stamp
         }
+        groups[root.pathKey, default: []].append(saved)
       }
       for root in roots {
         try? PropertyListEncoder().encode(groups[root.pathKey] ?? []).write(to: url(root).appendingPathExtension("text"), options: .atomic)
       }
     }
+    let access = access
     for start in stride(from: 0, to: pending.count, by: 4) {
       guard !Task.isCancelled, !textPending else { return }
-      // Each document's text is folded in its own task, as it is read, so the index keeps answering queries.
-      await withTaskGroup(of: (String, KeyedSearchTextCache<PathKey>.Entry?).self) { group in
-        for path in pending[start..<min(start + 4, pending.count)] {
-          guard let stamp = selected[path.pathKey] else { continue }
-          group.addTask { [files, fold] in
+      // Each file's text is folded in its own task, as it is read, so the index keeps answering queries.
+      await withTaskGroup(of: (PathKey, KeyedSearchTextCache<PathKey>.Entry?, Bool).self) { group in
+        for item in pending[start..<min(start + 4, pending.count)] {
+          guard let stamp = expected[item.key]?.stamp else { continue }
+          let source = sources[item.source]
+          group.addTask { [fold] in
             do {
               try await self.yieldToPages()
-              guard try await files.resolve(path).isSamePath(path) else { return (path, nil) }
-              let data = try await Self.$walker.withValue(self) {
-                try await files.read(path, limit: PreviewLimits.companionBytes)
-              }
-              guard stamp.size == UInt64(data.count), try await files.stat(path) == stamp else { return (path, nil) }
-              let text = data.contains(0) ? "" : String(data: data, encoding: .utf8) ?? ""
-              return (path, fold(IndexedBody(stamp: stamp, text: text)))
-            } catch { return (path, nil) }
+              let result = try await Self.$walker.withValue(self) { try await source.read(item.file, access) }
+              let read = result ?? SearchTextResult(text: "")
+              return (item.key, fold(ReadText(stamp: stamp, source: source.id, text: read.text)), read.isComplete)
+            } catch { return (item.key, nil, false) }
           }
         }
-        for await (path, entry) in group {
-          if let entry { bodies.store(path.pathKey, entry, unlessCancelled: false) } else { bodies.remove(path.pathKey) }
+        for await (key, entry, complete) in group {
+          textGeneration += 1
+          if let entry {
+            bodies.store(key, entry, unlessCancelled: false)
+            if complete { incomplete.remove(key) } else { incomplete.insert(key) }
+          } else {
+            bodies.remove(key)
+            incomplete.remove(key)
+          }
         }
       }
       revision += 1
@@ -596,9 +715,26 @@ package actor NameIndex {
         }
         tree.files += 1
       }
-      let ext = (row.name as NSString).pathExtension.lowercased()
-      let indexable = !row.stamp.directory && !row.symbolicLink && SearchTextMatch.extensions.contains(ext)
-      entries.append(.init(name: row.name, directory: row.stamp.directory, modified: row.stamp.modified, stamp: indexable ? row.stamp : nil))
+      // Every file keeps its stamp: a text source decides what it reads, and its text is read again when it changes.
+      let readable = !row.stamp.directory && !row.symbolicLink
+      entries.append(.init(name: row.name, directory: row.stamp.directory, modified: row.stamp.modified, stamp: readable ? row.stamp : nil))
+    }
+    // A file changed here is not searched by its text until that is chosen again; nor is the text of a file read with
+    // the files beside it (an image's companions), whose stamp is not its own, once any file here was added, removed
+    // or changed. A document whose own stamp is unchanged keeps its text.
+    func files(_ names: [IndexedName]) -> [PathKey: FileStamp?] {
+      Dictionary(names.lazy.filter { !$0.directory }.map { ($0.name.pathKey, $0.stamp) }, uniquingKeysWith: { first, _ in first })
+    }
+    let before = files(old), after = files(entries)
+    if before != after {
+      for name in Set(before.keys).union(after.keys) {
+        let key = (folder as NSString).appendingPathComponent(String(decoding: name.bytes, as: UTF8.self)).pathKey
+        guard let kept = expected[key] else { continue }
+        if before[name] != after[name] || kept.stamp != kept.file.searchStamp {
+          expected[key] = nil
+          textGeneration += 1
+        }
+      }
     }
     for entry in entries where entry.directory {
       let child = (folder as NSString).appendingPathComponent(entry.name)
@@ -648,9 +784,17 @@ package actor NameIndex {
         : trees.values.contains(where: \.limited) ? Self.limitNotice : nil
     let current = revision
     let hits = await Self.match(query, visits: visits.filter { $0.profile == profileID }, groups: roots.flatMap { candidates[$0.pathKey]?.values.map { $0 } ?? [] },
-      // One copy of the texts per query, as the index held them when it was asked.
-      bodies: Dictionary(bodies.snapshot, uniquingKeysWith: { first, _ in first }))
+      bodies: searchableBodies())
     return (current, hits, status)
+  }
+
+  /// The texts as the index holds them when asked, each read for the file as listed now by the source that reads it
+  /// now: one copy, made again only once they change.
+  private func searchableBodies() -> [PathKey: KeyedSearchTextCache<PathKey>.Entry] {
+    if let searchable, searchable.generation == textGeneration { return searchable.bodies }
+    let made = Dictionary(bodies.snapshot.filter { isCurrent($0.key, $0.entry) }, uniquingKeysWith: { first, _ in first })
+    searchable = (textGeneration, made)
+    return made
   }
 
   @concurrent private static func match(
@@ -691,6 +835,13 @@ struct SearchFilesFeature: Feature {
   @Declared(MobileDeclarations.SavesData.self) var saving
   @Need(SessionFiles.self) var source
   @Constant var pins: PreferenceStore<[String: Identity]>
+  /// The kinds of the mounted plugins, with the additions and kinds the realm's plugins declare on.
+  @Constant var kinds: KindCatalog
+  @Declared(ReaderDeclarations.KindAdditions.self) var additions
+  @Declared(ReaderDeclarations.Kinds.self) var placedKinds
+  /// What the index reads besides names: every text source the realm's features give, the same key RelayBar's library
+  /// search reads. File Search names none of them.
+  @Collect(ReaderKeys.SearchTextSources.self) var sources
   @Offer(FileSearch.self) var search
   @Offer(Files.self) var files
   func run(_ context: FeatureContext) async throws {
@@ -711,10 +862,18 @@ struct SearchFilesFeature: Feature {
     }
     let index = NameIndex(
       files: source, directory: directory, profile: profile,
-      fingerprint: fingerprint, home: base, pins: pinned.isEmpty ? [] : places)
+      fingerprint: fingerprint, home: base, pins: pinned.isEmpty ? [] : places, sources: sources.entries,
+      kinds: PlaceKinds(kinds, additionsOn: Set(additions), kindsOn: Set(placedKinds)))
     try context.checkActive()
     try context.effect("File name index") { await index.stop() }
     await index.prepare(deferred: !saving.isEmpty)
+    // A source coming or going (a plugin switched for this host) reaches the index in the order it happened.
+    let (changes, sent) = AsyncStream.makeStream(of: [SearchTextSourceContribution].self, bufferingPolicy: .bufferingNewest(1))
+    let observation = sources.observe { sent.yield($0.map(\.value)) }
+    try context.effect("Search text sources", cancel: { observation.cancel(); sent.finish() }) {}
+    try context.task("Search text sources") {
+      for await entries in changes { await index.update(sources: entries) }
+    }
     try context.checkActive()
     search.set(index)
     func observing(_ base: some RemoteFiles) -> any RemoteFiles {

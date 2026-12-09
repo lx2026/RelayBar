@@ -9,12 +9,13 @@ package enum PromptSearchSettings: PluginSettingsKey {
 }
 
 extension Plugin {
-  /// Prompt Search on mobile: the shared definition, with the node that keeps an opened image's prompt text, which
-  /// `prompt:` in Go to finds.
+  /// Prompt Search on mobile: the shared definition, with the node that gives File Search each image's companions' text
+  /// on the host (ReaderCore's `PromptText.hostSource`, as RelayBar's library search reads on a host) and keeps an
+  /// opened image's prompt text, which `prompt:` in Go to finds.
   package static let promptSearch = SharedPlugins.promptSearch.adding(settings: [PromptSearchSettings.self], nodes: [
     .at(MobileSites.HostLocations.self) { place in
       guard let host = place.host else { return [] }
-      return [FeatureNode("prompt-search") { PromptSearchFeature(host: host.id, preferences: place.preferences) }]
+      return [FeatureNode("prompt-search") { PromptSearchFeature(host: host.id, preferences: place.preferences, kinds: place.kinds) }]
     }
   ])
 }

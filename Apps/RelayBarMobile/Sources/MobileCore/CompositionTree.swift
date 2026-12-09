@@ -466,7 +466,8 @@ struct ReaderFeature: Feature {
             NetworkAccess.self, Pages.self, Formats.self, PreviewFormats.self, HTMLScripts.self,
             Session.self, SessionFiles.self, FileSearch.self, Files.self, Readers.self,
             AuthenticationPort.self, Sections.self,
-            Locations.self, ReaderKeys.FileActions.self, ThumbnailLimit.self, DocumentObservers.self,
+            Locations.self, ReaderKeys.FileActions.self, ReaderKeys.SearchTextSources.self, ThumbnailLimit.self,
+            DocumentObservers.self,
             WebRoutes.self, WebUpstream.self, PinnedServices.self, ServiceLabellers.self,
           ]
         ) {

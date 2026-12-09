@@ -173,9 +173,15 @@ struct PromptSearchFeature: Feature {
   }
   let host: UUID
   @Constant var preferences: PreferenceStore<Preferences>
+  /// The kinds of the mounted plugins: which files are images and videos.
+  @Constant var kinds: KindCatalog
   @Contribute(Locations.self) var locations
   @Contribute(DocumentObservers.self) var observers
+  @Contribute(ReaderKeys.SearchTextSources.self) var search
   func run(_ context: FeatureContext) async throws {
+    // File Search reads each image's companions on the host through the source RelayBar's library search reads there.
+    let source = PromptText.hostSource(kinds: kinds) { read in try await context.ownedSearchRead(read) }
+    try search.add(source, order: source.order)
     try observers.add(
       .init(id: "image-prompt") { doc, preferences in
         guard Self.recordsPrompt(doc) else { return }
