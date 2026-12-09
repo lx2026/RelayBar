@@ -214,13 +214,12 @@ gallery board contributions.
 
 Where this differs from the design, and why:
 
-- **Contributions (R1).** `feat/plugin-kernel` had no commits when this was built, so ReaderCore's keys conform to
-  `ReaderContributionKey` and are collected by `ReaderContributions`, both in `ReaderContributions.swift` and nowhere
-  else. The collector keeps an entry while its feature runs and refuses a second entry of one id, as §0 asks. When the
-  kernel lands, that file becomes a thin alias of its key and port.
+- **Contributions (R1).** `feat/plugin-kernel` had no commits when this was built, so ReaderCore's keys conformed to
+  `ReaderContributionKey` and were collected by a stand-in, `ReaderContributions`. At the merge of the kernel branch
+  the stand-in went and `ReaderKeys` became the kernel's contribution keys (see "After the merge" below).
 - **`KindCatalog` is an immutable `Sendable` class, not a `@MainActor` `ObservableObject`.** `PhotoFormat` is asked
-  from listing and scanning work off the main actor, so the catalog must answer from any thread. A catalog that
-  follows runtime contributions is made from `ReaderContributions.entries`.
+  from listing and scanning work off the main actor, so the catalog must answer from any thread. It is made from the
+  mounted plugins' static kinds and additions.
 - **`FileKindDefinition.title`** is added: mobile's registrations have titles ("Json", "PDF") that are neither a
   Settings row nor the Type row.
 - **`ViewerContext.find` is `any ViewerFindHost`**, a one-method protocol, because the shared `FindController` (§6.1)
@@ -350,9 +349,8 @@ they are (`ContractAdapterTests` on the Mac, `MobileContractAdapterTests` on mob
 
 - Search source: `SearchFile` carries archived and companion state, its companions and a group stamp;
   `SearchTextResult` keeps `isComplete`; `SearchTextAccess` reads bytes, text and a host's companion text through the
-  app; a source may give a batch reader made once per search. Document text and Prompt Search are written as sources;
-  their `reads` match today's features on the same files, and their text and completeness match today's reads,
-  including an incomplete host read.
+  app; a source may give a batch reader made once per search. Document text and Prompt Search were written as
+  sources here first; since the merge the app's own sources are the ones checked (see "After the merge" below).
 - Details section: content is blocks (prompt boxes, rows, files to open, disclosures) with an optional Copy text, read
   from `FileMetadata`, which the app's metadata helper fills once per file. Generation (JSON and embedded, with their
   titles) and Sidecar are written as sections.
@@ -403,6 +401,99 @@ Production Swift lines at `a974c4d` and now: RelayBar 36,409 → 36,550; mobile 
 
 Unproven here: the installed app, the interface check, the mobile UI tests on a simulator and a device, and the live
 host. None was run, as this part changes nothing a person sees; the owner's install and interface check cover them.
+
+## Work item 5, after the merge: one set of extension points
+
+Branch `merge/plugin-kernel`, made from `refactor/unify-reader-plugins` at `8e6d4d5`.
+
+### Part 1: the kernel branch picked
+
+The ten commits `1f25eb1..feat/plugin-kernel` picked in order with their messages: `cc0edd1`, `7d6f221`, `4b2b686`,
+`ff62122`, `6bb657b`, `923bdaf`, `4f52233`, `97bfed4`, `0d4a4f7`, `2591608`. Each conflict kept both sides:
+
+- `ReaderComposition` init: the kernel's `init(runtime:at:)` and subtree mount, plus this branch's `plugins:` input and
+  catalog; the kernel's private `plugins: PluginChoices` is named `pluginChoices`, beside the public `plugins`.
+- `ReaderWindow`, `RelayBarComposition`, `ReaderTestHost`: the kernel's runtime, path, `preferences:` and choices
+  publisher, plus this branch's `plugins:` (the test host's defaulting to the built-in plugins).
+- `ReaderPreferences.validate()`: the kernel's loop over plugin settings' owners with this branch's rules (every limit
+  above zero, a kind this build does not have kept as written, a known kind capped). `BuiltInKindsTests` reads the
+  saved document; a 0-byte limit for an unknown kind equals its default and is not stored, which the test now says.
+- Mobile `ReaderScreen`: this branch's bar control (`barControl`, `.pin`) drawing the kernel's file action entries.
+- `LibraryStore+Search`: this branch's split by place (`searchSources(remote:reviewLibrary:)`) reading the kernel's
+  search service.
+- `ReaderMediaFeatures`: the kernel's metadata sources lookup with this branch's `isImage` from the kind.
+- `LibraryStore`: the kernel's plugin choices publisher driving this branch's `activeAdditions` from the catalog, in
+  place of the kernel's More Image Formats port observation (the addition is the catalog's).
+- This record: the kernel's items 1 and 2 first, then item 5.
+
+After the last pick: `./scripts/test.sh all` exit 0; parity 61 rows, 0 to fix; both golden tests pass and
+`git diff 8e6d4d5 -- '*/Tests/Golden'` is empty; RelayBar Release and the mobile app for the iOS Simulator SDK both
+`BUILD SUCCEEDED`.
+
+### Part 2: one key per extension point
+
+`ReaderContributions.swift` now holds only an `add(_:order:)` for an entry whose id is an open identifier; the
+collector stand-in is gone, and `ReaderKeys` are the kernel's `ContributionKey`s. `ReaderKeys.ReaderChecks` and
+`ReaderKeys.GalleryBoards` are removed: checks and boards are static values of `ReaderExtension`, and nothing gave
+to those keys. The code says one way what a plugin brings: `ReaderExtension` carries its kinds, additions, Settings
+rows, checks and boards as values; everything else is a contribution of the features it runs.
+
+| Extension point | Key and contract type | RelayBar gives | Mobile gives | Still app-side, and what moves it |
+|---|---|---|---|---|
+| File viewers | `ReaderKeys.FileViewers`, `FileViewerDefinition` | none yet (the test-only plugin) | none yet (the test-only plugin) | RelayBar `ReaderServices.PreviewFormats` and `PlaybackFormats`, mobile `PreviewFormats`: the viewers themselves, until the viewer stage (design §3 step 2); RelayBar `RenderedFormats` (Notebook and Table Preview), the page's kinds (§3 step 5, after the stage) |
+| Viewer views | `ReaderKeys.ViewerViews`, `ViewerViewContribution` | none yet | none yet | the stage's views (§3 step 2) |
+| Page tools | `ReaderKeys.PageTools`, `PageToolContribution` | none yet | none yet | RelayBar `CommentStores`: comments become a page tool when the page session is the page tool host (§3 step 5, §4), which needs the stage |
+| File actions | `ReaderKeys.FileActions`, `FileActionContribution` | none yet: its menus are written in the app until §5 | Open (`built-in-entries`), Pin/Unpin (`saved-files`), Delete… (`actions.remove`), Follow log (`pages.follow`) | none: mobile's own `FileActions` key and its `FileAction` types are gone |
+| Search text sources | `ReaderKeys.SearchTextSources`, `SearchTextSourceContribution` | `documents` (`search.documents`), `pdf` (`search.pdf`), `prompt-search` at the root and in the remote realm | none | none: RelayBar's own key is gone. Mobile has no feature-given source: its file search reads document bodies in its host walk, budgeted across a pinned place and saved with it, and its Prompt Search is a document observer and a `prompt:` location |
+| Details sections | `ReaderKeys.DetailsSections`, `DetailsSectionContribution` | none yet | none yet | RelayBar `MetadataSources` is the helper `DetailsInput.metadata` reads, not a section; the sections move with the image viewer (§3 step 4), after the stage |
+| Typing fields | `ReaderKeys.TypingFields`, `TypingFieldEntry` | none yet | none yet | the comment field, with comments as a page tool (§4) |
+| Kinds and additions | static on `ReaderExtension` (`FileKindDefinition`, `KindAddition`), read by `KindCatalog` | the built-in kinds and More Image Formats | the same | More Image Formats' node in each place now offers the extensions its addition declares, read from the catalog (`kinds.extensions(addedBy:)`); each app's `MoreImageFormats` service stays the signal its image format reads until More Image Formats is the image viewer's setting (§3 step 4) |
+
+The keys left on one app's side are of two sorts. `PreviewFormats`, `PlaybackFormats`, `RenderedFormats`,
+`MoreImageFormats` and `CommentStores` are read by a viewer or by the page, so none can move until the viewer stage
+is built (design §3 step 2; the viewer steps 3 to 5 and comments as a page tool follow it). `MetadataSources` has
+no ReaderCore contract of its own to join: it is the helper the details contract reads.
+
+What changed to get there:
+
+- Mac library search reads its sources from `ReaderKeys.SearchTextSources`. `LibrarySearchFeature` collects them
+  and offers a `ReaderSearchPlace` (the sources, and the place's folder lender or host session). Each search makes one
+  `LibrarySearchAccess` (ReaderCore's `SearchTextAccess`): it admits the files of a batch, lends their library folder
+  for the batch, checks each file against its listing below that folder, reads with every folder between checked and
+  no link followed, and gives a host's companion text without the sentences shown in place of an unreadable, oversized
+  or binary companion. The stamp of a file is its listed content identifier as before, and Prompt Search's is the
+  group stamp (the file's and its companions'), as before. `LibrarySearchTextSource`, `SearchTextRule`,
+  `SearchTextRead`, `BatchedSearchTextSource` and `SearchBatchReader` are gone.
+- Prompt Search's PNG reads used a 32 MiB scratch region per batch worker. Reads now go through the access, which
+  keeps such regions for the search and lends one per read, taking it back when its bytes are dropped
+  (`84ac503`). Nothing measured the speed before or after.
+- `FileActionPlacement` gains `.mobileRow` (a tap on a row runs the first action placed there); `FileActionContext`
+  gains `target` (the row's file or folder, or the file on show); `FileActionHost` gains `open`, `show(_:page:)`,
+  `canRemove` and `remove(_:commit:)`. Mobile's folder rows, row menus and reader bar draw through
+  `FileActionRegistry`; the menu keeps its order (the host's actions, then the app's). A question an action asks is a
+  confirmation dialog; no mobile action asks one today.
+- `ContractAdapterTests` reads the app's own search sources through an access of its own; its adapter copies of them
+  are gone.
+- The test-only plugin mounts through each app's plugins input as before, with the same single expected failure per
+  app (Mac `TestPluginMountTests` line 55; mobile "No preview for this format"), both for the viewer stage.
+
+Nothing a person sees changed beyond what the kernel branch changed (the Feature Map's nodes and edges).
+
+### Checks run
+
+- `./scripts/test.sh all` with warnings as errors, at `84ac503`: exit 0. Shared 48 (Swift Testing) and 147 (XCTest,
+  2 skipped); RelayBar 431 (38 skipped); ReaderKit 500 (17 skipped, and the one expected failure above, counted as
+  none); mobile 124 in 3 suites with 1 known issue (the stage step above). Each part 2 commit was built and its
+  touched suites run before it was made.
+- Both golden tests pass, and `git diff 8e6d4d5 -- '*/Tests/Golden'` is empty.
+- `./scripts/test.sh parity`: 61 rows, 0 to fix; 2 definitions, 36/36 fixture cases.
+- RelayBar Release (`-configuration Release -destination generic/platform=macOS CODE_SIGNING_ALLOWED=NO`) and the
+  mobile app for the iOS Simulator SDK: both `BUILD SUCCEEDED`.
+- `git diff --check`: clean.
+
+Unproven here: the installed app, the interface check, mobile UI tests on a simulator or a device, the live host, a
+person's tap on a mobile row, its menu and the reader's Pin through the new host (the iOS-only drawing code compiled
+for the simulator SDK and was not run), and the speed of library search's reads before and after.
 
 ## Work item 7: shared engines (6.1, 6.3 to 6.6, 6.8 and the small helpers)
 
