@@ -92,7 +92,10 @@ final class ReaderPromptSearchFeature: BatchedSearchTextSource {
 
     /// The text of each companion file followed by a PNG's text chunks, within the budget. A companion that could not
     /// be read makes the result incomplete.
-    private nonisolated static func localText(of photo: PhotoItem, buffer: PNGSearchBuffer? = nil) -> SearchTextRead {
+    /// The text one file on this Mac gives, read without a batch's buffer.
+    nonisolated static func localText(of photo: PhotoItem) -> SearchTextRead { localText(of: photo, buffer: nil) }
+
+    private nonisolated static func localText(of photo: PhotoItem, buffer: PNGSearchBuffer?) -> SearchTextRead {
         var remaining = textBudget
         var parts: [String] = []
         var isComplete = true

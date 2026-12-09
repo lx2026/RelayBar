@@ -2,6 +2,7 @@ import Combine
 import CoreGraphics
 import DocumentReview
 import Foundation
+import SwiftUI
 
 /// A script a page tool runs in the reader's own content world, and the names of the messages it sends back.
 public struct PageScript: Sendable {
@@ -10,7 +11,7 @@ public struct PageScript: Sendable {
     public init(source: String, messages: [String]) { self.source = source; self.messages = messages }
 }
 
-/// A tool on a page, such as Comments: what it attaches to and how it is made.
+/// A tool on a page, such as Comments: what it attaches to, how it is made and the views it draws.
 public struct PageToolContribution: Identifiable, Sendable {
     public let id: String
     public let viewers: Set<ViewerID>
@@ -18,11 +19,55 @@ public struct PageToolContribution: Identifiable, Sendable {
     public let kinds: (@Sendable (FileKindID) -> Bool)?
     /// For a WebKit host; a host without a web view ignores it.
     public let script: PageScript?
-    public let make: @MainActor @Sendable (PageToolContext) -> any PageTool
-    public init(id: String, viewers: Set<ViewerID>, kinds: (@Sendable (FileKindID) -> Bool)? = nil, script: PageScript? = nil,
-                make: @escaping @MainActor @Sendable (PageToolContext) -> any PageTool) {
-        self.id = id; self.viewers = viewers; self.kinds = kinds; self.script = script; self.make = make
+    /// Makes the tool with its views bound to it.
+    public let make: @MainActor @Sendable (PageToolContext) -> MadePageTool
+
+    /// A tool of type `Tool` and the views its contribution draws for it, each handed the tool it was made with, so
+    /// no view looks the tool up or casts it.
+    public init<Tool: PageTool & SendableMetatype>(id: String, viewers: Set<ViewerID>, kinds: (@Sendable (FileKindID) -> Bool)? = nil,
+                                script: PageScript? = nil, make: @escaping @MainActor @Sendable (PageToolContext) -> Tool,
+                                views: PageToolViews<Tool> = PageToolViews()) {
+        self.id = id; self.viewers = viewers; self.kinds = kinds; self.script = script
+        self.make = { context in
+            let tool = make(context)
+            return MadePageTool(tool: tool, overlay: views.overlay.map { view in { view(tool) } },
+                                toolbar: views.toolbar.map { view in { view(tool) } },
+                                sheet: views.sheet.map { view in { view(tool, $0) } })
+        }
     }
+}
+
+/// The views a tool's contribution draws, typed to the tool it made.
+public struct PageToolViews<Tool: PageTool>: Sendable {
+    /// Drawn over the page while the tool's `showsOverlay` is true, such as a comment being written.
+    public var overlay: (@MainActor @Sendable (Tool) -> AnyView)?
+    /// The tool's control in the top row, drawn in place of its plain toolbar items; it may carry its own popover, as
+    /// the Comments button carries the list.
+    public var toolbar: (@MainActor @Sendable (Tool) -> AnyView)?
+    /// A sheet the tool asks for, by the request it made; mobile presents it.
+    public var sheet: (@MainActor @Sendable (Tool, ToolSheet) -> AnyView)?
+    public init(overlay: (@MainActor @Sendable (Tool) -> AnyView)? = nil, toolbar: (@MainActor @Sendable (Tool) -> AnyView)? = nil,
+                sheet: (@MainActor @Sendable (Tool, ToolSheet) -> AnyView)? = nil) {
+        self.overlay = overlay; self.toolbar = toolbar; self.sheet = sheet
+    }
+}
+
+/// A tool as the host holds it: the tool, and its contribution's views already bound to it.
+@MainActor public struct MadePageTool {
+    public let tool: any PageTool
+    public let overlay: (@MainActor () -> AnyView)?
+    public let toolbar: (@MainActor () -> AnyView)?
+    public let sheet: (@MainActor (ToolSheet) -> AnyView)?
+    public init(tool: any PageTool, overlay: (@MainActor () -> AnyView)? = nil, toolbar: (@MainActor () -> AnyView)? = nil,
+                sheet: (@MainActor (ToolSheet) -> AnyView)? = nil) {
+        self.tool = tool; self.overlay = overlay; self.toolbar = toolbar; self.sheet = sheet
+    }
+}
+
+/// A sheet a tool asks the host to present, such as a comment's editor on mobile.
+public struct ToolSheet: Identifiable, Hashable, Sendable {
+    public let id: String
+    public init(id: String) { self.id = id }
 }
 
 /// What a tool is given when it is made.
@@ -86,12 +131,6 @@ public struct ToolbarItemModel: Identifiable, Sendable {
     }
 }
 
-/// A view a tool draws over the page, by the id of the app's view contributed with the tool.
-public struct ToolOverlay: Hashable, Sendable {
-    public let viewID: String
-    public init(viewID: String) { self.viewID = viewID }
-}
-
 /// A text field of a tool has the focus: Undo means Undo Typing.
 public struct EditingFocus: Hashable, Sendable {
     public let field: TypingField
@@ -106,11 +145,21 @@ public struct EditingFocus: Hashable, Sendable {
     /// Added to the top of the page's context menu.
     var contextMenu: [ToolMenuItem] { get }
     var toolbar: [ToolbarItemModel] { get }
-    var overlay: ToolOverlay? { get }
+    /// The contribution's overlay is drawn while this is true.
+    var showsOverlay: Bool { get }
+    /// The sheet the tool wants presented; the host presents the contribution's sheet for it and calls `dismiss`.
+    var sheet: ToolSheet? { get }
+    func dismiss(_ sheet: ToolSheet)
     /// nil: the person may leave.
     var leaveGuard: LeaveGuard? { get }
     var editing: EditingFocus? { get }
     var changes: AnyPublisher<Void, Never> { get }
+}
+
+public extension PageTool {
+    var showsOverlay: Bool { false }
+    var sheet: ToolSheet? { nil }
+    func dismiss(_ sheet: ToolSheet) {}
 }
 
 public struct LeaveGuard: Sendable {

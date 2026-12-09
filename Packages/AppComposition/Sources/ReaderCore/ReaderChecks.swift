@@ -10,10 +10,22 @@ public struct ReaderCheckResult: Sendable, Equatable {
     public init(name: String, passed: Bool, detail: String = "") { self.name = name; self.passed = passed; self.detail = detail }
 }
 
+/// The find bar as a check row drives it: open it, type a query, read what it counts.
+@MainActor public protocol CheckFindProbe: AnyObject {
+    func open()
+    func setQuery(_ query: String)
+    /// The matches the bar counts for the query; nil before it has counted.
+    var count: Int? { get }
+    /// What the bar says, such as "1 of 2".
+    var status: String { get }
+    func close()
+}
+
 /// What the interface check's driver lets a plugin's row do.
 @MainActor public protocol ReaderCheckProbe: AnyObject {
     func show(fileNamed name: String) async -> Bool
-    var find: any ViewerFindHost { get }
+    /// The find bar of the viewer on show.
+    var find: any CheckFindProbe { get }
     func wait(seconds: Double, until: @MainActor () -> Bool) async -> Bool
     func restoreSelection()
 }

@@ -1,3 +1,4 @@
+import Composition
 import Foundation
 
 /// The menus of the Mac's menu bar that take reader actions.
@@ -86,6 +87,11 @@ public struct FileActionContribution: Identifiable, Sendable {
     public let accessibilityLabel: (@MainActor @Sendable (FileActionContext) -> String)?
     public let isVisible: @MainActor @Sendable (FileActionContext) -> Bool
     public let isEnabled: @MainActor @Sendable (FileActionContext) -> Bool
+    /// A menu item with a check mark, such as Show Sidecar Files; nil for an item that is not a setting.
+    public let isChecked: (@MainActor @Sendable (FileActionContext) -> Bool)?
+    /// Asked before `perform`; nil runs it at once. A confirmation needed part way, once the action knows what it
+    /// would replace, is asked through `FileActionContext.confirm`.
+    public let confirmation: (@MainActor @Sendable (FileActionContext) -> ActionConfirmation?)?
     public let perform: @MainActor @Sendable (FileActionContext) async throws -> Void
 
     public init(id: String, placements: [FileActionPlacement], shortcut: KeyShortcut? = nil, viewerKeys: [KeyShortcut] = [],
@@ -96,11 +102,31 @@ public struct FileActionContribution: Identifiable, Sendable {
                 accessibilityLabel: (@MainActor @Sendable (FileActionContext) -> String)? = nil,
                 isVisible: @escaping @MainActor @Sendable (FileActionContext) -> Bool = { _ in true },
                 isEnabled: @escaping @MainActor @Sendable (FileActionContext) -> Bool = { _ in true },
+                isChecked: (@MainActor @Sendable (FileActionContext) -> Bool)? = nil,
+                confirmation: (@MainActor @Sendable (FileActionContext) -> ActionConfirmation?)? = nil,
                 perform: @escaping @MainActor @Sendable (FileActionContext) async throws -> Void) {
         self.id = id; self.placements = placements; self.shortcut = shortcut; self.viewerKeys = viewerKeys
         self.role = role; self.availableOverStartPage = availableOverStartPage; self.title = title; self.symbol = symbol
         self.help = help; self.accessibilityLabel = accessibilityLabel; self.isVisible = isVisible
-        self.isEnabled = isEnabled; self.perform = perform
+        self.isEnabled = isEnabled; self.isChecked = isChecked; self.confirmation = confirmation; self.perform = perform
+    }
+
+    /// Runs the action as a person chose it: asks its confirmation first, if it has one, and runs only on yes.
+    @MainActor public func run(_ context: FileActionContext) async throws {
+        if let question = confirmation?(context), !(await context.host.confirm(question)) { return }
+        try await perform(context)
+    }
+}
+
+/// A question asked before an action goes on, such as replacing files already there.
+public struct ActionConfirmation: Hashable, Sendable {
+    public let title: String
+    public let message: String
+    /// The button that goes on.
+    public let confirm: String
+    public let isDestructive: Bool
+    public init(title: String, message: String = "", confirm: String, isDestructive: Bool = false) {
+        self.title = title; self.message = message; self.confirm = confirm; self.isDestructive = isDestructive
     }
 }
 
@@ -112,6 +138,31 @@ public struct FileActionContribution: Identifiable, Sendable {
     public init(scope: Scope, placement: FileActionPlacement, host: any FileActionHost) {
         self.scope = scope; self.placement = placement; self.host = host
     }
+
+    /// Asks the person, in the app's own way, and answers true to go on.
+    public func confirm(_ question: ActionConfirmation) async -> Bool { await host.confirm(question) }
+}
+
+/// The viewer sessions of one kind of viewer that are open, typed: the viewer's feature registers each session it
+/// makes, and an action that the same plugin contributes reads the one on show without a cast.
+@MainActor public final class ViewerSessions<Session: ViewerSession> {
+    private var open: [ObjectIdentifier: Session] = [:]
+    public init() {}
+    /// Registers `session` for as long as `context`'s feature runs.
+    public func add(_ session: Session, in context: FeatureContext) throws {
+        let key = ObjectIdentifier(session)
+        open[key] = session
+        do {
+            try context.effect("viewer session", cancel: { [weak self] in self?.open[key] = nil }) { [weak self] in
+                self?.open[key] = nil
+            }
+        } catch { open[key] = nil; throw error }
+    }
+    /// The session the host has on show, if it is one of these.
+    public func shown(in host: any FileActionHost) -> Session? {
+        guard let shown = host.session else { return nil }
+        return open[ObjectIdentifier(shown)]
+    }
 }
 
 /// What an action may ask of the app. Each app's store implements it.
@@ -122,8 +173,8 @@ public struct FileActionContribution: Identifiable, Sendable {
     var isBusy: Bool { get }
     /// The start page is over a kept folder.
     var coversLibrary: Bool { get }
-    /// A part of the store by the protocol it conforms to.
-    func service<S>(_ type: S.Type) -> S?
+    /// Asks the person, in the app's own way: an alert on the Mac, a confirmation dialog on mobile.
+    func confirm(_ question: ActionConfirmation) async -> Bool
     func report(_ error: Error)
 }
 
