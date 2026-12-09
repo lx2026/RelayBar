@@ -1046,3 +1046,141 @@ Production Swift lines at `1addfa9` and now: RelayBar 36,716 → 36,880; mobile 
 
 Not exercised in a running app: nothing was launched or installed and no key, click, menu, alert or sheet was used in
 either app.
+
+## Item 5: second round of review fixes
+
+Branch `feat/file-actions-3`, from `feat/file-actions-2` at `465ed99`'s parent (`090df00`). Every ruling of the second
+review (G1 to G7) is fixed; nothing was cut. Commits `465ed99`, `2b0e730`, `b93503c`, `7217bcf` and the documentation
+commit after them.
+
+### One premise kept as at `8e6d4d5`
+
+G4 asks that a shortcut work wherever an app has a keyboard. On mobile at `8e6d4d5`, Save to Files (⇧⌘E on the Mac)
+and Comment on selection (⌥⌘M) took no shortcut on an iPad; giving them one would change what a person does. Their
+More items say `keyed: false`, which now means "this item takes no shortcut", and the reader screen leaves them
+without one. Every other action, a plugin's included, gets its shortcut wherever the app has a keyboard.
+
+### G1: a clash is a press, in any realm
+
+- Found: claims were per place and per realm; a host's plugin and the app's actions were never compared, and a
+  `window` key was not compared with a `viewer` key or a menu shortcut.
+- Changed: an action claims each press it could answer in each part of a screen and each state (`PressRegion`,
+  `KeyPlace.regions`, viewing, selecting, on a file); the kernel compares claims across the realms a collector sees
+  together for a key that asks (`claimsAcrossRealms`, only `ReaderKeys.FileActions`; other keys keep their per-realm
+  rule, which `testASharedClaimIsRefusedByTheSameRule` holds); the later feature in the tree fails, whichever lands
+  first. Mobile now mounts a reader plugin's features for a host's realm there (`ReaderPlace.host`); no built-in
+  plugin has any. To keep Play's Space (viewer) and Select's Space (window, while selecting) apart, Play's key says
+  `notSelecting`: the window's monitor answers Space first while selecting, so the viewer never saw it then.
+- At `8e6d4d5` no window key shared a press with a menu bar key equivalent (the `# keys` and `# keyeq.*` sections),
+  so no built-in pair depends on which runs first; a plugin can no longer land in that ambiguity.
+- Tests: `ClaimsAcrossRealmsTests` (tree order whichever lands first; siblings and a replacing id do not clash); the
+  Mac's `testAPluginWhoseActionTakesAKeyAnotherHoldsFailsWithItsReason` (⌘F menu, G viewer, G window against the
+  viewer, a window ⌘F against Find's menu shortcut, a remote-realm plugin taking ⌘F); mobile's
+  `aPluginWhoseActionTakesAKeyAnotherHoldsFailsWithItsReason` (⌘F, ⇧F, a host-realm plugin taking ⌘F). Each reads
+  the reason from the Plugins screen's composer.
+
+### G2: one screen effects seam per app
+
+- Found: Reveal in Finder, Open in Default App and the folder panel called AppKit directly; every test store began
+  with the live panels.
+- Changed (`465ed99`): RelayBar's `ScreenEffects` (alerts, panels, Finder, opening a URL or file) and mobile's
+  (opening a URL, the share sheet, Save to Files) are the only callers; their live forms ask `ScreenEffectRefusals`,
+  which in a test process records the request and fails the test, unless a test watches for it. `ReaderPanels.live`,
+  the app's quit and update questions, the socket reveal, About, the browser opener and links in pages go through
+  them.
+- Tests: `ScreenEffectsTests` in each app: the scan (`ScreenEffectScan`) finds no direct call outside the seam's own
+  file, by path; a self-test that it catches each call; the live seam refuses in a test and lists what was asked; a
+  store left with its live panels shows nothing.
+
+### G3: how each golden section was recorded
+
+Recorded by `8e6d4d5`'s own code: at `f9086bf`, whose production code is `8e6d4d5`'s but for one access level
+(`libraryMenu` made internal): each state's menu bar items (`menu.*`), rows and their accessibility actions
+(`row.*`), the library menu (`library`), and `# keys` through `MediaKeyAction.resolve`, the resolver `8e6d4d5`'s
+window monitor called. In a scratch worktree at `8e6d4d5` (first round, F3; not run again in this round), through
+that commit's views, menus and handlers: `view.*` (the top row and More drawn by the views), `view.find bar`,
+`keyeq.*`, `tree.*`, `doubleclick.*`, `# window keys`, `grid.*`, and on mobile the rows, taps, presses, pinned
+places' menus and search header.
+
+Compared by reading, unproven by test: the `top …` and `more …` lines inside each state section (written at
+`f9086bf` from store properties that transcribe the views; the drawn buttons are proven by `view.*`), `# find bar`
+(written as literal lines at `56b69a1`; the drawn bar is proven by `view.find bar`), the `stage …` lines (a
+transcription of `8e6d4d5`'s `onKeyPress`, which cannot be driven off screen), `# unavailable.*`, and mobile's reader
+More, find bar and navigation (iOS-only views at `8e6d4d5`). The branch's recorders now read the same lines through
+`PlacedActions.shown`, `windowKey` and `viewerKey`; equality with those lines shows the branch agrees with the
+transcription, not with `8e6d4d5`.
+
+### G4: the smallest plugin, in both apps
+
+The test-only plugin's action, the same text in each app's tests:
+
+```swift
+static let action = FileActionContribution(
+  id: "test-sample-action", placements: [.rowMenu(order: 9, separatorBefore: true)],
+  shortcut: KeyShortcut("s", modifiers: [.control, .option, .command]), title: { _ in "Sample Action" },
+  isVisible: { context in context.targets.contains { $0.file?.kind == kind.id } }, act: { _ in runs += 1 })
+```
+
+- A shortcut is declared once; the Mac's window monitor takes one no menu bar item carries
+  (`LibraryActionHost.shortcutKey`), mobile's reader screen takes one no More or find bar item decides
+  (`ReaderShortcuts`). Each app draws it beside items where it draws shortcuts; the Mac's More now draws a keyed item's
+  shortcut (no built-in Mac More item is keyed and shown).
+- `order` has one meaning in both apps; a row's menu sets its primary action apart (`rowMenu`), the Mac first and
+  mobile last, as each had Open. Open is placed only `primary` now.
+- Mobile's folder header and Go page draw `folderBar`, a failed folder `folderUnavailable`; Pin names both.
+- An action at a role drawn by its symbol, with none, is refused through the kernel (`refusal(of:)`).
+- Keys and `isEnabled`, key by key at `8e6d4d5`: ⌫, ⌦, ⌘⌫, ⌘⌦ (window, list) called `deleteSelected`, which
+  shows why it cannot delete; ← and → called the store's navigation, which acts without a selection; the viewer's
+  Space fetched a host's video before its player existed; the viewer's G toggled the contact sheet while scanning; ⌘↓
+  in the tree expanded a folder during a file operation, and Return and G on the grid opened. These declare
+  `keysActWhileDisabled` and behave as before. F (window, grid), Space while selecting, ⇧F and Escape were guarded by
+  the same condition as their `isEnabled`, so respecting it changes nothing. A plugin's key never runs while it is
+  disabled.
+- Tests: the smallest plugin in each app (row menu, shortcut through the Mac's key monitor and mobile's
+  `ReaderShortcuts`, nowhere without the plugin); a plugin on every viewer surface whose key does nothing while
+  disabled; the refusal case in each clash test; the unchanged golden files.
+
+### G5: every surface answers its question
+
+- Found: a pinned place's menu, the Go page and a failed folder made a fresh `ActionQuestions` no screen showed.
+- Changed: those ask through the host workspace's questions (`ActionQuestions.workspace`), which the workspace shows
+  and answers no when it goes away. RelayBar asks every question synchronously through its panels.
+- Tests: `anActionThatAsksFirstAsksOnEverySurfaceThatRunsIt` (mobile: place menu, Go page row, folder bar, failed
+  folder, row menu, reader bar and More; no, yes, and the screen going away) and
+  `testAnActionThatAsksFirstAsksThroughTheAppsPanelsOnEverySurface` (Mac: Media menu, row menu, library menu, top
+  row, More, viewer key).
+
+### G6
+
+Mobile's plugin tests build the reader's host with `ReaderScreen.actionHost` and rows with `FolderScreen.rowActions`.
+
+### G7
+
+`ActionNamingScan` takes the ids of the running registries (the Mac's both realms; a mobile host's with every plugin
+on), fails on any literal equal to one outside the files that define actions by path, on any member of the action
+types through any alias, and allows by path a literal that means something else (the broker's "delete", a comment's
+"open"), each with its reason. `missedDodges` checks each way around it.
+
+### What a person could notice
+
+Nothing is meant to differ from `8e6d4d5`. A plugin's shortcut working on an iPad's reader is new, but no
+production plugin has one.
+
+### Checks run
+
+- `./scripts/test.sh all`, warnings as errors: exit 0. RelayBar 521 tests, 17 skipped, 0 failures, its one expected
+  failure (the test-only plugin's viewer) and the session one unchanged; mobile 143 tests passed with exactly its 2
+  known issues; transport 48 passed; composition 160, 2 skipped, 0 failures.
+- `./scripts/test.sh parity`: 62 rows, 0 to fix, 36/36 fixture cases.
+- Both `viewer-answers.jsonl` and both `file-actions.txt` files unchanged in this round.
+- RelayBar Release build (`CODE_SIGNING_ALLOWED=NO`) and the mobile build for the iOS Simulator: succeeded.
+- `git diff --check`: clean.
+- The mobile suite, run 30 times off screen after the last code change: 30 passed with the 2 known issues. Before it,
+  a first set of 30 failed twice, both in `webKitAssetCallbacksAndStop`, which gave the asset read two seconds by the
+  clock; both failures came just after two seconds while the machine was loaded. The test now waits for the task's own
+  finish or failure, with a one-minute limit on the test.
+
+Not exercised in a running app (unproven): nothing was launched or installed; no key press, click, menu, alert,
+sheet or panel was used in either app. A plugin's shortcut on an iPad keyboard, the Mac's More drawing a keyed
+item's shortcut, the workspace's question dialog on screen and the stage's keys were checked only through the code
+the screens call.
