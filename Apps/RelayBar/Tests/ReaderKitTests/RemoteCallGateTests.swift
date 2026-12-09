@@ -112,6 +112,8 @@ final class RemoteCallGateTests: XCTestCase {
     let local = FileManager.default.temporaryDirectory.appendingPathComponent("ReaderUpload-\(UUID()).txt")
     let upload = Task { try await client.upload(local, source: source, folder: "/photos", replacing: false) { _ in } }
     await uploads.wait(1)
+    // The counter goes up before the double records the call; wait for the record itself.
+    await silent.waitUntilAsked(1)
     clock.advance(by: .seconds(86_400))
     XCTAssertEqual(clock.sleeping, 0, "Nothing times the transfer")
     let asked = await silent.asked
