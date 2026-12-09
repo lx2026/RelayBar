@@ -1,5 +1,4 @@
 import DocumentReview
-#if os(macOS)
 import Foundation
 
 public struct HostSource: Codable, Hashable, Identifiable, Sendable {
@@ -217,4 +216,3 @@ public enum RemoteFileRules {
       && !source.name.isEmpty && source.name.utf8.count <= 4_096
   }
 }
-#endif

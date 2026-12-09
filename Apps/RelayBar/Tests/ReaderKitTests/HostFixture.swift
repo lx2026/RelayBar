@@ -1,4 +1,4 @@
-import RemoteFileProtocol
+import RemoteHostContracts
 import Foundation
 @testable import ReaderKit
 

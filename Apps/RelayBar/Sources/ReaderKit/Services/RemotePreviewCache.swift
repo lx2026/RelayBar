@@ -1,5 +1,5 @@
 import PreviewSupport
-import RemoteFileProtocol
+import RemoteHostContracts
 import Foundation
 
 /// Session-only derivatives and metadata; never reloads a previous session's index.

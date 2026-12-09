@@ -1,4 +1,4 @@
-import RemoteFileProtocol
+import RemoteHostContracts
 import Foundation
 import os
 import XCTest

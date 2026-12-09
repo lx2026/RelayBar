@@ -5,7 +5,7 @@ import DocumentReview
 import HouseStyle
 import PreviewSupport
 import ReaderCore
-import RemoteFileProtocol
+import RemoteHostContracts
 import SwiftData
 
 /// One WebKit document renderer follows the selection in either world.

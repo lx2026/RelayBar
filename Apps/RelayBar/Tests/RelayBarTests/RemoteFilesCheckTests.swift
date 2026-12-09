@@ -1,7 +1,7 @@
 import AssetGrouping
 import Foundation
 import PreviewSupport
-import RemoteFileProtocol
+import RemoteHostContracts
 import XCTest
 @testable import RelayBar
 

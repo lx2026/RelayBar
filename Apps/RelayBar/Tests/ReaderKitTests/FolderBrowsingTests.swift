@@ -1,4 +1,4 @@
-import RemoteFileProtocol
+import RemoteHostContracts
 import SwiftData
 import XCTest
 @testable import ReaderKit

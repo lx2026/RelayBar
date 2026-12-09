@@ -1,6 +1,6 @@
 import AssetGrouping
 import PreviewSupport
-import RemoteFileProtocol
+import RemoteHostContracts
 import Foundation
 
 /// One request to the host's helper, sent as JSON on its standard input. Only RelayBar builds one; the reader names

@@ -1,5 +1,5 @@
 import ReaderKit
-import RemoteFileProtocol
+import RemoteHostContracts
 
 /// Readings of the store that only tests make. The app reads the same state through `fileListing(in:)`,
 /// `rootFolder`, `actionPhotos`, `selectedGridPhotos` and `remoteHosts`.

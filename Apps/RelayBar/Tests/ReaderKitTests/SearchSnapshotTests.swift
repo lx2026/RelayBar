@@ -1,5 +1,5 @@
 import AppKit
-import RemoteFileProtocol
+import RemoteHostContracts
 import SwiftData
 import SwiftUI
 import WebKit

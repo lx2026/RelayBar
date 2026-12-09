@@ -1,7 +1,7 @@
 import AppKit
 import Combine
 import DocumentReview
-import RemoteFileProtocol
+import RemoteHostContracts
 import WebKit
 import XCTest
 @testable import ReaderKit

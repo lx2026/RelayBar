@@ -1,5 +1,5 @@
 import PreviewSupport
-import RemoteFileProtocol
+import RemoteHostContracts
 import Foundation
 import ImageIO
 

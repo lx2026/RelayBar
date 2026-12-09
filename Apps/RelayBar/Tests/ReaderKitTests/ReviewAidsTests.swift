@@ -1,5 +1,5 @@
 import AppKit
-import RemoteFileProtocol
+import RemoteHostContracts
 import SwiftUI
 @testable import ReaderViews
 import SwiftData

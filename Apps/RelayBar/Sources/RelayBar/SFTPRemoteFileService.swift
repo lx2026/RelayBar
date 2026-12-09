@@ -1,6 +1,6 @@
 import DocumentReview
 import PreviewSupport
-import RemoteFileProtocol
+import RemoteHostContracts
 import Darwin
 import Foundation
 

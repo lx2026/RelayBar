@@ -1,5 +1,5 @@
 @testable import RelayBar
-import RemoteFileProtocol
+import RemoteHostContracts
 
 extension RemoteFileBroker {
     /// The companions of `entry` among `entries`, as a listing groups them. The broker itself keeps each listing's

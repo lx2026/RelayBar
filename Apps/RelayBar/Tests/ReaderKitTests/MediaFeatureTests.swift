@@ -1,5 +1,5 @@
 import AppKit
-import RemoteFileProtocol
+import RemoteHostContracts
 import Composition
 import XCTest
 @testable import ReaderKit

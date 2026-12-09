@@ -1,5 +1,5 @@
 #if os(macOS)
-import RemoteFileProtocol
+import RemoteHostContracts
 import XCTest
 
 final class RemotePathValidationTests: XCTestCase {

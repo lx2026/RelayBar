@@ -1,6 +1,6 @@
 import DocumentReview
 import AppKit
-import RemoteFileProtocol
+import RemoteHostContracts
 import SwiftUI
 import XCTest
 import WebKit

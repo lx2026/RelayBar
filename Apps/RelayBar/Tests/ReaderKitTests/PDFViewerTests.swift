@@ -5,7 +5,7 @@ import HouseStyle
 import MarkdownRendering
 import PDFKit
 import PreviewSupport
-import RemoteFileProtocol
+import RemoteHostContracts
 import SwiftData
 import SwiftUI
 import WebKit

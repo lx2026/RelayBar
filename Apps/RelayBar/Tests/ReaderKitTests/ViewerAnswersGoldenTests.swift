@@ -2,7 +2,7 @@ import AssetGrouping
 import Composition
 import Foundation
 import PreviewSupport
-import RemoteFileProtocol
+import RemoteHostContracts
 import XCTest
 @testable import ReaderKit
 @testable import ReaderViews

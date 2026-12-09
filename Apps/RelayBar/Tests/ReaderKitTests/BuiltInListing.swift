@@ -1,6 +1,6 @@
 import CoreGraphics
 import Foundation
-import RemoteFileProtocol
+import RemoteHostContracts
 import ReaderCore
 @testable import ReaderKit
 

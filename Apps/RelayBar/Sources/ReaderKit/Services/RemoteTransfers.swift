@@ -1,4 +1,4 @@
-import RemoteFileProtocol
+import RemoteHostContracts
 import Foundation
 
 /// How far an upload or a download has got. A folder's download has no total.

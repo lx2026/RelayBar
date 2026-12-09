@@ -1,6 +1,6 @@
 import DocumentReview
 import Foundation
-import RemoteFileProtocol
+import RemoteHostContracts
 
 /// `RelayBar --check-remote-files <ssh-host> <remote-folder>`: the reader's remote file work against one host, from a
 /// terminal, without starting the app. It goes through a broker session made the way the reader's is, over a host

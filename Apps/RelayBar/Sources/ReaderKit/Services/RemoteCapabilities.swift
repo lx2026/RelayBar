@@ -1,4 +1,4 @@
-import RemoteFileProtocol
+import RemoteHostContracts
 import Foundation
 
 public protocol RemoteLibraryServing: Sendable {

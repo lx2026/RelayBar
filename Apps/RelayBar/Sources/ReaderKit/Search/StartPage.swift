@@ -1,4 +1,4 @@
-import RemoteFileProtocol
+import RemoteHostContracts
 import DocumentReview
 import Foundation
 import ReaderCore

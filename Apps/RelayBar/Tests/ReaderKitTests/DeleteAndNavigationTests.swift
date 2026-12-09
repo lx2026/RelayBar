@@ -1,4 +1,4 @@
-import RemoteFileProtocol
+import RemoteHostContracts
 import AppKit
 import SwiftData
 import XCTest

@@ -1,7 +1,7 @@
 // Exercises the real /usr/bin/ssh and /usr/bin/sftp paths against a throwaway
 // loopback sshd. Skipped unless RELAYBAR_LOOPBACK_SSH_DIR points at that setup.
 import Foundation
-import RemoteFileProtocol
+import RemoteHostContracts
 import XCTest
 @testable import ReaderKit
 @testable import RelayBar

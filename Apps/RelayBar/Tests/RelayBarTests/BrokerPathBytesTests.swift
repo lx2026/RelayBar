@@ -1,5 +1,5 @@
 import Foundation
-import RemoteFileProtocol
+import RemoteHostContracts
 import XCTest
 @testable import ReaderKit
 @testable import RelayBar
