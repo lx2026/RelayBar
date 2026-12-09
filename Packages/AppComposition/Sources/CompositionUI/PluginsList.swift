@@ -5,10 +5,27 @@ import SwiftUI
 public extension EnvironmentValues {
     /// Saved hosts include profiles whose runtime realm is currently offline.
     @Entry var pluginHostRealms: [String]? = nil
+    /// Collects what the Plugins screen draws, read at the last step before drawing; set by a test only.
+    @Entry var pluginsDrawing: PluginsDrawing? = nil
 }
 
-/// The plugins under their groups, one row each: the plugin's tile, title, summary and status line, Retry while one of
-/// its features has failed, and its switch. Every row comes from the composer, which reads the runtime's placements.
+/// What the Plugins screen drew: the groups and rows of its list and, for each plugin page or inspector, the offers it
+/// listed. A test sets one in the environment and compares it with what the runtime reports.
+@MainActor
+public final class PluginsDrawing {
+    public private(set) var groups: [PluginRowGroup] = []
+    /// The offers listed under Offers, by the ids of the features they were listed for.
+    public private(set) var offers: [[String]: [PluginReport.Offer]] = [:]
+
+    public init() {}
+
+    func record(_ groups: [PluginRowGroup]) { self.groups = groups }
+    func record(offers: [PluginReport.Offer], of nodes: [String]) { self.offers[nodes] = offers }
+}
+
+/// The plugins under their groups, one row each: the plugin's tile, title, summary, the hosts whose choice differs, its
+/// status with its mark, what is still in effect while it fails, Retry, and its switch. Every row is a `PluginRow` the
+/// composer reads from the runtime's placements and the plugin's report.
 struct PluginsList: View {
     @ObservedObject var composer: PluginComposer
     let style: PluginsStyle
@@ -17,39 +34,45 @@ struct PluginsList: View {
     /// where the row opens the plugin's page.
     var show: ((PluginDescriptor) -> Void)?
     @Environment(\.pluginHostRealms) private var hostRealms
+    @Environment(\.pluginsDrawing) private var drawing
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        ScrollView(.vertical) {
-            VStack(alignment: .leading, spacing: style.listSpacing) {
-                header
-                if let message = composer.errorMessage {
-                    PluginStatusLine(kind: .failed, message: message, font: style.statusFont)
+        let groups = composer.rows(hostRealms: hostRealms, realmTitle: realmTitle)
+        let _ = drawing?.record(groups)
+        if style.isWindow {
+            // The Mac window: the heading stays put above the list, and a storage error below it, in sight wherever
+            // the list is scrolled.
+            VStack(alignment: .leading, spacing: 0) {
+                header.padding(16)
+                ScrollView(.vertical) {
+                    rows(groups).padding(.horizontal, 8).padding(.bottom, 8)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                ForEach(composer.groups) { group in
-                    VStack(alignment: .leading, spacing: 5) {
-                        PluginSectionTitle(title: group.title, inset: style.isWindow ? style.rowPadding : 14)
-                        VStack(spacing: style.isWindow ? 4 : 0) {
-                            ForEach(group.plugins) { plugin in
-                                if style.cards, plugin.id != group.plugins.first?.id {
-                                    HouseDivider().padding(.leading, 62)
-                                }
-                                row(plugin)
-                            }
-                        }
-                        .background {
-                            if style.cards { PluginCard() }
-                        }
-                    }
+                if let message = composer.errorMessage {
+                    PluginStatusLine(status: .init(kind: .failed, text: message, retry: nil, stillInEffect: nil),
+                                     font: style.statusFont)
+                        .padding(16)
                 }
             }
-            .padding(style.listPadding)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .foregroundStyle(HouseColor.ink)
+        } else {
+            ScrollView(.vertical) {
+                VStack(alignment: .leading, spacing: style.listSpacing) {
+                    header
+                    if let message = composer.errorMessage {
+                        Text(message).foregroundStyle(HouseColor.failure)
+                    }
+                    rows(groups)
+                }
+                .padding(style.listPadding)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .foregroundStyle(HouseColor.ink)
         }
-        .foregroundStyle(HouseColor.ink)
     }
 
-    @ViewBuilder private var header: some View {
+    private var header: some View {
         VStack(alignment: .leading, spacing: style.isWindow ? 3 : 4) {
             Text("Plugins").font(style.headerFont).accessibilityAddTraits(.isHeader)
             if let sentence = style.headerSentence {
@@ -59,182 +82,200 @@ struct PluginsList: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .padding(.horizontal, style.isWindow ? 8 : 0)
-        .padding(.top, style.isWindow ? 8 : 0)
     }
 
-    private func row(_ plugin: PluginDescriptor) -> some View {
-        let status = composer.statusText(plugin, hostRealms: hostRealms, realmTitle: realmTitle)
-        let on = composer.isEnabled(plugin)
-        let source = composer.effectiveState(for: plugin, in: nil).source.label
+    private func rows(_ groups: [PluginRowGroup]) -> some View {
+        VStack(alignment: .leading, spacing: style.groupSpacing) {
+            ForEach(groups) { group in
+                VStack(alignment: .leading, spacing: style.isWindow ? 2 : 5) {
+                    PluginSectionTitle(title: group.title, inset: style.isWindow ? 8 : 14)
+                    VStack(spacing: style.isWindow ? 0 : 0) {
+                        ForEach(group.rows) { row in
+                            if style.cards, row.id != group.rows.first?.id {
+                                HouseDivider().padding(.leading, 62)
+                            }
+                            self.row(row)
+                        }
+                    }
+                    .background {
+                        if style.cards { PluginCard() }
+                    }
+                }
+            }
+        }
+    }
+
+    private func row(_ row: PluginRow) -> some View {
+        let plugin = row.plugin
         let selected = show != nil && composer.node(composer.selection).map { composer.owns(plugin, $0) } == true
-        let trouble = composer.trouble(of: plugin)
-        let layout = typeSize.isAccessibilitySize
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
-            : AnyLayout(HStackLayout(alignment: style.isWindow ? .top : .center, spacing: 8))
         return VStack(alignment: .leading, spacing: 6) {
             if style.isWindow, let show {
-                windowRow(plugin, status: trouble == nil ? status : nil, switchStatus: status, show: show)
+                windowRow(row, show: show)
             } else {
-            layout {
-                Group {
-                    if let show {
-                        Button { show(plugin) } label: { rowLabel(plugin, status: trouble == nil ? status : nil) }
-                    } else {
-                        NavigationLink {
-                            PluginDetail(composer: composer, plugin: plugin, realmTitle: realmTitle)
-                        } label: { rowLabel(plugin, status: trouble == nil ? status : nil) }
+                let layout = typeSize.isAccessibilitySize
+                    ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
+                    : AnyLayout(HStackLayout(alignment: .center, spacing: 8))
+                layout {
+                    Group {
+                        if let show {
+                            Button { show(plugin) } label: { rowLabel(row) }
+                        } else {
+                            NavigationLink {
+                                PluginDetail(composer: composer, plugin: plugin, realmTitle: realmTitle)
+                            } label: { rowLabel(row) }
+                        }
                     }
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel([plugin.title, on ? "On" : "Off", source, plugin.summary, status]
-                    .compactMap { $0 }.joined(separator: ", "))
-                .accessibilityActions {
-                    // A plugin that has no place in the tree has nothing on the map to show.
-                    if let show, composer.isOnMap(plugin) {
-                        Button("Show on Map") { show(plugin) }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(row.accessibilityLabel)
+                    .accessibilityActions {
+                        // A plugin that has no place in the tree has nothing on the map to show.
+                        if let show, composer.isOnMap(plugin) {
+                            Button("Show on Map") { show(plugin) }
+                        }
                     }
+                    PluginSwitch(composer: composer, plugin: plugin, native: false)
                 }
-                PluginSwitch(composer: composer, plugin: plugin, status: status, native: style.isWindow)
             }
-            }
-            // A feature in trouble: its mark, the status line with the reason, and Retry while it has failed.
-            if let trouble, let status {
-                PluginStatusLine(kind: trouble.phase.kind, message: status, font: style.statusFont,
-                                 retry: trouble.phase.kind == .failed ? { composer.retry(trouble.id) } : nil)
-                    .padding(.leading, style.tileSize + 10)
+            // Retry sits under the row, outside the button the row is, while its feature failed or was refused.
+            if let retry = row.status?.retry {
+                Button("Retry") { composer.retry(retry) }
+                    .controlSize(.small)
+                    .padding(.leading, style.tileSize + 10 + 18)
+                    .accessibilityLabel("Retry " + plugin.title)
             }
         }
         .padding(.horizontal, style.rowPadding)
-        .padding(.vertical, style.cards ? 6 : style.isWindow ? 8 : 2)
+        .padding(.vertical, style.rowVerticalPadding)
         .background {
             if selected { RoundedRectangle(cornerRadius: 8).fill(HouseColor.selected) }
         }
     }
 
-    /// The Mac window's row: the switch on the title's line, the summary beneath both. The icon, title and summary show
-    /// the plugin on the map; the switch sits beside them, never inside.
-    private func windowRow(_ plugin: PluginDescriptor, status: String?, switchStatus: String?,
-                           show: @escaping (PluginDescriptor) -> Void) -> some View {
-        HStack(alignment: .top, spacing: 10) {
+    /// The Mac window's row: the switch on the title's line, the summary and status beneath. The icon, title, summary
+    /// and status are one element that shows the plugin on the map; the switch sits beside them, never inside.
+    private func windowRow(_ row: PluginRow, show: @escaping (PluginDescriptor) -> Void) -> some View {
+        let plugin = row.plugin
+        return HStack(alignment: .top, spacing: 10) {
             PluginTile(symbol: plugin.symbol, size: style.tileSize, accent: true)
-                .contentShape(Rectangle()).onTapGesture { show(plugin) }
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 8) {
-                    Text(plugin.title)
-                        .font(style.titleFont)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.85)
-                        .contentShape(Rectangle()).onTapGesture { show(plugin) }
-                    Spacer(minLength: 0)
-                    PluginSwitch(composer: composer, plugin: plugin, status: switchStatus, native: true)
-                }
-                Group {
-                    Text(plugin.summary)
-                        .font(.system(size: 11))
-                        .foregroundStyle(HouseColor.muted)
-                        .lineLimit(4)
-                        .fixedSize(horizontal: false, vertical: true)
-                    if let status {
-                        Text(status).font(style.statusFont).foregroundStyle(HouseColor.muted)
-                    }
-                }
-                .contentShape(Rectangle()).onTapGesture { show(plugin) }
-            }
-        }
-        .accessibilityElement(children: .contain)
-        .accessibilityActions {
-            if composer.isOnMap(plugin) { Button("Show on Map") { show(plugin) } }
-        }
-    }
-
-    private func rowLabel(_ plugin: PluginDescriptor, status: String?) -> some View {
-        HStack(alignment: style.isWindow ? .top : .center, spacing: 10) {
-            PluginTile(symbol: plugin.symbol, size: style.tileSize, accent: style.isWindow)
             VStack(alignment: .leading, spacing: 2) {
                 Text(plugin.title)
                     .font(style.titleFont)
-                    .lineLimit(style.isWindow ? 1 : nil)
-                    .minimumScaleFactor(style.isWindow ? 0.85 : 1)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
+                    .padding(.trailing, 48)
+                Text(plugin.summary)
+                    .font(.system(size: 11))
+                    .foregroundStyle(HouseColor.muted)
+                    .lineLimit(4)
+                    .fixedSize(horizontal: false, vertical: true)
+                states(row).padding(.top, 2)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
+        .onTapGesture { show(plugin) }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(row.accessibilityLabel)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction { show(plugin) }
+        .accessibilityActions {
+            if composer.isOnMap(plugin) { Button("Show on Map") { show(plugin) } }
+        }
+        .overlay(alignment: .topTrailing) {
+            PluginSwitch(composer: composer, plugin: plugin, native: true)
+        }
+    }
+
+    private func rowLabel(_ row: PluginRow) -> some View {
+        let plugin = row.plugin
+        return HStack(alignment: .center, spacing: 10) {
+            PluginTile(symbol: plugin.symbol, size: style.tileSize, accent: false)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(plugin.title).font(style.titleFont)
                 if style.showsSummary {
                     Text(plugin.summary)
-                        .font(style.isWindow ? .system(size: 11) : .footnote)
+                        .font(.footnote)
                         .foregroundStyle(HouseColor.muted)
-                        .lineLimit(style.isWindow ? 4 : typeSize > .large ? nil : 1)
-                        .fixedSize(horizontal: false, vertical: style.isWindow)
+                        .lineLimit(typeSize > .large ? nil : 1)
                 }
-                if let status {
-                    Text(status).font(style.statusFont).foregroundStyle(HouseColor.muted)
-                }
+                states(row)
             }
         }
-        .frame(maxWidth: .infinity, minHeight: style.isWindow ? nil : 44, alignment: .leading)
+        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
         .contentShape(Rectangle())
     }
-}
 
-extension PluginComposer {
-    /// The line under a plugin's title: the hosts whose own choice differs from the global one, otherwise the state of
-    /// its feature in trouble, a running one or its first, with the host it runs on and the reason.
-    func statusText(_ plugin: PluginDescriptor, hostRealms: [String]?, realmTitle: (String) -> String) -> String? {
-        let global = isEnabled(plugin)
-        let realms = hostRealms ?? graph.nodes.filter(\.isContainer).map(\.id)
-        let exceptions = realms.filter { hostChoice(for: plugin, in: $0) == (global ? .off : .on) }.map(realmTitle)
-        if !exceptions.isEmpty {
-            return (global ? "Off for " : "On for ") + exceptions.formatted() + " only"
+    /// The hosts whose choice differs, then the status: both when both apply.
+    @ViewBuilder private func states(_ row: PluginRow) -> some View {
+        if let exceptions = row.exceptions {
+            Text(exceptions).font(style.statusFont).foregroundStyle(HouseColor.muted)
         }
-        let members = members(of: plugin)
-        guard let node = trouble(in: members) ?? members.first(where: { $0.phase.kind == .running }) ?? members.first else {
-            return nil
+        if let status = row.status {
+            PluginStatusLine(status: status, font: style.statusFont)
         }
-        let host = node.container.map { " on " + realmTitle($0) } ?? ""
-        let failing = node.phase.kind == .failed || node.phase.kind == .stuck
-        // A plugin whose node failed while what it declares still counts says what it is still doing.
-        let effects = failing ? report(of: plugin).stillInEffect : nil
-        return [node.phase.kind.word + host, node.phase.reason, effects].compactMap { $0 }.joined(separator: " · ")
     }
 }
 
-/// A status mark centred on the first line of its message, with an optional Retry button beneath the message.
+/// A status with its mark on the first line of its words, and what is still in effect beneath while it fails. Failures
+/// read in ink; every other state is muted.
 struct PluginStatusLine: View {
-    let kind: PhaseKind
-    let message: String
+    let status: PluginRowStatus
     let font: Font
-    var retry: (() -> Void)?
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 6) {
-            StatusMark(kind: kind)
+        HStack(alignment: .firstTextBaseline, spacing: 5) {
+            PluginStatusMark(kind: status.kind)
                 .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4 }
-            VStack(alignment: .leading, spacing: 6) {
-                Text(message)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(status.text)
                     .font(font)
+                    .foregroundStyle(status.isTrouble ? HouseColor.ink : HouseColor.muted)
                     .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
-                if let retry {
-                    Button("Retry", action: retry)
-                        .controlSize(.small)
+                if let effects = status.stillInEffect {
+                    Text(effects)
+                        .font(font)
+                        .foregroundStyle(HouseColor.muted)
+                        .textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
+        }
+    }
+}
+
+/// A row state's mark: the five states' own marks from the legend, the failed mark for a refused entry (its word says
+/// which), and a short bar for Off.
+struct PluginStatusMark: View {
+    let kind: PluginRowStatus.Kind
+
+    var body: some View {
+        switch kind {
+        case .running: StatusMark(kind: .running)
+        case .waiting: StatusMark(kind: .waiting)
+        case .changing: StatusMark(kind: .changing)
+        case .failed, .refused: StatusMark(kind: .failed)
+        case .stuck: StatusMark(kind: .stuck)
+        case .off:
+            Capsule().fill(HouseColor.muted).frame(width: 8, height: 1.5)
+                .frame(width: 12, height: 12)
+                .accessibilityHidden(true)
         }
     }
 }
 
 /// A plugin's switch: the system switch in the Mac window; on touch screens a 51 × 31 switch with a 44-point target.
-/// Either reads, to VoiceOver, as a switch named with the plugin, where its state comes from and its status.
+/// VoiceOver reads it as a switch named with the plugin's title; the row it sits in reads the rest.
 struct PluginSwitch: View {
     @ObservedObject var composer: PluginComposer
     let plugin: PluginDescriptor
-    let status: String?
     var native = false
 
     var body: some View {
         let on = composer.isEnabled(plugin)
         let binding = Binding(get: { composer.isEnabled(plugin) }, set: { composer.setEnabled(plugin, $0) })
-        let source = composer.effectiveState(for: plugin, in: nil).source.label
-        let label = [plugin.title, source, status].compactMap { $0 }.joined(separator: ", ")
         if native {
-            Toggle(label, isOn: binding)
+            Toggle(plugin.title, isOn: binding)
                 .toggleStyle(.switch)
                 .controlSize(.small)
                 .labelsHidden()
@@ -254,7 +295,7 @@ struct PluginSwitch: View {
             .buttonStyle(.plain)
             .animation(Motion.movement(Motion.state), value: on)
             .accessibilityRepresentation {
-                Toggle(label, isOn: binding)
+                Toggle(plugin.title, isOn: binding)
             }
         }
     }
@@ -279,7 +320,7 @@ struct PluginTile: View {
             .foregroundStyle(accent ? Color.accentColor : HouseColor.muted)
             .frame(width: size, height: size)
             .background(accent ? AnyShapeStyle(Color.accentColor.opacity(0.15)) : AnyShapeStyle(HouseColor.fill),
-                        in: RoundedRectangle(cornerRadius: accent ? size / 4 : size / 4))
+                        in: RoundedRectangle(cornerRadius: size / 4))
             .accessibilityHidden(true)
     }
 }

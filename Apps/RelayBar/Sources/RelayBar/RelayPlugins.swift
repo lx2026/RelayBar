@@ -15,7 +15,8 @@ enum RelayPlugins {
         summary: "Retries waiting tunnels as soon as the Mac wakes or the network returns.",
         symbol: "arrow.clockwise.circle",
         isOnByDefault: true,
-        group: "Network"
+        group: .network,
+        position: 30
     )
 
     /// Website Labels, with the id the mobile app gives it. A choice saved under its former id is read as this one.

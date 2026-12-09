@@ -20,17 +20,17 @@ public struct PluginReport: Equatable, Sendable {
 
     /// One of the plugin's nodes, with the word and reason a person is shown.
     public struct NodeState: Equatable, Sendable {
-        public enum State: String, Sendable { case running, waiting, changing, failed, stuck }
+        public enum State: String, Sendable { case running, waiting, changing, failed, stuck, refused }
         /// The node's full id.
         public let id: String
         public let state: State
-        /// "Running", "Waiting", "Changing", "Failed" or "Stuck".
+        /// "Running", "Waiting", "Changing", "Failed", "Stuck" or "Refused".
         public let word: String
         public let reason: String?
-        /// Whether the screen offers Retry for it: it has failed.
-        public var canRetry: Bool { state == .failed }
-        /// Whether it is not doing its work: it failed or is stuck.
-        public var isFailing: Bool { state == .failed || state == .stuck }
+        /// Whether the screen offers Retry for it: it has failed, an entry it gave refused or not.
+        public var canRetry: Bool { state == .failed || state == .refused }
+        /// Whether it is not doing its work: it failed, was refused an entry or is stuck.
+        public var isFailing: Bool { state == .failed || state == .refused || state == .stuck }
     }
 
     /// One thing the plugin's nodes offer or contribute, with how many features read it.
@@ -113,14 +113,14 @@ extension PluginComposer {
 extension PluginReport.NodeState {
     init(_ node: FeatureGraph.Node) {
         id = node.id
-        word = node.phase.kind.word
         reason = node.phase.reason
         switch node.phase.kind {
         case .running: state = .running
         case .waiting: state = .waiting
         case .changing: state = .changing
-        case .failed: state = .failed
+        case .failed: state = node.refusedBy == nil ? .failed : .refused
         case .stuck: state = .stuck
         }
+        word = state == .refused ? "Refused" : node.phase.kind.word
     }
 }

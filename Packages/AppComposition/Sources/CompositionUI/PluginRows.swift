@@ -1,0 +1,102 @@
+import Composition
+import Foundation
+
+/// What a row of the Plugins list says about one plugin, as drawn: read from the composer's plugins, its choices and
+/// the plugin's report, at the last step before drawing. Both apps draw the same rows from the same reading.
+public struct PluginRow: Identifiable, Equatable, Sendable {
+    public var id: String { plugin.id }
+    public let plugin: PluginDescriptor
+    /// The global switch.
+    public let isOn: Bool
+    /// Where the switch's state comes from, such as "plugin default".
+    public let source: String
+    /// The hosts whose own choice differs from the global one, such as "Off for studio only"; nil when none does.
+    public let exceptions: String?
+    /// What the plugin is doing; nil when it is on and nothing of it is placed yet.
+    public let status: PluginRowStatus?
+
+    /// The words VoiceOver reads for the row, the switch aside: its title, On or Off, the source, the summary and status.
+    public var accessibilityLabel: String {
+        [plugin.title, isOn ? "On" : "Off", source, plugin.summary, exceptions, status?.text, status?.stillInEffect]
+            .compactMap { $0 }.joined(separator: ", ")
+    }
+}
+
+/// One line of state under a plugin: the state of its feature in trouble, a running one or its first, or Off.
+public struct PluginRowStatus: Equatable, Sendable {
+    /// Every state a row can show, each drawn with its own mark and word.
+    public enum Kind: String, CaseIterable, Sendable {
+        case running, waiting, changing, failed, stuck, refused, off
+    }
+    public let kind: Kind
+    /// The word, the host it is on where the app has hosts, and the reason: "Failed on studio · reason".
+    public let text: String
+    /// The feature Retry retries, while it failed or was refused.
+    public let retry: String?
+    /// What the plugin still does while that feature fails: "Still in effect: Saves data".
+    public let stillInEffect: String?
+
+    /// A failure a person must see: drawn in ink, not muted.
+    public var isTrouble: Bool { kind == .failed || kind == .stuck || kind == .refused }
+}
+
+/// A heading of the Plugins list with its rows, in the declared order.
+public struct PluginRowGroup: Identifiable, Equatable, Sendable {
+    public var id: String { title }
+    public let title: String
+    public let rows: [PluginRow]
+}
+
+extension PluginReport.NodeState.State {
+    var rowKind: PluginRowStatus.Kind {
+        switch self {
+        case .running: .running
+        case .waiting: .waiting
+        case .changing: .changing
+        case .failed: .failed
+        case .stuck: .stuck
+        case .refused: .refused
+        }
+    }
+}
+
+extension PluginComposer {
+    /// The list as drawn: each group in its declared order with its rows.
+    public func rows(hostRealms: [String]?, realmTitle: (String) -> String) -> [PluginRowGroup] {
+        groups.map { group in
+            PluginRowGroup(title: group.title, rows: group.plugins.map { row($0, hostRealms: hostRealms, realmTitle: realmTitle) })
+        }
+    }
+
+    /// One plugin's row.
+    public func row(_ plugin: PluginDescriptor, hostRealms: [String]?, realmTitle: (String) -> String) -> PluginRow {
+        PluginRow(plugin: plugin, isOn: isEnabled(plugin), source: effectiveState(for: plugin, in: nil).source.label,
+                  exceptions: exceptions(plugin, hostRealms: hostRealms, realmTitle: realmTitle),
+                  status: status(plugin, realmTitle: realmTitle))
+    }
+
+    /// The hosts whose own choice differs from the global one.
+    func exceptions(_ plugin: PluginDescriptor, hostRealms: [String]?, realmTitle: (String) -> String) -> String? {
+        let global = isEnabled(plugin)
+        let realms = hostRealms ?? graph.nodes.filter(\.isContainer).map(\.id)
+        let differing = realms.filter { hostChoice(for: plugin, in: $0) == (global ? .off : .on) }.map(realmTitle)
+        guard !differing.isEmpty else { return nil }
+        return (global ? "Off for " : "On for ") + differing.formatted() + " only"
+    }
+
+    /// The state of its feature in trouble, otherwise a running one or its first, with the host it is on where the app
+    /// keeps hosts, and the reason; Off when it is off and nothing of it is placed. Read from the plugin's report.
+    func status(_ plugin: PluginDescriptor, realmTitle: (String) -> String) -> PluginRowStatus? {
+        let members = members(of: plugin).filter { !$0.isContainer }
+        guard let node = trouble(in: members) ?? members.first(where: { $0.phase.kind == .running }) ?? members.first else {
+            return isEnabled(plugin) ? nil : PluginRowStatus(kind: .off, text: "Off", retry: nil, stillInEffect: nil)
+        }
+        let report = report(of: plugin)
+        let state = report.places.flatMap(\.nodes).first { $0.id == node.id } ?? PluginReport.NodeState(node)
+        let host = supportsHostChoices ? node.container.map { " on " + realmTitle($0) } ?? "" : ""
+        return PluginRowStatus(kind: state.state.rowKind,
+                               text: [state.word + host, state.reason].compactMap { $0 }.joined(separator: " · "),
+                               retry: state.canRetry ? node.id : nil,
+                               stillInEffect: state.isFailing ? report.stillInEffect : nil)
+    }
+}

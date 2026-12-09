@@ -44,6 +44,7 @@ public struct PluginDetail: View {
     public var body: some View {
         let members = composer.members(of: plugin)
         let realms = composer.hostRealms(of: plugin)
+        let report = composer.report(of: plugin)
         let heading = typeSize.isAccessibilitySize
             ? AnyLayout(VStackLayout(alignment: .leading))
             : AnyLayout(HStackLayout())
@@ -53,9 +54,7 @@ public struct PluginDetail: View {
                     PluginTile(symbol: plugin.symbol, size: 48)
                     Text(plugin.title).font(.title2.bold()).accessibilityAddTraits(.isHeader)
                     if !typeSize.isAccessibilitySize { Spacer(minLength: 0) }
-                    PluginSwitch(composer: composer, plugin: plugin,
-                                 status: composer.statusText(plugin, hostRealms: hostRealms, realmTitle: realmTitle),
-                                 native: nativeSwitch)
+                    PluginSwitch(composer: composer, plugin: plugin, native: nativeSwitch)
                 }
                 Text(plugin.summary)
                 if let message = composer.errorMessage { Text(message).foregroundStyle(HouseColor.failure) }
@@ -63,6 +62,7 @@ public struct PluginDetail: View {
                     ForEach(members.filter { $0.container == nil }) { node in
                         FeatureStatus(node: node, title: "App") { composer.retry(node.id) }
                     }
+                    StillInEffect(report: report, realm: nil)
                     ForEach(realms) { realm in
                         let state = composer.effectiveState(for: plugin, in: realm.id)
                         VStack(alignment: .leading, spacing: 6) {
@@ -70,8 +70,12 @@ public struct PluginDetail: View {
                             let local = members.filter { $0.container == realm.id }
                             ForEach(local) { node in FeatureStatus(node: node) { composer.retry(node.id) } }
                             if local.isEmpty {
-                                Text(state.isEnabled ? "No feature loaded" : "Off").font(.footnote)
+                                // A host whose tree does not place the plugin, or the plugin on or off there.
+                                let placed = report.places.contains { $0.realm == realm.id }
+                                Text(!placed && composer.isChosenPerHost(plugin) ? "Not placed on this host"
+                                     : state.isEnabled ? "No feature loaded" : "Off").font(.footnote)
                             }
+                            StillInEffect(report: report, realm: realm.id)
                             if composer.supportsHostChoices {
                                 HostChoiceRow(composer: composer, plugin: plugin, realm: realm.id, title: realmTitle(realm.id))
                             }
@@ -85,6 +89,19 @@ public struct PluginDetail: View {
             .padding(20).frame(maxWidth: .infinity, alignment: .leading)
         }
         .foregroundStyle(HouseColor.ink).background(HouseColor.paper)
+    }
+}
+
+/// What the plugin still does in a place while one of its features there fails: "Still in effect: Saves data".
+private struct StillInEffect: View {
+    let report: PluginReport
+    let realm: String?
+
+    var body: some View {
+        if let place = report.places.first(where: { $0.realm == realm }), !place.failing.isEmpty, !place.inEffect.isEmpty {
+            Text("Still in effect: " + place.inEffect.map(\.text).joined(separator: ", "))
+                .font(.footnote).foregroundStyle(HouseColor.muted).textSelection(.enabled)
+        }
     }
 }
 

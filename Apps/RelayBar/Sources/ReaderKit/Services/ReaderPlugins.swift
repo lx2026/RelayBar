@@ -20,6 +20,7 @@ public enum ReaderPlugins {
         summary: "Attach comments to passages of a document. They are saved beside it, for a coding agent or a person with a terminal to read.",
         symbol: "text.bubble",
         isOnByDefault: true,
-        group: "Pages"
+        group: .pages,
+        position: 60
     )
 }

@@ -128,7 +128,7 @@ struct BuiltInEntries: Feature {
 
 package let favoritesPlugin = PluginDescriptor(
   id: "favorites", title: "Pinned Places", summary: "Pin folders and files to Places.", symbol: "pin",
-  isOnByDefault: true, group: "Pages")
+  isOnByDefault: true, group: .pages, position: 20)
 
 extension MobilePlugin {
   /// Pinned Places: where it is placed, a host's saved pinned places are listed in Places and indexed for search, and a

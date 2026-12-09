@@ -106,11 +106,11 @@ final class ComposerSnapshotTests: XCTestCase {
 enum ComposerFixture {
     static let plugins = [
         PluginDescriptor(id: "prompt-search", title: "Prompt search", summary: "Find images by the prompt saved beside them.",
-                         symbol: "text.magnifyingglass", isOnByDefault: true, group: "Search"),
+                         symbol: "text.magnifyingglass", isOnByDefault: true, group: PluginHeading(title: "Search", position: 100), position: 10),
         PluginDescriptor(id: "palette", title: "Palettes", summary: "Group images by their main colors.",
-                         symbol: "paintpalette", isOnByDefault: true, group: "Library"),
+                         symbol: "paintpalette", isOnByDefault: true, group: PluginHeading(title: "Library", position: 100), position: 10),
         PluginDescriptor(id: "places", title: "Places", summary: "Show images that carry a location on a map.",
-                         symbol: "map", isOnByDefault: false, group: "Library")
+                         symbol: "map", isOnByDefault: false, group: PluginHeading(title: "Library", position: 100), position: 10)
     ]
     static let enabled: Set<String> = ["prompt-search", "palette"]
     static let dependents: [String: [String]] = ["prompt-search": [], "remote/prompt-search": [], "palette": []]

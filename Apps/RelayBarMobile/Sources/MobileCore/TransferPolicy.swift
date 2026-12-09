@@ -60,7 +60,7 @@ package struct MediaSource: Sendable {
 
 package let dataSaverPlugin = PluginDescriptor(
   id: "data-saver", title: "Data Saver", summary: "Reduce remote data use.", symbol: "leaf", isOnByDefault: true,
-  group: "Network")
+  group: .network, position: 50)
 
 extension MobilePlugin {
   /// Data Saver: the realm saves data, which holds transfers back on a costly network, gives no thumbnails there and

@@ -9,7 +9,7 @@ import XCTest
 private enum FailingCommentsPlugin {
   static let descriptor = PluginDescriptor(
     id: "test-failing-comments", title: "Failing Comments", summary: "Declares comments; its node fails.",
-    symbol: "testtube.2", isOnByDefault: true, group: "Test")
+    symbol: "testtube.2", isOnByDefault: true, group: PluginHeading(title: "Test", position: 100), position: 10)
   static let reason = "The sample node could not start."
   struct Node: Feature {
     func run(_ context: FeatureContext) async throws { throw CompositionError(FailingCommentsPlugin.reason) }

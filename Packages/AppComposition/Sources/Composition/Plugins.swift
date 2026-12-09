@@ -11,25 +11,48 @@ public struct PluginDescriptor: Identifiable, Equatable, Sendable {
     /// An SF Symbol name.
     public let symbol: String
     public let isOnByDefault: Bool
-    /// The heading the Plugins screens list it under.
-    public let group: String
+    /// The heading the Plugins screen lists it under, which declares its own place among the headings.
+    public let group: PluginHeading
+    /// Its place within its heading: a smaller position comes first. Declared here, so the order the screen shows
+    /// never follows where the tree happens to place the plugin.
+    public let position: Int
     /// Plugins that must be on, in the same realm or one enclosing it, for this one's nodes to mount.
     public let requires: [String]
     /// Ids this plugin was stored under in earlier versions; a saved choice under one of them is read as this plugin's.
     public let formerIDs: [String]
 
     /// Declares a plugin.
-    public init(id: String, title: String, summary: String, symbol: String, isOnByDefault: Bool, group: String,
-                requires: [String] = [], formerIDs: [String] = []) {
+    public init(id: String, title: String, summary: String, symbol: String, isOnByDefault: Bool, group: PluginHeading,
+                position: Int, requires: [String] = [], formerIDs: [String] = []) {
         self.id = id
         self.title = title
         self.summary = summary
         self.symbol = symbol
         self.isOnByDefault = isOnByDefault
         self.group = group
+        self.position = position
         self.requires = requires
         self.formerIDs = formerIDs
     }
+}
+
+/// A heading the Plugins screen lists plugins under, with its place among the headings: a smaller position comes first.
+/// Each heading is declared once, here or beside the plugins that use it, and both apps list the same headings in the
+/// same order.
+public struct PluginHeading: Hashable, Sendable {
+    public let title: String
+    public let position: Int
+
+    public init(title: String, position: Int) {
+        self.title = title
+        self.position = position
+    }
+
+    public static let previews = PluginHeading(title: "Previews", position: 10)
+    public static let pages = PluginHeading(title: "Pages", position: 20)
+    public static let network = PluginHeading(title: "Network", position: 30)
+    public static let files = PluginHeading(title: "Files", position: 40)
+    public static let appearance = PluginHeading(title: "Appearance", position: 50)
 }
 
 /// The person's plugin choices, stored as overrides of each plugin's default.

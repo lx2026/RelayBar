@@ -39,7 +39,7 @@ final class PluginsScreenTestPluginTests: XCTestCase {
     XCTAssertEqual(Set(offers.map(\.service)), ["TypingFields"], "its offers: the key it gives entries to")
     XCTAssertEqual(runtime.contributions(ReaderKeys.TypingFields.self).entries.map(\.id).filter { $0 == SampleKindPlugin.field },
                    [SampleKindPlugin.field])
-    XCTAssertEqual(composer.statusText(plugin, hostRealms: nil, realmTitle: { $0 }), "Running")
+    XCTAssertEqual(composer.row(plugin, hostRealms: nil, realmTitle: { $0 }).status?.text, "Running")
     composer.reveal(plugin)
     XCTAssertEqual(composer.selection, "test-sample.field", "Show on Map selects its feature")
     // The same placements, declared and running, so the screen lists it the same before and after the reader runs.

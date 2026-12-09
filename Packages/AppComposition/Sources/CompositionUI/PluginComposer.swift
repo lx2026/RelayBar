@@ -138,25 +138,30 @@ public final class PluginComposer: ObservableObject {
         self.enabled = enabled
     }
 
-    /// Every plugin the tree places, each once: in the order the app's tree function declares them, then any the running
-    /// tree places that it does not, in tree order. Read from the placements and from nothing else, so a plugin
-    /// mounted through an app's plugins input is shown without a change to any screen.
+    /// Every plugin the tree places, each once, in the order the plugins declare: by their heading's position, then by
+    /// their own position within it. Read from the placements and from nothing else, so a plugin mounted through an
+    /// app's plugins input is shown without a change to any screen, and moving a node in the tree never moves a row.
     public private(set) var plugins: [PluginDescriptor]
 
     static func plugins(placed: [PluginPlacement], declared: [PluginPlacement]) -> [PluginDescriptor] {
         var seen = Set<String>()
-        return (declared + placed).map(\.plugin).filter { seen.insert($0.id).inserted }
+        return (declared + placed).map(\.plugin).filter { seen.insert($0.id).inserted }.sorted(by: declaredOrder)
     }
 
-    /// The plugins under their headings: each plugin's own `group`, in the order the groups first occur.
+    /// The declared order: the heading's position, then the plugin's; a tie, which no app's plugins have, by title.
+    static func declaredOrder(_ a: PluginDescriptor, _ b: PluginDescriptor) -> Bool {
+        (a.group.position, a.group.title, a.position, a.title) < (b.group.position, b.group.title, b.position, b.title)
+    }
+
+    /// The plugins under their headings, in the declared order.
     public var groups: [PluginGroup] {
-        var order: [String] = []
-        var members: [String: [PluginDescriptor]] = [:]
+        var order: [PluginHeading] = []
+        var members: [PluginHeading: [PluginDescriptor]] = [:]
         for plugin in plugins {
             if members[plugin.group] == nil { order.append(plugin.group) }
             members[plugin.group, default: []].append(plugin)
         }
-        return order.map { PluginGroup(title: $0, plugins: members[$0] ?? []) }
+        return order.map { PluginGroup(title: $0.title, plugins: members[$0] ?? []) }
     }
 
     public func isEnabled(_ plugin: PluginDescriptor) -> Bool {

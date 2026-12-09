@@ -22,7 +22,7 @@ enum SampleKindPlugin {
   /// placements and stamps the runtime reports, with no change to any screen.
   static let switchable = PluginDescriptor(
     id: "test-sample-switch", title: "Sample Switch", summary: "A plugin only the tests define.", symbol: "testtube.2",
-    isOnByDefault: true, group: "Tests")
+    isOnByDefault: true, group: PluginHeading(title: "Tests", position: 100), position: 10)
   static let field = "test-sample-field"
   static let screenPlugin = ReaderPlugin(
     shared: ReaderExtension(id: "test-sample-screen", plugin: switchable) { place in

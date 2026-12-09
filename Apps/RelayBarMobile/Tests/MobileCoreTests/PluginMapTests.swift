@@ -314,7 +314,8 @@ private struct TakeoverRowAction: Feature {
     let graph = core.runtime.graph
     var seen = Set<String>()
     let placed = (composer.declaredPlacements + core.runtime.placements).map(\.plugin).filter { seen.insert($0.id).inserted }
-    #expect(composer.plugins == placed)
+    #expect(Set(composer.plugins.map(\.id)) == Set(placed.map(\.id)))
+    #expect(composer.plugins.count == placed.count)
     #expect(Set(composer.plugins.map(\.id)) == Set(MobileComposition.plugins.map(\.id)))
     #expect(Set(composer.groups.flatMap(\.plugins).map(\.id)) == Set(composer.plugins.map(\.id)))
     #expect(composer.groups.flatMap(\.plugins).count == composer.plugins.count)
@@ -354,7 +355,7 @@ private struct TakeoverRowAction: Feature {
     #expect(stamped == [profile.realm + "/test-sample.field"])
     #expect(core.runtime.status(profile.realm + "/test-sample.field")?.phase == .active)
     #expect(Set(composer.offers(of: composer.members(of: plugin)).map(\.service)) == ["TypingFields"])
-    #expect(composer.statusText(plugin, hostRealms: nil, realmTitle: { _ in profile.host }) == "Running on " + profile.host)
+    #expect(composer.row(plugin, hostRealms: nil, realmTitle: { _ in profile.host }).status?.text == "Running on " + profile.host)
     for folder in ["Sources/MobileCore", "Sources/MobileUI"] {
       let sources = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
         .deletingLastPathComponent().appending(path: folder)
@@ -365,4 +366,40 @@ private struct TakeoverRowAction: Feature {
       .appending(path: "Packages/AppComposition/Sources/CompositionUI")
     #expect(try SampleKindPlugin.productionFilesNamingIt(sources: screens) == [])
   }
+}
+
+/// The Plugins screen's order at `8e6d4d5`, groups and rows, written from that commit's catalog order: mobile listed
+/// each group where its first plugin came, and each plugin in the catalog's order.
+private let orderAt8e6d4d5: [(String, [String])] = [
+  ("Previews", ["notebook-preview", "table-preview", "html-scripts", "more-images"]),
+  ("Pages", ["pinned-services", "favorites", "prompt-search", "file-search", "log-follow"]),
+  ("Network", ["localhost", "host-network", "service-labels", "data-saver"]),
+  ("Files", ["delete-undo"]),
+  ("Appearance", ["paper"]),
+]
+
+/// The order is declared by each heading and plugin, never by where the tree places them: the screen keeps the order
+/// it had at `8e6d4d5`, with every host's realm running and with none, and the rows the list draws follow it.
+@Test @MainActor func theScreenListsGroupsAndPluginsInTheOrderEachDeclares() async throws {
+  try await withDemo { core, _, _ in
+    try await settle(core.runtime)
+    let composer = core.composer
+    #expect(composer.groups.map(\.title) == orderAt8e6d4d5.map(\.0))
+    #expect(composer.groups.map { $0.plugins.map(\.id) } == orderAt8e6d4d5.map(\.1))
+    let rows = composer.rows(hostRealms: nil, realmTitle: { $0 })
+    #expect(rows.map { $0.rows.map(\.id) } == orderAt8e6d4d5.map(\.1))
+    // Declared: by the heading's position, then the plugin's own.
+    for group in composer.groups {
+      #expect(group.plugins.map(\.position) == group.plugins.map(\.position).sorted())
+    }
+  }
+  // Read from the tree for no host, before any realm runs: the same order.
+  let demo = try DemoHost()
+  let dir = URL.temporaryDirectory.appending(path: UUID().uuidString)
+  defer { try? FileManager.default.removeItem(at: dir) }
+  let core = try MobileComposition(
+    directory: dir, cache: dir.appending(path: "cache"), readerPlugins: MobileComposition.readerPlugins, keys: DemoKeys()
+  ) { _, _, _ in demo }
+  #expect(core.composer.groups.map { $0.plugins.map(\.id) } == orderAt8e6d4d5.map(\.1))
+  await core.runtime.shutdown()
 }

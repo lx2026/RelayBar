@@ -9,7 +9,7 @@ private enum SavesData: DeclarationKey {
 }
 
 private let saver = PluginDescriptor(id: "saver", title: "Saver", summary: "Saves data.", symbol: "leaf",
-                                     isOnByDefault: true, group: "Network")
+                                     isOnByDefault: true, group: PluginHeading(title: "Network", position: 100), position: 10)
 
 /// A node that fails as it loads, with a reason.
 private struct Failing: Feature {

@@ -6,11 +6,11 @@ import RelayTransport
 package let logPlugin = PluginDescriptor(
   id: "log-follow", title: "Log Follow",
   summary: "Follow a growing text file.", symbol: "text.alignleft", isOnByDefault: false,
-  group: "Pages")
+  group: .pages, position: 50)
 package let deletePlugin = PluginDescriptor(
   id: "delete-undo", title: "Delete with Undo",
   summary: "Delete a file with five seconds to undo.", symbol: "trash", isOnByDefault: false,
-  group: "Files")
+  group: .files, position: 10)
 
 /// Whether Log Follow offers to follow a file: a text file, as the catalog of the mounted reader plugins names text.
 package func canFollow(_ path: String, kinds: KindCatalog) -> Bool {

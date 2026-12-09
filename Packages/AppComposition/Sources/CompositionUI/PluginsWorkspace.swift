@@ -26,18 +26,23 @@ struct PluginsStyle {
     var titleFont: Font = .body.weight(.semibold)
     var statusFont: Font = .caption
     var tileSize: CGFloat = 28
+    /// Between the heading, the storage error and the groups on touch screens.
     var listSpacing: CGFloat = 8
+    /// Between one group and the next.
+    var groupSpacing: CGFloat = 8
     var listPadding: CGFloat = 12
     var rowPadding: CGFloat = 8
+    var rowVerticalPadding: CGFloat = 2
 
     static let window = Self(isWindow: true, headerFont: .system(size: 13, weight: .semibold),
                              headerSentence: "Switch optional features on or off. The map shows what each one needs.",
                              titleFont: .system(size: 13, weight: .semibold), statusFont: .system(size: 11),
-                             listSpacing: 12, listPadding: 8)
+                             groupSpacing: 8, listPadding: 8, rowVerticalPadding: 5)
     static let columns = Self(showsSummary: false)
     static let stack = Self(cards: true, headerFont: .largeTitle.bold(),
                             headerSentence: "Built-in features you can switch off. Nothing is downloaded.",
-                            tileSize: 36, listSpacing: 18, listPadding: 20, rowPadding: 14)
+                            tileSize: 36, listSpacing: 18, groupSpacing: 18, listPadding: 20, rowPadding: 14,
+                            rowVerticalPadding: 6)
 }
 
 /// The Plugins screen of both apps: RelayBar's window, the iPhone's list and the iPad's three columns. It draws only
@@ -113,14 +118,9 @@ private struct PluginColumns: View {
             if let host, !next.nodes.contains(where: { $0.id == host }) { self.host = nil }
         }
         .sheet(item: $detail) { plugin in
-            VStack(alignment: .trailing) {
-                Button("Done") { detail = nil }.padding(.horizontal)
-                PluginDetail(composer: composer, plugin: plugin, realmTitle: realmTitle, nativeSwitch: style.isWindow)
+            PluginSheet(composer: composer, plugin: plugin, realmTitle: realmTitle, nativeSwitch: style.isWindow) {
+                detail = nil
             }
-            .padding(.top)
-            #if os(macOS)
-            .frame(minWidth: 460, minHeight: 560)
-            #endif
         }
     }
 
@@ -140,9 +140,10 @@ private struct PluginColumns: View {
             if !style.isWindow {
                 Text("Feature map").font(.title2.bold())
             }
-            // The host filter, where the app keeps a choice per host.
+            // The host filter, where the app keeps a choice per host: "All hosts" and each host whose realm runs, "All
+            // hosts" alone while none does.
             let realms = composer.graph.nodes.filter(\.isContainer)
-            if composer.supportsHostChoices, !realms.isEmpty {
+            if composer.supportsHostChoices {
                 ViewThatFits(in: .horizontal) {
                     Picker("Host", selection: hostBinding) { hostOptions(realms) }
                         .pickerStyle(.segmented).fixedSize()
@@ -196,8 +197,22 @@ private struct PluginColumns: View {
                                  displayID: displayID) {
                     if let plugin = composer.plugin(owning: node) {
                         DetailSection("Plugin", card: false) {
-                            Button(plugin.title) { detail = plugin }.buttonStyle(.plain)
-                                .font(style.isWindow ? .system(size: 12) : nil)
+                            if style.isWindow {
+                                // In the window it reads as a link: the accent colour and a chevron.
+                                Button { detail = plugin } label: {
+                                    HStack(spacing: 3) {
+                                        Text(plugin.title)
+                                        Image(systemName: "chevron.right").font(.system(size: 9, weight: .semibold))
+                                    }
+                                    .foregroundStyle(Color.accentColor)
+                                    .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                                .font(.system(size: 12))
+                                .help("Open the plugin's page")
+                            } else {
+                                Button(plugin.title) { detail = plugin }.buttonStyle(.plain)
+                            }
                         }
                     }
                 }
@@ -247,15 +262,50 @@ private struct PluginMap: View {
                         // pane; the clear tap then comes from the pane behind it.
                         .frame(minWidth: style.isWindow ? viewport.size.width : nil,
                                minHeight: style.isWindow ? viewport.size.height : nil, alignment: .topLeading)
-                        .contentShape(Rectangle())
-                        .onTapGesture { composer.selection = nil }
+                        .modifier(ClearsSelection(composer: composer, isOn: style.isWindow))
                 }
-                .background { Color.clear.contentShape(Rectangle()).onTapGesture { composer.selection = nil } }
                 .onAppear { if let id = composer.selection { reader.scrollTo(id) } }
                 .onReceive(composer.$selection) { if let id = $0 { reader.scrollTo(id) } }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+}
+
+/// In the Mac window a click beside the features clears the selection, as it did before; touch screens keep it.
+private struct ClearsSelection: ViewModifier {
+    let composer: PluginComposer
+    let isOn: Bool
+
+    func body(content: Content) -> some View {
+        if isOn {
+            content.contentShape(Rectangle()).onTapGesture { composer.selection = nil }
+        } else {
+            content
+        }
+    }
+}
+
+/// A plugin's page in a sheet, from the inspector or a row whose plugin has nothing on the map: Done, which Escape also
+/// presses, above the page. On the Mac it fits a window at its minimum height and grows to the page's height.
+struct PluginSheet: View {
+    @ObservedObject var composer: PluginComposer
+    let plugin: PluginDescriptor
+    let realmTitle: (String) -> String
+    let nativeSwitch: Bool
+    let done: () -> Void
+
+    var body: some View {
+        VStack(alignment: .trailing) {
+            Button("Done", action: done)
+                .keyboardShortcut(.cancelAction)
+                .padding(.horizontal)
+            PluginDetail(composer: composer, plugin: plugin, realmTitle: realmTitle, nativeSwitch: nativeSwitch)
+        }
+        .padding(.top)
+        #if os(macOS)
+        .frame(minWidth: 460, idealWidth: 460, minHeight: 420, idealHeight: 500)
+        #endif
     }
 }
 

@@ -80,7 +80,6 @@ private let allowed: [String: String] = [
   "MobileCore/BuiltInKinds.swift:BuiltInKinds.extensions": "the reader extensions the app mounts, each with its plugin",
   "MobileCore/BuiltInKinds.swift:BuiltInKinds.plugins": "the reader extensions as the plugins the app mounts",
   "MobileCore/CompositionTree.swift:MobileComposition.readerPlugins": "the reader plugins the app mounts",
-  "MobileCore/CompositionTree.swift:MobileComposition.catalog": "the Plugins screens list the app's plugins and any added",
   "MobileUI/MobileScreen.swift:MobileApplication.core": "the app mounts its reader plugins",
   "MobileCore/BuiltInKinds.swift:BuiltInKinds.extensions:\"more-images\"": "More Image Formats' reader extension id",
   // Words that are also an id or a title, used for something else.
@@ -134,7 +133,7 @@ private let later: [String: String] = [:]
 /// A plugin for the scan's samples, standing for the app's real list.
 private let sample = PluginDescriptor(
   id: "sample-saver", title: "Sample Saver", summary: "A plugin the samples name.", symbol: "leaf", isOnByDefault: true,
-  group: "Test")
+  group: PluginHeading(title: "Test", position: 100), position: 10)
 
 /// Scans `files`, Swift by name or a resource otherwise, with the names of `sample` and the constants they hold.
 private func scan(_ files: [String: String]) throws -> [PluginNameScan.Hit] {
@@ -161,7 +160,7 @@ private func scan(_ files: [String: String]) throws -> [PluginNameScan.Hit] {
     """,
     "Plugin.swift": """
     let samplePlugin = PluginDescriptor(id: "sample-saver", title: "Sample Saver", summary: "", symbol: "",
-      isOnByDefault: true, group: "Test")
+      isOnByDefault: true, group: PluginHeading(title: "Test", position: 100), position: 10)
     """,
   ])
   #expect(Set(hits.map(\.place)) == [
@@ -216,7 +215,7 @@ private func scan(_ files: [String: String]) throws -> [PluginNameScan.Hit] {
   let hits = try scan([
     "Plugin.swift": """
     let samplePlugin = PluginDescriptor(id: "sample-saver", title: "Sample Saver", summary: "", symbol: "",
-      isOnByDefault: true, group: "Test")
+      isOnByDefault: true, group: PluginHeading(title: "Test", position: 100), position: 10)
     """,
     "Tree.swift": """
     enum MobileComposition {
@@ -241,7 +240,7 @@ private func scan(_ files: [String: String]) throws -> [PluginNameScan.Hit] {
   let hits = try scan([
     "Plugin.swift": """
     let samplePlugin = PluginDescriptor(id: "sample-saver", title: "Sample Saver", summary: "", symbol: "",
-      isOnByDefault: true, group: "Test")
+      isOnByDefault: true, group: PluginHeading(title: "Test", position: 100), position: 10)
     """,
     "Stores.swift": """
     struct Preferences {

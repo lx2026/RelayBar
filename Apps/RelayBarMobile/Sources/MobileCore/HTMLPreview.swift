@@ -119,7 +119,7 @@ import WebKit
 
 package let scriptsPlugin = PluginDescriptor(
   id: "html-scripts", title: "HTML Scripts", summary: "Run scripts in HTML files.",
-  symbol: "chevron.left.forwardslash.chevron.right", isOnByDefault: true, group: "Previews")
+  symbol: "chevron.left.forwardslash.chevron.right", isOnByDefault: true, group: .previews, position: 30)
 
 package enum HTMLScripts: ServiceKey { package typealias Value = Bool }
 /// HTML Scripts: lets the reader run a page's scripts in this realm.

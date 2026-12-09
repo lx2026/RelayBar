@@ -26,13 +26,13 @@ private struct Page: Feature {
 enum MobilePluginFixture {
     static let network = PluginDescriptor(id: "network", title: "The Host’s Network",
                                           summary: "Opens other machines the host can reach.",
-                                          symbol: "network", isOnByDefault: false, group: "Network")
+                                          symbol: "network", isOnByDefault: false, group: .network, position: 20)
     static let catalog = [
         PluginDescriptor(id: "notebook", title: "Notebook Preview", summary: "Shows read-only notebooks.",
-                         symbol: "book", isOnByDefault: true, group: "Previews"),
+                         symbol: "book", isOnByDefault: true, group: .previews, position: 10),
         network,
         PluginDescriptor(id: "table", title: "Table Preview", summary: "Shows CSV and TSV files as tables.",
-                         symbol: "tablecells", isOnByDefault: true, group: "Previews")
+                         symbol: "tablecells", isOnByDefault: true, group: .previews, position: 20)
     ]
     /// Where an app's tree function declares the two preview plugins: placed app-wide, mounted in no realm here.
     static let declared = catalog.filter { $0.id != network.id }.map {
@@ -114,7 +114,7 @@ final class MobilePluginTests: XCTestCase {
         let runtime = FeatureRuntime(), log = Log()
         var choices: [String: PluginHostChoice] = [:]
         let saver = PluginDescriptor(id: "saver", title: "Saver", summary: "", symbol: "leaf", isOnByDefault: true,
-                                     group: "Network")
+                                     group: PluginHeading(title: "Network", position: 100), position: 10)
         try runtime.set(["studio", "laptop"].map { realm in
             FeatureNode.realm(realm, isolating: [Saver.self, Route.self]) {
                 FeatureNode.plugin(saver, enabled: true) { FeatureNode("budget") { SaverFeature(log: log) } }

@@ -731,7 +731,7 @@ final class PluginTests: XCTestCase {
             XCTAssertEqual(app.isPluginEnabled(plugin), plugin.isOnByDefault, plugin.id)
         }
         do {
-            try await app.setPlugin(PluginDescriptor(id: "retired", title: "Retired", summary: "", symbol: "eye", isOnByDefault: false, group: "Pages"), enabled: true)
+            try await app.setPlugin(PluginDescriptor(id: "retired", title: "Retired", summary: "", symbol: "eye", isOnByDefault: false, group: PluginHeading(title: "Pages", position: 100), position: 10), enabled: true)
             XCTFail("A plugin outside the catalog was stored")
         } catch {}
         try await app.setPlugin(RelayPlugins.comments, enabled: false)

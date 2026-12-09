@@ -5,9 +5,9 @@ import Foundation
 import XCTest
 
 private let early = PluginDescriptor(id: "early", title: "Early", summary: "E.", symbol: "e.circle", isOnByDefault: true,
-                                     group: "One")
+                                     group: PluginHeading(title: "One", position: 100), position: 10)
 private let late = PluginDescriptor(id: "late", title: "Late", summary: "L.", symbol: "l.circle", isOnByDefault: true,
-                                    group: "One")
+                                    group: PluginHeading(title: "One", position: 100), position: 10)
 
 /// Waits at a gate before it gives its entries, as a feature that reads a file or a service first does.
 struct WaitingTool: Feature {

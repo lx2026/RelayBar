@@ -8,7 +8,7 @@ import Testing
 /// A host plugin defined only here, to give a host's realm an action with the app's own id.
 private let hostOnlyPlugin = PluginDescriptor(
   id: "test-host-open", title: "Test Host Open", summary: "Gives a host its own Open.", symbol: "doc",
-  isOnByDefault: true, group: "Pages")
+  isOnByDefault: true, group: PluginHeading(title: "Pages", position: 100), position: 10)
 
 /// Gives an action with the app's own Open id, without declaring that it replaces the app's.
 private struct HostOpenFeature: Feature {

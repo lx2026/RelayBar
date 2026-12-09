@@ -8,7 +8,7 @@ final class RealmPluginTests: XCTestCase {
         let runtime = FeatureRuntime()
         let log = Log()
         let plugin = PluginDescriptor(id: "preview", title: "Preview", summary: "", symbol: "doc",
-                                      isOnByDefault: true, group: "Previews")
+                                      isOnByDefault: true, group: PluginHeading(title: "Previews", position: 100), position: 10)
         // The plugin's node, with its child, is part of a realm's tree only while it is on there. Outside the realms
         // the same node is not the plugin's: the tree does not place the plugin there.
         func preview(_ host: String) -> FeatureNode {

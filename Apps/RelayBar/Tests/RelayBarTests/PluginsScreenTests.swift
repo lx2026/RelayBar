@@ -9,12 +9,14 @@ import XCTest
 /// their fallback's and what the runtime says depends on them.
 @MainActor
 final class PluginsScreenTests: XCTestCase {
-    /// The plugins in the order the trees place them: RelayBar's tree, then the reader's.
-    static let placed = ["recovery", "service-labels", "paper", "comments", "more-images", "notebook-preview",
-                         "table-preview", "prompt-search"]
-    /// The rows as the window lists them, under each plugin's group in the order the groups first occur.
-    static let rows = ["recovery", "service-labels", "paper", "comments", "prompt-search", "more-images",
-                       "notebook-preview", "table-preview"]
+    /// The window's rows at `8e6d4d5`, before the one screen: one list in the catalog's order, without groups.
+    static let before = ["recovery", "service-labels", "paper", "more-images", "notebook-preview", "table-preview",
+                         "prompt-search", "comments"]
+    /// The rows now, in the order each heading and plugin declares: mobile's groups in mobile's order, the plugins both
+    /// apps have in mobile's order, Reconnect on Wake and Comments where they declare.
+    static let rows = ["notebook-preview", "table-preview", "more-images", "prompt-search", "comments", "recovery",
+                       "service-labels", "paper"]
+    static let groups = ["Previews", "Pages", "Network", "Appearance"]
 
     func testBeforeTheReaderRunsTheWindowListsEveryPluginFromTheTreesItDeclares() async throws {
         let fixture = try HostFixture(showsWindows: false)
@@ -22,11 +24,11 @@ final class PluginsScreenTests: XCTestCase {
         await fixture.app.start()
         XCTAssertNil(fixture.app.reader)
         let composer = fixture.app.makePluginComposer()
-        XCTAssertEqual(composer.plugins.map(\.id), Self.placed)
-        XCTAssertEqual(Set(composer.plugins.map(\.id)), Set(RelayPlugins.all.map(\.id)))
+        XCTAssertEqual(composer.plugins.map(\.id), Self.rows)
+        XCTAssertEqual(Set(composer.plugins.map(\.id)), Set(Self.before))
         XCTAssertEqual(composer.groups.flatMap(\.plugins).map(\.id), Self.rows)
-        XCTAssertEqual(composer.groups.map(\.title), ["Network", "Appearance", "Pages", "Previews"])
-        XCTAssertNil(composer.statusText(RelayPlugins.comments, hostRealms: nil, realmTitle: { $0 }),
+        XCTAssertEqual(composer.groups.map(\.title), Self.groups)
+        XCTAssertNil(composer.row(RelayPlugins.comments, hostRealms: nil, realmTitle: { $0 }).status?.text,
                      "a reader plugin has no feature to report before the reader runs")
     }
 
@@ -44,8 +46,9 @@ final class PluginsScreenTests: XCTestCase {
         // The rows are the plugins the trees place, each once, and nothing else.
         var seen = Set<String>()
         let placed = (composer.declaredPlacements + app.runtime.placements).map(\.plugin).filter { seen.insert($0.id).inserted }
-        XCTAssertEqual(composer.plugins, placed)
-        XCTAssertEqual(composer.plugins.map(\.id), Self.placed)
+        XCTAssertEqual(Set(composer.plugins.map(\.id)), Set(placed.map(\.id)))
+        XCTAssertEqual(composer.plugins.count, placed.count)
+        XCTAssertEqual(composer.plugins.map(\.id), Self.rows)
         XCTAssertEqual(composer.groups.flatMap(\.plugins).map(\.id), Self.rows)
 
         // The map marks a node as a plugin's exactly when the runtime stamped it with that plugin.
