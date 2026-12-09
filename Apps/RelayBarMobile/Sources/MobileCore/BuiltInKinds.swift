@@ -108,8 +108,8 @@ package enum BuiltInKinds {
     ReaderExtension(id: "pdf", kinds: [pdf]),
     ReaderExtension(id: "more-images", plugin: PreviewPlugins.moreImages, additions: [moreImages]),
   ]
-  /// The built-in extensions as the plugins the mobile reader mounts, in the same order.
-  package static let plugins: [ReaderPlugin] = extensions.map { ReaderPlugin(shared: $0) }
+  /// The built-in extensions as the plugins the mobile reader mounts, in the same order, then the reader's file actions.
+  package static let plugins: [ReaderPlugin] = extensions.map { ReaderPlugin(shared: $0) } + [MobileActions.plugin]
   static let viewers: [FileViewerDefinition] = [pageViewer, imageViewer, videoViewer, pdfViewer]
 
   package static let catalog = KindCatalog(extensions: extensions)

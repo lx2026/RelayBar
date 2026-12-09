@@ -329,17 +329,18 @@ extension RemoteFilesWindowParityTests {
   func testCommandDownOpensTheRowAndAFileWithNoPreviewOffersExport() async throws {
     let host = RowHost()
     let store = try await rowStore(host)
+    let tree = FileTree.Coordinator(store)
     let outline = FileOutline()
-    var opened = 0
-    outline.onOpen = { opened += 1 }
+    var opened: [String?] = []
+    outline.onKey = { event in opened.append(tree.rowKey(event)?.action.id); return tree.rowKey(event) != nil }
     let down = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0,
       windowNumber: 0, context: nil, characters: "\u{F701}", charactersIgnoringModifiers: "\u{F701}", isARepeat: false, keyCode: 125))
     outline.keyDown(with: down)
-    XCTAssertEqual(opened, 1)
+    XCTAssertEqual(opened, ["open"])
     let plain = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
       windowNumber: 0, context: nil, characters: "\u{F701}", charactersIgnoringModifiers: "\u{F701}", isARepeat: false, keyCode: 125))
     outline.keyDown(with: plain)
-    XCTAssertEqual(opened, 1, "↓ alone moves, as before")
+    XCTAssertEqual(opened, ["open", nil], "↓ alone moves, as before")
     let binary = try XCTUnwrap(store.visiblePhotos.first { $0.name == "data.bin" })
     XCTAssertTrue(store.hasNoPreview(binary))
     XCTAssertFalse(store.hasNoPreview(try XCTUnwrap(store.visiblePhotos.first { $0.name == "notes.md" })))

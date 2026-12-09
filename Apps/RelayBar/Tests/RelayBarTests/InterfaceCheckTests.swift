@@ -135,7 +135,7 @@ final class InterfaceCheckTests: XCTestCase {
         XCTAssertNil(InterfaceCheckDriver.trashUndone(store, file: file, undoCount: 0))
         try await closeAndReturn()
         let undo = NSMenuItem()
-        undo.tag = ReaderMenus.Command.undo.rawValue
+        undo.representedObject = "undo"
         session.menus.performCommand(undo)
         let back = await eventually { InterfaceCheckDriver.trashUndone(store, file: file, undoCount: 0) }
         XCTAssertNotNil(back, "⌘Z's command undid the Trash made before the window closed")
@@ -196,7 +196,7 @@ final class InterfaceCheckTests: XCTestCase {
 
         XCTAssertNil(InterfaceCheckDriver.wentBack(store, to: ""))
         let back = NSMenuItem()
-        back.tag = ReaderMenus.Command.back.rawValue
+        back.representedObject = "back"
         session.menus.performCommand(back)
         let returned = await eventually { InterfaceCheckDriver.wentBack(store, to: "") }
         XCTAssertNotNil(returned, "⌘[ went back to the folder's top")

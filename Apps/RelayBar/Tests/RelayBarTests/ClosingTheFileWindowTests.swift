@@ -40,9 +40,10 @@ final class ClosingTheFileWindowTests: XCTestCase {
         return folder
     }
 
-    private func command(_ command: ReaderMenus.Command) -> NSMenuItem {
+    /// A menu bar item for the reader's file action `id`, as `ReaderMenus` draws it.
+    private func command(_ id: String) -> NSMenuItem {
         let item = NSMenuItem()
-        item.tag = command.rawValue
+        item.representedObject = id
         return item
     }
 
@@ -109,11 +110,11 @@ final class ClosingTheFileWindowTests: XCTestCase {
         let first = try XCTUnwrap(store.startLibraries().first)
         XCTAssertEqual(first.library, .local(try XCTUnwrap(before.rootID)), "the folder on show is first in the list")
         // The start page acts on nothing behind it: its commands are the start page's.
-        for blocked in [ReaderMenus.Command.find, .searchLibrary, .delete, .undo, .export, .refresh, .contactSheet] {
+        for blocked in ["find", "search-library", "delete", "undo", "export", "refresh", "contact-sheet"] {
             XCTAssertFalse(session.menus.validateMenuItem(command(blocked)), "\(blocked) is off on the start page")
         }
-        XCTAssertTrue(session.menus.validateMenuItem(command(.openQuickly)))
-        XCTAssertTrue(session.menus.validateMenuItem(command(.openFolder)))
+        XCTAssertTrue(session.menus.validateMenuItem(command("open-quickly")))
+        XCTAssertTrue(session.menus.validateMenuItem(command("open-folder")))
         store.presentOpenChooser()
         XCTAssertFalse(store.showsOpenChooser, "Open Quickly… focuses the start page's field, not a palette")
 
@@ -125,7 +126,7 @@ final class ClosingTheFileWindowTests: XCTestCase {
 
         // ⌘Z: Edit ▸ Undo restores the Trash made before the window closed.
         store.setSearchQuery("")
-        let undo = command(.undo)
+        let undo = command("undo")
         XCTAssertTrue(session.menus.validateMenuItem(undo))
         XCTAssertEqual(undo.title, store.undoTitle)
         session.menus.performCommand(undo)

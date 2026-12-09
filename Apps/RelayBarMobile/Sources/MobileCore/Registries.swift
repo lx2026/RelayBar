@@ -65,8 +65,6 @@ enum DocumentObservers: ContributionKey {
 }
 package enum ThumbnailLimit: ServiceKey { package typealias Value = Int }
 
-/// The order of a file row's menu, as build 44 showed it with every plugin on: Follow log, Pin or Unpin, Delete…, then
-/// Open. A row's companions come before all of them.
 /// The action a tap on a file's row runs, as the app declares it: Open. Another plugin's row action, even one its host
 /// realm sorts first, never takes the tap, and the tap runs nothing for a row Open does not show for.
 package enum RowTap {
@@ -76,10 +74,6 @@ package enum RowTap {
   {
     registry.items(for: .mobileRow).first { $0.action.id == action && $0.action.isVisible(context) }
   }
-}
-
-enum FileMenuOrder {
-  static let follow = 1, pin = 2, delete = 3, open = 4
 }
 
 /// The order Open Location offers what typed text could be, as build 44 offered it: the host's own resolvers in the
@@ -106,14 +100,9 @@ struct BuiltInEntries: Feature {
     try sections.add(.init(id: "places", order: 1) { $0.places() })
     try sections.add(.init(id: "recent", order: 3) { $0.recent() })
     try sections.add(.init(id: "services", order: 4) { $0.services() })
-    // A tap on a row opens it; the row's menu offers the same.
-    try actions.add(
-      FileActionContribution(
-        id: RowTap.action, placements: [.mobileRow, .mobileFileMenu(order: FileMenuOrder.open)],
-        title: { $0.target?.isFolder == true ? "Open Folder" : "Open" }, isVisible: { $0.target != nil }
-      ) { action in
-        if let target = action.target { action.host.open(target) }
-      })
+    // A tap on a row opens it; the row's menu offers the same. A row's menu reads, with every plugin on: Follow log, Pin
+    // or Unpin, Delete…, then Open, after the row's companions.
+    try actions.add(BuiltInActions.open.offered(by: context))
     try locations.add(
       LocationResolver(id: "host") { input in
         guard !input.isEmpty, UInt16(input) == nil, !input.contains("/"),
@@ -143,24 +132,8 @@ struct FavouritesFeature: Feature {
   @Contribute(ReaderKeys.FileActions.self) var actions
   @Constant var preferences: PreferenceStore<Preferences>
   func run(_ context: FeatureContext) async throws {
-    let preferences = preferences, host = host
-    let isPinned: @MainActor @Sendable (FileActionContext) -> Bool = { action in
-      guard let target = action.target else { return false }
-      return preferences.value.places(for: host).contains { $0.path == target.path }
-    }
     // Offered for every file and folder but the host's home folder, in a row's menu and on the reader's bar.
-    try actions.add(
-      FileActionContribution(
-        id: "favourite", placements: [.mobileFileMenu(order: FileMenuOrder.pin), .mobileReaderBar(order: 0)],
-        title: { isPinned($0) ? "Unpin" : "Pin" }, symbol: { isPinned($0) ? "pin.fill" : "pin" },
-        isVisible: { action in
-          guard let target = action.target else { return false }
-          return target.path != preferences.value.homeFolders?[host]
-        }
-      ) { action in
-        guard let target = action.target else { return }
-        try preferences.update { $0.togglePin(.init(path: target.path, directory: target.isFolder), host: host) }
-      })
+    try actions.add(BuiltInActions.pin.using(PinnedPlacesPinning(preferences: preferences, host: host)).offered(by: context))
     pinned.set(PinnedPlacesReader(preferences: preferences, host: host))
   }
 }

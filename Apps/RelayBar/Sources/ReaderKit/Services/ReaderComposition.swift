@@ -558,6 +558,16 @@ public final class ReaderComposition: ObservableObject {
     private func tree(_ document: ReaderPreferenceDocument) -> [FeatureNode] {
         let plugins = pluginChoices, files = files, library = library, link = link
         let operations = media.operations, player = playback, owner = documentOwner
+        // What each mounted plugin runs at a place, under its plugin's node while it has one: one line in the app's
+        // plugin list mounts them, with no name of the plugin here.
+        let mounted = self.plugins
+        let pluginNodes: (ReaderPlace) -> [FeatureNode] = { place in
+            mounted.flatMap { plugin -> [FeatureNode] in
+                let nodes = plugin.features(at: place)
+                guard !nodes.isEmpty, let descriptor = plugin.shared.plugin else { return nodes }
+                return [.plugin(descriptor, enabled: plugins.isEnabled(descriptor)) { nodes }]
+            }
+        }
         FeatureNode("access") { LocalAccessFeature(operations: library.accessOperations) }
         if let data = library.data {
             FeatureNode("library.catalog") { CatalogFeature(data: data) }
@@ -579,6 +589,7 @@ public final class ReaderComposition: ObservableObject {
             FeatureNode("comments") { CommentsFeature(makeStorage: storage) }
         }
         mediaNodes(document, plugins)
+        pluginNodes(.localRoot)
 
         if let fixedSession {
             FeatureNode("relay.link") { FixedSessionFeature(fixed: fixedSession) }
@@ -598,6 +609,7 @@ public final class ReaderComposition: ObservableObject {
             FeatureNode("delete") { RemoteDeleteFeature() }
             FeatureNode("archive") { RemoteArchiveFeature() }
             FeatureNode("transfers") { RemoteTransfersFeature() }
+            pluginNodes(.remoteRealm)
         }
         additionalFeatures
     }

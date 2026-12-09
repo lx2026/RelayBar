@@ -248,10 +248,7 @@ final class ContractAdapterTests: XCTestCase {
     var asked: [ActionConfirmation] = []
     func confirm(_ question: ActionConfirmation) async -> Bool { asked.append(question); return answers.isEmpty ? false : answers.removeFirst() }
     func report(_ error: Error) {}
-    func open(_ target: FileActionContext.Target) {}
-    func show(_ file: ViewerFile, page: String) {}
-    func canRemove(_ target: FileActionContext.Target) -> Bool { false }
-    func remove(_ target: FileActionContext.Target, commit: @escaping @MainActor @Sendable () throws -> Void) {}
+    func service<Service>(_ type: Service.Type) -> Service? { nil }
   }
 
   func testCommentsIsAPageToolWithItsOwnViews() throws {
@@ -307,10 +304,11 @@ final class ContractAdapterTests: XCTestCase {
       perform: { _ in removed += 1 })
     // Export with a replacement asked part way, once the action knows what it would replace.
     var exported = 0
-    let export = FileActionContribution(id: "export", placements: [.more(order: 1)], title: { _ in "Export…" }) { context in
+    let export = FileActionContribution(id: "export", placements: [.more(order: 1, separatorBefore: false)],
+                                        title: { _ in "Export…" }, perform: { context in
       guard await context.confirm(ActionConfirmation(title: "Replace exported files?", confirm: "Replace")) else { return }
       exported += 1
-    }
+    })
     // Rotate: reaches the sample viewer's own session, typed, through the plugin's list of its sessions.
     let sessions = ViewerSessions<SampleSession>()
     let rotate = FileActionContribution(id: "rotate", placements: [.viewerKey], viewerKeys: [KeyShortcut(key: "r")],

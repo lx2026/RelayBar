@@ -1,4 +1,5 @@
 import AppKit
+import ReaderCore
 import RemoteFileProtocol
 import SwiftData
 import XCTest
@@ -17,11 +18,12 @@ final class FileActionsGoldenTests: XCTestCase {
   private var catalogs: [ModelContainer] = []
 
   func testEveryPlaceOffersTheSameActionsAsRecorded() async throws {
-    var lines: [String] = []
+    var lines: [String] = [], findBar: [String] = []
     for state in LocalState.allCases {
       let store = try await localStore(opening: state != .start)
       try await state.apply(to: store)
       lines += Self.describe(store, state: "local." + state.rawValue)
+      if state == .page { findBar = Self.describeFindBar(store) }
       await store.shutdown()
     }
     for state in RemoteState.allCases {
@@ -31,7 +33,7 @@ final class FileActionsGoldenTests: XCTestCase {
       await store.shutdown()
     }
     lines += Self.describeKeys()
-    lines += Self.describeFindBar()
+    lines += findBar
     let text = lines.joined(separator: "\n") + "\n"
     if ProcessInfo.processInfo.environment["RECORD_FILE_ACTIONS"] == "1" {
       try text.write(to: Self.golden, atomically: true, encoding: .utf8)
@@ -201,11 +203,14 @@ final class FileActionsGoldenTests: XCTestCase {
     return text + (names[key] ?? key)
   }
 
-  /// The find bar's step buttons, as `DocumentFindBar` draws them: the menu bar keeps their shortcuts.
-  static func describeFindBar() -> [String] {
-    ["# find bar",
-     "findbar Previous match symbol=chevron.up help=Previous match (⇧⌘G) enabled=canStep",
-     "findbar Next match symbol=chevron.down help=Next match (⌘G) enabled=canStep"]
+  /// The find bar's step buttons, as `DocumentFindBar` draws them from the actions at `.findBar`: each is enabled
+  /// exactly while the find bar can step, and the menu bar keeps their shortcuts.
+  static func describeFindBar(_ store: LibraryStore) -> [String] {
+    ["# find bar"] + PlacedActions.shown(store, at: .findBar(order: 0)).map { action, _, context in
+      let enabled = action.isEnabled(context)
+      return "findbar \(action.title(context)) symbol=\(action.symbol?(context) ?? "") help=\(action.help?(context) ?? "")"
+        + " enabled=" + (enabled == store.documentRenderer.find.canStep ? "canStep" : "\(enabled)")
+    }
   }
 
   /// What `MediaKeyAction` resolves each key to, in every mode: the window's keys for delete, previous, next, the
@@ -232,87 +237,67 @@ final class FileActionsGoldenTests: XCTestCase {
   }
 }
 
-/// The top row of Files and Icons mode and its More menu: the buttons in order with what each shows and says.
+/// The top row of Files and Icons mode and its More menu, as `FileRow`, `FileActions` and `PlacedActions` draw them
+/// from the registry: the buttons in order with what each shows and says.
 @MainActor
 enum TopRow {
+  /// The names the golden file gives the buttons, where they differ from the action's id.
+  private static let names = ["toggle-selection": "select"]
+
   static func describe(_ store: LibraryStore) -> [String] {
     var lines: [String] = []
     // Files mode draws `FileRow` for the file on show; Icons mode draws the actions only while something is chosen.
     let filesRow = store.viewMode == .inspect && store.selectedPhoto != nil
     guard filesRow || !store.actionPhotos.isEmpty else { return ["top none"] }
-    if filesRow { lines += controls(store) }
-    lines += actions(store)
-    return lines
-  }
-
-  /// Files mode's own controls before the actions, as `FileRow` draws them.
-  private static func controls(_ store: LibraryStore) -> [String] {
-    var lines: [String] = []
-    if store.isSelecting {
-      lines.append("top Done" + (store.isFileOperation ? " disabled" : ""))
-      lines.append("top select symbol=\(store.batchSelection.ids.contains(store.selectionID ?? "") ? "checkmark.circle.fill" : "circle") help=Toggle selection (Space) label=\(store.batchSelection.ids.contains(store.selectionID ?? "") ? "Selected" : "Select")"
-                   + (store.hasAvailableSelection ? "" : " disabled"))
+    if filesRow {
+      lines += buttons(store, .selection(order: 0)) + buttons(store, .navigation(order: 0))
     }
-    lines.append("top previous symbol=chevron.left help=Previous file (← in viewer) label=Previous file" + (store.hasAvailableSelection ? "" : " disabled"))
-    lines.append("top next symbol=chevron.right help=Next file (→ in viewer) label=Next file" + (store.hasAvailableSelection ? "" : " disabled"))
-    return lines
-  }
-
-  /// `FileActions` and its More menu, `MoreActions`.
-  private static func actions(_ store: LibraryStore) -> [String] {
-    var lines: [String] = []
-    let favorite = store.allActionPhotosFavorite
-    let count = store.actionPhotos.count
-    let restoring = store.filter == .archive
-    lines.append("top pin symbol=\(favorite ? "pin.fill" : "pin") tint=\(favorite ? "amber" : "muted") help=\(favorite ? "Unpin and next (F)" : "Pin and next (F)") label=\(favorite ? "Unpin this item" : "Pin this item")"
-                 + (store.canFavorite ? "" : " disabled"))
-    lines.append("top archive symbol=\(restoring ? "arrow.uturn.backward" : "archivebox") help=\(store.groupedActionHelp ?? (restoring ? "Restore selected groups" : "Move selected groups to Archive")) label=\(restoring ? "Restore" : "Archive")"
-                 + (store.canArchive ? "" : " disabled"))
-    lines.append("top delete symbol=trash tint=red help=\(store.deleteHelp) label=\(store.deleteTitle + (store.isSelecting || count > 1 ? " \(count)" : ""))"
-                 + (store.canDelete ? "" : " disabled"))
+    lines += buttons(store, .toolbar(order: 0))
     lines.append("top more symbol=ellipsis label=More actions")
-    lines.append("more \(store.isExporting ? "Exporting…" : "Export Exact Copy…") help=\(store.exportHelp)" + (store.canExport ? "" : " disabled"))
-    if let photo = store.selectedPhoto, photo.remote != nil, photo.isImage {
-      lines.append("more Original help=Download full-resolution original"
-                   + (store.isLoadingOriginal || store.originalPreview != nil || !store.hasAvailableSelection ? " disabled" : ""))
+    for (index, item) in PlacedActions.shown(store, at: .more(order: 0, separatorBefore: false)).enumerated() {
+      if item.placement.separatorBefore, index > 0 { lines.append("more ---") }
+      lines.append("more \(item.action.title(item.context))" + (item.action.help?(item.context).map { " help=\($0)" } ?? "")
+                   + (item.action.isEnabled(item.context) ? "" : " disabled"))
     }
-    lines.append("more Full Screen" + (store.canInspect ? "" : " disabled"))
-    if store.viewMode == .inspect, let photo = store.selectedPhoto, store.previews.showsPageHistory(photo) {
-      lines.append("more Back" + (store.documentRenderer.canGoBack ? "" : " disabled"))
-      lines.append("more Forward" + (store.documentRenderer.canGoForward ? "" : " disabled"))
-    }
-    lines.append("more Open in Default App" + (store.canOpenSelectedInDefaultApp ? "" : " disabled"))
-    lines.append("more ---")
-    lines.append("more \(store.showsInfo ? "Hide Details" : "Show Details")" + (store.selectedPhoto == nil ? " disabled" : ""))
     return lines
+  }
+
+  private static func buttons(_ store: LibraryStore, _ place: FileActionPlacement) -> [String] {
+    PlacedActions.shown(store, at: place).map { action, _, context in
+      let disabled = action.isEnabled(context) ? "" : " disabled"
+      guard let symbol = action.symbol?(context) else { return "top \(action.title(context))" + disabled }
+      var text = "top \(names[action.id] ?? action.id) symbol=\(symbol)"
+      switch action.tint?(context) {
+      case .muted?: text += " tint=muted"
+      case .highlighted?: text += " tint=amber"
+      case .destructive?: text += " tint=red"
+      case .standard?, nil: break
+      }
+      if let help = action.help?(context) { text += " help=\(help)" }
+      return text + " label=\(action.accessibilityLabel?(context) ?? action.title(context))" + disabled
+    }
   }
 }
 
-/// The keys the viewer takes while it has the focus, as `MediaStage` answers them, and the window's keys.
+/// The keys the viewer takes while it has the focus, as `MediaStage` answers them from the actions' keys, and the
+/// window's keys.
 @MainActor
 enum ViewerKeys {
   static func describe(_ store: LibraryStore) -> [String] {
-    guard let photo = store.selectedPhoto, store.viewMode == .inspect else { return [] }
-    var lines: [String] = []
-    for (key, name) in [("space", "Space"), ("return", "Return"), ("escape", "Escape"), ("f", "F"), ("g", "G"), ("x", "X")] {
-      let action: String?
-      switch key {
-      case "space": action = photo.isVideo ? "play" : nil
-      case "return": action = nil
-      case "escape": action = "escape"
-      case "f": action = "pin"
-      case "g": action = "contact-sheet"
-      default: action = nil
-      }
-      lines.append("stage \(name) -> \(action ?? "ignored")")
+    guard store.selectedPhoto != nil, store.viewMode == .inspect else { return [] }
+    let host = LibraryActionHost(store: store)
+    return [(" ", "Space"), ("\r", "Return"), ("\u{1B}", "Escape"), ("f", "F"), ("g", "G"), ("x", "X")].map { key, name in
+      "stage \(name) -> \(host.viewerKey(key)?.action.id ?? "ignored")"
     }
-    return lines
   }
+
+  /// The names the golden file gives the window's keys, recorded from the enum the reader had before.
+  private static let names = ["pin": "favorite", "toggle-selection": "toggleSelection"]
 
   static func resolve(keyCode: UInt16, modifiers: NSEvent.ModifierFlags, viewing: Bool, editingText: Bool,
                       selecting: Bool) -> String? {
     MediaKeyAction.resolve(keyCode: keyCode, modifiers: modifiers, viewing: viewing, editingText: editingText,
-                           selecting: selecting).map { "\($0)" }
+                           selecting: selecting).map { names[$0] ?? $0 }
   }
 }
 

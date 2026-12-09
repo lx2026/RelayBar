@@ -181,25 +181,12 @@ private struct FileRow: View {
       if store.previews.showsCommentsButton(photo) {
         CommentsButton(comments: store.previews.comments, documentPath: store.documentPath(photo))
       }
-      if store.isSelecting {
-        Button("Done", action: store.toggleSelectMode).buttonStyle(TextButtonStyle(isOn: true))
-          .disabled(store.isFileOperation)
-        Button(action: store.toggleCurrentSelection) {
-          Image(systemName: store.batchSelection.ids.contains(photo.id) ? "checkmark.circle.fill" : "circle")
-        }.buttonStyle(IconButtonStyle())
-          .help("Toggle selection (Space)").disabled(!store.hasAvailableSelection)
-          .accessibilityLabel(store.batchSelection.ids.contains(photo.id) ? "Selected" : "Select")
-      }
-      Button { store.navigate(by: -1) } label: { Image(systemName: "chevron.left") }
-        .buttonStyle(IconButtonStyle())
-        .help("Previous file (← in viewer)").accessibilityLabel("Previous file")
-        .disabled(!store.hasAvailableSelection)
+      // Select mode's Done and the file's own check, then Previous and Next either side of the file's position.
+      PlacedActions(store: store, place: .selection(order: 0))
+      PlacedActions(store: store, place: .navigation(order: 0)) { $0.order ?? 0 < 1 }
       Text(position).font(.system(size: 12).monospacedDigit()).foregroundStyle(ReaderPalette.muted)
         .lineLimit(1).fixedSize().padding(.horizontal, 2)
-      Button { store.navigate(by: 1) } label: { Image(systemName: "chevron.right") }
-        .buttonStyle(IconButtonStyle())
-        .help("Next file (→ in viewer)").accessibilityLabel("Next file")
-        .disabled(!store.hasAvailableSelection)
+      PlacedActions(store: store, place: .navigation(order: 0)) { $0.order ?? 0 >= 1 }
       Hairline(vertical: true).frame(height: 18).padding(.horizontal, 6)
       // In Select mode the actions reach every checked file, not only the one on show.
       if let count = store.selectionCountLabel {
@@ -218,54 +205,15 @@ private struct FileRow: View {
   }
 }
 
-/// Favorite, Archive, Move to Trash and More: what used to sit in the toolbar and the selection bar. In Icons
-/// mode they act on the selection.
+/// Pin, Archive, Move to Trash and More: what used to sit in the toolbar and the selection bar, drawn from the file
+/// actions at `.toolbar` and `.more`. In Icons mode they act on the selection.
 struct FileActions: View {
   @ObservedObject var store: LibraryStore
   var body: some View {
-    let favorite = store.allActionPhotosFavorite
-    let count = store.actionPhotos.count
-    let restoring = store.filter == .archive
     HStack(spacing: 6) {
-      Button(action: store.toggleFavorite) { Image(systemName: favorite ? "pin.fill" : "pin") }
-        .buttonStyle(IconButtonStyle(tint: favorite ? ReaderPalette.amber : ReaderPalette.muted))
-        .help(favorite ? "Unpin and next (F)" : "Pin and next (F)")
-        .accessibilityLabel(favorite ? "Unpin this item" : "Pin this item")
-        .disabled(!store.canFavorite)
-      Button(action: store.archiveSelected) { Image(systemName: restoring ? "arrow.uturn.backward" : "archivebox") }
-        .buttonStyle(IconButtonStyle())
-        .help(store.groupedActionHelp ?? (restoring ? "Restore selected groups" : "Move selected groups to Archive"))
-        .accessibilityLabel(restoring ? "Restore" : "Archive")
-        .disabled(!store.canArchive)
-      Button(action: store.deleteSelected) { Image(systemName: "trash") }
-        .buttonStyle(IconButtonStyle(tint: ReaderPalette.red))
-        .help(store.deleteHelp)
-        .accessibilityLabel(store.deleteTitle + (store.isSelecting || count > 1 ? " \(count)" : ""))
-        .disabled(!store.canDelete)
-      IconMenu(systemImage: "ellipsis", label: "More actions") { MoreActions(store: store) }
+      PlacedActions(store: store, place: .toolbar(order: 0))
+      IconMenu(systemImage: "ellipsis", label: "More actions") { PlacedActions(store: store, place: .more(order: 0, separatorBefore: false)) }
     }
-  }
-}
-
-/// Everything else a file offers, in one menu.
-struct MoreActions: View {
-  @ObservedObject var store: LibraryStore
-  var body: some View {
-    Button(store.isExporting ? "Exporting…" : "Export Exact Copy…", action: store.exportSelected)
-      .disabled(!store.canExport).help(store.exportHelp)
-    if let photo = store.selectedPhoto, photo.remote != nil, photo.isImage {
-      Button("Original", action: store.loadOriginal)
-        .disabled(store.isLoadingOriginal || store.originalPreview != nil || !store.hasAvailableSelection)
-        .help("Download full-resolution original")
-    }
-    Button("Full Screen", action: store.toggleFullScreen).disabled(!store.canInspect)
-    if store.viewMode == .inspect, let photo = store.selectedPhoto, store.previews.showsPageHistory(photo) {
-      DocumentHistoryItems(renderer: store.documentRenderer)
-    }
-    Button("Open in Default App", action: store.openSelectedInDefaultApp).disabled(!store.canOpenSelectedInDefaultApp)
-    Divider()
-    Button(store.showsInfo ? "Hide Details" : "Show Details", action: store.toggleInfo)
-      .disabled(store.selectedPhoto == nil)
   }
 }
 
@@ -702,18 +650,10 @@ private struct MediaStage: View {
       .contentShape(Rectangle())
       .focusable().focusEffectDisabled().focused($viewerFocused)
       .onKeyPress { press in
-        guard viewerFocused, press.modifiers.isEmpty else { return .ignored }
-        switch press.key {
-        case .space:
-          guard photo.isVideo else { return .ignored }
-          store.togglePlayback()
-        case .return: return .ignored
-        case .escape: store.escape()
-        default:
-          if press.characters.lowercased() == "f" { store.toggleFavorite() }
-          else if press.characters.lowercased() == "g" { store.toggleContactSheet() }
-          else { return .ignored }
-        }
+        // The viewer's own keys are its file actions' unmodified keys, such as F, G, Space and Escape.
+        guard viewerFocused, press.modifiers.isEmpty,
+              let key = LibraryActionHost(store: store).viewerKey(String(press.key.character)) else { return .ignored }
+        key.action.start(key.context)
         return .handled
       }
       // Only clicks on the image/background claim the viewer; AVKit retains its controls.
@@ -944,15 +884,6 @@ extension ReaderComposition {
 
   /// The Comments button in the top row: a page, and a PDF while PDF is off in Settings.
   func showsCommentsButton(_ photo: PhotoItem) -> Bool {
-    switch photo.viewer {
-    case .page: true
-    case .pdf: !showsPDF(photo)
-    case .image, .video: false
-    }
-  }
-
-  /// Back and Forward within a page in More: a page, and a PDF while PDF is off in Settings.
-  func showsPageHistory(_ photo: PhotoItem) -> Bool {
     switch photo.viewer {
     case .page: true
     case .pdf: !showsPDF(photo)

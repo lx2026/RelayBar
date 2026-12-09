@@ -480,10 +480,10 @@ struct FolderScreen: View {
       ? .folder(child)
       : .row(MobileActionHost.file(child, kinds: workspace.core.kinds, host: workspace.profile.id,
                                    size: row.stamp.size, modified: row.stamp.modified))
-    let host = MobileActionHost(
-      questions: questions, open: { _ in open(route) }, show: { _, page in open(.init(kind: page, path: child)) },
-      remove: row.remove == nil ? nil : { _, commit in deletion = .init(path: child, commit: commit, row: row) },
-      failure: { message = $0 })
+    let opening = RowOpening(open: { open(route) }, page: { page in open(.init(kind: page, path: child)) })
+    var services: [Any] = [opening]
+    if row.remove != nil { services.append(RowRemoval(path: child, row: row, start: { deletion = $0 })) }
+    let host = MobileActionHost(questions: questions, services: services, failure: { message = $0 })
     return FolderLine(
       row: row, child: child, cards: cards, saver: saver, visit: visit(row), reader: reader,
       limit: limit, files: files.value

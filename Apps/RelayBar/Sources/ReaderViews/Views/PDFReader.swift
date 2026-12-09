@@ -35,7 +35,7 @@ struct PDFReader: View {
   var body: some View {
     let find = store.documentRenderer.find
     VStack(spacing: 0) {
-      DocumentFindBar(find: find)
+      DocumentFindBar(find: find, store: store)
       GeometryReader { geometry in
         // The file on show, or the one before while it is held as a picture (Task 119).
         let live = model.shownFile == photo.id && model.failure == nil

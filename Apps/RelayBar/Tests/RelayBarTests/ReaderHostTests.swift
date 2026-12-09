@@ -1,6 +1,7 @@
 import AppKit
 import Composition
 import CompositionFixtures
+import ReaderCore
 import ReaderViews
 @testable import ReaderKit
 import XCTest
@@ -200,8 +201,10 @@ final class ReaderHostTests: XCTestCase {
             }
         }
         // Every command the reader declares has an item, so nothing it can do is missing from the menu bar.
-        let tags = Set(menu.items.compactMap(\.submenu).flatMap(\.items).filter { $0.target === session.menus }.map(\.tag))
-        XCTAssertEqual(tags, Set(ReaderMenus.Command.allCases.map(\.rawValue)))
+        let ids = Set(menu.items.compactMap(\.submenu).flatMap(\.items).filter { $0.target === session.menus }
+            .compactMap { $0.representedObject as? String })
+        XCTAssertEqual(ids, Set(LibraryActions.reader.filter { $0.responderAction == nil && $0.placements.contains(where: \.isMenuBar) }
+            .map(\.id)))
         // Command-W is the window's own Close; the reader's Parent Folder shows only in a remote folder.
         XCTAssertEqual(item("File", "Close")?.action, #selector(NSWindow.performClose(_:)))
         XCTAssertTrue(item("View", "Parent Folder")?.isHidden == true)
@@ -440,7 +443,7 @@ final class ReaderHostTests: XCTestCase {
 
         session.store.window = { nil }
         let item = NSMenuItem()
-        item.tag = ReaderMenus.Command.openQuickly.rawValue
+        item.representedObject = "open-quickly"
         session.menus.performCommand(item)
         XCTAssertEqual(lines.last, "shown asked=menu")
 

@@ -1,5 +1,6 @@
 import PreviewSupport
 import AppKit
+import ReaderCore
 import ReaderKit
 import SwiftUI
 
@@ -136,11 +137,10 @@ struct FileTree: NSViewRepresentable {
     column.resizingMask = .autoresizingMask; outline.addTableColumn(column); outline.outlineTableColumn = column
     outline.columnAutoresizingStyle = .uniformColumnAutoresizingStyle
     outline.dataSource = context.coordinator; outline.delegate = context.coordinator
-    outline.onDelete = { [weak coordinator = context.coordinator] in coordinator?.deleteCurrent() }
+    outline.onKey = { [weak coordinator = context.coordinator] event in coordinator?.takeKey(event) ?? false }
     outline.onRevealHidden = { [weak coordinator = context.coordinator] in
       coordinator?.revealSelectedHiddenRow() ?? false
     }
-    outline.onOpen = { [weak coordinator = context.coordinator] in coordinator?.openSelected() }
     // A row's right-click menu acts on that row, as the Remote Files window's rows did (Task 109).
     let rowMenu = NSMenu()
     rowMenu.delegate = context.coordinator
@@ -285,78 +285,79 @@ struct FileTree: NSViewRepresentable {
       return cell
     }
 
-    /// What a row offers in its right-click menu and as accessibility actions: Open, then Export Exact Copy… for a file
-    /// or Download Folder… for a folder on a host, then Move to Trash or Delete for a file.
+    /// What a row offers in its right-click menu and as accessibility actions: the file actions at `.rowMenu` that
+    /// show for its file or folder, such as Open, Export Exact Copy… or Download Folder…, and Move to Trash or Delete.
     struct RowAction {
       let title: String
       let enabled: Bool
+      let separatorBefore: Bool
       let run: () -> Void
     }
     func rowActions(_ node: Node) -> [RowAction] {
       guard !node.isHiddenRow else { return [] }
-      let store = store
-      if let file = node.file {
-        return [RowAction(title: "Open", enabled: !store.isFileOperation) { store.showFile(file) },
-                RowAction(title: "Export Exact Copy…", enabled: store.canExport(file)) { store.exportFile(file) },
-                RowAction(title: store.deleteTitle, enabled: store.canDelete(file)) { store.deleteFile(file) }]
+      let host = LibraryActionHost(store: store, row: node.file)
+      return host.registry.items(for: .rowMenu(order: 0, separatorBefore: false)).compactMap { action, placement in
+        let context = host.context(placement, folder: node.path)
+        guard action.isVisible(context) else { return nil }
+        return RowAction(title: action.title(context), enabled: action.isEnabled(context),
+                         separatorBefore: placement.separatorBefore) { action.start(context) }
       }
-      let path = node.path
-      var actions = [RowAction(title: "Open", enabled: !store.isFileOperation) { store.selectFolder(path) }]
-      if store.isRemote {
-        actions.append(RowAction(title: "Download Folder…", enabled: store.canDownloadFolder(at: path)) {
-          store.downloadFolder(path)
-        })
-      }
-      return actions
     }
     func menuNeedsUpdate(_ menu: NSMenu) {
       menu.removeAllItems()
       menu.autoenablesItems = false
       guard let outline, outline.clickedRow >= 0, let node = outline.item(atRow: outline.clickedRow) as? Node else { return }
-      for (index, action) in rowActions(node).enumerated() {
-        if index == 2 { menu.addItem(.separator()) }
+      for action in rowActions(node) {
+        if action.separatorBefore, !menu.items.isEmpty { menu.addItem(.separator()) }
         let item = ClosureMenuItem(title: action.title, action: action.run)
         item.isEnabled = action.enabled
         menu.addItem(item)
       }
     }
-    /// ⌘↓ opens the selected row: a folder is expanded and shown, a file is shown (Task 109).
-    func openSelected() {
-      guard let outline, let node = outline.item(atRow: outline.selectedRow) as? Node, !node.isHiddenRow else { return }
-      if let file = node.file { store.showFile(file); return }
-      if !outline.isItemExpanded(node) { outline.expandItem(node) }
-      store.selectFolder(node.path)
+    /// The action a key takes for the selected row, such as ⌘↓ to open it (Task 109) or ⌫ to delete it, by the
+    /// actions' keys at `.rowKey`. A key an action owns is taken even without a row it can act on.
+    func rowKey(_ event: NSEvent) -> (action: FileActionContribution, placement: FileActionPlacement)? {
+      LibraryActionHost(store: store).registry.items(for: .rowKey).first { action, _ in
+        action.viewerKeys.contains { key in
+          key.keyCodes.contains(event.keyCode) && key.modifiers == MediaKeyAction.modifiers(event.modifierFlags)
+        }
+      }
     }
-    /// A double click on a file the reader cannot show offers Export Exact Copy…, as the Remote Files window offered
-    /// its download (Task 109).
+    func takeKey(_ event: NSEvent) -> Bool {
+      guard let (action, placement) = rowKey(event) else { return false }
+      guard let outline, let node = outline.item(atRow: outline.selectedRow) as? Node, !node.isHiddenRow else { return true }
+      let context = LibraryActionHost(store: store, row: node.file).context(placement, folder: node.path)
+      if action.isVisible(context) { action.start(context) }
+      // The rows follow at once what the action changed, such as a folder ⌘↓ expanded.
+      update(store)
+      return true
+    }
+    /// A double click on a row runs the actions at `.rowDoubleClick` that show for it: a file the reader cannot show
+    /// offers Export Exact Copy…, as the Remote Files window offered its download (Task 109).
     @objc func doubleClicked(_ sender: NSOutlineView) {
-      guard sender.clickedRow >= 0, let file = (sender.item(atRow: sender.clickedRow) as? Node)?.file else { return }
-      store.exportIfNoPreview(file)
+      guard sender.clickedRow >= 0, let node = sender.item(atRow: sender.clickedRow) as? Node, !node.isHiddenRow else { return }
+      let host = LibraryActionHost(store: store, row: node.file)
+      for (action, placement) in host.registry.items(for: .rowDoubleClick) {
+        let context = host.context(placement, folder: node.path)
+        if action.isVisible(context) { action.start(context) }
+      }
     }
-    /// The library actions that used to sit in the toolbar. The main menu keeps their shortcuts.
+    /// The library actions that used to sit in the toolbar: the file actions at `.libraryMenu` that show now. The main
+    /// menu keeps their shortcuts.
     func libraryMenu() -> NSMenu {
       let menu = NSMenu()
       menu.autoenablesItems = false
-      func add(_ title: String, key: String, modifiers: NSEvent.ModifierFlags = .command, enabled: Bool, action: @escaping () -> Void) {
-        let item = ClosureMenuItem(title: title, keyEquivalent: key, action: action)
-        item.keyEquivalentModifierMask = modifiers
-        item.isEnabled = enabled
-        menu.addItem(item)
-      }
-      add("Open…", key: "o", enabled: !store.isFileOperation) { [weak self] in self?.store.presentOpenChooser() }
-      if store.isRemote {
-        add("Parent Folder", key: String(utf16CodeUnits: [unichar(NSUpArrowFunctionKey)], count: 1), enabled: store.remotePath != "/" && !store.isFileOperation) { [weak self] in
-          self?.store.remoteParent()
+      let host = LibraryActionHost(store: store)
+      for (action, placement) in host.registry.items(for: .libraryMenu(order: 0, separatorBefore: false)) {
+        let context = host.context(placement)
+        guard action.isVisible(context) else { continue }
+        if placement.separatorBefore, !menu.items.isEmpty { menu.addItem(.separator()) }
+        let item = ClosureMenuItem(title: action.title(context), keyEquivalent: action.shortcut?.key ?? "") {
+          action.start(context)
         }
-      }
-      add("Refresh", key: "r", enabled: store.canRefresh) { [weak self] in self?.store.refresh() }
-      if store.showsRemoteFolders {
-        add("Add Path…", key: "", enabled: store.canAddPath) { [weak self] in self?.store.presentAddPath() }
-      }
-      if store.isRemote {
-        menu.addItem(.separator())
-        add("Upload…", key: "", enabled: store.canUpload) { [weak self] in self?.store.uploadFile() }
-        add("Download Folder…", key: "", enabled: store.canDownloadFolder) { [weak self] in self?.store.downloadFolder() }
+        item.keyEquivalentModifierMask = ReaderMenus.modifiers(action.shortcut?.modifiers ?? [])
+        item.isEnabled = action.isEnabled(context)
+        menu.addItem(item)
       }
       return menu
     }
@@ -374,11 +375,6 @@ struct FileTree: NSViewRepresentable {
     @objc private func showHidden(_ sender: NSButton) {
       guard let outline, let node = outline.item(atRow: outline.row(for: sender)) as? Node else { return }
       store.revealHidden(in: node.path)
-    }
-    func deleteCurrent() {
-      guard let outline, let file = (outline.item(atRow: outline.selectedRow) as? Node)?.file,
-            store.selectionID == file.id else { return }
-      store.deleteSelected()
     }
     func outlineViewItemDidExpand(_ notification: Notification) { expansion(notification, expanded: true) }
     func outlineViewItemDidCollapse(_ notification: Notification) { expansion(notification, expanded: false) }
@@ -403,16 +399,14 @@ private enum TreeMetrics {
 }
 
 final class FileOutline: NSOutlineView {
-  var onDelete: (() -> Void)?
   var onRevealHidden: (() -> Bool)?
-  var onOpen: (() -> Void)?
+  /// The row's file actions take their keys, such as ⌘↓ to open and ⌫ to delete; true when one took it.
+  var onKey: ((NSEvent) -> Bool)?
   override func keyDown(with event: NSEvent) {
     let modifiers = event.modifierFlags.intersection([.command, .option, .control, .shift])
-    // ⌘↓ opens the selected row.
-    if modifiers == .command, event.keyCode == 125 { onOpen?(); return }
     // Space, Return and the numeric keypad Enter activate the selected Show row.
     if modifiers.isEmpty, [49, 36, 76].contains(event.keyCode), onRevealHidden?() == true { return }
-    if [51, 117].contains(event.keyCode), modifiers.isEmpty || modifiers == .command { onDelete?(); return }
+    if onKey?(event) == true { return }
     super.keyDown(with: event)
   }
   override func frameOfOutlineCell(atRow row: Int) -> NSRect {

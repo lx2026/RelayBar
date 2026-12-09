@@ -43,7 +43,7 @@ import Testing
       await core.runtime.settled()
       lines += MobileActionSurfaces.describe(core: core, profile: profile, round: round)
     }
-    lines += MobileActionSurfaces.describeReader()
+    lines += MobileActionSurfaces.describeReader(core: core, profile: profile)
   } catch {
     await core.runtime.shutdown()
     throw error
@@ -72,7 +72,13 @@ import Testing
     for removable in [true, false] {
       for path in files + folders {
         let isFolder = folders.contains(path)
-        let host = MobileActionHost(questions: ActionQuestions(), remove: removable ? { _, _ in } : nil, failure: { _ in })
+        var services: [Any] = [RowOpening(open: {}, page: { _ in })]
+        if removable {
+          var row = FileRow(name: (path as NSString).lastPathComponent, stamp: FileStamp(size: 7, modified: 1, directory: isFolder))
+          row.remove = {}
+          services.append(RowRemoval(path: path, row: row, start: { _ in }))
+        }
+        let host = MobileActionHost(questions: ActionQuestions(), services: services, failure: { _ in })
         let scope: FileActionContext.Scope =
           isFolder ? .folder(path) : .row(MobileActionHost.file(path, kinds: core.kinds, host: profile.id, size: 7, modified: 1))
         let name = (path as NSString).lastPathComponent + (removable ? "" : " (fixed)")
@@ -99,32 +105,65 @@ import Testing
     return lines
   }
 
-  /// The reader's More menu, its find bar, its folder navigation and Focus, as `ReaderScreen` draws them for each viewer.
-  static func describeReader() -> [String] {
+  /// The reader's More menu, its find bar, its folder navigation and Focus, as `ReaderScreen` draws them from the
+  /// registry for each viewer, with the services the screen gives them.
+  static func describeReader(core: MobileComposition, profile: Profile) -> [String] {
     var lines = ["# reader"]
+    let registry = FileActionRegistry(core.runtime.contributions(ReaderKeys.FileActions.self, realm: profile.realm).entries)
+    func host(viewer: String = "page", marks: Bool = false, selection: Bool = false, canStep: Bool = true,
+              extra: [Any] = []) -> MobileActionHost {
+      let services = ReaderActionServices(
+        findsText: viewer == "page" || viewer == "pdf", openFind: {}, canStepMatch: canStep, stepMatch: { _ in },
+        hasSelection: selection, beginComment: {}, hasMarks: marks, clearMarks: {}, prepare: { _ in })
+      return MobileActionHost(shown: MobileActionHost.file(DemoHost.report, kinds: core.kinds, host: profile.id),
+                              questions: ActionQuestions(), services: [services] + extra, failure: { _ in })
+    }
+    func shown(_ place: FileActionPlacement, _ host: MobileActionHost) -> [(FileActionContribution, FileActionContext)] {
+      MobileActionHost.shown(registry, at: place, .shown, host: host).map { ($0.action, $0.context) }
+    }
+    func key(_ shortcut: KeyShortcut?) -> String {
+      guard let shortcut else { return "" }
+      let modifiers = (shortcut.modifiers.contains(.shift) ? "⇧" : "") + (shortcut.modifiers.contains(.command) ? "⌘" : "")
+      return " [\(modifiers)\(shortcut.key)]"
+    }
     for viewer in ["page", "pdf", "image", "video"] {
       for marks in [false, true] {
         for selection in [false, true] {
-          var items: [String] = []
-          if viewer == "page" || viewer == "pdf" { items.append("Find in Document [⌘f]") }
-          if marks { items.append("Clear search highlights") }
-          if selection { items.append("Comment on selection") }
-          items += ["Share file", "Save to Files"]
+          let items = shown(.mobileReaderMenu(order: 0, keyed: false), host(viewer: viewer, marks: marks, selection: selection))
+            .map { action, context in
+              action.title(context) + (context.placement.isKeyed ? key(action.shortcut) : "")
+                + (action.isEnabled(context) ? "" : " disabled")
+            }
           lines.append("more.\(viewer) marks=\(marks) selection=\(selection) " + items.joined(separator: " | "))
         }
       }
     }
     lines.append("more label=Document actions symbol=ellipsis.circle disabled-while-preparing")
-    lines.append("find Previous match symbol=chevron.up [⇧⌘g] enabled=canStep")
-    lines.append("find Next match symbol=chevron.down [⌘g] enabled=canStep")
-    for (index, count) in [(0, 3), (1, 3), (2, 3)] {
-      lines.append("nav wide position=\(index + 1) of \(count) Previous file symbol=chevron.up" + (index == 0 ? " disabled" : "")
-                   + " | Next file symbol=chevron.down" + (index + 1 == count ? " disabled" : ""))
-      lines.append("nav menu position=\(index + 1) of \(count) Back to <folder> | Previous file" + (index == 0 ? " disabled" : "")
-                   + " | Next file" + (index + 1 == count ? " disabled" : ""))
+    for (action, context) in shown(.findBar(order: 0), host()) {
+      let stepping = action.isEnabled(context), still = action.isEnabled(shown(.findBar(order: 0), host(canStep: false))
+        .first { $0.0.id == action.id }!.1)
+      lines.append("find \(action.title(context)) symbol=\(action.symbol?(context) ?? "")\(key(action.shortcut))"
+                   + " enabled=" + (stepping && !still ? "canStep" : "\(stepping)"))
     }
-    lines.append("focus Focus symbol=arrow.up.left.and.arrow.down.right")
-    lines.append("focus Leave Focus symbol=arrow.up.left.and.arrow.down.right")
+    let paths = ["/a.md", "/b.md", "/c.md"]
+    for index in paths.indices {
+      let stepping = host(extra: [FolderStepping(paths: paths, index: index, open: { _ in })])
+      let items = shown(.mobileNavigation(order: 0), stepping)
+      func wide(_ item: (FileActionContribution, FileActionContext)) -> String {
+        "\(item.0.title(item.1)) symbol=\(item.0.symbol?(item.1) ?? "")" + (item.0.isEnabled(item.1) ? "" : " disabled")
+      }
+      func menu(_ item: (FileActionContribution, FileActionContext)) -> String {
+        item.0.title(item.1) + (item.0.isEnabled(item.1) ? "" : " disabled")
+      }
+      let position = "position=\(index + 1) of \(paths.count)"
+      lines.append("nav wide \(position) " + items.map(wide).joined(separator: " | "))
+      lines.append("nav menu \(position) " + (["Back to <folder>"] + items.map(menu)).joined(separator: " | "))
+    }
+    for focused in [false, true] {
+      for (action, context) in shown(.mobileReaderTrailing(order: 0), host(extra: [ReaderFocus(isFocused: focused, toggle: {})])) {
+        lines.append("focus \(action.title(context)) symbol=\(action.symbol?(context) ?? "")")
+      }
+    }
     return lines
   }
 }

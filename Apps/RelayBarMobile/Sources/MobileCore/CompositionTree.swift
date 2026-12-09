@@ -450,9 +450,17 @@ struct ReaderFeature: Feature {
     let searchDirectory = self.searchDirectory
     let states = states
     let policy = policy
+    // What each mounted reader plugin runs at the app's root, under its plugin's node while it has one: one line in
+    // `readerPlugins` mounts them, with no name of the plugin here.
+    let mounted = readerPlugins.flatMap { plugin -> [FeatureNode] in
+      let nodes = plugin.features(at: .localRoot)
+      guard !nodes.isEmpty, let descriptor = plugin.shared.plugin else { return nodes }
+      return [FeatureNode.plugin(descriptor, enabled: choices.plugins.isEnabled(descriptor)) { nodes }]
+    }
       PaperAppearance.node(enabled: choices.plugins.isEnabled(PaperAppearance.plugin))
       FeatureNode("preview-formats") { PreviewFormatsFeature() }
       FeatureNode("built-in-entries") { BuiltInEntries() }
+      mounted
       FeatureNode("formats") { FormatFeature() }
       FeatureNode.plugin(moreImagesPlugin, enabled: choices.plugins.isEnabled(moreImagesPlugin)) {
         FeatureNode("preview.more-images") { MoreImagesFeature(kinds: kinds) }

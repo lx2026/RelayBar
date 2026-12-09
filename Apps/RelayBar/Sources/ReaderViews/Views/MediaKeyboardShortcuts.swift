@@ -1,14 +1,22 @@
 import DocumentReview
+import ReaderCore
 import ReaderKit
 import SwiftUI
 import WebKit
 
 /// Window-scoped keys remain available after clicking viewer controls or metadata.
 struct MediaKeyboardShortcuts: NSViewRepresentable {
+  /// Whether a document's key, such as ⇧F for Find, reaches the document on show: never while text is typed, never in a
+  /// web page, which takes its own keys, and never while a plain web view other than a document has the focus.
+  static func routesDocumentKey(editingText: Bool, webFocused: Bool, page: CommentPageKind?) -> Bool {
+    !editingText && page != .html && !(webFocused && page == nil)
+  }
+
+  /// ⇧F opens Find in a document that can be searched, as `routesDocumentKey` routes it.
   static func opensFind(key: String?, modifiers: NSEvent.ModifierFlags, searchable: Bool,
                         editingText: Bool, webFocused: Bool, page: CommentPageKind?) -> Bool {
-    searchable && !editingText && page != .html && !(webFocused && page == nil) &&
-      key?.lowercased() == "f" && modifiers.intersection([.command, .shift, .option, .control]) == .shift
+    searchable && routesDocumentKey(editingText: editingText, webFocused: webFocused, page: page)
+      && BuiltInActions.find.viewerKeys.contains { MediaKeyAction.documentTakes($0, character: key, modifiers: modifiers) }
   }
 
   let store: LibraryStore
@@ -51,35 +59,32 @@ struct MediaKeyboardShortcuts: NSViewRepresentable {
       guard !store.startPageCoversLibrary else { return event }
       let focused = TypingGuard.field(for: window.firstResponder)
       // What this key would do to the selection if nothing were being typed.
-      let shortcut = MediaKeyAction.resolve(keyCode: event.keyCode, modifiers: event.modifierFlags,
-          viewing: store.viewMode == .inspect, editingText: false, selecting: store.isSelecting)
+      let actions = LibraryActionHost(store: store)
+      let shortcut = actions.windowKey(keyCode: event.keyCode, modifiers: event.modifierFlags, editingText: false)
       let webFocused = DocumentFocus.ownsKeys(window.firstResponder)
-      let findShortcut = MediaKeyboardShortcuts.opensFind(key: event.charactersIgnoringModifiers, modifiers: event.modifierFlags,
-        searchable: store.showsSearchableDocument, editingText: focused != nil, webFocused: webFocused,
-        page: store.documentRenderer.displayedDocument?.kind)
-      if case .swallow(let refocusSearch) = typing.key(code: event.keyCode, focused: focused, wouldAct: shortcut != nil || findShortcut) {
+      let documentKey = MediaKeyboardShortcuts.routesDocumentKey(editingText: focused != nil, webFocused: webFocused,
+                                                                 page: store.documentRenderer.displayedDocument?.kind)
+        ? actions.documentKey(event.charactersIgnoringModifiers, modifiers: event.modifierFlags) : nil
+      if case .swallow(let refocusSearch) = typing.key(code: event.keyCode, focused: focused,
+                                                       wouldAct: shortcut != nil || documentKey != nil) {
         if refocusSearch {
           store.focusSearch()
         }
         return nil
       }
       let editing = focused != nil
-      if findShortcut { store.revealFind(); return nil }
+      if let documentKey { documentKey.action.start(documentKey.context); return nil }
       if webFocused { return event }
       var responder = window.firstResponder as? NSView
       while let current = responder {
         if current.identifier?.rawValue == "ReaderFileTree" { return event }
         responder = current.superview
       }
-      guard let action = MediaKeyAction.resolve(keyCode: event.keyCode, modifiers: event.modifierFlags,
-          viewing: store.viewMode == .inspect, editingText: editing, selecting: store.isSelecting) else { return event }
-      switch action {
-      case .delete: store.deleteSelected()
-      case .previous: store.navigate(by: -1)
-      case .next: store.navigate(by: 1)
-      case .toggleSelection: store.toggleCurrentSelection()
-      case .favorite: store.toggleFavorite()
+      guard let key = actions.windowKey(keyCode: event.keyCode, modifiers: event.modifierFlags, editingText: editing) else {
+        return event
       }
+      // A key the action owns is taken even when it cannot act now; its own work refuses then, as it always has.
+      key.action.start(key.context)
       return nil
     }
     func stop() {

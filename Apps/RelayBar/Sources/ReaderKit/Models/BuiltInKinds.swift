@@ -99,8 +99,8 @@ public enum BuiltInKinds {
         ReaderExtension(id: "pdf", settings: [setting("pdf", "PDF", Int64(PreviewLimits.pdf), 5)], kinds: [pdf]),
         ReaderExtension(id: "more-images", plugin: ReaderPlugins.moreImages, additions: [moreImages])
     ]
-    /// The built-in extensions as the plugins RelayBar mounts, in the same order.
-    public static let plugins: [ReaderPlugin] = extensions.map { ReaderPlugin(shared: $0) }
+    /// The built-in extensions as the plugins RelayBar mounts, in the same order, then the reader's file actions.
+    public static let plugins: [ReaderPlugin] = extensions.map { ReaderPlugin(shared: $0) } + [LibraryActions.plugin]
     public static let viewers: [FileViewerDefinition] = [page, imageViewer, videoViewer, pdfViewer]
 
     /// Every built-in kind and addition, as the reader's own plugins declare them. The reader asks the catalog of the

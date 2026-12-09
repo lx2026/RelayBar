@@ -7,7 +7,7 @@ import XCTest
 final class DeleteAndNavigationTests: XCTestCase {
   func testFavoriteShortcutWorksInGridAndViewerWithoutInterceptingText() {
     for viewing in [false, true] {
-      XCTAssertEqual(MediaKeyAction.resolve(keyCode: 3, modifiers: [], viewing: viewing, editingText: false), .favorite)
+      XCTAssertEqual(MediaKeyAction.resolve(keyCode: 3, modifiers: [], viewing: viewing, editingText: false), "pin")
       XCTAssertNil(MediaKeyAction.resolve(keyCode: 3, modifiers: [], viewing: viewing, editingText: true))
       XCTAssertNil(MediaKeyAction.resolve(keyCode: 3, modifiers: .command, viewing: viewing, editingText: false))
     }
@@ -50,7 +50,7 @@ final class DeleteAndNavigationTests: XCTestCase {
       XCTAssertEqual(fresh.key(code: key, focused: nil, wouldAct: true), .pass, "Without earlier typing nothing changes")
     }
     // Command-Backspace deletes the selection too, so it is one of the keys the guard covers.
-    XCTAssertEqual(MediaKeyAction.resolve(keyCode: 51, modifiers: .command, viewing: false, editingText: false), .delete)
+    XCTAssertEqual(MediaKeyAction.resolve(keyCode: 51, modifiers: .command, viewing: false, editingText: false), "delete")
   }
   @MainActor func testTextControlsBeingEditedAreRecognized() {
     let search = EditedSearchField()
@@ -78,13 +78,13 @@ final class DeleteAndNavigationTests: XCTestCase {
   func testDeleteAndViewerArrowsIgnoreHardwareFlagsButNotTextEditing() {
     for key: UInt16 in [51, 117] {
       for viewing in [false, true] {
-        XCTAssertEqual(MediaKeyAction.resolve(keyCode: key, modifiers: [], viewing: viewing, editingText: false), .delete)
-        XCTAssertEqual(MediaKeyAction.resolve(keyCode: key, modifiers: .command, viewing: viewing, editingText: false), .delete)
+        XCTAssertEqual(MediaKeyAction.resolve(keyCode: key, modifiers: [], viewing: viewing, editingText: false), "delete")
+        XCTAssertEqual(MediaKeyAction.resolve(keyCode: key, modifiers: .command, viewing: viewing, editingText: false), "delete")
         XCTAssertNil(MediaKeyAction.resolve(keyCode: key, modifiers: [], viewing: viewing, editingText: true))
         XCTAssertNil(MediaKeyAction.resolve(keyCode: key, modifiers: .option, viewing: viewing, editingText: false))
       }
     }
-    for (key, action): (UInt16, MediaKeyAction) in [(123, .previous), (124, .next)] {
+    for (key, action): (UInt16, String) in [(123, "previous"), (124, "next")] {
       XCTAssertEqual(MediaKeyAction.resolve(keyCode: key, modifiers: [.numericPad, .function], viewing: true, editingText: false), action)
       XCTAssertNil(MediaKeyAction.resolve(keyCode: key, modifiers: [], viewing: false, editingText: false))
       XCTAssertNil(MediaKeyAction.resolve(keyCode: key, modifiers: [], viewing: true, editingText: true))

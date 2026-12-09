@@ -5,6 +5,8 @@ import SwiftUI
 
 struct DocumentFindBar: View {
   @ObservedObject var find: DocumentFind
+  /// The library whose find bar this is: its step buttons are the file actions at `.findBar`.
+  let store: LibraryStore
 
   var body: some View {
     if find.isOpen {
@@ -26,10 +28,7 @@ struct DocumentFindBar: View {
         .background(ReaderPalette.fill, in: RoundedRectangle(cornerRadius: ReaderMetrics.radius, style: .continuous))
         Text(find.status).font(.caption).foregroundStyle(ReaderPalette.muted).monospacedDigit()
         Spacer(minLength: 0)
-        Button { find.step(-1) } label: { Image(systemName: "chevron.up") }
-          .buttonStyle(.borderless).accessibilityLabel("Previous match").help("Previous match (⇧⌘G)").disabled(!find.canStep)
-        Button { find.step(1) } label: { Image(systemName: "chevron.down") }
-          .buttonStyle(.borderless).accessibilityLabel("Next match").help("Next match (⌘G)").disabled(!find.canStep)
+        PlacedActions(store: store, place: .findBar(order: 0))
         Button("Done", action: find.close)
       }
       .controlSize(.small).padding(.horizontal, ReaderMetrics.readerLeading).padding(.vertical, 6)

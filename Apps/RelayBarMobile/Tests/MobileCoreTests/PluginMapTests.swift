@@ -188,9 +188,9 @@ private func changed(_ before: [String: UInt64], _ after: [String: UInt64]) -> S
     @MainActor func check(_ round: String) {
       let actions = FileActionRegistry(core.runtime.contributions(ReaderKeys.FileActions.self, realm: profile.realm).entries)
       #expect(
-        actions.items(for: .mobileFileMenu(order: 0)).map(\.action.id) == ["follow", "favourite", "delete", "open"],
+        actions.items(for: .mobileFileMenu(order: 0)).map(\.action.id) == ["follow", "pin", "delete", "open"],
         "\(round)")
-      #expect(actions.items(for: .mobileReaderBar(order: 0)).map(\.action.id) == ["favourite"], "\(round)")
+      #expect(actions.items(for: .mobileReaderBar(order: 0)).map(\.action.id) == ["pin"], "\(round)")
       #expect(actions.items(for: .mobileRow).map(\.action.id) == ["open"], "\(round)")
       #expect(
         core.runtime.contributions(Locations.self, realm: profile.realm).entries.map(\.id) == [
@@ -238,7 +238,7 @@ private func changed(_ before: [String: UInt64], _ after: [String: UInt64]) -> S
 private struct TakeoverRowAction: Feature {
   @Contribute(ReaderKeys.FileActions.self) var actions
   func run(_ context: FeatureContext) async throws {
-    try actions.add(FileActionContribution(id: "takeover", placements: [.mobileRow], title: { _ in "Take over" }) { _ in })
+    try actions.add(FileActionContribution(id: "takeover", placements: [.mobileRow], title: { _ in "Take over" }, act: { _ in }))
   }
 }
 
@@ -251,10 +251,12 @@ private struct TakeoverRowAction: Feature {
   var coversLibrary = false
   func confirm(_ question: ActionConfirmation) async -> Bool { false }
   func report(_ error: Error) {}
-  func open(_ target: FileActionContext.Target) { opened.append(target.path) }
-  func show(_ file: ViewerFile, page: String) {}
-  func canRemove(_ target: FileActionContext.Target) -> Bool { false }
-  func remove(_ target: FileActionContext.Target, commit: @escaping @MainActor @Sendable () throws -> Void) {}
+  func service<Service>(_ type: Service.Type) -> Service? { self as? Service }
+}
+
+extension OpeningHost: FileOpening {
+  func canOpen(_ context: FileActionContext) -> Bool { true }
+  func open(_ context: FileActionContext) { if let target = context.target { opened.append(target.path) } }
 }
 
 @Test func switchingTablePreviewChangesWhatItsPageNames() async throws {

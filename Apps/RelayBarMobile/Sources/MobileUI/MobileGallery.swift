@@ -205,7 +205,7 @@
           "DeleteConfirmation",
           AnyView(
             folder.bottomPanel(shown: true, fraction: 0.5) {
-              DeleteConfirmation(path: DemoHost.folder + "/notes.txt", cancel: {}, confirm: {})
+              DeleteConfirmation(question: RowRemoval.question(DemoHost.folder + "/notes.txt"), cancel: {}, confirm: {})
             })
         ),
         (

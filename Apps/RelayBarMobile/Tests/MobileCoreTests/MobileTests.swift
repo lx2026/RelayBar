@@ -460,7 +460,7 @@ private struct FakeConnection: HostConnection {
     let locations = core.runtime.contributions(Locations.self, realm: profile.realm)
     let actions = core.runtime.contributions(ReaderKeys.FileActions.self, realm: profile.realm)
     let sections = core.runtime.contributions(Sections.self, realm: profile.realm)
-    let fav = try #require(actions.entries.first { $0.id == "favourite" })
+    let fav = try #require(actions.entries.first { $0.id == "pin" })
     let places = prefs.value.places(for: profile.id).map(\.path)
     let shown = ViewerFile(id: doc.path, name: doc.title, kind: "image", place: .host(source: "", path: doc.path), size: 0,
                            modified: nil, stamp: "")
@@ -474,7 +474,7 @@ private struct FakeConnection: HostConnection {
       registry.items(for: .mobileFileMenu(order: 0)).filter { $0.action.isVisible(context) }.map { $0.action.title(context) }
         == ["Unpin", "Open"])
     #expect(registry.items(for: .mobileRow).map(\.action.id) == ["open"])
-    #expect(registry.items(for: .mobileReaderBar(order: 0)).map(\.action.id) == ["favourite"])
+    #expect(registry.items(for: .mobileReaderBar(order: 0)).map(\.action.id) == ["pin"])
     #expect(fav.symbol?(context) == "pin.fill")
     #expect(
       sections.entries.sorted { $0.order < $1.order }.map(\.id) == [
@@ -504,7 +504,7 @@ private struct FakeConnection: HostConnection {
     #expect(core.runtime.service(PaperSurface.self) == .standard)
     #expect(core.runtime.service(PinnedPlaces.self, realm: profile.realm) == nil)
     #expect(!locations.entries.contains { $0.id == "prompt" })
-    #expect(!actions.entries.contains { $0.id == "favourite" })
+    #expect(!actions.entries.contains { $0.id == "pin" })
     #expect(core.runtime.service(ThumbnailLimit.self, realm: profile.realm) == nil)
     #expect(core.runtime.service(Formats.self)?.descriptor(for: "report.ipynb") == nil)
     #expect(core.runtime.service(Formats.self)?.descriptor(for: "report.tsv")?.id == "text")
@@ -723,8 +723,8 @@ private struct Build44Preferences: Encodable {
   #expect(prefs.pluginSettings.scopes(PromptSearchSettings.self).isEmpty)
 }
 
-/// A file action host that does nothing but answer no.
-@MainActor final class TestActionHost: FileActionHost {
+/// A file action host that does nothing but answer no; it opens nothing, as a row's Open would.
+@MainActor final class TestActionHost: FileActionHost, FileOpening {
   var targets: [ViewerFile] = []
   var shownFile: ViewerFile?
   var session: (any ViewerSession)?
@@ -732,8 +732,7 @@ private struct Build44Preferences: Encodable {
   var coversLibrary = false
   func confirm(_ question: ActionConfirmation) async -> Bool { false }
   func report(_ error: Error) {}
-  func open(_ target: FileActionContext.Target) {}
-  func show(_ file: ViewerFile, page: String) {}
-  func canRemove(_ target: FileActionContext.Target) -> Bool { false }
-  func remove(_ target: FileActionContext.Target, commit: @escaping @MainActor @Sendable () throws -> Void) {}
+  func service<Service>(_ type: Service.Type) -> Service? { self as? Service }
+  func canOpen(_ context: FileActionContext) -> Bool { true }
+  func open(_ context: FileActionContext) {}
 }
