@@ -43,6 +43,8 @@ struct PDFReader: View {
         HStack(alignment: .top, spacing: 0) {
           ZStack {
             PDFPages(model: model, store: store, onShow: live)
+              .accessibilityValue(model.capsule.value ?? "")
+              .overlay { PageCapsuleView(model.capsule) }
               .opacity(live ? 1 : 0)
               .allowsHitTesting(live)
               .accessibilityHidden(!live)
@@ -137,17 +139,23 @@ enum PDFRail { case none, details, outline }
   /// The PDF wanted and the one on show; the picture stays while `holding`, the spinner shows once `waiting`.
   let swap = ContentSwap<String>()
   let view = ReaderPDFView()
+  /// "Page 3 of 12" over the pages while the page on show changes.
+  let capsule: PageCapsule
   private var session: PreviewSession<ReaderPreviewContent>?
   private var finder: PDFFind?
   private var pageObserver: NSObjectProtocol?
   private var swapChanges: AnyCancellable?
+  private var valueChanges: AnyCancellable?
   private var pictures = 0
 
-  init() {
+  init(capsule: PageCapsule? = nil) {
+    self.capsule = capsule ?? PageCapsule()
     pageObserver = NotificationCenter.default.addObserver(forName: .PDFViewPageChanged, object: view, queue: .main) { [weak self] _ in
       MainActor.assumeIsolated { self?.notePage() }
     }
     swapChanges = swap.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
+    // The page on show in words is the pages' value for VoiceOver.
+    valueChanges = self.capsule.$value.removeDuplicates().sink { [weak self] _ in self?.objectWillChange.send() }
   }
 
   deinit { if let pageObserver { NotificationCenter.default.removeObserver(pageObserver) } }
@@ -180,8 +188,10 @@ enum PDFRail { case none, details, outline }
       view.layoutDocumentView()
       place?.restore(in: view)
       outline = reading.outline
-      notePage()
       if place == nil { page = 0 }
+      // Shown once as a PDF of more than one page opens; the same file read again keeps it as it was.
+      capsule.open(page: place?.page ?? 0, count: reading.pageCount, quietly: again)
+      notePage()
       shown = id; loaded = id; failure = nil; shownFile = photo.id
       find.show(viewer: finder)
       // Ready once PDFKit has drawn the page on show, or after the spinner's wait at most, so the PDF before, or the
@@ -200,6 +210,7 @@ enum PDFRail { case none, details, outline }
       loaded = id
       if shown != id { shown = nil; shownFile = nil }
       find.show(viewer: nil)
+      capsule.close()
       swap.abandon()
       outgoing = nil
     }
@@ -214,6 +225,7 @@ enum PDFRail { case none, details, outline }
     finder?.cancel()
     finder = nil
     shown = nil; shownFile = nil
+    capsule.close()
     find.detach()
     swap.show(id)
   }
@@ -231,6 +243,7 @@ enum PDFRail { case none, details, outline }
 
   func close(find: DocumentFind) {
     finder?.cancel()
+    capsule.close()
     find.show(viewer: nil)
     let session = session
     self.session = nil
@@ -256,6 +269,7 @@ enum PDFRail { case none, details, outline }
   private func notePage() {
     guard let document = view.document, let current = view.currentPage else { return }
     page = document.index(for: current)
+    capsule.turn(to: page)
   }
 }
 

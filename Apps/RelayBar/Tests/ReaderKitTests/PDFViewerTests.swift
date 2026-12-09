@@ -1,6 +1,7 @@
 import AppKit
 import CompositionFixtures
 import DocumentReview
+import HouseStyle
 import MarkdownRendering
 import PDFKit
 import PreviewSupport
@@ -419,6 +420,30 @@ final class PDFViewerTests: XCTestCase {
     XCTAssertEqual(settings.maximumBytes("text"), 1 << 20)
     XCTAssertTrue(settings.isEnabled("pdf"))
     XCTAssertEqual(settings.maximumBytes("pdf"), 100 << 20)
+  }
+
+  /// "Page 3 of 12" over the pages: shown once as a PDF of several pages opens, again when the page on show changes by
+  /// a scroll or an outline row, never for a single page; it is the pages' value for VoiceOver.
+  func testThePageOnShowIsNamedOverThePagesWhenItChanges() async throws {
+    QuietWindow.prepareTestProcess()
+    let (store, _) = try await openLibrary(["Long.pdf": PDFFixtures.pages(12), "One.pdf": PDFFixtures.pages(1)])
+    let model = PDFReaderModel(capsule: PageCapsule(wait: { _ in try await Task.sleep(for: .seconds(600)) }))
+    let window = QuietWindow(size: NSSize(width: 700, height: 600))
+    window.contentView = model.view
+    window.orderInOffscreen()
+    defer { window.orderOut(nil); window.contentView = nil }
+    let find = DocumentFind(web: WKWebView())
+    await model.load(try photo("Long.pdf", in: store), previews: store.previews, find: find)
+    XCTAssertEqual(model.capsule.shown, "Page 1 of 12", "shown once as it opens")
+    let third = try XCTUnwrap(model.view.document?.page(at: 2))
+    model.view.go(to: third)
+    try await waitUntil(seconds: 2, failing: "a scroll to page 3 names it") { model.capsule.shown == "Page 3 of 12" }
+    XCTAssertEqual(model.capsule.value, "Page 3 of 12")
+
+    await model.load(try photo("One.pdf", in: store), previews: store.previews, find: find)
+    XCTAssertNil(model.capsule.shown, "never for a single page")
+    XCTAssertEqual(model.capsule.value, "Page 1 of 1")
+    model.close(find: find)
   }
 
   // MARK: Fit and margins

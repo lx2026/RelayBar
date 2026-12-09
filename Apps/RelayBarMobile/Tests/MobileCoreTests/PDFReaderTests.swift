@@ -219,3 +219,22 @@ private struct PDFConnection: HostConnection {
   #expect(model.failure == "The file may be damaged or unavailable.")
   #expect(find.currentViewer == nil, "find lets go of the PDF before")
 }
+
+/// "Page 3 of 12" over the pages, as in RelayBar: shown once as a PDF of several pages opens and again when the page
+/// on show changes; never for a single page; not again for the same file read after it changed; gone after a failure.
+@Test @MainActor func thePageOnShowIsNamedOverThePagesWhenItChanges() async throws {
+  let model = ReaderPDF()
+  let find = ReaderFind()
+  await model.load(ReaderPDF.document(path: "/papers/twelve.pdf", data: PDFFixtures.pages(12)), find: find)
+  #expect(model.capsule.shown == "Page 1 of 12")
+  model.page = 2
+  #expect(model.capsule.shown == "Page 3 of 12")
+  #expect(model.capsule.value == "Page 3 of 12", "VoiceOver reads it as the pages' value")
+  #expect(model.pageLabel == "Page 3 of 12", "the outline header keeps its own")
+  await model.load(ReaderPDF.document(path: "/papers/one.pdf", data: PDFFixtures.pages(1)), find: find)
+  #expect(model.capsule.shown == nil, "never for a single page")
+  await model.load(ReaderPDF.document(path: "/papers/twelve.pdf", data: PDFFixtures.pages(12)), find: find)
+  #expect(model.capsule.shown == "Page 1 of 12")
+  model.close()
+  #expect(model.capsule.shown == nil)
+}

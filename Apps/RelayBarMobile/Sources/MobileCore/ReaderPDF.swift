@@ -1,5 +1,6 @@
 import DocumentReview
 import Foundation
+import HouseStyle
 import PDFKit
 import MarkdownRendering
 
@@ -11,7 +12,9 @@ import MarkdownRendering
   /// Why the file cannot be shown, in the reader's words: locked or damaged.
   @Published package private(set) var failure: String?
   /// The page being read, from zero.
-  @Published package var page = 0
+  @Published package var page = 0 { didSet { capsule.turn(to: page) } }
+  /// "Page 3 of 12" over the pages while the page on show changes, as in RelayBar.
+  package let capsule = PageCapsule()
   package private(set) var finder: PDFFind?
   private var loaded: UUID?
   private var loadedPath: String?
@@ -46,7 +49,10 @@ import MarkdownRendering
     }.value
     guard loaded == doc.id else { return }
     keepsPlace = again
-    if !again { page = 0 }
+    if !again {
+      capsule.close()
+      page = 0
+    }
     switch opened {
     case .success(let opened):
       let reading = opened.reading
@@ -56,11 +62,13 @@ import MarkdownRendering
       self.reading = reading
       self.finder = finder
       failure = nil
+      capsule.open(page: page, count: reading.pageCount, quietly: again)
       find.attach(viewer: finder)
     case .failure(let error):
       reading = nil
       finder = nil
       failure = error.localizedDescription
+      capsule.close()
       find.detach()
     }
   }
@@ -83,7 +91,10 @@ import MarkdownRendering
   }
 
   /// The reader is left: a find under way stops and never answers.
-  package func close() { finder?.cancel() }
+  package func close() {
+    finder?.cancel()
+    capsule.close()
+  }
 
   /// Draws the find's marks again without moving the page, for a view that has just taken the document.
   package func remark() {

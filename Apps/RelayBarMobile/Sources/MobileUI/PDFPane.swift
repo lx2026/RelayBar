@@ -21,6 +21,8 @@ struct PDFPane: View {
     } else if let reading = model.reading {
       #if os(iOS)
         PDFPages(model: model, form: form, follow: follow)
+          .accessibilityValue(model.capsule.value ?? "")
+          .overlay { PageCapsuleView(model.capsule) }
           // Ready once PDFKit has drawn the first page, or after the spinner's wait at most, so the file before
           // never gives way to blank paper (Task 119).
           .task(id: ObjectIdentifier(reading)) {
@@ -31,6 +33,7 @@ struct PDFPane: View {
           }
       #else
         PDFPictures(model: model).onAppear(perform: shown)
+          .overlay { PageCapsuleView(model.capsule) }
       #endif
     }
   }
