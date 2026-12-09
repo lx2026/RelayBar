@@ -33,7 +33,7 @@ final class PageCapsuleTests: XCTestCase {
 
   func testAScrollToPageThreeShowsItAndItGoesAfterTheLastChange() async {
     let clock = HandClock()
-    let capsule = PageCapsule(wait: clock.wait)
+    let capsule = PageCapsule(wait: { try await clock.wait($0) })
     capsule.open(page: 0, count: 12)
     XCTAssertEqual(capsule.shown, "Page 1 of 12", "shown once as a PDF of several pages opens")
     XCTAssertEqual(capsule.value, "Page 1 of 12")
@@ -60,7 +60,7 @@ final class PageCapsuleTests: XCTestCase {
 
   func testTheWaitOfAnEarlierChangeDoesNotHideALaterOne() async {
     let clock = HandClock()
-    let capsule = PageCapsule(wait: clock.wait)
+    let capsule = PageCapsule(wait: { try await clock.wait($0) })
     capsule.open(page: 0, count: 12)
     await settle()
     capsule.turn(to: 1)
@@ -70,7 +70,7 @@ final class PageCapsuleTests: XCTestCase {
   }
 
   func testASinglePageNeverShowsIt() async {
-    let capsule = PageCapsule(wait: HandClock().wait)
+    let capsule = PageCapsule(wait: { _ in try await Task.sleep(for: .seconds(600)) })
     capsule.open(page: 0, count: 1)
     XCTAssertNil(capsule.shown)
     XCTAssertEqual(capsule.value, "Page 1 of 1")
@@ -79,7 +79,7 @@ final class PageCapsuleTests: XCTestCase {
   }
 
   func testTheSameFileReadAgainDoesNotShowItAndClosingTakesItAway() async {
-    let capsule = PageCapsule(wait: HandClock().wait)
+    let capsule = PageCapsule(wait: { _ in try await Task.sleep(for: .seconds(600)) })
     capsule.open(page: 4, count: 12, quietly: true)
     XCTAssertNil(capsule.shown, "a file read again after it changed is not opened anew")
     XCTAssertEqual(capsule.value, "Page 5 of 12")
