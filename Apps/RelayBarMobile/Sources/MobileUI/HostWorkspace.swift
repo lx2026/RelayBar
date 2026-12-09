@@ -100,6 +100,10 @@ struct HostWorkspace: View, WorkspaceViews {
   @State private var allRecent = false
   @State fileprivate var go = false
   @State fileprivate var message = ""
+  /// The questions its places' menus, the folder's bar and a folder that failed ask before an action goes on: the
+  /// workspace shows them and answers each, no once it goes away. They are its window's own: each window that shows a
+  /// host gives its workspace its own, so a question is shown and answered only in the window that asked it.
+  @ObservedObject var placeQuestions: ActionQuestions
   var homePath: String? { profiles.value.homeFolders?[profile.id] }
   var resolvers: [LocationResolver] {
     core.runtime.contributions(Locations.self, realm: profile.realm).entries
@@ -108,7 +112,8 @@ struct HostWorkspace: View, WorkspaceViews {
     core: MobileComposition, profile: Profile, profiles: PreferenceStore<Preferences>,
     initialRoute: Route?, switchService: @escaping (Profile, Route) -> Void = { _, _ in },
     choose: @escaping (Profile) -> Void, resume: @escaping (Profile, String) -> Void,
-    add: @escaping (String) -> Void, settings: @escaping () -> Void, hosts: @escaping () -> Void
+    add: @escaping (String) -> Void, settings: @escaping () -> Void, hosts: @escaping () -> Void,
+    questions: ActionQuestions
   ) {
     _leftAt = SceneStorage(wrappedValue: 0, "workspace.left." + profile.id.uuidString)
     _savedPad = SceneStorage("workspace." + profile.id.uuidString)
@@ -116,6 +121,7 @@ struct HostWorkspace: View, WorkspaceViews {
     thumbnailBudget = core.runtime.port(ThumbnailLimit.self, realm: profile.realm)
     place = core.catalog(for: profile)
     transfers = core.transferPolicy
+    placeQuestions = questions
     self.core = core
     self.profile = profile
     self.profiles = profiles
@@ -153,15 +159,19 @@ struct HostWorkspace: View, WorkspaceViews {
   func update(_ change: (inout Preferences) -> Void) {
     do { try profiles.update(change) } catch { message = error.localizedDescription }
   }
-  func togglePin(_ place: Place) {
-    update { $0.togglePin(place, host: profile.id) }
+  /// The file actions for `place` at `placement` that show now, such as Pin, as icon buttons.
+  func placeButtons(_ place: Place, at placement: FileActionPlacement) -> some View {
+    PlaceActionButtons(workspace: self, place: place, placement: placement)
   }
-  func pinButton(_ place: Place) -> some View {
-    let saved = pinned.contains { $0.path == place.path }
-    return IconButton(
-      label: (saved ? "Unpin " : "Pin ") + (place.path as NSString).lastPathComponent,
-      symbol: saved ? "pin.fill" : "pin", circle: false
-    ) { togglePin(place) }
+  /// What a place's actions are for: its folder, or its file.
+  func scope(_ place: Place) -> FileActionContext.Scope {
+    place.directory == false
+      ? .row(MobileActionHost.file(place.path, kinds: core.kinds, host: profile.id)) : .folder(place.path)
+  }
+  /// The actions a place offers at `placement` now, in order.
+  func placeActions(_ registry: FileActionRegistry, _ place: Place, at placement: FileActionPlacement) -> [PlacedAction] {
+    let host = MobileActionHost(questions: placeQuestions, failure: { message = $0 })
+    return MobileActionHost.shown(registry, at: placement, scope(place), host: host)
   }
   func choosePlace(_ place: Place?) {
     update { $0.select(place, host: profile.id) }
@@ -310,6 +320,7 @@ struct HostWorkspace: View, WorkspaceViews {
       .environment(\.hostHouseForm, place.form)
     #endif
     .onDisappear { servicePages.suspend() }
+    .modifier(ActionQuestionDialog(questions: placeQuestions))
     .background {
       Button("File Search", action: showLocation).keyboardShortcut("o").opacity(0).accessibilityHidden(true)
     }
@@ -760,10 +771,8 @@ struct GoPage: View {
                   RoundedRectangle(cornerRadius: 12).strokeBorder(MobileAccent.link)
                 }
               }
-            if query.isEmpty, workspace.canPin, let path = folderPath,
-              path != workspace.homePath
-            {
-              workspace.pinButton(.init(path: path, directory: true))
+            if query.isEmpty, let path = folderPath {
+              workspace.placeButtons(.init(path: path, directory: true), at: .folderBar(order: 0))
             }
             if !query.isEmpty || workspace.searchingReader {
               Button("Cancel") {
@@ -845,9 +854,7 @@ struct GoPage: View {
                           path: match.place.path))
                     }
                   }
-                  if match.place.directory == true, workspace.canPin {
-                    workspace.pinButton(match.place)
-                  }
+                  workspace.placeButtons(match.place, at: .rowBar(order: 0))
                 }
               }
             }
@@ -880,7 +887,7 @@ struct GoPage: View {
                   workspace.push(
                     workspace.fresh(.result(hit)))
                 }
-                if hit.place.directory == true, workspace.canPin { workspace.pinButton(hit.place) }
+                workspace.placeButtons(hit.place, at: .rowBar(order: 0))
               }
             }
             if let searchStatus { Text(searchStatus).secondaryText() }
@@ -1118,27 +1125,25 @@ struct PlaceRows: View {
   let workspace: HostWorkspace
   var body: some View {
     let pinned = workspace.pinned
+    let actions = workspace.core.runtime.contributions(ReaderKeys.FileActions.self, realm: workspace.profile.realm)
     VStack(alignment: .leading, spacing: 0) {
       row(nil, rule: !pinned.isEmpty)
       ForEach(Array(pinned.enumerated()), id: \.element.id) { index, place in
         row(place, rule: index + 1 < pinned.count).contextMenu {
-          ForEach([-1, 1], id: \.self) { offset in
-            if pinned.indices.contains(index + offset) {
-              Button(offset < 0 ? "Move Up" : "Move Down") {
-                workspace.update { value in
-                  guard let places = value.pinnedPlaces?[workspace.profile.id],
-                    let position = places.firstIndex(where: { $0.path == place.path }),
-                    places.indices.contains(position + offset)
-                  else { return }
-                  value.pinnedPlaces?[workspace.profile.id]?.swapAt(position, position + offset)
-                }
-              }
+          // Move Up, Move Down and Unpin: the file actions at `.placeMenu` that show for the place.
+          Entries(registry: actions) { entries in
+            ForEach(Self.menu(FileActionRegistry(entries), place, workspace: workspace)) { item in
+              Button(item.action.title(item.context)) { item.action.start(item.context) }
+                .disabled(!item.action.isEnabled(item.context))
             }
           }
-          Button("Unpin") { workspace.togglePin(place) }
         }
       }
     }
+  }
+  /// A pinned place's menu, in order.
+  static func menu(_ registry: FileActionRegistry, _ place: Place, workspace: HostWorkspace) -> [PlacedAction] {
+    workspace.placeActions(registry, place, at: .placeMenu(order: 0))
   }
   @ViewBuilder private func row(_ place: Place?, rule: Bool) -> some View {
     let title = place.map { ($0.path as NSString).lastPathComponent } ?? "Home"
@@ -1148,5 +1153,24 @@ struct PlaceRows: View {
       subtitle: place.map { displayPath($0.path, home: workspace.homePath) } ?? "~",
       chevron: true, rule: rule
     ) { workspace.choosePlace(place) }
+  }
+}
+
+/// A place's file actions at one placement as icon buttons, such as Pin beside a folder: each says what it does to the
+/// place by its accessibility label.
+struct PlaceActionButtons: View {
+  let workspace: HostWorkspace
+  let place: Place
+  let placement: FileActionPlacement
+  var body: some View {
+    Entries(registry: workspace.core.runtime.contributions(ReaderKeys.FileActions.self, realm: workspace.profile.realm)) { entries in
+      // Each by its symbol: an action placed here without one is refused when it is given.
+      ForEach(workspace.placeActions(FileActionRegistry(entries), place, at: placement)) { item in
+        IconButton(
+          label: item.action.accessibilityLabel?(item.context) ?? item.action.title(item.context),
+          symbol: item.action.symbol?(item.context) ?? "", circle: false
+        ) { item.action.start(item.context) }
+      }
+    }
   }
 }

@@ -19,10 +19,12 @@ public enum ReaderKeys {
         public typealias Entry = PageToolContribution
         public static let plainName = "tool on a page"
     }
-    /// A host's realm sees its own actions first, then the app's.
+    /// A host's realm sees its own actions first, then the app's. A person meets both in one place, so an action's key
+    /// presses are compared with those of every realm seen beside its own.
     public enum FileActions: ContributionKey {
         public typealias Entry = FileActionContribution
         public static let plainName = "file action"
+        public static var claimsAcrossRealms: Bool { true }
     }
     /// Each place reads its own: this Mac's sources are not a host's, and a host's are not another's.
     public enum SearchTextSources: ContributionKey {

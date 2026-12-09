@@ -48,7 +48,7 @@ let failedNodeReason = "Failed for this check."
 @MainActor func failedHostWorkspace(_ core: MobileComposition, _ profile: Profile) -> HostWorkspace {
   HostWorkspace(
     core: core, profile: profile, profiles: core.profiles, initialRoute: nil, choose: { _ in }, resume: { _, _ in },
-    add: { _ in }, settings: {}, hosts: {})
+    add: { _ in }, settings: {}, hosts: {}, questions: ActionQuestions())
 }
 
 /// The report for the host's place: the node failed there, and the two lines the screens draw under the failure.

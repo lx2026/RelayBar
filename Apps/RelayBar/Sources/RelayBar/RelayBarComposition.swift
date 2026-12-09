@@ -231,7 +231,7 @@ final class RelayBarComposition: ObservableObject {
          makeFileService: (() -> any RemoteFileServing)? = nil,
          makeUpdates: @escaping @MainActor (TunnelStore) -> any UpdateServicing = UpdateServiceFactory.make,
          loginService: any LoginItemServicing = MainAppLoginItemService(),
-         browser: @escaping (URL) -> Void = { NSWorkspace.shared.open($0) },
+         browser: @escaping (URL) -> Void = { ScreenEffects.open($0) },
          recoveryEvents: any RecoveryEvents = SystemRecoveryEvents(),
          recoveryDebounce: Duration = .seconds(2),
          serviceProbe: any ServiceProbing = HTTPServiceProbe(),
@@ -405,7 +405,7 @@ final class RelayBarComposition: ObservableObject {
         // Open Quickly… chosen while another of RelayBar's windows is key brings the file window forward in an active app.
         session.menus.broughtForward = { [weak self] in
             self?.readerWindow.logShown(asked: .menu)
-            self?.environment.shell.activate()
+            self?.environment.shell.comeForward()
         }
         return session
     }
@@ -414,11 +414,11 @@ final class RelayBarComposition: ObservableObject {
     private func windowOpened(_ session: ReaderSession) {
         readerWindowOpen = true
         let menu = RelayBarMainMenu(reader: session.menus, about: {
-            NSApplication.shared.orderFrontStandardAboutPanel(nil)
+            ScreenEffects.showAboutPanel()
         }, settings: { [weak self] in self?.showSettings() }, plugins: { [weak self] in self?.showPlugins() },
            quit: { [weak self] in self?.quitFromMenu() })
         mainMenu = menu
-        environment.shell.setActivationPolicy(.regular)
+        environment.shell.setDockPresence(.regular)
         environment.shell.installMenu(menu)
         session.store.windowDidShow()
     }
@@ -430,7 +430,7 @@ final class RelayBarComposition: ObservableObject {
         readerWindowOpen = false
         mainMenu = nil
         environment.shell.installMenu(nil)
-        environment.shell.setActivationPolicy(.accessory)
+        environment.shell.setDockPresence(.accessory)
         reader?.store.windowDidClose()
     }
 
@@ -479,7 +479,7 @@ final class RelayBarComposition: ObservableObject {
     /// Shows the Plugins window, creating it the first time.
     func showPlugins() {
         guard !stopping, environment.showsWindows else { return }
-        if pluginsWindow == nil { pluginsWindow = RelayPluginsWindowController(composer: makePluginComposer()) }
+        if pluginsWindow == nil { pluginsWindow = RelayPluginsWindowController(composer: makePluginComposer(), makeWindow: environment.shell.makeWindow) }
         pluginsWindow?.show()
         if reader == nil { Task { await startReaderClosed() } }
     }

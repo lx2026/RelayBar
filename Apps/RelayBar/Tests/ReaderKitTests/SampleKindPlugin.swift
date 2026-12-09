@@ -12,10 +12,24 @@ enum SampleKindPlugin {
   static let kind = FileKindDefinition(
     id: "test-sample-kind", extensions: [ext], viewer: viewer, title: "Sample", typeName: { _ in "Sample" },
     words: { "\($0) sample" }, chip: { _ in "SMPL" }, symbol: "testtube.2", listGlyph: "testtube.2", group: .documents)
+  /// Its own file action, for files of its kind, in the smallest form a plugin adds one: one placement, a row's menu,
+  /// and one shortcut. Nothing names an app: each app draws it in its rows' menus after the app's own and takes the
+  /// shortcut wherever it has a keyboard. Running it counts, so a test sees it ran; it opens nothing.
+  static let action = FileActionContribution(
+    id: "test-sample-action", placements: [.rowMenu(order: 9, separatorBefore: true)],
+    shortcut: KeyShortcut("s", modifiers: [.control, .option, .command]), title: { _ in "Sample Action" },
+    isVisible: { context in context.targets.contains { $0.file?.kind == kind.id } }, act: { _ in runs += 1 })
+  @MainActor static var runs = 0
   /// An extension the plugin adds to the image kind, as More Image Formats adds its own: built in, so always on.
   static let addedExt = "smpx"
   static let addition = KindAddition(id: "test-sample-addition", kind: "image", extensions: [addedExt])
-  static let plugin = Plugin(builtIn: "test-sample", parts: [ReaderExtension(id: "test-sample", kinds: [kind], additions: [addition])])
+  /// The kind and its addition, and at the app's root the feature that gives the action: one entry in an app's plugins
+  /// list mounts them.
+  static let plugin = Plugin(builtIn: "test-sample", parts: [ReaderExtension(id: "test-sample", kinds: [kind], additions: [addition])], nodes: [
+    .at(ReaderSite.self) { place in
+      if place == .localRoot { FeatureNode("test-sample.action") { SampleActionFeature() } }
+    }
+  ])
 
   /// A switchable plugin of the test target, mounted through the same plugins input: a feature of its own in each
   /// place the reader runs, offering a typing field. The Plugins screens list it, with what it offers, from the
@@ -52,4 +66,10 @@ struct SampleField: Feature {
   @MainActor func run(_ context: FeatureContext) async throws {
     try fields.add(TypingFieldEntry(TypingField(identifier: id, leavesOn: [])))
   }
+}
+
+/// Gives the test plugin's file action.
+struct SampleActionFeature: Feature {
+  @Contribute(ReaderKeys.FileActions.self) var actions
+  func run(_ context: FeatureContext) async throws { try actions.add(SampleKindPlugin.action.offered(by: context)) }
 }

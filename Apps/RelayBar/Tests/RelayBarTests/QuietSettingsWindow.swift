@@ -1,11 +1,12 @@
 import AppKit
 import CompositionFixtures
+import PreviewSupport
 @testable import RelayBar
 
 /// The Settings window with its own key handling, made as quiet as `QuietWindow`: off every screen, never key or
 /// main, and ordered in only behind everything.
 @MainActor
-final class QuietSettingsWindow: SettingsWindow {
+final class QuietSettingsWindow: SettingsWindow, StaysOffScreen {
     required init(
         contentRect: NSRect, styleMask style: NSWindow.StyleMask,
         backing backingStoreType: NSWindow.BackingStoreType, defer flag: Bool

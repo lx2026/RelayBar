@@ -299,6 +299,7 @@ struct ReaderFeature: Feature {
     .notebookPreview,
     .tablePreview,
     .pdf,
+    .fileActions,
     .htmlScripts,
     .deleteWithUndo,
     .logFollow,

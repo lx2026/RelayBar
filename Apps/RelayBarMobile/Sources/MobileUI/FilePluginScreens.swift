@@ -94,40 +94,57 @@ struct LogContent: View {
   }
 }
 
-/// A screen's side of ReaderCore's `FileActionHost` for the file or folder its actions are for: what opening, following
-/// and removing do there, and how it asks.
+/// A screen's side of ReaderCore's `FileActionHost` for the file or folder its actions are for: how it asks, and the
+/// services the screen gives its actions there, such as opening a row or stepping through the folder. This is where the
+/// mobile app maps each role to its own surfaces: a row's tap (`.primary`) and context menu, the reader's bar, its More
+/// menu, its navigation and its find bar, and a pinned place's menu. It has no menu bar.
 @MainActor final class MobileActionHost: FileActionHost {
   var targets: [ViewerFile] { shownFile.map { [$0] } ?? [] }
   let shownFile: ViewerFile?
+  /// The viewer stage gives the session of the viewer on show; until it does, an action that needs one is not offered.
   var session: (any ViewerSession)? { nil }
   var isBusy: Bool { false }
-  var coversLibrary: Bool { false }
-  private let opens: (FileActionContext.Target) -> Void
-  private let shows: (ViewerFile, String) -> Void
-  private let removal: ((FileActionContext.Target, @escaping @MainActor @Sendable () throws -> Void) -> Void)?
-  private let questions: ActionQuestions
+  /// A host's files are always in view; there is no menu bar, so the viewer's menu carries what one would.
+  func holds(_ condition: ActionCondition, at placement: FileActionPlacement) -> Bool {
+    switch condition {
+    case .filesInView, .noAppMenu: true
+    default: false
+    }
+  }
+  private let services: [Any]
+  /// Where its actions ask first: the questions the screen that made it shows.
+  let questions: ActionQuestions
   private let failure: (String) -> Void
-  init(shown: ViewerFile? = nil, questions: ActionQuestions, open: @escaping (FileActionContext.Target) -> Void = { _ in },
-       show: @escaping (ViewerFile, String) -> Void = { _, _ in },
-       remove: ((FileActionContext.Target, @escaping @MainActor @Sendable () throws -> Void) -> Void)? = nil,
-       failure: @escaping (String) -> Void) {
-    shownFile = shown; self.questions = questions; opens = open; shows = show; removal = remove; self.failure = failure
+  init(shown: ViewerFile? = nil, questions: ActionQuestions, services: [Any] = [], failure: @escaping (String) -> Void) {
+    shownFile = shown; self.questions = questions; self.services = services; self.failure = failure
   }
   func confirm(_ question: ActionConfirmation) async -> Bool { await questions.ask(question) }
   func report(_ error: Error) { failure(error.localizedDescription) }
-  func open(_ target: FileActionContext.Target) { opens(target) }
-  func show(_ file: ViewerFile, page: String) { shows(file, page) }
-  func canRemove(_ target: FileActionContext.Target) -> Bool { removal != nil }
-  func remove(_ target: FileActionContext.Target, commit: @escaping @MainActor @Sendable () throws -> Void) {
-    removal?(target, commit)
+  func service<Service>(_ type: Service.Type) -> Service? {
+    for service in services { if let found = service as? Service { return found } }
+    return nil
   }
 
   /// Runs `action` as a person chose it at `placement`, reporting what goes wrong.
   func run(_ action: FileActionContribution, _ scope: FileActionContext.Scope, at placement: FileActionPlacement) {
-    let context = FileActionContext(scope: scope, placement: placement, host: self)
-    Task { @MainActor in
-      do { try await action.run(context) } catch { report(error) }
-    }
+    action.start(FileActionContext(scope: scope, placement: placement, host: self))
+  }
+
+  /// The actions at `place` that show for `scope` now, each with its placement and context, one for each variant.
+  static func shown(_ registry: FileActionRegistry, at place: FileActionPlacement, _ scope: FileActionContext.Scope,
+                    host: MobileActionHost) -> [PlacedAction] {
+    registry.shown(at: place) { FileActionContext(scope: scope, placement: $0, host: host) }
+  }
+
+  /// A row's menu as the app draws it: the items in order, with the action a tap runs last.
+  static func rowMenu(_ registry: FileActionRegistry, _ scope: FileActionContext.Scope, host: MobileActionHost) -> [PlacedAction] {
+    let menu = registry.rowMenu { FileActionContext(scope: scope, placement: $0, host: host) }
+    return menu.items + (menu.primary.map { [$0] } ?? [])
+  }
+
+  /// The action a tap on a row runs: the first that takes `.primary` for it.
+  static func primary(_ registry: FileActionRegistry, _ scope: FileActionContext.Scope, host: MobileActionHost) -> PlacedAction? {
+    registry.primary { FileActionContext(scope: scope, placement: $0, host: host) }
   }
 
   /// A file of a host as an action sees it.
@@ -154,13 +171,19 @@ struct LogContent: View {
     answer?.resume(returning: yes)
     answer = nil
   }
+  /// The screen that asks has gone: a question still open is answered no, so the action waiting on it ends rather than
+  /// waiting for ever with the screen's host.
+  func dismissed() { if answer != nil { reply(false) } }
 }
+/// Asks an action's question: a confirmation dialog, or for a question about one file or folder, named on its own line,
+/// a sheet that shows it, as Delete… asks.
 struct ActionQuestionDialog: ViewModifier {
   @ObservedObject var questions: ActionQuestions
   func body(content: Content) -> some View {
     content.confirmationDialog(
       questions.question?.title ?? "",
-      isPresented: Binding(get: { questions.question != nil }, set: { if !$0 { questions.reply(false) } }),
+      isPresented: Binding(
+        get: { questions.question.map { $0.subject.isEmpty } ?? false }, set: { if !$0 { questions.reply(false) } }),
       titleVisibility: .visible, presenting: questions.question
     ) { question in
       Button(question.confirm, role: question.isDestructive ? .destructive : nil) { questions.reply(true) }
@@ -168,6 +191,15 @@ struct ActionQuestionDialog: ViewModifier {
     } message: { question in
       if !question.message.isEmpty { Text(question.message) }
     }
+    .sheet(isPresented: Binding(
+      get: { questions.question.map { !$0.subject.isEmpty } ?? false }, set: { if !$0 { questions.reply(false) } })
+    ) {
+      if let question = questions.question {
+        DeleteConfirmation(question: question, cancel: { questions.reply(false) }) { questions.reply(true) }
+          .presentationDetents([.medium])
+      }
+    }
+    .onDisappear { questions.dismissed() }
   }
 }
 
@@ -178,26 +210,66 @@ struct FileActionButtons: View {
   let host: MobileActionHost
   var body: some View {
     Entries(registry: registry) { entries in
-      let placement = FileActionPlacement.mobileFileMenu(order: 0)
-      let context = FileActionContext(scope: scope, placement: placement, host: host)
-      ForEach(FileActionRegistry(entries).items(for: placement), id: \.action.id) { item in
-        if item.action.isVisible(context) {
-          Button(item.action.title(context), role: item.action.role == .destructive ? .destructive : nil) {
-            host.run(item.action, scope, at: item.placement)
-          }.disabled(!item.action.isEnabled(context))
-        }
+      let items = MobileActionHost.rowMenu(FileActionRegistry(entries), scope, host: host)
+      ForEach(items) { item in
+        Button(item.action.title(item.context), role: item.action.role == .destructive ? .destructive : nil) {
+          item.action.start(item.context)
+        }.disabled(!item.action.isEnabled(item.context))
       }
     }
   }
 }
 
+/// A row Delete… was confirmed for, waiting its five seconds to undo.
 struct RemovalTarget: Identifiable {
   let path: String
-  /// The action's own step, run once the person has agreed and before the file is removed.
+  /// The action's own check, run once the wait is over and before the file is removed: it throws once the plugin that
+  /// gave Delete has stopped.
   let commit: @MainActor () throws -> Void
   let row: FileRow
   var id: String { path }
 }
+
+/// A folder's rows' side of Delete with Undo: what it asks, and the removal it starts once the person agrees.
+@MainActor struct RowRemoval: FileRemoval {
+  let path: String
+  let row: FileRow
+  let start: (RemovalTarget) -> Void
+  func verb(_ context: FileActionContext) -> String { "Delete" }
+  /// Delete… asks first, with five seconds to undo after.
+  func removalTitle(_ context: FileActionContext) -> String { "Delete…" }
+  func offersRemoval(_ context: FileActionContext) -> Bool { context.target != nil }
+  func canRemove(_ context: FileActionContext) -> Bool { true }
+  func isChoosing(_ context: FileActionContext) -> Bool { false }
+  func removalHelp(_ context: FileActionContext) -> String? { nil }
+  func confirmation(_ context: FileActionContext) -> ActionConfirmation? { Self.question(path) }
+  /// What Delete… asks about the file at `path`.
+  static func question(_ path: String) -> ActionConfirmation {
+    ActionConfirmation(
+      title: "Delete this file?", message: "You have five seconds to undo before the file is removed from the host.",
+      subject: path, confirm: "Delete file", isDestructive: true)
+  }
+  func remove(_ context: FileActionContext) throws {
+    start(RemovalTarget(path: path, commit: { try context.checkStillOffered() }, row: row))
+  }
+}
+
+/// A folder's rows' side of opening: a tap or Open shows the row, Follow log shows it in its page, and Open <companion>
+/// shows a companion beside it.
+@MainActor struct RowOpening: FileOpening, PageShowing, CompanionOpening {
+  let open: () -> Void
+  let page: (String) -> Void
+  var companions: [String] = []
+  var openCompanion: (String) -> Void = { _ in }
+  func openTitle(_ context: FileActionContext) -> String { context.target?.isFolder == true ? "Open Folder" : "Open" }
+  func canOpen(_ context: FileActionContext) -> Bool { true }
+  func companions(_ context: FileActionContext) -> [String] { companions }
+  func openCompanion(_ name: String, _ context: FileActionContext) { openCompanion(name) }
+  func open(_ context: FileActionContext) { open() }
+  func show(_ file: ViewerFile, page: String) { self.page(page) }
+}
+
+/// Gives a confirmed Delete its five seconds to undo, with the panel that offers Undo, then removes the file.
 struct RemovalPrompt: ViewModifier {
   @Environment(\.scenePhase) private var phase
   @Binding var target: RemovalTarget?
@@ -207,19 +279,18 @@ struct RemovalPrompt: ViewModifier {
   let failure: (String) -> Void
   func body(content: Content) -> some View {
     content.disabled(pending != nil)
-      .sheet(item: $target) { selection in
-        DeleteConfirmation(path: selection.path, cancel: { target = nil }) {
-          target = nil
-          guard pending == nil, let remove = selection.row.remove else { return }
-          pending = selection
-          removal.schedule {
-            try selection.commit()
-            try await remove()
-          } finish: { error in
-            pending = nil
-            if let error { failure(error) } else { completed(selection.row.id) }
-          }
-        }.presentationDetents([.medium])
+      .onChange(of: target?.id) {
+        guard let selection = target else { return }
+        target = nil
+        guard pending == nil, let remove = selection.row.remove else { return }
+        pending = selection
+        removal.schedule {
+          try selection.commit()
+          try await remove()
+        } finish: { error in
+          pending = nil
+          if let error { failure(error) } else { completed(selection.row.id) }
+        }
       }
       .safeAreaInset(edge: .bottom) {
         if let pending {
@@ -241,17 +312,18 @@ struct RemovalPrompt: ViewModifier {
   }
 }
 
+/// The question Delete… asks, about the one file it names.
 struct DeleteConfirmation: View {
-  let path: String
+  let question: ActionConfirmation
   let cancel: () -> Void
   let confirm: () -> Void
   var body: some View {
     VStack(alignment: .leading, spacing: 16) {
-      Text("Delete this file?").font(.title2.bold())
-      Text(path).font(.body.monospaced())
-      Text("You have five seconds to undo before the file is removed from the host.")
+      Text(question.title).font(.title2.bold())
+      Text(question.subject).font(.body.monospaced())
+      Text(question.message)
         .secondaryText()
-      Button("Delete file", role: .destructive, action: confirm).frame(minHeight: 44)
+      Button(question.confirm, role: .destructive, action: confirm).frame(minHeight: 44)
       Button("Cancel", action: cancel).frame(minHeight: 44)
     }.padding(20).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading).background(
       HouseColor.panel)

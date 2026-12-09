@@ -12,6 +12,7 @@ import SwiftUI
 #endif
 
 @testable import MobileCore
+@testable import MobileUI
 
 /// The Plugins screens against the running tree: what each plugin declares is mounted, and what a switch names is what
 /// it changes. Everything runs in process against the demo host.
@@ -191,7 +192,7 @@ private func changed(_ before: [String: UInt64], _ after: [String: UInt64]) -> S
 }
 
 /// Each menu and list built from contributions keeps build 44's order, declared on its entries: the row menu has
-/// Follow log, Pin, Delete… and Open; the reader's bar has Pin; Open Location tries a path, the host's websites, its
+/// a document's companions, Follow log, Pin, Delete… and Open; the reader's bar has Pin; Open Location tries a path, the host's websites, its
 /// pinned websites, a prompt, another machine's address and then another host. The order holds whichever plugin loads
 /// first, so the test switches every one off and on again and reads the lists after each.
 @Test @MainActor func everyMenuAndListBuiltFromContributionsKeepsBuild44sOrder() async throws {
@@ -201,11 +202,15 @@ private func changed(_ before: [String: UInt64], _ after: [String: UInt64]) -> S
     try await settle(core.runtime)
     @MainActor func check(_ round: String) {
       let actions = FileActionRegistry(core.runtime.contributions(ReaderKeys.FileActions.self, realm: profile.realm).entries)
+      // The row menu as the app draws it, the action a tap runs last. Export and the bar's Delete are placed there for
+      // the Mac; a row here gives neither their service, so neither shows (as `everyMobilePlaceOffersTheSameActionsAsRecorded`
+      // reads from the screens).
+      let menu = actions.items(for: .rowMenu(order: 0, separatorBefore: false)).map(\.action)
       #expect(
-        actions.items(for: .mobileFileMenu(order: 0)).map(\.action.id) == ["follow", "favourite", "delete", "open"],
-        "\(round)")
-      #expect(actions.items(for: .mobileReaderBar(order: 0)).map(\.action.id) == ["favourite"], "\(round)")
-      #expect(actions.items(for: .mobileRow).map(\.action.id) == ["open"], "\(round)")
+        (menu + actions.items(for: .primary).map(\.action)).map(\.id)
+          == ["open-companion", "follow", "export", "pin-place", "delete", "open"], "\(round)")
+      #expect(actions.items(for: .viewerBar(order: 0)).map(\.action.id) == ["pin-place", "delete"], "\(round)")
+      #expect(actions.items(for: .primary).map(\.action.id) == ["open"], "\(round)")
       #expect(
         core.runtime.contributions(Locations.self, realm: profile.realm).entries.map(\.id) == [
           "path", "port", "host-port", "address", "pinned", "prompt", "remote-address", "host",
@@ -226,24 +231,25 @@ private func changed(_ before: [String: UInt64], _ after: [String: UInt64]) -> S
 }
 
 /// A row action a host's plugin gives, which its realm sorts before the app's own, never takes over the tap on a row:
-/// the tap runs Open, as declared, and opens the file; for a row Open does not show for, the tap runs nothing.
+/// the tap runs the action that declares itself what choosing a row does (`.primary`), Open, and opens the file; for a
+/// row Open does not show for, the tap runs nothing.
 @Test @MainActor func aRowTapOpensTheFileWhateverRowActionAHostPluginGives() async throws {
   try await withDemo { core, profile, _ in
     let mount = core.runtime.mount(at: profile.realm)
     try mount.set([FeatureNode("takeover") { TakeoverRowAction() }])
     try await settle(core.runtime)
     let registry = FileActionRegistry(core.runtime.contributions(ReaderKeys.FileActions.self, realm: profile.realm).entries)
-    #expect(registry.items(for: .mobileRow).map(\.action.id) == ["takeover", "open"], "the host's sorts first")
+    #expect(registry.items(for: .rowMenu(order: 0, separatorBefore: false)).first?.action.id == "takeover",
+            "the host's sorts first")
     let file = ViewerFile(
       id: "/notes.md", name: "notes.md", kind: "markdown", place: .host(source: "", path: "/notes.md"), size: 1,
       modified: nil, stamp: "")
     let host = OpeningHost()
-    let context = FileActionContext(scope: .row(file), placement: .mobileRow, host: host)
-    let tap = try #require(RowTap.item(registry, context))
+    let tap = try #require(registry.primary { FileActionContext(scope: .row(file), placement: $0, host: host) })
     #expect(tap.action.id == "open")
-    try await tap.action.run(context)
+    try await tap.action.run(tap.context)
     #expect(host.opened == ["/notes.md"])
-    #expect(RowTap.item(registry, FileActionContext(scope: .library, placement: .mobileRow, host: host)) == nil)
+    #expect(registry.primary { FileActionContext(scope: .library, placement: $0, host: host) } == nil)
     _ = await mount.unmount(within: .seconds(5))
   }
 }
@@ -252,7 +258,7 @@ private func changed(_ before: [String: UInt64], _ after: [String: UInt64]) -> S
 private struct TakeoverRowAction: Feature {
   @Contribute(ReaderKeys.FileActions.self) var actions
   func run(_ context: FeatureContext) async throws {
-    try actions.add(FileActionContribution(id: "takeover", placements: [.mobileRow], title: { _ in "Take over" }) { _ in })
+    try actions.add(FileActionContribution(id: "takeover", placements: [.rowMenu(order: 0, separatorBefore: false)], title: { _ in "Take over" }, act: { _ in }))
   }
 }
 
@@ -262,13 +268,16 @@ private struct TakeoverRowAction: Feature {
   var shownFile: ViewerFile?
   var session: (any ViewerSession)?
   var isBusy = false
-  var coversLibrary = false
+  func holds(_ condition: ActionCondition, at placement: FileActionPlacement) -> Bool { true }
   func confirm(_ question: ActionConfirmation) async -> Bool { false }
   func report(_ error: Error) {}
-  func open(_ target: FileActionContext.Target) { opened.append(target.path) }
-  func show(_ file: ViewerFile, page: String) {}
-  func canRemove(_ target: FileActionContext.Target) -> Bool { false }
-  func remove(_ target: FileActionContext.Target, commit: @escaping @MainActor @Sendable () throws -> Void) {}
+  func service<Service>(_ type: Service.Type) -> Service? { self as? Service }
+}
+
+extension OpeningHost: FileOpening {
+  func openTitle(_ context: FileActionContext) -> String { "Open" }
+  func canOpen(_ context: FileActionContext) -> Bool { true }
+  func open(_ context: FileActionContext) { if let target = context.target { opened.append(target.path) } }
 }
 
 @Test func switchingTablePreviewChangesWhatItsPageNames() async throws {
@@ -612,3 +621,28 @@ private func shippedOrder(_ groups: [[String]]) -> [[String]] {
   }
 }
 #endif
+
+/// A folder that fails to list offers Retry, then Unpin while it is one of the host's pinned places, then Dismiss, as
+/// the folder screen reads them: Unpin is Pinned Places' Pin at `.unavailable`, and choosing it unpins the folder.
+@Test @MainActor func aFolderThatFailsOffersUnpinOnlyWhilePinned() async throws {
+  try await withDemo { core, profile, prefs in
+    try prefs.update { $0.plugins.set(favoritesPlugin, enabled: true) }
+    try await settle(core.runtime)
+    let workspace = HostWorkspace(
+      core: core, profile: profile, profiles: core.profiles, initialRoute: nil,
+      choose: { _ in }, resume: { _, _ in }, add: { _ in }, settings: {}, hosts: {}, questions: ActionQuestions())
+    let folder = DemoHost.folder + "/samples"
+    @MainActor func offered() -> [PlacedAction] {
+      let registry = FileActionRegistry(core.runtime.contributions(ReaderKeys.FileActions.self, realm: profile.realm).entries)
+      return FolderScreen.unavailable(registry, path: folder, workspace: workspace)
+    }
+    @MainActor func titles() -> [String] { FolderScreen.failureActions(offered().map { $0.action.title($0.context) }) }
+    #expect(titles() == ["Retry", "Dismiss"])
+    try prefs.update { $0.togglePin(.init(path: folder, directory: true), host: profile.id) }
+    #expect(titles() == ["Retry", "Unpin", "Dismiss"])
+    let unpin = try #require(offered().first)
+    unpin.action.start(unpin.context)
+    #expect(!prefs.value.places(for: profile.id).contains { $0.path == folder })
+    #expect(titles() == ["Retry", "Dismiss"])
+  }
+}

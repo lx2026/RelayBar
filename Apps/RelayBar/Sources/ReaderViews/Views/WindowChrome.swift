@@ -39,9 +39,9 @@ final class WindowDragView: NSView {
     guard let window else { return }
     if event.clickCount == 2 {
       switch UserDefaults.standard.string(forKey: "AppleActionOnDoubleClick") {
-      case "Minimize": window.performMiniaturize(nil)
+      case "Minimize": ScreenEffects.minimize(window)
       case "None": break
-      default: window.performZoom(nil)
+      default: ScreenEffects.zoom(window)
       }
       return
     }

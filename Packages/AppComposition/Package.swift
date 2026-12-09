@@ -9,6 +9,8 @@ let package = Package(
         .library(name: "Composition", targets: ["Composition", "CompositionUI"]),
         .library(name: "PreviewSupport", targets: ["PreviewSupport"]),
         .library(name: "CompositionFixtures", targets: ["CompositionFixtures"]),
+        // Linked only by test targets: fails the running test when it reaches a live screen effect.
+        .library(name: "ScreenEffectReports", targets: ["ScreenEffectReports"]),
         .library(name: "AssetGrouping", targets: ["AssetGrouping"]),
         .library(name: "MarkdownRendering", targets: ["MarkdownRendering"]),
         .library(name: "HouseStyle", targets: ["HouseStyle"]),
@@ -28,6 +30,7 @@ let package = Package(
         .systemLibrary(name: "CZlib"),
         .target(name: "PreviewSupport", dependencies: ["Composition", "CZlib"]),
         .target(name: "CompositionFixtures", dependencies: ["Composition", "CompositionUI", "PreviewSupport", "HouseStyle", "ReaderCore"], resources: [.copy("PNG")]),
+        .target(name: "ScreenEffectReports"),
         .target(name: "AssetGrouping", dependencies: ["PreviewSupport", "ReaderCore"]),
         .target(name: "MarkdownRendering", dependencies: [
             .product(name: "cmark-gfm", package: "swift-cmark"),

@@ -15,7 +15,7 @@ private struct HostOpenFeature: Feature {
   @Contribute(ReaderKeys.FileActions.self) var actions
   func run(_ context: FeatureContext) async throws {
     try actions.add(
-      FileActionContribution(id: RowTap.action, placements: [.mobileRow], title: { _ in "Open Here" }) { _ in })
+      FileActionContribution(id: BuiltInActions.open.id, placements: [.primary], title: { _ in "Open Here" }, act: { _ in }))
   }
 }
 
@@ -37,10 +37,10 @@ private struct HostOpenFeature: Feature {
       await runtime.shutdown()
       continue
     }
-    #expect(reason.contains(RowTap.action) && reason.contains("enclosing"), "\(reason)")
+    #expect(reason.contains(BuiltInActions.open.id) && reason.contains("enclosing"), "\(reason)")
     #expect(runtime.status("built-in-entries")?.isActive == true)
     let seen = runtime.contributions(ReaderKeys.FileActions.self, realm: "host-test").entries
-    #expect(seen.filter { $0.id == RowTap.action }.count == 1)
+    #expect(seen.filter { $0.id == BuiltInActions.open.id }.count == 1)
     await runtime.shutdown()
   }
 }

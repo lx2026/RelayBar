@@ -15,13 +15,9 @@ enum RelayPlugins {}
 final class RelayPluginsWindowController {
     let window: NSWindow
 
-    init(composer: PluginComposer) {
-        window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 1_180, height: 720),
-            styleMask: [.titled, .closable, .miniaturizable, .resizable],
-            backing: .buffered,
-            defer: false
-        )
+    /// `makeWindow` is the app shell's, so a test's Plugins window stays off screen.
+    init(composer: PluginComposer, makeWindow: @MainActor (NSRect, NSWindow.StyleMask) -> NSWindow) {
+        window = makeWindow(NSRect(x: 0, y: 0, width: 1_180, height: 720), [.titled, .closable, .miniaturizable, .resizable])
         window.title = "Plugins"
         window.contentMinSize = NSSize(width: 900, height: 540)
         window.isReleasedWhenClosed = false
@@ -31,8 +27,8 @@ final class RelayPluginsWindowController {
     }
 
     func show() {
-        window.makeKeyAndOrderFront(nil)
-        NSApplication.shared.activateOverOtherApps()
+        ScreenEffects.bringForward(window)
+        ScreenEffects.activate()
     }
 
     func close() {

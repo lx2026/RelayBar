@@ -137,7 +137,7 @@ final class PluginTests: XCTestCase {
         XCTAssertNil(app.pluginsWindow)
 
         let composer = app.makePluginComposer()
-        let controller = RelayPluginsWindowController(composer: composer)
+        let controller = RelayPluginsWindowController(composer: composer, makeWindow: AppShell.live.makeWindow)
         XCTAssertEqual(controller.window.title, "Plugins")
         XCTAssertEqual(controller.window.styleMask, [.titled, .closable, .miniaturizable, .resizable], "it can be minimised (Task 109)")
         XCTAssertEqual(controller.window.contentMinSize, NSSize(width: 900, height: 540))

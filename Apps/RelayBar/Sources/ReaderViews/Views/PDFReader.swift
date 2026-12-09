@@ -35,7 +35,7 @@ struct PDFReader: View {
   var body: some View {
     let find = store.documentRenderer.find
     VStack(spacing: 0) {
-      DocumentFindBar(find: find)
+      DocumentFindBar(find: find, store: store)
       GeometryReader { geometry in
         // The file on show, or the one before while it is held as a picture (Task 119).
         let live = model.shownFile == photo.id && model.failure == nil
@@ -67,13 +67,7 @@ struct PDFReader: View {
                   if retries {
                     Button("Retry") { retry += 1 }.buttonStyle(FilledButtonStyle())
                   }
-                  if store.exceedsViewingLimit(photo) {
-                    Button("Export Exact Copy…", action: store.exportSelected).buttonStyle(FilledButtonStyle(prominent: false))
-                      .disabled(!store.canExport)
-                  }
-                  Button("Open in Default App", action: store.openSelectedInDefaultApp)
-                    .buttonStyle(FilledButtonStyle(prominent: !retries))
-                    .disabled(!store.canOpenSelectedInDefaultApp)
+                  UnavailableActions(store: store, style: .filled(retries: retries))
                 }
               }
               .background(ReaderPalette.paper)
@@ -432,7 +426,7 @@ final class ReaderPDFView: PDFView {
 final class PDFLinkPolicy: NSObject, PDFViewDelegate {
   var refuse: (String) -> Void = { _ in }
   func pdfViewWillClick(onLink sender: PDFView, with url: URL) {
-    if ReaderLinkNotice.externalSchemes.contains(url.scheme?.lowercased() ?? "") { NSWorkspace.shared.open(url) }
+    if ReaderLinkNotice.externalSchemes.contains(url.scheme?.lowercased() ?? "") { ScreenEffects.open(url) }
     else { refuse(ReaderLinkNotice.refused(url)) }
   }
 }

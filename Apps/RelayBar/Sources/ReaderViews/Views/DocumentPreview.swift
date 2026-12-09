@@ -29,17 +29,14 @@ struct DocumentPreview: View {
   private var key: DocumentKey { DocumentKey(path: store.documentPath(photo), location: store.documentLocation) }
   var body: some View {
     VStack(spacing: 0) {
-      DocumentFindBar(find: renderer.find)
+      DocumentFindBar(find: renderer.find, store: store)
       // Back and Forward live in the top row above (DocumentNavigation); only a failure takes a row here.
       if let error = renderer.error {
         HStack(spacing: 12) {
           Text(error).font(.subheadline).foregroundStyle(ReaderPalette.muted).lineLimit(1).help(error)
           Spacer(minLength: 0)
           Button("Retry") { if photo.remote == nil { renderer.retry() } else { show() } }
-          if store.exceedsViewingLimit(photo) {
-            Button("Export Exact Copy…", action: store.exportSelected).disabled(!store.canExport)
-          }
-          Button("Open in Default App", action: store.openSelectedInDefaultApp).disabled(!store.canOpenSelectedInDefaultApp)
+          UnavailableActions(store: store, style: .plain)
         }.buttonStyle(.plain).padding(.horizontal, ReaderMetrics.readerLeading).frame(height: ReaderMetrics.barHeight)
           .background(ReaderPalette.panel)
           .transition(.move(edge: .top).combined(with: .opacity))
@@ -213,15 +210,6 @@ struct FetchProgressLine: View {
     if let message = transfers.messages[id] {
       Text(message).font(.caption.monospacedDigit()).foregroundStyle(ReaderPalette.muted)
     }
-  }
-}
-
-/// Back and Forward through the documents shown, in the top row's More menu.
-struct DocumentHistoryItems: View {
-  @ObservedObject var renderer: DocumentRenderer
-  var body: some View {
-    Button("Back", action: renderer.back).disabled(!renderer.canGoBack)
-    Button("Forward", action: renderer.forward).disabled(!renderer.canGoForward)
   }
 }
 

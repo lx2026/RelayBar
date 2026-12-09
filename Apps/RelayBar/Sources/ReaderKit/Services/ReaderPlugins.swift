@@ -17,5 +17,6 @@ extension ReaderPlugins {
         .tablePreview,
         .promptSearch,
         .comments,
+        .fileActions,
     ]
 }

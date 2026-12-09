@@ -1,4 +1,5 @@
 import AppKit
+import ReaderKit
 import Foundation
 
 struct ApplicationMetadata: Equatable {
@@ -97,7 +98,7 @@ protocol AccessibilityAnnouncing {
 @MainActor
 struct WorkspaceExternalLinkOpener: ExternalLinkOpening {
     func open(_ url: URL) -> Bool {
-        NSWorkspace.shared.open(url)
+        ScreenEffects.open(url)
     }
 }
 

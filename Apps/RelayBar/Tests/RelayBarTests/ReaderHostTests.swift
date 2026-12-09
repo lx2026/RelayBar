@@ -202,8 +202,10 @@ final class ReaderHostTests: XCTestCase {
             }
         }
         // Every command the reader declares has an item, so nothing it can do is missing from the menu bar.
-        let tags = Set(menu.items.compactMap(\.submenu).flatMap(\.items).filter { $0.target === session.menus }.map(\.tag))
-        XCTAssertEqual(tags, Set(ReaderMenus.Command.allCases.map(\.rawValue)))
+        let ids = Set(menu.items.compactMap(\.submenu).flatMap(\.items).filter { $0.target === session.menus }
+            .compactMap { $0.representedObject as? String })
+        XCTAssertEqual(ids, Set(LibraryActions.reader.filter { $0.standardCommand == nil && $0.placements.contains(where: \.isAppMenu) }
+            .map(\.id)))
         // Command-W is the window's own Close; the reader's Parent Folder shows only in a remote folder.
         XCTAssertEqual(item("File", "Close")?.action, #selector(NSWindow.performClose(_:)))
         XCTAssertTrue(item("View", "Parent Folder")?.isHidden == true)
@@ -217,7 +219,50 @@ final class ReaderHostTests: XCTestCase {
         XCTAssertEqual(item("RelayBar", "Plugins…")?.action, #selector(RelayBarMainMenu.showPlugins(_:)))
     }
 
-    /// SwiftUI sets its own main menu when the popover closes. Whatever sets another one while the reader is open,
+    /// Every key equivalent of the menu bar RelayBar installs, in every menu and submenu, is a claim: the shared table's
+  /// (`AppKeys`) or one of the reader's actions', so a plugin can never take it, in RelayBar or in mobile.
+  func testEveryKeyEquivalentOfTheMenuBarIsAClaim() async throws {
+    let fixture = try HostFixture()
+    addTeardownBlock { await fixture.close() }
+    await fixture.app.start()
+    await fixture.app.openReaderNow()
+    let session = try XCTUnwrap(fixture.app.reader)
+    await session.store.start(modelContext: session.container.mainContext)
+    let installed = try XCTUnwrap(fixture.shell.menus.last ?? nil)
+    let claimed = AppKeys.claims.union(LibraryActions.reader.flatMap { $0.claims })
+    var items: [NSMenuItem] = []
+    func walk(_ menu: NSMenu) {
+      menu.update()
+      for item in menu.items {
+        items.append(item)
+        if let submenu = item.submenu { walk(submenu) }
+      }
+    }
+    walk(installed.menu)
+    var checked: [String] = []
+    for item in items where !item.keyEquivalent.isEmpty {
+      let equivalent = item.keyEquivalent
+      var modifiers = MediaKeyAction.modifiers(item.keyEquivalentModifierMask)
+      let key: Key? = switch equivalent {
+      case "\u{F700}": .up
+      case "\u{F701}": .down
+      case "\u{F702}": .left
+      case "\u{F703}": .right
+      case "\u{8}": .delete
+      case "\u{7F}": .forwardDelete
+      default: MediaKeyAction.key(character: equivalent)
+      }
+      if equivalent.count == 1, equivalent.first?.isUppercase == true { modifiers.insert(.shift) }
+      guard let key, key.isTakeable else { XCTFail("\(item.title): \(equivalent.debugDescription) is no key an action can name"); continue }
+      let claims = AppKey(item.title, [KeyShortcut(key, modifiers: modifiers)]).claims
+      XCTAssertTrue(claims.isSubset(of: claimed), "\(item.title) (\(FileActionContribution.describe(key, modifiers))) is not claimed")
+      checked.append(item.title)
+    }
+    XCTAssertTrue(Set(checked).isSuperset(of: ["Settings…", "Quit RelayBar", "Hide RelayBar", "Hide Others", "Minimize", "Find…"]),
+                  "\(checked)")
+  }
+
+  /// SwiftUI sets its own main menu when the popover closes. Whatever sets another one while the reader is open,
     /// RelayBar's comes back; once the reader has closed, the earlier menu returns and nothing is kept. Whether this
     /// holds in the running app is shown by `--check-interface`, not here.
     func testTheKeeperPutsRelayBarsMenuBackWhateverReplacesIt() async throws {
@@ -233,7 +278,7 @@ final class ReaderHostTests: XCTestCase {
         }
         app.mainMenu = earlier
         app.helpMenu = earlierHelp
-        let keeper = MainMenuKeeper(app: app)
+        let keeper = MainMenuKeeper()
         keeper.keep(installed)
         XCTAssertTrue(app.mainMenu === installed.menu && app.windowsMenu === installed.windows)
         XCTAssertTrue(app.servicesMenu === installed.services && app.helpMenu === installed.help,
@@ -442,7 +487,7 @@ final class ReaderHostTests: XCTestCase {
 
         session.store.window = { nil }
         let item = NSMenuItem()
-        item.tag = ReaderMenus.Command.openQuickly.rawValue
+        item.representedObject = "open-quickly"
         session.menus.performCommand(item)
         XCTAssertEqual(lines.last, "shown asked=menu")
 
@@ -633,8 +678,8 @@ final class RecordingShell {
     var terminations = 0
 
     func makeShell() -> AppShell {
-        AppShell(setActivationPolicy: { [unowned self] in policies.append($0) },
-                 activate: { [unowned self] in activations += 1 },
+        AppShell(setDockPresence: { [unowned self] in policies.append($0) },
+                 comeForward: { [unowned self] in activations += 1 },
                  installMenu: { [unowned self] in menus.append($0) },
                  makeWindow: { [unowned self] rect, style in
                      windowsMade += 1

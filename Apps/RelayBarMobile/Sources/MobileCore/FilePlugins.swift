@@ -10,23 +10,18 @@ package func canFollow(_ path: String, kinds: KindCatalog) -> Bool {
   return Format.text.descriptor(.all(kinds)).extensions.contains(ext)
     || ["out", "err", "text", "md", "json", "csv", "tsv"].contains(ext)
 }
+/// Delete with Undo: the shared Delete action, which the screen asks about first and gives five seconds to undo. The
+/// removal checks that this feature still runs once the wait is over, so a plugin turned off in the meantime removes
+/// nothing. Its keys are at the window and the file list, places mobile does not have (`KeyPlace`): the app's keys
+/// (`FileActionContribution.appKeys`) hold them whether or not this plugin is on, so it gives Delete without them.
 struct DeleteFeature: Feature {
   @Contribute(ReaderKeys.FileActions.self) var actions
   @Need(Files.self) var files
   func run(_ context: FeatureContext) async throws {
-    // The screen asks first and gives five seconds to undo; the feature's own step runs once the person agrees, so a
-    // plugin turned off in the meantime removes nothing.
-    try actions.add(
-      FileActionContribution(
-        id: "delete", placements: [.mobileFileMenu(order: FileMenuOrder.delete)], role: .destructive,
-        title: { _ in "Delete…" },
-        isVisible: { action in action.target.map { action.host.canRemove($0) } ?? false }
-      ) { action in
-        guard let target = action.target else { return }
-        action.host.remove(target) { try context.checkActive() }
-      })
+    try actions.add(BuiltInActions.delete.withoutKeys().offered(by: context))
   }
 }
+/// Log Follow: a page that follows a growing file, and Follow log in a text file's row menu.
 struct LogFeature: Feature {
   /// The page it gives, which follows a growing file.
   static let page = "log"
@@ -35,17 +30,7 @@ struct LogFeature: Feature {
   @Contribute(Pages.self) var pages
   func run(_ context: FeatureContext) async throws {
     try pages.add(.init(id: Self.page) { view, path in view.log(path) })
-    try actions.add(
-      FileActionContribution(
-        id: "follow", placements: [.mobileFileMenu(order: FileMenuOrder.follow)], title: { _ in "Follow log" },
-        isVisible: { action in
-          guard case .file(let file)? = action.target else { return false }
-          return canFollow(FileActionContext.Target.file(file).path, kinds: kinds)
-        }
-      ) { action in
-        try context.checkActive()
-        if case .file(let file)? = action.target { action.host.show(file, page: "log") }
-      })
+    try actions.add(MobileActions.follow(kinds: kinds).offered(by: context))
   }
 }
 

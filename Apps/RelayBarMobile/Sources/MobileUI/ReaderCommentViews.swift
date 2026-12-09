@@ -78,7 +78,7 @@ struct ReaderCommentList: View {
           #if os(iOS)
             Button("Copy All") { UIPasteboard.general.string = comments.markdown }
           #endif
-          ShareLink(item: comments.markdown)
+          ScreenEffects.shareLink(comments.markdown)
         } label: { Image(systemName: "square.and.arrow.up").mobileControlTarget() }
           .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().accessibilityLabel("Share comments")
         Button { dismiss() } label: { Text("Done").mobileFont(16, .semibold).mobileControlTarget() }

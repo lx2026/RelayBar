@@ -56,6 +56,8 @@ public final class FeatureRuntime: ObservableObject {
         let slot: SlotID; let key: ObjectIdentifier; let name: String
         /// For a contribution key: whether collectors also see enclosing realms' entries.
         var inherits = false
+        /// For a contribution key: whether claims are compared with those of realms seen beside this one.
+        var acrossRealms = false
     }
 
     struct Plan {
@@ -288,8 +290,11 @@ public final class FeatureRuntime: ObservableObject {
             plan.needs = children.compactMap { ($0 as? AnyNeed).map { requirement($0.key, $0.name) } }
             plan.optionals = children.compactMap { ($0 as? AnyOptionalNeed).map { requirement($0.key, $0.name) } }
             plan.offers = children.compactMap { ($0 as? AnyOffer).map { requirement($0.key, $0.name) } }
-            plan.contributes = children.compactMap {
-                ($0 as? AnyContribute).map { requirement($0.key, $0.name, inherits: $0.inherits) }
+            plan.contributes = children.compactMap { child -> Requirement? in
+                guard let contribute = child as? AnyContribute else { return nil }
+                var needed = requirement(contribute.key, contribute.name, inherits: contribute.inherits)
+                needed.acrossRealms = contribute.claimsAcrossRealms
+                return needed
             }
             plan.collects = children.compactMap {
                 ($0 as? AnyCollect).map { requirement($0.key, $0.name, inherits: $0.inherits) }
@@ -590,10 +595,11 @@ public final class FeatureRuntime: ObservableObject {
             Refusal(reason: reason, slot: slot, rival: rival, key: name, plainName: plainName, entry: entry)
         }
         let rivals = standing(declared.slot).filter { $0.owner != owner && !$0.claims.isDisjoint(with: entry.claims) }
+            + seenBeside(declared).filter { $0.owner != owner && $0.id != id && Self.sharesClaim($0, entry) }
         let place = positions[owner] ?? .max
         if let first = rivals.first(where: { (positions[$0.owner] ?? .max) < place }) {
             let reason = Self.words("\(name) entry \(id)", Self.overlap(first, entry), "is already given by \(first.owner).")
-            refuse(fiber, refusal(reason, declared.slot, by: first.owner, entry: id))
+            refuse(fiber, refusal(reason, first.slot, by: first.owner, entry: id))
             throw CompositionError(reason)
         }
         for rival in rivals {
@@ -672,9 +678,35 @@ public final class FeatureRuntime: ObservableObject {
     /// Words joined by single spaces, leaving out an empty part.
     private static func words(_ parts: String...) -> String { parts.filter { !$0.isEmpty }.joined(separator: " ") }
 
+    /// The standing entries of the same key in other realms whose collectors see this slot's entries or whose entries
+    /// this slot's collectors see: the enclosing realms' and the realms inside it, while the key inherits and compares
+    /// claims across realms. Their claims
+    /// are compared with an entry's, as a person meets both in one place; an entry of the same id there is not a
+    /// rival, as the nearer one replaces the other.
+    private func seenBeside(_ declared: Requirement) -> [Entry] {
+        guard declared.inherits, declared.acrossRealms else { return [] }
+        let slot = declared.slot
+        return fibers.values.flatMap { fiber -> [Entry] in
+            guard fiber.refusal == nil else { return [] }
+            let landing = fiber.phase == .loading && !fiber.cancelled
+            return fiber.contributed.filter { other in
+                other.slot != slot && other.slot.key == slot.key && (other.live || landing)
+                    && (Self.chain(slot, plans: plans).contains(other.slot) || Self.chain(other.slot, plans: plans).contains(slot))
+            }
+        }
+    }
+
+    private static func sharesClaim(_ held: Entry, _ given: Entry) -> Bool {
+        !held.claims.intersection(given.claims).filter { $0.hasPrefix("claim:") }.isEmpty
+    }
+
+    /// The claims two entries share, as a reason says them: a claim may end in what it says more finely after a unit
+    /// separator (U+001F), which the reason leaves out, naming each shared claim once.
     private static func overlap(_ held: Entry, _ given: Entry) -> String {
-        let shared = held.claims.intersection(given.claims).filter { $0.hasPrefix("claim:") }.map { String($0.dropFirst(6)) }
-        return shared.isEmpty ? "" : "(claiming \(shared.sorted().joined(separator: ", ")))"
+        let shared = held.claims.intersection(given.claims).filter { $0.hasPrefix("claim:") }
+            .map { String($0.dropFirst(6).split(separator: "\u{1F}", omittingEmptySubsequences: false).first ?? "") }
+        let named = Array(Set(shared)).sorted()
+        return named.isEmpty ? "" : "(claiming \(named.joined(separator: ", ")))"
     }
 
     /// Fails a feature whose entry gave way to an earlier feature's: a loading one when it lands, a running one now.

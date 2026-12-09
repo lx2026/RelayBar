@@ -461,21 +461,21 @@ private struct FakeConnection: HostConnection {
     let locations = core.runtime.contributions(Locations.self, realm: profile.realm)
     let actions = core.runtime.contributions(ReaderKeys.FileActions.self, realm: profile.realm)
     let sections = core.runtime.contributions(Sections.self, realm: profile.realm)
-    let fav = try #require(actions.entries.first { $0.id == "favourite" })
+    let fav = try #require(actions.entries.first { $0.id == "pin-place" })
     let places = prefs.value.places(for: profile.id).map(\.path)
     let shown = ViewerFile(id: doc.path, name: doc.title, kind: "image", place: .host(source: "", path: doc.path), size: 0,
                            modified: nil, stamp: "")
-    try await fav.run(FileActionContext(scope: .row(shown), placement: .mobileFileMenu(order: 0), host: TestActionHost()))
+    try await fav.run(FileActionContext(scope: .row(shown), placement: .rowMenu(order: 2, separatorBefore: false),
+                                        host: TestActionHost()))
     #expect(prefs.value.places(for: profile.id).map(\.path) == places + [doc.path])
     // The actions sit where their placements say: the menu shows Unpin, now pinned, then Open; a tap on the row opens;
     // the reader's bar has Pin alone, with its symbol.
     let registry = FileActionRegistry(actions.entries)
-    let context = FileActionContext(scope: .row(shown), placement: .mobileFileMenu(order: 0), host: TestActionHost())
-    #expect(
-      registry.items(for: .mobileFileMenu(order: 0)).filter { $0.action.isVisible(context) }.map { $0.action.title(context) }
-        == ["Unpin", "Open"])
-    #expect(registry.items(for: .mobileRow).map(\.action.id) == ["open"])
-    #expect(registry.items(for: .mobileReaderBar(order: 0)).map(\.action.id) == ["favourite"])
+    let context = FileActionContext(scope: .row(shown), placement: .rowMenu(order: 0, separatorBefore: false), host: TestActionHost())
+    let row = registry.rowMenu { FileActionContext(scope: .row(shown), placement: $0, host: TestActionHost()) }
+    #expect((row.items + [row.primary].compactMap { $0 }).map { $0.action.title($0.context) } == ["Unpin", "Open"])
+    #expect(registry.items(for: .primary).map(\.action.id) == ["open"])
+    #expect(registry.items(for: .viewerBar(order: 0)).map(\.action.id) == ["pin-place"])
     #expect(fav.symbol?(context) == "pin.fill")
     #expect(
       sections.entries.sorted { $0.order < $1.order }.map(\.id) == [
@@ -505,7 +505,7 @@ private struct FakeConnection: HostConnection {
     // What Places reads, the host workspace's pinned list, holds the document.
     let screen = { HostWorkspace(
       core: core, profile: profile, profiles: core.profiles, initialRoute: nil, choose: { _ in }, resume: { _, _ in },
-      add: { _ in }, settings: {}, hosts: {}) }
+      add: { _ in }, settings: {}, hosts: {}, questions: ActionQuestions()) }
     #expect(screen().pinned.map(\.path).contains(doc.path))
     #expect(core.runtime.service(Formats.self)?.descriptor(for: "file.json") != nil)
     try prefs.update { value in
@@ -519,7 +519,7 @@ private struct FakeConnection: HostConnection {
     #expect(!catalog.canPin)
     #expect(screen().pinned.isEmpty, "what Places reads lists nothing")
     #expect(!locations.entries.contains { $0.id == "prompt" })
-    #expect(!actions.entries.contains { $0.id == "favourite" })
+    #expect(!actions.entries.contains { $0.id == "pin" })
     #expect(core.runtime.service(ThumbnailLimit.self, realm: profile.realm) == nil)
     #expect(core.runtime.service(Formats.self)?.descriptor(for: "report.ipynb") == nil)
     #expect(core.runtime.service(Formats.self)?.descriptor(for: "report.tsv")?.id == "text")
@@ -739,19 +739,19 @@ private struct Build44Preferences: Encodable {
   #expect(prefs.pluginSettings.scopes(PromptSearchSettings.self).isEmpty)
 }
 
-/// A file action host that does nothing but answer no.
-@MainActor final class TestActionHost: FileActionHost {
+/// A file action host that does nothing but answer no; it opens nothing, as a row's Open would.
+@MainActor final class TestActionHost: FileActionHost, FileOpening {
   var targets: [ViewerFile] = []
   var shownFile: ViewerFile?
   var session: (any ViewerSession)?
   var isBusy = false
-  var coversLibrary = false
+  func holds(_ condition: ActionCondition, at placement: FileActionPlacement) -> Bool { true }
   func confirm(_ question: ActionConfirmation) async -> Bool { false }
   func report(_ error: Error) {}
-  func open(_ target: FileActionContext.Target) {}
-  func show(_ file: ViewerFile, page: String) {}
-  func canRemove(_ target: FileActionContext.Target) -> Bool { false }
-  func remove(_ target: FileActionContext.Target, commit: @escaping @MainActor @Sendable () throws -> Void) {}
+  func service<Service>(_ type: Service.Type) -> Service? { self as? Service }
+  func openTitle(_ context: FileActionContext) -> String { "Open" }
+  func canOpen(_ context: FileActionContext) -> Bool { true }
+  func open(_ context: FileActionContext) {}
 }
 
 /// The mobile reader's scheme, byte for byte: no headers, the HTML page's content security policy in the page, and

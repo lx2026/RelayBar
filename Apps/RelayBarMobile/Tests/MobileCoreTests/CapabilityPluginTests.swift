@@ -60,7 +60,7 @@ enum SampleCapabilityPlugin {
 @MainActor private func workspace(_ core: MobileComposition, _ profile: Profile) -> HostWorkspace {
   HostWorkspace(
     core: core, profile: profile, profiles: core.profiles, initialRoute: nil, choose: { _ in }, resume: { _, _ in },
-    add: { _ in }, settings: {}, hosts: {})
+    add: { _ in }, settings: {}, hosts: {}, questions: ActionQuestions())
 }
 
 /// Each host capability is one any plugin may declare: with the app's own plugins that declare them off, a test-only

@@ -2093,3 +2093,561 @@ byte-identical to `8e6d4d5`. The order of sections and plugins is unchanged (the
 Not exercised in a running app: nothing was launched or installed. The refused mark, the plain sentences, "Failed on
 remote" and the plugin page without a Status section were seen only in off-screen pictures; selecting text, clicking a
 row and VoiceOver on either app are unproven.
+## Work item on file actions: one system in both apps
+
+Branch `feat/file-actions`, from `fix/kernel-review` at `cc08501`. Every action of the design's §5.1 table, and the ones
+it left out, is one `FileActionContribution` given to `ReaderKeys.FileActions` and drawn from the registry in every
+place it appeared at `8e6d4d5`. How the system works is in [Composition](../system-specs/shared/composition.md); the
+mobile side in [Mobile app](../system-specs/modules/mobile-app.md). Commits:
+
+- `f9086bf`, `56b69a1`: golden data recorded from the code as it was, before anything moved: RelayBar's
+  `Tests/Golden/file-actions.txt` (every menu bar item, a file's and a folder's row menu and accessibility actions,
+  the library menu, the top row and More, the stage's keys, the window's keys in every mode, the find bar, in 15 local
+  and 4 remote states) and the mobile app's (a row's menu and tap for each kind, a folder and the home folder, with
+  the optional plugins at their defaults, all on and all off; the reader's bar, More menu for each viewer, find bar,
+  navigation and Focus). Neither file changed after.
+- `e566923`: both apps draw every action from the registry.
+- `312ad6c`: the test-only plugin's file action, in both apps.
+
+### The actions
+
+| Action | Apps | Where | Defined |
+|---|---|---|---|
+| Open | both | Mac: row menu, ⌘↓ in the tree; mobile: row tap, row menu | once, `BuiltInActions.open` |
+| Pin / Unpin (and Next) | both | Mac: Media, top row, F; mobile: row menu, reader bar | once, `BuiltInActions.pin`; mobile's pins come with Pinned Places |
+| Delete / Move to Trash / Delete… | both | Mac: Media, top row, file row menu, ⌫ ⌘⌫ ⌦ in the window and the tree; mobile: row menu | once, `BuiltInActions.delete` |
+| Export Exact Copy… / Save to Files | both | Mac: Media ⇧⌘E, More, file row menu, double click on a file with no preview; mobile: reader menu | once, `BuiltInActions.export` |
+| Find… / Find in Document | both | Mac: Edit ⌘F, ⇧F; mobile: reader menu ⌘F | once, `BuiltInActions.find` |
+| Find Next, Find Previous | both | Mac: Edit ⌘G ⇧⌘G, find bar; mobile: find bar ⌘G ⇧⌘G | once each |
+| Previous file, Next file | both | Mac: Media, top row, ← → in the viewer; mobile: navigation beside the position or in its menu | once each |
+| Add Comment / Comment on selection | both | Mac: Edit ⌥⌘M; mobile: reader menu | once, `BuiltInActions.addComment` |
+| Open Quickly… / Open…, Open Folder…, Add Path…, Upload…, Download Folder…, Close, Undo, Redo Typing, Cut, Copy, Paste, Paste and Match Style, Delete, Select All, Search Library…, Back, Parent Folder, Refresh, Contact Sheet, Open Viewer, Full Screen, Play / Pause, Archive / Restore, Escape, Original, page Back and Forward, Open in Default App, Show / Hide Details, Done, Select, Verification's six | RelayBar | menu bar, library menu, folder rows, top row, More, Select mode, viewer keys | `LibraryActions`: the mobile app has no menu bar, library, local folders, contact sheet, archive, Select mode or originals |
+| Follow log, Clear search highlights, Share file, Focus | mobile | row menu; reader menu; end of the reader bar | `MobileActions`: RelayBar has no log page, no highlight to clear from a search outside the find bar, no share sheet, and Full Screen is not Focus |
+
+The table paired some actions that are not the same behaviour, and they stay apart so nothing a person does changes:
+Open Viewer (Media, Return) shows the viewer for the selection while a row's Open shows that row; Full Screen is not
+mobile's Focus; Open in Default App is not Share file. The Comments button is a page tool, not a file action.
+
+Actions the table left out, now file actions: Escape in the viewer; ⌘↓ and ⌫ in the tree; the Mac find bar's
+Previous and Next match; Select mode's Done; mobile's Clear search highlights; RelayBar's Edit items that go along the
+responder chain (as `responderAction`). Not made file actions, as they act on no file: mobile's companion rows
+("Open" and a companion's name), "Back to" the folder, the Comments list button, and the buttons inside messages
+(Retry, Reveal in Finder, Remove from Recents, Dismiss).
+
+### M1 settled
+
+- `show(_:page:)` is gone from `FileActionHost`. Follow log asks the mobile service `PageShowing`.
+- One way to confirm: an action's `confirmation`, asked by the host before it runs. Mobile's Delete… asks it with the
+  file's path as the question's `subject`, which the question dialog shows as the Delete sheet; the five seconds to
+  undo follow, and the removal first asks `checkStillOffered()`, so a plugin turned off during the wait removes
+  nothing. `remove(_:commit:)` and `canRemove` are gone.
+- `targets` names the files chosen for a `.selection` scope; `target` is the one when there is one.
+- The host has no notion of one app: files chosen, file on show, ask, report, and services found by protocol.
+
+### What adding an action costs now
+
+Its value and one line in a feature's `run`, in the app's plugins list or a plugin's own features. The test-only plugin
+in each app does exactly that and touches no production file; its action shows in the Mac's Media menu and a row's
+menu and in mobile's row and reader menus, runs from there (a counter, no panel), and is nowhere without the plugin
+(`testATestOnlyPluginsFileActionAppearsInTheMenusItsPlacementsName`,
+`aTestOnlyPluginsFileActionAppearsInTheMenusItsPlacementsName`). No edit is needed to `MainWorkspace.swift`,
+`ReaderMenus.swift`, `LibraryStore*.swift`, `ReaderScreen.swift` or the folder screen; an action that needs something
+no host gives yet adds a service to the app's host (`LibraryActionHost`, `ReaderActionServices`).
+
+### What a person could notice
+
+Nothing is meant to be noticed: every title, symbol, shortcut, order, separator, enabled rule and confirmation word is
+in the golden data, which is unchanged. Two timings move: mobile's row tap and menu items act within the tap rather
+than on the next turn of the main actor, and ⌘↓ on a folder expands it through the store, after which the tree is
+brought up to date at once (`InterfaceCheckTests` holds that it is expanded and shown when the key returns).
+
+### Counts
+
+Production Swift lines at `cc08501` and now: RelayBar 36,200 → 36,716; mobile 12,662 → 12,890; shared 15,910 →
+16,339. The registry costs lines: every action now carries its own words, placements and rules, and both apps' screens
+gained a host with services.
+
+### Checks run
+
+- `./scripts/test.sh all`, exit 0, warnings as errors: CompositionTests 157 (2 skipped), DocumentReviewTests 51,
+  MarkdownRenderingTests 59 (2 skipped), ReaderCoreTests 9, RelayBar's 509 (17 skipped) and 434 (38 skipped), the
+  mobile package's 132 Swift tests and 6 XCTest cases, RelayTransport's 48. Each app keeps its one expected failure,
+  the test plugin's viewer that the stage does not show yet. Both `Tests/Golden/viewer-answers.jsonl` and both
+  `Tests/Golden/file-actions.txt` are unchanged and their tests passed.
+- Tests changed with the move, each asserting what it did before: the key tests compare action ids in place of the old
+  enum's cases; ⌘↓ in the tree is checked through the tree's own key lookup; menu items are named by action id in
+  place of a tag; the mobile viewer-site count is 10, as Find in Document now asks the screen's one `findsText`; a
+  mobile test host gives the Open service, which a row's Open now asks for.
+- Once, in a full mobile run, `selectedPassageWritesSharedFormatAndConcurrentEditIsReapplied` threw its own timeout:
+  it gives WebKit 6 seconds to report a text selection, and 131 tests ran beside it. It passed alone three times and
+  in the next two full runs. It touches no file action code.
+- `./scripts/test.sh parity`, exit 0: 2 definitions outside AppComposition, 36/36 fixture cases, 62 rows, 0 to fix.
+- RelayBar Release build (`CODE_SIGNING_ALLOWED=NO`) and the mobile app for the iOS Simulator SDK: both succeeded.
+- `git diff --check` clean.
+
+Not exercised in a running app: nothing was launched or installed and no key, click, menu or sheet was used in either
+app. Every menu, button, key, the Delete sheet and its five seconds, Share and Save to Files on screen are unproven;
+the golden data shows what each place offers and its enabled state, read from the code that draws it, and the mobile
+app was built, not run.
+
+## Item 5: review fixes for file actions
+
+Branch `feat/file-actions-2`, from `feat/file-actions` at `1addfa9`. Every finding of the review (F1 to F10) is fixed
+as ruled; nothing was cut. Commits `c1ef189` to `490531c`, and the documentation commit after them.
+
+### F3: the golden data, proven against `8e6d4d5`
+
+A scratch worktree at `8e6d4d5` got only the recorders (`GoldenSurfaces.swift`, `ViewReader.swift`, the golden test
+files and the mobile `GoldenViews.swift`), which read that commit's own views, menus and key handlers; nothing of the
+branch's code went in. Each section was recorded there and on the branch, and compared line by line:
+
+- RelayBar, lines 1 to 2020 (menu bar, rows, library menu, top row and More through the views, find bar, keys, key
+  equivalents through AppKit's matching, the tree's keys through its outline, a double click, the window's keys
+  through its key monitor, archived files on a host): identical. Added in this item, at the end: the icon grid's keys
+  through the grid's own `keyDown` (`# grid.local`, `# grid.remote`), recorded at `8e6d4d5` the same way and
+  identical; and what each viewer offers in place of a file (`# unavailable.*`), read through `UnavailableActions`.
+  That view does not exist at `8e6d4d5`, whose failure messages drew their buttons inline behind states a test cannot
+  set, so this section was checked against `8e6d4d5`'s view code by reading: a page or PDF offers Export Exact Copy…
+  only over a host's limit and Open in Default App, the last prominent when there is no Retry; an image or a video on
+  this Mac Reveal in Finder, prominent; a host's video Play original over its still, and Export Exact Copy… beside
+  Retry once it failed to play; a host's image nothing beyond Retry.
+- Mobile, the row, tap and bar section and the view section (rows, taps, presses, pinned places' menus, search
+  header): identical except one ordering, below. The reader section's More, find bar and navigation cannot be drawn
+  off screen on macOS (at `8e6d4d5` the reader's More is iOS-only); it is read from the actions through the reader
+  screen's own `placeServices` and `shortcut`.
+- The stage's keys cannot be driven off screen in either commit; they are read through `viewerKey`, which the stage's
+  key press calls.
+
+While proving it, the branch was found to have lost the Places list and Pin on mobile: Pinned Places was offered in
+the app's realm, where the screens do not read places. `c1ef189` offers it in each host's own realm, as at
+`8e6d4d5`.
+
+### F1: tests go through the path a person's input takes
+
+- ⇧F, the window's keys and the tree's ⌘↓ and ⌫ go through the window's key monitor, the document's key routing and
+  the tree's own outline (`d92d0a2`); `MediaKeyboardShortcuts.opensFind` and `MediaKeyAction.resolve`, which only
+  tests called, are gone with their tests. The real handler shows that ⇧F does nothing over a JSON file: the reader
+  shows JSON as a page of kind `.html`, as at `8e6d4d5`, so this is not a change; the test now says so.
+- The mobile golden and the plugin tests make a row's host with `FolderScreen.rowActions` and the reader's stepping
+  and Focus with `ReaderScreen.placeServices`, the code the screens run; without the iPad's controls neither is
+  offered, and beside another reader Focus is not.
+- The test-only plugin's action is proven on every surface it names, in both apps: RelayBar's Media menu (shown,
+  hidden for another kind, runs), a row's menu, the top row and More (`PlacedActions.shown`, which the views draw), and
+  S in the viewer (`viewerKey`, which the stage's key press calls); mobile's row menu, the reader's bar, More and its
+  iPad shortcut.
+
+### F2: actions moved onto the registry
+
+Found and moved, each looking and acting as before: RelayBar's Select and Done over the icon grid (`select-mode`);
+the grid's Escape, Return, G, F and double click (keys at `fileGrid`, `primary`); Escape from the window
+(`unhandled`); Export Exact Copy… and Open in Default App in the page's and the PDF's failure messages; Reveal in
+Finder in the video's and, found in the final sweep, the image's failure message; Play original over a host video's
+still, also found in the final sweep (all `.unavailable`). Mobile's Unpin, Move Up and Move Down in a pinned place's
+menu (`pin-place`, `move-place-up`, `move-place-down`); Open <companion> in a row's menu (`open-companion`, one item
+per companion); the pin buttons of a folder's header and of search results; Unpin where a folder failed. The final
+sweep of both apps' buttons left only what acts on no file: Retry, Dismiss, Stop, Cancel, Clear Search, Show all
+files, Clear Filters, the start page's recent and host items, and comments' own Edit and Delete.
+
+### F4: one contract
+
+Placements are roles, named once in ReaderCore (`FileActionPlacement`); each app maps them to its surfaces in one
+place. Shortcuts and keys are shared values (`KeyShortcut`, `ActionKey`, `KeyPlace`, `KeyConditions`). AppKit
+selectors left the contract (`StandardCommand`, mapped by `ReaderMenus`), and so did the start page: an action says
+where it `requires` a condition, which the host answers (`holds(_:at:)`). Mobile's service protocols are public, and a
+plugin brings services with its action (`using(_:)`), so a new reader action needs no edit to `ReaderScreen`. An
+action says what it `needs`. The same-meaning test, applied to every shared action:
+
+| Action | Same to a person? | Platform difference, where |
+|---|---|---|
+| Open | yes: shows the row's file or folder | ⌘↓ also expands a Mac folder row; mobile says Open Folder on a folder (`openTitle`) |
+| Delete | yes: removes the file, with time to undo | the removal service: Mac moves to Trash or deletes a host's files after 5 s; mobile asks, then 5 s (`FileRemoval`) |
+| Export | yes: an exact copy outside the app | Export Exact Copy… with a save panel; Save to Files with the document picker (`exportTitle`) |
+| Find, Find Next, Find Previous | yes | none |
+| Previous, Next | yes: the file before or after in the folder | mobile's arrows point up and down (`stepsVertically`) |
+| Add Comment | yes | none |
+| Pin | no | split: `pin-and-next` (RelayBar pins files and moves on) and `pin-place` (mobile keeps a place); the parity ledger says why |
+
+### F5: an action that needs the viewer's session
+
+Neither host gives a session yet, so an action that needs one (`needs: [.session]`) is offered nowhere: not in a
+menu, bar or key. The viewer stage (Task 120, stage step 2) must give the host the session of the viewer on show. A
+test in each app, against the real hosts, holds that the action is offered nowhere and marks the stage's work as a
+known issue (`testAnActionThatNeedsTheViewersSessionIsNotOfferedUntilTheStageGivesOne`,
+`anActionThatNeedsTheViewersSessionIsNotOfferedUntilTheStageGivesOne`).
+
+### F6: clashing keys
+
+Each action claims its shortcut and each key at its place; a second claim fails the later feature with "… is already
+given by …", shown under its plugin on the Plugins screen. Tested in both apps with a plugin taking ⌘F (Find's menu
+key equivalent) and one taking a viewer key (G on the Mac, the contact sheet's; ⇧F in a mobile document, Find's): the
+plugin fails with its reason, its action is nowhere, and the app's action keeps the key. Built-in keys run without an
+enabled check, as at `8e6d4d5`.
+
+### F7: nothing names an action
+
+The row tap and a double click run the action placed `primary`; ⌘↓, ⌫ and the rest are the actions' own keys.
+`ActionNamingTests` in each app scans the production sources: outside the files that define actions, nothing names
+one of the action lists' members (other than where a feature gives them) or compares with an action id. The helper's
+operation names ("delete", "archive") are not action ids.
+
+### F8: confirming
+
+RelayBar asks an action's question through its panels, `ReaderPanels.confirmAction`, as it asks before replacing an
+upload or an export: a warning alert, the confirm button first and drawn destructive for a destructive question,
+then Cancel. Without a window it still asks; nothing is dropped. Mobile asks with its dialog as before. Tests answer
+through recording panels or the question object and stop at the decision.
+
+### F9
+
+- A mobile question left open when its screen went away was never answered: the waiting action and the screen's
+  host stayed held by each other. The dialog now answers no when it disappears (`ActionQuestions.dismissed`).
+- ⌘↓ expands through the outline, then shows the folder, as at `8e6d4d5`; the tree's rows are brought up to date when
+  the key returns, the call SwiftUI made a moment later before. The tree section (selected row, folder, expansion)
+  is identical at `8e6d4d5`. Scroll position was not compared: the fixture's tree is too short to scroll.
+- Two enabled menu items cannot share a key equivalent: a second claim is refused (F6), and
+  `testNoTwoMenuItemsShareAKeyEquivalent` walks every item of the menus with the test plugin mounted.
+
+### F10
+
+`selectedPassageWritesSharedFormatAndConcurrentEditIsReapplied` waits for the comments model to attach and for its
+selection, with a one-minute limit on the test, in place of a six-second deadline. The mobile suite was run 30 times
+off screen: 29 passed with the two known issues; run 22 failed `listingYieldsToForegroundPage`, which waited two
+seconds for the listing to begin while a Release build loaded the machine. `490531c` has the test wait for the
+listing's and the page's own signals, with a one-minute limit, in place of the two seconds.
+
+### What a new action costs
+
+Its value and one line in a feature's `run`. It lists its placements once by role and appears where each app has
+them; its keys are checked against every other action's; if it needs something no host gives, it is not offered
+rather than broken. The test-only plugin in each app touches no production file.
+
+### The panel incident
+
+While recording the double-click section, a test reached Export Exact Copy… for a file on this Mac, whose save panel
+was opened directly, not through the app's panels; a real save panel opened in the test process and may have shown on
+screen. The process was stopped and the case removed. `3753f5e` routes a local export's file, folder and replace
+questions through the same panels as a host's, which tests answer; no test can reach a real panel now.
+
+### What a person could notice
+
+One thing: with Log Follow and Delete with Undo on, a mobile row's menu lists Follow log, Pin, Delete…, Open, the
+order the actions declare. At `8e6d4d5` the menu drew items in the order their plugins' features had last loaded, so
+pinning a place, which reloads Pinned Places, moved Pin; the recorded rows of `8e6d4d5` already list them as now.
+Nothing else is meant to differ.
+
+### Counts
+
+Production Swift lines at `1addfa9` and now: RelayBar 36,716 → 36,880; mobile 12,890 → 13,057; shared 16,339 →
+16,489.
+
+### Checks run
+
+- `./scripts/test.sh all`, warnings as errors: exit 0. RelayBar 515 tests, 17 skipped, 0 failures; mobile 137 tests
+  passed with 2 known issues (the existing preview one and F5's session one); transport 48 passed; composition passed.
+  RelayBar's one expected failure is unchanged and F5 adds its own expected failure naming stage step 2.
+- `./scripts/test.sh parity`: 62 rows, 0 to fix, 36/36 fixture cases.
+- Both `Tests/Golden/viewer-answers.jsonl` files unchanged; in both `file-actions.txt` files no existing line changed,
+  sections were only added.
+- RelayBar Release build (`CODE_SIGNING_ALLOWED=NO`): succeeded. Mobile build for the iOS Simulator: succeeded. No Mac
+  source file was added, so the Xcode project is unchanged.
+- `git diff --check`: clean.
+
+Not exercised in a running app: nothing was launched or installed and no key, click, menu, alert or sheet was used in
+either app.
+
+## Item 5: second round of review fixes
+
+Branch `feat/file-actions-3`, from `feat/file-actions-2` at `465ed99`'s parent (`090df00`). Every ruling of the second
+review (G1 to G7) is fixed; nothing was cut. Commits `465ed99`, `2b0e730`, `b93503c`, `7217bcf` and the documentation
+commit after them.
+
+### One premise kept as at `8e6d4d5`
+
+G4 asks that a shortcut work wherever an app has a keyboard. On mobile at `8e6d4d5`, Save to Files (⇧⌘E on the Mac)
+and Comment on selection (⌥⌘M) took no shortcut on an iPad; giving them one would change what a person does. Their
+More items say `keyed: false`, which now means "this item takes no shortcut", and the reader screen leaves them
+without one. Every other action, a plugin's included, gets its shortcut wherever the app has a keyboard.
+
+### G1: a clash is a press, in any realm
+
+- Found: claims were per place and per realm; a host's plugin and the app's actions were never compared, and a
+  `window` key was not compared with a `viewer` key or a menu shortcut.
+- Changed: an action claims each press it could answer in each part of a screen and each state (`PressRegion`,
+  `KeyPlace.regions`, viewing, selecting, on a file); the kernel compares claims across the realms a collector sees
+  together for a key that asks (`claimsAcrossRealms`, only `ReaderKeys.FileActions`; other keys keep their per-realm
+  rule, which `testASharedClaimIsRefusedByTheSameRule` holds); the later feature in the tree fails, whichever lands
+  first. Mobile now mounts a reader plugin's features for a host's realm there (`ReaderPlace.host`); no built-in
+  plugin has any. To keep Play's Space (viewer) and Select's Space (window, while selecting) apart, Play's key says
+  `notSelecting`: the window's monitor answers Space first while selecting, so the viewer never saw it then.
+- At `8e6d4d5` no window key shared a press with a menu bar key equivalent (the `# keys` and `# keyeq.*` sections),
+  so no built-in pair depends on which runs first; a plugin can no longer land in that ambiguity.
+- Tests: `ClaimsAcrossRealmsTests` (tree order whichever lands first; siblings and a replacing id do not clash); the
+  Mac's `testAPluginWhoseActionTakesAKeyAnotherHoldsFailsWithItsReason` (⌘F menu, G viewer, G window against the
+  viewer, a window ⌘F against Find's menu shortcut, a remote-realm plugin taking ⌘F); mobile's
+  `aPluginWhoseActionTakesAKeyAnotherHoldsFailsWithItsReason` (⌘F, ⇧F, a host-realm plugin taking ⌘F). Each reads
+  the reason from the Plugins screen's composer.
+
+### G2: one screen effects seam per app
+
+- Found: Reveal in Finder, Open in Default App and the folder panel called AppKit directly; every test store began
+  with the live panels.
+- Changed (`465ed99`): RelayBar's `ScreenEffects` (alerts, panels, Finder, opening a URL or file) and mobile's
+  (opening a URL, the share sheet, Save to Files) are the only callers; their live forms ask `ScreenEffectRefusals`,
+  which in a test process records the request and fails the test, unless a test watches for it. `ReaderPanels.live`,
+  the app's quit and update questions, the socket reveal, About, the browser opener and links in pages go through
+  them.
+- Tests: `ScreenEffectsTests` in each app: the scan (`ScreenEffectScan`) finds no direct call outside the seam's own
+  file, by path; a self-test that it catches each call; the live seam refuses in a test and lists what was asked; a
+  store left with its live panels shows nothing.
+
+### G3: how each golden section was recorded
+
+Recorded by `8e6d4d5`'s own code: at `f9086bf`, whose production code is `8e6d4d5`'s but for one access level
+(`libraryMenu` made internal): each state's menu bar items (`menu.*`), rows and their accessibility actions
+(`row.*`), the library menu (`library`), and `# keys` through `MediaKeyAction.resolve`, the resolver `8e6d4d5`'s
+window monitor called. In a scratch worktree at `8e6d4d5` (first round, F3; not run again in this round), through
+that commit's views, menus and handlers: `view.*` (the top row and More drawn by the views), `view.find bar`,
+`keyeq.*`, `tree.*`, `doubleclick.*`, `# window keys`, `grid.*`, and on mobile the rows, taps, presses, pinned
+places' menus and search header.
+
+Compared by reading, unproven by test: the `top …` and `more …` lines inside each state section (written at
+`f9086bf` from store properties that transcribe the views; the drawn buttons are proven by `view.*`), `# find bar`
+(written as literal lines at `56b69a1`; the drawn bar is proven by `view.find bar`), the `stage …` lines (a
+transcription of `8e6d4d5`'s `onKeyPress`, which cannot be driven off screen), `# unavailable.*`, and mobile's reader
+More, find bar and navigation (iOS-only views at `8e6d4d5`). The branch's recorders now read the same lines through
+`PlacedActions.shown`, `windowKey` and `viewerKey`; equality with those lines shows the branch agrees with the
+transcription, not with `8e6d4d5`.
+
+### G4: the smallest plugin, in both apps
+
+The test-only plugin's action, the same text in each app's tests:
+
+```swift
+static let action = FileActionContribution(
+  id: "test-sample-action", placements: [.rowMenu(order: 9, separatorBefore: true)],
+  shortcut: KeyShortcut("s", modifiers: [.control, .option, .command]), title: { _ in "Sample Action" },
+  isVisible: { context in context.targets.contains { $0.file?.kind == kind.id } }, act: { _ in runs += 1 })
+```
+
+- A shortcut is declared once; the Mac's window monitor takes one no menu bar item carries
+  (`LibraryActionHost.shortcutKey`), mobile's reader screen takes one no More or find bar item decides
+  (`ReaderShortcuts`). Each app draws it beside items where it draws shortcuts; the Mac's More now draws a keyed item's
+  shortcut (no built-in Mac More item is keyed and shown).
+- `order` has one meaning in both apps; a row's menu sets its primary action apart (`rowMenu`), the Mac first and
+  mobile last, as each had Open. Open is placed only `primary` now.
+- Mobile's folder header and Go page draw `folderBar`, a failed folder `folderUnavailable`; Pin names both.
+- An action at a role drawn by its symbol, with none, is refused through the kernel (`refusal(of:)`).
+- Keys and `isEnabled`, key by key at `8e6d4d5`: ⌫, ⌦, ⌘⌫, ⌘⌦ (window, list) called `deleteSelected`, which
+  shows why it cannot delete; ← and → called the store's navigation, which acts without a selection; the viewer's
+  Space fetched a host's video before its player existed; the viewer's G toggled the contact sheet while scanning; ⌘↓
+  in the tree expanded a folder during a file operation, and Return and G on the grid opened. These declare
+  `keysActWhileDisabled` and behave as before. F (window, grid), Space while selecting, ⇧F and Escape were guarded by
+  the same condition as their `isEnabled`, so respecting it changes nothing. A plugin's key never runs while it is
+  disabled.
+- Tests: the smallest plugin in each app (row menu, shortcut through the Mac's key monitor and mobile's
+  `ReaderShortcuts`, nowhere without the plugin); a plugin on every viewer surface whose key does nothing while
+  disabled; the refusal case in each clash test; the unchanged golden files.
+
+### G5: every surface answers its question
+
+- Found: a pinned place's menu, the Go page and a failed folder made a fresh `ActionQuestions` no screen showed.
+- Changed: those ask through the host workspace's questions (`ActionQuestions.workspace`), which the workspace shows
+  and answers no when it goes away. RelayBar asks every question synchronously through its panels.
+- Tests: `anActionThatAsksFirstAsksOnEverySurfaceThatRunsIt` (mobile: place menu, Go page row, folder bar, failed
+  folder, row menu, reader bar and More; no, yes, and the screen going away) and
+  `testAnActionThatAsksFirstAsksThroughTheAppsPanelsOnEverySurface` (Mac: Media menu, row menu, library menu, top
+  row, More, viewer key).
+
+### G6
+
+Mobile's plugin tests build the reader's host with `ReaderScreen.actionHost` and rows with `FolderScreen.rowActions`.
+
+### G7
+
+`ActionNamingScan` takes the ids of the running registries (the Mac's both realms; a mobile host's with every plugin
+on), fails on any literal equal to one outside the files that define actions by path, on any member of the action
+types through any alias, and allows by path a literal that means something else (the broker's "delete", a comment's
+"open"), each with its reason. `missedDodges` checks each way around it.
+
+### What a person could notice
+
+Nothing is meant to differ from `8e6d4d5`. A plugin's shortcut working on an iPad's reader is new, but no
+production plugin has one.
+
+### Checks run
+
+- `./scripts/test.sh all`, warnings as errors: exit 0. RelayBar 521 tests, 17 skipped, 0 failures, its one expected
+  failure (the test-only plugin's viewer) and the session one unchanged; mobile 143 tests passed with exactly its 2
+  known issues; transport 48 passed; composition 160, 2 skipped, 0 failures.
+- `./scripts/test.sh parity`: 62 rows, 0 to fix, 36/36 fixture cases.
+- Both `viewer-answers.jsonl` and both `file-actions.txt` files unchanged in this round.
+- RelayBar Release build (`CODE_SIGNING_ALLOWED=NO`) and the mobile build for the iOS Simulator: succeeded.
+- `git diff --check`: clean.
+- The mobile suite, run 30 times off screen after the last code change: 30 passed with the 2 known issues. Before it,
+  a first set of 30 failed twice, both in `webKitAssetCallbacksAndStop`, which gave the asset read two seconds by the
+  clock; both failures came just after two seconds while the machine was loaded. The test now waits for the task's own
+  finish or failure, with a one-minute limit on the test.
+
+Not exercised in a running app (unproven): nothing was launched or installed; no key press, click, menu, alert,
+sheet or panel was used in either app. A plugin's shortcut on an iPad keyboard, the Mac's More drawing a keyed
+item's shortcut, the workspace's question dialog on screen and the stage's keys were checked only through the code
+the screens call.
+
+## Item 5: third round of review fixes
+
+Branch `feat/file-actions-4`, from `feat/file-actions-3` at `6f27df5`. Every ruling of the third review (J1 to J8) is
+answered; nothing was cut. J6 was done in `6f27df5`.
+
+### J1: the app's own keys are claims
+
+- Found: a plugin could take a key the app answered outside the file actions (⌘Q, the tree's arrows, a field's
+  typing, ⌘O on iPad), and the two apps could answer differently about one plugin.
+- Changed: `AppKeys` in ReaderCore, one table of every key either app answers itself, by part of a screen and state.
+  Each app gives it as one reservation, less its own actions' claims, first in the feature that gives its actions
+  (`FileActionContribution.appKeys(besides:)`); `FileActionRegistry` never draws or runs it. A viewer's or unhandled
+  key with modifiers, a document key without, and a key outside `Key.characters` (the ANSI keys both platforms name
+  alike) are refused. Mobile's Delete with Undo gives Delete without keys; the table holds them.
+- Tests: both apps mount the same `KeyProbe` list and must accept or refuse each alike, with the same rule
+  (`aPluginGetsTheSameAnswerAboutAKeyInBothApps`, `testAPluginGetsTheSameAnswerAboutAKeyInBothApps`). Completeness,
+  without listing the table: RelayBar walks its installed menu bar (`testEveryKeyEquivalentOfTheMenuBarIsAClaim`),
+  reads `StandardKeyBinding.dict` (79 bindings an action could name), and sends every key with all 16 modifier sets
+  to the tree, the grid, the search results and the comment editor in a quiet window, recording what each keeps; both
+  apps name every key handler in their sources with what it answers (`KeyHandlerScan`, an unnamed site or an unused
+  entry fails). The probes found two gaps, now in the table: the tree's ↑↓ and the search results' ⎋↑↓ with every
+  modifier. Video's J, K and L were not added: no handler in either app answers them (AVKit's own keys, unproven).
+
+### J2: one declaration, one meaning
+
+- Found: `viewerMenu(keyed:)` switched a shortcut off by placement.
+- Changed: `keyed` is gone. `KeyShortcut.reach` is `.everywhere` unless an app's own action says `.appMenu`: Export
+  (⇧⌘E) and Add Comment (⌥⌘M), which iPad never took at `8e6d4d5`, and Full Screen Viewer (⌃⌘F). Both apps read
+  `screenShortcuts(in:)` and `drawnShortcut(_:at:)` from `AppSurfaces`.
+- Tests: the golden files, unchanged; the roles tests; `aPluginsKeysAndShortcutActInTheReaderOnIPad`.
+
+### J3: what a shortcut acts on
+
+- Found, by reading the sources: mobile's folder rows are buttons in a scroll view; no row takes keyboard focus the
+  app reads, so a shortcut there has nothing in focus. Focus hides the sidebar, never the reader's bar, so
+  `ReaderShortcuts` behind the bar keeps working in Focus.
+- Changed: the rule is written on `shortcut` and in the system spec: it acts on the file on show or the files chosen;
+  where nothing is in focus it does nothing.
+- Tests: `aPluginsKeysAndShortcutActInTheReaderOnIPad` reads the shortcuts and keys the reader takes for the file on
+  show, which do not depend on the bar; that they work in Focus rests on reading the view (unproven on a device).
+  Full Keyboard Access focus on an iPad row: unproven.
+
+### J4: keys at places on iPad
+
+- Found: iPad took no `viewer` or `document` key, though its reader is both places.
+- Changed: `ReaderKeyPresses` takes the keys of the place on show (an image or video is `viewer`, a page or PDF
+  `document`), held `viewing`, `notSelecting`, `onFile`, and none while the find field has focus. ⇧F now opens Find in
+  the reader on iPad. Each role and place says which app has it.
+- Tests: `mobileDrawsTheRolesTheContractSays` and `testRelayBarDrawsTheRolesTheContractSays` (`PlacementScan`); the
+  iPad keys test above.
+
+### J5: a question belongs to its window
+
+- Changed: the static `ActionQuestions.workspace` is gone; each scene keeps its own and gives it to its workspace.
+- Test: `aQuestionBelongsToTheWindowThatAskedIt` (two workspaces; one going away answers its own question no and
+  leaves the other open).
+
+### J7: naming scan
+
+- Changed: an allowance names its path, its literal and the code on its line, with its reason; an unused allowance
+  fails. RelayBar's scan turns every plugin in `ReaderPlugins.all` on first. A literal made by concatenation or an
+  escape cannot be scanned and is forbidden in the system spec.
+- Test: the self-test's allowed file (line 1 allowed, line 2 flagged).
+
+### J8: a SwiftUI menu item's shortcut
+
+- Found: in a quiet window, `performKeyEquivalent` with ⌃⌘J returns false for a SwiftUI `Menu` item's shortcut while the
+  menu is closed. It is a label, so More's ⌘F never runs Find twice.
+- Test: `testAMoreItemsShortcutIsNotALiveKeyEquivalent` (the item's action does not run).
+
+### The contract, as it now reads
+
+`FileActionContribution.shortcut`: "Its shortcut, declared once, with one meaning in both apps. It acts on what is in
+focus: the file on show, or the files chosen; where nothing is in focus it does nothing and the app claims nothing for
+it. Each app takes it wherever it has a keyboard and a file in focus, while the action shows and is enabled there,
+unless text is being typed: RelayBar in the reader's window, wherever the focus is, by the action's menu bar item when
+it has one and otherwise by the window; mobile on iPad with a keyboard in the reader, the one screen with a file in
+focus (its folder rows take no keyboard focus), by the action's item in More or the find bar when it has one and
+otherwise by the reader screen, whether or not the reader's bar is hidden. A placement never switches it on or off:
+only `ShortcutReach` narrows where it reaches, and only for the app's own actions. Each app draws it beside an item at a
+role where it draws shortcuts (`AppSurfaces.drawnShortcut`)."
+
+`KeyPlace`: `window`, `fileList`, `fileGrid` and `unhandled` are RelayBar only; `viewer` is the stage on the Mac and
+the reader showing an image or video on iPad; `document` is the page on show on the Mac and the reader showing a page
+or PDF on iPad. A key at a place an app lacks still claims there.
+
+### Roles per app (`AppSurfaces`)
+
+| Role | RelayBar | Mobile | Shortcut drawn |
+| --- | --- | --- | --- |
+| appMenu | menu bar | none (no menu bar; its items sit in More) | RelayBar |
+| primary | double click | row tap | |
+| rowMenu | sidebar row menu | row context menu | |
+| rowBar | none | folder row bar | |
+| listMenu | library menu | none | |
+| placeMenu | none (no pinned places) | pinned place's menu | |
+| viewerBar | top row | reader bar | |
+| viewerBarEnd | none | reader bar's end | |
+| folderBar | none (the start page spans hosts) | folder header, Go page | |
+| viewerMenu | More | More | both |
+| navigation | Previous/Next | Previous/Next | |
+| choosing | Select mode | none | |
+| findBar | find bar | find bar | mobile |
+| unavailable | failure messages, a host video's still | none | |
+| folderUnavailable | none | a folder that failed | |
+| key | window monitor and views | reader (`ReaderKeyPresses`) | |
+
+Shortcuts taken: RelayBar by `appMenu` items or the window; mobile by `viewerMenu` and `findBar` items or the reader.
+
+### Each key and where it is claimed
+
+| Keys | Region | Claimed by |
+| --- | --- | --- |
+| ⌘, ⌘H ⌥⌘H ⌘Q ⌘M ⇧⌘/ | everywhere | `AppKeys` (RelayBar menu bar) |
+| ⌘O ⇧⌘O ⌘W ⌘Z ⇧⌘Z ⌘X ⌘C ⌘V ⌘A ⌥⇧⌘V ⇧⌘F ⌘[ ⌘↑ ⌘R ⌃⌘F | everywhere | RelayBar's `LibraryActions`; `AppKeys` on mobile |
+| G, Space (not selecting), ⎋ | viewer | RelayBar's actions; `AppKeys` on mobile |
+| F, Space (selecting), ⎋ | window, grid, unhandled | RelayBar's actions; `AppKeys` on mobile |
+| ⌘↓ (list), ↩ and G (grid) | list, grid | Open (`BuiltInActions`) |
+| ⌫ ⌦ ⌘⌫ ⌘⌦ | window, list | Delete on RelayBar; `AppKeys` on mobile (Delete gives none) |
+| ⌘F ⌘G ⇧⌘G, ⇧F | everywhere; document | Find family (`BuiltInActions`) |
+| ← → while viewing | window | Previous, Next |
+| ⇧⌘E ⌥⌘M | everywhere (menu bar only) | Export, Add Comment |
+| ⌘O ⌘K | everywhere | `AppKeys` (iPad File Search, Open location) |
+| Space ↩, ↑↓ with any modifiers, ←→ and characters with none, ⇧, ⌥, ⇧⌥ | list | `AppKeys` (the tree) |
+| ⌘A ⇧⌘A, Space and arrows with any modifiers | grid | `AppKeys` (the grid) |
+| Space and arrows, plain and ⌥ | viewer | `AppKeys` (video player) |
+| Space and arrows with none, ⇧, ⌥, ⌘, ⇧⌥, ⇧⌘ | document | `AppKeys` (scrolling) |
+| every key without ⌘; ⌘ and ⇧⌘ arrows, ⌃⌘ and ⌃⌥⌘ ↓←→, ⌘⌫, ⌘., ⌘Space ⌃⌘Space ⌥⌘Space, ⌘↩; ⎋↑↓ with any modifiers | typing | `AppKeys` (text, comment, search results) |
+
+### What a person could notice
+
+On an iPad with a keyboard, ⇧F in the reader opens Find, as in a RelayBar document. A plugin's keys at the viewer and
+the document work in the iPad reader. A plugin asking for a key either app keeps is refused in Plugins, with its
+reason. Nothing else is meant to differ from `8e6d4d5`.
+
+### Checks run
+
+- `./scripts/test.sh all`, warnings as errors: exit 0. RelayBar 531 tests, 17 skipped, 0 failures, its two expected
+  failures (the test-only plugin's viewer and the session one) unchanged; the reader's 435, 38 skipped, 0 failures;
+  mobile 149 tests passed with exactly its 2 known issues; transport 48 passed; composition 160, 2 skipped, 0
+  failures.
+- `./scripts/test.sh parity`: 63 rows, 0 to fix, 36/36 fixture cases.
+- Both `viewer-answers.jsonl` and both `file-actions.txt` files unchanged.
+- RelayBar Release build (`CODE_SIGNING_ALLOWED=NO`) and the mobile build for the iOS Simulator: succeeded.
+- `git diff --check`: clean.
+- The mobile suite, run 30 times off screen after the last code change: 30 passed with the 2 known issues. Two earlier
+  sets of 30 each failed once, in tests this round did not touch, both waits measured by the clock that a loaded
+  machine overran: `breadthFirstResumeAndDeferredSearch` gave the index three seconds to reach its paused folder (the
+  failed run took five); it now waits for the fixture to be asked for that folder. `leavingServiceAndBackgroundingReleaseTheGrant`
+  gave the network process three seconds to let go of a closed page's website data (the failed run took nineteen);
+  the tests now retry until the store is removed, bounded by a one-minute test limit (`removeTestStore(_:attempts:)`;
+  the gallery and the web view check keep their thirty attempts).
+
+Not exercised in a running app (unproven): nothing was launched or installed; no key press on an iPad, click, menu or
+panel was used in either app. Unproven by test: AVKit's own keys in a video (J, K, L), a web view's keys beyond the
+scrolling ones the table holds, whether an iPad text field takes a shifted key command before the reader, Full
+Keyboard Access focus on an iPad folder row, two readers side by side on iPad each registering the same shortcuts,
+and the Services menu's keys, which other apps choose.

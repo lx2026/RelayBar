@@ -137,7 +137,7 @@ final class CommentsPageTests: XCTestCase {
       case "find":
         page.renderer.find.open()
         XCTAssertTrue(page.renderer.find.isOpen)
-        panel.contentView = NSHostingView(rootView: DocumentFindBar(find: page.renderer.find))
+        panel.contentView = NSHostingView(rootView: DocumentFindBar(find: page.renderer.find, store: store))
       case "editor":
         try await select(sentence, in: page)
         page.comments.beginAdding()

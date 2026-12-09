@@ -337,7 +337,7 @@ private actor PreviewFiles: RangeFiles {
     var profile = Profile(host: "example.invalid", account: "")
     profile.id = host
     let workspace = HostWorkspace(core: core, profile: profile, profiles: preferences, initialRoute: nil,
-      choose: { _ in }, resume: { _, _ in }, add: { _ in }, settings: {}, hosts: {})
+      choose: { _ in }, resume: { _, _ in }, add: { _ in }, settings: {}, hosts: {}, questions: ActionQuestions())
     let screen = FolderScreen(workspace: workspace, path: "/", homePath: "/", files: workspace.files,
       reader: nil, limit: 0, history: [], actions: nil, open: { _ in }, rows: rows)
     return (screen.group(true) + screen.group(false)).map(\.name)

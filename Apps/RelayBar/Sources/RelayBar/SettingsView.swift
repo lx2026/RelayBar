@@ -578,8 +578,8 @@ final class RelaySettingsWindowController: NSObject, NSWindowDelegate {
     func show() {
         composition.login?.refresh()
         composition.updates.refresh()
-        window.makeKeyAndOrderFront(nil)
-        NSApplication.shared.activateOverOtherApps()
+        ScreenEffects.bringForward(window)
+        ScreenEffects.activate()
     }
 
     func close() {

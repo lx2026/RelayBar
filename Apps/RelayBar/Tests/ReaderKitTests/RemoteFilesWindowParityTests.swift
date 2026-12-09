@@ -325,31 +325,53 @@ extension RemoteFilesWindowParityTests {
     XCTAssertEqual(deleted, [["notes.md"]])
   }
 
-  /// Item 6: ⌘↓ in the tree opens the selected row; a file with nothing to show offers Export Exact Copy….
-  func testCommandDownOpensTheRowAndAFileWithNoPreviewOffersExport() async throws {
+  /// Item 6: ⌘↓ in the tree opens the selected folder row; on a file it asks nothing, as before; a double click on a file
+  /// with nothing to show offers Export Exact Copy…, through the tree's own key and double click handling.
+  func testCommandDownOpensAFolderRowAndADoubleClickOnAFileWithNoPreviewOffersExport() async throws {
     let host = RowHost()
     let store = try await rowStore(host)
-    let outline = FileOutline()
-    var opened = 0
-    outline.onOpen = { opened += 1 }
-    let down = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0,
-      windowNumber: 0, context: nil, characters: "\u{F701}", charactersIgnoringModifiers: "\u{F701}", isARepeat: false, keyCode: 125))
-    outline.keyDown(with: down)
-    XCTAssertEqual(opened, 1)
-    let plain = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
-      windowNumber: 0, context: nil, characters: "\u{F701}", charactersIgnoringModifiers: "\u{F701}", isARepeat: false, keyCode: 125))
-    outline.keyDown(with: plain)
-    XCTAssertEqual(opened, 1, "↓ alone moves, as before")
-    let binary = try XCTUnwrap(store.visiblePhotos.first { $0.name == "data.bin" })
-    XCTAssertTrue(store.hasNoPreview(binary))
-    XCTAssertFalse(store.hasNoPreview(try XCTUnwrap(store.visiblePhotos.first { $0.name == "notes.md" })))
     var asked: [String] = []
     store.panels = ReaderPanels(chooseUploadFile: { nil }, confirmUploadReplacement: { _ in false },
                                 chooseFolderDownload: { _ in nil }, chooseExportFile: { asked.append($0.name); return nil },
                                 chooseExportFolder: { _ in nil }, confirmExportReplacement: { _ in false })
-    store.exportFile(binary)
-    XCTAssertEqual(asked, ["data.bin"])
+    try await waitUntil { store.visiblePhotos.contains { $0.name == "data.bin" } && !store.isReadingFolder }
+    // The tree as the window draws it, with its own key handling, off screen.
+    let view = NSHostingView(rootView: LibraryColumn(store: store).frame(width: 260, height: 700))
+    let window = QuietWindow(size: NSSize(width: 260, height: 700))
+    window.contentView = view
+    window.orderInOffscreen()
+    defer { window.orderOut(nil); window.contentView = nil }
+    view.layoutSubtreeIfNeeded()
+    let outline = try XCTUnwrap(GoldenSurfaces.outline(in: view))
+    let tree = try XCTUnwrap(outline.dataSource as? FileTree.Coordinator)
+    tree.update(store)
+    func press(_ code: UInt16, _ modifiers: NSEvent.ModifierFlags, on name: String) async throws {
+      let row = try XCTUnwrap(GoldenSurfaces.rowIndex(name, in: outline), name)
+      outline.selectRowIndexes([row], byExtendingSelection: false)
+      outline.keyDown(with: try XCTUnwrap(GoldenSurfaces.keyEvent(code, modifiers)))
+      try await GoldenSurfaces.settle(store)
+    }
+    let binary = try XCTUnwrap(store.visiblePhotos.first { $0.name == "data.bin" })
+    XCTAssertTrue(store.hasNoPreview(binary))
+    XCTAssertFalse(store.hasNoPreview(try XCTUnwrap(store.visiblePhotos.first { $0.name == "notes.md" })))
+    try await press(125, .command, on: "notes.md")
+    XCTAssertEqual(store.selectedPhoto?.name, "notes.md")
+    try await press(125, .command, on: "data.bin")
     XCTAssertEqual(store.selectedPhoto?.name, "data.bin")
+    XCTAssertEqual(asked, [], "⌘↓ on a file shows it and asks nothing, as before")
+    try await press(125, .command, on: "sub")
+    try await waitUntil { store.remoteFolders?.expanded.contains("/photos/sub") == true }
+    try await press(125, [], on: "sub")
+    XCTAssertEqual(asked, [], "↓ alone moves, as before")
+    XCTAssertEqual(outline.selectedRow, try XCTUnwrap(GoldenSurfaces.rowIndex("sub", in: outline)) + 1)
+    // A double click, as the tree's own handler takes it.
+    let clicked = ClickedOutline()
+    let row = FileTree.Coordinator.Node(path: binary.relativePath, name: binary.name)
+    row.file = binary
+    clicked.node = row
+    tree.doubleClicked(clicked)
+    try await GoldenSurfaces.settle(store)
+    XCTAssertEqual(asked, ["data.bin"], "a file with nothing to show offers Export Exact Copy…")
   }
 
   /// Item 7: ⌘Z takes back a remote Delete while its Undo notice is up, and VoiceOver hears it.

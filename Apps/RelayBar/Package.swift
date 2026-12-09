@@ -42,6 +42,7 @@ let package = Package(
         .testTarget(
             name: "RelayBarTests",
             dependencies: ["RelayBar", "ReaderKit", "ReaderViews", .product(name: "CompositionFixtures", package: "AppComposition"),
+                           .product(name: "ScreenEffectReports", package: "AppComposition"),
                            .product(name: "Composition", package: "AppComposition"), .product(name: "PreviewSupport", package: "AppComposition"),
                            "RemoteHostContracts", .product(name: "AssetGrouping", package: "AppComposition"),
                            .product(name: "MarkdownRendering", package: "AppComposition"), .product(name: "HouseStyle", package: "AppComposition")],
@@ -67,6 +68,7 @@ let package = Package(
         .testTarget(
             name: "ReaderKitTests",
             dependencies: ["ReaderViews", "ReaderKit", .product(name: "CompositionFixtures", package: "AppComposition"),
+                           .product(name: "ScreenEffectReports", package: "AppComposition"),
                            .product(name: "MarkdownRendering", package: "AppComposition")] + shared,
             resources: [.copy("Fixtures")]
         )

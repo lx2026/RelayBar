@@ -1,3 +1,4 @@
+import SwiftData
 import DocumentReview
 import AppKit
 import WebKit
@@ -7,22 +8,66 @@ import XCTest
 
 @MainActor
 final class DocumentFindTests: XCTestCase {
-  func testShiftFFocusRouting() {
-    func opens(_ page: CommentPageKind?, web: Bool = true, editing: Bool = false, searchable: Bool = true) -> Bool {
-      MediaKeyboardShortcuts.opensFind(key: "F", modifiers: .shift, searchable: searchable,
-                                     editingText: editing, webFocused: web, page: page)
+  /// ⇧F pressed in the window, through the window's own key handler, opens Find in a rendered document whether or not
+  /// its page has the focus, but never in a page shown as a web page, which takes its own keys, never while text is
+  /// typed and never for a file that is not a document.
+  func testShiftFFocusRouting() async throws {
+    let root = try makeSearchLibrary(self, [
+      "a.md": "Café noir", "page.html": "<p>Café noir</p>", "notes.txt": "café noir", "notes.json": "{\"a\":1}",
+      "b.png": "fixture",
+    ])
+    let suite = "DocumentFind.\(UUID())"
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+    addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+    let model = try ModelContainer(for: LibraryRootRecord.self, FavoriteRecord.self,
+      configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+    let store = LibraryStore(defaults: defaults, previews: ReaderComposition().startingWith(subfolders: false))
+    await store.start(modelContext: model.mainContext)
+    await store.openRoot(root)
+    try await waitUntil(seconds: 10) { store.localFolders?.results[""] != nil && !store.isScanning && store.visiblePhotos.count == 5 }
+    let renderer = store.documentRenderer
+    let window = QuietWindow(size: NSSize(width: 600, height: 400), styleMask: [.titled])
+    let content = NSView(frame: NSRect(x: 0, y: 0, width: 600, height: 400))
+    let field = NSTextView(frame: NSRect(x: 0, y: 0, width: 100, height: 20))
+    renderer.webView.frame = content.bounds
+    content.addSubview(renderer.webView)
+    content.addSubview(field)
+    window.contentView = content
+    defer { renderer.stop(); window.contentView = nil; _ = model }
+    let keys = MediaKeyboardShortcuts.Coordinator(store: store)
+    enum Focus { case window, page, field }
+    func opens(_ name: String, _ focus: Focus) async throws -> Bool {
+      let file = try XCTUnwrap(store.visiblePhotos.first { $0.name == name })
+      store.showFile(file)
+      if name != "b.png" {
+        // The stage shows the document as the window draws it; here the test shows it in the store's renderer.
+        if renderer.displayedDocument?.path != name { renderer.show(path: name, location: .local(root)) }
+        try await waitUntil { renderer.displayedDocument?.path == name }
+      }
+      // Closing Find gives the page the focus, so it closes before the focus is set.
+      renderer.find.close()
+      window.makeFirstResponder(focus == .page ? renderer.webView : focus == .field ? field : nil)
+      XCTAssertEqual(DocumentFocus.ownsKeys(window.firstResponder), focus == .page)
+      let event = try XCTUnwrap(GoldenSurfaces.keyEvent(3, .shift))
+      _ = keys.handle(event, in: window)
+      defer { renderer.find.close() }
+      return renderer.find.isOpen
     }
-    XCTAssertTrue(opens(.markdown(positioned: ""), web: false))
-    XCTAssertFalse(opens(.html, web: false))
-    XCTAssertTrue(opens(.markdown(positioned: "")))
-    for path in ["page.html", "notes.txt", "notes.json"] {
-      let page = DisplayedDocument(location: .local(URL(fileURLWithPath: "/")), path: path,
-                                   data: Data(), showsSource: path == "page.html", positioned: nil)
-      XCTAssertTrue(opens(page.kind), path)
+    for name in ["a.md", "notes.txt"] {
+      let opened = try await opens(name, .window), fromPage = try await opens(name, .page)
+      XCTAssertTrue(opened, name)
+      XCTAssertTrue(fromPage, name)
     }
-    XCTAssertFalse(opens(.html))
-    XCTAssertFalse(opens(.text, editing: true))
-    XCTAssertFalse(opens(nil, web: false, searchable: false))
+    // A web page takes its own keys; JSON is shown as such a page, so ⇧F leaves both alone, as it did before.
+    for name in ["page.html", "notes.json"] {
+      let opened = try await opens(name, .window), fromPage = try await opens(name, .page)
+      XCTAssertFalse(opened, name)
+      XCTAssertFalse(fromPage, name)
+    }
+    let typing = try await opens("notes.txt", .field)
+    XCTAssertFalse(typing)
+    let image = try await opens("b.png", .window)
+    XCTAssertFalse(image)
   }
 
   func testRenderedDocumentsSourceReloadAndBoundedNavigation() async throws {

@@ -8,7 +8,7 @@ import ReaderCore
 import SwiftUI
 import UniformTypeIdentifiers
 
-private struct OriginalFile: Transferable {
+struct OriginalFile: Transferable {
   let url: URL
   static var transferRepresentation: some TransferRepresentation {
     FileRepresentation(exportedContentType: .data) { SentTransferredFile($0.url) }
@@ -97,19 +97,21 @@ struct ReaderScreen: View {
   @State private var noticeTimer: Task<Void, Never>?
   /// Bytes of a video downloaded so far, while it is being downloaded.
   @State private var fetched: Int64?
-  @Environment(\.openURL) private var openURL
+  private var openLink = ScreenEffects.LinkOpener()
   /// Told when the file is drawn, so the file before can give way to it (Task 119).
   @Environment(\.contentSwap) private var contentSwap
 
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
       if let doc = document {
+        let actions = core.runtime.contributions(ReaderKeys.FileActions.self, realm: profile.realm)
+        let host = actionHost(doc)
         Group {
           HStack {
             if let inset = controls?.leadingInset, inset > 0 {
               Color.clear.frame(width: inset - 8, height: 1)
             }
-            if let controls {
+            if controls != nil {
               let parent = (path as NSString).deletingLastPathComponent
               let paths = orderedPaths.contains(path) ? orderedPaths : siblings
               if !split && (width >= 820 || width == 0) {
@@ -120,22 +122,19 @@ struct ReaderScreen: View {
                     .lineLimit(1)
                 }.accessibilityLabel("Back to " + parent)
                 if let i = paths.firstIndex(of: path) {
-                  IconButton(label: "Previous file", symbol: "chevron.up", circle: false) {
-                    controls.open(paths[i - 1])
-                  }.disabled(i == 0)
+                  // Previous and Next either side of the file's position.
+                  PlacedFileActions(registry: actions, place: .navigation(order: 0), host: host,
+                                    including: { $0.order ?? 0 < 1 }, content: navigationButton)
                   Text("\(i + 1) of \(paths.count)").secondaryText().fixedSize()
-                  IconButton(label: "Next file", symbol: "chevron.down", circle: false) {
-                    controls.open(paths[i + 1])
-                  }.disabled(i + 1 == paths.count)
+                  PlacedFileActions(registry: actions, place: .navigation(order: 0), host: host,
+                                    including: { $0.order ?? 0 >= 1 }, content: navigationButton)
                 }
               } else {
                 Menu {
                   Button("Back to " + (parent as NSString).lastPathComponent) { openFolder(parent) }
                   if let i = paths.firstIndex(of: path) {
                     Text("\(i + 1) of \(paths.count)")
-                    Button("Previous file") { controls.open(paths[i - 1]) }.disabled(i == 0)
-                    Button("Next file") { controls.open(paths[i + 1]) }.disabled(
-                      i + 1 == paths.count)
+                    PlacedFileActions(registry: actions, place: .navigation(order: 0), host: host, content: menuItem)
                   }
                 } label: {
                   Glyph("chevron.left").frame(width: 32, height: 44)
@@ -167,22 +166,12 @@ struct ReaderScreen: View {
             Spacer()
             switch Self.barControl(doc) {
             case .pin:
-              do {
-                Entries(registry: core.runtime.contributions(ReaderKeys.FileActions.self, realm: profile.realm)) { entries in
-                  // The file on show as its actions see it: Pin, on the bar, is the one that gives a symbol there.
-                  let host = MobileActionHost(
-                    shown: MobileActionHost.file(path, kinds: core.kinds, host: profile.id), questions: questions,
-                    failure: { self.error = $0 })
-                  let placement = FileActionPlacement.mobileReaderBar(order: 0)
-                  let context = FileActionContext(scope: .shown, placement: placement, host: host)
-                  ForEach(FileActionRegistry(entries).items(for: placement), id: \.action.id) { item in
-                    if item.action.isVisible(context), let symbol = item.action.symbol {
-                      IconButton(label: item.action.title(context), symbol: symbol(context), circle: false) {
-                        host.run(item.action, .shown, at: item.placement)
-                      }.card(22)
-                    }
-                  }
-                }
+              // The file on show's actions on the bar, such as Pin, each by its symbol: an action placed here without
+              // one is refused when it is given.
+              PlacedFileActions(registry: actions, place: .viewerBar(order: 0), host: host) { action, context in
+                IconButton(label: action.title(context), symbol: action.symbol?(context) ?? "", circle: false) {
+                  action.start(context)
+                }.card(22)
               }
             case .outline:
               // The outline, as a Markdown file's; a PDF has no Source switch.
@@ -268,25 +257,8 @@ struct ReaderScreen: View {
             }
             #if os(iOS)
               Menu {
-                switch doc.viewer {
-                case .page, .pdf:
-                  Button("Find in Document") {
-                    find.presented = true
-                    findFocused = true
-                  }.keyboardShortcut("f")
-                case .image, .video: EmptyView()
-                }
-                if let marks, clearedMarks != marks {
-                  Button("Clear search highlights") {
-                    clearedMarks = marks
-                    find.clearMarks()
-                  }
-                }
-                if comments.selection != nil {
-                  Button("Comment on selection") { comments.begin() }
-                }
-                Button("Share file") { prepare(doc, share: true) }
-                Button("Save to Files") { prepare(doc, share: false) }
+                PlacedFileActions(registry: actions, place: .viewerMenu(order: 0, separatorBefore: false), host: host,
+                                  content: menuItem)
               } label: {
                 Glyph("ellipsis.circle").frame(width: 44, height: 44)
               }
@@ -294,11 +266,14 @@ struct ReaderScreen: View {
             #else
               Glyph("ellipsis.circle").frame(width: 44, height: 44)
             #endif
-            if let controls, !split {
-              IconButton(
-                label: focused ? "Leave Focus" : "Focus",
-                symbol: "arrow.up.left.and.arrow.down.right", circle: false, action: controls.focus)
+            PlacedFileActions(registry: actions, place: .viewerBarEnd(order: 0), host: host) { action, context in
+              IconButton(label: action.title(context), symbol: action.symbol?(context) ?? "", circle: false) {
+                action.start(context)
+              }
             }
+          }.background {
+            ReaderShortcuts(registry: actions, host: host)
+            ReaderKeyPresses(registry: actions, host: host, place: findFocused ? nil : Self.keyPlace(doc))
           }.padding(.leading, pad ? 12 : 22).padding(.trailing, 14)
         }
         if find.presented && Self.findsText(doc) {
@@ -316,10 +291,11 @@ struct ReaderScreen: View {
                   .secondaryText().monospacedDigit().fixedSize()
               }
             }.mobileFont(16).padding(.horizontal, 10).frame(minHeight: 44).card(12)
-            IconButton(label: "Previous match", symbol: "chevron.up", circle: false) { find.step(-1) }
-              .keyboardShortcut("g", modifiers: [.command, .shift]).disabled(!find.canStep)
-            IconButton(label: "Next match", symbol: "chevron.down", circle: false) { find.step(1) }
-              .keyboardShortcut("g").disabled(!find.canStep)
+            PlacedFileActions(registry: actions, place: .findBar(order: 0), host: host) { action, context in
+              IconButton(label: action.title(context), symbol: action.symbol?(context) ?? "", circle: false) {
+                action.start(context)
+              }.actionShortcut(Self.shortcut(action, context)).disabled(!action.isEnabled(context))
+            }
             Button { find.close() } label: { Text("Done").mobileFont(15, .semibold).mobileControlTarget() }
           }.frame(maxWidth: 580).padding(.horizontal, 14).padding(.vertical, 5)
             .frame(maxWidth: .infinity, alignment: .trailing)
@@ -581,13 +557,10 @@ struct ReaderScreen: View {
       }
     }
     #if os(iOS)
-      .fileExporter(
-        isPresented: $exporting, item: local.map(OriginalFile.init), contentTypes: [.data],
-        defaultFilename: (path as NSString).lastPathComponent
-      ) { result in
-        if case .failure(let error) = result { self.error = error.localizedDescription }
+      .savingToFiles($exporting, file: local, name: (path as NSString).lastPathComponent) {
+        self.error = $0.localizedDescription
       }
-      .sheet(isPresented: $sharing) { if let local { ActivitySheet(file: local) } }
+      .sharing($sharing, file: local)
       .modifier(ActionQuestionDialog(questions: questions))
       .onDisappear {
         pdf.close()
@@ -671,6 +644,73 @@ struct ReaderScreen: View {
     }.padding(12)
   }
 
+  /// The file on show as its actions see it, with what the screen does for each: finding, commenting, saving,
+  /// sharing and clearing highlights; stepping through the folder and Focus while the reader sits beside it.
+  func actionHost(_ doc: ReadDocument) -> MobileActionHost {
+    var services: [Any] = [
+      ReaderActionServices(
+        findsText: Self.findsText(doc),
+        openFind: {
+          find.presented = true
+          findFocused = true
+        },
+        canStepMatch: find.canStep, stepMatch: { find.step($0) },
+        hasSelection: comments.selection != nil, beginComment: { comments.begin() },
+        hasMarks: marks.map { clearedMarks != $0 } ?? false,
+        clearMarks: {
+          clearedMarks = marks
+          find.clearMarks()
+        },
+        prepare: { share in
+          #if os(iOS)
+            prepare(doc, share: share)
+          #endif
+        })
+    ]
+    services += Self.placeServices(path: path, paths: orderedPaths.contains(path) ? orderedPaths : siblings,
+                                   controls: controls, split: split, focused: focused)
+    return MobileActionHost(shown: MobileActionHost.file(path, kinds: core.kinds, host: profile.id), questions: questions,
+                            services: services, failure: { self.error = $0 })
+  }
+
+  /// What the reader beside a folder gives its actions: stepping through `paths` while it has the iPad's controls and
+  /// the file is among them, and Focus while it is not one of two readers side by side.
+  static func placeServices(path: String, paths: [String], controls: PadControls?, split: Bool, focused: Bool) -> [Any] {
+    guard let controls else { return [] }
+    var services: [Any] = []
+    if let index = paths.firstIndex(of: path) {
+      services.append(FolderStepping(paths: paths, index: index, open: controls.open))
+    }
+    if !split { services.append(ReaderFocus(isFocused: focused, toggle: controls.focus)) }
+    return services
+  }
+
+  /// Previous or Next beside the file's position.
+  func navigationButton(_ action: FileActionContribution, _ context: FileActionContext) -> some View {
+    IconButton(label: action.title(context), symbol: action.symbol?(context) ?? "", circle: false) {
+      action.start(context)
+    }.disabled(!action.isEnabled(context))
+  }
+
+  /// An action as a menu item, with its shortcut where the item takes it, such as ⌘F for Find in Document.
+  func menuItem(_ action: FileActionContribution, _ context: FileActionContext) -> some View {
+    Button(action.title(context)) { action.start(context) }
+      .actionShortcut(Self.shortcut(action, context))
+      .disabled(!action.isEnabled(context))
+  }
+
+  /// Where the reader's keys act for what it shows (`KeyPlace`): the viewer for an image or a video, the document for a
+  /// page or a PDF.
+  static func keyPlace(_ doc: ReadDocument) -> KeyPlace {
+    switch doc.viewer { case .image, .video: .viewer; case .page, .pdf: .document }
+  }
+
+  /// The shortcut an item takes and draws: the action's own, where mobile draws shortcuts and it reaches, such as More
+  /// on iPad (`AppSurfaces.mobile`).
+  static func shortcut(_ action: FileActionContribution, _ context: FileActionContext) -> KeyShortcut? {
+    AppSurfaces.mobile.drawnShortcut(action, at: context.placement)
+  }
+
   #if os(iOS)
     func prepare(_ doc: ReadDocument, share: Bool?) {
       guard preparing == nil else { return }
@@ -698,7 +738,8 @@ struct ReaderScreen: View {
             local = result
           }
           if let share {
-            if share { sharing = true } else { exporting = true }
+            if let local, share, ScreenEffects.presentsShareSheet(local) { sharing = true }
+            if let local, !share, ScreenEffects.presentsSaveToFiles(local) { exporting = true }
           } else {
             playbackURL = local
           }
@@ -710,7 +751,7 @@ struct ReaderScreen: View {
   func follow(_ link: ReaderLink) {
     switch link {
     case .copy, .anchor: return
-    case .external(let url): openURL(url)
+    case .external(let url): openLink(url)
     case .refused(let message): show(message)
     case .file(let target):
       Task {
@@ -844,16 +885,6 @@ struct ImagePage: View {
     .onAppear { if image != nil { contentSwap.ready() } }
   }
 }
-
-#if os(iOS)
-  private struct ActivitySheet: UIViewControllerRepresentable {
-    let file: URL
-    func makeUIViewController(context: Context) -> UIActivityViewController {
-      UIActivityViewController(activityItems: [file], applicationActivities: nil)
-    }
-    func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
-  }
-#endif
 
 extension ReaderScreen {
   /// The Comments button: a page takes comments.

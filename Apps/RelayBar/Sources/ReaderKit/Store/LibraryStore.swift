@@ -265,7 +265,7 @@ public final class LibraryStore: ObservableObject {
   /// The panels and alerts the reader's file commands show; tests answer them instead.
   public var panels = ReaderPanels.live
   /// Reveal in Finder, after an export or a download; replaceable so tests leave Finder alone.
-  public var revealInFinder: @MainActor (URL) -> Void = { NSWorkspace.shared.activateFileViewerSelecting([$0]) }
+  public var revealInFinder: @MainActor (URL) -> Void = { ScreenEffects.revealInFinder([$0]) }
   /// The catalog's hosts saved in RelayBar, which the start page offers to remove.
   @Published public private(set) var removableHosts: Set<String> = []
   @Published public var fileActionFailures: [FileActionFailure] = []
@@ -719,7 +719,7 @@ public final class LibraryStore: ObservableObject {
       do {
         let file = photo.remote == nil ? photo : try await previews.media.resolveOriginal(photo)
         guard !isClosing else { return }
-        NSWorkspace.shared.open(file.url)
+        openInDefaultApp(file.url)
       } catch { if !isClosing { errorMessage = error.localizedDescription } }
     }
   }
@@ -879,9 +879,10 @@ public final class LibraryStore: ObservableObject {
     for waiter in waiters { waiter.resume() }
   }
 
-  var runFolderPanel: (NSOpenPanel) -> NSApplication.ModalResponse = { $0.runModal() }
-  /// The folder the panel holds once it was confirmed; a test names its own.
-  var chosenFolder: (NSOpenPanel) -> URL? = { $0.url }
+  /// The folder panel; a test answers it instead.
+  var runFolderPanel: (ScreenEffects.Panel) -> URL? = { ScreenEffects.choose($0) }
+  /// Open in Default App; a test records it instead.
+  public var openInDefaultApp: @MainActor (URL) -> Void = { ScreenEffects.open($0) }
   /// The reader's window. The app that hosts the reader names it, so a command chosen while another of the app's
   /// windows is key still acts on the reader; on its own the reader takes the key window.
   public var window: () -> NSWindow? = { NSApp?.keyWindow }
@@ -1186,17 +1187,14 @@ public final class LibraryStore: ObservableObject {
 
   private func presentFolderPanel(relocating id: UUID?) {
     guard id == nil ? canChooseLocalFolder : canOpenLocalFolder else { return }
-    let panel = NSOpenPanel()
-    panel.title = id == nil ? "Choose a folder" : "Locate \(rootName)"
-    panel.message = id == nil ? ""
-      : "Choose this folder’s current location to keep its pins."
-    panel.prompt = id == nil ? "Choose Folder" : "Use This Folder"
-    panel.canChooseDirectories = true
-    panel.canChooseFiles = false
-    panel.allowsMultipleSelection = false
+    var panel = ScreenEffects.Panel(.open, title: id == nil ? "Choose a folder" : "Locate \(rootName)",
+                                    prompt: id == nil ? "Choose Folder" : "Use This Folder")
+    panel.message = id == nil ? "" : "Choose this folder’s current location to keep its pins."
+    panel.choosesFolders = true
+    panel.choosesFiles = false
     panel.resolvesAliases = true
-    panel.allowedContentTypes = [.folder]
-    guard runFolderPanel(panel) == .OK, let url = chosenFolder(panel) else { return }
+    panel.contentTypes = [.folder]
+    guard let url = runFolderPanel(panel) else { return }
     _ = try? presentation.task { [self] in
       await librarySettled()
       guard canOpenLocalFolder else {
@@ -1715,7 +1713,7 @@ public final class LibraryStore: ObservableObject {
   public func escape() {
     if viewMode == .contactSheet && isScanningSubfolders { stopSubfolderScan(); return }
     if let window = window(), window.styleMask.contains(.fullScreen) {
-      window.toggleFullScreen(nil)
+      ScreenEffects.toggleFullScreen(window)
       isFocusMode = false
     } else if isFocusMode { isFocusMode = false }
     else if viewMode == .inspect { toggleContactSheet() }
@@ -1767,7 +1765,7 @@ public final class LibraryStore: ObservableObject {
   private func revealSearchColumn() -> Bool {
     let hidden = isFocusMode || showsFolderOutline == false
     if isFocusMode {
-      if let window = window(), window.styleMask.contains(.fullScreen) { window.toggleFullScreen(nil) }
+      if let window = window(), window.styleMask.contains(.fullScreen) { ScreenEffects.toggleFullScreen(window) }
       isFocusMode = false
     }
     if showsFolderOutline == false { showsFolderOutline = true }
@@ -1781,7 +1779,7 @@ public final class LibraryStore: ObservableObject {
       if viewMode == .contactSheet, let selectedPhoto { inspect(selectedPhoto) }
       beginFocusMode(watching: window)
     }
-    window.toggleFullScreen(nil)
+    ScreenEffects.toggleFullScreen(window)
   }
   /// The full-screen viewer lasts only while its window is full screen: it ends when the window leaves full
   /// screen however that happens, closes, or has not entered full screen within `focusEntryTimeout`.

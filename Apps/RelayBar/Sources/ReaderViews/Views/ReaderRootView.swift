@@ -1,3 +1,4 @@
+import ReaderCore
 import ReaderKit
 import HouseStyle
 import SwiftData
@@ -48,7 +49,8 @@ public struct ReaderRootView: View {
     .tint(ReaderPalette.ink)
     .onExitCommand {
       if store.showsOpenChooser { store.showsOpenChooser = false }
-      else if !store.startPageCoversLibrary, !DocumentFocus.ownsKeys(store.window()?.firstResponder) { store.escape() }
+      else if !DocumentFocus.ownsKeys(store.window()?.firstResponder),
+              let escape = LibraryActionHost(store: store).unhandledKey(.escape) { escape.action.press(escape.context) }
     }
     .overlay {
       if dropTarget {
