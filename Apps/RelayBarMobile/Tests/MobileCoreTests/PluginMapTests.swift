@@ -89,3 +89,29 @@ private func changed(_ before: [String: UInt64], _ after: [String: UInt64]) -> S
   }
   #expect(MobileComposition.plugins.first { $0.id == "prompt-search" }?.symbol == "text.magnifyingglass")
 }
+
+/// Switching a plugin off and on again changes exactly the features its page names, each way.
+@MainActor private func expectSwitchChangesWhatItNames(_ id: String) async throws {
+  try await withDemo { core, _, prefs in
+    let plugin = try #require(MobileComposition.plugins.first { $0.id == id })
+    let composer = core.composer
+    try await settle(core.runtime)
+    #expect(composer.isEnabled(plugin), "\(id) starts on")
+    let named = Set(composer.changes(switching: plugin))
+    #expect(!named.isEmpty)
+    for on in [false, true] {
+      let before = generations(core.runtime)
+      try prefs.update { $0.plugins.set(plugin, enabled: on) }
+      try await settle(core.runtime)
+      let after = generations(core.runtime)
+      let actual = changed(before, after)
+      #expect(
+        actual == named,
+        "\(id) \(on ? "on" : "off"): changed \(actual.sorted()), named \(named.sorted())")
+    }
+  }
+}
+
+@Test func switchingDataSaverChangesWhatItsPageNames() async throws {
+  try await expectSwitchChangesWhatItNames("data-saver")
+}

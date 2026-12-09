@@ -16,21 +16,40 @@ public struct PluginDescriptor: Identifiable, Equatable, Sendable {
     /// Paths rooted at each enclosing realm, such as `readers/markdown`.
     public let realmRelativeFeatures: [String]
 
+    /// Full ids of features that stay mounted whether the plugin is on or off but take its state as configuration, so
+    /// switching it loads them again.
+    public let reconfigures: [String]
+
+    /// The same, as paths rooted at each enclosing realm.
+    public let realmRelativeReconfigures: [String]
+
     public func owns(_ feature: String, inRealm realm: String?) -> Bool {
-        if features.contains(feature) { return true }
+        Self.matches(feature, realm, features, realmRelativeFeatures)
+    }
+
+    /// Whether switching the plugin loads this feature again without adding or removing it.
+    public func reconfigures(_ feature: String, inRealm realm: String?) -> Bool {
+        Self.matches(feature, realm, reconfigures, realmRelativeReconfigures)
+    }
+
+    private static func matches(_ feature: String, _ realm: String?, _ full: [String], _ relative: [String]) -> Bool {
+        if full.contains(feature) { return true }
         guard let realm else { return false }
-        return realmRelativeFeatures.contains { feature == "\(realm)/\($0)" }
+        return relative.contains { feature == "\(realm)/\($0)" }
     }
 
     /// The same plugin, with the features one app mounts for it: its id, title, summary, symbol and default stay
     /// those of the one definition both apps share.
-    public func mounted(features: [String] = [], realmRelativeFeatures: [String] = []) -> PluginDescriptor {
+    public func mounted(features: [String] = [], realmRelativeFeatures: [String] = [], reconfigures: [String] = [],
+                        realmRelativeReconfigures: [String] = []) -> PluginDescriptor {
         PluginDescriptor(id: id, title: title, summary: summary, symbol: symbol, isOnByDefault: isOnByDefault,
-                         features: features, realmRelativeFeatures: realmRelativeFeatures)
+                         features: features, realmRelativeFeatures: realmRelativeFeatures, reconfigures: reconfigures,
+                         realmRelativeReconfigures: realmRelativeReconfigures)
     }
 
     /// Declares a plugin.
-    public init(id: String, title: String, summary: String, symbol: String, isOnByDefault: Bool, features: [String] = [], realmRelativeFeatures: [String] = []) {
+    public init(id: String, title: String, summary: String, symbol: String, isOnByDefault: Bool, features: [String] = [],
+                realmRelativeFeatures: [String] = [], reconfigures: [String] = [], realmRelativeReconfigures: [String] = []) {
         self.id = id
         self.title = title
         self.summary = summary
@@ -38,6 +57,8 @@ public struct PluginDescriptor: Identifiable, Equatable, Sendable {
         self.isOnByDefault = isOnByDefault
         self.features = features
         self.realmRelativeFeatures = realmRelativeFeatures
+        self.reconfigures = reconfigures
+        self.realmRelativeReconfigures = realmRelativeReconfigures
     }
 }
 

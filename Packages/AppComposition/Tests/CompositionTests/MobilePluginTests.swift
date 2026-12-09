@@ -101,6 +101,24 @@ final class MobilePluginTests: XCTestCase {
         await runtime.shutdown()
     }
 
+    /// A feature a plugin reloads is named with what depends on it, except in a host whose own choice wins; told for
+    /// one of the plugin's features, only the reloads in its realm are named.
+    func testAFeatureAPluginReloadsIsNamedWithWhatDependsOnIt() async throws {
+        let runtime = try await MobilePluginFixture.runtime()
+        var choices: [String: PluginHostChoice] = [:]
+        let saver = PluginDescriptor(id: "saver", title: "Saver", summary: "", symbol: "leaf", isOnByDefault: true,
+                                     realmRelativeFeatures: ["routes"], realmRelativeReconfigures: ["session"])
+        let composer = PluginComposer(runtime: runtime, plugins: [saver], globalChoice: { _ in true }, setEnabled: { _, _ in },
+                                      hostChoice: { _, realm in choices[realm] ?? .inherit },
+                                      setHostChoice: { _, realm, choice in choices[realm] = choice })
+        XCTAssertEqual(composer.alsoUnloads(with: saver), ["studio/session", "studio/page", "laptop/session", "laptop/page"])
+        XCTAssertEqual(composer.alsoUnloads(withFeature: "studio/routes"), ["studio/session", "studio/page"])
+        XCTAssertEqual(composer.alsoUnloads(withFeature: "laptop/page"), [], "not the plugin's")
+        await composer.setHostChoice(.on, for: saver, in: "studio")
+        XCTAssertEqual(composer.changes(switching: saver), ["laptop/session", "laptop/routes", "laptop/page"])
+        await runtime.shutdown()
+    }
+
     func testTwoRealmFramesContainTheirFeaturesWithoutOverlap() async throws {
         let runtime = try await MobilePluginFixture.runtime()
         let layout = FeatureMapLayout(runtime.graph)

@@ -368,7 +368,7 @@ private struct Inspector: View {
                 return InspectorLine(name: service, detail: count == 1 ? "1 consumer" : "\(count) consumers")
             })
             if composer.plugin(owning: node) != nil {
-                let dependents = composer.dependents(of: node.id)
+                let dependents = composer.alsoUnloads(withFeature: node.id)
                 VStack(alignment: .leading, spacing: 6) {
                     if dependents.isEmpty {
                         Text("Nothing else depends on this.")

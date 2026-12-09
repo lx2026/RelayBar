@@ -161,6 +161,15 @@ public final class PluginComposer: ObservableObject {
         runtime?.dependents(of: id) ?? fixedDependents[id] ?? []
     }
 
+    /// What turning off the plugin that owns a feature also unloads, as told for that one feature: what depends on it,
+    /// and the features the plugin reloads in the same realm with what depends on them.
+    public func alsoUnloads(withFeature id: String) -> [String] {
+        guard let node = node(id), let plugin = plugin(owning: node) else { return dependents(of: id) }
+        let reloaded = reconfigured(by: plugin).filter { $0.container == node.container }.map(\.id)
+        let others = Set(dependents(of: id) + reloaded + reloaded.flatMap { dependents(of: $0) }).subtracting([id])
+        return graph.nodes.map(\.id).filter(others.contains)
+    }
+
     public func node(_ id: String?) -> FeatureGraph.Node? {
         id.flatMap { id in graph.nodes.first { $0.id == id } }
     }
@@ -195,9 +204,11 @@ public final class PluginComposer: ObservableObject {
         }
     }
 
-    /// Every feature a switch of the plugin changes, in map order: its own and each one that unloads with them.
+    /// Every feature a switch of the plugin's global choice changes, in map order: its own and each one that unloads
+    /// with them, leaving out hosts whose own choice wins.
     public func changes(switching plugin: PluginDescriptor) -> [String] {
-        let own = Set(members(of: plugin).map(\.id)).union(alsoUnloads(with: plugin))
+        let own = Set(members(of: plugin).filter { followsGlobalChoice(plugin, $0) }.map(\.id))
+            .union(alsoUnloads(with: plugin))
         return graph.nodes.map(\.id).filter(own.contains)
     }
 

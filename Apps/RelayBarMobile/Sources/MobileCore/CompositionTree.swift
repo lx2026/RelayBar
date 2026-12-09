@@ -235,7 +235,9 @@ struct ReaderFeature: Feature {
     fileSearchPlugin, logPlugin, localhostPlugin, networkPlugin, labelsPlugin,
     .init(
       id: "data-saver", title: "Data Saver", summary: "Reduce remote data use.", symbol: "leaf",
-      isOnByDefault: true, realmRelativeFeatures: ["thumbnail-budget"]),
+      isOnByDefault: true, realmRelativeFeatures: ["thumbnail-budget"],
+      // A host's files and file search take Data Saver's state as configuration.
+      realmRelativeReconfigures: ["files", "search.files"]),
     deletePlugin,
     PaperAppearance.plugin.mounted(
       features: ["paper-appearance"], realmRelativeFeatures: ["appearance.paper"]),

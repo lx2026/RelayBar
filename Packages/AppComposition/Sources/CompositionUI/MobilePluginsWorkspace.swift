@@ -59,7 +59,7 @@ public struct MobilePluginsWorkspace: View {
                                 }
                             }
                             FeatureRelations(composer: composer, nodes: [node],
-                                             unloads: plugin == nil ? nil : composer.dependents(of: node.id), inspector: true, displayID: displayID)
+                                             unloads: plugin == nil ? nil : composer.alsoUnloads(withFeature: node.id), inspector: true, displayID: displayID)
                         }
                         .padding(16)
                     } else {
