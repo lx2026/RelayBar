@@ -2,6 +2,7 @@ import PreviewSupport
 import Composition
 import CryptoKit
 import Foundation
+import ReaderCore
 import OpenSSHTestServer
 import HouseStyle
 import MarkdownRendering
@@ -457,12 +458,24 @@ private struct FakeConnection: HostConnection {
     let doc = try await reader.open(DemoHost.image)
     #expect(doc.details["Prompt"]?.contains("poster") == true)
     let locations = core.runtime.contributions(Locations.self, realm: profile.realm)
-    let actions = core.runtime.contributions(FileActions.self, realm: profile.realm)
+    let actions = core.runtime.contributions(ReaderKeys.FileActions.self, realm: profile.realm)
     let sections = core.runtime.contributions(Sections.self, realm: profile.realm)
     let fav = try #require(actions.entries.first { $0.id == "favourite" })
     let places = prefs.value.places(for: profile.id).map(\.path)
-    try fav.perform(FileActionContext(path: doc.path), FileActionEffects(open: {}))
+    let shown = ViewerFile(id: doc.path, name: doc.title, kind: "image", place: .host(source: "", path: doc.path), size: 0,
+                           modified: nil, stamp: "")
+    try await fav.run(FileActionContext(scope: .row(shown), placement: .mobileFileMenu(order: 0), host: TestActionHost()))
     #expect(prefs.value.places(for: profile.id).map(\.path) == places + [doc.path])
+    // The actions sit where their placements say: the menu shows Unpin, now pinned, then Open; a tap on the row opens;
+    // the reader's bar has Pin alone, with its symbol.
+    let registry = FileActionRegistry(actions.entries)
+    let context = FileActionContext(scope: .row(shown), placement: .mobileFileMenu(order: 0), host: TestActionHost())
+    #expect(
+      registry.items(for: .mobileFileMenu(order: 0)).filter { $0.action.isVisible(context) }.map { $0.action.title(context) }
+        == ["Unpin", "Open"])
+    #expect(registry.items(for: .mobileRow).map(\.action.id) == ["open"])
+    #expect(registry.items(for: .mobileReaderBar(order: 0)).map(\.action.id) == ["favourite"])
+    #expect(fav.symbol?(context) == "pin.fill")
     #expect(
       sections.entries.sorted { $0.order < $1.order }.map(\.id) == [
         "continue", "places", "recent", "services",
@@ -702,4 +715,19 @@ private struct Build44Preferences: Encodable {
   #expect(prefs.pinnedServices == [:] && prefs.serviceTitles == [:] && prefs.localhostChoices == [:])
   #expect(prefs.prompts == [:] && prefs.destinations == [:] && prefs.certificates == [:])
   #expect(prefs.pluginSettings.scopes(PromptSearchSettings.self).isEmpty)
+}
+
+/// A file action host that does nothing but answer no.
+@MainActor final class TestActionHost: FileActionHost {
+  var targets: [ViewerFile] = []
+  var shownFile: ViewerFile?
+  var session: (any ViewerSession)?
+  var isBusy = false
+  var coversLibrary = false
+  func confirm(_ question: ActionConfirmation) async -> Bool { false }
+  func report(_ error: Error) {}
+  func open(_ target: FileActionContext.Target) {}
+  func show(_ file: ViewerFile, page: String) {}
+  func canRemove(_ target: FileActionContext.Target) -> Bool { false }
+  func remove(_ target: FileActionContext.Target, commit: @escaping @MainActor @Sendable () throws -> Void) {}
 }

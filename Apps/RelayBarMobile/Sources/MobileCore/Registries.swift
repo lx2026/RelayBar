@@ -1,6 +1,7 @@
 import Combine
 import Composition
 import Foundation
+import ReaderCore
 import SwiftUI
 
 @MainActor package protocol WorkspaceViews {
@@ -24,60 +25,6 @@ package struct HomeSection: Identifiable {
   package let id: String
   package let order: Int
   package let render: @MainActor (any WorkspaceViews) -> AnyView
-}
-/// The file a file action is offered for, as the screen showing it knows it.
-package struct FileActionContext {
-  package let path: String
-  package var isDirectory = false
-  package var isHome = false
-  package var isPinned = false
-  package var canRemove = false
-  package init(path: String, isDirectory: Bool = false, isHome: Bool = false, isPinned: Bool = false,
-               canRemove: Bool = false) {
-    self.path = path
-    self.isDirectory = isDirectory
-    self.isHome = isHome
-    self.isPinned = isPinned
-    self.canRemove = canRemove
-  }
-}
-
-/// What a screen lets a file action do beyond its own work: open the file, open the log view, or ask first and run
-/// the given step once the person agrees.
-package struct FileActionEffects {
-  package let open: () -> Void
-  package var follow: () -> Void = {}
-  package var confirm: (@escaping @MainActor () throws -> Void) -> Void = { _ in }
-  package init(open: @escaping () -> Void, follow: @escaping () -> Void = {},
-               confirm: @escaping (@escaping @MainActor () throws -> Void) -> Void = { _ in }) {
-    self.open = open
-    self.follow = follow
-    self.confirm = confirm
-  }
-}
-
-/// One thing a person can do to a file, given by the feature that does it: whether it is offered for a file and
-/// what its button reads, the symbol of its button over an image, and what a tap does.
-package struct FileAction: Identifiable {
-  package let id: String
-  /// The button's title for this file; nil when the action is not offered for it.
-  package let title: @MainActor (FileActionContext) -> String?
-  /// The symbol of its button over an image on show; nil when it has none there.
-  package var symbol: (@MainActor (FileActionContext) -> String)?
-  package var isDestructive = false
-  /// Whether a tap on the file's row runs it.
-  package var isPrimary = false
-  package let perform: @MainActor (FileActionContext, FileActionEffects) throws -> Void
-  package init(id: String, title: @escaping @MainActor (FileActionContext) -> String?,
-               symbol: (@MainActor (FileActionContext) -> String)? = nil, isDestructive: Bool = false,
-               isPrimary: Bool = false, perform: @escaping @MainActor (FileActionContext, FileActionEffects) throws -> Void) {
-    self.id = id
-    self.title = title
-    self.symbol = symbol
-    self.isDestructive = isDestructive
-    self.isPrimary = isPrimary
-    self.perform = perform
-  }
 }
 package struct LocationResolver: Identifiable {
   package let id: String
@@ -120,7 +67,7 @@ package enum ThumbnailLimit: ServiceKey { package typealias Value = Int }
 struct BuiltInEntries: Feature {
   @Contribute(Pages.self) var pages
   @Contribute(Sections.self) var sections
-  @Contribute(FileActions.self) var actions
+  @Contribute(ReaderKeys.FileActions.self) var actions
   @Contribute(Locations.self) var locations
   func run(_ context: FeatureContext) async throws {
     try pages.add(.init(id: "home") { view, _ in view.home() })
@@ -134,9 +81,14 @@ struct BuiltInEntries: Feature {
     try sections.add(.init(id: "places", order: 1) { $0.places() })
     try sections.add(.init(id: "recent", order: 3) { $0.recent() })
     try sections.add(.init(id: "services", order: 4) { $0.services() })
-    try actions.add(.init(id: "open", title: { $0.isDirectory ? "Open Folder" : "Open" }, isPrimary: true) { _, effects in
-      effects.open()
-    })
+    // A tap on a row opens it; the row's menu offers the same.
+    try actions.add(
+      FileActionContribution(
+        id: "open", placements: [.mobileRow, .mobileFileMenu(order: 0)],
+        title: { $0.target?.isFolder == true ? "Open Folder" : "Open" }, isVisible: { $0.target != nil }
+      ) { action in
+        if let target = action.target { action.host.open(target) }
+      })
     try locations.add(
       .init(id: "host") { input in
         guard !input.isEmpty, UInt16(input) == nil, !input.contains("/"),
@@ -150,16 +102,26 @@ struct BuiltInEntries: Feature {
 
 struct FavouritesFeature: Feature {
   let host: UUID
-  @Contribute(FileActions.self) var actions
+  @Contribute(ReaderKeys.FileActions.self) var actions
   @Need(Profiles.self) var preferences
   func run(_ context: FeatureContext) async throws {
-    let preferences = preferences
+    let preferences = preferences, host = host
+    let isPinned: @MainActor @Sendable (FileActionContext) -> Bool = { action in
+      guard let target = action.target else { return false }
+      return preferences.value.places(for: host).contains { $0.path == target.path }
+    }
+    // Offered for every file and folder but the host's home folder, in a row's menu and on the reader's bar.
     try actions.add(
-      .init(
-        id: "favourite", title: { $0.isHome ? nil : ($0.isPinned ? "Unpin" : "Pin") },
-        symbol: { $0.isPinned ? "pin.fill" : "pin" }
-      ) { file, _ in
-        try preferences.update { $0.togglePin(.init(path: file.path, directory: file.isDirectory), host: host) }
+      FileActionContribution(
+        id: "favourite", placements: [.mobileFileMenu(order: 0), .mobileReaderBar(order: 0)],
+        title: { isPinned($0) ? "Unpin" : "Pin" }, symbol: { isPinned($0) ? "pin.fill" : "pin" },
+        isVisible: { action in
+          guard let target = action.target else { return false }
+          return target.path != preferences.value.homeFolders?[host]
+        }
+      ) { action in
+        guard let target = action.target else { return }
+        try preferences.update { $0.togglePin(.init(path: target.path, directory: target.isFolder), host: host) }
       })
   }
 }

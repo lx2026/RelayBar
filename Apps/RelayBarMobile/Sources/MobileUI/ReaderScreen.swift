@@ -4,6 +4,7 @@ import HouseStyle
 import ImageIO
 import MarkdownRendering
 import MobileCore
+import ReaderCore
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -46,6 +47,7 @@ struct ReaderScreen: View {
   @Environment(\.galleryRows) var facts
   @State private var siblings: [String] = []
   @State private var position: String?
+  @StateObject private var questions = ActionQuestions()
   @Environment(\.padReader) private var pad
   @Environment(\.readerControls) private var controls
   @Environment(\.readerFocused) var focused
@@ -162,17 +164,19 @@ struct ReaderScreen: View {
             switch Self.barControl(doc) {
             case .pin:
               do {
-                Entries(registry: core.runtime.contributions(FileActions.self, realm: profile.realm)) { entries in
-                  let file = FileActionContext(
-                    path: path, isPinned: profiles.value.places(for: profile.id).contains { $0.path == path })
-                  ForEach(entries.filter { $0.symbol != nil && $0.title(file) != nil }) { action in
-                    IconButton(
-                      label: action.title(file) ?? "", symbol: action.symbol?(file) ?? "", circle: false
-                    ) {
-                      do { try action.perform(file, FileActionEffects(open: {})) } catch {
-                        self.error = error.localizedDescription
-                      }
-                    }.card(22)
+                Entries(registry: core.runtime.contributions(ReaderKeys.FileActions.self, realm: profile.realm)) { entries in
+                  // The file on show as its actions see it: Pin, on the bar, is the one that gives a symbol there.
+                  let host = MobileActionHost(
+                    shown: MobileActionHost.file(path, kinds: core.kinds, host: profile.id), questions: questions,
+                    failure: { self.error = $0 })
+                  let placement = FileActionPlacement.mobileReaderBar(order: 0)
+                  let context = FileActionContext(scope: .shown, placement: placement, host: host)
+                  ForEach(FileActionRegistry(entries).items(for: placement), id: \.action.id) { item in
+                    if item.action.isVisible(context), let symbol = item.action.symbol {
+                      IconButton(label: item.action.title(context), symbol: symbol(context), circle: false) {
+                        host.run(item.action, .shown, at: item.placement)
+                      }.card(22)
+                    }
                   }
                 }
               }
@@ -577,6 +581,7 @@ struct ReaderScreen: View {
         if case .failure(let error) = result { self.error = error.localizedDescription }
       }
       .sheet(isPresented: $sharing) { if let local { ActivitySheet(file: local) } }
+      .modifier(ActionQuestionDialog(questions: questions))
       .onDisappear {
         pdf.close()
         preparing?.cancel()

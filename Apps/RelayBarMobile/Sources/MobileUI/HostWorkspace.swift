@@ -4,6 +4,7 @@ import Composition
 import HouseStyle
 import ImageIO
 import MobileCore
+import ReaderCore
 import SwiftUI
 
 struct Route: Hashable, Codable {
@@ -572,7 +573,7 @@ struct HostWorkspace: View, WorkspaceViews {
       FolderScreen(
         workspace: self, path: path, homePath: homePath, files: files, reader: readerPort.value,
         limit: thumbnailLimit, history: visits,
-        actions: core.runtime.contributions(FileActions.self, realm: profile.realm)
+        actions: core.runtime.contributions(ReaderKeys.FileActions.self, realm: profile.realm)
       ) { push(fresh($0)) })
   }
   func log(_ path: String) -> AnyView {

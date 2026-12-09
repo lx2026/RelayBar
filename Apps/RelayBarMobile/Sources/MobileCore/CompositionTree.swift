@@ -28,11 +28,10 @@ struct PreviewFormatsFeature: Feature {
   func run(_ context: FeatureContext) async throws { registry.set(FilePreviewRegistry(formats)) }
 }
 package enum Demand: ServiceKey { package typealias Value = SceneDemand }
-/// What features give a host's workspace: its page kinds, start sections, file actions and the places typed text can
-/// go. A host's realm sees its own first, then the app's.
+/// What features give a host's workspace: its page kinds, start sections and the places typed text can go. Its file
+/// actions are ReaderCore's `ReaderKeys.FileActions`, as on the Mac. A host's realm sees its own first, then the app's.
 package enum Pages: ContributionKey { package typealias Entry = PageKind }
 package enum Sections: ContributionKey { package typealias Entry = HomeSection }
-package enum FileActions: ContributionKey { package typealias Entry = FileAction }
 package enum Locations: ContributionKey { package typealias Entry = LocationResolver }
 
 package enum Location: Equatable {
@@ -447,7 +446,7 @@ struct ReaderFeature: Feature {
             PaperSurface.self, NetworkAccess.self, Pages.self, Formats.self, PreviewFormats.self, HTMLScripts.self,
             Session.self, SessionFiles.self, FileSearch.self, Files.self, Readers.self,
             AuthenticationPort.self, Sections.self, MoreImageFormats.self, TablePreview.self, DataSaving.self,
-            Locations.self, FileActions.self, ThumbnailLimit.self, DocumentObservers.self,
+            Locations.self, ReaderKeys.FileActions.self, ThumbnailLimit.self, DocumentObservers.self,
             WebRoutes.self, WebUpstream.self, PinnedServices.self, ServiceLabellers.self,
           ]
         ) {

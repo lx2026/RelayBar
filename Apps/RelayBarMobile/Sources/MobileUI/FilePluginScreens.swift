@@ -1,6 +1,7 @@
 import Composition
 import HouseStyle
 import MobileCore
+import ReaderCore
 import SwiftUI
 
 struct DeletePanel: View {
@@ -93,23 +94,97 @@ struct LogContent: View {
   }
 }
 
+/// A screen's side of ReaderCore's `FileActionHost` for the file or folder its actions are for: what opening, following
+/// and removing do there, and how it asks.
+@MainActor final class MobileActionHost: FileActionHost {
+  var targets: [ViewerFile] { shownFile.map { [$0] } ?? [] }
+  let shownFile: ViewerFile?
+  var session: (any ViewerSession)? { nil }
+  var isBusy: Bool { false }
+  var coversLibrary: Bool { false }
+  private let opens: (FileActionContext.Target) -> Void
+  private let shows: (ViewerFile, String) -> Void
+  private let removal: ((FileActionContext.Target, @escaping @MainActor @Sendable () throws -> Void) -> Void)?
+  private let questions: ActionQuestions
+  private let failure: (String) -> Void
+  init(shown: ViewerFile? = nil, questions: ActionQuestions, open: @escaping (FileActionContext.Target) -> Void = { _ in },
+       show: @escaping (ViewerFile, String) -> Void = { _, _ in },
+       remove: ((FileActionContext.Target, @escaping @MainActor @Sendable () throws -> Void) -> Void)? = nil,
+       failure: @escaping (String) -> Void) {
+    shownFile = shown; self.questions = questions; opens = open; shows = show; removal = remove; self.failure = failure
+  }
+  func confirm(_ question: ActionConfirmation) async -> Bool { await questions.ask(question) }
+  func report(_ error: Error) { failure(error.localizedDescription) }
+  func open(_ target: FileActionContext.Target) { opens(target) }
+  func show(_ file: ViewerFile, page: String) { shows(file, page) }
+  func canRemove(_ target: FileActionContext.Target) -> Bool { removal != nil }
+  func remove(_ target: FileActionContext.Target, commit: @escaping @MainActor @Sendable () throws -> Void) {
+    removal?(target, commit)
+  }
+
+  /// Runs `action` as a person chose it at `placement`, reporting what goes wrong.
+  func run(_ action: FileActionContribution, _ scope: FileActionContext.Scope, at placement: FileActionPlacement) {
+    let context = FileActionContext(scope: scope, placement: placement, host: self)
+    Task { @MainActor in
+      do { try await action.run(context) } catch { report(error) }
+    }
+  }
+
+  /// A file of a host as an action sees it.
+  static func file(_ path: String, kinds: KindCatalog, host: UUID, size: UInt64? = nil, modified: UInt32? = nil) -> ViewerFile {
+    let name = (path as NSString).lastPathComponent
+    return ViewerFile(
+      id: path, name: name, kind: kinds.facts(forName: name).id, place: .host(source: host.uuidString, path: path),
+      size: Int64(clamping: size ?? 0), modified: modified.map { Date(timeIntervalSince1970: TimeInterval($0)) },
+      stamp: "\(size ?? 0)|\(modified ?? 0)")
+  }
+}
+
+/// The question an action asks before it goes on, shown as a confirmation dialog.
+@MainActor final class ActionQuestions: ObservableObject {
+  @Published var question: ActionConfirmation?
+  private var answer: CheckedContinuation<Bool, Never>?
+  func ask(_ question: ActionConfirmation) async -> Bool {
+    answer?.resume(returning: false)
+    self.question = question
+    return await withCheckedContinuation { answer = $0 }
+  }
+  func reply(_ yes: Bool) {
+    question = nil
+    answer?.resume(returning: yes)
+    answer = nil
+  }
+}
+struct ActionQuestionDialog: ViewModifier {
+  @ObservedObject var questions: ActionQuestions
+  func body(content: Content) -> some View {
+    content.confirmationDialog(
+      questions.question?.title ?? "",
+      isPresented: Binding(get: { questions.question != nil }, set: { if !$0 { questions.reply(false) } }),
+      titleVisibility: .visible, presenting: questions.question
+    ) { question in
+      Button(question.confirm, role: question.isDestructive ? .destructive : nil) { questions.reply(true) }
+      Button("Cancel", role: .cancel) { questions.reply(false) }
+    } message: { question in
+      if !question.message.isEmpty { Text(question.message) }
+    }
+  }
+}
+
+/// The file actions a row's menu offers, in order.
 struct FileActionButtons: View {
-  let workspace: HostWorkspace
-  let registry: Contributions<FileAction>
-  let row: FileRow
-  let path: String
-  let effects: FileActionEffects
-  let failure: (String) -> Void
+  let registry: Contributions<FileActionContribution>
+  let scope: FileActionContext.Scope
+  let host: MobileActionHost
   var body: some View {
     Entries(registry: registry) { entries in
-      let file = FileActionContext(
-        path: path, isDirectory: row.stamp.directory, isHome: path == workspace.homePath,
-        isPinned: workspace.pinned.contains { $0.path == path }, canRemove: row.remove != nil)
-      ForEach(entries) { action in
-        if let title = action.title(file) {
-          Button(title, role: action.isDestructive ? .destructive : nil) {
-            do { try action.perform(file, effects) } catch { failure(error.localizedDescription) }
-          }
+      let placement = FileActionPlacement.mobileFileMenu(order: 0)
+      let context = FileActionContext(scope: scope, placement: placement, host: host)
+      ForEach(FileActionRegistry(entries).items(for: placement), id: \.action.id) { item in
+        if item.action.isVisible(context) {
+          Button(item.action.title(context), role: item.action.role == .destructive ? .destructive : nil) {
+            host.run(item.action, scope, at: item.placement)
+          }.disabled(!item.action.isEnabled(context))
         }
       }
     }

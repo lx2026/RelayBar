@@ -240,6 +240,10 @@ final class ContractAdapterTests: XCTestCase {
     var asked: [ActionConfirmation] = []
     func confirm(_ question: ActionConfirmation) async -> Bool { asked.append(question); return answers.isEmpty ? false : answers.removeFirst() }
     func report(_ error: Error) {}
+    func open(_ target: FileActionContext.Target) {}
+    func show(_ file: ViewerFile, page: String) {}
+    func canRemove(_ target: FileActionContext.Target) -> Bool { false }
+    func remove(_ target: FileActionContext.Target, commit: @escaping @MainActor @Sendable () throws -> Void) {}
   }
 
   func testCommentsIsAPageToolWithItsOwnViews() throws {

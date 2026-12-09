@@ -23,6 +23,8 @@ public enum FileActionPlacement: Hashable, Sendable {
     case mobileReaderMenu(order: Int)
     /// Mobile's reader bar, such as Pin on an image.
     case mobileReaderBar(order: Int)
+    /// A tap on a file's or a folder's row on mobile, which runs the first action placed here.
+    case mobileRow
 
     /// The order within its place; nil for a viewer key.
     public var order: Int? {
@@ -30,7 +32,7 @@ public enum FileActionPlacement: Hashable, Sendable {
         case .menu(_, _, let order), .toolbar(let order), .more(let order), .rowMenu(let order, _),
              .libraryMenu(let order, _), .mobileFileMenu(let order), .mobileReaderMenu(let order),
              .mobileReaderBar(let order): order
-        case .viewerKey: nil
+        case .viewerKey, .mobileRow: nil
         }
     }
 
@@ -46,6 +48,7 @@ public enum FileActionPlacement: Hashable, Sendable {
         case .mobileFileMenu: "mobileFileMenu"
         case .mobileReaderMenu: "mobileReaderMenu"
         case .mobileReaderBar: "mobileReaderBar"
+        case .mobileRow: "mobileRow"
         }
     }
 }
@@ -141,6 +144,32 @@ public struct ActionConfirmation: Hashable, Sendable {
 
     /// Asks the person, in the app's own way, and answers true to go on.
     public func confirm(_ question: ActionConfirmation) async -> Bool { await host.confirm(question) }
+
+    /// The one file or folder the action is for: a row's, a folder's, or the file on show; nil for a selection or the
+    /// library.
+    public var target: Target? {
+        switch scope {
+        case .row(let file): .file(file)
+        case .folder(let path): .folder(path)
+        case .shown: host.shownFile.map(Target.file)
+        case .selection, .library: nil
+        }
+    }
+    public enum Target {
+        case file(ViewerFile)
+        case folder(String)
+        /// Where it is: the path within its library on this Mac, or on its host.
+        public var path: String {
+            switch self {
+            case .folder(let path): path
+            case .file(let file):
+                switch file.place {
+                case .local(_, _, let path), .host(_, let path): path
+                }
+            }
+        }
+        public var isFolder: Bool { if case .folder = self { true } else { false } }
+    }
 }
 
 /// The viewer sessions of one kind of viewer that are open, typed: the viewer's feature registers each session it
@@ -176,6 +205,15 @@ public struct ActionConfirmation: Hashable, Sendable {
     /// Asks the person, in the app's own way: an alert on the Mac, a confirmation dialog on mobile.
     func confirm(_ question: ActionConfirmation) async -> Bool
     func report(_ error: Error)
+    /// Opens what an action is for as a tap on it would: a file in its viewer, a folder's listing.
+    func open(_ target: FileActionContext.Target)
+    /// Shows a file in another page the app has under `page`, such as mobile's page that follows a growing log.
+    func show(_ file: ViewerFile, page: String)
+    /// Whether the place can remove what an action is for.
+    func canRemove(_ target: FileActionContext.Target) -> Bool
+    /// Removes it in the app's own way once the person agrees; mobile asks, then gives five seconds to undo. `commit`
+    /// runs once they agree and before anything is removed, and an error from it stops the removal.
+    func remove(_ target: FileActionContext.Target, commit: @escaping @MainActor @Sendable () throws -> Void)
 }
 
 /// Collects the file actions and answers each place's items in order.

@@ -1,5 +1,6 @@
 import Composition
 import Foundation
+import ReaderCore
 import RelayTransport
 
 package let logPlugin = PluginDescriptor(
@@ -17,24 +18,36 @@ package func canFollow(_ path: String) -> Bool {
     || ["out", "err", "text", "md", "json", "csv", "tsv"].contains(ext)
 }
 struct DeleteFeature: Feature {
-  @Contribute(FileActions.self) var actions
+  @Contribute(ReaderKeys.FileActions.self) var actions
   @Need(Files.self) var files
   func run(_ context: FeatureContext) async throws {
+    // The screen asks first and gives five seconds to undo; the feature's own step runs once the person agrees, so a
+    // plugin turned off in the meantime removes nothing.
     try actions.add(
-      .init(id: "delete", title: { $0.canRemove ? "Delete…" : nil }, isDestructive: true) { _, effects in
-        effects.confirm { try context.checkActive() }
+      FileActionContribution(
+        id: "delete", placements: [.mobileFileMenu(order: 0)], role: .destructive, title: { _ in "Delete…" },
+        isVisible: { action in action.target.map { action.host.canRemove($0) } ?? false }
+      ) { action in
+        guard let target = action.target else { return }
+        action.host.remove(target) { try context.checkActive() }
       })
   }
 }
 struct LogFeature: Feature {
-  @Contribute(FileActions.self) var actions
+  @Contribute(ReaderKeys.FileActions.self) var actions
   @Contribute(Pages.self) var pages
   func run(_ context: FeatureContext) async throws {
     try pages.add(.init(id: "log") { view, path in view.log(path) })
     try actions.add(
-      .init(id: "follow", title: { !$0.isDirectory && canFollow($0.path) ? "Follow log" : nil }) { _, effects in
+      FileActionContribution(
+        id: "follow", placements: [.mobileFileMenu(order: 0)], title: { _ in "Follow log" },
+        isVisible: { action in
+          guard case .file(let file)? = action.target else { return false }
+          return canFollow(FileActionContext.Target.file(file).path)
+        }
+      ) { action in
         try context.checkActive()
-        effects.follow()
+        if case .file(let file)? = action.target { action.host.show(file, page: "log") }
       })
   }
 }

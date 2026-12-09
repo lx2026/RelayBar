@@ -4,6 +4,7 @@ import DocumentReview
 import HouseStyle
 import ImageIO
 import MobileCore
+import ReaderCore
 import SwiftUI
 
 func imageFile(_ path: String, extended: Bool = true) -> Bool {
@@ -157,13 +158,14 @@ struct FolderScreen: View {
   let reader: Reader?
   let limit: Int
   let history: [Visit]
-  let actions: Contributions<FileAction>?
+  let actions: Contributions<FileActionContribution>?
   let open: (Route) -> Void
   @State var rows: [FileRow] = []
   /// Why the folder did not open; Retry, Unpin for a pinned folder, and Dismiss sit beside it (Task 117).
   @State var failure: String?
   @State private var attempt = 0
   @State private var deletion: RemovalTarget?
+  @StateObject private var questions = ActionQuestions()
   private var order: FolderOrder {
     workspace.profiles.value.folderOrder?[workspace.profile.id] ?? .modified
   }
@@ -253,6 +255,7 @@ struct FolderScreen: View {
         target: $deletion, completed: { id in rows.removeAll { $0.id == id } },
         failure: { message = $0 })
     )
+    .modifier(ActionQuestionDialog(questions: questions))
     .background(HouseColor.paper).task(id: "\(files.generation)-\(reader?.extendedImages ?? true)-\(attempt)") {
       do {
         if !snapshot, let service = files.value {
@@ -473,12 +476,16 @@ struct FolderScreen: View {
     let route =
       row.stamp.directory
       ? Route.folder(child) : Route(kind: imageFile(child, extended: reader?.extendedImages ?? true) ? "image" : "document", path: child)
-    func run(_ action: FileAction) {
-      let file = FileActionContext(path: child, isDirectory: row.stamp.directory)
-      do { try action.perform(file, FileActionEffects(open: { open(route) })) } catch {
-        message = error.localizedDescription
-      }
-    }
+    // The row as its file actions see it, with what opening, following and removing do from this screen.
+    let scope: FileActionContext.Scope =
+      row.stamp.directory
+      ? .folder(child)
+      : .row(MobileActionHost.file(child, kinds: workspace.core.kinds, host: workspace.profile.id,
+                                   size: row.stamp.size, modified: row.stamp.modified))
+    let host = MobileActionHost(
+      questions: questions, open: { _ in open(route) }, show: { _, page in open(.init(kind: page, path: child)) },
+      remove: row.remove == nil ? nil : { _, commit in deletion = .init(path: child, commit: commit, row: row) },
+      failure: { message = $0 })
     return FolderLine(
       row: row, child: child, cards: cards, saver: saver, visit: visit(row), reader: reader,
       limit: limit, files: files.value
@@ -488,18 +495,15 @@ struct FolderScreen: View {
           (path as NSString).appendingPathComponent($0.name)
         }
       }
-      if let action = actions?.entries.first(where: \.isPrimary) { run(action) }
+      if let actions, let tap = FileActionRegistry(actions.entries).items(for: .mobileRow).first {
+        host.run(tap.action, scope, at: tap.placement)
+      }
     }.contextMenu {
       ForEach(row.companions, id: \.self) { name in
         Button("Open " + name) { open(.document((path as NSString).appendingPathComponent(name))) }
       }
       if let actions {
-        FileActionButtons(
-          workspace: workspace, registry: actions, row: row, path: child,
-          effects: FileActionEffects(
-            open: { open(route) }, follow: { open(.init(kind: "log", path: child)) },
-            confirm: { deletion = .init(path: child, commit: $0, row: row) }),
-          failure: { message = $0 })
+        FileActionButtons(registry: actions, scope: scope, host: host)
       }
     }
   }
