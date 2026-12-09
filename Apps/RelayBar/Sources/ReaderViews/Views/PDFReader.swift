@@ -122,6 +122,8 @@ enum PDFRail { case none, details, outline }
 /// What the PDF viewer has on show: the PDF read, its outline and find, the page being read, or why it failed.
 @MainActor final class PDFReaderModel: ObservableObject {
   static let failureTitle = "Can’t display this PDF"
+  /// The longest a PDF read waits for its first page to be drawn before it says it is ready.
+  static let drawWait = Duration.milliseconds(Int(Motion.spinnerDelay * 1000))
   /// The file whose PDF is on show (by `fileStamp`), and the one last loaded or failed.
   @Published private(set) var shown: String?
   @Published private(set) var loaded: String?
@@ -149,6 +151,9 @@ enum PDFRail { case none, details, outline }
   }
 
   deinit { if let pageObserver { NotificationCenter.default.removeObserver(pageObserver) } }
+
+  /// The PDF on show, read.
+  var reading: PDFReading? { finder?.reading }
 
   /// The outline row of the page being read: the last that starts on it or before it.
   var activeEntry: Int? { outline.lastIndex { $0.page <= page } }
@@ -179,6 +184,12 @@ enum PDFRail { case none, details, outline }
       if place == nil { page = 0 }
       shown = id; loaded = id; failure = nil; shownFile = photo.id
       find.show(viewer: finder)
+      // Ready once PDFKit has drawn the page on show, or after the spinner's wait at most, so the PDF before, or the
+      // viewer before, never gives way to blank paper (Task 119).
+      if let first = view.currentPage ?? reading.document.page(at: 0) {
+        _ = await reading.waitUntilDrawn(first, timeout: Self.drawWait)
+      }
+      guard !Task.isCancelled else { return }
       swap.show(id, ready: true)
       dropOutgoing()
       old?.invalidate()

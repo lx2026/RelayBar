@@ -193,7 +193,10 @@ final class PDFViewerTests: XCTestCase {
     let first = try XCTUnwrap(listing.files.first { $0.name == "First.pdf" })
     let second = try XCTUnwrap(listing.files.first { $0.name == "Second.pdf" })
     let model = PDFReaderModel()
-    model.view.frame = NSRect(x: 0, y: 0, width: 600, height: 800)
+    let window = QuietWindow(size: NSSize(width: 600, height: 800))
+    window.contentView = model.view
+    window.orderInOffscreen()
+    defer { window.orderOut(nil); window.contentView = nil }
     let find = DocumentFind(web: WKWebView())
     find.open()
     find.setQuery("harbour")
@@ -217,6 +220,8 @@ final class PDFViewerTests: XCTestCase {
     await loading.value
     XCTAssertEqual(model.shownFile, second.id)
     XCTAssertEqual(model.swap.phase, .shown)
+    let shownPage = try XCTUnwrap(model.view.currentPage)
+    XCTAssertEqual(model.reading?.isDrawn(shownPage), true, "ready only once the page on show is drawn")
     try await waitUntil(seconds: 5, failing: "the next PDF's matches are counted") { find.count != nil }
     XCTAssertEqual(find.count, 5, "find takes the next PDF with the query kept")
     XCTAssertEqual(model.view.document?.page(at: 0)?.string?.hasPrefix("Weather"), true)

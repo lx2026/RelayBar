@@ -1,3 +1,4 @@
+import AppKit
 import CompositionFixtures
 import PDFKit
 import XCTest
@@ -98,6 +99,27 @@ final class PDFReadingTests: XCTestCase {
     find.cancel()
     try await Task.sleep(for: .seconds(2))
     XCTAssertEqual(replies, [])
+  }
+
+  /// A viewer can wait until PDFKit has drawn the page on show: in a view, in a hidden window, it is drawn; with no
+  /// view it never is, and the wait ends at its bound.
+  @MainActor func testAViewerKnowsWhenThePageOnShowIsDrawn() async throws {
+    let reading = try PDFReading(data: PDFFixtures.make())
+    let first = try XCTUnwrap(reading.document.page(at: 0))
+    XCTAssertFalse(reading.isDrawn(first))
+    let started = ContinuousClock.now
+    let unseen = await reading.waitUntilDrawn(first, timeout: .milliseconds(150))
+    XCTAssertFalse(unseen, "with no view the page is not drawn")
+    XCTAssertGreaterThanOrEqual(ContinuousClock.now - started, .milliseconds(150))
+    let view = PDFView(frame: NSRect(x: 0, y: 0, width: 700, height: 600))
+    view.autoScales = true
+    let window = QuietWindow(size: NSSize(width: 700, height: 600))
+    window.contentView = view
+    window.orderInOffscreen()
+    defer { window.orderOut(nil); window.contentView = nil }
+    view.document = reading.document
+    let drawn = await reading.waitUntilDrawn(first, timeout: .seconds(5))
+    XCTAssertTrue(drawn, "the first page is drawn in the view")
   }
 
   func testALockedPDFIsNamedAndADamagedOneIsNot() throws {

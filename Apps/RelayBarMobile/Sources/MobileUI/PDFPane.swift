@@ -18,9 +18,17 @@ struct PDFPane: View {
     if let failure = model.failure {
       Text(failure).padding(20).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .onAppear(perform: shown)
-    } else if model.reading != nil {
+    } else if let reading = model.reading {
       #if os(iOS)
-        PDFPages(model: model, form: form, follow: follow).onAppear(perform: shown)
+        PDFPages(model: model, form: form, follow: follow)
+          // Ready once PDFKit has drawn the first page, or after the spinner's wait at most, so the file before
+          // never gives way to blank paper (Task 119).
+          .task(id: ObjectIdentifier(reading)) {
+            if let first = reading.document.page(at: 0) {
+              _ = await reading.waitUntilDrawn(first, timeout: .milliseconds(Int(Motion.spinnerDelay * 1000)))
+            }
+            if !Task.isCancelled { shown() }
+          }
       #else
         PDFPictures(model: model).onAppear(perform: shown)
       #endif

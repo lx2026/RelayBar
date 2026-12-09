@@ -48,12 +48,12 @@ public final class PDFReading {
   public var current: PDFSelection? { position > 0 && position <= matches.count ? matches[position - 1] : nil }
 
   public convenience init(url: URL) throws {
-    guard let document = PDFDocument(url: url) else { throw PDFReadingFailure.damaged }
+    guard let document = ReadingDocument(url: url) else { throw PDFReadingFailure.damaged }
     try self.init(document, text: PDFTextIndex(url: url))
   }
 
   public convenience init(data: Data) throws {
-    guard let document = PDFDocument(data: data) else { throw PDFReadingFailure.damaged }
+    guard let document = ReadingDocument(data: data) else { throw PDFReadingFailure.damaged }
     try self.init(document, text: PDFTextIndex(data: data))
   }
 
@@ -70,6 +70,22 @@ public final class PDFReading {
   public func text(page index: Int) -> String {
     guard index >= 0, index < document.pageCount else { return "" }
     return document.page(at: index)?.string ?? ""
+  }
+
+  /// True once PDFKit has drawn some of `page` for a view: the page on show is then more than blank paper.
+  public func isDrawn(_ page: PDFPage) -> Bool {
+    (document as? ReadingDocument)?.drawn.contains(page) ?? true
+  }
+
+  /// Waits until PDFKit has drawn some of `page` for a view, or `timeout` has passed; true when it was drawn. A viewer
+  /// calls itself ready only then, so the file before never gives way to blank paper (Task 119).
+  @MainActor public func waitUntilDrawn(_ page: PDFPage, timeout: Duration) async -> Bool {
+    let deadline = ContinuousClock.now + timeout
+    while !isDrawn(page) {
+      guard ContinuousClock.now < deadline, !Task.isCancelled else { return false }
+      try? await Task.sleep(for: .milliseconds(4))
+    }
+    return true
   }
 
   /// The first page drawn on white, its longer side at most `maxPixels`.
@@ -197,6 +213,33 @@ public final class PDFReading {
     walk(root, level: 1)
     return result
   }
+}
+
+/// A PDF document whose pages say when PDFKit first draws them for a view, which it does off the main thread in tiles.
+final class ReadingDocument: PDFDocument, PDFDocumentDelegate {
+  let drawn = DrawnPages()
+
+  override init() { super.init(); delegate = self }
+  override init?(data: Data) { super.init(data: data); delegate = self }
+  override init?(url: URL) { super.init(url: url); delegate = self }
+
+  func classForPage() -> AnyClass { ReportingPage.self }
+}
+
+/// A page that notes the first time it is drawn.
+final class ReportingPage: PDFPage {
+  override func draw(with box: PDFDisplayBox, to context: CGContext) {
+    super.draw(with: box, to: context)
+    (document as? ReadingDocument)?.drawn.insert(self)
+  }
+}
+
+/// The pages drawn so far, by identity, from whichever thread PDFKit draws on.
+final class DrawnPages: @unchecked Sendable {
+  private let lock = NSLock()
+  private var pages = Set<ObjectIdentifier>()
+  func insert(_ page: PDFPage) { lock.withLock { _ = pages.insert(ObjectIdentifier(page)) } }
+  func contains(_ page: PDFPage) -> Bool { lock.withLock { pages.contains(ObjectIdentifier(page)) } }
 }
 
 /// One match of a find: its page from 0 and its place in that page's text.
