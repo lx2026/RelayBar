@@ -8,7 +8,9 @@ extension Plugin {
     /// that kind's limit; it renders only if its bytes are within `StructuredPreview.limit` and the page accepts them,
     /// else it reads as text, as it does while the node is down. With that kind off in Settings it has no preview.
     public static let notebookPreview = SharedPlugins.notebookPreview.adding(
-        declares: PreviewFileTypes.notebook.sorted().map { .declare(ReaderDeclarations.Rendered.self, $0, needs: "preview.notebook") },
+        declares: PreviewFileTypes.notebook.sorted().map {
+            .declare(ReaderDeclarations.Rendered.self, $0, needs: "preview.notebook").worded(PreviewPlugins.notebookEffect)
+        },
         nodes: [
             .at(MacReaderSites.Formats.self) { _ in
                 FeatureNode("preview.notebook") { StructuredPreviewPlugin(id: PreviewPlugins.notebook.id, extensions: PreviewFileTypes.notebook) }

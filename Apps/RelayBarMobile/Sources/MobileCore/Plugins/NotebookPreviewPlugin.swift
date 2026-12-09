@@ -7,7 +7,8 @@ extension Plugin {
   /// node that renders it. Off for a host, a notebook there has no preview; with the node down it still lists as a
   /// notebook and does not open, as it did when the plugin was on and its node failed.
   package static let notebookPreview = SharedPlugins.notebookPreview.adding(
-    declares: BuiltInKinds.notebookExtension.declarations(kindsNeed: "preview.notebook"),
+    declares: BuiltInKinds.notebookExtension.declarations(kindsNeed: "preview.notebook")
+      .map { $0.worded(PreviewPlugins.notebookEffect) },
     parts: [BuiltInKinds.notebookExtension],
     nodes: [.at(MobileSites.AppFormats.self, format), .at(MobileSites.HostFormats.self, format)])
 
