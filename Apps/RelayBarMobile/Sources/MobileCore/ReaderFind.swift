@@ -44,6 +44,16 @@ import WebKit
     applyQuery()
   }
 
+  /// Lets go of the viewer on show, as after a file that could not be shown: the bar keeps its query and counts
+  /// nothing.
+  package func detach() {
+    web = nil
+    viewer = nil
+    revision += 1
+    position = 0
+    count = 0
+  }
+
   private func applyQuery() {
     position = 0
     count = 0

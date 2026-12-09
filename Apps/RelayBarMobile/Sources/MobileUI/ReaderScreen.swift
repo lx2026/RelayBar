@@ -373,8 +373,7 @@ struct ReaderScreen: View {
                 ).shadow(radius: 6).padding(12)
               }
             }
-          }.onAppear { pdf.load(doc, find: find) }
-            .onChange(of: doc.id) { pdf.load(doc, find: find) }
+          }.task(id: doc.id) { await pdf.load(doc, find: find) }
         case .page:
           if doc.isHTML && !source {
             let allowed =

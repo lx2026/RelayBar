@@ -542,7 +542,7 @@
                               ("PDFTooLarge", large)] {
             let model = ReaderPDF()
             let find = ReaderFind()
-            if name != "PDFTooLarge" { model.load(doc, find: find) }
+            if name != "PDFTooLarge" { await model.load(doc, find: find) }
             if name == "PDFFind" {
               find.presented = true
               find.query = "harbour"

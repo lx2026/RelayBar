@@ -92,7 +92,7 @@ private struct PDFConnection: HostConnection {
     #expect(doc.viewer == .pdf && doc.file.data == remote.files[PDFFiles.report])
     let model = ReaderPDF()
     let find = ReaderFind()
-    model.load(doc, find: find)
+    await model.load(doc, find: find)
     #expect(model.failure == nil && model.pageCount == 3 && model.pageLabel == "Page 1 of 3")
     #expect(model.outline.map(\.title) == ["Harbour report", "Tides", "Weather"])
     #expect(model.outline.map(\.level) == [1, 2, 1])
@@ -117,7 +117,7 @@ private struct PDFConnection: HostConnection {
 
     let locked = try await reader.open(PDFFiles.locked)
     let lockedModel = ReaderPDF()
-    lockedModel.load(locked, find: ReaderFind())
+    await lockedModel.load(locked, find: ReaderFind())
     #expect(lockedModel.failure == "This PDF is protected by a password." && lockedModel.reading == nil)
 
     demand.show(nil, in: screen)
@@ -125,7 +125,7 @@ private struct PDFConnection: HostConnection {
     let offline = try #require(try await core.savedDocument(PDFFiles.report, profile: profile))
     #expect(offline.viewer == .pdf && offline.file.data == doc.file.data, "a saved PDF opens offline")
     let damaged = ReaderPDF()
-    damaged.load(
+    await damaged.load(
       ReadDocument(path: "/papers/broken.pdf", format: .pdf,
                    file: .init(stamp: .init(directory: false), data: Data("not a pdf".utf8), date: Date()),
                    title: "broken.pdf"),
@@ -154,7 +154,7 @@ private struct PDFConnection: HostConnection {
 @Test @MainActor func aPDFReadAgainAfterItChangesKeepsItsPlace() async throws {
   let model = ReaderPDF()
   let find = ReaderFind()
-  model.load(ReaderPDF.document(path: "/papers/report.pdf", data: PDFFixtures.make()), find: find)
+  await model.load(ReaderPDF.document(path: "/papers/report.pdf", data: PDFFixtures.make()), find: find)
   #expect(!model.keepsPlace)
   find.query = "harbour"
   _ = try await eventually { find.count == 5 ? true : nil }
@@ -164,13 +164,50 @@ private struct PDFConnection: HostConnection {
   model.marks = { _, _, reveal in reveals.append(reveal) }
   var pages = PDFFixtures.report
   pages.append(PDFFixtures.Page(["Appendix", "", "One more harbour."]))
-  model.load(ReaderPDF.document(path: "/papers/report.pdf", data: PDFFixtures.make(pages)), find: find)
+  await model.load(ReaderPDF.document(path: "/papers/report.pdf", data: PDFFixtures.make(pages)), find: find)
   #expect(model.keepsPlace && model.pageCount == 4)
   _ = try await eventually { find.count == 6 ? true : nil }
   #expect(find.position == 4, "the match is kept")
   #expect(reveals == [false], "the marks are drawn without moving the page")
-  model.load(ReaderPDF.document(path: "/papers/other.pdf", data: PDFFixtures.make()), find: find)
+  await model.load(ReaderPDF.document(path: "/papers/other.pdf", data: PDFFixtures.make()), find: find)
   #expect(!model.keepsPlace)
   _ = try await eventually { find.count == 5 ? true : nil }
   #expect(find.position == 1)
+}
+
+@MainActor private final class Ticks {
+  var on = true
+  var longest: Duration = .zero
+}
+
+/// A PDF is opened and cleaned off the main thread, as on the Mac: the main actor keeps ticking while a long one
+/// opens. After a failed load, find lets go of the PDF before.
+@Test @MainActor func aPDFOpensOffTheMainThreadAndFindLetsGoAfterAFailure() async throws {
+  let long = ReaderPDF.document(path: "/papers/long.pdf", data: PDFFixtures.long(800, lines: 4))
+  let model = ReaderPDF()
+  let find = ReaderFind()
+  let ticks = Ticks()
+  let ticker = Task { @MainActor in
+    var last = ContinuousClock.now
+    while ticks.on {
+      try? await Task.sleep(for: .milliseconds(2))
+      let now = ContinuousClock.now
+      ticks.longest = max(ticks.longest, now - last)
+      last = now
+    }
+  }
+  try await Task.sleep(for: .milliseconds(20))
+  await model.load(long, find: find)
+  ticks.on = false
+  await ticker.value
+  print("PDF-OPEN mobile longest main-actor gap opening 800 pages: \(ticks.longest)")
+  #expect(model.pageCount == 800)
+  #expect(ticks.longest < .milliseconds(30), "the main actor was blocked for \(ticks.longest)")
+  #expect(find.currentViewer is PDFFind)
+  let broken = ReadDocument(
+    path: "/papers/broken.pdf", format: .pdf,
+    file: .init(stamp: .init(directory: false), data: Data("not a pdf".utf8), date: Date()), title: "broken.pdf")
+  await model.load(broken, find: find)
+  #expect(model.failure == "The file may be damaged or unavailable.")
+  #expect(find.currentViewer == nil, "find lets go of the PDF before")
 }

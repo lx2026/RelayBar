@@ -31,18 +31,25 @@ import MarkdownRendering
   /// The outline row of the page being read: the last that starts on it or before it.
   package var activeEntry: Int? { outline.lastIndex { $0.page <= page } }
 
-  /// Opens the document once per read; a failure is kept to show in place of the pages.
-  package func load(_ doc: ReadDocument, find: ReaderFind) {
+  /// Opens the document once per read, off the main thread as RelayBar does: PDFKit parses it and its untrusted actions
+  /// are taken away there. A failure is kept to show in place of the pages, and find lets go of the PDF before.
+  package func load(_ doc: ReadDocument, find: ReaderFind) async {
     guard loaded != doc.id else { return }
     loaded = doc.id
     // The same file read again after it changed keeps its page, zoom and match where they still exist.
     let again = loadedPath == doc.path && reading != nil
     loadedPath = doc.path
+    finder?.cancel()
+    let data = doc.file.data
+    let opened = await Task.detached(priority: .userInitiated) { () -> Result<Opened, Error> in
+      Result { Opened(reading: try PDFReading(data: data)) }
+    }.value
+    guard loaded == doc.id else { return }
     keepsPlace = again
     if !again { page = 0 }
-    finder?.cancel()
-    do {
-      let reading = try PDFReading(data: doc.file.data)
+    switch opened {
+    case .success(let opened):
+      let reading = opened.reading
       let finder = PDFFind(reading: reading)
       finder.show = { [weak self] current, matches, reveal in self?.marks?(current, matches, reveal) }
       if again, let position = self.finder?.reading.position, position > 0 { finder.resume = position }
@@ -50,12 +57,16 @@ import MarkdownRendering
       self.finder = finder
       failure = nil
       find.attach(viewer: finder)
-    } catch {
+    case .failure(let error):
       reading = nil
       finder = nil
       failure = error.localizedDescription
+      find.detach()
     }
   }
+
+  /// A PDF opened off the main thread, handed to it once and used only there after.
+  private struct Opened: @unchecked Sendable { let reading: PDFReading }
 
   /// A clicked link in a PDF, taken as a link in a host's page is: a web or email link goes to the system, and any
   /// other is refused with the reader's notice.
