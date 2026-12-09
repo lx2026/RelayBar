@@ -117,6 +117,7 @@ struct RemoteSessionFeature: Feature {
     @Offer(ReaderServices.SessionTransfers.self) var copying
     @Offer(ReaderServices.SessionHosts.self) var hosts
     @Offer(ReaderServices.SessionReview.self) var reviewing
+    @Offer(ReaderServices.RemoteAccess.self) var access
 
     func run(_ context: FeatureContext) async throws {
         let link = link
@@ -128,6 +129,7 @@ struct RemoteSessionFeature: Feature {
         try context.effect("relay session", cancel: { link.sessionEnded() }) { await client.shutdown() }
         library.set(client); files.set(client); previewing.set(client); actions.set(client)
         copying.set(client); hosts.set(client); reviewing.set(client)
+        access.set(ReaderRemoteAccess(context, library: client, files: client))
         token.value = link.sessionStarted()
     }
 }
@@ -138,8 +140,9 @@ private final class Token: Sendable {
     var value = UUID()
 }
 
-/// The shell's access to the session's listings and files. A call made through it is owned by this feature, so the
-/// session is not released while the call is in flight, and a result that arrives after withdrawal is never returned.
+/// The shell's access to the session's listings and files. A call made through it is owned by the session's feature,
+/// so the session is not released while the call is in flight, and a result that arrives after withdrawal is never
+/// returned.
 @MainActor
 final class ReaderRemoteAccess {
     private let context: FeatureContext
@@ -153,25 +156,12 @@ final class ReaderRemoteAccess {
     }
 }
 
-struct RemoteAccessFeature: Feature {
-    @Need(ReaderServices.SessionLibrary.self) var library
-    @Need(ReaderServices.SessionFiles.self) var files
-    @Offer(ReaderServices.RemoteAccess.self) var access
-
-    func run(_ context: FeatureContext) async throws { access.set(ReaderRemoteAccess(context, library: library, files: files)) }
-}
-
-/// What the document renderer reads remote pages with: a folder's listing, a file and a batch of stats. UI and pure
-/// readers receive this, never the client.
-@MainActor
-public final class ComposedRemoteAccess: RemoteDocumentReading {
-    let link: ReaderRemoteLink
-    let access: ServicePort<ReaderRemoteAccess>
-    init(link: ReaderRemoteLink, access: ServicePort<ReaderRemoteAccess>) { self.link = link; self.access = access }
-
-    /// Runs `body` as work the access feature owns, or refuses with the link's message while there is no session.
+/// What the document renderer reads remote pages with: a folder's listing, a file and a batch of stats, each as work
+/// the session's feature owns, so the session is not released while a read is in flight and a result that arrives
+/// after it ended is never returned. With no session the read is refused in the words the views show.
+extension ReaderRemoteLink: RemoteDocumentReading {
     func use<Result>(_ body: @escaping @MainActor (ReaderRemoteAccess) async throws -> Result) async throws -> Result {
-        guard let access = access.value else { throw HostError(link.message, reason: .ended) }
+        guard let access = runtime?.service(ReaderServices.RemoteAccess.self) else { throw HostError(message, reason: .ended) }
         return try await access.perform(body)
     }
     public func listing(source: HostSource, path: String, notBefore date: Date) async throws -> ScanResult {

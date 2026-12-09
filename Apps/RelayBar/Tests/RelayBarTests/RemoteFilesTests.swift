@@ -336,7 +336,9 @@ final class RemoteServerCatalogTests: XCTestCase {
         let server = #"{"id":"\#(serverID)","name":"Build box","sshHost":"build.example.com","additionalArguments":["-p","2222"]}"#
         defaults.set(Data("[\(server)]".utf8), forKey: "remoteFiles.savedServers.v1")
         defaults.set(Data("[\(server)]".utf8), forKey: "remoteFiles.recentServers.v1")
-        defaults.set(Data(#"[{"id":"\#(locationID)","server":\#(server),"path":"/srv/logs","openedAt":800000000}]"#.utf8),
+        // A folder saved before its opening time was kept has none.
+        let olderID = "7A0B6C3D-2E4F-4A1B-8C9D-0E1F2A3B4C5D"
+        defaults.set(Data(#"[{"id":"\#(locationID)","server":\#(server),"path":"/srv/logs","openedAt":800000000},{"id":"\#(olderID)","server":\#(server),"path":"/srv/old"}]"#.utf8),
                      forKey: "remoteFiles.recentLocations.v1")
         let catalog = RemoteServerCatalog(defaults: defaults)
         let servers = catalog.servers(from: [])
@@ -344,10 +346,16 @@ final class RemoteServerCatalogTests: XCTestCase {
         XCTAssertEqual(servers.first?.name, "Build box")
         XCTAssertEqual(servers.first?.additionalArguments, ["-p", "2222"])
         let locations = catalog.recentLocations(from: [])
-        XCTAssertEqual(locations.map(\.id), [UUID(uuidString: locationID)])
-        XCTAssertEqual(locations.first?.path, "/srv/logs")
+        XCTAssertEqual(locations.map(\.id), [UUID(uuidString: locationID), UUID(uuidString: olderID)])
+        XCTAssertEqual(locations.map(\.path), ["/srv/logs", "/srv/old"])
         XCTAssertEqual(locations.first?.server.sshHost, "build.example.com")
         XCTAssertNotNil(catalog.recentLocationOpenedDates()[try XCTUnwrap(UUID(uuidString: locationID))])
+        XCTAssertEqual(catalog.recentLocationOpenedDates().count, 1, "the older folder has no opening time")
+        catalog.recordSuccessfulOpen(servers[0], path: "/srv/new")
+        let folders = try XCTUnwrap(defaults.data(forKey: "remoteFiles.recentLocations.v1"))
+        let written = try XCTUnwrap(try JSONSerialization.jsonObject(with: folders) as? [[String: Any]])
+        XCTAssertEqual(written.map { Set($0.keys) }, [["id", "server", "path", "openedAt"], ["id", "server", "path", "openedAt"],
+                                                      ["id", "server", "path"]], "saved folders keep their keys")
 
         _ = try catalog.add(name: "Second", sshHost: "second.example.com")
         let saved = try XCTUnwrap(defaults.data(forKey: "remoteFiles.savedServers.v1"))

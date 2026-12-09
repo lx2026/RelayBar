@@ -105,15 +105,17 @@ public actor RelayRemoteClient: RemoteLibraryServing, RemoteFileReading, RemoteP
     try await list(source: source, path: path, openLibrary: false)
   }
   public func recheckHelper(_ source: HostSource) async { rechecks.insert(source.id) }
+  /// `source` is one RelayBar named in its catalog, and RelayBar refuses any other; the home folder it answers is the
+  /// host's and is checked.
   public func home(_ source: HostSource) async throws -> String {
-    guard RemoteFileRules.validSource(source) else { throw HostError("Choose a saved host.") }
     let path = try await call(deadline: listingDeadline) { try await $0.browsing.home(sourceID: source.id) }
     guard RemoteFileRules.validPath(path) else { throw HostError("Invalid home folder response.") }
     return path
   }
 
   func list(source: HostSource, path: String, openLibrary: Bool) async throws -> ScanResult {
-    guard RemoteFileRules.validSource(source), RemoteFileRules.validPath(path) else { throw HostError("Choose a saved host and enter an absolute remote folder path.") }
+    // The source is RelayBar's own, from its catalog; the path is checked, since a person may have typed it.
+    guard RemoteFileRules.validPath(path) else { throw HostError("Choose a saved host and enter an absolute remote folder path.") }
     guard !ReaderReservedNames.isReserved(path: path) else { throw HostError("This folder stores comments. Choose a document folder.") }
     try Task.checkCancellation()
     return try await listDirectory(source: source, path: path, openLibrary: openLibrary)

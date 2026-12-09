@@ -329,7 +329,6 @@ public final class ReaderComposition: ObservableObject {
     /// The reader's settings, owned by the app for its whole run; this opening reads and writes through them.
     public let settings: ReaderSettings
     var preferences: ReaderPreferences { settings.preferences }
-    public let client: ComposedRemoteAccess
     public let link: ReaderRemoteLink
     public let media: ReaderMediaFeatures
     public let transfers: RemoteTransferState
@@ -426,10 +425,8 @@ public final class ReaderComposition: ObservableObject {
         self.link = link; self.transfers = transfers
         self.additionalFeatures = additionalFeatures
         remoteAccess = runtime.port(ReaderServices.RemoteAccess.self)
-        let client = ComposedRemoteAccess(link: link, access: remoteAccess)
-        self.client = client
         playback = PlaybackController()
-        documentOwner = DocumentRendererOwner(client: client)
+        documentOwner = DocumentRendererOwner(client: link)
         files.attach(runtime); library.attach(runtime); media.attach(runtime, remoteRealm: mount.id("remote"))
         remoteLibrary.attach(runtime)
         link.runtime = runtime
@@ -530,7 +527,6 @@ public final class ReaderComposition: ObservableObject {
         } else if document.display.showsRemoteFolders {
             FeatureNode("relay.link") { [kinds] in RemoteSessionFeature(link: link, kinds: kinds) }
         }
-        FeatureNode("remote.access") { RemoteAccessFeature() }
         FeatureNode.realm("remote", isolating: ReaderServices.isolatedInRemoteRealm) {
             FeatureNode("source") { RemoteSourceFeature() }
             mediaNodes(document, plugins)

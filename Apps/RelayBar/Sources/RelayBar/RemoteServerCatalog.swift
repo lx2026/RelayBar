@@ -102,36 +102,6 @@ enum SSHConfigHostReader {
 
 @MainActor
 final class RemoteServerCatalog {
-    private struct LocationRecord: Codable {
-        let id: UUID
-        let server: RemoteServer
-        let path: String
-        /// When the folder was last opened; records written before this was kept have none.
-        var openedAt: Date?
-
-        init(location: RemoteLocation, openedAt: Date? = nil) {
-            id = location.id
-            server = location.server
-            path = RemotePath.normalized(location.path)
-            self.openedAt = openedAt
-        }
-
-        func location(server canonicalServer: RemoteServer? = nil) -> RemoteLocation {
-            RemoteLocation(
-                id: id,
-                server: canonicalServer ?? server,
-                path: RemotePath.normalized(path)
-            )
-        }
-
-        var key: RemoteLocation.Key {
-            RemoteLocation.Key(
-                connection: server.connectionIdentity,
-                path: RemotePath.normalized(path)
-            )
-        }
-    }
-
     private static let savedLimit = 128
     private static let recentLimit = 8
     private static let recentLocationLimit = 16
@@ -143,7 +113,7 @@ final class RemoteServerCatalog {
     private let sshConfigURL: URL?
     private var savedRecords: [RemoteServer]
     private var recentRecords: [RemoteServer]
-    private var recentLocationRecords: [LocationRecord]
+    private var recentLocationRecords: [RemoteLocation]
 
     init(defaults: UserDefaults? = nil, sshConfigURL: URL? = nil) {
         self.defaults = defaults
@@ -203,7 +173,8 @@ final class RemoteServerCatalog {
             uniquingKeysWith: { first, _ in first }
         )
         return recentLocationRecords.map { record in
-            record.location(server: canonicalServers[record.server.connectionIdentity])
+            RemoteLocation(id: record.id, server: canonicalServers[record.server.connectionIdentity] ?? record.server,
+                           path: record.path)
         }
     }
 
@@ -303,9 +274,10 @@ final class RemoteServerCatalog {
         let location = RemoteLocation(
             id: existingID ?? UUID(),
             server: server,
-            path: normalizedPath
+            path: normalizedPath,
+            openedAt: Date()
         )
-        recentLocationRecords.insert(LocationRecord(location: location, openedAt: Date()), at: 0)
+        recentLocationRecords.insert(location, at: 0)
         if recentLocationRecords.count > Self.recentLocationLimit {
             recentLocationRecords.removeLast(
                 recentLocationRecords.count - Self.recentLocationLimit
@@ -377,15 +349,15 @@ final class RemoteServerCatalog {
         from defaults: UserDefaults?,
         key: String,
         limit: Int
-    ) -> [LocationRecord] {
+    ) -> [RemoteLocation] {
         guard
             let data = defaults?.data(forKey: key),
-            let decoded = try? JSONDecoder().decode([LocationRecord].self, from: data)
+            let decoded = try? JSONDecoder().decode([RemoteLocation].self, from: data)
         else {
             return []
         }
 
-        var result: [LocationRecord] = []
+        var result: [RemoteLocation] = []
         var seen: Set<RemoteLocation.Key> = []
         for record in decoded.prefix(limit) {
             // The reader's rule, which every saved folder met when it was recorded: a saved file with any other path
@@ -407,7 +379,8 @@ final class RemoteServerCatalog {
             else {
                 continue
             }
-            result.append(record)
+            result.append(RemoteLocation(id: record.id, server: record.server, path: RemotePath.normalized(record.path),
+                                         openedAt: record.openedAt))
         }
         return result
     }

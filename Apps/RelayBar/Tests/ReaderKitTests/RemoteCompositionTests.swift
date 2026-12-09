@@ -360,13 +360,13 @@ final class RemoteCompositionTests: XCTestCase {
         await fixture.set(.helperMissing)
         do { _ = try await features.client.preview(photo, pixels: 128); XCTFail("Missing helper produced preview") } catch {}
         XCTAssertTrue(link.isConnected)
-        XCTAssertNotNil(features.active("remote.access"))
+        XCTAssertNotNil(features.runtime.service(ReaderServices.RemoteAccess.self), "The session offers the shell its access")
         _ = try await features.client.list(source: fixture.source, path: "/images")
         offer.withdraw()
         do { _ = try await features.client.catalog(); XCTFail("Ended session accepted") } catch {}
         await link.settle()
         XCTAssertFalse(link.isConnected)
-        XCTAssertNil(features.active("remote.access"))
+        XCTAssertNil(features.runtime.service(ReaderServices.RemoteAccess.self))
         offer.restore()
         _ = try await features.client.catalog()
         try await features.updatePreferences { $0.showsRemoteFolders = false }

@@ -36,7 +36,7 @@ public protocol RemoteHostServing: Sendable {
 extension RelayRemoteClient: RemoteTransferring, RemoteHostServing {
   public func upload(_ file: URL, source: HostSource, folder: String, replacing: Bool,
                      progress: @escaping @Sendable (RemoteTransferProgress) -> Void) async throws {
-    guard file.isFileURL, RemoteFileRules.validName(file.lastPathComponent), RemoteFileRules.validSource(source),
+    guard file.isFileURL, RemoteFileRules.validName(file.lastPathComponent),
           RemoteFileRules.validPath(folder) else { throw HostError("Choose one local regular file to upload.") }
     try await transfer(source: source, listed: folder, stale: .staleUpload) { host in
       try await host.transfers.upload(file, sourceID: source.id, folder: folder, replacing: replacing) {
@@ -47,7 +47,7 @@ extension RelayRemoteClient: RemoteTransferring, RemoteHostServing {
 
   public func download(source: HostSource, path: String, directory: Bool, to destination: URL,
                        progress: @escaping @Sendable (RemoteTransferProgress) -> Void) async throws {
-    guard destination.isFileURL, RemoteFileRules.validSource(source), RemoteFileRules.validPath(path), path != "/" || directory
+    guard destination.isFileURL, RemoteFileRules.validPath(path), path != "/" || directory
     else { throw HostError("Choose a remote file or folder to download.") }
     let parent = (path as NSString).deletingLastPathComponent
     try await transfer(source: source, listed: directory ? path : (parent.isEmpty ? "/" : parent), stale: .staleDownload) { host in

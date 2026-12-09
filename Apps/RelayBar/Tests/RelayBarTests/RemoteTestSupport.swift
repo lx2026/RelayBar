@@ -8,10 +8,3 @@ extension RemoteFileBroker {
         companionGroups(entries)[entry.path] ?? []
     }
 }
-
-extension RemoteLocation {
-    /// One remembered location per connection and normalised path: what the tests check the catalog keeps unique.
-    var key: Key {
-        Key(connection: server.connectionIdentity, path: RemotePath.normalized(path))
-    }
-}

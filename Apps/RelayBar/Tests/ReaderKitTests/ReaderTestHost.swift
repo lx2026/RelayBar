@@ -45,17 +45,22 @@ extension LibraryStore {
   }
 }
 
-extension ComposedRemoteAccess {
+extension ReaderComposition {
+  /// The session as the tests call it: through the link, each call owned by the session's feature.
+  var client: ReaderRemoteLink { link }
+}
+
+extension ReaderRemoteLink {
   /// The session's other capabilities, for tests: each call is owned by the access feature, as a document's reads are.
   private func session<Key: ServiceKey, Result>(_ key: Key.Type,
                                                  _ body: @escaping @MainActor (Key.Value) async throws -> Result) async throws -> Result {
     try await use { _ in
-      guard let value = self.link.runtime?.service(key) else { throw HostError(self.link.message, reason: .ended) }
+      guard let value = self.runtime?.service(key) else { throw HostError(self.message, reason: .ended) }
       return try await body(value)
     }
   }
   func catalog() async throws -> HostCatalog {
-    if access.value == nil { try await link.connect() }
+    if runtime?.service(ReaderServices.RemoteAccess.self) == nil { try await connect() }
     return try await use { try await $0.library.catalog() }
   }
   func list(source: HostSource, path: String) async throws -> ScanResult { try await use { try await $0.library.list(source: source, path: path) } }

@@ -59,7 +59,9 @@ struct RemoteServer: Identifiable, Hashable, Sendable, Codable {
     }
 }
 
-struct RemoteLocation: Identifiable, Hashable, Sendable {
+/// A folder opened on a host, as the catalog saves it: its JSON is what every build has written under
+/// `remoteFiles.recentLocations.v1`, with `openedAt` missing from records written before it was kept.
+struct RemoteLocation: Identifiable, Hashable, Sendable, Codable {
     struct Key: Hashable, Sendable {
         let connection: RemoteServer.ConnectionIdentity
         let path: String
@@ -68,7 +70,20 @@ struct RemoteLocation: Identifiable, Hashable, Sendable {
     let id: UUID
     let server: RemoteServer
     let path: String
+    /// When the folder was last opened; not part of which folder it is.
+    var openedAt: Date?
 
+    init(id: UUID, server: RemoteServer, path: String, openedAt: Date? = nil) {
+        self.id = id; self.server = server; self.path = path; self.openedAt = openedAt
+    }
+
+    /// One remembered location per connection and normalised path.
+    var key: Key { Key(connection: server.connectionIdentity, path: RemotePath.normalized(path)) }
+
+    static func == (left: RemoteLocation, right: RemoteLocation) -> Bool {
+        left.id == right.id && left.server == right.server && left.path == right.path
+    }
+    func hash(into hasher: inout Hasher) { hasher.combine(id); hasher.combine(server); hasher.combine(path) }
 }
 
 struct RemoteFileEntry: Hashable, Sendable {

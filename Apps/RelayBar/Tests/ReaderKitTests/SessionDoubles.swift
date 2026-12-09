@@ -109,17 +109,21 @@ private struct SessionDoublesFeature: Feature {
     @Offer(ReaderServices.SessionTransfers.self) var transfers
     @Offer(ReaderServices.SessionHosts.self) var hosts
     @Offer(ReaderServices.SessionReview.self) var review
+    @Offer(ReaderServices.RemoteAccess.self) var access
 
     func run(_ context: FeatureContext) async throws {
         let doubles = doubles
-        let slots = (library, files, previews, actions, transfers, hosts, review)
+        let slots = (library, files, previews, actions, transfers, hosts, review, access)
         doubles.restoral = {
             slots.0.set(doubles.library); slots.1.set(doubles.files); slots.2.set(doubles.previews)
             slots.3.set(doubles.actions); slots.4.set(doubles.transfers); slots.5.set(doubles.hosts)
             slots.6.set(doubles.review)
+            // As the session feature does: the shell's access, each call owned by this feature.
+            slots.7.set(ReaderRemoteAccess(context, library: doubles.library, files: doubles.files))
         }
         doubles.withdrawal = {
             slots.0.clear(); slots.1.clear(); slots.2.clear(); slots.3.clear(); slots.4.clear(); slots.5.clear(); slots.6.clear()
+            slots.7.clear()
         }
         doubles.restoral?()
     }
