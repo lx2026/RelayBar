@@ -96,8 +96,8 @@ struct QuickOpenPlaces {
 extension LibrarySearchState {
   public var quickOpenStatus: String? {
     guard let host = context else { return nil }
-    if host.isRemote {
-      guard let grant = host.remoteFolders?.reviewLibrary else { return nil }
+    if readsThroughHost {
+      guard let grant = host.folderIndex?.reviewLibrary else { return nil }
       if fetchingNames { return "Indexing host…" }
       return namesIssue ?? (hostNames?.grant == grant.id ? hostNames?.index.notice : nil)
     }
@@ -115,22 +115,21 @@ extension LibrarySearchState {
     let query = SearchMatching.Query(typed)
     let places = host.quickOpenPlaces()
     let localRoot = places.localRoot
-    let remoteFolders = host.remoteFolders
-    let cache = hostNames.flatMap { $0.grant == remoteFolders?.reviewLibrary?.id ? $0 : nil }
+    let index = host.folderIndex
+    let cache = hostNames.flatMap { $0.grant == index?.reviewLibrary?.id ? $0 : nil }
     // The host's names, as every list of its files, are read through the folder index's rule: a file a person removed
     // after the names were asked for is not offered.
     let namesPrefix = files.root.isEmpty ? "" : files.root == "/" ? "/" : files.root + "/"
     let hostFiles = cache.map { cache in
-      (host.folderIndex?.leavingOutRemovals(Array(zip(cache.files, cache.index.modified)), listedAt: cache.asked) { namesPrefix + $0.0.path })
+      (index?.leavingOutRemovals(Array(zip(cache.files, cache.index.modified)), listedAt: cache.asked) { namesPrefix + $0.0.path })
         ?? Array(zip(cache.files, cache.index.modified))
     } ?? []
-    let relisted = cache.flatMap { remoteFolders?.listed(since: $0.time) } ?? []
+    let relisted = cache.flatMap { index?.foldersListed(since: $0.time) } ?? []
     let recent = places.recentFiles
     let history = Dictionary(recent.enumerated().map { ($1, $0) }, uniquingKeysWith: min)
     let recentLibraries = places.libraries
-    let remoteNodes = remoteFolders?.nodes
-    let localChildren = host.localFolders?.results.values.flatMap { $0.rootFolder.children.map(\.quickName) } ?? []
-    let preparedFolders = scanState?.scanIndex.quickFolders ?? [:]
+    // The folders the whole-library scan found, then those the tree listed or named.
+    let knownFolders = Array((scanState?.scanIndex.quickFolders ?? [:]).values) + (index?.listedFolderNames ?? [])
     let available = isSearchAvailable
     let kinds = host.previews.kinds
     return try await FileListSearch.offMain {
@@ -209,8 +208,7 @@ extension LibrarySearchState {
           }
         }
         if let query {
-          let listed = remoteNodes.map { $0.values.map(\.quickName) } ?? Array(preparedFolders.values)
-          for item in listed + localChildren where item.path.hasPathPrefix(prefix) {
+          for item in knownFolders where item.path.hasPathPrefix(prefix) {
             let full = item.path
             let path = prefix.isEmpty ? full : full.droppingPathPrefix(prefix)
             let prepared = item.prepared.below(foldedPrefix: foldedPrefix)
