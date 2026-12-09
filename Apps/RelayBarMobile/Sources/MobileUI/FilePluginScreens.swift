@@ -171,6 +171,9 @@ struct LogContent: View {
     answer?.resume(returning: yes)
     answer = nil
   }
+  /// The screen that asks has gone: a question still open is answered no, so the action waiting on it ends rather than
+  /// waiting for ever with the screen's host.
+  func dismissed() { if answer != nil { reply(false) } }
 }
 /// Asks an action's question: a confirmation dialog, or for a question about one file or folder, named on its own line,
 /// a sheet that shows it, as Delete… asks.
@@ -196,6 +199,7 @@ struct ActionQuestionDialog: ViewModifier {
           .presentationDetents([.medium])
       }
     }
+    .onDisappear { questions.dismissed() }
   }
 }
 

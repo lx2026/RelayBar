@@ -184,6 +184,36 @@ final class TestPluginMountTests: XCTestCase {
     }
   }
 
+  /// An action that asks first asks through the app's panels, from its menu item: the question with its button,
+  /// destructive where the action is. No leaves it undone; yes runs it. The panels answer here, so nothing is shown.
+  func testAnActionThatAsksFirstAsksThroughTheAppsPanelsAndStopsAtTheDecision() async throws {
+    let store = try await openLibrary(plugins: BuiltInKinds.plugins + [ConfirmingActionPlugin.plugin],
+                                      files: ["plain.txt": Data("text".utf8)])
+    try await waitUntil(seconds: 10) {
+      store.photos.contains { $0.name == "plain.txt" }
+        && store.previews.fileActions(remote: false).entries.contains { $0.id == ConfirmingActionPlugin.action.id }
+    }
+    store.showFile(try XCTUnwrap(store.photos.first { $0.name == "plain.txt" }))
+    var asked: [ActionConfirmation] = [], answer = false
+    store.panels = ReaderPanels(
+      chooseUploadFile: { nil }, confirmUploadReplacement: { _ in false }, chooseFolderDownload: { _ in nil },
+      chooseExportFile: { _ in nil }, chooseExportFolder: { _ in nil }, confirmExportReplacement: { _ in false },
+      confirmAction: { asked.append($0); return answer })
+    let menus = ReaderMenus(store: store)
+    let item = try XCTUnwrap(menus.menus().compactMap(\.submenu).flatMap(\.items)
+      .first { $0.representedObject as? String == ConfirmingActionPlugin.action.id })
+    XCTAssertTrue(menus.validateMenuItem(item))
+    let before = ConfirmingActionPlugin.runs
+    for yes in [false, true] {
+      answer = yes
+      menus.performCommand(item)
+      try await waitUntil(seconds: 5) { asked.count == (yes ? 2 : 1) }
+      try await waitUntil(seconds: 5) { ConfirmingActionPlugin.runs == before + (yes ? 1 : 0) }
+    }
+    XCTAssertEqual(asked, [ConfirmingActionPlugin.question, ConfirmingActionPlugin.question])
+    XCTAssertEqual(ConfirmingActionPlugin.runs, before + 1, "no leaves it undone; yes runs it")
+  }
+
   /// No two items of the app's menus that can be enabled together answer one key equivalent.
   func testNoTwoMenuItemsShareAKeyEquivalent() async throws {
     let store = try await openLibrary(plugins: BuiltInKinds.plugins + [SampleKindPlugin.plugin], files: ["plain.txt": Data("text".utf8)])
@@ -252,4 +282,25 @@ enum SessionActionPlugin {
 struct SessionActionFeature: Feature {
   @Contribute(ReaderKeys.FileActions.self) var actions
   func run(_ context: FeatureContext) async throws { try actions.add(SessionActionPlugin.action.offered(by: context)) }
+}
+
+/// A test-only plugin whose action asks a destructive question first.
+enum ConfirmingActionPlugin {
+  static let question = ActionConfirmation(title: "Erase the sample?", subject: "plain.txt", confirm: "Erase", isDestructive: true)
+  @MainActor static var runs = 0
+  static let action = FileActionContribution(
+    id: "test-confirming-action", placements: [.appMenu(.media, group: 4, order: 0)], role: .destructive,
+    title: { _ in "Erase Sample" }, confirmation: { _ in question }, perform: { _ in runs += 1 })
+  static let descriptor = PluginDescriptor(id: "test-confirming", title: "Confirming", summary: "Asks first.",
+                                           symbol: "testtube.2", isOnByDefault: true, group: "Test")
+  static let plugin = ReaderPlugin(shared: ReaderExtension(id: descriptor.id), appFeatures: { place in
+    place == .localRoot
+      ? [.plugin(descriptor, enabled: true) { FeatureNode("test-confirming.action") { ConfirmingActionFeature() } }] : []
+  })
+}
+
+/// Gives the confirming plugin's action.
+struct ConfirmingActionFeature: Feature {
+  @Contribute(ReaderKeys.FileActions.self) var actions
+  func run(_ context: FeatureContext) async throws { try actions.add(ConfirmingActionPlugin.action.offered(by: context)) }
 }
