@@ -59,7 +59,9 @@ private struct FixtureSigner: SSHSigner {
   func signingKey() async throws -> SigningKey { key }
 }
 
-@Test @MainActor func selectedPassageWritesSharedFormatAndConcurrentEditIsReapplied() async throws {
+/// Waits on the page's own signals, not on time: the comments model is attached when the page is ready, then a
+/// selection is made once and the model reports it.
+@Test(.timeLimit(.minutes(1))) @MainActor func selectedPassageWritesSharedFormatAndConcurrentEditIsReapplied() async throws {
   let peer = try OpenSSHFixture(forwarding: false)
   defer { peer.cleanup() }
   try await peer.start()
@@ -76,19 +78,20 @@ private struct FixtureSigner: SSHSigner {
   let document = try await Format.html.render(path: path, file: .init(stamp: adapter.stat(path), data: bytes, date: Date()))
   let model = ReaderComments()
   let preview = try await HTMLPreview(path: path, html: document.source, files: adapter, scripts: false, internet: false, comments: model)
-  preview.onReady = { web in await model.attach(web, document: document, literal: false, files: adapter) }
-  try await preview.load()
-  let deadline = ContinuousClock.now + .seconds(6)
-  while model.selection == nil {
-    _ = try? await preview.web.callAsyncJavaScript("""
-      const text = document.querySelector('p').firstChild;
-      const r = document.createRange(); r.setStart(text, 0); r.setEnd(text, 12);
-      getSelection().removeAllRanges(); getSelection().addRange(r);
-      document.dispatchEvent(new Event('contextmenu'));
-      """, in: nil, contentWorld: .defaultClient)
-    guard .now < deadline else { throw URLError(.timedOut) }
-    try await Task.sleep(for: .milliseconds(80))
+  let (attached, ready) = AsyncStream.makeStream(of: Void.self)
+  preview.onReady = { web in
+    await model.attach(web, document: document, literal: false, files: adapter)
+    ready.yield()
   }
+  try await preview.load()
+  for await _ in attached { break }
+  _ = try await preview.web.callAsyncJavaScript("""
+    const text = document.querySelector('p').firstChild;
+    const r = document.createRange(); r.setStart(text, 0); r.setEnd(text, 12);
+    getSelection().removeAllRanges(); getSelection().addRange(r);
+    document.dispatchEvent(new Event('contextmenu'));
+    """, in: nil, contentWorld: .defaultClient)
+  for await selection in model.$selection.values where selection != nil { break }
   model.begin()
   #expect(await model.add("Check the table."))
   let review = try SFTPReview(client: client, document: path)
