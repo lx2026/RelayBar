@@ -101,6 +101,14 @@ public struct KindAddition: Identifiable, Sendable, Hashable {
     }
 }
 
+extension KindAddition {
+    /// More Image Formats: WebP, HEIC, GIF, TIFF and BMP read as images while its plugin is on. This is the one list
+    /// of those extensions; each app's catalog carries it, and rows, icons, routes, Settings > Previews, file grouping
+    /// and the host helper read it from there.
+    public static let moreImages = KindAddition(
+        id: PreviewPlugins.moreImages.id, kind: "image", extensions: ["bmp", "gif", "heic", "heif", "tif", "tiff", "webp"])
+}
+
 /// Everything a listed file asks of its kind, worked out once per kind and per addition when the catalog is built, so
 /// a file holds it and asks no dictionary. Two facts are equal when they are of the same kind and addition.
 public final class KindFacts: Hashable, Sendable, CustomStringConvertible {
@@ -135,8 +143,13 @@ public final class KindCatalog: Sendable {
     public let definitions: [FileKindDefinition]
     public let additions: [KindAddition]
     /// The extensions the additions under the switch `id` give, which a place reads as its own while that switch is on.
-    public func extensions(addedBy id: String) -> Set<String> {
-        additions.filter { $0.id == id }.reduce(into: Set<String>()) { $0.formUnion($1.extensions) }
+    /// A switch no addition answers to is a mistake, not an empty list: the plugin would turn on and add nothing.
+    public func extensions(addedBy id: String) throws -> Set<String> {
+        let matching = additions.filter { $0.id == id }
+        guard !matching.isEmpty else {
+            throw ReaderCoreError("No kind addition answers to “\(id)”, so its plugin would add no file types.")
+        }
+        return matching.reduce(into: Set<String>()) { $0.formUnion($1.extensions) }
     }
     /// The group of every kind, for counting files by the type filter's groups.
     public let groups: [FileKindID: FileTypeGroup]

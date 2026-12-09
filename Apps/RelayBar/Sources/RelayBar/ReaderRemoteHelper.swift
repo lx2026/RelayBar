@@ -1,5 +1,6 @@
 import AssetGrouping
 import PreviewSupport
+import ReaderKit
 import RemoteFileProtocol
 import Foundation
 
@@ -64,7 +65,7 @@ signal.alarm(50)
 resource.setrlimit(resource.RLIMIT_CPU, (30, 30))
 resource.setrlimit(resource.RLIMIT_FSIZE, (8*1024*1024, 8*1024*1024))
 if sys.platform.startswith('linux'): resource.setrlimit(resource.RLIMIT_AS, (2*1024**3, 2*1024**3))
-IMAGES = \#(pythonSet(PreviewFileTypes.images(extended: true)))
+IMAGES = \#(pythonSet(BuiltInKinds.images(extended: true)))
 VIDEOS = \#(pythonSet(PreviewFileTypes.video))
 MEDIA = IMAGES | VIDEOS
 DOCUMENTS = \#(pythonSet(PreviewFileTypes.markdown.union(PreviewFileTypes.html)))

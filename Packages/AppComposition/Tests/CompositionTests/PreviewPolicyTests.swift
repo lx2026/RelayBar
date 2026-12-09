@@ -13,12 +13,14 @@ final class PreviewPolicyTests: XCTestCase {
         XCTAssertEqual(PreviewLimits.pdf, 100 << 20)
         XCTAssertFalse(PreviewFileTypes.commentDocuments.contains("pdf"), "a PDF carries no comments")
         var choices = PluginChoices()
-        func images() -> Set<String> {
-            PreviewFileTypes.images(extended: choices.isEnabled(PreviewPlugins.moreImages))
+        func media(_ name: String) -> Bool {
+            AssetCompanionNames.isMedia(name, extendedImages: choices.isEnabled(PreviewPlugins.moreImages))
         }
-        XCTAssertEqual(images(), ["jpeg", "jpg", "png", "bmp", "gif", "heic", "heif", "tif", "tiff", "webp"])
+        for name in ["a.jpeg", "a.jpg", "a.png", "a.bmp", "a.gif", "a.heic", "a.heif", "a.tif", "a.tiff", "a.webp"] {
+            XCTAssertTrue(media(name), name)
+        }
         choices.set(PreviewPlugins.moreImages, enabled: false)
-        XCTAssertEqual(images(), ["jpg", "jpeg", "png"])
+        XCTAssertEqual(["a.jpg", "a.jpeg", "a.png", "a.webp", "a.heic", "a.gif"].filter(media), ["a.jpg", "a.jpeg", "a.png"])
     }
 
     func testRecursiveScansShareOneListOfSkippedFolderNames() {

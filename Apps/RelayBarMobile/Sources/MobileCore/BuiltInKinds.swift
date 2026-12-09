@@ -38,8 +38,7 @@ package enum BuiltInKinds {
     words: { "\($0) file" }, symbol: "doc.richtext", listGlyph: "doc.richtext", group: .other)
 
   /// More Image Formats: WebP, HEIC, GIF, TIFF and BMP read as images while its plugin is on for the host.
-  static let moreImages = KindAddition(id: PreviewPlugins.moreImages.id, kind: "image",
-                                       extensions: PreviewFileTypes.additionalImages)
+  static let moreImages = KindAddition.moreImages
 
   private static func page(
     _ id: FileKindID, _ extensions: Set<String>, title: String, typeName: String, glyph: String, group: FileTypeGroup,
@@ -114,6 +113,10 @@ package enum BuiltInKinds {
   static let viewers: [FileViewerDefinition] = [pageViewer, imageViewer, videoViewer, pdfViewer]
 
   package static let catalog = KindCatalog(extensions: extensions)
+  /// The image kind's extensions as the catalog gives them, with More Image Formats' addition and without it.
+  private static let allImages = catalog.extensions(of: "image", additionIsOn: { _ in true })
+  private static let plainImages = catalog.extensions(of: "image", additionIsOn: { _ in false })
+  package static func images(extended: Bool) -> Set<String> { extended ? allImages : plainImages }
 
   /// The viewer that shows a kind; the page for a kind no viewer names.
   static func viewer(for kind: FileKindID) -> FileViewerDefinition {

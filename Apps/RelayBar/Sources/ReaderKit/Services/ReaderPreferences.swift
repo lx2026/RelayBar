@@ -61,7 +61,7 @@ struct ReaderPreferenceDocument: Codable, Equatable, PluginSettingsDocument {
     /// limit.
     @MainActor
     func descriptor(_ base: PreviewDescriptor, extendedImages: Bool = true) -> PreviewDescriptor {
-        PreviewDescriptor(id: base.id, title: base.title, extensions: base.id == "image" ? PreviewFileTypes.images(extended: extendedImages) : base.extensions,
+        PreviewDescriptor(id: base.id, title: base.title, extensions: base.id == "image" ? BuiltInKinds.images(extended: extendedImages) : base.extensions,
                           maximumBytes: min(base.maximumBytes, preview(base.id).maximumBytes))
     }
 

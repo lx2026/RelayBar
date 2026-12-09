@@ -41,6 +41,21 @@ final class CatalogAndContributionTests: XCTestCase {
         XCTAssertEqual(catalog.chip(forName: "a", kind: .file), "FILE")
     }
 
+    /// More Image Formats' extensions are written once, in its addition; a switch no addition answers to fails with
+    /// a reason rather than adding nothing.
+    func testAnAdditionsExtensionsComeFromTheOneAdditionAndAnUnknownSwitchFails() throws {
+        XCTAssertEqual(KindAddition.moreImages.id, "more-images")
+        XCTAssertEqual(KindAddition.moreImages.kind, "image")
+        XCTAssertEqual(KindAddition.moreImages.extensions, ["bmp", "gif", "heic", "heif", "tif", "tiff", "webp"])
+        let catalog = KindCatalog([Self.kind("image", ["jpg", "jpeg", "png"], group: .images)],
+                                  additions: [.moreImages])
+        XCTAssertEqual(try catalog.extensions(addedBy: "more-images"), KindAddition.moreImages.extensions)
+        XCTAssertThrowsError(try catalog.extensions(addedBy: "more-imagez")) { error in
+            XCTAssertEqual(error.localizedDescription, "No kind addition answers to “more-imagez”, so its plugin would add no file types.")
+        }
+        XCTAssertThrowsError(try KindCatalog([]).extensions(addedBy: "more-images"))
+    }
+
     /// One function answers what a file is shown as: an addition that is off first, then a kind whose viewer is off
     /// falls back, until a viewer that is on or a kind with no fallback.
     func testResolveAppliesAnAdditionThenEachFallback() {

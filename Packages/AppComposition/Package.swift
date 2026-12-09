@@ -30,7 +30,7 @@ let package = Package(
         .target(name: "PreviewSupport", dependencies: ["Composition", "CZlib"]),
         .target(name: "CompositionFixtures", dependencies: ["Composition", "PreviewSupport", "HouseStyle"], resources: [.copy("PNG")]),
         .target(name: "RemoteFileProtocol", dependencies: ["DocumentReview"]),
-        .target(name: "AssetGrouping", dependencies: ["PreviewSupport"]),
+        .target(name: "AssetGrouping", dependencies: ["PreviewSupport", "ReaderCore"]),
         .target(name: "MarkdownRendering", dependencies: [
             .product(name: "cmark-gfm", package: "swift-cmark"),
             .product(name: "cmark-gfm-extensions", package: "swift-cmark"),

@@ -83,8 +83,7 @@ public enum BuiltInKinds {
     // MARK: Extensions and the catalog
 
     /// More Image Formats: WebP, HEIC, GIF, TIFF and BMP read as images while its plugin is on.
-    public static let moreImages = KindAddition(id: PreviewPlugins.moreImages.id, kind: "image",
-                                                extensions: PreviewFileTypes.additionalImages)
+    public static let moreImages = KindAddition.moreImages
 
     /// The built-in extensions, one per viewer, each declaring its kinds and Settings > Previews rows, and More Image
     /// Formats, which adds to the image kind.
@@ -107,6 +106,10 @@ public enum BuiltInKinds {
     /// Every built-in kind and addition, as the reader's own plugins declare them. The reader asks the catalog of the
     /// plugins it was given (`ReaderComposition.kinds`); this one answers only for the built-in names of `PhotoFormat`.
     public static let catalog = KindCatalog(extensions: extensions)
+    /// The image kind's extensions as the catalog gives them, with More Image Formats' addition and without it.
+    private static let allImages = catalog.extensions(of: "image", additionIsOn: { _ in true })
+    private static let plainImages = catalog.extensions(of: "image", additionIsOn: { _ in false })
+    public static func images(extended: Bool) -> Set<String> { extended ? allImages : plainImages }
 
     /// The viewer that shows a kind; the page for a kind no viewer names.
     public static func viewer(for kind: FileKindID) -> FileViewerDefinition {

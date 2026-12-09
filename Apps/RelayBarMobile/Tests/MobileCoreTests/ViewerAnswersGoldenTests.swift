@@ -21,7 +21,7 @@ private let record = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
 private var extensions: [String] {
   let known = PreviewFileTypes.markdown.union(PreviewFileTypes.html).union(PreviewFileTypes.json)
     .union(PreviewFileTypes.notebook).union(PreviewFileTypes.table).union(PreviewFileTypes.text)
-    .union(PreviewFileTypes.video).union(PreviewFileTypes.pdf).union(PreviewFileTypes.images(extended: true))
+    .union(PreviewFileTypes.video).union(PreviewFileTypes.pdf).union(BuiltInKinds.images(extended: true))
   return known.union(["", "ipynb", "csv", "tsv", "xyz", "out", "err"]).sorted() + ["JPG", "Md", "PDF"]
 }
 

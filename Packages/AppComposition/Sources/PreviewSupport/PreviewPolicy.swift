@@ -14,11 +14,6 @@ public enum PreviewFileTypes {
     public static let video: Set<String> = ["mp4", "mov", "m4v"]
     public static let pdf: Set<String> = ["pdf"]
     public static let coreImages: Set<String> = ["jpg", "jpeg", "png"]
-    public static let additionalImages: Set<String> = ["bmp", "gif", "heic", "heif", "tif", "tiff", "webp"]
-    private static let allImages = coreImages.union(additionalImages)
-    public static func images(extended: Bool) -> Set<String> {
-        extended ? allImages : coreImages
-    }
 }
 
 public enum PreviewLimits {

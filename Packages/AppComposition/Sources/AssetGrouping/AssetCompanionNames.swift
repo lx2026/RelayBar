@@ -1,4 +1,5 @@
 import PreviewSupport
+import ReaderCore
 import Foundation
 
 /// Shared filename grouping, independent of companion extension or suffix vocabulary.
@@ -13,8 +14,11 @@ public enum AssetCompanionNames {
   }
   public static func isMedia(_ path: String, extendedImages: Bool) -> Bool {
     let ext = (path as NSString).pathExtension.lowercased()
-    return PreviewFileTypes.images(extended: extendedImages).contains(ext) || PreviewFileTypes.video.contains(ext)
+    return (extendedImages ? extendedMedia : plainMedia).contains(ext)
   }
+  /// Images and video; with More Image Formats, its extensions too, read from the one kind addition that lists them.
+  private static let plainMedia = PreviewFileTypes.coreImages.union(PreviewFileTypes.video)
+  private static let extendedMedia = plainMedia.union(KindAddition.moreImages.extensions)
   /// Extensions that could own companions when v1 archives were introduced.
   public static let originalArchiveMedia = PreviewFileTypes.coreImages.union(PreviewFileTypes.video)
   public static let originalArchivePrimaries = originalArchiveMedia.union(PreviewFileTypes.html).union(["md", "markdown"])

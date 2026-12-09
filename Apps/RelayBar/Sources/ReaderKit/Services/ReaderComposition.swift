@@ -255,11 +255,12 @@ enum PDFFileRead {
 /// More Image Formats in a place: marks its kind addition on there, offering the extensions the addition declares,
 /// statically, to `preview.image`. It waits with the other media nodes for its place's files.
 struct MoreImageFormatsFeature: Feature {
-    /// The addition's extensions, as the catalog has them from the plugin's extension.
-    let extensions: Set<String>
+    /// The catalog that holds the addition; a catalog without it fails the node with a reason.
+    let kinds: KindCatalog
     @Need(ReaderServices.MediaSource.self) var source
     @Offer(ReaderServices.MoreImageFormats.self) var formats
-    func run(_ context: FeatureContext) async throws { formats.set(extensions) }
+    func run(_ context: FeatureContext) async throws { formats.set(try kinds.extensions(addedBy: ReaderPlugins.moreImages.id)) }
+    static func == (a: Self, b: Self) -> Bool { a.kinds === b.kinds }
 }
 
 /// Notebook Preview or Table Preview: adds the extensions it renders to the document formats of its place, which read
@@ -397,7 +398,7 @@ public final class ReaderComposition: ObservableObject {
     public var remoteDidWithdraw: ((String) -> Void)?
 
     nonisolated public static let descriptors: [PreviewDescriptor] = [
-        .init(id: "image", title: "Images", extensions: PreviewFileTypes.images(extended: true), maximumBytes: Int64(PreviewLimits.original)),
+        .init(id: "image", title: "Images", extensions: BuiltInKinds.images(extended: true), maximumBytes: Int64(PreviewLimits.original)),
         .init(id: "video", title: "Video", extensions: PreviewFileTypes.video, maximumBytes: Int64.max),
         .init(id: "markdown", title: "Markdown", extensions: PreviewFileTypes.markdown, maximumBytes: Int64(PreviewLimits.document)),
         .init(id: "html", title: "HTML", extensions: PreviewFileTypes.html, maximumBytes: Int64(PreviewLimits.document)),
@@ -538,9 +539,7 @@ public final class ReaderComposition: ObservableObject {
             if base.id == "video" { nodes.append(FeatureNode("playback.video") { VideoPlaybackFormat(descriptor: current) }) }
         }
         nodes.append(.plugin(ReaderPlugins.moreImages, enabled: plugins.isEnabled(ReaderPlugins.moreImages)) {
-            FeatureNode("preview.more-images") { [kinds] in
-                MoreImageFormatsFeature(extensions: kinds.extensions(addedBy: ReaderPlugins.moreImages.id))
-            }
+            FeatureNode("preview.more-images") { [kinds] in MoreImageFormatsFeature(kinds: kinds) }
         })
         for format in Self.structuredPlugins {
             let id = format.plugin.id, extensions = format.extensions

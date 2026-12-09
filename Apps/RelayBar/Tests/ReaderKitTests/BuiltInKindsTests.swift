@@ -231,4 +231,13 @@ final class BuiltInKindsTests: XCTestCase {
       sources: URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         .appendingPathComponent("Sources"))
   }
+
+  /// Settings > Previews' image row and the formats read More Image Formats' extensions from its one addition.
+  func testThePreviewDescriptorReadsMoreImageFormatsFromItsOneAddition() throws {
+    let base = try XCTUnwrap(ReaderComposition.descriptors.first { $0.id == "image" })
+    let preferences = ReaderPreferenceDocument()
+    XCTAssertEqual(preferences.descriptor(base, extendedImages: true).extensions,
+                   PreviewFileTypes.coreImages.union(KindAddition.moreImages.extensions))
+    XCTAssertEqual(preferences.descriptor(base, extendedImages: false).extensions, PreviewFileTypes.coreImages)
+  }
 }

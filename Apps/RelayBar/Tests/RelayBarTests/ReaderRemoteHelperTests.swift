@@ -1,6 +1,8 @@
 import PreviewSupport
 import RemoteFileProtocol
 import AssetGrouping
+import ReaderCore
+import ReaderKit
 import CompositionFixtures
 import AppKit
 import Foundation
@@ -739,5 +741,21 @@ final class ReaderRemoteHelperTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: root.appendingPathComponent(".relaybar/comments/report.md.json").path))
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: other.path), ["report.md.json"])
         XCTAssertEqual(try Data(contentsOf: other.appendingPathComponent("report.md.json")), kept)
+    }
+}
+
+/// More Image Formats' extensions are written once, in its kind addition; the host helper, the image format and file
+/// grouping read them through the catalog.
+final class MoreImageFormatsListTests: XCTestCase {
+    @MainActor
+    func testTheHelperSettingsAndGroupingReadTheOneAddition() throws {
+        let added = KindAddition.moreImages.extensions
+        XCTAssertEqual(BuiltInKinds.moreImages, KindAddition.moreImages)
+        XCTAssertEqual(try BuiltInKinds.catalog.extensions(addedBy: ReaderPlugins.moreImages.id), added)
+        let images = PreviewFileTypes.coreImages.union(added)
+        let line = "IMAGES = {" + images.sorted().map { "'.\($0)'" }.joined(separator: ", ") + "}"
+        XCTAssertTrue(ReaderRemoteHelper.script.contains(line), "the host helper lists every image extension")
+        XCTAssertEqual(ReaderComposition.descriptors.first { $0.id == "image" }?.extensions, images)
+        for ext in added { XCTAssertTrue(AssetCompanionNames.isMedia("a.\(ext)"), ext) }
     }
 }

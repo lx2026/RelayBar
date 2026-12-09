@@ -1,3 +1,4 @@
+import AssetGrouping
 import Composition
 import Foundation
 import PreviewSupport
@@ -45,7 +46,7 @@ private func document(_ format: Format) -> ReadDocument {
 @Test @MainActor func eachKindDeclaresItsFolderTile() {
   let extensions = PreviewFileTypes.markdown.union(PreviewFileTypes.html).union(PreviewFileTypes.json)
     .union(PreviewFileTypes.notebook).union(PreviewFileTypes.table).union(PreviewFileTypes.text)
-    .union(PreviewFileTypes.video).union(PreviewFileTypes.pdf).union(PreviewFileTypes.images(extended: true))
+    .union(PreviewFileTypes.video).union(PreviewFileTypes.pdf).union(BuiltInKinds.images(extended: true))
     .union(["", "xyz", "out", "JPG", "PDF"])
   for ext in extensions {
     let name = ext.isEmpty ? "sample" : "sample.\(ext)"
@@ -67,7 +68,7 @@ private func document(_ format: Format) -> ReadDocument {
 @Test @MainActor func eachKindDeclaresItsFolderGlyph() {
   let extensions = PreviewFileTypes.markdown.union(PreviewFileTypes.html).union(PreviewFileTypes.json)
     .union(PreviewFileTypes.notebook).union(PreviewFileTypes.table).union(PreviewFileTypes.text)
-    .union(PreviewFileTypes.video).union(PreviewFileTypes.pdf).union(PreviewFileTypes.images(extended: true))
+    .union(PreviewFileTypes.video).union(PreviewFileTypes.pdf).union(BuiltInKinds.images(extended: true))
     .union(["", "xyz", "out", "JPG", "PDF"])
   for ext in extensions {
     let name = ext.isEmpty ? "sample" : "sample.\(ext)"
@@ -99,4 +100,25 @@ private func document(_ format: Format) -> ReadDocument {
   #expect(BuiltInKinds.catalog.kind(forExtension: SampleKindPlugin.ext) == .file)
 
   #expect(try SampleKindPlugin.productionFilesNamingIt(sources: sources) == [])
+}
+
+/// More Image Formats' extensions are written once, in its kind addition; rows, tiles, icons, routes, grouping and a
+/// saved file's format all read them through the catalog, so they turn on and off together and change together.
+@Test @MainActor func everyImageListReadsMoreImageFormatsFromItsOneAddition() throws {
+  let added = KindAddition.moreImages.extensions
+  #expect(BuiltInKinds.moreImages == KindAddition.moreImages)
+  #expect(try BuiltInKinds.catalog.extensions(addedBy: moreImagesPlugin.id) == added)
+  #expect(BuiltInKinds.images(extended: true) == PreviewFileTypes.coreImages.union(added))
+  #expect(BuiltInKinds.images(extended: false) == PreviewFileTypes.coreImages)
+  let formats = FilePreviewRegistry<ReadRequest, ReadDocument>()
+  for ext in added.sorted() {
+    let name = "photo.\(ext)"
+    #expect(imageFile(name, extended: true) && !imageFile(name, extended: false), "\(ext)")
+    #expect(FolderTile(name, extended: true) == .thumbnail && FolderTile(name, extended: false) == .glyph, "\(ext)")
+    #expect(FileKind(name, extended: true) == .image && FileKind(name, extended: false) == .other, "\(ext)")
+    #expect(AssetCompanionNames.isMedia(name, extendedImages: true), "\(ext)")
+    #expect(!AssetCompanionNames.isMedia(name, extendedImages: false), "\(ext)")
+    #expect(MobileComposition.savedFormat(name, moreImages: true, tables: true, formats: formats) == .image, "\(ext)")
+    #expect(MobileComposition.savedFormat(name, moreImages: false, tables: true, formats: formats) == nil, "\(ext)")
+  }
 }

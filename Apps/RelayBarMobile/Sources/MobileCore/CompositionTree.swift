@@ -173,10 +173,11 @@ package enum DataSaving: ServiceKey { package typealias Value = TransferPolicy }
 /// More Image Formats in a realm: marks its kind addition on there, offering the extensions the addition declares,
 /// statically, to the realm's built-in formats.
 struct MoreImagesFeature: Feature {
-  /// The addition's extensions, as the catalog has them from the plugin's extension.
-  let extensions: Set<String>
+  /// The catalog that holds the addition; a catalog without it fails the node with a reason.
+  let kinds: KindCatalog
   @Offer(MoreImageFormats.self) var formats
-  func run(_ context: FeatureContext) async throws { formats.set(extensions) }
+  func run(_ context: FeatureContext) async throws { formats.set(try kinds.extensions(addedBy: moreImagesPlugin.id)) }
+  static func == (a: Self, b: Self) -> Bool { a.kinds === b.kinds }
 }
 package enum HTMLScripts: ServiceKey { package typealias Value = Bool }
 /// HTML Scripts: lets the reader run a page's scripts in this realm.
@@ -447,7 +448,6 @@ struct ReaderFeature: Feature {
     let kinds = self.kinds
     let runtime = self.runtime
     let searchDirectory = self.searchDirectory
-    let moreImages = kinds.extensions(addedBy: moreImagesPlugin.id)
     let states = states
     let policy = policy
       PaperAppearance.node(enabled: choices.plugins.isEnabled(PaperAppearance.plugin))
@@ -455,7 +455,7 @@ struct ReaderFeature: Feature {
       FeatureNode("built-in-entries") { BuiltInEntries() }
       FeatureNode("formats") { FormatFeature() }
       FeatureNode.plugin(moreImagesPlugin, enabled: choices.plugins.isEnabled(moreImagesPlugin)) {
-        FeatureNode("preview.more-images") { MoreImagesFeature(extensions: moreImages) }
+        FeatureNode("preview.more-images") { MoreImagesFeature(kinds: kinds) }
       }
       FeatureNode.plugin(notebookPlugin, enabled: choices.plugins.isEnabled(notebookPlugin)) {
         FeatureNode("preview.notebook") { PluginFormatFeature(format: .notebook) }
@@ -481,7 +481,7 @@ struct ReaderFeature: Feature {
           FeatureNode("preview-formats") { PreviewFormatsFeature() }
           FeatureNode("formats") { FormatFeature() }
           FeatureNode.plugin(moreImagesPlugin, enabled: choices.enabled(moreImagesPlugin, host: host.id)) {
-            FeatureNode("preview.more-images") { MoreImagesFeature(extensions: moreImages) }
+            FeatureNode("preview.more-images") { MoreImagesFeature(kinds: kinds) }
           }
           FeatureNode.plugin(notebookPlugin, enabled: choices.enabled(notebookPlugin, host: host.id)) {
             FeatureNode("preview.notebook") { PluginFormatFeature(format: .notebook) }
@@ -580,7 +580,7 @@ extension MobileComposition {
     _ path: String, moreImages: Bool, tables: Bool, formats: FilePreviewRegistry<ReadRequest, ReadDocument>
   ) -> Format? {
     let ext = (path as NSString).pathExtension.lowercased()
-    if PreviewFileTypes.additionalImages.contains(ext) {
+    if BuiltInKinds.catalog.facts(forExtension: ext).addition == BuiltInKinds.moreImages.id {
       return moreImages ? .image : nil
     } else if Format.table.descriptor.extensions.contains(ext) {
       return tables ? .table : .text

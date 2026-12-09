@@ -8,7 +8,7 @@ import ReaderCore
 import SwiftUI
 
 func imageFile(_ path: String, extended: Bool = true) -> Bool {
-  PreviewFileTypes.images(extended: extended).contains(
+  BuiltInKinds.images(extended: extended).contains(
     (path as NSString).pathExtension.lowercased())
 }
 
