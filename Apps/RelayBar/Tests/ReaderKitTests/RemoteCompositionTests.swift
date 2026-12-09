@@ -420,3 +420,28 @@ extension RemoteCompositionTests {
         await client.shutdown()
     }
 }
+
+extension RemoteCompositionTests {
+    /// When RelayBar says the session is over, the reader says so in RelayBar's words, as the separate reader app did,
+    /// not that remote folders are unavailable.
+    func testASessionRelayBarEndsIsShownInRelayBarsWords() async throws {
+        let offer = HostOffer(.doubles(catalog: CatalogDouble(catalog: {
+            throw HostError("RelayBar is closing.", reason: .ended)
+        })))
+        let features = ReaderComposition(offer: offer), link = features.link
+        var told: [String] = []
+        link.didWithdraw = { told.append($0) }
+        try await link.connect()
+        XCTAssertTrue(link.isConnected)
+        do { _ = try await features.client.catalog(); XCTFail("An ended session has no catalog") }
+        catch { XCTAssertEqual(error.localizedDescription, "RelayBar is closing.") }
+        XCTAssertFalse(link.isConnected)
+        XCTAssertEqual(link.message, "RelayBar is closing.")
+        XCTAssertEqual(told, ["RelayBar is closing."])
+        do { try await link.connect(); XCTFail("The ended session is not offered again") }
+        catch { XCTAssertEqual(error.localizedDescription, "RelayBar is closing.") }
+        // Once the reader stops, the session is gone and the link says so as it always has.
+        await features.stop()
+        XCTAssertEqual(link.message, "Remote folders are unavailable. Retry in a moment.")
+    }
+}

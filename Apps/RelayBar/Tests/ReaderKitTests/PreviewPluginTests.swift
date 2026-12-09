@@ -82,7 +82,7 @@ final class PreviewPluginTests: XCTestCase {
         let remote = plugins.runtime.statuses.filter { $0.id.hasPrefix("remote/") }
         XCTAssertFalse(remote.isEmpty)
         XCTAssertTrue(remote.allSatisfy { if case .pending = $0.phase { return true }; return false })
-        XCTAssertEqual(plugins.runtime.status("remote/source")?.phase, .pending("Needs SessionFiles from relay.link"))
+        XCTAssertEqual(plugins.runtime.status("remote/source")?.phase, .pending("Needs RelaySession from relay.link"))
         let first = try await plugins.image(photo, pixels: 128)
         XCTAssertNotNil(first.content.image)
         try await plugins.setEnabled("image", false)

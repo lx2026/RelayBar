@@ -11,6 +11,8 @@ import ReaderCore
 public final class ReaderRemoteLink: ObservableObject {
     public enum State: Equatable {
         case idle, connected, hidden
+        /// RelayBar said the session is over, in these words, as when it is closing.
+        case unavailable(String)
     }
 
     @Published public private(set) var state: State = .idle
@@ -18,6 +20,7 @@ public final class ReaderRemoteLink: ObservableObject {
     public var message: String {
         switch state {
         case .hidden: return Self.hiddenMessage
+        case .unavailable(let message): return message
         default: return "Remote folders are unavailable. Retry in a moment."
         }
     }
@@ -39,11 +42,27 @@ public final class ReaderRemoteLink: ObservableObject {
         else if state == .hidden { state = .idle }
     }
 
-    fileprivate func sessionStarted() { state = .connected }
+    /// Names the session that is running, so a late word from an earlier one is ignored.
+    private var session = UUID()
+
+    fileprivate func sessionStarted() -> UUID {
+        session = UUID()
+        state = .connected
+        return session
+    }
+
+    /// RelayBar said the session is over: the views say so in its words until a new session starts or the session's
+    /// feature unloads.
+    fileprivate func sessionRefused(_ error: HostError, session token: UUID) {
+        guard token == session, state == .connected else { return }
+        state = .unavailable(error.message)
+        didWithdraw?(message)
+    }
 
     /// The session's feature is being withdrawn: remote folders were hidden, RelayBar's side went, or the reader is
     /// closing. Every remote feature stops admitting work before this returns.
     fileprivate func sessionEnded() {
+        session = UUID()
         let wasConnected = state == .connected
         state = hidden ? .hidden : .idle
         if wasConnected { didWithdraw?(message) }
@@ -83,14 +102,22 @@ struct RemoteSessionFeature: Feature {
 
     func run(_ context: FeatureContext) async throws {
         let link = link
+        let token = Token()
         let client = RelayRemoteClient(kinds: kinds, host: RemoteHost(catalog: catalog, browsing: browsing, previews: previews,
                                                          mutations: mutations, transfers: transfers, review: review),
-                                       progress: link.progress)
+                                       progress: link.progress,
+                                       ended: { @MainActor [weak link] error in link?.sessionRefused(error, session: token.value) })
         try context.effect("relay session", cancel: { link.sessionEnded() }) { await client.shutdown() }
         library.set(client); files.set(client); previewing.set(client); actions.set(client)
         copying.set(client); hosts.set(client); reviewing.set(client)
-        link.sessionStarted()
+        token.value = link.sessionStarted()
     }
+}
+
+/// The session a client belongs to, known once the session has started.
+@MainActor
+private final class Token: Sendable {
+    var value = UUID()
 }
 
 /// The shell's access to the session's listings and files. A call made through it is owned by this feature, so the

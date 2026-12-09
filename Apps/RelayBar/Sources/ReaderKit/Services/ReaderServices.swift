@@ -8,14 +8,16 @@ import PreviewSupport
 /// so one definition serves both worlds.
 enum ReaderServices {
     // The session with RelayBar's remote files, one key for each thing a feature asks of it. The session feature
-    // offers them all from one client while RelayBar's contracts are there.
-    enum SessionLibrary: ServiceKey { typealias Value = any RemoteLibraryServing }
-    enum SessionFiles: ServiceKey { typealias Value = any RemoteFileReading }
-    enum SessionPreviews: ServiceKey { typealias Value = any RemotePreviewServing }
-    enum SessionActions: ServiceKey { typealias Value = any RemoteActionServing }
-    enum SessionTransfers: ServiceKey { typealias Value = any RemoteTransferring }
-    enum SessionHosts: ServiceKey { typealias Value = any RemoteHostServing }
-    enum SessionReview: ServiceKey { typealias Value = any RemoteReviewing }
+    // offers them all from one client while RelayBar's contracts are there. The Plugins window names each as the one
+    // session it is: a feature waiting for it "Needs RelaySession from relay.link".
+    enum SessionLibrary: ServiceKey { typealias Value = any RemoteLibraryServing; static let name = sessionName }
+    enum SessionFiles: ServiceKey { typealias Value = any RemoteFileReading; static let name = sessionName }
+    enum SessionPreviews: ServiceKey { typealias Value = any RemotePreviewServing; static let name = sessionName }
+    enum SessionActions: ServiceKey { typealias Value = any RemoteActionServing; static let name = sessionName }
+    enum SessionTransfers: ServiceKey { typealias Value = any RemoteTransferring; static let name = sessionName }
+    enum SessionHosts: ServiceKey { typealias Value = any RemoteHostServing; static let name = sessionName }
+    enum SessionReview: ServiceKey { typealias Value = any RemoteReviewing; static let name = sessionName }
+    static let sessionName = "RelaySession"
     /// The shell's owned access to the session: calls made through it are joined before the session is released.
     enum RemoteAccess: ServiceKey { typealias Value = ReaderRemoteAccess }
     enum LocalAccess: ServiceKey { typealias Value = ReaderLocalAccessFeature }

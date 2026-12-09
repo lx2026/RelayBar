@@ -70,15 +70,20 @@ public actor RelayRemoteClient: RemoteLibraryServing, RemoteFileReading, RemoteP
   /// Hosts whose next listing asks RelayBar to try the helper again.
   private var rechecks: Set<String> = []
 
-  /// `host` is the session RelayBar opened for this reader.
+  /// Told when RelayBar says this session is over, as when it is closing.
+  private let ended: @Sendable (HostError) async -> Void
+
+  /// `host` is the session RelayBar opened for this reader; `ended` is told when a call says it has ended.
   /// `kinds` is the catalog of the reader's plugins, which decides what each listed file is.
   public init(kinds: KindCatalog, host: RemoteHost, cacheRoot: URL? = nil,
               previewCache: RemotePreviewCache = RemotePreviewCache(),
               progress: @escaping @Sendable (String, String?) -> Void = { _, _ in },
+              ended: @escaping @Sendable (HostError) async -> Void = { _ in },
               deadline: Duration = RelayRemoteClient.defaultDeadline,
               listingDeadline: Duration = RelayRemoteClient.defaultListingDeadline) {
     self.kinds = kinds
     self.progress = progress
+    self.ended = ended
     self.deadline = deadline
     self.listingDeadline = min(listingDeadline, deadline)
     self.host = host
@@ -573,6 +578,7 @@ public actor RelayRemoteClient: RemoteLibraryServing, RemoteFileReading, RemoteP
         () async throws(HostError) -> Value in try await HostError.across { try await body(host) }
       })
     } catch { outcome = .failure(error) }
+    if case .failure(let refusal) = outcome, refusal.reason == .ended { await ended(refusal) }
     let cancelled: Bool
     switch outcome {
     case .failure(let refusal): cancelled = refusal.reason == .cancelled
