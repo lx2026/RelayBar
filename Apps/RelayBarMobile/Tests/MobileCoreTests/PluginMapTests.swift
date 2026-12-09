@@ -155,3 +155,38 @@ private func changed(_ before: [String: UInt64], _ after: [String: UInt64]) -> S
 @Test func switchingPaperAppearanceChangesWhatItsPageNames() async throws {
   try await expectSwitchChangesWhatItNames(PaperAppearance.plugin.id)
 }
+
+/// A preference file written before this change, with global and per-host plugin choices, loads unchanged: every
+/// switch is where it was and the file is not rewritten.
+@Test @MainActor func aPreferenceFileOfTodaysShapeLoadsWithEverySwitchWhereItWas() async throws {
+  let dir = URL.temporaryDirectory.appending(path: UUID().uuidString)
+  defer { try? FileManager.default.removeItem(at: dir) }
+  try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+  let saved = """
+    {"preferences":{"history":[],"hostPlugins":["00000000-0000-4000-8000-000000000001",\
+    {"more-images":true,"prompt-search":false}],"hosts":[{"account":"reader","host":"lab.invalid",\
+    "id":"00000000-0000-4000-8000-000000000001","port":22}],"plugins":{"more-images":false,"table-preview":false}},\
+    "version":1}
+    """
+  let url = dir.appending(path: "preferences.json")
+  try Data(saved.utf8).write(to: url)
+  let demo = try DemoHost()
+  let core = try MobileComposition(
+    directory: dir, cache: dir.appending(path: "cache"), keys: DemoKeys()
+  ) { _, _, _ in demo }
+  await core.runtime.settled()
+  let prefs = try #require(core.runtime.service(Profiles.self))
+  let host = try #require(prefs.value.hosts.first)
+  for plugin in MobileComposition.plugins {
+    let global = ["more-images", "table-preview"].contains(plugin.id) ? false : plugin.isOnByDefault
+    #expect(prefs.value.plugins.isEnabled(plugin) == global, "\(plugin.id)")
+    #expect(core.composer.isEnabled(plugin) == global, "\(plugin.id)")
+    let onHost = ["more-images": true, "prompt-search": false][plugin.id] ?? global
+    #expect(prefs.value.enabled(plugin, host: host.id) == onHost, "\(plugin.id) on the host")
+  }
+  #expect(core.composer.hostChoice(for: moreImagesPlugin, in: host.realm) == .on)
+  #expect(core.runtime.status("preview.more-images") == nil)
+  #expect(core.runtime.status("preview.table") == nil)
+  #expect(try Data(contentsOf: url) == Data(saved.utf8), "loading rewrites nothing")
+  await core.runtime.shutdown()
+}

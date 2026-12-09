@@ -746,6 +746,37 @@ final class PluginTests: XCTestCase {
         await reopened.stop()
     }
 
+    /// A preference document written before this change loads unchanged: every switch is where it was, the tree
+    /// follows them and the file is not rewritten.
+    func testAPreferenceDocumentOfTodaysShapeLoadsWithEverySwitchWhereItWas() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("RelayPluginShape-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: root) }
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let url = root.appendingPathComponent("preferences.json")
+        let saved = """
+            {"version":1,"preferences":{"automaticallyChecksForUpdates":true,"retryLimit":4,\
+            "plugins":{"paper":false,"more-images":false,"table-preview":false,"services":true,"recovery":false}}}
+            """
+        try Data(saved.utf8).write(to: url)
+        let (defaults, suite) = makeIsolatedDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defer { HousePalette.apply(.paper) }
+        let app = makeApp(defaults: defaults, preferencesURL: url)
+        XCTAssertEqual(HousePalette.form, .standard, "applied before the first window")
+        await app.start()
+        let off: Set = ["paper", "more-images", "table-preview", "recovery"]
+        for plugin in RelayPlugins.all {
+            let expected = plugin.id == "services" ? true : (off.contains(plugin.id) ? false : plugin.isOnByDefault)
+            XCTAssertEqual(app.isPluginEnabled(plugin), expected, plugin.id)
+            XCTAssertEqual(app.makePluginComposer().isEnabled(plugin), expected, plugin.id)
+        }
+        XCTAssertNil(app.runtime.status("paper-appearance"))
+        XCTAssertNil(app.runtime.status("recovery"))
+        XCTAssertNotNil(app.runtime.status("services"))
+        XCTAssertEqual(try Data(contentsOf: url), Data(saved.utf8), "loading rewrites nothing")
+        await app.stop()
+    }
+
     // MARK: The map
 
     func testSwitchingMoreImageFormatsChangesWhatTheWindowNames() async throws {
