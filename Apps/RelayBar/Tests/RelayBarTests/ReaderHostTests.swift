@@ -549,13 +549,13 @@ final class ReaderHostTests: XCTestCase {
         await fixture.app.runtime.settled()
         XCTAssertNil(fixture.app.runtime.status("reader/comments"))
         XCTAssertNil(fixture.app.runtime.status("reader/prompt-search"))
-        XCTAssertFalse(session.composition.isPluginEnabled(ReaderPlugins.comments))
+        XCTAssertFalse(session.composition.offersComments)
         XCTAssertNotNil(fixture.app.runtime.status("reader/documents"), "the rest of the reader runs")
 
         try await fixture.app.setPlugin(RelayPlugins.comments, enabled: true)
         await fixture.app.runtime.settled()
         XCTAssertEqual(fixture.app.runtime.status("reader/comments")?.isActive, true)
-        XCTAssertTrue(session.composition.isPluginEnabled(ReaderPlugins.comments))
+        XCTAssertTrue(session.composition.offersComments)
         XCTAssertNil(fixture.app.runtime.status("reader/prompt-search"))
         try await fixture.app.setPlugin(RelayPlugins.comments, enabled: false)
         await fixture.app.runtime.settled()
@@ -569,27 +569,28 @@ final class ReaderHostTests: XCTestCase {
         let fixture = try HostFixture(showsWindows: false)
         addTeardownBlock { await fixture.close() }
         await fixture.app.start()
-        let settings = fixture.app.readerSettings
+        let settings = fixture.app.readerPreferences
         let kind = try XCTUnwrap(ReaderComposition.descriptors.first { $0.maximumBytes < Int64.max })
         try settings.load()
-        try await settings.setEnabled(kind.id, false)
-        try await settings.setShowsRemoteFolders(false)
+        try settings.setEnabled(kind.id, false)
+        try settings.setShowsRemoteFolders(false)
         XCTAssertFalse(settings.isEnabled(kind.id))
 
         await fixture.app.openReaderNow()
         let session = try XCTUnwrap(fixture.app.reader)
         await session.store.start(modelContext: session.container.mainContext)
-        XCTAssertTrue(session.composition.settings === settings, "one owner of the reader's preferences")
+        XCTAssertTrue(session.composition.preferences === settings, "one owner of the reader's preferences")
         XCTAssertFalse(session.composition.enabledKinds.contains(kind.id), "a choice made while closed applies at mount")
         XCTAssertFalse(session.store.showsRemoteFolders)
 
-        try await settings.setEnabled(kind.id, true)
-        try await settings.setMaximumBytes(kind.id, 1_024 * 1_024)
-        try await settings.setShowsRemoteFolders(true)
+        try settings.setEnabled(kind.id, true)
+        try settings.setMaximumBytes(kind.id, 1_024 * 1_024)
+        try settings.setShowsRemoteFolders(true)
+        await fixture.app.runtime.settled()
         XCTAssertTrue(session.composition.enabledKinds.contains(kind.id), "a choice made while open applies at once")
         XCTAssertEqual(session.composition.maximumBytes(kind.id), 1_024 * 1_024)
         XCTAssertTrue(session.store.showsRemoteFolders)
-        do { try await settings.setMaximumBytes(kind.id, kind.maximumBytes + 1); XCTFail("An invalid limit was saved") } catch {}
+        do { try settings.setMaximumBytes(kind.id, kind.maximumBytes + 1); XCTFail("An invalid limit was saved") } catch {}
 
         await fixture.app.endReader()?.value
         XCTAssertEqual(settings.maximumBytes(kind.id), 1_024 * 1_024, "the choice outlives the reader")

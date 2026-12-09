@@ -355,8 +355,8 @@ final class VisualSnapshotHarness: XCTestCase {
         try await waiting.composition.setRetryLimit(100)
         // The reader's rows switched off, with the reader closed: remote folders hidden, Images off with its limit dimmed.
         let readerOff = try await settingsFixture()
-        try await readerOff.composition.readerSettings.setShowsRemoteFolders(false)
-        try await readerOff.composition.readerSettings.setEnabled("image", false)
+        try readerOff.composition.readerPreferences.setShowsRemoteFolders(false)
+        try readerOff.composition.readerPreferences.setEnabled("image", false)
 
         let fixtures = [
             ("default", standard), ("login-approval", approval),

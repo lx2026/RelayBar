@@ -89,7 +89,7 @@ separate app, in its own process; see Reader window below.
   reader format (its name, a Size limit pop-up of 1, 2, 5, 10, 20, 50 or 100
   MiB up to the format's own maximum, and a switch; Video has no limit), an
   About box, and a bottom row with "Uses macOS SSH" and the Website and GitHub
-  links. The reader's rows are bound to `ReaderSettings`, so they work with the
+  links. The reader's rows are bound to `ReaderPreferences`, so they work with the
   reader closed or open; while the open reader runs a file operation the Show
   remote folders switch is held still, and a format's limit is dimmed while
   the format is off. A RelayBar document saved while Settings had RelayBar's

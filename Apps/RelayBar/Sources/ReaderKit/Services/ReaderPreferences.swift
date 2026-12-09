@@ -116,13 +116,18 @@ extension ReaderPreferenceDocument {
     }
 }
 
-/// The reader's preference document.
+/// The reader's preference document, readable and changeable whether or not the reader is open. The app keeps one for
+/// its whole run and hands it to each opening of the reader, so the document has one owner and one writer. An open
+/// reader observes it and applies each change to its features at once; a closed one reads it when it next opens.
 @MainActor
-final class ReaderPreferences {
+public final class ReaderPreferences: ObservableObject {
     let store: PreferenceStore<ReaderPreferenceDocument>
+    private var observation: AnyCancellable?
 
-    init(url: URL?) {
+    /// `url` is the reader's preference document; nil keeps it in memory.
+    public init(url: URL?) {
         store = PreferenceStore(url: url, initial: ReaderPreferenceDocument()) { try $0.validate() }
+        observation = store.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
     }
 
     /// The display preferences; before the document is loaded, the defaults.
@@ -133,56 +138,30 @@ final class ReaderPreferences {
         store.$value.dropFirst().map(\.display).removeDuplicates().eraseToAnyPublisher()
     }
 
-    func load() throws { try store.load() }
-}
-
-/// The reader's settings, readable and changeable whether or not the reader is open. The app keeps one for its whole
-/// run and hands it to each opening of the reader, so the reader's preference document has one owner and one writer.
-/// While the reader is open a change goes through it and applies to its features at once; while it is closed the
-/// change is only stored, and applies when the reader next opens.
-@MainActor
-public final class ReaderSettings: ObservableObject {
-    let preferences: ReaderPreferences
-    /// The app's plugin choices. The reader's plugins, and More Image Formats, follow these.
-    @Published public var plugins: PluginChoices
-    /// The open reader, from its start until it begins to stop.
-    weak var composition: ReaderComposition?
-    private var observation: AnyCancellable?
-
-    /// `url` is the reader's preference document; nil keeps it in memory.
-    public init(url: URL?, plugins: PluginChoices = PluginChoices()) {
-        preferences = ReaderPreferences(url: url)
-        self.plugins = plugins
-        observation = preferences.store.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
-    }
-
     /// Reads the saved document the first time; later calls do nothing.
-    public func load() throws { try preferences.load() }
+    public func load() throws { try store.load() }
 
-    public var showsRemoteFolders: Bool { preferences.value.showsRemoteFolders }
+    public var showsRemoteFolders: Bool { value.showsRemoteFolders }
 
-    public func isEnabled(_ kind: String) -> Bool { preferences.store.value.preview(kind).enabled }
+    public func isEnabled(_ kind: String) -> Bool { store.value.preview(kind).enabled }
 
     public func maximumBytes(_ kind: String) -> Int64? {
-        ReaderComposition.descriptors.first(where: { $0.id == kind }).map { preferences.store.value.descriptor($0).maximumBytes }
+        ReaderComposition.descriptors.first(where: { $0.id == kind }).map { store.value.descriptor($0).maximumBytes }
     }
 
-    public func setShowsRemoteFolders(_ value: Bool) async throws {
-        if let composition { return try await composition.updatePreferences { $0.showsRemoteFolders = value } }
+    public func setShowsRemoteFolders(_ value: Bool) throws {
         try load()
-        try preferences.store.update { $0.display.showsRemoteFolders = value }
+        try store.update { $0.display.showsRemoteFolders = value }
     }
 
-    public func setEnabled(_ kind: String, _ enabled: Bool) async throws {
-        if let composition { return try await composition.setEnabled(kind, enabled) }
+    public func setEnabled(_ kind: String, _ enabled: Bool) throws {
         try updatePreview(kind) { $0.enabled = enabled }
     }
 
-    public func setMaximumBytes(_ kind: String, _ bytes: Int64) async throws {
+    public func setMaximumBytes(_ kind: String, _ bytes: Int64) throws {
         guard let descriptor = ReaderComposition.descriptors.first(where: { $0.id == kind }), bytes > 0, bytes <= descriptor.maximumBytes else {
             throw CompositionError("Invalid preview size limit.")
         }
-        if let composition { return try await composition.setMaximumBytes(kind, bytes) }
         try updatePreview(kind) { $0.maximumBytes = bytes }
     }
 
@@ -190,7 +169,7 @@ public final class ReaderSettings: ObservableObject {
     private func updatePreview(_ kind: String, _ change: (inout ReaderPreferenceDocument.Preview) -> Void) throws {
         guard ReaderComposition.descriptors.contains(where: { $0.id == kind }) else { throw CompositionError("Unknown preview format.") }
         try load()
-        try preferences.store.update { document in
+        try store.update { document in
             var preview = document.preview(kind)
             change(&preview)
             document.setPreview(kind, preview)

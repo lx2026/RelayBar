@@ -7,12 +7,13 @@ import XCTest
 @MainActor
 final class PreviewRegistryTests: XCTestCase {
     private typealias Registry = FilePreviewRegistry<String, String>
-    private enum Previews: ServiceKey { typealias Value = Registry }
+    private enum Formats: ContributionKey { typealias Entry = PreviewFormat<String, String> }
 
+    /// Collects the formats into the registry the shell opens through.
     private struct Host: Feature {
         @Constant var registry: Registry
-        @Offer(Previews.self) var previews
-        @MainActor func run(_ context: FeatureContext) async throws { previews.set(registry) }
+        @Collect(Formats.self) var formats
+        @MainActor func run(_ context: FeatureContext) async throws { registry.follow(formats) }
     }
 
     /// One preview format. Its limit is configuration, so a new limit reloads only this feature.
@@ -22,7 +23,7 @@ final class PreviewRegistryTests: XCTestCase {
         var limit: Int64 = 10
         var gate: String?
         @Constant var log: Log
-        @Need(Previews.self) var previews
+        @Contribute(Formats.self) var previews
 
         @MainActor func run(_ context: FeatureContext) async throws {
             let log = log, id = id, gate = gate
@@ -67,6 +68,21 @@ final class PreviewRegistryTests: XCTestCase {
         XCTAssertEqual(runtime.status("previews")?.generation, 1)
         await runtime.shutdown()
         XCTAssertTrue(registry.descriptors.isEmpty)
+    }
+
+    /// A format points at the registry that collects it, so the map and `consumers(of:)` show who loses it; a format
+    /// that claims an extension another already serves is left out and named.
+    func testAFormatIsAnEdgeToItsRegistryAndAConflictIsLeftOut() async throws {
+        let registry = Registry(), log = Log(), runtime = FeatureRuntime()
+        try runtime.set([FeatureNode("previews") { Host(registry: registry) },
+                         FeatureNode("markdown") { Format(id: "markdown", ext: "md", log: log) },
+                         FeatureNode("text") { Format(id: "text", ext: "md", log: log) }])
+        await runtime.settled()
+        XCTAssertEqual(runtime.consumers(of: "markdown"), ["previews"])
+        XCTAssertTrue(runtime.graph.edges.contains { $0.provider == "markdown" && $0.consumer == "previews" && $0.kind == .contribution })
+        XCTAssertEqual(registry.descriptors.map(\.id), ["markdown"])
+        XCTAssertEqual(registry.conflicts, ["text"])
+        await runtime.shutdown()
     }
 
     func testWithdrawalRemovesTheFormatAtOnceAndWaitsForALateRender() async throws {

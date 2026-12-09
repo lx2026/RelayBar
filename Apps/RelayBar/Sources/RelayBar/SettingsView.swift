@@ -41,7 +41,7 @@ struct SettingsView: View {
                 .padding(.horizontal, SettingsLayout.rowInset)
                 .padding(.top, 8)
 
-            ReaderSettingsSection(settings: composition.readerSettings, reader: composition.reader?.store) { error in
+            ReaderSettingsSection(settings: composition.readerPreferences, reader: composition.reader?.store) { error in
                 composition.errorMessage = error.localizedDescription
             }
             .padding(.top, 20)
@@ -398,7 +398,7 @@ extension SettingsRow where Note == EmptyView {
 /// format with its size limit. `reader` is the open reader's store, whose file operations hold the remote switch still
 /// while they run.
 private struct ReaderSettingsSection: View {
-    @ObservedObject var settings: ReaderSettings
+    @ObservedObject var settings: ReaderPreferences
     let reader: LibraryStore?
     let failed: @MainActor (Error) -> Void
     private let mib: Int64 = 1_024 * 1_024
@@ -453,7 +453,7 @@ private struct ReaderSettingsSection: View {
                 .accessibilityHidden(true)
             settingsSwitch("Show remote folders", isOn: Binding(get: { settings.showsRemoteFolders }, set: { value in
                 Task {
-                    do { try await settings.setShowsRemoteFolders(value) }
+                    do { try settings.setShowsRemoteFolders(value) }
                     catch { failed(error) }
                 }
             }))
@@ -479,7 +479,7 @@ private struct ReaderSettingsSection: View {
                     settings.maximumBytes(descriptor.id) ?? descriptor.maximumBytes
                 }, set: { bytes in
                     Task {
-                        do { try await settings.setMaximumBytes(descriptor.id, bytes) }
+                        do { try settings.setMaximumBytes(descriptor.id, bytes) }
                         catch { failed(error) }
                     }
                 })) {
@@ -500,7 +500,7 @@ private struct ReaderSettingsSection: View {
 
             settingsSwitch(descriptor.title, isOn: Binding(get: { enabled }, set: { value in
                 Task {
-                    do { try await settings.setEnabled(descriptor.id, value) }
+                    do { try settings.setEnabled(descriptor.id, value) }
                     catch { failed(error) }
                 }
             }))

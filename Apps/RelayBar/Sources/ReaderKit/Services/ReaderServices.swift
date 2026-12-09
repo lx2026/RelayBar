@@ -16,9 +16,28 @@ enum ReaderServices {
     // Isolated per realm.
     enum MediaSource: ServiceKey { typealias Value = ReaderMediaSource }
     enum Thumbnails: ServiceKey { typealias Value = ReaderThumbnailsFeature }
+    /// The place's own metadata reader, which the player also reads video details through.
     enum Metadata: ServiceKey { typealias Value = ReaderMetadataFeature }
-    enum Previews: ServiceKey { typealias Value = ReaderComposition.Registry }
-    enum PlaybackPreviews: ServiceKey { typealias Value = ReaderComposition.Registry }
+    /// Every metadata reader of a place, best first: on a host, RelayBar's helper reads images before the plain reader.
+    enum MetadataSources: ContributionKey {
+        typealias Entry = ReaderMetadataFeature
+        static let inherits = false
+    }
+    /// The preview formats of a place, collected by its `previews` feature into the registry the shell opens through.
+    enum PreviewFormats: ContributionKey {
+        typealias Entry = PreviewFormat<ReaderPreviewRequest, ReaderPreviewContent>
+        static let inherits = false
+    }
+    /// The formats the player opens, collected the same way.
+    enum PlaybackFormats: ContributionKey {
+        typealias Entry = PreviewFormat<ReaderPreviewRequest, ReaderPreviewContent>
+        static let inherits = false
+    }
+    /// Comments beside documents, while the Comments plugin is on: this Mac's at the root, a host's in its realm.
+    enum CommentStores: ContributionKey {
+        typealias Entry = any DocumentCommentServing
+        static let inherits = false
+    }
     /// What library search reads besides names, from each feature that reads some text: document and PDF text on
     /// this Mac, and Prompt Search's in each place. Each place collects its own, under the source's id.
     enum SearchTextSources: ContributionKey {
@@ -28,8 +47,8 @@ enum ReaderServices {
     /// The text sources of a place, as library search reads them.
     enum Search: ServiceKey { typealias Value = Contributions<any LibrarySearchTextSource> }
     static let isolatedInRemoteRealm: [any CompositionKey.Type] = [
-        MediaSource.self, Thumbnails.self, Metadata.self, Previews.self, PlaybackPreviews.self, SearchTextSources.self,
-        Search.self, MoreImageFormats.self, RenderedFormats.self
+        MediaSource.self, Thumbnails.self, Metadata.self, MetadataSources.self, PreviewFormats.self, PlaybackFormats.self,
+        SearchTextSources.self, Search.self, MoreImageFormats.self, RenderedFormats.self, CommentStores.self
     ]
     /// More Image Formats' extra image extensions, in the place where it is on.
     enum MoreImageFormats: ServiceKey { typealias Value = Set<String> }
@@ -50,13 +69,9 @@ enum ReaderServices {
     enum Trash: ServiceKey { typealias Value = ReaderTrashFeature }
     enum Archive: ServiceKey { typealias Value = ReaderArchiveFeature }
     enum Export: ServiceKey { typealias Value = ReaderExportFeature }
-    /// Comments beside local documents, present while its plugin is on.
-    enum Comments: ServiceKey { typealias Value = ReaderCommentsFeature }
 
     // Remote only.
-    enum RemoteComments: ServiceKey { typealias Value = ReaderRemoteComments }
     enum RemoteLibrary: ServiceKey { typealias Value = ReaderRemoteLibraryFeature }
-    enum HelperMetadata: ServiceKey { typealias Value = ReaderMetadataFeature }
     enum Originals: ServiceKey { typealias Value = ReaderOriginalsFeature }
     enum RemoteDelete: ServiceKey { typealias Value = ReaderRemoteDeleteFeature }
     enum RemoteArchive: ServiceKey { typealias Value = ReaderRemoteArchiveFeature }

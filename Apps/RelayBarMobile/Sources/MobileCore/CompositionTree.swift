@@ -14,7 +14,19 @@ package enum AuthenticationPort: ServiceKey { package typealias Value = SignIn }
 enum Session: ServiceKey { typealias Value = any HostConnection }
 package enum Files: ServiceKey { package typealias Value = any RemoteFiles }
 package enum Readers: ServiceKey { package typealias Value = Reader }
+/// The registry a place opens documents through, over the formats its features give.
 enum Formats: ServiceKey { typealias Value = FilePreviewRegistry<ReadRequest, ReadDocument> }
+/// The preview formats of a place: the built-in ones and each preview plugin's. Each place collects its own.
+enum PreviewFormats: ContributionKey {
+  typealias Entry = PreviewFormat<ReadRequest, ReadDocument>
+  static let inherits = false
+}
+/// Collects a place's preview formats into the registry it offers.
+struct PreviewFormatsFeature: Feature {
+  @Collect(PreviewFormats.self) var formats
+  @Offer(Formats.self) var registry
+  func run(_ context: FeatureContext) async throws { registry.set(FilePreviewRegistry(formats)) }
+}
 package enum Demand: ServiceKey { package typealias Value = SceneDemand }
 /// What features give a host's workspace: its page kinds, start sections, file actions and the places typed text can
 /// go. A host's realm sees its own first, then the app's.
@@ -186,7 +198,7 @@ struct FormatFeature: Feature {
   var formats: [Format] = [.markdown, .text, .json, .image, .html, .video, .pdf]
   @OptionalNeed(MoreImageFormats.self) var moreImages
   @OptionalNeed(TablePreview.self) var tables
-  @Need(Formats.self) var registry
+  @Contribute(PreviewFormats.self) var registry
   func run(_ context: FeatureContext) async throws {
     for format in formats {
       var descriptor = format.descriptor(extendedImages: moreImages != nil)
@@ -208,7 +220,7 @@ struct FormatFeature: Feature {
 /// to it.
 struct PluginFormatFeature: Feature {
   let format: Format
-  @Need(Formats.self) var registry
+  @Contribute(PreviewFormats.self) var registry
   func run(_ context: FeatureContext) async throws {
     let format = format
     try registry.register(format.descriptor, in: context) { request in
@@ -217,7 +229,7 @@ struct PluginFormatFeature: Feature {
   }
 }
 struct TableFormatFeature: Feature {
-  @Need(Formats.self) var registry
+  @Contribute(PreviewFormats.self) var registry
   @Offer(TablePreview.self) var tables
   func run(_ context: FeatureContext) async throws {
     try registry.register(Format.table.descriptor, in: context) { request in
@@ -412,7 +424,7 @@ struct ReaderFeature: Feature {
       FeatureNode("trust") { Provide(Trust.self, pins) }
       FeatureNode("keys") { Provide(Keys.self, keys) }
       FeatureNode("scene-demand") { Provide(Demand.self, demand) }
-      FeatureNode("preview-formats") { Provide(Formats.self, FilePreviewRegistry()) }
+      FeatureNode("preview-formats") { PreviewFormatsFeature() }
       FeatureNode("built-in-entries") { BuiltInEntries() }
       FeatureNode("formats") { FormatFeature() }
       FeatureNode.plugin(moreImagesPlugin, enabled: choices.plugins.isEnabled(moreImagesPlugin)) {
@@ -432,7 +444,7 @@ struct ReaderFeature: Feature {
         FeatureNode.realm(
           host.realm,
           isolating: [
-            PaperSurface.self, NetworkAccess.self, Pages.self, Formats.self, HTMLScripts.self,
+            PaperSurface.self, NetworkAccess.self, Pages.self, Formats.self, PreviewFormats.self, HTMLScripts.self,
             Session.self, SessionFiles.self, FileSearch.self, Files.self, Readers.self,
             AuthenticationPort.self, Sections.self, MoreImageFormats.self, TablePreview.self, DataSaving.self,
             Locations.self, FileActions.self, ThumbnailLimit.self, DocumentObservers.self,
@@ -440,7 +452,7 @@ struct ReaderFeature: Feature {
           ]
         ) {
           PaperAppearance.hostNode(enabled: on(PaperAppearance.plugin))
-          FeatureNode("preview-formats") { Provide(Formats.self, FilePreviewRegistry()) }
+          FeatureNode("preview-formats") { PreviewFormatsFeature() }
           FeatureNode("formats") { FormatFeature() }
           FeatureNode.plugin(moreImagesPlugin, enabled: on(moreImagesPlugin)) {
             FeatureNode("preview.more-images") { MoreImagesFeature() }

@@ -86,11 +86,13 @@ final class ReaderMetadataFeature {
     private let previewClient: (any RemotePreviewServing)?
     private let operations: ReaderMediaOperations
     private let remote: Bool
+    /// RelayBar's helper reads images only; videos go to the plain reader.
+    let readsImagesOnly: Bool
     var isActive: Bool { context?.isActive == true }
     /// Identifies this instance to the UI, which reloads when a replacement appears.
     var generation: UInt64? { isActive ? context?.generation : nil }
     init(_ context: FeatureContext, source: ReaderMediaSource, helper: Bool = false, operations: ReaderMediaOperations) {
-        self.context = context; remote = source.isRemote; self.operations = operations
+        self.context = context; remote = source.isRemote; self.operations = operations; readsImagesOnly = helper
         work = ReaderFeatureWork(context, access: source.access)
         let client = source.session.map { MediaRemoteAccess(context, session: $0) }
         previewClient = helper ? client : nil
@@ -189,24 +191,27 @@ struct MetadataFeature: Feature {
     @Constant var operations: ReaderMediaOperations
     @Need(ReaderServices.MediaSource.self) var source
     @Offer(ReaderServices.Metadata.self) var metadata
+    @Contribute(ReaderServices.MetadataSources.self) var sources
 
     func run(_ context: FeatureContext) async throws {
         let feature = ReaderMetadataFeature(context, source: source, operations: operations)
         try context.effect("metadata", cancel: { feature.cancel() }) { await feature.invalidate() }
         metadata.set(feature)
+        try sources.add(feature, id: "metadata", order: 1)
     }
 }
 
-/// Remote image metadata read through RelayBar's helper. Optional: without it video metadata still works.
+/// Remote image metadata read through RelayBar's helper, given ahead of the plain reader. Optional: without it image
+/// and video metadata still work.
 struct HelperMetadataFeature: Feature {
     @Constant var operations: ReaderMediaOperations
     @Need(ReaderServices.MediaSource.self) var source
-    @Offer(ReaderServices.HelperMetadata.self) var metadata
+    @Contribute(ReaderServices.MetadataSources.self) var sources
 
     func run(_ context: FeatureContext) async throws {
         let feature = ReaderMetadataFeature(context, source: source, helper: true, operations: operations)
         try context.effect("helper metadata", cancel: { feature.cancel() }) { await feature.invalidate() }
-        metadata.set(feature)
+        try sources.add(feature, id: "metadata-helper", order: 0)
     }
 }
 
@@ -241,17 +246,18 @@ public final class ReaderMediaFeatures {
     var remoteThumbnails: ReaderThumbnailsFeature? { runtime?.service(ReaderServices.Thumbnails.self, realm: remoteRealm) }
     var metadata: ReaderMetadataFeature? { runtime?.service(ReaderServices.Metadata.self) }
     var remoteMetadata: ReaderMetadataFeature? { runtime?.service(ReaderServices.Metadata.self, realm: remoteRealm) }
-    var helperMetadata: ReaderMetadataFeature? { runtime?.service(ReaderServices.HelperMetadata.self) }
     var originals: ReaderOriginalsFeature? { runtime?.service(ReaderServices.Originals.self) }
     public var canResolveOriginal: Bool { originals?.isActive == true }
     public init() { operations = ReaderMediaOperations() }
     init(operations: ReaderMediaOperations) { self.operations = operations }
     private var remoteRealm = "remote"
     func attach(_ runtime: FeatureRuntime, remoteRealm: String) { self.runtime = runtime; self.remoteRealm = remoteRealm }
+    /// The place's best metadata reader for `photo`: the first that is running and reads its kind.
     private func metadataFeature(for photo: PhotoItem) -> ReaderMetadataFeature? {
-        if photo.remote == nil { return metadata }
-        if photo.isImage, let helperMetadata, helperMetadata.isActive { return helperMetadata }
-        return remoteMetadata
+        guard let runtime else { return nil }
+        let sources = runtime.contributions(ReaderServices.MetadataSources.self, realm: photo.remote == nil ? nil : remoteRealm)
+        let readers = sources.entries.filter { photo.isImage || !$0.readsImagesOnly }
+        return readers.first { $0.isActive } ?? readers.first
     }
     func metadataGeneration(for photo: PhotoItem) -> String? {
         guard let feature = metadataFeature(for: photo), let generation = feature.generation else { return nil }
@@ -272,7 +278,8 @@ public final class ReaderMediaFeatures {
     public func pin(_ photo: PhotoItem?) async { try? await originals?.pin(photo) }
     public func invalidate() async {
         await thumbnails?.invalidate(); await remoteThumbnails?.invalidate()
-        await metadata?.invalidate(); await remoteMetadata?.invalidate()
-        await helperMetadata?.invalidate()
+        for realm in [nil, remoteRealm] {
+            for source in runtime?.contributions(ReaderServices.MetadataSources.self, realm: realm).entries ?? [] { await source.invalidate() }
+        }
     }
 }

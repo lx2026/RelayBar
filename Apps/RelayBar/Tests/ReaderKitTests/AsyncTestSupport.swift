@@ -42,7 +42,7 @@ actor KeyedGate {
 extension LibraryStore {
   /// The Settings switch, as the reader's settings make it; a failure is shown as the reader shows one.
   func setShowsRemoteFolders(_ value: Bool) async {
-    do { try await previews.settings.setShowsRemoteFolders(value) }
+    do { try previews.preferences.setShowsRemoteFolders(value); await previews.runtime.settled() }
     catch { errorMessage = error.localizedDescription }
   }
 }
@@ -50,7 +50,10 @@ extension LibraryStore {
 extension ReaderComposition {
   /// A plugin switched in the app's Plugins window: the choice is the app's, and the open reader applies it.
   func setPlugin(_ plugin: PluginDescriptor, enabled: Bool) async throws {
-    settings.plugins.set(plugin, enabled: enabled)
+    let choices = try XCTUnwrap(testPluginChoices, "a test reader")
+    var next = choices.value
+    next.set(plugin, enabled: enabled)
+    choices.send(next)
     try await start()
     await runtime.settled()
   }

@@ -58,23 +58,24 @@ struct ReaderPreviewRegistries {
     let remotePlayback = ReaderComposition.Registry()
 }
 
-/// Offers this world's registries. In the remote realm it exists only while there is a session.
+/// Collects this world's preview and playback formats into the registries the shell opens through. In the remote realm
+/// it exists only while there is a session.
 struct PreviewHostFeature: Feature {
     @Constant var registries: ReaderPreviewRegistries
     @Need(ReaderServices.MediaSource.self) var source
-    @Offer(ReaderServices.Previews.self) var previews
-    @Offer(ReaderServices.PlaybackPreviews.self) var playback
+    @Collect(ReaderServices.PreviewFormats.self) var previews
+    @Collect(ReaderServices.PlaybackFormats.self) var playback
 
     func run(_ context: FeatureContext) async throws {
-        previews.set(source.isRemote ? registries.remotePreviews : registries.previews)
-        playback.set(source.isRemote ? registries.remotePlayback : registries.playback)
+        (source.isRemote ? registries.remotePreviews : registries.previews).follow(previews)
+        (source.isRemote ? registries.remotePlayback : registries.playback).follow(playback)
     }
 }
 
 /// Video-poster previews. The descriptor is configuration: a new limit reloads this format alone.
 struct MediaPreviewFormat: Feature {
     let descriptor: PreviewDescriptor
-    @Need(ReaderServices.Previews.self) var previews
+    @Contribute(ReaderServices.PreviewFormats.self) var previews
     @Need(ReaderServices.Thumbnails.self) var thumbnails
     @Need(ReaderServices.MediaSource.self) var source
 
@@ -82,7 +83,7 @@ struct MediaPreviewFormat: Feature {
         try Self.register(descriptor, previews: previews, thumbnails: thumbnails, remote: source.isRemote, in: context)
     }
 
-    @MainActor static func register(_ descriptor: PreviewDescriptor, previews: ReaderComposition.Registry, thumbnails: ReaderThumbnailsFeature,
+    @MainActor static func register(_ descriptor: PreviewDescriptor, previews: Contributor<ReaderComposition.Format>, thumbnails: ReaderThumbnailsFeature,
                          remote: Bool, in context: FeatureContext) throws {
         try previews.register(descriptor, in: context) { request in
             try context.checkActive()
@@ -99,7 +100,7 @@ struct MediaPreviewFormat: Feature {
 /// the plugin reloads this format alone.
 struct ImagePreviewFormat: Feature {
     let descriptor: PreviewDescriptor
-    @Need(ReaderServices.Previews.self) var previews
+    @Contribute(ReaderServices.PreviewFormats.self) var previews
     @Need(ReaderServices.Thumbnails.self) var thumbnails
     @Need(ReaderServices.MediaSource.self) var source
     @OptionalNeed(ReaderServices.MoreImageFormats.self) var moreImages
@@ -115,7 +116,7 @@ struct ImagePreviewFormat: Feature {
 /// the format of its kind, text or other file, with that kind's limit; the request says whether to try it rendered.
 struct DocumentPreviewFormat: Feature {
     let descriptor: PreviewDescriptor
-    @Need(ReaderServices.Previews.self) var previews
+    @Contribute(ReaderServices.PreviewFormats.self) var previews
     @Need(ReaderServices.Documents.self) var documents
     @Need(ReaderServices.LocalAccess.self) var access
     @Need(ReaderServices.MediaSource.self) var source
@@ -148,7 +149,7 @@ struct DocumentPreviewFormat: Feature {
 /// Open in Default App takes, never the document path. For a tile, the first page of a PDF on this Mac (Task 118).
 struct PDFPreviewFormat: Feature {
     let descriptor: PreviewDescriptor
-    @Need(ReaderServices.Previews.self) var previews
+    @Contribute(ReaderServices.PreviewFormats.self) var previews
     @Need(ReaderServices.LocalAccess.self) var access
     @Need(ReaderServices.MediaSource.self) var source
     @Need(ReaderServices.Thumbnails.self) var thumbnails
@@ -274,7 +275,7 @@ struct StructuredPreviewPlugin: Feature {
 /// Video playback through the shared player. A remote video is fetched through the session first.
 struct VideoPlaybackFormat: Feature {
     let descriptor: PreviewDescriptor
-    @Need(ReaderServices.PlaybackPreviews.self) var registry
+    @Contribute(ReaderServices.PlaybackFormats.self) var registry
     @Need(ReaderServices.Playback.self) var playback
     @Need(ReaderServices.MediaSource.self) var source
 
@@ -321,6 +322,7 @@ struct RemoteSourceFeature: Feature {
 @MainActor
 public final class ReaderComposition: ObservableObject {
     public typealias Registry = FilePreviewRegistry<ReaderPreviewRequest, ReaderPreviewContent>
+    typealias Format = PreviewFormat<ReaderPreviewRequest, ReaderPreviewContent>
     /// The app's runtime. The reader never sets its tree; it sets its own subtree through `mount`.
     public let runtime: FeatureRuntime
     /// Where the reader's features hang in the app's tree: set from `start()`, taken out by `stop()`.
@@ -334,9 +336,8 @@ public final class ReaderComposition: ObservableObject {
     public let kinds: KindCatalog
     public let remoteLibrary = ReaderRemoteLibrary()
     public let library: ReaderLibraryFeatures
-    /// The reader's settings, owned by the app for its whole run; this opening reads and writes through them.
-    public let settings: ReaderSettings
-    var preferences: ReaderPreferences { settings.preferences }
+    /// The reader's preference document, owned by the app for its whole run; this opening observes it.
+    public let preferences: ReaderPreferences
     public let client: ComposedRemoteAccess
     public let link: ReaderRemoteLink
     public let media: ReaderMediaFeatures
@@ -353,8 +354,8 @@ public final class ReaderComposition: ObservableObject {
     public var comments: DocumentComments {
         if let commentsController { return commentsController }
         let controller = DocumentComments(renderer: documentRenderer) { [weak self] target in
-            if target?.remote != nil { return self?.runtime.service(ReaderServices.RemoteComments.self) }
-            return self?.runtime.service(ReaderServices.Comments.self)
+            guard let self else { return nil }
+            return self.runtime.contributions(ReaderServices.CommentStores.self, realm: target?.remote != nil ? self.remoteRealm : nil).entries.first
         }
         commentsController = controller
         return controller
@@ -368,8 +369,8 @@ public final class ReaderComposition: ObservableObject {
     private var excluded: Set<String> = []
     private var started = false
     private var failureReports: AnyCancellable?
-    /// The app's plugin choices as the reader's subtree was last set from them.
-    private var pluginChoices: PluginChoices
+    /// The app's plugin choices, as last read from the app's preferences.
+    @Published public private(set) var pluginChoices = PluginChoices()
     public var enabledKinds: Set<String> {
         let document = preferences.store.value
         return Set(Self.descriptors.filter { document.preview($0.id).enabled }.map(\.id))
@@ -413,12 +414,14 @@ public final class ReaderComposition: ObservableObject {
 
     /// `connector` reaches the app's remote-file service; with neither a connector nor a `link`, remote folders are
     /// unavailable. `remoteSession` mounts a fixed session in
-    /// place of the link (fixtures). `settings` defaults to a document of this opening's own at `preferencesURL`.
+    /// place of the link (fixtures). `preferences` defaults to a document of this opening's own at `preferencesURL`.
+    /// `pluginChoices` publishes the app's plugin choices, the current ones first; without it every plugin is as by default.
     /// `runtime` is the app's; the reader's features hang under the node at `path` of its tree, at the root for nil.
     /// `plugins` is the app's mounting list (`RelayBarComposition.readerPlugins`).
     public init(runtime: FeatureRuntime, at path: String?, plugins: [ReaderPlugin], link: ReaderRemoteLink? = nil,
                 connector: ReaderRemoteLink.Connector? = nil,
-                settings: ReaderSettings? = nil, preferencesURL: URL? = nil,
+                preferences: ReaderPreferences? = nil, preferencesURL: URL? = nil,
+                pluginChoices: AnyPublisher<PluginChoices, Never>? = nil,
                 fileFeatures: ReaderFileFeatures? = nil, mediaFeatures: ReaderMediaFeatures? = nil,
                 libraryFeatures: ReaderLibraryFeatures? = nil, remoteSession: FixedRemoteSession? = nil,
                 additionalFeatures: [FeatureNode] = []) {
@@ -430,8 +433,7 @@ public final class ReaderComposition: ObservableObject {
         files = fileFeatures ?? ReaderFileFeatures()
         library = libraryFeatures ?? ReaderLibraryFeatures()
         media = mediaFeatures ?? ReaderMediaFeatures()
-        self.settings = settings ?? ReaderSettings(url: preferencesURL)
-        pluginChoices = self.settings.plugins
+        self.preferences = preferences ?? ReaderPreferences(url: preferencesURL)
         let transfers = RemoteTransferState()
         let progress: @Sendable (String, String?) -> Void = { id, value in
             Task { @MainActor in transfers.messages[id] = value }
@@ -463,16 +465,23 @@ public final class ReaderComposition: ObservableObject {
             remoteDidWithdraw?(message)
         }
         // Views observe this object; it republishes when features, preferences or the link change.
-        for change in [runtime.objectWillChange, self.settings.objectWillChange, link.objectWillChange,
+        for change in [runtime.objectWillChange, self.preferences.objectWillChange, link.objectWillChange,
                        transfers.objectWillChange, files.objectWillChange] {
             change.sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &observations)
         }
-        // A plugin switched in the app's Plugins window changes the reader's subtree at once, while it runs.
-        self.settings.$plugins.dropFirst().removeDuplicates().sink { [weak self] choices in
+        // A plugin switched in the app's Plugins window changes the reader's subtree at once, while it runs. The
+        // publisher gives the current choices as it is subscribed to, before the reader starts.
+        pluginChoices?.removeDuplicates().sink { [weak self] choices in
             guard let self else { return }
-            pluginChoices = choices
+            self.pluginChoices = choices
             guard started, !closing else { return }
             do { try reconfigure() } catch { errorHandler?(error) }
+        }.store(in: &observations)
+        // A change to the preference document, from Settings or from the reader itself, applies at once while it runs.
+        // The store publishes before it changes, so the tree is built from the document it publishes.
+        self.preferences.store.$value.dropFirst().removeDuplicates().sink { [weak self] document in
+            guard let self, started, !closing else { return }
+            do { try reconfigure(document) } catch { errorHandler?(error) }
         }.store(in: &observations)
         // A feature that failed or is stuck is told to the user once, with its reason. The app reports its own.
         failureReports = mount.reportFailures { [weak self] id, reason in
@@ -531,8 +540,8 @@ public final class ReaderComposition: ObservableObject {
 
     /// The whole tree, decided in one place from the preference document and whether the catalog is open.
     @FeatureTreeBuilder
-    private func tree() -> [FeatureNode] {
-        let document = preferences.store.value, plugins = pluginChoices, files = files, library = library, link = link
+    private func tree(_ document: ReaderPreferenceDocument) -> [FeatureNode] {
+        let plugins = pluginChoices, files = files, library = library, link = link
         let operations = media.operations, player = playback, owner = documentOwner
         FeatureNode("access") { LocalAccessFeature(operations: library.accessOperations) }
         if let data = library.data {
@@ -579,10 +588,11 @@ public final class ReaderComposition: ObservableObject {
     }
 
     /// Sets the reader's subtree from the current state. Cheap when nothing changed; never after `stop()` begins.
-    private func reconfigure() throws {
+    private func reconfigure(_ document: ReaderPreferenceDocument? = nil) throws {
         guard !closing else { throw CancellationError() }
-        link.setHidden(fixedSession == nil && !preferences.store.value.display.showsRemoteFolders)
-        try mount.set(tree().excluding(excluded))
+        let document = document ?? preferences.store.value
+        link.setHidden(fixedSession == nil && !document.display.showsRemoteFolders)
+        try mount.set(tree(document).excluding(excluded))
     }
 
     private func apply() async throws {
@@ -613,7 +623,7 @@ public final class ReaderComposition: ObservableObject {
     /// renders is known once its bytes are read (`DisplayedDocument.rendersStructured`).
     public func mayRenderStructured(_ photo: PhotoItem) -> Bool {
         guard let plugin = structuredPlugin(for: photo) else { return false }
-        return settings.plugins.isEnabled(plugin) && enabledKinds.contains(kind(for: photo))
+        return pluginChoices.isEnabled(plugin) && enabledKinds.contains(kind(for: photo))
     }
 
     // MARK: Lifecycle
@@ -625,7 +635,6 @@ public final class ReaderComposition: ObservableObject {
         }
         guard !started else { return }
         try preferences.load()
-        settings.composition = self
         try await apply()
         started = true
     }
@@ -681,35 +690,26 @@ public final class ReaderComposition: ObservableObject {
 
     // MARK: Settings
 
-    private func updatePreview(_ kind: String, _ change: (inout ReaderPreferenceDocument.Preview) -> Void) async throws {
+    /// Writes the document, which the reader observes, and waits for the features to follow.
+    private func updatePreview(_ change: () throws -> Void) async throws {
         guard !closing else { throw CancellationError() }
         try await start()
-        try preferences.store.update { document in
-            var preview = document.preview(kind)
-            change(&preview)
-            document.setPreview(kind, preview)
-        }
+        try change()
         try await apply()
     }
 
     public func setEnabled(_ kind: String, _ enabled: Bool) async throws {
-        guard Self.descriptors.contains(where: { $0.id == kind }) else { throw CompositionError("Unknown preview format.") }
-        try await updatePreview(kind) { $0.enabled = enabled }
+        try await updatePreview { try preferences.setEnabled(kind, enabled) }
     }
 
-    public func maximumBytes(_ kind: String) -> Int64? {
-        return Self.descriptors.first(where: { $0.id == kind }).map { preferences.store.value.descriptor($0).maximumBytes }
-    }
+    public func maximumBytes(_ kind: String) -> Int64? { preferences.maximumBytes(kind) }
 
     public func setMaximumBytes(_ kind: String, _ bytes: Int64) async throws {
-        guard let descriptor = Self.descriptors.first(where: { $0.id == kind }), bytes > 0, bytes <= descriptor.maximumBytes else {
-            throw CompositionError("Invalid preview size limit.")
-        }
-        try await updatePreview(kind) { $0.maximumBytes = bytes }
+        try await updatePreview { try preferences.setMaximumBytes(kind, bytes) }
     }
 
-    /// Whether a plugin is on, as the app's choices say.
-    public func isPluginEnabled(_ plugin: PluginDescriptor) -> Bool { settings.plugins.isEnabled(plugin) }
+    /// True while comments are offered beside documents on this Mac: the Comments plugin's feature is running.
+    public var offersComments: Bool { !runtime.contributions(ReaderServices.CommentStores.self).all.isEmpty }
 
     private func identity(_ photo: PhotoItem, feature: String, kind: String) -> String {
         let id = mount.id((photo.remote == nil ? "" : "remote/") + feature)
@@ -722,7 +722,7 @@ public final class ReaderComposition: ObservableObject {
     /// a plugin leaves any other file as it is.
     public func settingsID(for photo: PhotoItem) -> String {
         let kind = self.kind(for: photo)
-        let rendering = structuredPlugin(for: photo).map { ":\(settings.plugins.isEnabled($0))" } ?? ""
+        let rendering = structuredPlugin(for: photo).map { ":\(pluginChoices.isEnabled($0))" } ?? ""
         return identity(photo, feature: "preview.\(kind)", kind: kind) + rendering
     }
 
@@ -837,7 +837,6 @@ public final class ReaderComposition: ObservableObject {
         if let shutdownTask { await shutdownTask.value; return }
         closing = true
         // From here a change in Settings is only stored; the next opening reads it.
-        if settings.composition === self { settings.composition = nil }
         stopDocument(); clearPlayback()
         let document = documentRetirement, playback = playbackRetirement
         let task = Task {

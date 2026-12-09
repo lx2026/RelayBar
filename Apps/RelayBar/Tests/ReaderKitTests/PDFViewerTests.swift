@@ -626,7 +626,7 @@ final class PDFViewerTests: XCTestCase {
     let display = String(decoding: try JSONEncoder().encode(ReaderPreferenceValues()), as: UTF8.self)
     let document = #"{"recentFiles":{},"display":\#(display),"previews":{"text":{"enabled":false,"maximumBytes":1048576}},"importedDocumentLayouts":true}"#
     try Data(#"{"version":1,"preferences":\#(document)}"#.utf8).write(to: url)
-    let settings = ReaderSettings(url: url)
+    let settings = ReaderPreferences(url: url)
     try settings.load()
     XCTAssertFalse(settings.isEnabled("text"))
     XCTAssertEqual(settings.maximumBytes("text"), 1 << 20)

@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import Composition
 import OSLog
 import ReaderViews
@@ -192,12 +193,14 @@ final class ReaderSession {
     let menus: ReaderMenus
     private let shutdown: ReaderShutdown
 
-    /// `settings` are the app's for its whole run; `connector` reaches the remote files RelayBar offers; `plugins` are
-    /// the reader plugins the app mounts.
-    init(runtime: FeatureRuntime, at path: String, plugins: [ReaderPlugin], storage: ReaderStorage, settings: ReaderSettings,
-         connector: @escaping ReaderRemoteLink.Connector) throws {
+    /// `preferences` are the app's for its whole run; `pluginChoices` publishes the app's plugin choices, which the
+    /// reader's plugins are among; `connector` reaches the remote files RelayBar offers; `plugins` are the reader
+    /// plugins the app mounts.
+    init(runtime: FeatureRuntime, at path: String, plugins: [ReaderPlugin], storage: ReaderStorage, preferences: ReaderPreferences,
+         pluginChoices: AnyPublisher<PluginChoices, Never>, connector: @escaping ReaderRemoteLink.Connector) throws {
         container = try storage.openCatalog()
-        composition = ReaderComposition(runtime: runtime, at: path, plugins: plugins, connector: connector, settings: settings)
+        composition = ReaderComposition(runtime: runtime, at: path, plugins: plugins, connector: connector, preferences: preferences,
+                                        pluginChoices: pluginChoices)
         store = LibraryStore(defaults: storage.defaults, previews: composition)
         menus = ReaderMenus(store: store)
         shutdown = ReaderShutdown(store: store, deadline: storage.shutdownDeadline)

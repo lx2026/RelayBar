@@ -39,7 +39,7 @@ final class MediaFeatureTests: XCTestCase {
         let features = ReaderComposition(mediaFeatures: ReaderMediaFeatures(operations: operations), remoteSession: fixed)
         try await features.setExcluded(helperFeatures)
         XCTAssertNil(features.media.remoteThumbnails)
-        XCTAssertNil(features.media.helperMetadata)
+        XCTAssertNil(features.helperMetadata)
         let metadata = try await features.media.readMetadata(video)
         XCTAssertTrue(metadata.identity.contains { $0.label == "Duration" })
         let session = try await features.remotePlaybackRegistry.open(kind: "video", bytes: video.fileSize, request: ReaderPreviewRequest(photo: video))
@@ -52,7 +52,7 @@ final class MediaFeatureTests: XCTestCase {
         XCTAssertEqual(features.playbackSettingsID(for: video), playbackID)
         XCTAssertEqual(features.media.metadataGeneration(for: video), metadataID)
         XCTAssertNotEqual(features.media.metadataGeneration(for: image), imageMetadataID)
-        let helperFeature = try XCTUnwrap(features.media.helperMetadata)
+        let helperFeature = try XCTUnwrap(features.helperMetadata)
         let read = Task { try await features.media.readMetadata(image) }
         try await gate.waitFor("helper")
         var drained = false
@@ -281,5 +281,12 @@ private struct MediaRemoteFixture: RemoteFileReading, RemotePreviewServing {
         result.metadata = ["Dimensions": "1 × 1"]
         result.image = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl2+XQAAAAASUVORK5CYII=")!
         return result
+    }
+}
+
+extension ReaderComposition {
+    /// RelayBar's helper among the host's metadata readers, while it runs.
+    var helperMetadata: ReaderMetadataFeature? {
+        runtime.contributions(ReaderServices.MetadataSources.self, realm: remoteRealm)["metadata-helper"]
     }
 }

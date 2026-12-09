@@ -370,9 +370,10 @@ public final class LibraryStore: ObservableObject {
       .store(in: &featureObservations)
     runtime.port(ReaderServices.Scanning.self).$value.sink { [weak self] in if $0 != nil { self?.scanningBecameAvailable() } }
       .store(in: &featureObservations)
-    for port in [runtime.port(ReaderServices.Metadata.self), runtime.port(ReaderServices.Metadata.self, realm: previews.remoteRealm),
-                 runtime.port(ReaderServices.HelperMetadata.self)] {
-      port.$generation.dropFirst().sink { [weak self] _ in self?.metadataReaderChanged() }.store(in: &featureObservations)
+    for realm in [nil, previews.remoteRealm] {
+      let sources = runtime.contributions(ReaderServices.MetadataSources.self, realm: realm)
+      sources.$all.dropFirst().map { $0.map { ObjectIdentifier($0.value) } }.removeDuplicates()
+        .sink { [weak self] _ in self?.metadataReaderChanged() }.store(in: &featureObservations)
     }
     // A source of searchable text came, went or was replaced: an active search starts again with what there is now.
     runtime.port(ReaderServices.Search.self).$value.dropFirst().sink { [weak self] sources in
@@ -385,7 +386,8 @@ public final class LibraryStore: ObservableObject {
       if session == nil, self?.isRemote == true { self?.endSearchForNewLibrary() }
     }.store(in: &featureObservations)
     search.onChange = { [weak self] in self?.searchChanged() }
-    imageChoiceObservation = previews.settings.$plugins.map { [previews] in previews.activeAdditions($0) }
+    // A kind addition, such as More Image Formats on the image kind, offers its extensions while its plugin is on.
+    imageChoiceObservation = previews.$pluginChoices.map { [previews] in previews.activeAdditions($0) }
       .removeDuplicates().sink { [weak self] active in
         self?.activeAdditions = active
         self?.scopeChanged()

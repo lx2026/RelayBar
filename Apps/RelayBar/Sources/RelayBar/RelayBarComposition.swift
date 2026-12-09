@@ -165,7 +165,7 @@ final class RelayBarComposition: ObservableObject {
     private var labelsObservation: AnyCancellable?
     private let unavailableUpdates = UpdateModel(service: UnavailableUpdateService())
     /// The reader's settings for the whole run, open or not: the one owner of the reader's preference document.
-    let readerSettings: ReaderSettings
+    let readerPreferences: ReaderPreferences
     /// Made the first time the Plugins window is shown; closed and released when the app stops.
     private(set) var pluginsWindow: RelayPluginsWindowController?
     /// Made the first time Settings opens; closed and released when the app stops.
@@ -206,8 +206,7 @@ final class RelayBarComposition: ObservableObject {
            shell: shell, readerStorage: readerStorage, stopDeadline: stopDeadline)
         readerWindow = ReaderWindowController(shell: shell)
         preferences = PreferenceStore(url: preferencesURL, initial: RelayBarPreferences()) { try $0.validate() }
-        readerSettings = ReaderSettings(url: readerStorage.preferencesURL,
-                                        plugins: (preferences.peek() ?? preferences.value).plugins)
+        readerPreferences = ReaderPreferences(url: readerStorage.preferencesURL)
         self.additionalFeatures = additionalFeatures
         tunnelsPort = runtime.port(RelayServices.Tunnels.self)
         loginPort = runtime.port(RelayServices.Login.self)
@@ -231,9 +230,6 @@ final class RelayBarComposition: ObservableObject {
         readerWindow.onClose = { [weak self] in self?.readerWindowClosed() }
         // The saved Paper Appearance applies before the first window; each later choice is applied by its node.
         PaperAppearance.prepare(preferences.peek()?.plugins ?? preferences.value.plugins)
-        // The reader's plugins are in the one catalog; it reads the choices from here, before each tree is applied.
-        preferences.$value.dropFirst().map(\.plugins).removeDuplicates()
-            .sink { [readerSettings] in readerSettings.plugins = $0 }.store(in: &observations)
     }
 
     /// The whole tree, decided in one place from what the user chose and what is open.
@@ -372,7 +368,9 @@ final class RelayBarComposition: ObservableObject {
 
     private func makeReader(showingWindow: Bool) -> ReaderSession? {
         let session: ReaderSession
-        do { session = try ReaderSession(runtime: runtime, at: Self.readerID, plugins: Self.readerPlugins, storage: environment.readerStorage, settings: readerSettings, connector: readerConnector) }
+        do { session = try ReaderSession(runtime: runtime, at: Self.readerID, plugins: Self.readerPlugins, storage: environment.readerStorage,
+                                         preferences: readerPreferences,
+                                         pluginChoices: preferences.$value.map(\.plugins).eraseToAnyPublisher(), connector: readerConnector) }
         catch { errorMessage = error.localizedDescription; return nil }
         readerMountShowsWindow = showingWindow
         reader = session

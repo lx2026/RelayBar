@@ -91,6 +91,52 @@ A slice is stored as a JSON value under its owner's id, only when it differs fro
 | `ReaderSettings` proxy and the Combine copy of plugin choices | The reader observes its `PreferenceStore<ReaderPreferenceDocument>` and the app's plugin choices directly; Settings writes the store |
 | `switch plugin.id` in mobile `SettingsScreen` | `PluginDescriptor.group` |
 
+### What was built
+
+**Item 1, the kernel** (`Packages/AppComposition/Sources/Composition`):
+
+- Contribution keys: `Contributions.swift` (`ContributionKey`, `@Contribute`, `@Collect`, `Contributions`, `ContributionLease`), with realms, order, synchronous revoke, an awaited drain, and edges in `FeatureGraph` (`Edge.Kind.contribution`, `Node.contributes` and `collects`). `FeatureRuntime.consumers(of:)` adds the collectors to `dependents(of:)`.
+- Tree-bound plugins: `FeatureNode.plugin(_:enabled:build:fallback:)` in `Feature.swift`; the runtime stamps `Node.plugin` and `fallbackOf` and records `FeatureGraph.placements`. `PluginDescriptor` has `group` and `requires` and names no features. `features`, `realmRelativeFeatures`, `reconfigures`, `mounted(features:)`, `mountedInReader` and the composer's id matching are gone; `PluginComposer` reads the stamps. `PluginChoices.renamingFormerIDs(of:)` reads choices saved under a former id.
+- `@OptionalNeed` (`Feature.swift`), used by `preview.image` for More Image Formats on the Mac and by the mobile formats, files and search features for More Image Formats, Table Preview and Data Saver.
+- `SubtreeMount.swift`; `ReaderFeatureMount` is gone.
+- `PluginSettings.swift`, used by the Mac's `reader-preferences.json` (`preview.<kind>`) and the mobile preference document (pinned places, pinned websites, website labels, localhost choices, prompt indexes, host network), forgotten with the host.
+
+**Item 2, both apps on the kernel:**
+
+- Mobile `Registry<Entry>` and every `Provide` node for a registry: `Pages`, `Sections`, `FileActions`, `Locations`, `DocumentObservers`, `WebRoutes` and `ServiceLabellers` are contribution keys (`Registries.swift`, `CompositionTree.swift`). `FileCommand` is gone; a `FileAction` answers for its row through `FileActionContext` and acts through `FileActionEffects`. The `preview-formats` node is `PreviewFormatsFeature`, which collects `PreviewFormats`.
+- Mac pairs: `SearchTextSources` (document text, PDF text and Prompt Search, collected by `search`), `MetadataSources` (the plain reader and RelayBar's helper, chosen per file by the shell), and `CommentStores` (this Mac's comments at the root, a host's in the remote realm). `HelperMetadata`, `Comments`, `RemoteComments`, `DocumentText`, `PDFText` and `PromptSearch` keys are gone.
+- Preview registry edges: formats give `PreviewFormat`s (`PreviewSupport/PreviewRegistry.swift`) and the place's `previews` feature collects them, so each format is an edge into `previews` on both apps' maps.
+- One Paper Appearance feature, `PaperAppearanceFeature` in `HouseStyle`, in both apps.
+- One id per plugin: Website Labels is `service-labels` in both apps; RelayBar reads `services` from a saved file (test `PluginTests` "old file with services loads").
+- `ReaderSettings` and RelayBar's Combine copy of the plugin choices are gone: the app keeps one `ReaderPreferences` for its run, Settings writes it, and an open reader observes its store and the app's plugin choices directly.
+- The mobile `switch plugin.id` in `SettingsScreen` is gone; the list groups by `PluginDescriptor.group`.
+
+### What a person could notice
+
+- The Feature Map: contribution edges, the `paper-appearance` node while Paper Appearance is off (its standard fallback), `service-labels` in place of `services`, the reader's `search` node, mobile registry nodes gone, and preview formats drawn into `previews`. Node details list contributions under Offers.
+- The mobile website browser says "Waiting for website routes…" until the host's routes are given, where it showed nothing before.
+- Nothing else: the Plugins lists, Settings and every reader screen are unchanged in the pictures below.
+
+### Plan and code
+
+- The plan's `requires` is carried on the descriptor; no plugin in either catalog requires another today.
+- Notebook and Table Preview contribute their extensions (`RenderedFormats`) instead of reloading the document format, so switching them reloads no format and leaves the file on show alone.
+- `consumers(of:)` is separate from `dependents(of:)`, because a collector stays loaded when an entry goes.
+- A format whose extension another format already claims is left out of the registry and named in `conflicts`, where the registry threw before; no format in either app overlaps another.
+- `reader-preferences.json` still carries an empty `previews` object, because build 44 requires the key.
+- Two flaky tests were root-caused on the way. `PDFReaderTests.testAPDFLeftWhileTheOneBeforeWasHeldOverItIsNeverPictured` failed about 1 run in 6: under load PDFKit draws a page for a view that has already left its window. `PDFReading.waitUntilDrawn` now counts a draw only while the view is in a window (8 of 8 runs passed after). `PDFReadingTests.testMarkingMatchesTakesASmallBoundedSliceOfTheMainActorAtATime` failed in one full run: its ticker was a task of its own, so when the test's task was escalated the search's main-actor turns ran ahead of the ticker. The ticker and the search are now children of one task group, so both are raised alike; 12 of 12 runs passed after, against about 1 failure in 12 before. That rate is too low for 12 runs to prove the fix.
+
+### Lines of production Swift
+
+| | Before (`1f25eb1`) | After |
+|---|---|---|
+| `Packages/AppComposition/Sources` | 12,208 | 13,116 |
+| `Apps/RelayBar/Sources` | 36,230 | 36,244 |
+| `Apps/RelayBarMobile/Sources` | 12,217 | 12,354 |
+| Total | 60,655 | 61,714 |
+
+The kernel grew by the new mechanisms; the apps are about level, because the removed registries, pairs, proxy and mount were replaced by contributions with comments, the `FileAction` contract and the plugin settings keys.
+
 ## Work item 5, first part: golden answers, ReaderCore and the built-in kinds
 
 Branch `feat/reader-core`, from `1f25eb1`. Built from the ReaderCore design's sections 1 and 3 (steps 0 and 1) and its

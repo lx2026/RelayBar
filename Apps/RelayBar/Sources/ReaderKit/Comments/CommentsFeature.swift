@@ -41,11 +41,11 @@ public final class ReaderCommentsFeature: DocumentCommentServing {
 struct CommentsFeature: Feature {
   @Constant var makeStorage: @Sendable (URL) -> any CommentStorage
   @Need(ReaderServices.LocalAccess.self) var access
-  @Offer(ReaderServices.Comments.self) var comments
+  @Contribute(ReaderServices.CommentStores.self) var comments
 
   func run(_ context: FeatureContext) async throws {
     let feature = ReaderCommentsFeature(context, access: access, makeStorage: makeStorage)
     try context.effect("comments", cancel: { feature.cancel() }) {}
-    comments.set(feature)
+    try comments.add(feature, id: "comments")
   }
 }

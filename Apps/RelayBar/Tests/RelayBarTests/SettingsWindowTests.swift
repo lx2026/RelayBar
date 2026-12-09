@@ -103,13 +103,13 @@ final class SettingsWindowTests: XCTestCase {
         XCTAssertEqual(switches().count, 2 + 1 + ReaderComposition.descriptors.count)
 
         // With the reader closed, a switch changes the reader's stored settings.
-        XCTAssertTrue(composition.readerSettings.isEnabled("image"))
+        XCTAssertTrue(composition.readerPreferences.isEnabled("image"))
         XCTAssertEqual(try format("image").state, .on)
         try format("image").performClick(nil)
-        try await assertEventually(seconds: 2, "Timed out") { !composition.readerSettings.isEnabled("image") }
-        XCTAssertTrue(composition.readerSettings.showsRemoteFolders)
+        try await assertEventually(seconds: 2, "Timed out") { !composition.readerPreferences.isEnabled("image") }
+        XCTAssertTrue(composition.readerPreferences.showsRemoteFolders)
         remote().performClick(nil)
-        try await assertEventually(seconds: 2, "Timed out") { !composition.readerSettings.showsRemoteFolders }
+        try await assertEventually(seconds: 2, "Timed out") { !composition.readerPreferences.showsRemoteFolders }
         _ = try settle(window)
         XCTAssertEqual(try format("image").state, .off)
         XCTAssertEqual(remote().state, .off)
@@ -120,7 +120,7 @@ final class SettingsWindowTests: XCTestCase {
         _ = try settle(window)
         XCTAssertEqual(switches().count, 2 + 1 + ReaderComposition.descriptors.count)
         try format("image").performClick(nil)
-        try await assertEventually(seconds: 2, "Timed out") { composition.readerSettings.isEnabled("image") }
+        try await assertEventually(seconds: 2, "Timed out") { composition.readerPreferences.isEnabled("image") }
         reader.store.isFileOperation = true
         _ = try settle(window)
         XCTAssertFalse(remote().isEnabled)
@@ -129,7 +129,7 @@ final class SettingsWindowTests: XCTestCase {
         _ = try settle(window)
         XCTAssertTrue(remote().isEnabled)
         remote().performClick(nil)
-        try await assertEventually(seconds: 2, "Timed out") { composition.readerSettings.showsRemoteFolders }
+        try await assertEventually(seconds: 2, "Timed out") { composition.readerPreferences.showsRemoteFolders }
         XCTAssertNil(composition.errorMessage)
     }
 

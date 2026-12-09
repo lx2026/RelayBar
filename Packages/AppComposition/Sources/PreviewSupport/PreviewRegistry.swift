@@ -49,75 +49,85 @@ public final class PreviewSession<Content> {
     }
 }
 
-/// The owner's handle on one registered format. The feature that registered it ties these to its scope:
-/// `invalidate` on withdrawal, `close` as the awaited cleanup.
+/// One preview format, as a feature gives it to its realm's preview formats key. It owns both its in-flight rendering
+/// and every live result it produced; the feature that gave it ties both to its own scope, so withdrawing the feature
+/// stops the format admitting requests at once and closes its results before the feature finishes unloading.
 @MainActor
-public final class PreviewRegistration {
-    private let invalidation: @MainActor () -> Void
-    private let closing: @MainActor () async -> Void
-    fileprivate init(invalidate: @escaping @MainActor () -> Void, close: @escaping @MainActor () async -> Void) {
-        invalidation = invalidate; closing = close
+public final class PreviewFormat<Request, Content> {
+    public let descriptor: PreviewDescriptor
+    fileprivate let render: @MainActor (Request) async throws -> PreviewResource<Content>
+    fileprivate let effects = EffectScope()
+    fileprivate var sessions: [UUID: PreviewSession<Content>] = [:]
+    fileprivate var active = true
+    fileprivate let ownerIsActive: @MainActor () -> Bool
+    fileprivate init(_ descriptor: PreviewDescriptor, ownerIsActive: @escaping @MainActor () -> Bool,
+                     render: @escaping @MainActor (Request) async throws -> PreviewResource<Content>) {
+        self.descriptor = descriptor; self.ownerIsActive = ownerIsActive; self.render = render
     }
-    /// Stops admitting requests and removes the format from the registry at once.
-    public func invalidate() { invalidation() }
-    /// Cancels in-flight rendering and closes every result this registration produced.
-    public func close() async { invalidation(); await closing() }
+    fileprivate var isServing: Bool { active && ownerIsActive() }
+    /// Stops admitting requests.
+    fileprivate func invalidate() {
+        active = false
+        effects.invalidate()
+    }
+    /// Cancels in-flight rendering and closes every result this format produced.
+    fileprivate func close() async {
+        invalidate()
+        await effects.dispose()
+        for session in Array(sessions.values) { await session.close() }
+        sessions.removeAll()
+    }
 }
 
-/// A registration owns both in-flight rendering and every live result it produced.
-@MainActor
-public final class FilePreviewRegistry<Request, Content>: ObservableObject {
-    @MainActor private final class Registration {
-        let descriptor: PreviewDescriptor
-        let render: @MainActor (Request) async throws -> PreviewResource<Content>
-        let effects = EffectScope()
-        var sessions: [UUID: PreviewSession<Content>] = [:]
-        var active = true
-        let ownerIsActive: @MainActor () -> Bool
-        init(_ descriptor: PreviewDescriptor, ownerIsActive: @escaping @MainActor () -> Bool,
-             render: @escaping @MainActor (Request) async throws -> PreviewResource<Content>) {
-            self.descriptor = descriptor; self.ownerIsActive = ownerIsActive; self.render = render
+public extension Contributor {
+    /// Gives a preview format for the lifetime of the running feature. Its id is the descriptor's.
+    @MainActor func register<Request, Content>(
+        _ descriptor: PreviewDescriptor, in context: FeatureContext,
+        render: @escaping @MainActor (Request) async throws -> PreviewResource<Content>
+    ) throws where Entry == PreviewFormat<Request, Content> {
+        guard descriptor.maximumBytes > 0, !descriptor.extensions.isEmpty else {
+            throw CompositionError("Invalid preview registration \(descriptor.id).")
+        }
+        let format = PreviewFormat(descriptor, ownerIsActive: { [weak context] in context?.isActive == true }, render: render)
+        try add(format, id: descriptor.id)
+        do {
+            try context.effect("\(descriptor.id) preview", cancel: { format.invalidate() }) { await format.close() }
+        } catch {
+            format.invalidate(); remove(descriptor.id)
+            throw error
         }
     }
-    private var registrations: [String: Registration] = [:]
+}
+
+/// What the shell opens previews through: a view over one realm's preview formats. It outlives the features that give
+/// formats; formats come and go with them. Two formats may not share an extension: the later one in the collection's
+/// order is left out, and the conflict is reported in `conflicts`.
+@MainActor
+public final class FilePreviewRegistry<Request, Content>: ObservableObject {
     @Published public private(set) var descriptors: [PreviewDescriptor] = []
+    /// The ids of formats left out because an earlier one already claims one of their extensions.
+    public private(set) var conflicts: [String] = []
+    private var formats: Contributions<PreviewFormat<Request, Content>>?
+    private var serving: [String: PreviewFormat<Request, Content>] = [:]
+    private var observation: ContributionObservation?
+
     public init() {}
+    public convenience init(_ formats: Contributions<PreviewFormat<Request, Content>>) {
+        self.init(); follow(formats)
+    }
+
+    /// Serves the formats of `formats` from now on. Following the same collection again does nothing.
+    public func follow(_ formats: Contributions<PreviewFormat<Request, Content>>) {
+        guard self.formats !== formats else { return }
+        observation?.cancel()
+        self.formats = formats
+        observation = formats.observe { [weak self] in self?.publish($0.map(\.value)) }
+        publish(formats.entries)
+    }
 
     public func descriptor(for filename: String) -> PreviewDescriptor? {
         let ext = (filename as NSString).pathExtension.lowercased()
         return descriptors.first { $0.extensions.contains(ext) }
-    }
-
-    /// Registers a format. `isActive` reports whether the owning feature may still serve requests.
-    public func register(_ descriptor: PreviewDescriptor, isActive: @escaping @MainActor () -> Bool,
-                         render: @escaping @MainActor (Request) async throws -> PreviewResource<Content>) throws -> PreviewRegistration {
-        guard descriptor.maximumBytes > 0, !descriptor.extensions.isEmpty,
-              registrations[descriptor.id] == nil,
-              descriptors.allSatisfy({ $0.extensions.isDisjoint(with: descriptor.extensions) }) else {
-            throw CompositionError("Conflicting or invalid preview registration \(descriptor.id).")
-        }
-        let registration = Registration(descriptor, ownerIsActive: isActive, render: render)
-        registrations[descriptor.id] = registration; publish()
-        return PreviewRegistration(invalidate: { [weak self] in
-            registration.active = false
-            registration.effects.invalidate()
-            if self?.registrations[descriptor.id] === registration {
-                self?.registrations.removeValue(forKey: descriptor.id); self?.publish()
-            }
-        }, close: {
-            await registration.effects.dispose()
-            for session in Array(registration.sessions.values) { await session.close() }
-            registration.sessions.removeAll()
-        })
-    }
-
-    /// Registers a format for the lifetime of a feature.
-    public func register(_ descriptor: PreviewDescriptor, in context: FeatureContext,
-                         render: @escaping @MainActor (Request) async throws -> PreviewResource<Content>) throws {
-        let registration = try register(descriptor, isActive: { [weak context] in context?.isActive == true }, render: render)
-        do {
-            try context.effect("\(descriptor.id) preview", cancel: { registration.invalidate() }) { await registration.close() }
-        } catch { registration.invalidate(); throw error }
     }
 
     public func open(filename: String, bytes: Int64?, request: Request) async throws -> PreviewSession<Content> {
@@ -126,27 +136,39 @@ public final class FilePreviewRegistry<Request, Content>: ObservableObject {
     }
 
     public func open(kind: String, bytes: Int64?, request: Request) async throws -> PreviewSession<Content> {
-        guard let registration = registrations[kind], registration.active, registration.ownerIsActive() else {
+        guard let format = serving[kind], format.isServing else {
             throw CompositionError("Preview is disabled or unavailable for this file.")
         }
-        let descriptor = registration.descriptor
+        let descriptor = format.descriptor
         if let bytes, bytes > descriptor.maximumBytes { throw CompositionError("This file exceeds the \(descriptor.title) preview limit.") }
-        let session = try await registration.effects.run { [registration] in
-            let resource = try await registration.render(request)
-            guard registration.active, !Task.isCancelled else { resource.stop(); await resource.dispose(); throw CancellationError() }
+        let session = try await format.effects.run { [format] in
+            let resource = try await format.render(request)
+            guard format.active, !Task.isCancelled else { resource.stop(); await resource.dispose(); throw CancellationError() }
             let session = try PreviewSession(kind: descriptor.id, resource: resource)
-            registration.sessions[session.id] = session
-            session.unregister = { [weak registration, weak session] in
-                if let session { registration?.sessions.removeValue(forKey: session.id) }
+            format.sessions[session.id] = session
+            session.unregister = { [weak format, weak session] in
+                if let session { format?.sessions.removeValue(forKey: session.id) }
             }
             return session
         }
-        guard registration.active, !Task.isCancelled else { await session.close(); throw CancellationError() }
+        guard format.active, !Task.isCancelled else { await session.close(); throw CancellationError() }
         return session
     }
 
     /// How many results of `kind` are open: produced and not yet closed.
-    public func openSessions(kind: String) -> Int { registrations[kind]?.sessions.count ?? 0 }
+    public func openSessions(kind: String) -> Int { serving[kind]?.sessions.count ?? 0 }
 
-    private func publish() { descriptors = registrations.values.map(\.descriptor).sorted { $0.id < $1.id } }
+    private func publish(_ entries: [PreviewFormat<Request, Content>]) {
+        var claimed = Set<String>(), kept: [String: PreviewFormat<Request, Content>] = [:], left: [String] = []
+        for format in entries {
+            guard kept[format.descriptor.id] == nil, claimed.isDisjoint(with: format.descriptor.extensions) else {
+                left.append(format.descriptor.id); continue
+            }
+            claimed.formUnion(format.descriptor.extensions)
+            kept[format.descriptor.id] = format
+        }
+        serving = kept; conflicts = left
+        let next = kept.values.map(\.descriptor).sorted { $0.id < $1.id }
+        if next != descriptors { descriptors = next }
+    }
 }

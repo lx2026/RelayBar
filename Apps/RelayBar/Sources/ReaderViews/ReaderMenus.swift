@@ -106,7 +106,7 @@ public final class ReaderMenus: NSObject, NSMenuItemValidation, NSMenuDelegate {
     menu.item(withTag: Self.commentSeparator)?.isHidden = !commentsShown
   }
 
-  private var commentsShown: Bool { store.previews.isPluginEnabled(ReaderPlugins.comments) }
+  private var commentsShown: Bool { store.previews.offersComments }
 
   public func validateMenuItem(_ item: NSMenuItem) -> Bool {
     guard let command = Command(rawValue: item.tag) else { return false }
