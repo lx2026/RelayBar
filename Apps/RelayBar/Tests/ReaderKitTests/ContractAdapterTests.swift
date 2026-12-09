@@ -79,58 +79,6 @@ final class ContractAdapterTests: XCTestCase {
                groupStamp: photo.metadataContentID)
   }
 
-  /// Document text: Markdown and plain text on this Mac, up to 2 MiB, never in an archive or a companion.
-  static let documents = SearchTextSourceContribution(
-    id: "documents", order: 0, places: [.local],
-    reads: { file in
-      !file.file.isOnHost && !file.isArchived && !file.isCompanion && file.file.size <= ReaderDocumentTextFeature.maximumBytes
-        && ReaderDocumentTextFeature.extensions.contains((file.file.name as NSString).pathExtension.lowercased())
-    },
-    read: { file, access in try await access.text(of: file.file).map { SearchTextResult(text: $0) } },
-    batch: { access in
-      { files in
-        var results: [SearchTextResult?] = []
-        for file in files { results.append(try? await access.text(of: file.file).map { SearchTextResult(text: $0) } ?? SearchTextResult(text: "")) }
-        return results
-      }
-    })
-
-  /// Prompt Search: an image's or a video's companions, and a PNG's own text chunks, within the companion budgets;
-  /// on a host, the companion text the host gives. A companion that could not be read makes the text incomplete.
-  static func promptSearch(isMedia: @escaping @Sendable (FileKindID) -> Bool) -> SearchTextSourceContribution {
-    SearchTextSourceContribution(
-      id: "prompt-search", order: 2, places: [.local, .host],
-      reads: { file in
-        isMedia(file.file.kind) && !file.isArchived
-          && (!file.companions.isEmpty || (file.file.name as NSString).pathExtension.lowercased() == "png")
-      },
-      stamp: { $0.groupStamp },
-      read: { file, access in
-        if file.file.isOnHost {
-          let texts = await access.hostCompanionText(of: file)
-          let complete = !Task.isCancelled && !texts.contains(where: { $0 == nil })
-          return SearchTextResult(text: texts.compactMap { $0 }.joined(separator: "\n"), isComplete: complete)
-        }
-        var remaining = PreviewLimits.companionCharacters
-        var parts: [String] = []
-        var complete = true
-        for companion in file.companions.prefix(PreviewLimits.companions) {
-          guard remaining > 0 else { break }
-          do {
-            guard let whole = try await access.text(of: companion) else { continue }
-            parts.append(PreviewLimits.companionText(whole, remaining: &remaining))
-          } catch { complete = false }
-        }
-        if (file.file.name as NSString).pathExtension.lowercased() == "png", remaining > 0 {
-          do {
-            let data = try await access.bytes(of: file.file, limit: Int(file.file.size))
-            parts.append(String(PNGTextReader.read(data: data).values.joined(separator: "\n").prefix(remaining)))
-          } catch { complete = false }
-        }
-        return SearchTextResult(text: parts.joined(separator: "\n"), isComplete: complete)
-      })
-  }
-
   func testDocumentTextAndPromptSearchAreSearchSources() async throws {
     let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -150,25 +98,33 @@ final class ContractAdapterTests: XCTestCase {
     }
     let photos = [item(note), item(picture, companions: [sidecar])]
     let access = ListingAccess(photos)
-    let prompts = Self.promptSearch(isMedia: { ["image", "video"].contains($0.rawValue) })
+    // The app's own sources, as its features give them under `ReaderKeys.SearchTextSources`, read through another
+    // app's access: they reach files only through the contract.
+    let composition = ReaderComposition(remoteSession: FixedRemoteSession(PartialRemoteSession()))
+    try await composition.start()
+    let documents = try SearchSourceProbe(composition.runtime, "documents").source
+    let prompts = try SearchSourceProbe(composition.runtime, "prompt-search").source
+    let hostPrompts = try SearchSourceProbe(composition.runtime, realm: "remote", "prompt-search").source
+    XCTAssertEqual(composition.runtime.contributions(ReaderKeys.SearchTextSources.self).all.map(\.id).sorted(),
+                   ["documents", "pdf", "prompt-search"])
+    XCTAssertEqual(composition.runtime.contributions(ReaderKeys.SearchTextSources.self, realm: "remote").all.map(\.id),
+                   ["prompt-search"], "a host's place has only its own sources")
     for photo in photos {
       let kind = photo.format.isMedia ? (photo.format.isImage ? "image" : "video") : "markdown"
       let file = Self.searchFile(photo, kind: kind)
-      XCTAssertEqual(Self.documents.reads(file), ReaderDocumentTextFeature.reads(photo), photo.name)
-      XCTAssertEqual(prompts.reads(file), ReaderPromptSearchFeature.reads(photo), photo.name)
-      XCTAssertEqual(prompts.stamp(file), ReaderPromptSearchFeature.reads(photo) ? photo.metadataContentID : prompts.stamp(file))
-      if Self.documents.reads(file) {
-        let today = try ReaderDocumentTextFeature.text(photo)
-        let read = try await Self.documents.read(file, access)
-        XCTAssertEqual(read?.text, today?.text)
-        let batch = try await Self.documents.batch!(access)([file])
-        XCTAssertEqual(batch.first??.text, today?.text)
+      XCTAssertEqual(documents.reads(file), photo.name == "note.md", photo.name)
+      XCTAssertEqual(prompts.reads(file), photo.name == "picture.jpg", photo.name)
+      if prompts.reads(file) { XCTAssertEqual(prompts.stamp(file), photo.metadataContentID) }
+      if documents.reads(file) {
+        let expected = try SidecarReader.searchableText(photo.mediaFile)
+        let read = try await documents.read(file, access)
+        XCTAssertEqual(read?.text, expected)
+        let batch = try await documents.batch!(access)([file])
+        XCTAssertEqual(batch.first??.text, expected)
       }
       if prompts.reads(file) {
-        let today = ReaderPromptSearchFeature.localText(of: photo)
         let read = try await prompts.read(file, access)
-        XCTAssertEqual(read?.text, today.text)
-        XCTAssertEqual(read?.isComplete, today.isComplete)
+        XCTAssertEqual(read?.isComplete, true)
         XCTAssertTrue(read?.text.contains("lighthouse") == true)
       }
     }
@@ -178,11 +134,13 @@ final class ContractAdapterTests: XCTestCase {
                                          place: .host(source: "s", path: "/picture.jpg"), size: 1, modified: nil, stamp: "1"),
                         companions: remote.companions)
     let hostAccess = ListingAccess(photos, hostText: [remote.id: ["first", nil]])
-    let read = try await prompts.read(remote, hostAccess)
+    let read = try await hostPrompts.read(remote, hostAccess)
     XCTAssertEqual(read, SearchTextResult(text: "first", isComplete: false))
     // An archived file is read by name only.
     let archived = SearchFile(file: remote.file, isArchived: true, companions: remote.companions)
     XCTAssertFalse(prompts.reads(archived))
+    XCTAssertFalse(hostPrompts.reads(archived))
+    await composition.stop()
   }
 
   // MARK: Details sections

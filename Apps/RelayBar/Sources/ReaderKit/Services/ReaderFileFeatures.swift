@@ -60,25 +60,17 @@ final class ReaderFeatureWork {
         for cancel in cancellations.values { cancel() }
     }
 
-    /// One borrow and owned worker for a short run of files from the current local listing.
-    func readSearchBatch(_ photos: [PhotoItem], makeReader: @escaping @Sendable () -> (PhotoItem) throws -> SearchTextRead?) async throws -> [SearchTextRead?] {
-        guard let id = photos.first?.rootID, let access else { throw CancellationError() }
-        let root = try SearchReadTiming.measure("access") { try access.borrowSearchRoot(id) }
-        defer { root.lease.release() }
-        let prefix = root.path == "/" ? "/" : root.path + "/"
+    /// One owned worker for a short run of files library search reads: each in turn, off the main thread, pausing
+    /// while a document opens. A file whose read fails has no result; one with nothing to search has empty text.
+    func readSearchBatch(_ files: [SearchFile], read: @escaping @Sendable (SearchFile) async throws -> SearchTextResult?)
+        async throws -> [SearchTextResult?] {
         let priority = SearchReadPriority.current
         let values = try await run(roots: [], priority: .userInitiated) {
-            let read = makeReader()
-            var values: [SearchTextRead?] = []
-            for photo in photos {
+            var values: [SearchTextResult?] = []
+            for file in files {
                 try Task.checkCancellation()
                 try await priority?.waitForDocument()
-                guard photo.rootID == id, photo.remote == nil,
-                      photo.fileMembers.allSatisfy({ $0.url.standardizedFileURL.path.localPathRemainder(after: prefix) != nil }) else {
-                    values.append(nil)
-                    continue
-                }
-                do { values.append(try autoreleasepool { try read(photo) } ?? SearchTextRead(text: "")) }
+                do { values.append(try await read(file) ?? SearchTextResult(text: "")) }
                 catch { values.append(nil) }
             }
             return values

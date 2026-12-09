@@ -3,6 +3,7 @@ import CompositionFixtures
 import PreviewSupport
 import XCTest
 import os
+import ReaderCore
 @testable import ReaderKit
 
 /// The search engine on its own: matching, order, the wait, superseding, text reading and its cache, how often
@@ -40,7 +41,7 @@ final class LibrarySearchEngineTests: XCTestCase {
       searchItem("page.html", rootID: rootID, modified: 30),
       searchItem("seaharbor.md", rootID: rootID, modified: 500),
     ]
-    let source = FakeTextSource(reads: { ReaderDocumentTextFeature.reads($0) })
+    let source = FakeTextSource(reads: { ReaderDocumentText.reads($0) })
     source.texts = ["plain.md": "# Plain\n\nNothing here.\nThe harbor at dusk.", "later.md": "harbor", "page.html": "harbor"]
     let harness = SearchHarness(files: files, rootID: rootID, sources: [source])
     await harness.run("HARBOR")
@@ -130,8 +131,8 @@ final class LibrarySearchEngineTests: XCTestCase {
   }
 
   func testDocumentReadsFinishBeforePromptReadsStart() async throws {
-    let documents = FakeTextSource(reads: { $0.format == .markdown })
-    let prompts = FakeTextSource(reads: { $0.format == .png })
+    let documents = FakeTextSource(id: "documents", reads: { $0.file.name.hasSuffix(".md") })
+    let prompts = FakeTextSource(id: "prompts", reads: { $0.file.name.hasSuffix(".png") })
     documents.holding = true
     let inputs = [searchItem("new.png", rootID: rootID, modified: 2), searchItem("old.md", rootID: rootID, modified: 1)]
     let harness = SearchHarness(files: inputs, rootID: rootID, sources: [documents, prompts])

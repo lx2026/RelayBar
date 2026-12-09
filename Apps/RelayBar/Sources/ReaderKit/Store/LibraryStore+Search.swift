@@ -21,7 +21,7 @@ extension LibraryStore {
     let key = locationKey + (library?.id.uuidString ?? "")
     if let searchProvider, searchProvider.key == key { return searchProvider.provider }
     let listed = FileListSearch(cache: searchText, readPriority: previews.searchReadPriority, files: { [weak self] in self?.searchFiles() ?? .init(lists: []) },
-                                  sources: { [weak self] in self?.searchSources() ?? [] })
+                                  sources: { [weak self] in self?.searchSources() ?? SearchSources() })
     let provider: any LibrarySearchProvider
     if let library, let feature = previews.remoteLibrary.feature {
       provider = HostLibrarySearch(library: library, feature: feature, listed: listed)
@@ -39,21 +39,21 @@ extension LibraryStore {
   }
   /// The text search reads besides names: Markdown and plain text, and with Prompt Search on an image's companions
   /// and PNG text. A capable host reads its own documents during the walk.
-  private func searchSources() -> [any LibrarySearchTextSource] {
+  private func searchSources() -> SearchSources {
     searchSources(remote: isRemote, reviewLibrary: remoteFolders?.reviewLibrary != nil)
   }
   /// The sources for a library on this Mac, or on a host, which reads text only when it can review its files.
-  func searchSources(remote: Bool, reviewLibrary: Bool) -> [any LibrarySearchTextSource] {
+  func searchSources(remote: Bool, reviewLibrary: Bool) -> SearchSources {
     if remote {
-      guard reviewLibrary else { return [] }
-      return previews.runtime.service(ReaderServices.Search.self, realm: previews.remoteRealm)?.entries ?? []
+      guard reviewLibrary else { return SearchSources() }
+      return previews.runtime.service(ReaderServices.Search.self, realm: previews.remoteRealm)?.current ?? SearchSources()
     }
-    return previews.runtime.service(ReaderServices.Search.self)?.entries ?? []
+    return previews.runtime.service(ReaderServices.Search.self)?.current ?? SearchSources()
   }
   /// A text source came, went or was replaced. Text from a source that has gone is dropped from memory.
-  func searchSourcesChanged(_ sources: [any LibrarySearchTextSource]) {
+  func searchSourcesChanged(_ ids: [String]) {
     guard !isClosing else { return }
-    let current = Set(sources.map(\.rule.source))
+    let current = Set(ids)
     for gone in searchTextSources.subtracting(current) { searchText.removeAll(from: gone) }
     searchTextSources = current
     search.restart()

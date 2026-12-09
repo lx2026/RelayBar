@@ -237,6 +237,8 @@ import PreviewSupport
     let path: String
     let time: Double
     let prepared: SearchMatching.Candidate
+    /// The file as the text sources see it.
+    let file: SearchFile
   }
 
   /// A file with text to read for the query.
@@ -291,7 +293,7 @@ import PreviewSupport
   nonisolated static let chunk = 8_000
   private let readPriority: SearchReadPriority?
   private let files: @MainActor () -> Files
-  private let sources: @MainActor () -> [any LibrarySearchTextSource]
+  private let sources: @MainActor () -> SearchSources
   let cache: SearchTextCache
 
   private var kept: Kept?
@@ -303,7 +305,7 @@ import PreviewSupport
   private var token = UUID()
 
   init(cache: SearchTextCache, readPriority: SearchReadPriority? = nil, files: @escaping @MainActor () -> Files,
-       sources: @escaping @MainActor () -> [any LibrarySearchTextSource]) {
+       sources: @escaping @MainActor () -> SearchSources) {
     self.readPriority = readPriority
     self.cache = cache; self.files = files; self.sources = sources
   }
@@ -335,25 +337,27 @@ import PreviewSupport
     }
     kept!.finishedRound = false
     let token = token
-    let sources = sources().filter(\.isActive)
-    let rules = sources.map(\.rule)
-    let readers: [SearchBatchReader?] = sources.map { source in
-      guard let batch = source as? any BatchedSearchTextSource, batch.supportsBatches else { return nil }
-      return batch.makeBatchReader()
-    }
+    let current = sources()
+    let sources = current.entries, lend = current.lend
+    // One access per search: the sources reach only the files it admits, below the folder lent for their batch.
+    let access = LibrarySearchAccess(remote: current.remote)
+    let readers: [SearchTextBatch?] = sources.map { $0.batch?(access) }
     let cache = cache
+    // The folder lent to each batch in flight, given back when its read ends or the search stops.
+    var lent: [Int: (rootID: UUID, lease: ReaderLocalAccessLease)] = [:], tickets = 0
+    defer { for folder in lent.values { folder.lease.release(); access.returned(folder.rootID) } }
     do {
       try await withThrowingTaskGroup(of: BatchEvent.self) { group in
         var workers = 0, preparing = 0, activeSource: Int?
         var sourceStarted: ContinuousClock.Instant?
         func finishSource() {
-          if let activeSource { SearchReadTiming.end(rules[activeSource].source + "Wall", sourceStarted) }
+          if let activeSource { SearchReadTiming.end(sources[activeSource].id + "Wall", sourceStarted) }
         }
         defer { finishSource() }
         while true {
           try check(token)
           if dirty {
-            try await take(rules: rules, token: token, publish: publish)
+            try await take(sources: sources, token: token, publish: publish)
             try check(token)
           }
           // At most two extra batches may overlap their text preparation with reads.
@@ -365,7 +369,7 @@ import PreviewSupport
               activeSource = index
               sourceStarted = SearchReadTiming.start()
             }
-            let source = sources[index], rule = rules[index]
+            let source = sources[index]
             let batch = readers[index]
             let limit = batch == nil ? 1 : 16
             var candidates: [Candidate] = []
@@ -373,10 +377,18 @@ import PreviewSupport
                   let next = kept!.next() { candidates.append(next) }
             kept!.reading += candidates.count
             workers += 1
+            let photos = candidates.map(\.entry.photo)
+            access.admit(photos)
+            tickets += 1
+            let ticket = tickets
+            // A batch on this Mac reads under its library's folder, lent before the read and bound to it.
+            if let lend, let first = photos.first, first.remote == nil, let folder = try? lend(first.rootID) {
+              access.lent(first.rootID, path: folder.path)
+              lent[ticket] = (first.rootID, folder.lease)
+            }
             group.addTask { [candidates, readPriority] in
               await SearchReadPriority.$current.withValue(readPriority) {
-                await Self.read(candidates, from: source, batch: batch, rule: rule,
-                                cache: cache)
+                await Self.read(candidates, from: source, batch: batch, access: access, ticket: ticket, cache: cache)
               }
             }
           }
@@ -385,6 +397,11 @@ import PreviewSupport
           switch event {
           case .loaded(let batch):
             workers -= 1
+            if let folder = lent.removeValue(forKey: batch.ticket) {
+              folder.lease.release()
+              access.returned(folder.rootID)
+            }
+            access.dismiss(batch.candidates.map(\.entry.photo))
             preparing += 1
             group.addTask { .matched(Self.match(batch, cache: cache)) }
           case .matched(let reads):
@@ -399,7 +416,7 @@ import PreviewSupport
     guard (try? check(token)) != nil else { return }
     kept!.queue.removeAll()
     kept!.head = 0
-    if kept!.total > Self.chunk, !rules.isEmpty {
+    if kept!.total > Self.chunk, !sources.isEmpty {
       // Large independent matching jobs leave unused pages in the worker heaps.
       // Check the cache and reclaim those pages off the main actor when search becomes idle.
       await Task.detached(priority: .utility) {
@@ -435,7 +452,7 @@ import PreviewSupport
 
   /// Takes in the files as they are now: drops what has gone or changed, then matches what is new in chunks off the
   /// main actor, publishing after each. Text already cached under a file's stamp is matched in the same job.
-  private func take(rules: [SearchTextRule], token: UUID, publish: @escaping @MainActor (SearchProgress) -> Void) async throws {
+  private func take(sources: [SearchTextSourceContribution], token: UUID, publish: @escaping @MainActor (SearchProgress) -> Void) async throws {
     dirty = false
     _ = progress()
     let query = kept!.query
@@ -476,7 +493,7 @@ import PreviewSupport
           let range = start..<min(start + size, fresh.count)
           start = range.upperBound; active += 1
           group.addTask {
-            var result = try autoreleasepool { try Self.match(fresh[range], query: query, rules: rules, cache: cache) }
+            var result = try autoreleasepool { try Self.match(fresh[range], query: query, sources: sources, cache: cache) }
             result.nameHits.sort(by: SearchHit.nameOrder)
             result.textHits.sort(by: SearchHit.textOrder)
             result.unread.sort { $0.entry.time > $1.entry.time }
@@ -503,10 +520,10 @@ import PreviewSupport
       }
     }
     // Finish the document source before admitting the first image prompt.
-    if rules.count > 1 {
+    if sources.count > 1 {
       try check(token)
       let waiting = kept!.queue[kept!.head...]
-      kept!.queue = rules.indices.flatMap { index in waiting.filter { $0.source == index } }
+      kept!.queue = sources.indices.flatMap { index in waiting.filter { $0.source == index } }
       kept!.head = 0
     }
   }
@@ -530,8 +547,9 @@ import PreviewSupport
 
   private struct LoadedBatch: Sendable {
     let candidates: [Candidate]
-    let values: [SearchTextRead?]
-    let rule: SearchTextRule
+    let values: [SearchTextResult?]
+    let source: SearchTextSourceContribution
+    let ticket: Int
     let generation: Int
     let readTime: Duration?
   }
@@ -541,18 +559,18 @@ import PreviewSupport
     case matched([Read])
   }
 
-  private nonisolated static func read(_ candidates: [Candidate], from source: any LibrarySearchTextSource,
-                                       batch: SearchBatchReader?, rule: SearchTextRule,
+  private nonisolated static func read(_ candidates: [Candidate], from source: SearchTextSourceContribution,
+                                       batch: SearchTextBatch?, access: LibrarySearchAccess, ticket: Int,
                                        cache: SearchTextCache) async -> BatchEvent {
     let generation = cache.writeGeneration
     let start = SearchReadTiming.observeRead == nil ? nil : ContinuousClock.now
-    let values: [SearchTextRead?]
+    let values: [SearchTextResult?]
     do {
-      if let batch { values = try await batch(candidates.map { $0.entry.photo }) }
-      else { values = [try await source.read(candidates[0].entry.photo) ?? SearchTextRead(text: "")] }
+      if let batch { values = try await batch(candidates.map(\.entry.file)) }
+      else { values = [try await source.read(candidates[0].entry.file, access) ?? SearchTextResult(text: "")] }
     } catch { values = [] }
-    return .loaded(LoadedBatch(candidates: candidates, values: values, rule: rule, generation: generation,
-                               readTime: start?.duration(to: .now)))
+    return .loaded(LoadedBatch(candidates: candidates, values: values, source: source, ticket: ticket,
+                               generation: generation, readTime: start?.duration(to: .now)))
   }
 
   private nonisolated static func match(_ batch: LoadedBatch, cache: SearchTextCache) -> [Read] {
@@ -561,16 +579,16 @@ import PreviewSupport
     defer { if let start, let readTime = batch.readTime { observeRead?(readTime, start.duration(to: .now)) } }
     return batch.candidates.enumerated().map { index, candidate in
       guard !Task.isCancelled, batch.values.indices.contains(index), let value = batch.values[index] else { return .none(candidate) }
-      return prepare(candidate, value, rule: batch.rule, cache: cache, generation: batch.generation)
+      return prepare(candidate, value, source: batch.source, cache: cache, generation: batch.generation)
     }
   }
 
-  private nonisolated static func prepare(_ candidate: Candidate, _ read: SearchTextRead, rule: SearchTextRule,
+  private nonisolated static func prepare(_ candidate: Candidate, _ read: SearchTextResult, source: SearchTextSourceContribution,
                                           cache: SearchTextCache, generation: Int) -> Read {
     let prepared = SearchTextMatch.prepare(read.text)
     let match = SearchTextMatch.snippet(words: candidate.missing, text: read.text, folded: prepared.folded, normalized: true)
     if read.isComplete {
-      let entry = SearchTextCache.Entry(stamp: rule.stamp(candidate.entry.photo), source: rule.source,
+      let entry = SearchTextCache.Entry(stamp: source.stamp(candidate.entry.file), source: source.id,
         text: read.text, folded: prepared.folded, cost: prepared.cost)
       cache.store(candidate.entry.photo.id, entry, generation: generation)
     }
@@ -592,6 +610,7 @@ import PreviewSupport
     -> (fresh: [Entry], dropped: Set<PhotoItem.ID>, stamps: [PhotoItem.ID: String]) {
     var present: [PhotoItem.ID: String] = [:], fresh: [Entry] = [], dropped = Set<PhotoItem.ID>(), folders: [String: String?] = [:]
     let root = files.root, prefix = root == "/" ? "/" : root + "/"
+    var libraryFolder: URL?
     let foldedPrefix = root.isEmpty ? "" : SearchMatching.fold(prefix)
     for list in files.lists {
       try Task.checkCancellation()
@@ -611,8 +630,11 @@ import PreviewSupport
         if stamp != nil { dropped.insert(photo.id) }
         let path = root.isEmpty ? photo.relativePath : folder.isEmpty ? photo.name : folder + "/" + photo.name
         let time = ChangeTracking.modificationDate(of: photo)?.timeIntervalSince1970 ?? -.infinity
+        // The library's folder on this Mac, worked out once from the first file; a host's files are named by path.
+        if libraryFolder == nil, photo.remote == nil { libraryFolder = PDFFileRead.place(of: photo).root }
         fresh.append(Entry(photo: photo, folder: folder, path: path, time: time,
-                           prepared: photo.searchName.below(foldedPrefix: foldedPrefix)))
+                           prepared: photo.searchName.below(foldedPrefix: foldedPrefix),
+                           file: photo.searchFile(root: libraryFolder ?? photo.url.deletingLastPathComponent())))
       }
     }
     for id in seen.keys where present[id] == nil { dropped.insert(id) }
@@ -640,7 +662,7 @@ import PreviewSupport
 
   /// Name matches among `entries`; text matches from text already cached; and the files whose text could supply
   /// the words their names lack but has still to be read.
-  private nonisolated static func match(_ entries: ArraySlice<Entry>, query: SearchMatching.Query, rules: [SearchTextRule],
+  private nonisolated static func match(_ entries: ArraySlice<Entry>, query: SearchMatching.Query, sources: [SearchTextSourceContribution],
                                         cache: SearchTextCache) throws -> Chunk {
     var chunk = Chunk(nameHits: [], textHits: [], unread: [])
     for (index, entry) in entries.enumerated() {
@@ -651,10 +673,10 @@ import PreviewSupport
                                         folder: entry.folder, time: entry.time))
         continue
       }
-      guard let source = rules.firstIndex(where: { $0.reads(entry.photo) }) else { continue }
-      let candidate = Candidate(entry: entry, missing: SearchMatching.missingWords(query, in: [name, path]), source: source)
-      let rule = rules[source]
-      if let cached = cache.entry(entry.photo.id, stamp: rule.stamp(entry.photo), source: rule.source) {
+      guard let index = sources.firstIndex(where: { $0.reads(entry.file) }) else { continue }
+      let candidate = Candidate(entry: entry, missing: SearchMatching.missingWords(query, in: [name, path]), source: index)
+      let source = sources[index]
+      if let cached = cache.entry(entry.photo.id, stamp: source.stamp(entry.file), source: source.id) {
         // Matching may bridge and trim large strings through Foundation. Drain each
         // file's temporary objects before moving on to the next cached body.
         if let found = autoreleasepool(invoking: { cached.match(candidate.missing) }) {

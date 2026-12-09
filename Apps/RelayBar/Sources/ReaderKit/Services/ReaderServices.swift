@@ -2,6 +2,7 @@ import RemoteFileProtocol
 import Composition
 import Foundation
 import PreviewSupport
+import ReaderCore
 
 /// The services the reader's features exchange. Local features live at the root of the tree. The same
 /// media features are mounted again inside the `remote` realm, which isolates the keys marked below,
@@ -38,17 +39,12 @@ enum ReaderServices {
         typealias Entry = any DocumentCommentServing
         static let inherits = false
     }
-    /// What library search reads besides names, from each feature that reads some text: document and PDF text on
-    /// this Mac, and Prompt Search's in each place. Each place collects its own, under the source's id.
-    enum SearchTextSources: ContributionKey {
-        typealias Entry = any LibrarySearchTextSource
-        static let inherits = false
-    }
-    /// The text sources of a place, as library search reads them.
-    enum Search: ServiceKey { typealias Value = Contributions<any LibrarySearchTextSource> }
+    /// Library search in a place: the text sources its features give under `ReaderKeys.SearchTextSources`, with the
+    /// place's way to its files.
+    enum Search: ServiceKey { typealias Value = ReaderSearchPlace }
     static let isolatedInRemoteRealm: [any CompositionKey.Type] = [
         MediaSource.self, Thumbnails.self, Metadata.self, MetadataSources.self, PreviewFormats.self, PlaybackFormats.self,
-        SearchTextSources.self, Search.self, MoreImageFormats.self, RenderedFormats.self, CommentStores.self
+        ReaderKeys.SearchTextSources.self, Search.self, MoreImageFormats.self, RenderedFormats.self, CommentStores.self
     ]
     /// More Image Formats' extra image extensions, in the place where it is on.
     enum MoreImageFormats: ServiceKey { typealias Value = Set<String> }

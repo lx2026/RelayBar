@@ -376,11 +376,11 @@ public final class LibraryStore: ObservableObject {
         .sink { [weak self] _ in self?.metadataReaderChanged() }.store(in: &featureObservations)
     }
     // A source of searchable text came, went or was replaced: an active search starts again with what there is now.
-    runtime.port(ReaderServices.Search.self).$value.dropFirst().sink { [weak self] sources in
-      self?.searchSourceChanges = sources?.$all.dropFirst().sink { [weak self] all in
-        self?.searchSourcesChanged(all.map(\.value))
+    runtime.port(ReaderServices.Search.self).$value.dropFirst().sink { [weak self] place in
+      self?.searchSourceChanges = place?.sources.$all.dropFirst().sink { [weak self] all in
+        self?.searchSourcesChanged(all.map(\.id))
       }
-      self?.searchSourcesChanged(sources?.entries ?? [])
+      self?.searchSourcesChanged(place?.sources.all.map(\.id) ?? [])
     }.store(in: &featureObservations)
     runtime.port(ReaderServices.RelaySession.self).$value.dropFirst().sink { [weak self] session in
       if session == nil, self?.isRemote == true { self?.endSearchForNewLibrary() }

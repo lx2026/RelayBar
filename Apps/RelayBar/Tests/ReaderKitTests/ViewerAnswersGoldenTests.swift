@@ -114,8 +114,8 @@ final class ViewerAnswersGoldenTests: XCTestCase {
 
   /// The sources library search reads a file's text from, in order: none, or `documents`, `pdf` and `prompt-search`.
   static func searchReads(_ file: PhotoItem, place: Place, store: LibraryStore) -> [String] {
-    store.searchSources(remote: place != .local, reviewLibrary: place == .host).filter { $0.rule.reads(file) }
-      .map(\.rule.source)
+    store.searchSources(remote: place != .local, reviewLibrary: place == .host).entries.filter { $0.reads(file.searchFile) }
+      .map(\.id)
   }
 
   /// What the reader does with a file of `ext` at `place` under the current settings.

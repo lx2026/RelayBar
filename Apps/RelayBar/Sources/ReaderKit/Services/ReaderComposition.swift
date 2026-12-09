@@ -533,7 +533,7 @@ public final class ReaderComposition: ObservableObject {
             })
         }
         nodes.append(.plugin(ReaderPlugins.promptSearch, enabled: plugins.isEnabled(ReaderPlugins.promptSearch)) {
-            FeatureNode("prompt-search") { PromptSearchFeature() }
+            FeatureNode("prompt-search") { [kinds] in PromptSearchFeature(kinds: kinds) }
         })
         return nodes
     }

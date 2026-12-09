@@ -1,6 +1,7 @@
 import RemoteFileProtocol
 import Composition
 import PreviewSupport
+import ReaderCore
 import XCTest
 @testable import ReaderKit
 
@@ -87,7 +88,7 @@ final class PromptSearchTests: XCTestCase {
         let root = try makeSearchLibrary(self, ["first.md": "first", "kept.md": "kept"])
         let (store, catalog) = try await openSearchStore(self, root)
         defer { withExtendedLifetime(catalog) {} }
-        let feature = try XCTUnwrap(store.previews.runtime.contributions(ReaderServices.SearchTextSources.self)["documents"] as? ReaderDocumentTextFeature)
+        let feature = try SearchSourceProbe(store.previews.runtime, "documents")
         let first = try XCTUnwrap(store.files(in: "").first { $0.name == "first.md" })
         let kept = try XCTUnwrap(store.files(in: "").first { $0.name == "kept.md" })
         let outside = try makeSearchLibrary(self, ["other.md": "outside"])
@@ -146,13 +147,14 @@ final class PromptSearchTests: XCTestCase {
         try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSinceNow: 120)], ofItemAtPath: notes.path)
         let after = try FileScanner.scan(rootURL: root, rootID: rootID).photos
         XCTAssertEqual(after.first?.companions.first?.size, before.first?.companions.first?.size)
-        let rule = SearchTextRule(source: "prompt-search", reads: { ReaderPromptSearchFeature.reads($0) }, stamp: { $0.metadataContentID })
-        XCTAssertTrue(rule.reads(try XCTUnwrap(after.first)))
-        XCTAssertNotEqual(rule.stamp(try XCTUnwrap(before.first)), rule.stamp(try XCTUnwrap(after.first)))
+        let kinds = KindCatalog(extensions: BuiltInKinds.plugins.map(\.shared))
+        XCTAssertTrue(ReaderPromptSearch.reads(try XCTUnwrap(after.first).searchFile, kinds: kinds))
+        // Prompt Search's stamp is the group's: the asset's and its companions' content identifiers.
+        XCTAssertNotEqual(try XCTUnwrap(before.first).searchFile.groupStamp, try XCTUnwrap(after.first).searchFile.groupStamp)
         // A companion added or renamed changes it too.
         var renamed = try XCTUnwrap(after.first)
         renamed.companions = []
-        XCTAssertNotEqual(rule.stamp(renamed), rule.stamp(try XCTUnwrap(after.first)))
+        XCTAssertNotEqual(renamed.searchFile.groupStamp, try XCTUnwrap(after.first).searchFile.groupStamp)
     }
 
     func testTheRemoteRealmReadsCompanionTextAndAWithdrawnSessionStopsARead() async throws {
@@ -164,15 +166,15 @@ final class PromptSearchTests: XCTestCase {
         let session = FixedRemoteSession(PartialRemoteSession(files: files))
         let composition = ReaderComposition(remoteSession: session)
         try await composition.start()
-        let feature = try XCTUnwrap(composition.runtime.contributions(ReaderServices.SearchTextSources.self, realm: "remote")["prompt-search"] as? ReaderPromptSearchFeature)
-        XCTAssertFalse(feature === composition.runtime.contributions(ReaderServices.SearchTextSources.self)["prompt-search"], "Each world has its own instance")
+        let feature = try SearchSourceProbe(composition.runtime, realm: "remote", "prompt-search")
+        XCTAssertEqual(feature.source.places, [.host], "Each world has its own source")
         let read = try await feature.read(photos[0])
         XCTAssertEqual(read?.text, "golden harbor")
         XCTAssertEqual(read?.isComplete, true)
         let pending = Task { try await feature.read(photos[1]) }
         try await gate.waitFor()
         session.withdraw()
-        XCTAssertFalse(feature.isActive)
+        XCTAssertFalse(feature.isGiven)
         await gate.releaseAll()
         do {
             _ = try await pending.value
@@ -187,7 +189,7 @@ final class PromptSearchTests: XCTestCase {
         let files = SearchFiles(texts: texts, calls: SearchCalls(), failsFirstRead: [photos[0].id])
         let composition = ReaderComposition.fixture(files: files)
         try await composition.start()
-        let feature = try XCTUnwrap(composition.runtime.contributions(ReaderServices.SearchTextSources.self, realm: "remote")["prompt-search"] as? ReaderPromptSearchFeature)
+        let feature = try SearchSourceProbe(composition.runtime, realm: "remote", "prompt-search")
         var read = try await feature.read(photos[0])
         XCTAssertEqual(read?.text, "", "The sentence for an unreadable companion is not text to search")
         XCTAssertEqual(read?.isComplete, false, "so the asset is read again next time")
@@ -209,7 +211,7 @@ final class PromptSearchTests: XCTestCase {
         })
         let composition = ReaderComposition.fixture(files: files)
         try await composition.start()
-        let feature = try XCTUnwrap(composition.runtime.contributions(ReaderServices.SearchTextSources.self, realm: "remote")["prompt-search"] as? ReaderPromptSearchFeature)
+        let feature = try SearchSourceProbe(composition.runtime, realm: "remote", "prompt-search")
         let cancelled = Task { try await feature.read(photo) }
         try await gate.waitFor()
         cancelled.cancel()
@@ -231,7 +233,7 @@ final class PromptSearchTests: XCTestCase {
         })
         let composition = ReaderComposition.fixture(files: files)
         try await composition.start()
-        let feature = try XCTUnwrap(composition.runtime.contributions(ReaderServices.SearchTextSources.self, realm: "remote")["prompt-search"] as? ReaderPromptSearchFeature)
+        let feature = try SearchSourceProbe(composition.runtime, realm: "remote", "prompt-search")
         let search = Task { try await feature.read(photo) }
         try await gate.waitFor()
         var unloaded = false
@@ -239,8 +241,8 @@ final class PromptSearchTests: XCTestCase {
             try await composition.exclude("remote/prompt-search", true)
             unloaded = true
         }
-        for _ in 0..<500 where feature.isActive { try await Task.sleep(for: .milliseconds(10)) }
-        XCTAssertFalse(feature.isActive)
+        for _ in 0..<500 where feature.isGiven { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertFalse(feature.isGiven)
         XCTAssertFalse(unloaded, "The feature finished unloading while a read was still running")
         await gate.release()
         do {

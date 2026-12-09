@@ -1,7 +1,9 @@
 import RemoteFileProtocol
+import Composition
 import Foundation
 import SwiftData
 import XCTest
+import ReaderCore
 @testable import ReaderKit
 
 /// A file for the search engine's own tests: nothing is on disk.
@@ -15,9 +17,9 @@ func searchItem(_ path: String, rootID: UUID, modified: Double = 1_800_000_000, 
                    fileSize: size, createdAt: nil, modifiedAt: Date(timeIntervalSince1970: modified), fileIdentifier: nil)
 }
 
-/// A text source whose texts the test sets. While `holding`, each read waits, as a slow disk would, until it is let
-/// go or cancelled; reads are counted.
-@MainActor final class FakeTextSource: LibrarySearchTextSource {
+/// A text source whose texts the test sets, given to the engine as a `SearchTextSourceContribution`. While
+/// `holding`, each read waits, as a slow disk would, until it is let go or cancelled; reads are counted.
+@MainActor final class FakeTextSource {
   var texts: [String: String] = [:]
   var incomplete: Set<String> = []
   var holding = false
@@ -25,18 +27,22 @@ func searchItem(_ path: String, rootID: UUID, modified: Double = 1_800_000_000, 
   private(set) var running = 0
   private(set) var mostAtOnce = 0
   private(set) var cancelled = 0
-  var isActive = true
-  nonisolated let rule: SearchTextRule
-  init(reads predicate: @escaping @Sendable (PhotoItem) -> Bool = { _ in true }) {
-    rule = SearchTextRule(source: "fake", reads: predicate, stamp: { $0.contentID })
+  let id: String
+  private let predicate: @Sendable (SearchFile) -> Bool
+  init(id: String = "fake", reads predicate: @escaping @Sendable (SearchFile) -> Bool = { _ in true }) {
+    self.id = id; self.predicate = predicate
   }
-  func read(_ photo: PhotoItem) async throws -> SearchTextRead? {
-    reads.append(photo.name)
+  var contribution: SearchTextSourceContribution {
+    SearchTextSourceContribution(id: id, order: 0, places: [.local, .host], reads: predicate, stamp: { $0.file.stamp },
+                                 read: { [self] file, _ in try await self.read(file.file.name) })
+  }
+  private func read(_ name: String) async throws -> SearchTextResult? {
+    reads.append(name)
     running += 1; mostAtOnce = max(mostAtOnce, running)
     defer { running -= 1 }
     while holding, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(2)) }
     if Task.isCancelled { cancelled += 1; throw CancellationError() }
-    return texts[photo.name].map { SearchTextRead(text: $0, isComplete: !incomplete.contains(photo.name)) }
+    return texts[name].map { SearchTextResult(text: $0, isComplete: !incomplete.contains(name)) }
   }
 }
 
@@ -45,14 +51,14 @@ func searchItem(_ path: String, rootID: UUID, modified: Double = 1_800_000_000, 
   let search = LibrarySearch()
   let cache = SearchTextCache()
   var files: [PhotoItem]
-  var sources: [any LibrarySearchTextSource]
+  var sources: [FakeTextSource]
   let rootID: UUID
   // Weak, not unowned: the engine's last read or state change can come after a test has let go of its harness.
   lazy var provider = FileListSearch(cache: cache, files: { [weak self] in self.map { .init(lists: [$0.files], rootID: $0.rootID) } ?? .init(lists: []) },
-                                     sources: { [weak self] in self?.sources ?? [] })
+                                     sources: { [weak self] in SearchSources(entries: self?.sources.map(\.contribution) ?? []) })
   /// Every state the views were given, with the time it arrived.
   private(set) var published: [(state: LibrarySearchState, at: ContinuousClock.Instant)] = []
-  init(files: [PhotoItem], rootID: UUID, sources: [any LibrarySearchTextSource] = []) {
+  init(files: [PhotoItem], rootID: UUID, sources: [FakeTextSource] = []) {
     self.files = files; self.rootID = rootID; self.sources = sources
     // The tests that are about the wait set it back to 200 ms.
     search.wait = .milliseconds(1)
@@ -206,5 +212,43 @@ extension ReaderComposition {
     document.display.localIncludesSubfolders = subfolders
     try? preferences.store.load { document }
     return self
+  }
+}
+
+/// One text source of a place, read the way library search reads it: through a `LibrarySearchAccess` that admits the
+/// files and, on this Mac, lends the library's folder for the read.
+@MainActor final class SearchSourceProbe {
+  let source: SearchTextSourceContribution
+  private let runtime: FeatureRuntime
+  private let realm: String?
+  private let place: ReaderSearchPlace?
+  init(_ runtime: FeatureRuntime, realm: String? = nil, _ id: String) throws {
+    self.runtime = runtime; self.realm = realm
+    source = try XCTUnwrap(runtime.contributions(ReaderKeys.SearchTextSources.self, realm: realm).entries.first { $0.id == id })
+    place = runtime.service(ReaderServices.Search.self, realm: realm)
+  }
+  /// Whether the place still has this source: it leaves when its feature is withdrawn.
+  var isGiven: Bool {
+    runtime.contributions(ReaderKeys.SearchTextSources.self, realm: realm).all.contains { $0.id == source.id }
+  }
+  func read(_ photo: PhotoItem) async throws -> SearchTextResult? {
+    let (access, release) = try open([photo])
+    defer { release() }
+    return try await source.read(photo.searchFile, access)
+  }
+  func readBatch(_ photos: [PhotoItem]) async throws -> [SearchTextResult?] {
+    let (access, release) = try open(photos)
+    defer { release() }
+    let batch = try XCTUnwrap(source.batch?(access))
+    return try await batch(photos.map(\.searchFile))
+  }
+  private func open(_ photos: [PhotoItem]) throws -> (LibrarySearchAccess, () -> Void) {
+    let current = place?.current
+    let access = LibrarySearchAccess(remote: current?.remote)
+    access.admit(photos)
+    guard let first = photos.first, first.remote == nil, let lend = current?.lend else { return (access, {}) }
+    let folder = try lend(first.rootID)
+    access.lent(first.rootID, path: folder.path)
+    return (access, { folder.lease.release(); access.returned(first.rootID) })
   }
 }

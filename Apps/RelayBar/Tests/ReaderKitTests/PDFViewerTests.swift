@@ -5,6 +5,7 @@ import HouseStyle
 import MarkdownRendering
 import PDFKit
 import PreviewSupport
+import ReaderCore
 import RemoteFileProtocol
 import SwiftData
 import SwiftUI
@@ -470,8 +471,8 @@ final class PDFViewerTests: XCTestCase {
     let chart = try XCTUnwrap(listing.files.first { $0.name == "Chart.pdf" })
     let atlas = try XCTUnwrap(listing.files.first { $0.name == "Atlas.pdf" })
     XCTAssertEqual(chart.format, .pdf)
-    XCTAssertFalse(ReaderPDFTextFeature.reads(chart), "a host's PDF is not read for search")
-    XCTAssertFalse(ReaderDocumentTextFeature.reads(chart))
+    XCTAssertFalse(ReaderPDFText.reads(chart.searchFile), "a host's PDF is not read for search")
+    XCTAssertFalse(ReaderDocumentText.reads(chart.searchFile))
     let session = try await features.pdf(chart)
     XCTAssertEqual(session.content.pdf?.pageCount, 1)
     XCTAssertTrue(session.content.pdf?.text(page: 0).contains("A large harbour chart") == true)
@@ -522,14 +523,14 @@ final class PDFViewerTests: XCTestCase {
     let markdown = DocumentResources(location: .local(root))
     XCTAssertEqual(try PDFFileRead.read(root: root, path: "real/Report.pdf", limit: 1 << 20, title: "PDF"),
                    try Data(contentsOf: real.appendingPathComponent("Report.pdf")), "a plain file is read")
-    XCTAssertEqual(try ReaderPDFTextFeature.text(root: root, path: "real/Report.pdf")?.text.contains("End of report."), true)
+    XCTAssertEqual(try ReaderPDFText.text(root: root, path: "real/Report.pdf")?.text.contains("End of report."), true)
     for path in ["Link.pdf", "linked/Report.pdf", "Pipe.pdf"] {
       var expected: String?
       do { _ = try await markdown.data(at: path, limit: 1 << 20); XCTFail("the Markdown read opened \(path)") }
       catch { expected = error.localizedDescription }
       let viewer: @Sendable () throws -> Data = { try PDFFileRead.read(root: root, path: path, limit: 1 << 20, title: "PDF") }
       let search: @Sendable () throws -> Data = {
-        try ReaderPDFTextFeature.text(root: root, path: path).map { Data($0.text.utf8) } ?? Data()
+        try ReaderPDFText.text(root: root, path: path).map { Data($0.text.utf8) } ?? Data()
       }
       for (read, name) in [(viewer, "viewer"), (search, "search")] {
         let attempt = Task.detached { () -> String? in
@@ -577,8 +578,8 @@ final class PDFViewerTests: XCTestCase {
   func testSearchReadsAPDFsTextOnThisMacAndItsFirstPageMakesItsTile() async throws {
     let (store, _) = try await openLibrary(["Report.pdf": PDFFixtures.make()])
     let pdf = try photo("Report.pdf", in: store)
-    XCTAssertTrue(ReaderPDFTextFeature.reads(pdf))
-    let text = try XCTUnwrap(try ReaderPDFTextFeature.text(pdf)).text
+    XCTAssertTrue(ReaderPDFText.reads(pdf.searchFile))
+    let text = try XCTUnwrap(try pdfText(pdf)).text
     XCTAssertTrue(text.contains("Boats returned to the harbour each evening."))
     let session = try await store.previews.image(pdf, pixels: 256)
     XCTAssertEqual(session.content.image?.height, 256)
@@ -603,7 +604,7 @@ final class PDFViewerTests: XCTestCase {
     XCTAssertEqual(store.searchResults.map(\.photo.name), ["Report.pdf"])
     store.setSearchQuery("")
     try await waitUntil(seconds: 10, failing: "the folder is listed again") { store.visiblePhotos.count == 2 }
-    XCTAssertNil(try ReaderPDFTextFeature.text(try photo("Locked.pdf", in: store)), "a locked PDF gives no text")
+    XCTAssertNil(try pdfText(try photo("Locked.pdf", in: store)), "a locked PDF gives no text")
     let capped = try XCTUnwrap(try PDFReading.searchText(data: Data(contentsOf: try photo("Report.pdf", in: store).url), maximumCharacters: 1_000, maximumPages: 1))
     XCTAssertTrue(capped.contains("Boats returned") && !capped.contains("Tides at"), "reading stops at the page cap")
   }
@@ -869,4 +870,10 @@ final class PDFViewerTests: XCTestCase {
     try record("full-screen-find-light")
     store.fullScreenDidChange(false)
   }
+}
+
+/// A PDF's search text as the PDF source reads it, below the folder its path within the library names.
+private func pdfText(_ photo: PhotoItem) throws -> SearchTextResult? {
+  let place = PDFFileRead.place(of: photo)
+  return try ReaderPDFText.text(root: place.root, path: place.path)
 }
