@@ -386,7 +386,7 @@
             find.attach(web, literal: false)
             find.query = query
             let deadline = ContinuousClock.now + .seconds(4)
-            while find.count == 0 {
+            while (find.count ?? 0) == 0 {
               guard .now < deadline else { throw CompositionError("Gallery find fixture has no matches.") }
               try await Task.sleep(for: .milliseconds(15))
             }
@@ -548,7 +548,7 @@
               find.presented = true
               find.query = "harbour"
               let deadline = ContinuousClock.now + .seconds(4)
-              while find.count == 0 {
+              while (find.count ?? 0) == 0 {
                 guard .now < deadline else { throw CompositionError("Gallery PDF has no matches.") }
                 try await Task.sleep(for: .milliseconds(15))
               }

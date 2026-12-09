@@ -2,81 +2,59 @@ import DocumentReview
 import Combine
 import WebKit
 
-/// Find state belongs to the reader, so its field and query survive a reload or a change of document.
-@MainActor public final class DocumentFind: ObservableObject {
-  @Published public private(set) var isOpen = false
-  @Published public private(set) var focusRequest = 0
-  @Published public private(set) var query = ""
-  @Published public private(set) var count: Int?
-  @Published public private(set) var position = 0
-  public var canStep: Bool { isOpen && !query.isEmpty && count != 0 }
-  public var status: String {
-    guard !query.isEmpty, let count else { return "" }
-    if count == 0 { return "No matches" }
-    let total = count == 5000 ? "5,000+" : count.formatted()
-    return "\(position.formatted()) of \(total)"
-  }
-
+/// RelayBar's find bar: the shared `FindController` on the reader's page, its state belonging to the reader so its
+/// field and query survive a reload or a change of document. What stays here is RelayBar's: which viewer has the bar
+/// (the page, or another viewer such as a PDF in its place), the library search's marks on the page with the source
+/// shown when only the source holds them, WebKit's own find for a page the script cannot count, and focus.
+@MainActor public final class DocumentFind: FindController {
   private weak var web: WKWebView?
   /// The page on show as the find bar's viewer (`FindableViewer`).
-  private let viewer: WebPageFind
+  private let pageViewer: WebPageFind
   private var page: DisplayedDocument?
-  /// A viewer other than the page while it is on show, such as a PDF (Task 118), with a mark of which one it is; the
-  /// find bar drives it through the same contract, with the same field, keys and wording.
-  private var other: (viewer: any FindableViewer, id: UUID)?
+  /// A viewer other than the page while it is on show, such as a PDF (Task 118); the find bar drives it through the
+  /// same contract, with the same field, keys and wording.
+  private var other: (any FindableViewer)?
   var revealSource: ((DisplayedDocument) -> Void)?
   private var lastSourceRequest: UUID?
-  private var request = 0
   private var target: (location: DocumentLocation?, path: String, marks: SearchMarks?, reveal: UUID?)?
   private var marking: Task<Void, Never>?
 
-  init(web: WKWebView) { self.web = web; viewer = WebPageFind(web: web) }
-
-  public func open() {
-    isOpen = true
-    focusRequest += 1
+  init(web: WKWebView) {
+    self.web = web
+    pageViewer = WebPageFind(web: web)
+    super.init(rules: .init(steps: .whileOpenWithMatches, attach: .findsOpenQuery) { [weak web] query, backwards, found in
+      // A page the script cannot search: WebKit's own find says whether there is a match.
+      guard let web else { return }
+      let config = WKFindConfiguration()
+      config.backwards = backwards
+      config.wraps = true
+      web.find(query, configuration: config) { found($0.matchFound) }
+    })
   }
 
-  public func close() {
-    isOpen = false
-    setQuery("")
+  public override func close() {
+    super.close()
     if let web { web.window?.makeFirstResponder(web) }
   }
 
-  public func setQuery(_ value: String) {
-    guard value != query else { return }
-    query = value
-    count = nil
-    position = 0
-    perform(step: nil)
-  }
-
-  public func step(_ delta: Int) {
-    guard canStep else { return }
-    perform(step: delta < 0 ? -1 : 1)
+  /// The viewer that has the bar: another viewer while one is on show, otherwise the page when there is one.
+  private func handOver(asks: Bool) {
+    attach(other ?? (page == nil ? nil : pageViewer), literal: other == nil && page?.kind == .text, asks: asks)
   }
 
   func show(_ document: DisplayedDocument?) {
     marking?.cancel()
-    request += 1
     page = document
-    count = nil
-    position = 0
-    if document != nil {
-      applyLibraryMarks()
-      if isOpen && !query.isEmpty { perform(step: nil) }
-    }
+    handOver(asks: document != nil)
+    if document != nil { applyLibraryMarks() }
   }
 
   /// Hands the find bar to `viewer`, or back to the page with nil. A query in the open bar is found again in it.
   public func show(viewer: (any FindableViewer)?) {
-    guard viewer !== other?.viewer else { return }
+    guard viewer !== other else { return }
     marking?.cancel()
-    request += 1
-    other = viewer.map { ($0, UUID()) }
-    count = nil
-    position = 0
-    if viewer != nil, isOpen, !query.isEmpty { perform(step: nil) }
+    other = viewer
+    handOver(asks: viewer != nil)
   }
 
   /// Lets go of the viewer on show without handing the bar back to the page, while the next file is read: the bar
@@ -102,68 +80,26 @@ import WebKit
     marking?.cancel()
     target = nil
     // A suspended renderer can still display its last committed page.
-    viewer.clearLibraryMarks()
+    pageViewer.clearLibraryMarks()
   }
 
   private func applyLibraryMarks() {
     marking?.cancel()
     guard let page else { return }
-    let viewer = viewer
+    let viewer = pageViewer
     let marks = target?.location == page.location && target?.path == page.path ? target?.marks : nil
     let reveal = marks == nil ? nil : target?.reveal
     marking = Task {
-      var hint = marks?.line ?? 1
-      if let marks, reveal != nil {
-        // Align the rendered Markdown blocks (including rewritten front matter) with the source line off the UI thread.
-        hint = await Task.detached {
-          let mapper = CommentLineMapper(text: String(decoding: page.data, as: UTF8.self), kind: page.kind)
-          return mapper.pageLine(forFileLine: marks.line) ?? marks.line
-        }.value
-      }
-      guard !Task.isCancelled, self.page?.id == page.id else { return }
-      let result = await viewer.markLibrary(words: marks?.words ?? [], line: hint, literal: page.kind == .text,
-                                            scroll: reveal != nil)
+      // Align the rendered Markdown blocks (including rewritten front matter) with the source line off the UI thread.
+      let source = marks != nil && reveal != nil ? (String(decoding: page.data, as: UTF8.self), page.kind) : nil
+      let result = await Self.markLibrary(words: marks?.words ?? [], line: marks?.line ?? 1, source: source,
+                                          literal: page.kind == .text, scroll: reveal != nil, in: viewer,
+                                          stillWanted: { self.page?.id == page.id })
       if !Task.isCancelled, self.page?.id == page.id, let reveal, lastSourceRequest != reveal,
-         case .markdown = page.kind, !page.rendersStructured, result == 0 {
+         case .markdown = page.kind, !page.rendersStructured, result == .marked(0) {
         lastSourceRequest = reveal
         revealSource?(page)
       }
     }
-  }
-
-  private func perform(step: Int?) {
-    if let other {
-      request += 1
-      let token = request, id = other.id
-      let answer: @MainActor (FindReply) -> Void = { [weak self] reply in
-        guard let self, self.other?.id == id, self.request == token, case .tally(let tally) = reply else { return }
-        self.count = tally.count
-        self.position = tally.position
-      }
-      if let step { other.viewer.step(step, reply: answer) } else { other.viewer.find(query, literal: false, reply: answer) }
-      return
-    }
-    guard let web, let page else { return }
-    request += 1
-    let token = request
-    let answer: @MainActor (FindReply) -> Void = { [weak self] reply in
-      guard let self, self.page?.id == page.id, self.request == token else { return }
-      switch reply {
-      case .uncounted:
-        // A page the script cannot search: WebKit's own find says whether there is a match.
-        let config = WKFindConfiguration()
-        config.backwards = (step ?? 1) < 0
-        config.wraps = true
-        web.find(self.query, configuration: config) { [weak self] result in
-          guard let self, self.request == token, self.page?.id == page.id else { return }
-          self.count = result.matchFound || self.query.isEmpty ? nil : 0
-        }
-      case .tally(let tally):
-        self.count = tally.count
-        self.position = tally.position
-      case .none: break
-      }
-    }
-    if let step { viewer.step(step, reply: answer) } else { viewer.find(query, literal: page.kind == .text, reply: answer) }
   }
 }
