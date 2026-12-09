@@ -11,16 +11,16 @@ public struct PageScript: Sendable {
 }
 
 /// A tool on a page, such as Comments: what it attaches to and how it is made.
-public struct PageToolContribution: Identifiable {
+public struct PageToolContribution: Identifiable, Sendable {
     public let id: String
     public let viewers: Set<ViewerID>
     /// nil: every kind of those viewers whose capabilities include `.comments`.
     public let kinds: (@Sendable (FileKindID) -> Bool)?
     /// For a WebKit host; a host without a web view ignores it.
     public let script: PageScript?
-    public let make: @MainActor (PageToolContext) -> any PageTool
+    public let make: @MainActor @Sendable (PageToolContext) -> any PageTool
     public init(id: String, viewers: Set<ViewerID>, kinds: (@Sendable (FileKindID) -> Bool)? = nil, script: PageScript? = nil,
-                make: @escaping @MainActor (PageToolContext) -> any PageTool) {
+                make: @escaping @MainActor @Sendable (PageToolContext) -> any PageTool) {
         self.id = id; self.viewers = viewers; self.kinds = kinds; self.script = script; self.make = make
     }
 }

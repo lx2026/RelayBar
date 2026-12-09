@@ -70,7 +70,7 @@ public struct KeyShortcut: Hashable, Sendable {
 
 /// One action on files, defined once: it draws the menu item, the button, the row menu item, the shortcut and the
 /// mobile button wherever its placements say.
-public struct FileActionContribution: Identifiable {
+public struct FileActionContribution: Identifiable, Sendable {
     public enum Role: Sendable { case normal, destructive }
     public let id: String
     public let placements: [FileActionPlacement]
@@ -80,23 +80,23 @@ public struct FileActionContribution: Identifiable {
     public let role: Role
     /// Enabled while the start page covers the library.
     public let availableOverStartPage: Bool
-    public let title: @MainActor (FileActionContext) -> String
-    public let symbol: (@MainActor (FileActionContext) -> String)?
-    public let help: (@MainActor (FileActionContext) -> String?)?
-    public let accessibilityLabel: (@MainActor (FileActionContext) -> String)?
-    public let isVisible: @MainActor (FileActionContext) -> Bool
-    public let isEnabled: @MainActor (FileActionContext) -> Bool
-    public let perform: @MainActor (FileActionContext) async throws -> Void
+    public let title: @MainActor @Sendable (FileActionContext) -> String
+    public let symbol: (@MainActor @Sendable (FileActionContext) -> String)?
+    public let help: (@MainActor @Sendable (FileActionContext) -> String?)?
+    public let accessibilityLabel: (@MainActor @Sendable (FileActionContext) -> String)?
+    public let isVisible: @MainActor @Sendable (FileActionContext) -> Bool
+    public let isEnabled: @MainActor @Sendable (FileActionContext) -> Bool
+    public let perform: @MainActor @Sendable (FileActionContext) async throws -> Void
 
     public init(id: String, placements: [FileActionPlacement], shortcut: KeyShortcut? = nil, viewerKeys: [KeyShortcut] = [],
                 role: Role = .normal, availableOverStartPage: Bool = false,
-                title: @escaping @MainActor (FileActionContext) -> String,
-                symbol: (@MainActor (FileActionContext) -> String)? = nil,
-                help: (@MainActor (FileActionContext) -> String?)? = nil,
-                accessibilityLabel: (@MainActor (FileActionContext) -> String)? = nil,
-                isVisible: @escaping @MainActor (FileActionContext) -> Bool = { _ in true },
-                isEnabled: @escaping @MainActor (FileActionContext) -> Bool = { _ in true },
-                perform: @escaping @MainActor (FileActionContext) async throws -> Void) {
+                title: @escaping @MainActor @Sendable (FileActionContext) -> String,
+                symbol: (@MainActor @Sendable (FileActionContext) -> String)? = nil,
+                help: (@MainActor @Sendable (FileActionContext) -> String?)? = nil,
+                accessibilityLabel: (@MainActor @Sendable (FileActionContext) -> String)? = nil,
+                isVisible: @escaping @MainActor @Sendable (FileActionContext) -> Bool = { _ in true },
+                isEnabled: @escaping @MainActor @Sendable (FileActionContext) -> Bool = { _ in true },
+                perform: @escaping @MainActor @Sendable (FileActionContext) async throws -> Void) {
         self.id = id; self.placements = placements; self.shortcut = shortcut; self.viewerKeys = viewerKeys
         self.role = role; self.availableOverStartPage = availableOverStartPage; self.title = title; self.symbol = symbol
         self.help = help; self.accessibilityLabel = accessibilityLabel; self.isVisible = isVisible

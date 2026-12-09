@@ -52,10 +52,10 @@ public struct ReaderExtension: Sendable, Identifiable {
 
 /// The same extension with the app's half: its views and any action only that app has. Each app declares its list
 /// where its tree is declared; one line mounts one plugin.
-public struct ReaderPlugin {
+public struct ReaderPlugin: Sendable, Identifiable {
     public let shared: ReaderExtension
-    public let appFeatures: @MainActor (ReaderPlace) -> [FeatureNode]
-    public init(shared: ReaderExtension, appFeatures: @escaping @MainActor (ReaderPlace) -> [FeatureNode] = { _ in [] }) {
+    public let appFeatures: @MainActor @Sendable (ReaderPlace) -> [FeatureNode]
+    public init(shared: ReaderExtension, appFeatures: @escaping @MainActor @Sendable (ReaderPlace) -> [FeatureNode] = { _ in [] }) {
         self.shared = shared; self.appFeatures = appFeatures
     }
     public var id: String { shared.id }

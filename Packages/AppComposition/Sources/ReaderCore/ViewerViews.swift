@@ -3,10 +3,10 @@ import SwiftUI
 
 /// The app's view of a viewer. Each app's plugin file contributes one per viewer it can draw; an `NSView` or `UIView`
 /// appears only behind a representable in that file.
-public struct ViewerViewContribution: Identifiable {
+public struct ViewerViewContribution: Identifiable, Sendable {
     public let id: ViewerID
-    public let make: @MainActor (any ViewerSession, ViewerChrome) -> AnyView
-    public init(id: ViewerID, make: @escaping @MainActor (any ViewerSession, ViewerChrome) -> AnyView) {
+    public let make: @MainActor @Sendable (any ViewerSession, ViewerChrome) -> AnyView
+    public init(id: ViewerID, make: @escaping @MainActor @Sendable (any ViewerSession, ViewerChrome) -> AnyView) {
         self.id = id; self.make = make
     }
 }

@@ -8,6 +8,7 @@ import ImageIO
 import MarkdownRendering
 import PreviewSupport
 import UniformTypeIdentifiers
+import ReaderCore
 
 package struct CacheIdentity: Codable, Hashable, Sendable {
   let profile: UUID
@@ -98,49 +99,23 @@ package struct ReadDocument: Identifiable, Sendable {
 
 package enum Format: String, CaseIterable, Sendable {
   case markdown, text, json, image, html, video, notebook, table, pdf
-  /// The viewer that shows a file of this format: decided here, and switched over wherever the reader differs by it.
-  package var viewer: ReaderViewer {
-    switch self {
-    case .image: .image
-    case .video: .video
-    case .markdown, .text, .json, .html, .notebook, .table: .page
-    case .pdf: .pdf
-    }
-  }
-  /// The most of this format kept in the offline cache, when less than what it may read: a PDF over 64 MiB opens while
-  /// connected but is not saved, so one file cannot push nearly every other saved document out of the 256 MiB cache.
-  package var offlineLimit: Int? { self == .pdf ? 64 << 20 : nil }
+  /// The kind this format is, in the catalog of built-in kinds every answer below is read from.
+  package var kind: FileKindID { FileKindID(rawValue: rawValue) }
+  package var definition: FileKindDefinition { BuiltInKinds.catalog.definition(kind) }
+  /// The viewer that shows a file of this format, as its kind declares; switched over wherever the reader differs by it.
+  package var viewer: ReaderViewer { ReaderViewer(definition.viewer) ?? .page }
+  /// The most of this format kept in the offline cache, when less than what it may read.
+  package var offlineLimit: Int? { BuiltInKinds.viewer(for: kind).remote.keepsOfflineAtMost }
   package static func isDocument(_ name: String) -> Bool {
     let ext = (name as NSString).pathExtension.lowercased()
-    return markdown.descriptor.extensions.contains(ext) || text.descriptor.extensions.contains(ext)
+    return BuiltInKinds.markdown.extensions.contains(ext) || BuiltInKinds.text.extensions.contains(ext)
   }
   var descriptor: PreviewDescriptor { descriptor(extendedImages: true) }
+  /// Its registration: the kind's extensions and title, and its viewer's limit for it.
   func descriptor(extendedImages: Bool) -> PreviewDescriptor {
-    let extensions: Set<String>
-    switch self {
-    case .markdown: extensions = PreviewFileTypes.markdown
-    case .text: extensions = PreviewFileTypes.text
-    case .notebook: extensions = PreviewFileTypes.notebook
-    case .table: extensions = PreviewFileTypes.table
-    case .html: extensions = PreviewFileTypes.html
-    case .video: extensions = PreviewFileTypes.video
-    case .json: extensions = PreviewFileTypes.json
-    case .image: extensions = PreviewFileTypes.images(extended: extendedImages)
-    case .pdf: extensions = PreviewFileTypes.pdf
-    }
-    let limit: Int
-    switch self {
-    case .image: limit = PreviewLimits.original
-    // JSON over the formatting limit still opens, as text.
-    case .markdown, .html, .text, .json: limit = PreviewLimits.document
-    // A video is not read into the cache: it is fetched for the player, by its own limit.
-    case .notebook, .table, .video: limit = StructuredPreview.limit
-    // A PDF is read whole into the document cache, so a saved one opens offline (Task 118).
-    case .pdf: limit = PreviewLimits.pdf
-    }
-    return .init(
-      id: rawValue, title: self == .pdf ? "PDF" : rawValue.capitalized, extensions: extensions,
-      maximumBytes: Int64(limit))
+    .init(
+      id: rawValue, title: definition.title, extensions: definition.extensions(extendedImages: extendedImages),
+      maximumBytes: BuiltInKinds.viewer(for: kind).limits.maximumBytes[kind] ?? Int64(PreviewLimits.document))
   }
 
   func render(
