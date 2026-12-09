@@ -127,6 +127,130 @@ Production Swift lines at `1f25eb1` and now: RelayBar 36,230 → 36,407; mobile 
 Not exercised in a running app: nothing was launched. Every answer is held by the golden records and tests, not by a
 look at the reader on screen; the reader on screen is unproven for this piece.
 
+## Work item 5, review of the first part: fixes
+
+An independent review of `1f25eb1..c3ff0e8` found gaps in the golden record, the contracts and the test-only plugin.
+Each finding, where it is fixed, and what the record says now. Commits: `a974c4d` (E), `0f724b5` (A), `7b92185` (D),
+then the contracts (B) and the mounted test-only plugin (C).
+
+### Golden record (A)
+
+New answers recorded in both apps' `viewer-answers.jsonl`:
+
+- Mac: which sources library search reads a file's text from (`searchReads`, at 0, 1, 2 and 3 MiB, by place and under
+  every configuration, so the PDF setting and Prompt Search's plugin show), and for an archived file, a companion and a
+  file with a companion; the readiness each viewer reports (`readiness`), read from `FileView.readiness`, the function
+  the stage now uses; and which picture the content swap holds (`heldPicture`), read from `FileView.heldPicture(for:)`.
+- Mobile: the captions image, which reader bar controls show, whether the outline is offered (by HTML, entries and
+  source), what a share hands over, whether the gallery shows a picture, whether Prompt Search records a prompt,
+  whether a file is read for the player, and the folder tile with More Image Formats on and off. Each is a function
+  the screen now calls (`ReaderScreen.captionsImage`, `barControl`, `offersOutline`, `sharedFile`,
+  `MobileGallery.showsPicture`, `PromptSearchFeature.recordsPrompt`, `Reader.readsForPlayer`, `FolderTile`), so the
+  record and the screen read one answer.
+- `BuiltInKindsTests` in each app now checks each viewer's declared limits, fetch, cache key and tiles against the
+  app: the Mac's held drawing and readiness against `FileView`, the fetch route by place, `exceedsViewingLimit` at
+  several sizes against the declared `RemoteViewingLimit` (none for a host's image, which never exceeds it; the
+  Settings limit for PDF; the renderer's own limit for a page; a fixed limit for video), and each kind's tiles;
+  mobile's fetch, cache key, presentation, prompt recording, gallery picture and folder tile per kind.
+
+The B1 record built every file as `.browsing`, so its "more-images off" rows showed WebP, HEIC, HEIF, GIF, TIFF, TIF
+and BMP on the image stage, which RelayBar never does: with More Image Formats off the store shows such a file as
+another file (`LibraryStore.displayed`). The test now lists each file through that same function. Against the B1
+record, exactly those 21 lines changed (7 extensions × 3 places, config "more-images off"); `git diff 1f25eb1 HEAD`
+shows `displayed` itself unchanged by B1, so the app's behaviour did not change, only the test's setup. Mobile's
+existing lines did not change.
+
+`ViewerChoiceTests` counts 14 switch sites on the Mac: 15 once the stage's readiness became a named answer, 14 once a
+file's Settings kind is resolved by the catalog's one fallback function instead of a switch over its viewer.
+
+### Saved data (E)
+
+`validate()` again refuses a size limit at or below zero for every key, known to this build or not; only the upper
+cap needs a known kind. Tested with 0 and −1 for `pdf`, `image` and a kind no build has.
+
+### Kinds and the catalog (B, kinds; D)
+
+- More Image Formats is a `KindAddition` its extension contributes to the image kind, not a flag on the kind. A file
+  is listed with every addition; `KindCatalog.resolve` is the one function deciding what it is shown as: an addition
+  that is off first, then a kind whose viewer is off falls back (PDF off → another file) until a viewer that is on.
+- Kinds are static on the extension, read before any feature loads; the runtime key `ReaderKeys.FileKinds` is gone.
+- `KindFacts` holds everything a file asks of its kind (viewer, group, media, scanned, symbol, glyph), made once per
+  kind and addition. `PhotoItem` stores its facts from listing (`kind` reads them; `format` is derived once, while the
+  places that switch over the closed list remain); mobile `ReadDocument` stores its `kind`. The type filter, its
+  counts, `isMedia`/`isImage`/`isVideo` and search's counts read the stored facts: no lookup per question, and the
+  double and quadruple lookups the review named (`LibraryStore` counts and filter, `+Scans`, `PhotoQuery`) are gone.
+  `catalog.groups` holds each kind's group.
+- `ReaderComposition` builds its catalog from the plugins it is given and hands it to everything that lists files off
+  the main actor: the scan walker and relist, `FileScanner`, `LocalFolderIndex`, the archive feature
+  (`ArchiveService.load`), `RelayRemoteClient` (each session is opened with the catalog), host search results, quick
+  open, the start page, companions; `ImageRepository` draws a tile from the kind the file was listed as. What still
+  reads the built-in catalog in production: `PhotoFormat`'s own helpers, which only name built-in formats.
+- R5 benchmark (`KindFactsBenchmarkTests`, 100,000 files, debug build, best of 3), stored facts against B1's way
+  through the format's definition: listing 71 ms against 198 ms; type counts 42 ms against 174 ms; type filter 23 ms
+  against 38 ms; media test 30 ms against 39 ms. The test fails if the stored way is slower.
+
+### Contracts (B)
+
+Each contract can now express today's feature, proven by an adapter in the tests that compiles against ReaderCore and
+is checked against today's code, without a cast and without ReaderCore naming the feature; the features stay where
+they are (`ContractAdapterTests` on the Mac, `MobileContractAdapterTests` on mobile):
+
+- Search source: `SearchFile` carries archived and companion state, its companions and a group stamp;
+  `SearchTextResult` keeps `isComplete`; `SearchTextAccess` reads bytes, text and a host's companion text through the
+  app; a source may give a batch reader made once per search. Document text and Prompt Search are written as sources;
+  their `reads` match today's features on the same files, and their text and completeness match today's reads,
+  including an incomplete host read.
+- Details section: content is blocks (prompt boxes, rows, files to open, disclosures) with an optional Copy text, read
+  from `FileMetadata`, which the app's metadata helper fills once per file. Generation (JSON and embedded, with their
+  titles) and Sidecar are written as sections.
+- Page tool: a contribution draws its overlay, its top-row control (which can carry its own popover, as Comments
+  does) and mobile sheets, each typed to the tool it made (`PageToolViews<Tool>`, `MadePageTool`). Comments on the
+  Mac (button with list popover, editor overlay) and on mobile (editor and list sheets) are written as tools.
+- File action: a confirmation asked before it runs and `FileActionContext.confirm` for one asked part way; a checked
+  state; typed services reached through the feature that contributes the action, and a viewer's own sessions through
+  `ViewerSessions<Session>`, which holds each for as long as its feature runs. `service<S>` is gone. Show Sidecar
+  Files (checked), removing a saved host (asked first), Export (asked part way) and a viewer's own action are written
+  and run.
+- Check probe: `CheckFindProbe` opens the find bar, sets a query and reads its count and status; the Mac's
+  `DocumentFind` is that probe as it stands, and the interface check's PDF row is written as a plugin's row.
+
+### Test-only plugin mounted (C)
+
+`ReaderComposition(plugins:)` and `MobileComposition(readerPlugins:)` are the reader's plugins input. Production
+passes its own list (`RelayBarComposition.readerPlugins`, `MobileComposition.readerPlugins`); tests mount
+`SampleKindPlugin` through the same input (`TestPluginMountTests` in each app). On the Mac a `notes.smpl` in a library
+is listed as the plugin's kind with its chip (SMPL), words (SMPL sample), symbol and glyph, and is counted as a
+document; without the plugin it is another file. On mobile a host's `notes.smpl` gets the plugin's glyph through the
+reader's `kind(of:)`, the function folder rows call. Each test fails if a production source names the plugin.
+
+Expected failures, each for a later piece, and no others:
+
+- Mac `TestPluginMountTests`: the stage shows the file in the plugin's viewer (`XCTExpectFailure`), Task 120 stage
+  step 2 (design §3).
+- Mobile `TestPluginMountTests`: opening the file reads it with the plugin's kind and viewer (`withKnownIssue`; today
+  it says "No preview for this format"), Task 120 stage step 2 (design §3).
+
+The plugin's earlier runtime-contributed kind is gone with the runtime key: kinds are static.
+
+### Counts
+
+Production Swift lines at `a974c4d` and now: RelayBar 36,409 → 36,550; mobile 12,326 → 12,402; shared 13,262 →
+13,599 (ReaderCore 1,054 → 1,391). Nothing a person sees or does changed; no `ux-parity.md` row changed.
+
+### Checks run
+
+- `./scripts/test.sh all` with warnings as errors, after each item: exit 0. Last run: shared 48 (Swift Testing) and
+  108 (XCTest, 2 skipped), RelayBar 431 (38 skipped), ReaderKit 499 (17 skipped), mobile 121 in 3 suites with 1
+  known issue (the stage step above). The Mac expected failure is recorded as `Expected failure` in
+  `TestPluginMountTests` and counts as no failure. Both golden tests passed after every commit.
+- `./scripts/test.sh parity`: 61 rows, 0 to fix; 2 definitions, 36/36 fixture cases.
+- Release build of RelayBar (`xcodebuild … -configuration Release -destination "generic/platform=macOS"
+  CODE_SIGNING_ALLOWED=NO build`) and the mobile app against the iOS Simulator SDK: both `BUILD SUCCEEDED`.
+- `git diff --check`: clean.
+
+Unproven here: the installed app, the interface check, the mobile UI tests on a simulator and a device, and the live
+host. None was run, as this part changes nothing a person sees; the owner's install and interface check cover them.
+
 ## Work item 7: shared engines (6.1, 6.3 to 6.6, 6.8 and the small helpers)
 
 Branch `refactor/shared-engines`, from `c3ff0e8`. Built from the ReaderCore design's section 6 in its move order. The
