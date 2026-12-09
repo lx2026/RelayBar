@@ -77,6 +77,20 @@ public struct ReaderPlugin: Sendable, Identifiable {
 public extension Array where Element == ReaderPlugin {
     /// The catalog of every kind and addition these plugins declare, in order.
     var catalog: KindCatalog { KindCatalog(extensions: map(\.shared)) }
+
+    /// What the extensions of `plugin` among these declare wherever the tree places it: their kinds and the kinds
+    /// they add to. The tree passes these with the plugin's node, so a place knows them before anything loads.
+    func declarations(of plugin: PluginDescriptor) -> [PluginDeclaration] {
+        filter { $0.shared.plugin?.id == plugin.id }.flatMap(\.shared.declarations)
+    }
+}
+
+public extension ReaderExtension {
+    /// Its kinds and kind additions, as declarations of the place where its plugin is mounted.
+    var declarations: [PluginDeclaration] {
+        kinds.map { .declare(ReaderDeclarations.Kinds.self, $0.id) }
+            + additions.map { .declare(ReaderDeclarations.KindAdditions.self, $0.id) }
+    }
 }
 
 public extension Array where Element == ReaderExtension {

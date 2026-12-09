@@ -61,7 +61,7 @@ private struct PDFConnection: HostConnection {
   #expect(Format.pdf.descriptor.title == "PDF")
   #expect(Format.pdf.descriptor.maximumBytes == Int64(PreviewLimits.pdf))
   #expect(Format.pdf.descriptor.extensions == PreviewFileTypes.pdf)
-  #expect(FormatFeature().formats.contains(.pdf), "a PDF is built in, as video is")
+  #expect(FormatFeature(kinds: BuiltInKinds.catalog).formats.contains(.pdf), "a PDF is built in, as video is")
 }
 
 @Test @MainActor func aHostsPDFOpensFindsAndOpensOfflineAndOneOverTheLimitIsNotRead() async throws {

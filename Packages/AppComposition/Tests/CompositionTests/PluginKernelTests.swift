@@ -112,6 +112,7 @@ final class PluginKernelTests: XCTestCase {
 
     func testAnOptionalNeedLoadsWithoutAProviderAndReloadsAsOneComesAndGoes() async throws {
         let log = Log(), runtime = FeatureRuntime()
+        runtime.sleep = ManualWait().sleep
         try runtime.set { FeatureNode("user") { SaverUser(log: log) } }
         await runtime.settled()
         XCTAssertEqual(log.events, ["user saw nothing"])
@@ -136,6 +137,8 @@ final class PluginKernelTests: XCTestCase {
 
     func testAnOptionalNeedWaitsForAProviderTheTreeNamesUnlessItFailed() async throws {
         let log = Log(), runtime = FeatureRuntime()
+        // Its bound never passes here, so the outcome does not depend on how busy the machine is.
+        runtime.sleep = ManualWait().sleep
         try runtime.set {
             FeatureNode("saver") { SaverFeature(value: 3, loadGate: "saver", log: log) }
             FeatureNode("user") { SaverUser(log: log) }

@@ -46,14 +46,14 @@ private func document(_ format: Format) -> ReadDocument {
 @Test @MainActor func eachKindDeclaresItsFolderTile() {
   let extensions = PreviewFileTypes.markdown.union(PreviewFileTypes.html).union(PreviewFileTypes.json)
     .union(PreviewFileTypes.notebook).union(PreviewFileTypes.table).union(PreviewFileTypes.text)
-    .union(PreviewFileTypes.video).union(PreviewFileTypes.pdf).union(BuiltInKinds.images(extended: true))
+    .union(PreviewFileTypes.video).union(PreviewFileTypes.pdf).union(placeKinds(extended: true).extensions(of: "image"))
     .union(["", "xyz", "out", "JPG", "PDF"])
   for ext in extensions {
     let name = ext.isEmpty ? "sample" : "sample.\(ext)"
     for extended in [true, false] {
       let kind = BuiltInKinds.catalog.kind(forExtension: ext, additionIsOn: { _ in extended })
       let declared = BuiltInKinds.viewer(for: kind).tiles(kind).remote
-      let live: TilePolicy.Picture = switch FolderTile(name, extended: extended) {
+      let live: TilePolicy.Picture = switch FolderTile(name, kinds: placeKinds(extended: extended)) {
       case .thumbnail: .thumbnail
       case .page: .page
       case .glyph: .glyph
@@ -68,13 +68,13 @@ private func document(_ format: Format) -> ReadDocument {
 @Test @MainActor func eachKindDeclaresItsFolderGlyph() {
   let extensions = PreviewFileTypes.markdown.union(PreviewFileTypes.html).union(PreviewFileTypes.json)
     .union(PreviewFileTypes.notebook).union(PreviewFileTypes.table).union(PreviewFileTypes.text)
-    .union(PreviewFileTypes.video).union(PreviewFileTypes.pdf).union(BuiltInKinds.images(extended: true))
+    .union(PreviewFileTypes.video).union(PreviewFileTypes.pdf).union(placeKinds(extended: true).extensions(of: "image"))
     .union(["", "xyz", "out", "JPG", "PDF"])
   for ext in extensions {
     let name = ext.isEmpty ? "sample" : "sample.\(ext)"
     for extended in [true, false] {
       let kind = BuiltInKinds.catalog.kind(forExtension: ext, additionIsOn: { _ in extended })
-      #expect(BuiltInKinds.catalog.definition(kind).listGlyph == FileKind(name, extended: extended).glyph, "\(ext) \(extended)")
+      #expect(BuiltInKinds.catalog.definition(kind).listGlyph == FileKind(name, kinds: placeKinds(extended: extended)).glyph, "\(ext) \(extended)")
     }
   }
 }
@@ -108,17 +108,17 @@ private func document(_ format: Format) -> ReadDocument {
   let added = KindAddition.moreImages.extensions
   #expect(BuiltInKinds.moreImages == KindAddition.moreImages)
   #expect(try BuiltInKinds.catalog.extensions(addedBy: moreImagesPlugin.id) == added)
-  #expect(BuiltInKinds.images(extended: true) == PreviewFileTypes.coreImages.union(added))
-  #expect(BuiltInKinds.images(extended: false) == PreviewFileTypes.coreImages)
+  #expect(placeKinds(extended: true).extensions(of: "image") == PreviewFileTypes.coreImages.union(added))
+  #expect(placeKinds(extended: false).extensions(of: "image") == PreviewFileTypes.coreImages)
   let formats = FilePreviewRegistry<ReadRequest, ReadDocument>()
   for ext in added.sorted() {
     let name = "photo.\(ext)"
-    #expect(imageFile(name, extended: true) && !imageFile(name, extended: false), "\(ext)")
-    #expect(FolderTile(name, extended: true) == .thumbnail && FolderTile(name, extended: false) == .glyph, "\(ext)")
-    #expect(FileKind(name, extended: true) == .image && FileKind(name, extended: false) == .other, "\(ext)")
-    #expect(AssetCompanionNames.isMedia(name, extendedImages: true), "\(ext)")
-    #expect(!AssetCompanionNames.isMedia(name, extendedImages: false), "\(ext)")
-    #expect(MobileComposition.savedFormat(name, moreImages: true, tables: true, formats: formats) == .image, "\(ext)")
-    #expect(MobileComposition.savedFormat(name, moreImages: false, tables: true, formats: formats) == nil, "\(ext)")
+    #expect(imageFile(name, kinds: placeKinds(extended: true)) && !imageFile(name, kinds: placeKinds(extended: false)), "\(ext)")
+    #expect(FolderTile(name, kinds: placeKinds(extended: true)) == .thumbnail && FolderTile(name, kinds: placeKinds(extended: false)) == .glyph, "\(ext)")
+    #expect(FileKind(name, kinds: placeKinds(extended: true)) == .image && FileKind(name, kinds: placeKinds(extended: false)) == .other, "\(ext)")
+    #expect(AssetCompanionNames.isMedia(name, media: placeKinds(extended: true).mediaExtensions), "\(ext)")
+    #expect(!AssetCompanionNames.isMedia(name, media: placeKinds(extended: false).mediaExtensions), "\(ext)")
+    #expect(MobileComposition.savedFormat(name, place: placeKinds(extended: true, tables: true), formats: formats) == .image, "\(ext)")
+    #expect(MobileComposition.savedFormat(name, place: placeKinds(extended: false, tables: true), formats: formats) == nil, "\(ext)")
   }
 }

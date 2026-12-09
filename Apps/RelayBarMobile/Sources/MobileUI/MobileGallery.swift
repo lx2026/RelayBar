@@ -89,11 +89,11 @@
           var fact = RowFacts(stamp: row.stamp)
           if row.stamp.directory {
             fact.count = try demo.list(path).count
-          } else if imageFile(path),
+          } else if imageFile(path, kinds: live.placeKinds),
             let bytes = try await live.thumbnail(path: path, stamp: row.stamp, limit: 2 << 20),
             let source = CGImageSourceCreateWithData(bytes as CFData, nil)
           {
-            fact.position = imagePosition(path, rows: siblings)
+            fact.position = imagePosition(path, rows: siblings, kinds: live.placeKinds)
             fact.image = CGImageSourceCreateImageAtIndex(source, 0, nil)
           }
           if path.hasSuffix(".md") {

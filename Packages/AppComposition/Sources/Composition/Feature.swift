@@ -140,7 +140,7 @@ public struct FeatureNode {
         case feature
         /// A plugin's place in the tree: its children are its own nodes and its fallback's, and the runtime
         /// keeps one set or the other. It is not a node of its own.
-        case plugin(PluginDescriptor, enabled: Bool)
+        case plugin(PluginDescriptor, enabled: Bool, declarations: [PluginDeclaration])
     }
     enum Role { case member, fallback }
 
@@ -166,12 +166,12 @@ public struct FeatureNode {
         self.children = children()
     }
 
-    private init(plugin: PluginDescriptor, enabled: Bool, children: [FeatureNode]) {
+    private init(plugin: PluginDescriptor, enabled: Bool, declarations: [PluginDeclaration], children: [FeatureNode]) {
         id = "#" + plugin.id
         make = { RealmFeature() }
         isolates = []
         isRealm = false
-        kind = .plugin(plugin, enabled: enabled)
+        kind = .plugin(plugin, enabled: enabled, declarations: declarations)
         self.children = children
     }
 
@@ -184,18 +184,25 @@ public struct FeatureNode {
     /// A plugin's nodes, where they sit in the tree. While the plugin is enabled, and every plugin it `requires` is
     /// enabled here or in an enclosing realm, the runtime mounts `build` and stamps each of its nodes, and the nodes
     /// below them, with the plugin's id; otherwise it mounts `fallback`, stamped as the plugin's fallback. Either way the
-    /// place is recorded, so the composer knows where the plugin could be without a list of names.
-    public static func plugin(_ plugin: PluginDescriptor, enabled: Bool,
+    /// place is recorded, so the composer knows where the plugin could be without a list of names. `declares` are the
+    /// facts the plugin states about itself in this place, known from the moment the tree is planned and answered
+    /// while its nodes are mounted (`PlaceDeclarations`).
+    public static func plugin(_ plugin: PluginDescriptor, enabled: Bool, declares: [PluginDeclaration] = [],
                               @FeatureTreeBuilder build: () -> [FeatureNode],
                               @FeatureTreeBuilder fallback: () -> [FeatureNode] = { [] }) -> FeatureNode {
         let members = build().map { node -> FeatureNode in var node = node; node.role = .member; return node }
         let others = fallback().map { node -> FeatureNode in var node = node; node.role = .fallback; return node }
-        return FeatureNode(plugin: plugin, enabled: enabled, children: members + others)
+        return FeatureNode(plugin: plugin, enabled: enabled, declarations: declares, children: members + others)
     }
 
     var pluginKind: (plugin: PluginDescriptor, enabled: Bool)? {
-        if case .plugin(let plugin, let enabled) = kind { return (plugin, enabled) }
+        if case .plugin(let plugin, let enabled, _) = kind { return (plugin, enabled) }
         return nil
+    }
+
+    var pluginDeclarations: [PluginDeclaration] {
+        if case .plugin(_, _, let declarations) = kind { return declarations }
+        return []
     }
 }
 
@@ -208,9 +215,13 @@ public struct PluginPlacement: Equatable, Sendable {
     public let isEnabled: Bool
     /// True when it is enabled and so is every plugin it requires: its nodes are mounted.
     public let isActive: Bool
+    /// What the plugin declares about itself here, answered while it is active.
+    public let declarations: [PluginDeclaration]
 
-    public init(plugin: PluginDescriptor, realm: String?, isEnabled: Bool, isActive: Bool) {
+    public init(plugin: PluginDescriptor, realm: String?, isEnabled: Bool, isActive: Bool,
+                declarations: [PluginDeclaration] = []) {
         self.plugin = plugin; self.realm = realm; self.isEnabled = isEnabled; self.isActive = isActive
+        self.declarations = declarations
     }
 }
 
@@ -249,7 +260,10 @@ extension Array where Element == FeatureNode {
 
 /// Reads where plugins are declared and which are active, before anything is planned.
 struct PluginLayout {
-    struct Declared { let plugin: PluginDescriptor; let realm: String?; let enclosing: [String?]; let enabled: Bool }
+    struct Declared {
+        let plugin: PluginDescriptor; let realm: String?; let enclosing: [String?]; let enabled: Bool
+        let declarations: [PluginDeclaration]
+    }
     private(set) var declared: [Declared] = []
     private(set) var active: Set<String> = []
 
@@ -257,7 +271,8 @@ struct PluginLayout {
         func visit(_ nodes: [FeatureNode], parent: String?, realm: String?, enclosing: [String?]) {
             for node in nodes {
                 if let (plugin, enabled) = node.pluginKind {
-                    declared.append(Declared(plugin: plugin, realm: realm, enclosing: enclosing, enabled: enabled))
+                    declared.append(Declared(plugin: plugin, realm: realm, enclosing: enclosing, enabled: enabled,
+                                             declarations: node.pluginDeclarations))
                     visit(node.children, parent: parent, realm: realm, enclosing: enclosing)
                     continue
                 }
@@ -288,7 +303,8 @@ struct PluginLayout {
 
     var placements: [PluginPlacement] {
         declared.map {
-            PluginPlacement(plugin: $0.plugin, realm: $0.realm, isEnabled: $0.enabled, isActive: isActive($0.plugin, in: $0.realm))
+            PluginPlacement(plugin: $0.plugin, realm: $0.realm, isEnabled: $0.enabled, isActive: isActive($0.plugin, in: $0.realm),
+                            declarations: $0.declarations)
         }
     }
 }

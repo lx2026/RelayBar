@@ -677,9 +677,9 @@ struct SearchFilesFeature: Feature {
   let home: String?
   /// The host's pinned folders, kept only while Pinned Places' node runs in the realm.
   let places: [String]
-  @OptionalNeed(PinnedPlaces.self) var pinned
-  /// While Data Saver is on, the index is not built until a search asks for it.
-  @OptionalNeed(DataSaving.self) var saving
+  @Declared(MobileDeclarations.PinsPlaces.self) var pinned
+  /// While a plugin placed in the realm saves data, the index is not built until a search asks for it.
+  @Declared(MobileDeclarations.SavesData.self) var saving
   @Need(SessionFiles.self) var source
   @Constant var pins: PreferenceStore<[String: Identity]>
   @Offer(FileSearch.self) var search
@@ -702,10 +702,10 @@ struct SearchFilesFeature: Feature {
     }
     let index = NameIndex(
       files: source, directory: directory, profile: profile,
-      fingerprint: fingerprint, home: base, pins: pinned != nil ? places : [])
+      fingerprint: fingerprint, home: base, pins: pinned.isEmpty ? [] : places)
     try context.checkActive()
     try context.effect("File name index") { await index.stop() }
-    await index.prepare(deferred: saving != nil)
+    await index.prepare(deferred: !saving.isEmpty)
     try context.checkActive()
     search.set(index)
     func observing(_ base: some RemoteFiles) -> any RemoteFiles {

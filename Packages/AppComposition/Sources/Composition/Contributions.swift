@@ -111,10 +111,17 @@ public final class Contributor<Entry> {
     /// Gives an entry. A collector lists entries by `order`, then by id. Throws when the feature is not running, or
     /// when the entry's id or a claim is already given in this realm by this feature or by one earlier in the tree;
     /// the feature then fails with that reason. A feature later in the tree that gave it first fails instead.
-    @MainActor public func add(_ value: Entry, id: String, order: Int = 0) throws {
+    ///
+    /// Across realms, an entry may not take the id of one an enclosing realm's collectors also see, unless it says
+    /// so: `replacesOuter` hides the enclosing entry of the same id, and only when both come from the same plugin (or
+    /// both from the app itself) or the enclosing entry's `replaceableBy` names this entry's plugin. Any other such
+    /// clash fails the nearer entry's feature, with its reason, as a clash within a realm does.
+    @MainActor public func add(_ value: Entry, id: String, order: Int = 0, replacesOuter: Bool = false,
+                               replaceableBy: Set<String> = []) throws {
         guard let runtime else { throw CompositionError("\(name) was given an entry before its feature loaded.") }
         try runtime.contribute(owner: owner, generation: generation, key: key, name: name, id: id, order: order,
-                               claims: claims(value), value: value)
+                               claims: claims(value), value: value,
+                               replacing: .init(replacesOuter: replacesOuter, replaceableBy: replaceableBy))
     }
 
     /// Takes an entry back at once.
@@ -125,7 +132,10 @@ public final class Contributor<Entry> {
 
 extension Contributor where Entry: Identifiable, Entry.ID == String {
     /// Gives an entry under its own id.
-    @MainActor public func add(_ value: Entry, order: Int = 0) throws { try add(value, id: value.id, order: order) }
+    @MainActor public func add(_ value: Entry, order: Int = 0, replacesOuter: Bool = false,
+                               replaceableBy: Set<String> = []) throws {
+        try add(value, id: value.id, order: order, replacesOuter: replacesOuter, replaceableBy: replaceableBy)
+    }
 }
 
 protocol AnyContribute {

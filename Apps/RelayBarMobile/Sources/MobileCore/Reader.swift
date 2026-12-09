@@ -114,12 +114,13 @@ package enum Format: String, CaseIterable, Sendable {
     let ext = (name as NSString).pathExtension.lowercased()
     return BuiltInKinds.markdown.extensions.contains(ext) || BuiltInKinds.text.extensions.contains(ext)
   }
-  var descriptor: PreviewDescriptor { descriptor(extendedImages: true) }
-  /// Its registration: the kind's extensions and title, and its viewer's limit for it.
-  func descriptor(extendedImages: Bool) -> PreviewDescriptor {
+  var descriptor: PreviewDescriptor { descriptor(.all(BuiltInKinds.catalog)) }
+  /// Its registration in a place: the kind's extensions with the additions on there, its title, and its viewer's limit
+  /// for it.
+  func descriptor(_ place: PlaceKinds) -> PreviewDescriptor {
     .init(
       id: rawValue, title: definition.title,
-      extensions: BuiltInKinds.catalog.extensions(of: kind, additionIsOn: { $0 != BuiltInKinds.moreImages.id || extendedImages }),
+      extensions: place.extensions(of: kind),
       maximumBytes: BuiltInKinds.viewer(for: kind).limits.maximumBytes[kind] ?? Int64(PreviewLimits.document))
   }
 
@@ -217,8 +218,6 @@ struct ReadRequest {
 @MainActor package struct Reader {
   /// A video is not read into the document cache: it is fetched for the player when it plays.
   nonisolated static func readsForPlayer(_ formatID: String) -> Bool { formatID == Format.video.rawValue }
-  /// More Image Formats' node runs in the host's realm.
-  package var extendedImages: Bool { place.extendedImages }
   let files: any RemoteFiles
   let cache: DocumentCache
   let registry: FilePreviewRegistry<ReadRequest, ReadDocument>
@@ -231,12 +230,11 @@ struct ReadRequest {
   package let kinds: KindCatalog
   /// What the host's realm offers while its plugins' nodes run.
   package let place: RealmServices
-  /// What a file of this name is shown as on this host: listed by the catalog, with More Image Formats' addition as
-  /// its node in the host's realm has it.
-  package func kind(of name: String) -> KindFacts {
-    let extended = extendedImages
-    return kinds.resolve(kinds.facts(forName: name), additionIsOn: { $0 != BuiltInKinds.moreImages.id || extended })
-  }
+  /// The kinds of files on this host, as its realm's plugins declare them.
+  package var placeKinds: PlaceKinds { place.kinds }
+  /// What a file of this name is shown as on this host: listed by the catalog, with the kind additions placed in the
+  /// host's realm.
+  package func kind(of name: String) -> KindFacts { placeKinds.facts(forName: name) }
   package func preview(path: String, stamp: FileStamp) async throws -> DocumentPreview? {
     guard ["markdown", "text"].contains(registry.descriptor(for: path)?.id ?? "") else {
       return nil
@@ -293,7 +291,8 @@ struct ReadRequest {
     case .image:
       let folder = (path as NSString).deletingLastPathComponent
       let names = (try? await files.list(folder))?.filter { !$0.stamp.directory }.map(\.name) ?? []
-      let owners = names.filter { AssetCompanionNames.isMedia($0, extendedImages: extendedImages) }
+      let media = placeKinds.mediaExtensions
+      let owners = names.filter { AssetCompanionNames.isMedia($0, media: media) }
       let companions =
         AssetCompanionNames.groups(media: owners, files: names)[
           (path as NSString).lastPathComponent] ?? []
@@ -347,10 +346,12 @@ struct ReadRequest {
   }
 }
 
-package func groupedRows(_ rows: [FileRow], extendedImages: Bool = true) -> [FileRow] {
+/// A folder's rows with each file's companions under it, for the media of the place.
+package func groupedRows(_ rows: [FileRow], kinds: PlaceKinds) -> [FileRow] {
   let names = rows.filter { !$0.stamp.directory }.map(\.name)
+  let media = kinds.mediaExtensions
   let groups = AssetCompanionNames.groups(
-    media: names.filter { AssetCompanionNames.isMedia($0, extendedImages: extendedImages) }, files: names)
+    media: names.filter { AssetCompanionNames.isMedia($0, media: media) }, files: names)
   // By byte: a file whose name is another Unicode spelling of a companion is its own file and stays in the list.
   let companions = Set(groups.values.flatMap { $0 }.map(\.pathKey))
   return rows.compactMap { row in

@@ -78,11 +78,19 @@ public final class FeatureRuntime: ObservableObject {
         var offers: [Requirement] = []
         var contributes: [Requirement] = []
         var collects: [Requirement] = []
+        /// The declaration keys it reads (`@Declared`).
+        var declared: [ObjectIdentifier] = []
     }
+
+    /// What an entry says about an enclosing realm's entry of the same id.
+    struct Replacing { let replacesOuter: Bool; let replaceableBy: Set<String> }
 
     /// One entry a feature gave a contribution key.
     final class Entry {
         let slot: SlotID, id: String, order: Int, owner: String, value: Any
+        /// The plugin of the feature that gave it; nil for the app's own.
+        var plugin: String?
+        var replacing = Replacing(replacesOuter: false, replaceableBy: [])
         /// Its id and what the key says it claims; no two standing entries of one slot share one.
         let claims: Set<String>
         var live = false
@@ -124,8 +132,10 @@ public final class FeatureRuntime: ObservableObject {
         var refusal: (reason: String, slot: SlotID, rival: String)?
         /// The mounted subtree the feature belongs to, as its plan last said.
         var mount: String?
-        /// When the load began waiting for an optional need's provider.
-        var waitingSince: ContinuousClock.Instant?
+        /// Set while a load waits for an optional need's provider: which wait, and whether it is over.
+        var wait: (token: UUID, over: Bool)?
+        /// The values each `@Declared` key had in its realm when it loaded.
+        var declared: [ObjectIdentifier: [AnyHashable]] = [:]
         init(id: String) { self.id = id }
     }
 
@@ -142,7 +152,9 @@ public final class FeatureRuntime: ObservableObject {
     private var ports: [SlotID: (owner: AnyObject, refresh: () -> Void)] = [:]
     private var collections: [SlotID: (owner: AnyObject, refresh: () -> Void)] = [:]
     private var positions: [String: Int] = [:]
-    private var placements: [PluginPlacement] = []
+    /// Each place the tree declares a plugin, with what it declares there, as of the tree last set: changed the moment
+    /// the tree is planned, before any feature loads.
+    @Published public private(set) var placements: [PluginPlacement] = []
     /// The tree the owner set, before any mounted subtree is grafted onto it.
     private var ownerTree: [FeatureNode] = []
     /// Mounted subtrees by the full id of the node they hang from ("" for the root), with the handle that owns each.
@@ -156,6 +168,8 @@ public final class FeatureRuntime: ObservableObject {
     /// How long a feature with an optional need waits for the provider the tree names before it loads without it. It
     /// loads again with the value once the provider offers it; a failed or stuck provider is not waited for at all.
     public var optionalWait: Duration = .seconds(2)
+    /// How the runtime waits out `optionalWait`. Tests replace it so no outcome depends on how busy the machine is.
+    public var sleep: @Sendable (Duration) async -> Void = { try? await Task.sleep(for: $0) }
     @Published public private(set) var statuses: [FeatureStatus] = []
     /// The wanted tree with each feature's phase and its needs, refreshed with `statuses`.
     @Published public private(set) var graph = FeatureGraph(nodes: [], edges: [])
@@ -245,6 +259,7 @@ public final class FeatureRuntime: ObservableObject {
             plan.collects = children.compactMap {
                 ($0 as? AnyCollect).map { requirement($0.key, $0.name, inherits: $0.inherits) }
             }
+            plan.declared = children.compactMap { ($0 as? AnyDeclared)?.key }
             for offer in plan.offers {
                 if let other = nextProviders[offer.slot] {
                     throw CompositionError("Conflicting providers \(other) and \(id) for \(offer.name).")
@@ -256,7 +271,8 @@ public final class FeatureRuntime: ObservableObject {
 
         plans = nextPlans; order = nextOrder; providers = nextProviders
         positions = Dictionary(uniqueKeysWithValues: order.enumerated().map { ($1, $0) })
-        placements = layout.placements
+        let nextPlacements = layout.placements
+        if nextPlacements != placements { placements = nextPlacements }
         for id in order where fibers[id] == nil { fibers[id] = Fiber(id: id) }
         for id in order { fibers[id]?.mount = plans[id]?.mount }
         schedule()
@@ -294,21 +310,9 @@ public final class FeatureRuntime: ObservableObject {
         await within(deadline) { await self.settled() }
     }
 
-    /// Whether the tree places the plugin's nodes in `realm` (nil outside every realm), loaded or not, from the moment
-    /// it is set. What a menu that offers the plugin's commands, enabled or not, follows.
-    public func mounts(_ plugin: PluginDescriptor, in realm: String?) -> Bool { placements.isActive(plugin, in: realm) }
-
-    /// Whether the plugin's nodes run in `realm` (nil outside every realm): the tree mounts them there and none has
-    /// failed. True from the moment the tree is set, while they load, so what they give is never shown missing in
-    /// between; false once one fails. A screen asks this, never the saved choice.
-    public func runs(_ plugin: PluginDescriptor, in realm: String?) -> Bool {
-        guard placements.isActive(plugin, in: realm) else { return false }
-        return !order.contains { id in
-            guard let plan = plans[id], plan.plugin == plugin.id, plan.realm == realm else { return false }
-            if case .failed = fibers[id]?.phase { return true }
-            return false
-        }
-    }
+    /// What the plugins the tree places in `realm` (nil outside every realm) declare, from the moment the tree is set,
+    /// loaded or not: the one catalog a screen asks for a place. It names no plugin and waits for none.
+    public func declarations(in realm: String?) -> PlaceDeclarations { placements.declarations(in: realm) }
 
     public func status(_ id: String) -> FeatureStatus? {
         fibers[id].map { FeatureStatus(id: id, phase: $0.phase, generation: $0.generation) }
@@ -319,14 +323,24 @@ public final class FeatureRuntime: ObservableObject {
 
     /// Every wanted feature that would unload if `id` were removed from the tree: its descendants and
     /// the consumers of anything it offers, transitively, in tree order and without `id` itself.
+    /// A feature that reads a key its plugin declares in its realm (`@Declared`) reloads when the plugin is switched,
+    /// so it is counted with the plugin's nodes.
     public func dependents(of id: String) -> [String] {
-        FeatureGraph.dependents(of: id, order: order, plans: plans, providers: providers)
+        FeatureGraph.dependents(of: id, order: order, plans: plans, providers: providers, declares: declaredKeys)
     }
 
     /// The features that use what `id` gives: its dependents and, without reloading, every feature that collects
     /// what it or they contribute. The edges a map draws from it.
     public func consumers(of id: String) -> [String] {
-        FeatureGraph.dependents(of: id, order: order, plans: plans, providers: providers, collectors: true)
+        FeatureGraph.dependents(of: id, order: order, plans: plans, providers: providers, collectors: true,
+                                declares: declaredKeys)
+    }
+
+    /// The declaration keys the plugin of a node declares in the node's realm.
+    private func declaredKeys(_ id: String) -> Set<ObjectIdentifier> {
+        guard let plan = plans[id], let plugin = plan.plugin else { return [] }
+        return Set(placements.filter { $0.plugin.id == plugin && $0.realm == plan.realm }
+            .flatMap { $0.declarations.map(\.key) })
     }
 
     /// Wanted features that are not running, with the reason for each.
@@ -493,7 +507,7 @@ public final class FeatureRuntime: ObservableObject {
     // MARK: Contributions
 
     func contribute(owner: String?, generation: UInt64, key: ObjectIdentifier, name: String, id: String, order: Int,
-                    claims: Set<String>, value: Any) throws {
+                    claims: Set<String>, value: Any, replacing: Replacing) throws {
         guard let owner, let fiber = fibers[owner], fiber.generation == generation, !fiber.cancelled,
               let plan = fiber.loaded, let context = fiber.context, context.isActive,
               let declared = plan.contributes.first(where: { $0.key == key }) else {
@@ -501,6 +515,7 @@ public final class FeatureRuntime: ObservableObject {
         }
         if let refusal = fiber.refusal { throw CompositionError(refusal.reason) }
         let entry = Entry(slot: declared.slot, id: id, order: order, owner: owner, claims: claims, value: value)
+        entry.plugin = plan.plugin; entry.replacing = replacing
         // One rule, whenever each entry was given: of two entries of a realm that share an id or a claim, the one whose
         // feature comes first in the tree stands, and the other feature fails, saying why.
         if let own = fiber.contributed.first(where: { $0.slot == declared.slot && !$0.claims.isDisjoint(with: entry.claims) }) {
@@ -517,6 +532,22 @@ public final class FeatureRuntime: ObservableObject {
             guard let other = fibers[rival.owner], other.refusal == nil else { continue }
             refuse(other, reason: "\(name) entry \(rival.id) \(Self.overlap(rival, entry)) is also given by \(owner), which comes first.",
                    slot: declared.slot, rival: owner)
+        }
+        // Across realms, for a key whose collectors see enclosing realms: a nearer entry with an enclosing one's id
+        // hides it only where it says it replaces it and may; otherwise the nearer entry's feature fails.
+        if declared.inherits {
+            let enclosing = Set(Self.chain(declared.slot, plans: plans).dropFirst())
+            for outer in allStanding(key) where enclosing.contains(outer.slot) && outer.id == id && !Self.mayReplace(entry, outer) {
+                let reason = "\(name) entry \(id) is already given by \(outer.owner) in an enclosing place."
+                refuse(fiber, reason: reason, slot: outer.slot, rival: outer.owner)
+                throw CompositionError(reason)
+            }
+            for inner in allStanding(key) where inner.slot != declared.slot && inner.id == id
+                && Self.chain(inner.slot, plans: plans).dropFirst().contains(declared.slot) && !Self.mayReplace(inner, entry) {
+                guard let other = fibers[inner.owner], other.refusal == nil else { continue }
+                refuse(other, reason: "\(name) entry \(id) is already given by \(owner) in an enclosing place.",
+                       slot: declared.slot, rival: owner)
+            }
         }
         entry.effect = try context.effect("\(name) \(id)", cancel: { [weak self] in self?.revoke(entry) }) {
             while entry.leases > 0 { await withCheckedContinuation { entry.waiters.append($0) } }
@@ -551,6 +582,22 @@ public final class FeatureRuntime: ObservableObject {
             let landing = fiber.phase == .loading && !fiber.cancelled
             return fiber.contributed.filter { $0.slot == slot && ($0.live || landing) }
         }
+    }
+
+    /// Every standing entry of a key, in any realm.
+    private func allStanding(_ key: ObjectIdentifier) -> [Entry] {
+        fibers.values.flatMap { fiber -> [Entry] in
+            guard fiber.refusal == nil else { return [] }
+            let landing = fiber.phase == .loading && !fiber.cancelled
+            return fiber.contributed.filter { $0.slot.key == key && ($0.live || landing) }
+        }
+    }
+
+    /// Whether `nearer` may hide `outer`, an enclosing realm's entry of the same id: it says it replaces it, and both
+    /// come from one plugin (or both from the app), or `outer` names `nearer`'s plugin as one that may.
+    private static func mayReplace(_ nearer: Entry, _ outer: Entry) -> Bool {
+        guard nearer.replacing.replacesOuter else { return false }
+        return nearer.plugin == outer.plugin || nearer.plugin.map(outer.replacing.replaceableBy.contains) == true
     }
 
     private static func overlap(_ held: Entry, _ given: Entry) -> String {
@@ -724,6 +771,8 @@ public final class FeatureRuntime: ObservableObject {
         guard let plan = plans[fiber.id] else { return true }
         if plan.isolation != loaded.isolation || !loaded.template.isEqual(to: plan.template) { return true }
         if let parent = plan.parent, fibers[parent]?.phase != .active { return true }
+        // What it read of its realm's declarations changed: a person switched a plugin there.
+        for (key, values) in fiber.declared where placements.declaredValues(key, in: loaded.realm) != values { return true }
         // An optional need is stale when the tree names another provider, or a value appeared, went or was replaced.
         for optional in fiber.optionals {
             if providers[optional.slot] != optional.provider { return true }
@@ -801,13 +850,20 @@ public final class FeatureRuntime: ObservableObject {
             }
             optionals[need.key] = OptionalDependency(slot: need.slot, provider: provider, binding: binding)
         }
-        fiber.waitingSince = nil
+        fiber.wait = nil
         fiber.refusal = nil
         let feature = plan.node.make()
         fiber.generation += 1
         let children = Mirror(reflecting: feature).children.map(\.value)
         for case let need as AnyNeed in children { deps[need.key].map { need.fill($0.value) } }
         for case let need as AnyOptionalNeed in children { need.fill(optionals[need.key]?.binding?.value) }
+        var declared: [ObjectIdentifier: [AnyHashable]] = [:]
+        for case let reader as AnyDeclared in children {
+            let values = placements.declaredValues(reader.key, in: plan.realm)
+            declared[reader.key] = values
+            reader.fill(values)
+        }
+        fiber.declared = declared
         for case let offer as AnyOffer in children {
             offer.attach(self, owner: fiber.id, generation: fiber.generation)
         }
@@ -829,24 +885,24 @@ public final class FeatureRuntime: ObservableObject {
         }
     }
 
-    /// Whether a load still waits for an optional need's provider: one that is neither failed nor stuck, for at most
-    /// `optionalWait` from when this load began waiting.
+    /// Whether a load still waits for an optional need's provider: one that is neither failed nor stuck, until
+    /// `optionalWait` has passed, as `sleep` measures it, since this load began waiting.
     private func waitsFor(_ provider: String, _ fiber: Fiber) -> Bool {
         switch fibers[provider]?.phase {
         case .failed?, .stuck?: return false
         default: break
         }
-        let now = ContinuousClock.now
-        guard let since = fiber.waitingSince else {
-            fiber.waitingSince = now
-            let limit = optionalWait
-            Task { @MainActor [weak self] in
-                try? await Task.sleep(for: limit)
-                self?.schedule()
-            }
-            return true
+        if let wait = fiber.wait { return !wait.over }
+        let token = UUID()
+        fiber.wait = (token, false)
+        let limit = optionalWait, sleep = sleep
+        Task { @MainActor [weak self, weak fiber] in
+            await sleep(limit)
+            guard let fiber, fiber.wait?.token == token else { return }
+            fiber.wait = (token, true)
+            self?.schedule()
         }
-        return now - since < optionalWait
+        return true
     }
 
     private func landed(_ fiber: Fiber, plan: Plan, failure: String?) {
@@ -894,6 +950,7 @@ public final class FeatureRuntime: ObservableObject {
 
     private func settle(_ fiber: Fiber, _ rest: FeaturePhase) {
         fiber.context = nil; fiber.loaded = nil; fiber.deps = []; fiber.optionals = []; fiber.offered = [:]
+        fiber.declared = [:]
         fiber.contributed = []
         fiber.task = nil; fiber.cancelled = false
         fiber.phase = rest

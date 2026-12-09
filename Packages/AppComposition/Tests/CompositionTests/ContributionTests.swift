@@ -21,12 +21,15 @@ struct ToolFeature: Feature {
     var loadGate: String?
     var cleanupGate: String?
     var fails = false
+    /// Its entries hide an enclosing realm's of the same id (both are the app's own).
+    var replacesOuter = false
     @Constant var log: Log
     @Contribute(Tools.self) var tools
 
     @MainActor func run(_ context: FeatureContext) async throws {
         for title in entries {
-            try tools.add(Tool(title: title, perform: { "did \(title)" }, make: { Counter() }), id: title, order: order)
+            try tools.add(Tool(title: title, perform: { "did \(title)" }, make: { Counter() }), id: title, order: order,
+                          replacesOuter: replacesOuter)
         }
         let log = log, cleanupGate = cleanupGate, name = entries.joined(separator: ",")
         try context.effect("\(name) cleanup") {
@@ -156,7 +159,7 @@ final class ContributionTests: XCTestCase {
             FeatureNode("root-tools") { ToolFeature(entries: ["open", "share"], log: log) }
             FeatureNode("collector") { ToolCollector(seen: outer) }
             FeatureNode.realm("host", isolating: [Tools.self]) {
-                FeatureNode("host-tools") { ToolFeature(entries: ["delete", "open"], log: log) }
+                FeatureNode("host-tools") { ToolFeature(entries: ["delete", "open"], replacesOuter: true, log: log) }
                 FeatureNode("collector") { ToolCollector(seen: inner) }
             }
         }

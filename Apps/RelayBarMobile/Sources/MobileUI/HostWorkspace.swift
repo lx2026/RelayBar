@@ -66,10 +66,8 @@ struct HostWorkspace: View, WorkspaceViews {
   let core: MobileComposition
   @ObservedObject var appearance: ServicePort<HouseForm>
   @ObservedObject var thumbnailBudget: ServicePort<Int>
-  /// More Image Formats' extensions while its node runs in the host's realm.
-  @ObservedObject var moreImages: ServicePort<Set<String>>
-  /// Data Saver's policy while its node runs in the host's realm.
-  @ObservedObject var dataSaving: ServicePort<TransferPolicy>
+  /// What the plugins placed in the host's realm declare: the kinds of its files, whether it saves data.
+  @ObservedObject var place: PlaceCatalog
   /// Pinned Places while its node runs in the host's realm.
   @ObservedObject var pinnedPlaces: ServicePort<PinnedPlacesReader>
   let profile: Profile
@@ -118,8 +116,7 @@ struct HostWorkspace: View, WorkspaceViews {
     self.switchService = switchService
     appearance = core.runtime.port(PaperSurface.self, realm: profile.realm)
     thumbnailBudget = core.runtime.port(ThumbnailLimit.self, realm: profile.realm)
-    moreImages = core.runtime.port(MoreImageFormats.self, realm: profile.realm)
-    dataSaving = core.runtime.port(DataSaving.self, realm: profile.realm)
+    place = core.catalog(for: profile)
     pinnedPlaces = core.runtime.port(PinnedPlaces.self, realm: profile.realm)
     self.core = core
     self.profile = profile
@@ -148,11 +145,11 @@ struct HostWorkspace: View, WorkspaceViews {
   var state: HostState { states.values[profile.id] ?? .connecting }
   var visits: [Visit] { profiles.value.history.filter { $0.profile == profile.id && !ReaderReservedNames.isReserved(path: $0.path) } }
   var pinned: [Place] { pinnedPlaces.value?.places ?? [] }
-  var canPin: Bool { pinnedPlaces.value != nil }
-  /// More Image Formats' node runs for this host: its extensions list as images.
-  var extendedImages: Bool { moreImages.value != nil }
-  /// Data Saver's node runs for this host.
-  var savesData: Bool { dataSaving.value != nil }
+  var canPin: Bool { place.canPin }
+  /// The kinds of this host's files, as its realm's plugins declare them from the moment the tree places them.
+  var kinds: PlaceKinds { place.kinds }
+  /// A plugin placed for this host saves data.
+  var savesData: Bool { place.savesData }
   func update(_ change: (inout Preferences) -> Void) {
     do { try profiles.update(change) } catch { message = error.localizedDescription }
   }
@@ -349,7 +346,7 @@ struct HostWorkspace: View, WorkspaceViews {
     var selection = route
     if route.kind == "document",
       ["csv", "tsv"].contains((route.path as NSString).pathExtension.lowercased()),
-      core.runtime.service(TablePreview.self, realm: profile.realm) == nil
+      !kinds.kindIsOn(Format.table.kind)
     {
       selection.plainTable = true
     }
@@ -466,7 +463,7 @@ struct HostWorkspace: View, WorkspaceViews {
   }
   fileprivate func historyLine(_ visit: Visit) -> some View {
     HistoryLine(
-      visit: visit, files: files.value, reader: readerPort.value, limit: thumbnailLimit, extendedImages: extendedImages,
+      visit: visit, files: files.value, reader: readerPort.value, limit: thumbnailLimit, kinds: kinds,
       order: profiles.value.folderOrder?[profile.id] ?? .modified,
       missing: core.missingPlugin(page: visit.pageKind ?? "document", path: visit.path, host: profile)?.title,
       home: homePath

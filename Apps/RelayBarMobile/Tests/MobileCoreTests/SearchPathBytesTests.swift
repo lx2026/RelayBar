@@ -115,7 +115,7 @@ private func file(_ name: String) -> FolderListing {
   let rows = ["\u{e9}.jpg", "\u{e9}.jpg.json", "e\(mark).jpg.json", "\(mark)z.jpg", "\(mark)z.jpg.json"].map {
     FileRow(name: $0, stamp: stamp)
   }
-  let grouped = groupedRows(rows)
+  let grouped = groupedRows(rows, kinds: .all(BuiltInKinds.catalog))
   try #require(same(grouped.map(\.name), ["\u{e9}.jpg", "e\(mark).jpg.json", "\(mark)z.jpg"]))
   #expect(same(grouped[0].companions, ["\u{e9}.jpg.json"]))
   #expect(grouped[1].companions.isEmpty)

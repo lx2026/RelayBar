@@ -113,7 +113,7 @@ private actor PausedRead: RangeFiles {
 @Test(arguments: CompanionGroupingFixture.all)
 func folderRowsKeepCompanionsWithTheirOwner(_ fixture: CompanionGroupingFixture) {
   let stamp = FileStamp(size: 32, directory: false)
-  let rows = groupedRows(fixture.files.map { FileRow(name: $0, stamp: stamp) })
+  let rows = groupedRows(fixture.files.map { FileRow(name: $0, stamp: stamp) }, kinds: placeKinds(extended: true))
   let companions = Set(fixture.groups.values.flatMap { $0 })
   #expect(rows.map(\.name) == fixture.files.filter { !companions.contains($0) })
   for row in rows {
@@ -352,6 +352,6 @@ private actor PreviewFiles: RangeFiles {
     FileRow(name: name, stamp: .init(modified: modified, directory: false))
   }
   let rows = [row("a.jpg", 1), row("b.jpg", 2), row(".old.jpg", 3), row("note.md", 4)]
-  #expect(imagePosition("/album/a.jpg", rows: rows, order: .name) == "1 of 2")
-  #expect(imagePosition("/album/a.jpg", rows: rows, order: .modified) == "2 of 2")
+  #expect(imagePosition("/album/a.jpg", rows: rows, kinds: placeKinds(extended: true), order: .name) == "1 of 2")
+  #expect(imagePosition("/album/a.jpg", rows: rows, kinds: placeKinds(extended: true), order: .modified) == "2 of 2")
 }

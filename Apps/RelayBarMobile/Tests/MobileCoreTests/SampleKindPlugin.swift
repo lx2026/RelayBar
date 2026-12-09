@@ -11,7 +11,10 @@ enum SampleKindPlugin {
   static let kind = FileKindDefinition(
     id: "test-sample-kind", extensions: [ext], viewer: viewer, title: "Sample", typeName: { _ in "Sample" },
     words: { "\($0) sample" }, chip: { _ in "SMPL" }, symbol: "testtube.2", listGlyph: "testtube.2", group: .documents)
-  static let plugin = ReaderPlugin(shared: ReaderExtension(id: "test-sample", kinds: [kind]))
+  /// An extension the plugin adds to the image kind, as More Image Formats adds its own: built in, so always on.
+  static let addedExt = "smpx"
+  static let addition = KindAddition(id: "test-sample-addition", kind: "image", extensions: [addedExt])
+  static let plugin = ReaderPlugin(shared: ReaderExtension(id: "test-sample", kinds: [kind], additions: [addition]))
 
   /// The production sources that name the plugin, its kind or its extension; empty when none does.
   static func productionFilesNamingIt(sources: URL) throws -> [String] {
@@ -21,7 +24,7 @@ enum SampleKindPlugin {
     #expect(!files.isEmpty)
     return try files.filter { url in
       let text = try String(contentsOf: url, encoding: .utf8)
-      return ["test-sample", "\"\(ext)\"", "SampleKindPlugin"].contains { text.contains($0) }
+      return ["test-sample", "\"\(ext)\"", "\"\(addedExt)\"", "SampleKindPlugin"].contains { text.contains($0) }
     }.map(\.lastPathComponent)
   }
 }

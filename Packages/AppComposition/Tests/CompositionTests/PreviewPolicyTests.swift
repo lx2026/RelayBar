@@ -1,6 +1,7 @@
 import AssetGrouping
 import Composition
 import PreviewSupport
+import ReaderCore
 import XCTest
 
 final class PreviewPolicyTests: XCTestCase {
@@ -14,7 +15,8 @@ final class PreviewPolicyTests: XCTestCase {
         XCTAssertFalse(PreviewFileTypes.commentDocuments.contains("pdf"), "a PDF carries no comments")
         var choices = PluginChoices()
         func media(_ name: String) -> Bool {
-            AssetCompanionNames.isMedia(name, extendedImages: choices.isEnabled(PreviewPlugins.moreImages))
+            AssetCompanionNames.isMedia(name, media: PreviewFileTypes.coreImages.union(PreviewFileTypes.video)
+                .union(choices.isEnabled(PreviewPlugins.moreImages) ? KindAddition.moreImages.extensions : []))
         }
         for name in ["a.jpeg", "a.jpg", "a.png", "a.bmp", "a.gif", "a.heic", "a.heif", "a.tif", "a.tiff", "a.webp"] {
             XCTAssertTrue(media(name), name)

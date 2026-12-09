@@ -237,12 +237,15 @@ final class KernelReviewTests: XCTestCase {
     // MARK: C6, an optional need never blocks for long
 
     func testAnOptionalNeedStopsWaitingAfterItsBoundAndTakesTheProviderWhenItComes() async throws {
-        let log = Log(), runtime = FeatureRuntime()
-        runtime.optionalWait = .milliseconds(50)
+        let log = Log(), runtime = FeatureRuntime(), wait = ManualWait()
+        runtime.sleep = wait.sleep
         try runtime.set {
             FeatureNode("saver") { LateSaver(gate: "saver", log: log) }
             FeatureNode("user") { SaverUser(log: log) }
         }
+        try await until("the user to wait for the provider") { wait.begun == 1 }
+        XCTAssertEqual(log.events, [], "it waits while its bound has not passed, however long that takes")
+        wait.end()
         try await until("the user to load without the stalled provider") { log.events == ["user saw nothing"] }
         XCTAssertEqual(runtime.status("user")?.phase, .active)
         log.open("saver")

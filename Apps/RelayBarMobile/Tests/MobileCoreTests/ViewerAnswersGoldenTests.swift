@@ -2,6 +2,7 @@ import AssetGrouping
 import Composition
 import Foundation
 import PreviewSupport
+import ReaderCore
 import Testing
 
 @testable import MobileCore
@@ -18,10 +19,15 @@ import Testing
 private let record = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
   .appendingPathComponent("Golden/viewer-answers.jsonl")
 
+/// The kinds of a place with every addition on, and with none.
+private let everyKind = PlaceKinds.all(BuiltInKinds.catalog)
+private let withoutAdditions = PlaceKinds(
+  BuiltInKinds.catalog, additionsOn: [], kindsOn: BuiltInKinds.catalog.switchableKinds)
+
 private var extensions: [String] {
   let known = PreviewFileTypes.markdown.union(PreviewFileTypes.html).union(PreviewFileTypes.json)
     .union(PreviewFileTypes.notebook).union(PreviewFileTypes.table).union(PreviewFileTypes.text)
-    .union(PreviewFileTypes.video).union(PreviewFileTypes.pdf).union(BuiltInKinds.images(extended: true))
+    .union(PreviewFileTypes.video).union(PreviewFileTypes.pdf).union(everyKind.extensions(of: "image"))
   return known.union(["", "ipynb", "csv", "tsv", "xyz", "out", "err"]).sorted() + ["JPG", "Md", "PDF"]
 }
 
@@ -71,7 +77,7 @@ private func document(_ format: Format, _ path: String) -> ReadDocument {
     }
   }
   for extended in [true, false] {
-    let descriptor = format.descriptor(extendedImages: extended)
+    let descriptor = format.descriptor(extended ? everyKind : withoutAdditions)
     row["descriptor.\(extended ? "moreImages" : "coreImages")"] = [
       "id": descriptor.id, "title": descriptor.title, "extensions": descriptor.extensions.sorted(),
       "maximumBytes": NSNumber(value: descriptor.maximumBytes),
@@ -85,17 +91,17 @@ private func document(_ format: Format, _ path: String) -> ReadDocument {
   let file = "/golden/" + name(ext)
   return [
     "section": "kind", "ext": ext,
-    "glyph": FileKind(file, extended: true).glyph,
-    "glyphWithoutMoreImages": FileKind(file, extended: false).glyph,
-    "listsAsDocument": FileKind(file, extended: true) == .document,
-    "folderTile": FolderTile(file, extended: true).rawValue,
-    "folderTileWithoutMoreImages": FolderTile(file, extended: false).rawValue,
+    "glyph": FileKind(file, kinds: everyKind).glyph,
+    "glyphWithoutMoreImages": FileKind(file, kinds: withoutAdditions).glyph,
+    "listsAsDocument": FileKind(file, kinds: everyKind) == .document,
+    "folderTile": FolderTile(file, kinds: everyKind).rawValue,
+    "folderTileWithoutMoreImages": FolderTile(file, kinds: withoutAdditions).rawValue,
     "isDocument": Format.isDocument(file),
     "canFollow": canFollow(file),
     "drawsWhileHeld": HostWorkspace.drawsWhileHeld(.document(file)),
     "reportsReady": HostWorkspace.reportsReady(.document(file)),
-    "pairsAsMedia": AssetCompanionNames.isMedia(file, extendedImages: true),
-    "pairsAsMediaWithoutMoreImages": AssetCompanionNames.isMedia(file, extendedImages: false),
+    "pairsAsMedia": AssetCompanionNames.isMedia(file, media: everyKind.mediaExtensions),
+    "pairsAsMediaWithoutMoreImages": AssetCompanionNames.isMedia(file, media: withoutAdditions.mediaExtensions),
     "commentDocument": PreviewFileTypes.commentDocuments.contains(ext.lowercased()),
   ]
 }
@@ -119,9 +125,7 @@ private let configs: [Config] =
   let host = core.runtime.service(Formats.self, realm: profile.realm)?.descriptor(for: file)
   let root = core.runtime.service(Formats.self)?.descriptor(for: file)
   let formats = core.runtime.service(Formats.self)!
-  let saved = MobileComposition.savedFormat(
-    file, moreImages: prefs.value.enabled(PreviewPlugins.moreImages, host: profile.id),
-    tables: prefs.value.enabled(tablePlugin, host: profile.id), formats: formats)
+  let saved = MobileComposition.savedFormat(file, place: core.placeKinds(for: profile), formats: formats)
   func describe(_ descriptor: PreviewDescriptor?) -> Any {
     descriptor.map { ["id": $0.id, "maximumBytes": NSNumber(value: $0.maximumBytes)] } ?? NSNull()
   }

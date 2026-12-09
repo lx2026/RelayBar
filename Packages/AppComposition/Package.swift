@@ -37,7 +37,7 @@ let package = Package(
             .product(name: "Highlighter", package: "HighlighterSwift"),
             .product(name: "SwiftMath", package: "SwiftMath")
         ]),
-        .testTarget(name: "CompositionTests", dependencies: ["Composition", "CompositionUI", "CompositionFixtures", "PreviewSupport", "RemoteFileProtocol", "AssetGrouping", "HouseStyle"]),
+        .testTarget(name: "CompositionTests", dependencies: ["Composition", "CompositionUI", "CompositionFixtures", "PreviewSupport", "RemoteFileProtocol", "AssetGrouping", "HouseStyle", "ReaderCore"]),
         // The reader's extension points, shared by both apps. Checked strictly for concurrency, as the mobile app is.
         .target(name: "ReaderCore", dependencies: ["Composition", "PreviewSupport", "DocumentReview", "HouseStyle"],
                 swiftSettings: [.enableExperimentalFeature("StrictConcurrency")]),

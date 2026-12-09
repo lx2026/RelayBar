@@ -7,9 +7,9 @@ import MobileCore
 import ReaderCore
 import SwiftUI
 
-func imageFile(_ path: String, extended: Bool = true) -> Bool {
-  BuiltInKinds.images(extended: extended).contains(
-    (path as NSString).pathExtension.lowercased())
+/// Whether a file of this name is shown as an image in a place with these kinds.
+func imageFile(_ path: String, kinds: PlaceKinds) -> Bool {
+  kinds.extensions(of: Format.image.kind).contains((path as NSString).pathExtension.lowercased())
 }
 
 func displayPath(_ path: String, home: String?) -> String {
@@ -19,24 +19,31 @@ func displayPath(_ path: String, home: String?) -> String {
   return path.hasPathPrefix(prefix) ? "~/" + path.droppingPathPrefix(prefix) : path
 }
 
+/// What a folder's listing is read again on: the files' generation, the place's kinds and a retry.
+struct FolderRead: Equatable {
+  let generation: Int
+  let kinds: PlaceKinds
+  let attempt: Int
+}
+
 /// What a file's card in a folder's grid shows: a small picture of an image, a page's excerpt for a Markdown or text
 /// file, or its glyph.
 enum FolderTile: String {
   case thumbnail, page, glyph
-  init(_ name: String, extended: Bool) {
-    self = imageFile(name, extended: extended) ? .thumbnail : FileKind(name, extended: extended) == .document ? .page : .glyph
+  init(_ name: String, kinds: PlaceKinds) {
+    self = imageFile(name, kinds: kinds) ? .thumbnail : FileKind(name, kinds: kinds) == .document ? .page : .glyph
   }
 }
 
 enum FileKind: Int {
   case document, html, data, image, video, other, pdf
-  init(_ name: String, extended: Bool = true) {
+  init(_ name: String, kinds: PlaceKinds) {
     switch (name as NSString).pathExtension.lowercased() {
     case let ext where PreviewFileTypes.json.contains(ext): self = .data
     case let ext where PreviewFileTypes.html.contains(ext): self = .html
     case let ext where PreviewFileTypes.video.contains(ext): self = .video
     case let ext where PreviewFileTypes.pdf.contains(ext): self = .pdf
-    default: self = imageFile(name, extended: extended) ? .image : Format.isDocument(name) ? .document : .other
+    default: self = imageFile(name, kinds: kinds) ? .image : Format.isDocument(name) ? .document : .other
     }
   }
   var glyph: String {
@@ -54,11 +61,11 @@ enum FileKind: Int {
 
 /// The image's place among the folder's images, in the order the folder shows them.
 func imagePosition(
-  _ path: String, rows: [FileRow], extended: Bool = true, order: FolderOrder = .modified
+  _ path: String, rows: [FileRow], kinds: PlaceKinds, order: FolderOrder = .modified
 ) -> String? {
   let images = sortedFolderFiles(
     rows.filter {
-      !$0.stamp.directory && !$0.name.hasPrefix(".") && imageFile($0.name, extended: extended)
+      !$0.stamp.directory && !$0.name.hasPrefix(".") && imageFile($0.name, kinds: kinds)
     }, order: order)
   guard let index = images.firstIndex(where: { $0.name == (path as NSString).lastPathComponent })
   else { return nil }
@@ -96,7 +103,7 @@ private struct RowRead: Equatable {
   let limit: Int
   let connected: Bool
   var order: FolderOrder = .modified
-  var extendedImages = true
+  var kinds: PlaceKinds? = nil
 }
 struct HistoryLine: View {
   @Environment(\.galleryRows) var facts
@@ -105,7 +112,7 @@ struct HistoryLine: View {
   let files: (any RemoteFiles)?
   let reader: Reader?
   let limit: Int
-  let extendedImages: Bool
+  let kinds: PlaceKinds
   let order: FolderOrder
   var missing: String?
   /// The host's home folder, so the folder a file is in reads as on the Mac start page.
@@ -116,9 +123,9 @@ struct HistoryLine: View {
   var body: some View {
     let changed = facts[visit.path].map { $0.stamp != visit.stamp } ?? self.changed
     FileLine(
-      icon: reader?.kind(of: visit.path).listGlyph ?? FileKind(visit.path, extended: extendedImages).glyph, title: visit.title,
+      icon: kinds.facts(forName: visit.path).listGlyph, title: visit.title,
       subtitle: missing.map { "Turn on " + $0 }
-        ?? (imageFile(visit.path, extended: extendedImages)
+        ?? (imageFile(visit.path, kinds: kinds)
           ? imageCaption(visit.path, position: facts[visit.path]?.position ?? position)
           : (visit.path as NSString).lastPathComponent + " · "
             + displayPath((visit.path as NSString).deletingLastPathComponent, home: home)
@@ -126,14 +133,14 @@ struct HistoryLine: View {
       changed: changed, image: limit == 0 ? nil : facts[visit.path]?.image ?? image, action: open
     )
     .task(id: RowRead(path: visit.path, stamp: visit.stamp, limit: limit, connected: reader != nil,
-      order: order, extendedImages: extendedImages))
+      order: order, kinds: kinds))
     {
       guard let stamp = try? await files?.stat(visit.path) else { return }
-      if imageFile(visit.path, extended: extendedImages),
+      if imageFile(visit.path, kinds: kinds),
         let rows = try? await files?.list((visit.path as NSString).deletingLastPathComponent)
       {
         guard !Task.isCancelled else { return }
-        position = imagePosition(visit.path, rows: rows, extended: extendedImages, order: order)
+        position = imagePosition(visit.path, rows: rows, kinds: kinds, order: order)
       }
       self.changed = stamp != visit.stamp
       image = await smallImage(visit.path, stamp, reader, limit)
@@ -143,7 +150,7 @@ struct HistoryLine: View {
 @MainActor func smallImage(
   _ path: String, _ stamp: FileStamp, _ reader: Reader?, _ limit: Int
 ) async -> CGImage? {
-  guard imageFile(path, extended: reader?.extendedImages ?? true),
+  guard let kinds = reader?.placeKinds, imageFile(path, kinds: kinds),
     let bytes = try? await reader?.thumbnail(path: path, stamp: stamp, limit: limit),
     let source = CGImageSourceCreateWithData(bytes as CFData, nil)
   else { return nil }
@@ -254,7 +261,7 @@ struct FolderScreen: View {
         failure: { message = $0 })
     )
     .modifier(ActionQuestionDialog(questions: questions))
-    .background(HouseColor.paper).task(id: "\(files.generation)-\(reader?.extendedImages ?? true)-\(attempt)") {
+    .background(HouseColor.paper).task(id: FolderRead(generation: files.generation, kinds: workspace.kinds, attempt: attempt)) {
       do {
         if !snapshot, let service = files.value {
           #if os(iOS)
@@ -270,7 +277,7 @@ struct FolderScreen: View {
           }
           try Task.checkCancellation()
           failure = nil
-          rows = groupedRows(listing.rows, extendedImages: reader?.extendedImages ?? true)
+          rows = groupedRows(listing.rows, kinds: workspace.kinds)
           message = listing.notice
           #if os(iOS)
             if let offset {
@@ -473,7 +480,7 @@ struct FolderScreen: View {
     let child = (path as NSString).appendingPathComponent(row.name)
     let route =
       row.stamp.directory
-      ? Route.folder(child) : Route(kind: imageFile(child, extended: reader?.extendedImages ?? true) ? "image" : "document", path: child)
+      ? Route.folder(child) : Route(kind: imageFile(child, kinds: workspace.kinds) ? "image" : "document", path: child)
     // The row as its file actions see it, with what opening, following and removing do from this screen.
     let scope: FileActionContext.Scope =
       row.stamp.directory
@@ -485,7 +492,7 @@ struct FolderScreen: View {
       remove: row.remove == nil ? nil : { _, commit in deletion = .init(path: child, commit: commit, row: row) },
       failure: { message = $0 })
     return FolderLine(
-      row: row, child: child, cards: cards, saver: saver, visit: visit(row), reader: reader,
+      row: row, child: child, cards: cards, saver: saver, kinds: workspace.kinds, visit: visit(row), reader: reader,
       limit: limit, files: files.value
     ) {
       if pad {
@@ -528,6 +535,8 @@ private struct FolderLine: View {
   let row: FileRow
   let child: String
   let cards, saver: Bool
+  /// The kinds of the host's files, as its realm's plugins declare them.
+  let kinds: PlaceKinds
   @State private var preview: DocumentPreview?
   let visit: Visit?
   let reader: Reader?
@@ -549,7 +558,7 @@ private struct FolderLine: View {
     return Group {
       if cards && !row.stamp.directory {
         Button(action: open) {
-          let tile = FolderTile(child, extended: reader?.extendedImages ?? true)
+          let tile = FolderTile(child, kinds: kinds)
           if tile == .thumbnail, let img = facts[child]?.image ?? image, limit > 0 {
             VStack(alignment: .leading) {
               Image(decorative: img, scale: 1).resizable().scaledToFit().frame(maxWidth: .infinity)
@@ -563,7 +572,7 @@ private struct FolderLine: View {
                 separator: " · "), height: 200)
           } else {
             VStack(alignment: .leading) {
-              Glyph(reader?.kind(of: child).listGlyph ?? FileKind(child).glyph)
+              Glyph(kinds.facts(forName: child).listGlyph)
               Text(row.name).mobileFont(17, .semibold)
               Spacer()
               Text(size ?? "").secondaryText()
@@ -572,11 +581,11 @@ private struct FolderLine: View {
         }
       } else {
         FileLine(
-          icon: row.stamp.directory ? "folder" : reader?.kind(of: child).listGlyph ?? FileKind(child).glyph,
+          icon: row.stamp.directory ? "folder" : kinds.facts(forName: child).listGlyph,
           title: title + (row.companions.isEmpty ? "" : "  { }"),
           subtitle: row.stamp.directory
             ? count.map { "\($0) " + ($0 == 1 ? "item" : "items") } ?? "Folder"
-            : FileKind(child, extended: reader?.extendedImages ?? true) == .document
+            : FileKind(child, kinds: kinds) == .document
               ? [title == row.name ? nil : row.name, excerpt].compactMap { $0 }.joined(
                 separator: " · ") : visit.map { _ in row.name } ?? size ?? "",
           time: row.stamp.directory

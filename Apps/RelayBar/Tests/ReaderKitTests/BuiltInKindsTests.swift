@@ -232,12 +232,22 @@ final class BuiltInKindsTests: XCTestCase {
         .appendingPathComponent("Sources"))
   }
 
-  /// Settings > Previews' image row and the formats read More Image Formats' extensions from its one addition.
-  func testThePreviewDescriptorReadsMoreImageFormatsFromItsOneAddition() throws {
+  /// A kind addition from any plugin the reader mounts, the test-only plugin's included, reaches the image format of
+  /// each place through the catalog of the mounted plugins; the stored descriptor keeps the kind's own extensions.
+  func testAKindAdditionFromAnyMountedPluginReachesEachPlacesImageFormat() async throws {
     let base = try XCTUnwrap(ReaderComposition.descriptors.first { $0.id == "image" })
-    let preferences = ReaderPreferenceDocument()
-    XCTAssertEqual(preferences.descriptor(base, extendedImages: true).extensions,
-                   PreviewFileTypes.coreImages.union(KindAddition.moreImages.extensions))
-    XCTAssertEqual(preferences.descriptor(base, extendedImages: false).extensions, PreviewFileTypes.coreImages)
+    XCTAssertEqual(ReaderPreferenceDocument().descriptor(base).extensions,
+                   PreviewFileTypes.coreImages.union(KindAddition.moreImages.extensions), "the Settings row, as recorded")
+    let reader = ReaderComposition(plugins: BuiltInKinds.plugins + [SampleKindPlugin.plugin],
+                                   preferencesURL: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+    try await reader.start()
+    await reader.runtime.settled()
+    let place = reader.placeKinds()
+    XCTAssertEqual(place.facts(forName: "a." + SampleKindPlugin.addedExt).id, "image", "listed as an image")
+    XCTAssertEqual(place.extensions(of: "image"),
+                   PreviewFileTypes.coreImages.union(KindAddition.moreImages.extensions).union([SampleKindPlugin.addedExt]))
+    XCTAssertEqual(reader.registry.descriptor(for: "a." + SampleKindPlugin.addedExt)?.id, "image", "the image format serves it")
+    XCTAssertEqual(reader.registry.descriptor(for: "a.webp")?.id, "image")
+    await reader.stop()
   }
 }

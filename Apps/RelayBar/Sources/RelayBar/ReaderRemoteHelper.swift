@@ -1,5 +1,6 @@
 import AssetGrouping
 import PreviewSupport
+import ReaderCore
 import ReaderKit
 import RemoteFileProtocol
 import Foundation
@@ -59,13 +60,19 @@ enum ReaderRemoteHelper {
         "{" + extensions.sorted().map { "'.\($0)'" }.joined(separator: ", ") + "}"
     }
 
-    static let script = #"""
+    /// The helper RelayBar runs on a host, listing as images every extension the catalog of the plugins it mounts
+    /// gives the image kind, each addition included.
+    static let script = script(kinds: RelayBarComposition.readerPlugins.catalog)
+
+    /// The helper for a catalog: its image extensions are the image kind's with every addition, as a host's files are
+    /// listed; whether an addition is on is applied where a file is shown.
+    static func script(kinds: KindCatalog) -> String { #"""
 import errno, os, sys, json, stat, hashlib, datetime, uuid, io, base64, signal, resource, subprocess, warnings, pwd
 signal.alarm(50)
 resource.setrlimit(resource.RLIMIT_CPU, (30, 30))
 resource.setrlimit(resource.RLIMIT_FSIZE, (8*1024*1024, 8*1024*1024))
 if sys.platform.startswith('linux'): resource.setrlimit(resource.RLIMIT_AS, (2*1024**3, 2*1024**3))
-IMAGES = \#(pythonSet(BuiltInKinds.images(extended: true)))
+IMAGES = \#(pythonSet(kinds.extensions(of: "image", additionIsOn: { _ in true })))
 VIDEOS = \#(pythonSet(PreviewFileTypes.video))
 MEDIA = IMAGES | VIDEOS
 DOCUMENTS = \#(pythonSet(PreviewFileTypes.markdown.union(PreviewFileTypes.html)))
@@ -571,4 +578,5 @@ try:
 except Exception as e:
     print(json.dumps(dict(error=str(e)[:2000])))
 """#
+    }
 }

@@ -382,7 +382,7 @@ struct PadStart: View {
                   ? facts[visit.path]?.image ?? thumbnails[visit.path] : nil
               )
               .task(id: workspace.thumbnailLimit) {
-                if imageFile(visit.path, extended: workspace.extendedImages) {
+                if imageFile(visit.path, kinds: workspace.kinds) {
                   thumbnails[visit.path] = await smallImage(
                     visit.path, visit.stamp, workspace.readerPort.value, workspace.thumbnailLimit)
                 }

@@ -9,16 +9,16 @@ public enum AssetCompanionNames {
     return PreviewFileTypes.markdown.contains(ext) || PreviewFileTypes.html.contains(ext)
   }
   public static func isPrimary(_ path: String) -> Bool { isMedia(path) || isDocument(path) }
-  public static func isMedia(_ path: String) -> Bool {
-    isMedia(path, extendedImages: true)
+  /// Whether a file owns companions wherever every shipped kind addition is on: how archives, exports and a host's
+  /// listing group files, which do not change with a place's plugins.
+  public static func isMedia(_ path: String) -> Bool { isMedia(path, media: allMedia) }
+  /// Whether a file owns companions in a place whose media extensions are `media` (`PlaceKinds.mediaExtensions`).
+  public static func isMedia(_ path: String, media: Set<String>) -> Bool {
+    media.contains((path as NSString).pathExtension.lowercased())
   }
-  public static func isMedia(_ path: String, extendedImages: Bool) -> Bool {
-    let ext = (path as NSString).pathExtension.lowercased()
-    return (extendedImages ? extendedMedia : plainMedia).contains(ext)
-  }
-  /// Images and video; with More Image Formats, its extensions too, read from the one kind addition that lists them.
-  private static let plainMedia = PreviewFileTypes.coreImages.union(PreviewFileTypes.video)
-  private static let extendedMedia = plainMedia.union(KindAddition.moreImages.extensions)
+  /// Images and video, with every shipped kind addition's extensions.
+  private static let allMedia = PreviewFileTypes.coreImages.union(PreviewFileTypes.video)
+    .union(KindAddition.shipped.flatMap(\.extensions))
   /// Extensions that could own companions when v1 archives were introduced.
   public static let originalArchiveMedia = PreviewFileTypes.coreImages.union(PreviewFileTypes.video)
   public static let originalArchivePrimaries = originalArchiveMedia.union(PreviewFileTypes.html).union(["md", "markdown"])

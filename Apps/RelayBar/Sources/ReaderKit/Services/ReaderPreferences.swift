@@ -57,11 +57,11 @@ struct ReaderPreferenceDocument: Codable, Equatable, PluginSettingsDocument {
         Preview(maximumBytes: ReaderComposition.descriptors.first { $0.id == kind }?.maximumBytes ?? 0)
     }
 
-    /// The descriptor a format runs with: its fixed extensions, with More Image Formats when it is on, and the chosen
-    /// limit.
+    /// The descriptor a format runs with: its kind's own extensions and the chosen limit. A place adds the extensions
+    /// of the kind additions declared there (`ImagePreviewFormat`).
     @MainActor
-    func descriptor(_ base: PreviewDescriptor, extendedImages: Bool = true) -> PreviewDescriptor {
-        PreviewDescriptor(id: base.id, title: base.title, extensions: base.id == "image" ? BuiltInKinds.images(extended: extendedImages) : base.extensions,
+    func descriptor(_ base: PreviewDescriptor) -> PreviewDescriptor {
+        PreviewDescriptor(id: base.id, title: base.title, extensions: base.extensions,
                           maximumBytes: min(base.maximumBytes, preview(base.id).maximumBytes))
     }
 

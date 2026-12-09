@@ -143,7 +143,7 @@ final class RelayBarComposition: ObservableObject {
     /// The node the reader's features are mounted under.
     nonisolated static let readerID = "reader"
     /// The reader plugins RelayBar mounts, in order: one line mounts one plugin, and its kinds join the reader's catalog.
-    static let readerPlugins: [ReaderPlugin] = BuiltInKinds.plugins
+    nonisolated static let readerPlugins: [ReaderPlugin] = BuiltInKinds.plugins
     @Published var errorMessage: String?
     let runtime = FeatureRuntime()
     /// The reader, from the window first opening until RelayBar quits. Closing the window keeps it, as the separate
@@ -272,7 +272,7 @@ final class RelayBarComposition: ObservableObject {
         stopping = false; errorMessage = nil
         // A feature that failed or is stuck is told to the user once, with its reason. The reader tells its own.
         failureReports = runtime.reportFailures { [weak self] id, reason in
-            guard let self, !stopping else { return }
+            guard let self, !stopping, !id.hasPrefix(Self.readerID + "/") else { return }
             errorMessage = "\(id): \(reason)"
         }
         do {

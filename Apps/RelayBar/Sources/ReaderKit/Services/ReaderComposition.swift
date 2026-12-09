@@ -96,18 +96,23 @@ struct MediaPreviewFormat: Feature {
     }
 }
 
-/// Image previews: the kind's formats and, while More Image Formats is on in this place, its extra ones, so switching
-/// the plugin reloads this format alone.
+/// Image previews: the kind's formats and the extensions each kind addition declared on in this place adds, read from
+/// the catalog when the tree is planned, so switching an addition reloads this format alone and a plugin's node
+/// loading late reloads nothing.
 struct ImagePreviewFormat: Feature {
     let descriptor: PreviewDescriptor
+    /// The catalog of the reader's plugins.
+    @Constant var kinds: KindCatalog
     @Contribute(ReaderServices.PreviewFormats.self) var previews
     @Need(ReaderServices.Thumbnails.self) var thumbnails
     @Need(ReaderServices.MediaSource.self) var source
-    @OptionalNeed(ReaderServices.MoreImageFormats.self) var moreImages
+    @Declared(ReaderDeclarations.KindAdditions.self) var additions
 
     func run(_ context: FeatureContext) async throws {
+        let on = Set(additions), kinds = kinds
+        let added = kinds.extensions(of: "image", additionIsOn: { !kinds.switchableAdditions.contains($0) || on.contains($0) })
         let current = PreviewDescriptor(id: descriptor.id, title: descriptor.title,
-                                        extensions: descriptor.extensions.union(moreImages ?? []), maximumBytes: descriptor.maximumBytes)
+                                        extensions: added, maximumBytes: descriptor.maximumBytes)
         try MediaPreviewFormat.register(current, previews: previews, thumbnails: thumbnails, remote: source.isRemote, in: context)
     }
 }
@@ -252,14 +257,20 @@ enum PDFFileRead {
     }
 }
 
-/// More Image Formats in a place: marks its kind addition on there, offering the extensions the addition declares,
-/// statically, to `preview.image`. It waits with the other media nodes for its place's files.
+/// A plugin's kind additions in a place, as a node on the map: offers the extensions the additions declared there
+/// give. Whether a file lists as the added kind is known from the declarations themselves, before this loads. It waits
+/// with the other media nodes for its place's files.
 struct MoreImageFormatsFeature: Feature {
-    /// The catalog that holds the addition; a catalog without it fails the node with a reason.
+    /// The catalog that holds the additions; a declared addition the catalog does not have fails the node with a reason.
     let kinds: KindCatalog
     @Need(ReaderServices.MediaSource.self) var source
+    @Declared(ReaderDeclarations.KindAdditions.self) var additions
     @Offer(ReaderServices.MoreImageFormats.self) var formats
-    func run(_ context: FeatureContext) async throws { formats.set(try kinds.extensions(addedBy: ReaderPlugins.moreImages.id)) }
+    func run(_ context: FeatureContext) async throws {
+        var extensions = Set<String>()
+        for addition in additions { extensions.formUnion(try kinds.extensions(addedBy: addition)) }
+        formats.set(extensions)
+    }
     static func == (a: Self, b: Self) -> Bool { a.kinds === b.kinds }
 }
 
@@ -370,6 +381,7 @@ public final class ReaderComposition: ObservableObject {
     private var excluded: Set<String> = []
     private var started = false
     private var failureReports: AnyCancellable?
+    private var hostFailureReports: AnyCancellable?
     /// The app's plugin choices, as last read from the app's preferences: the tree's input, read only by `tree`.
     private var pluginChoices = PluginChoices()
     public var enabledKinds: Set<String> {
@@ -398,22 +410,13 @@ public final class ReaderComposition: ObservableObject {
     public var remoteDidWithdraw: ((String) -> Void)?
 
     nonisolated public static let descriptors: [PreviewDescriptor] = [
-        .init(id: "image", title: "Images", extensions: BuiltInKinds.images(extended: true), maximumBytes: Int64(PreviewLimits.original)),
+        .init(id: "image", title: "Images", extensions: BuiltInKinds.catalog.extensions(of: "image", additionIsOn: { _ in true }), maximumBytes: Int64(PreviewLimits.original)),
         .init(id: "video", title: "Video", extensions: PreviewFileTypes.video, maximumBytes: Int64.max),
         .init(id: "markdown", title: "Markdown", extensions: PreviewFileTypes.markdown, maximumBytes: Int64(PreviewLimits.document)),
         .init(id: "html", title: "HTML", extensions: PreviewFileTypes.html, maximumBytes: Int64(PreviewLimits.document)),
         .init(id: "text", title: "Text files", extensions: PhotoFormat.textExtensions, maximumBytes: Int64(PreviewLimits.document)),
         .init(id: "pdf", title: "PDF", extensions: PreviewFileTypes.pdf, maximumBytes: Int64(PreviewLimits.pdf)),
         .init(id: "file", title: "Other files", extensions: ["*"], maximumBytes: Int64(PreviewLimits.document))
-    ]
-
-    /// Notebooks and tables, each rendered while its plugin is on (Notebook Preview, Table Preview). The file keeps
-    /// the kind it had before Task 116, a notebook another file and a table text, and is read with that kind's limit;
-    /// it renders only if its bytes are within `StructuredPreview.limit` and the page accepts them, else it reads as
-    /// text, as before. With that kind off in Settings the file has no preview, as before.
-    static let structuredPlugins: [(plugin: PluginDescriptor, feature: String, extensions: Set<String>)] = [
-        (ReaderPlugins.notebook, "preview.notebook", PreviewFileTypes.notebook),
-        (ReaderPlugins.table, "preview.table", PreviewFileTypes.table)
     ]
 
     /// `connector` reaches the app's remote-file service; with neither a connector nor a `link`, remote folders are
@@ -492,25 +495,44 @@ public final class ReaderComposition: ObservableObject {
             guard let self, !closing else { return }
             errorHandler?(CompositionError("\(id): \(reason)"))
         }
+        // So are the app's own nodes below the reader's place, such as `reader/host`, as at build 44: the reader told
+        // every failure under its place, and the app told the rest.
+        if let path = mount.path {
+            hostFailureReports = runtime.reportFailures(ofMount: nil) { [weak self] id, reason in
+                guard let self, !closing, id.hasPrefix(path + "/") else { return }
+                errorHandler?(CompositionError("\(id): \(reason)"))
+            }
+        }
         // The comments controller follows its feature as the plugin is switched or reloaded.
         runtime.$statuses.receive(on: DispatchQueue.main).sink { [weak self] _ in self?.commentsController?.featureChanged() }.store(in: &observations)
     }
 
-    /// Whether the plugin's nodes run for files on this Mac or, with `remote`, for a host's: mounted there and not
-    /// failed, from the moment the tree places them. Never read from the saved choice.
-    public func runs(_ plugin: PluginDescriptor, remote: Bool = false) -> Bool {
-        runtime.runs(plugin, in: remote ? remoteRealm : nil)
+    /// What the plugins placed for files on this Mac or, with `remote`, for a host's declare: known from the moment
+    /// the tree places them, before anything loads. The reader asks this, never a plugin by name.
+    public func declarations(remote: Bool = false) -> PlaceDeclarations {
+        guard started else { return tree(preferences.store.value).declarations(in: remote ? "remote" : nil) }
+        return runtime.declarations(in: remote ? remoteRealm : nil)
     }
 
-    /// The kind additions on, by id: an addition is on while the node of the plugin whose extension makes it runs on
-    /// this Mac, and always for an extension that is built in.
-    public func activeAdditions() -> Set<String> {
-        Set(plugins.lazy.map(\.shared).filter { $0.plugin.map { self.runs($0) } ?? true }.flatMap(\.additions).map(\.id))
+    /// The kinds of files on this Mac, as its plugins declare them.
+    public func placeKinds(remote: Bool = false) -> PlaceKinds { PlaceKinds(kinds, declarations(remote: remote)) }
+
+    /// The kind additions on for files on this Mac, by id: each built-in one, and each one a plugin placed here
+    /// declares.
+    public func activeAdditions() -> Set<String> { Self.additionsOn(placeKinds()) }
+
+    private static func additionsOn(_ place: PlaceKinds) -> Set<String> {
+        Set(place.catalog.additions.map(\.id).filter(place.additionIsOn))
     }
 
-    /// Publishes the kind additions on, now and whenever the tree or a feature changes, without repeats.
+    /// Publishes the kind additions on, now and whenever a tree changes what is declared, without repeats. It reads
+    /// the placements it is sent: a published value is sent before it is stored.
     public var activeAdditionChanges: AnyPublisher<Set<String>, Never> {
-        runtime.$graph.map { [weak self] _ in self?.activeAdditions() ?? [] }.removeDuplicates().eraseToAnyPublisher()
+        // Before the runtime plans its first tree it has no placements; the tree the reader would set answers then.
+        runtime.$placements.map { [weak self, kinds] placements in
+            guard !placements.isEmpty else { return self?.activeAdditions() ?? [] }
+            return Self.additionsOn(PlaceKinds(kinds, placements.declarations(in: nil)))
+        }.removeDuplicates().eraseToAnyPublisher()
     }
 
     // MARK: Tree
@@ -526,9 +548,9 @@ public final class ReaderComposition: ObservableObject {
             FeatureNode("search") { LibrarySearchFeature() }
         ]
         for base in Self.descriptors where document.preview(base.id).enabled {
-            let current = document.descriptor(base, extendedImages: false)
+            let current = document.descriptor(base)
             if base.id == "image" {
-                nodes.append(FeatureNode("preview.image") { ImagePreviewFormat(descriptor: current) })
+                nodes.append(FeatureNode("preview.image") { [kinds] in ImagePreviewFormat(descriptor: current, kinds: kinds) })
             } else if base.id == "video" {
                 nodes.append(FeatureNode("preview.\(base.id)") { MediaPreviewFormat(descriptor: current) })
             } else if base.id == "pdf" {
@@ -538,12 +560,22 @@ public final class ReaderComposition: ObservableObject {
             }
             if base.id == "video" { nodes.append(FeatureNode("playback.video") { VideoPlaybackFormat(descriptor: current) }) }
         }
-        nodes.append(.plugin(ReaderPlugins.moreImages, enabled: plugins.isEnabled(ReaderPlugins.moreImages)) {
+        nodes.append(.plugin(ReaderPlugins.moreImages, enabled: plugins.isEnabled(ReaderPlugins.moreImages),
+                             declares: self.plugins.declarations(of: ReaderPlugins.moreImages)) {
             FeatureNode("preview.more-images") { [kinds] in MoreImageFormatsFeature(kinds: kinds) }
         })
-        for format in Self.structuredPlugins {
+        // Notebooks and tables, each rendered while its plugin is on (Notebook Preview, Table Preview). The file keeps
+        // the kind it had before Task 116, a notebook another file and a table text, and is read with that kind's
+        // limit; it renders only if its bytes are within `StructuredPreview.limit` and the page accepts them, else it
+        // reads as text, as before. With that kind off in Settings the file has no preview, as before.
+        let structured: [(plugin: PluginDescriptor, feature: String, extensions: Set<String>)] = [
+            (ReaderPlugins.notebook, "preview.notebook", PreviewFileTypes.notebook),
+            (ReaderPlugins.table, "preview.table", PreviewFileTypes.table)
+        ]
+        for format in structured {
             let id = format.plugin.id, extensions = format.extensions
-            nodes.append(.plugin(format.plugin, enabled: plugins.isEnabled(format.plugin)) {
+            nodes.append(.plugin(format.plugin, enabled: plugins.isEnabled(format.plugin),
+                                 declares: extensions.sorted().map { .declare(ReaderDeclarations.Rendered.self, $0) }) {
                 FeatureNode(format.feature) { StructuredPreviewPlugin(id: id, extensions: extensions) }
             })
         }
@@ -575,7 +607,8 @@ public final class ReaderComposition: ObservableObject {
             FeatureNode("search.pdf") { PDFTextFeature() }
         }
         let storage = commentStorage
-        FeatureNode.plugin(ReaderPlugins.comments, enabled: plugins.isEnabled(ReaderPlugins.comments)) {
+        FeatureNode.plugin(ReaderPlugins.comments, enabled: plugins.isEnabled(ReaderPlugins.comments),
+                           declares: [.declare(ReaderDeclarations.Comments.self, true)]) {
             FeatureNode("comments") { CommentsFeature(makeStorage: storage) }
         }
         mediaNodes(document, plugins)
@@ -592,7 +625,8 @@ public final class ReaderComposition: ObservableObject {
             FeatureNode("metadata-helper") { HelperMetadataFeature(operations: operations) }
             FeatureNode("originals") { OriginalsFeature() }
             FeatureNode("library") { RemoteLibraryFeature() }
-            FeatureNode.plugin(ReaderPlugins.comments, enabled: plugins.isEnabled(ReaderPlugins.comments)) {
+            FeatureNode.plugin(ReaderPlugins.comments, enabled: plugins.isEnabled(ReaderPlugins.comments),
+                               declares: [.declare(ReaderDeclarations.Comments.self, true)]) {
                 FeatureNode("comments") { RemoteCommentsFeature() }
             }
             FeatureNode("delete") { RemoteDeleteFeature() }
@@ -628,17 +662,20 @@ public final class ReaderComposition: ObservableObject {
     /// True when a PDF is shown in the PDF viewer: PDF is on in Settings. Off, it is another file, as before Task 118.
     public func showsPDF(_ photo: PhotoItem) -> Bool { photo.format == .pdf && kind(for: photo) == "pdf" }
 
-    /// The plugin that may render the file, Notebook Preview or Table Preview, whether on or off; nil for any other file.
-    func structuredPlugin(for photo: PhotoItem) -> PluginDescriptor? {
+    /// Whether a plugin placed where the file is would render it, on or off: a notebook or a table. Nil for any other
+    /// file; otherwise whether one that is on renders it there.
+    func rendering(_ photo: PhotoItem) -> Bool? {
         let ext = (photo.name as NSString).pathExtension.lowercased()
-        return Self.structuredPlugins.first { $0.extensions.contains(ext) }?.plugin
+        let place = declarations(remote: photo.remote != nil)
+        guard place.placed(ReaderDeclarations.Rendered.self).contains(ext) else { return nil }
+        return place.contains(ReaderDeclarations.Rendered.self, ext)
     }
 
-    /// True when the reader tries the file rendered: its plugin's node runs where the file is and its kind is on in
-    /// Settings. Whether it renders is known once its bytes are read (`DisplayedDocument.rendersStructured`).
+    /// True when the reader tries the file rendered: a plugin placed where the file is declares it renders the file's
+    /// extension and its kind is on in Settings. Whether it renders is known once its bytes are read
+    /// (`DisplayedDocument.rendersStructured`).
     public func mayRenderStructured(_ photo: PhotoItem) -> Bool {
-        guard let plugin = structuredPlugin(for: photo) else { return false }
-        return runs(plugin, remote: photo.remote != nil) && enabledKinds.contains(kind(for: photo))
+        rendering(photo) == true && enabledKinds.contains(kind(for: photo))
     }
 
     // MARK: Lifecycle
@@ -730,13 +767,10 @@ public final class ReaderComposition: ObservableObject {
         try await updatePreview { try preferences.setMaximumBytesStored(kind, bytes) }
     }
 
-    /// True while the Comments plugin's nodes are placed on this Mac, loaded or not, as build 44 showed its commands
+    /// True while a plugin placed on this Mac declares comments, loaded or not, as build 44 showed the commands
     /// whenever the plugin was on: Add Comment is then offered, and enabled once a comment can be added. Before the
-    /// reader has set its tree, as the tree it would set places them.
-    public var offersComments: Bool {
-        guard started else { return tree(preferences.store.value).pluginPlacements.isActive(ReaderPlugins.comments, in: nil) }
-        return runtime.mounts(ReaderPlugins.comments, in: nil)
-    }
+    /// reader has set its tree, as the tree it would set declares.
+    public var offersComments: Bool { declarations().declares(ReaderDeclarations.Comments.self) }
 
     private func identity(_ photo: PhotoItem, feature: String, kind: String) -> String {
         let id = mount.id((photo.remote == nil ? "" : "remote/") + feature)
@@ -749,7 +783,7 @@ public final class ReaderComposition: ObservableObject {
     /// a plugin leaves any other file as it is.
     public func settingsID(for photo: PhotoItem) -> String {
         let kind = self.kind(for: photo)
-        let rendering = structuredPlugin(for: photo).map { ":\(runs($0, remote: photo.remote != nil))" } ?? ""
+        let rendering = self.rendering(photo).map { ":\($0)" } ?? ""
         return identity(photo, feature: "preview.\(kind)", kind: kind) + rendering
     }
 

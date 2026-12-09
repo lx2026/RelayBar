@@ -11,17 +11,23 @@ public enum PaperAppearance {
         group: "Appearance"
     )
 
-    /// Paper where the tree mounts the plugin's nodes outside every realm, standard otherwise.
-    public static func form(_ placements: [PluginPlacement]) -> HouseForm {
-        placements.isActive(plugin, in: nil) ? .paper : .standard
+    /// The form a place draws in, declared where the plugin is placed: known when the tree is planned.
+    public enum Form: DeclarationKey { public typealias Value = HouseForm }
+
+    /// The form a place's declarations give: paper where a plugin placed there declares it, standard otherwise.
+    public static func form(_ declarations: PlaceDeclarations) -> HouseForm {
+        declarations.values(Form.self).first ?? .standard
     }
+
+    /// The form outside every realm, as the tree places the plugin.
+    public static func form(_ placements: [PluginPlacement]) -> HouseForm { form(placements.declarations(in: nil)) }
 
     /// The app's Paper Appearance in its tree: `paper-appearance`, drawing paper while the plugin is on and, as its
     /// fallback, standard colours while it is off. The node applies the palette when it loads, so a switch redraws
     /// every window once the tree has changed.
     @MainActor
     public static func node(enabled: Bool) -> FeatureNode {
-        .plugin(plugin, enabled: enabled) {
+        .plugin(plugin, enabled: enabled, declares: [.declare(Form.self, .paper)]) {
             FeatureNode("paper-appearance") { PaperAppearanceFeature(form: .paper, appliesPalette: true) }
         } fallback: {
             FeatureNode("paper-appearance") { PaperAppearanceFeature(form: .standard, appliesPalette: true) }
@@ -32,7 +38,7 @@ public enum PaperAppearance {
     /// palette is left alone.
     @MainActor
     public static func hostNode(enabled: Bool) -> FeatureNode {
-        .plugin(plugin, enabled: enabled) {
+        .plugin(plugin, enabled: enabled, declares: [.declare(Form.self, .paper)]) {
             FeatureNode("paper-appearance") { PaperAppearanceFeature(form: .paper, appliesPalette: false) }
         }
     }

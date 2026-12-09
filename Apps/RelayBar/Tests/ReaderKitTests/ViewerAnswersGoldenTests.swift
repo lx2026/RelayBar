@@ -2,6 +2,7 @@ import AssetGrouping
 import Composition
 import Foundation
 import PreviewSupport
+import ReaderCore
 import RemoteFileProtocol
 import XCTest
 @testable import ReaderKit
@@ -23,7 +24,7 @@ final class ViewerAnswersGoldenTests: XCTestCase {
   static var extensions: [String] {
     let known = PreviewFileTypes.markdown.union(PreviewFileTypes.html).union(PreviewFileTypes.json)
       .union(PreviewFileTypes.notebook).union(PreviewFileTypes.table).union(PreviewFileTypes.text)
-      .union(PreviewFileTypes.video).union(PreviewFileTypes.pdf).union(BuiltInKinds.images(extended: true))
+      .union(PreviewFileTypes.video).union(PreviewFileTypes.pdf).union(BuiltInKinds.catalog.extensions(of: "image", additionIsOn: { _ in true }))
     return known.union(["", "ipynb", "csv", "tsv", "xyz", "out"]).sorted() + ["JPG", "Md", "PDF"]
   }
 
@@ -69,6 +70,10 @@ final class ViewerAnswersGoldenTests: XCTestCase {
   }
 
   /// What a file of `ext` is, whatever the settings: its format, viewer, words and pictures.
+  /// What the reader's own plugins declare for files on this Mac, read from the tree before anything runs.
+  static let placed = ReaderComposition(preferencesURL: FileManager.default.temporaryDirectory
+    .appendingPathComponent("golden-placed-\(UUID()).json")).declarations()
+
   static func fixedAnswers(_ ext: String) -> [String: Any] {
     let local = photo(ext, place: .local)
     let format = local.format
@@ -93,12 +98,12 @@ final class ViewerAnswersGoldenTests: XCTestCase {
       "refreshReloadsPage": LibraryStore.refreshReloadsPage(local),
       "keysByContent": RelayRemoteClient.keysByContent(local),
       "hostTakesComments": PreviewFileTypes.commentDocuments.contains(ext.lowercased()),
-      "pairsAsMedia": AssetCompanionNames.isMedia(name(ext), extendedImages: true),
-      "pairsAsMediaWithoutMoreImages": AssetCompanionNames.isMedia(name(ext), extendedImages: false),
+      "pairsAsMedia": AssetCompanionNames.isMedia(name(ext), media: BuiltInKinds.catalog.mediaExtensions(additionIsOn: { _ in true })),
+      "pairsAsMediaWithoutMoreImages": AssetCompanionNames.isMedia(
+        name(ext), media: BuiltInKinds.catalog.mediaExtensions(additionIsOn: { _ in false })),
       "hostOriginalLimit": PreviewLimits.original(named: name(ext)),
       "settingsKinds": ReaderComposition.descriptors.filter { $0.extensions.contains(ext.lowercased()) }.map(\.id),
-      "structuredPlugin": ReaderComposition.structuredPlugins.first { $0.extensions.contains(ext.lowercased()) }?.plugin.id
-        ?? NSNull()
+      "structuredPlugin": placed.declaring(ReaderDeclarations.Rendered.self, ext.lowercased())?.id ?? NSNull()
     ]
     for place in Place.allCases {
       row["missingPictureSymbol.\(place.rawValue)"] = ReaderComposition.missingPictureSymbol(photo(ext, place: place))

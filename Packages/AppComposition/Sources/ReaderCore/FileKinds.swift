@@ -1,3 +1,4 @@
+import Composition
 import Foundation
 import PreviewSupport
 
@@ -107,6 +108,10 @@ extension KindAddition {
     /// and the host helper read it from there.
     public static let moreImages = KindAddition(
         id: PreviewPlugins.moreImages.id, kind: "image", extensions: ["bmp", "gif", "heic", "heif", "tif", "tiff", "webp"])
+
+    /// Every kind addition the apps ship, for what groups files the same way whatever a place's plugins are: archives
+    /// written by earlier builds, exports and a host's listing.
+    public static let shipped: [KindAddition] = [moreImages]
 }
 
 /// Everything a listed file asks of its kind, worked out once per kind and per addition when the catalog is built, so
@@ -142,6 +147,10 @@ public final class KindFacts: Hashable, Sendable, CustomStringConvertible {
 public final class KindCatalog: Sendable {
     public let definitions: [FileKindDefinition]
     public let additions: [KindAddition]
+    /// The additions and kinds a plugin switches: each is on in a place only while a plugin placed there declares it
+    /// (`PlaceKinds`). Every other one is built in and always on.
+    public let switchableAdditions: Set<String>
+    public let switchableKinds: Set<FileKindID>
     /// The extensions the additions under the switch `id` give, which a place reads as its own while that switch is on.
     /// A switch no addition answers to is a mistake, not an empty list: the plugin would turn on and add nothing.
     public func extensions(addedBy id: String) throws -> Set<String> {
@@ -160,11 +169,14 @@ public final class KindCatalog: Sendable {
 
     /// The first kind to claim an extension keeps it; an addition claims only an extension no kind claims. A catalog
     /// always has a `file` kind; one is made if none is given.
-    public init(_ definitions: [FileKindDefinition], additions: [KindAddition] = []) {
+    public init(_ definitions: [FileKindDefinition], additions: [KindAddition] = [],
+                switchableAdditions: Set<String> = [], switchableKinds: Set<FileKindID> = []) {
         let file = definitions.first { $0.id == .file } ?? KindCatalog.defaultFile
         let ordered = definitions.filter { $0.id != .file } + [file]
         self.definitions = ordered
         self.additions = additions
+        self.switchableAdditions = switchableAdditions
+        self.switchableKinds = switchableKinds
         var facts: [FileKindID: KindFacts] = [:], plain: [String: KindFacts] = [:]
         for definition in ordered where facts[definition.id] == nil {
             let made = KindFacts(definition, addition: nil)
@@ -184,7 +196,10 @@ public final class KindCatalog: Sendable {
 
     /// The catalog of every kind and addition of `extensions`, in order.
     public convenience init(extensions: [ReaderExtension]) {
-        self.init(extensions.flatMap(\.kinds), additions: extensions.flatMap(\.additions))
+        let switched = extensions.filter { $0.plugin != nil }
+        self.init(extensions.flatMap(\.kinds), additions: extensions.flatMap(\.additions),
+                  switchableAdditions: Set(switched.flatMap(\.additions).map(\.id)),
+                  switchableKinds: Set(switched.flatMap(\.kinds).map(\.id)))
     }
 
     /// What a file with this extension is listed as, with every addition; `file` when nothing claims it.
@@ -277,4 +292,62 @@ public final class KindCatalog: Sendable {
     public static let defaultFile = FileKindDefinition(
         id: .file, extensions: [], viewer: "page", title: "Other files", typeName: { _ in "File" },
         words: { "\($0) file" }, symbol: "doc", listGlyph: "doc", group: .other)
+}
+
+/// What the reader's plugins declare about kinds in a place, known the moment the tree is planned
+/// (`PluginDeclaration`). The tree declares an extension's own with `[ReaderPlugin].declarations(of:)`.
+public enum ReaderDeclarations {
+    /// A kind addition that is on in the place, by its id.
+    public enum KindAdditions: DeclarationKey { public typealias Value = String }
+    /// A kind a plugin brings, whose viewer is on in the place.
+    public enum Kinds: DeclarationKey { public typealias Value = FileKindID }
+    /// An extension a plugin renders in the place rather than reading it as text (the Mac's Notebook and Table
+    /// Preview).
+    public enum Rendered: DeclarationKey { public typealias Value = String }
+    /// Comments are offered on the place's documents.
+    public enum Comments: DeclarationKey { public typealias Value = Bool }
+}
+
+/// The kinds of one place: the catalog of the plugins the app mounts, with each switchable addition and kind on only
+/// while a plugin placed there declares it. What a list asks, "what kind is this file", on its first paint.
+public struct PlaceKinds: Sendable, Equatable {
+    public let catalog: KindCatalog
+    public let additionsOn: Set<String>
+    public let kindsOn: Set<FileKindID>
+
+    /// The place's kinds as its declarations say.
+    public init(_ catalog: KindCatalog, _ declarations: PlaceDeclarations) {
+        self.catalog = catalog
+        additionsOn = Set(declarations.values(ReaderDeclarations.KindAdditions.self))
+        kindsOn = Set(declarations.values(ReaderDeclarations.Kinds.self))
+    }
+
+    /// Every addition and kind on: what a file is listed as before anything is switched.
+    public static func all(_ catalog: KindCatalog) -> PlaceKinds {
+        PlaceKinds(catalog, additionsOn: catalog.switchableAdditions, kindsOn: catalog.switchableKinds)
+    }
+
+    /// The place's kinds from the additions and kinds declared there, as a feature reads them.
+    public init(_ catalog: KindCatalog, additionsOn: Set<String>, kindsOn: Set<FileKindID>) {
+        self.catalog = catalog; self.additionsOn = additionsOn; self.kindsOn = kindsOn
+    }
+
+    public func additionIsOn(_ id: String) -> Bool { !catalog.switchableAdditions.contains(id) || additionsOn.contains(id) }
+    public func kindIsOn(_ id: FileKindID) -> Bool { !catalog.switchableKinds.contains(id) || kindsOn.contains(id) }
+
+    /// What a file of this name is shown as here: listed with every addition, then shown as the kind its extension has
+    /// without an addition that is off.
+    public func facts(forName name: String) -> KindFacts {
+        catalog.resolve(catalog.facts(forName: name), additionIsOn: additionIsOn)
+    }
+
+    /// A kind's extensions with the additions on here.
+    public func extensions(of kind: FileKindID) -> Set<String> { catalog.extensions(of: kind, additionIsOn: additionIsOn) }
+
+    /// The extensions of the kinds that own companions, with the additions on here.
+    public var mediaExtensions: Set<String> { catalog.mediaExtensions(additionIsOn: additionIsOn) }
+
+    public static func == (a: PlaceKinds, b: PlaceKinds) -> Bool {
+        a.catalog === b.catalog && a.additionsOn == b.additionsOn && a.kindsOn == b.kindsOn
+    }
 }

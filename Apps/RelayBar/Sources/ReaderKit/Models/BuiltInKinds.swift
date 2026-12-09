@@ -106,10 +106,6 @@ public enum BuiltInKinds {
     /// Every built-in kind and addition, as the reader's own plugins declare them. The reader asks the catalog of the
     /// plugins it was given (`ReaderComposition.kinds`); this one answers only for the built-in names of `PhotoFormat`.
     public static let catalog = KindCatalog(extensions: extensions)
-    /// The image kind's extensions as the catalog gives them, with More Image Formats' addition and without it.
-    private static let allImages = catalog.extensions(of: "image", additionIsOn: { _ in true })
-    private static let plainImages = catalog.extensions(of: "image", additionIsOn: { _ in false })
-    public static func images(extended: Bool) -> Set<String> { extended ? allImages : plainImages }
 
     /// The viewer that shows a kind; the page for a kind no viewer names.
     public static func viewer(for kind: FileKindID) -> FileViewerDefinition {

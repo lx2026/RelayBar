@@ -37,7 +37,8 @@ final class TestPluginMountTests: XCTestCase {
 
   func testAFileOfATestOnlyPluginsKindIsListedAsThatKind() async throws {
     let name = "notes." + SampleKindPlugin.ext
-    let files = [name: Data("sample".utf8), "plain.txt": Data("text".utf8)]
+    let added = "picture." + SampleKindPlugin.addedExt
+    let files = [name: Data("sample".utf8), "plain.txt": Data("text".utf8), added: Data("picture".utf8)]
     let store = try await openLibrary(plugins: BuiltInKinds.plugins + [SampleKindPlugin.plugin], files: files)
     try await waitUntil(seconds: 10) { store.photos.contains { $0.name == name } }
     let file = try XCTUnwrap(store.photos.first { $0.name == name })
@@ -48,6 +49,9 @@ final class TestPluginMountTests: XCTestCase {
     XCTAssertEqual(file.facts.listGlyph, "testtube.2")
     XCTAssertTrue(FileTypeFilter.documents.includes(file))
     XCTAssertEqual(store.previews.kinds.kind(forExtension: SampleKindPlugin.ext), SampleKindPlugin.kind.id)
+    // The plugin's addition to the image kind lists its file as an image in the folder's rows.
+    try await waitUntil(seconds: 10) { store.photos.contains { $0.name == added } }
+    XCTAssertEqual(store.photos.first { $0.name == added }?.kind, "image")
 
     // Opening it: the stage still chooses among its own four viewers, so the plugin's viewer is not the one shown.
     store.showFile(file)

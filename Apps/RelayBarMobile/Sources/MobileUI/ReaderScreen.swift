@@ -511,8 +511,9 @@ struct ReaderScreen: View {
     }
     .onChange(of: error) { if !error.isEmpty { contentSwap.ready() } }
     .onAppear { if snapshot || galleryImage != nil { contentSwap.ready() } }
-    .onReceive(core.mounted.$placements) { _ in
-      let next = core.mounted.active(for: profile)
+    // The placements a published value sends, before it is stored.
+    .onReceive(core.runtime.$placements) { placements in
+      let next = MobileComposition.mounted(placements, host: profile)
       if next != mountedPlugins { mountedPlugins = next }
     }
     .task(id: phase) {
@@ -560,11 +561,11 @@ struct ReaderScreen: View {
     .task(id: files.generation) {
       guard let service = files.value else { return }
       if let rows = try? await service.list((path as NSString).deletingLastPathComponent) {
-        let extended = reader.value?.extendedImages ?? false
+        let kinds = core.placeKinds(for: profile)
         let order = profiles.value.folderOrder?[profile.id] ?? .modified
-        position = imagePosition(path, rows: rows, extended: extended, order: order)
+        position = imagePosition(path, rows: rows, kinds: kinds, order: order)
         let parent = (path as NSString).deletingLastPathComponent as NSString
-        siblings = sortedFolderFiles(groupedRows(rows, extendedImages: extended), order: order)
+        siblings = sortedFolderFiles(groupedRows(rows, kinds: kinds), order: order)
         .filter { !$0.stamp.directory && !$0.name.hasPrefix(".") }.map {
           parent.appendingPathComponent($0.name)
         }

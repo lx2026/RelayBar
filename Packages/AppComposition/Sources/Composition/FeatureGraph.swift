@@ -161,8 +161,11 @@ extension FeatureGraph {
     /// of anything it offers, required or optional, transitively, in tree order and without `id` itself; then the
     /// collectors that would lose an entry one of them gave. A collector stays loaded, so nothing is followed past it.
     static func dependents(of id: String, order: [String], plans: [String: FeatureRuntime.Plan],
-                           providers: [FeatureRuntime.SlotID: String], collectors: Bool = false) -> [String] {
-        guard plans[id] != nil else { return [] }
+                           providers: [FeatureRuntime.SlotID: String], collectors: Bool = false,
+                           declares: (String) -> Set<ObjectIdentifier> = { _ in [] }) -> [String] {
+        guard let removedPlan = plans[id] else { return [] }
+        // A feature that reads what the removed node's plugin declares in its realm reloads with it.
+        let keys = declares(id)
         var removed: Set<String> = [id]
         var changed = true
         while changed {
@@ -173,7 +176,8 @@ extension FeatureGraph {
                 let starved = (plan.needs + plan.optionals).contains { need in
                     providers[need.slot].map { removed.contains($0) } ?? false
                 }
-                if orphaned || starved {
+                let rereads = !keys.isEmpty && plan.realm == removedPlan.realm && !keys.isDisjoint(with: plan.declared)
+                if orphaned || starved || rereads {
                     removed.insert(other)
                     changed = true
                 }
