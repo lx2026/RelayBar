@@ -165,3 +165,69 @@ Branch `fix/item-118-review`, from `a508ca2`, 2026-12-08, one commit per item. T
 - The capsule's fade with motion on and under Reduce Motion was not pictured frame by frame.
 - Cancellation of a local read is shown between 1 MiB pieces in a cancelled task, not by leaving a file in the window mid-read.
 - A host's PDF through the real broker and a live host.
+
+## Second review
+
+Branch `fix/item-118-review-2`, from `0427e8b`, 2026-12-08, one commit per item. A second reading of `a508ca2..0427e8b`; the reviewer read the code and ran nothing. The same rules as above: everything ran off screen on this Mac, only loopback test servers, no device, simulator, real host, panel, URL or other app; nothing installed, notarized or published, no build number raised, and the installed app's interface check not run. Where a test could show a finding it was written first and seen to fail on the code before the fix.
+
+| Commit | Item |
+|---|---|
+| `2504714` | 1. Mobile start-up clean-up of temporary files |
+| `5ec30ed` | 2. A load cut short lets go of the PDF before |
+| `ad8a762` | 3. Find marks matches in small slices |
+| `2299bfe` | 4. Return while a search runs; page text kept |
+| `ff2c930` | 5. Both PDF reads open the file as the Markdown read does |
+| `aa21e31` | 6. Refresh and Retry for a failed local PDF |
+| `c0652c9` | 7. Never a picture of a PDF that was not seen |
+| `17a775f` | 8. Scrollers always shown |
+| `9241c13` | 9. Mobile PDFs over 64 MiB not fetched again |
+| `b797f82` | 10. iOS long press on a link |
+| `f79893c` | 11. iOS draw wait |
+| this commit | This section |
+
+**1. Clean-up deletes the wrong folder.** Held. The writer put a large file's temporary copy in `<cache>/transient`; the start-up clean-up removed `<cache's parent>/transient`, a folder outside the feature, and never the leftovers. Both now use one `transientFolder`, inside the folder the cache is given. The test did not catch it because it computed its path from the same wrong base; it now loads a file through the cache's own writer, finds the folder it wrote to, leaves a file there and one in a `transient` folder beside the cache, and checks that only the first is cleared. Seen to fail before the fix on both counts. Test: `aTemporaryFileLeftBehindIsClearedWhenTheCacheOpens`.
+
+**2. A load cut short keeps the PDF before.** Held. Every way out of a load, done, failed or cut short, now closes the session before once its pages leave the view, and a session whose pages are not in the view; the one in the view is kept. Test: `testALoadCutShortLetsGoOfEveryPDFNoLongerOnShow` counts the registry's open sessions (`FilePreviewRegistry.openSessions`) after A → B left during its draw wait → C (1 open) and A → B → a Markdown file (0); it saw 2 open before the fix. A second leak the test found on the way: a load cancelled before its read returned, after the PDF before had left the view, also kept that session; the same rule closes it.
+
+**3. Find blocks the main thread.** Held: the 250-match slices could take one match on each of 250 pages, each a first read of that page's text by PDFKit on the main thread. Marking now takes one page, and at most 100 of its matches, per turn of the main actor. The bound: a slice's cost is that first page read, measured here at about 1 ms median and 1.5 ms at most for a full page of the 400-page fixture (460 slices); 100 selections on a page already read add little, and 100 keeps a page of thousands of matches to a few dozen turns. Test: `testMarkingMatchesTakesASmallBoundedSliceOfTheMainActorAtATime` for a query once per page (400), once in the document (1) and past the limit (5,000), asserting each slice's pages and matches and that a main-actor ticker ran between every two slices; no wall time. Seen to fail before (249 pages in one slice).
+
+**4. Return during a search.** Held in both apps. RelayBar's bar clears the count when the query changes (the page viewer does the same), so a PDF's marks of the query before are now taken off as its search starts. A step asked for while the search runs waits and is answered when it does: Return to the first match, Shift-Return to the last, with the count. Page text read is kept for the next query on the same document, also when the next keystroke cancelled the query that read it, up to 16 Mi UTF-16 units (32 MiB), beyond which pages are read again by each search; it goes with the document. On mobile the same, and the bar no longer says "No matches" while a search runs (for a page this was a flash between keystroke and answer); the arrows stay enabled meanwhile, as RelayBar's do. Tests: `testAStepAskedForWhileTheSearchRunsIsAppliedWhenItAnswers` and `testPageTextReadForOneQueryIsKeptForTheNext` (shared), `testReturnWhileAPDFSearchRunsGoesToTheFirstMatchAndCounts` (RelayBar's bar), `aStepWhileAPDFSearchRunsGoesToTheFirstMatchAndCounts` (mobile). The shared and mobile step tests were seen to fail on the old step. The marks are cleared only when there are marks, so the existing contract test's sequence of shown marks is unchanged.
+
+**5. PDF reads by path.** Held for both. `DocumentResources.descriptor`, the Markdown read's own opener (each component `O_NOFOLLOW`, the file `O_NONBLOCK`, then a regular-file check on the descriptor), now opens the viewer's read and file search's read; PDFKit gets the bytes. A host's PDF in the session's cache is opened the same way by its own name. File search keeps its comparison with the listing first. Test: `testBothPDFReadsOpenTheFileAsTheMarkdownReadDoes`, a symbolic link at the file's name, one in a parent folder and a FIFO, each refused by both reads with the Markdown read's own message, and no read blocks (a guard opens the FIFO for writing after 10 s so a block fails the test rather than hanging it). Before the fix both links were followed and both reads blocked on the FIFO. Not in the item and left as it was: a tile's first page is still drawn from the path, by the same code path an image's thumbnail takes.
+
+**6. Refresh and a failed local PDF.** Held. Refresh, and any new reading of the folder, now tries a PDF that failed again, as does a change to the file; a PDF on show that has not changed is still not read again. The page viewer offers Retry for any document that failed, local or not, so a local PDF now has Retry too (beside it, Open in Default App is no longer the prominent button). The mobile reader offers Retry for no kind of file, so it gets none; the parity row says so. Test: `testRefreshTriesAFailedLocalPDFAgain` (a file made unreadable, then readable with its date and size unchanged, then Refresh). Seen to fail before.
+
+**7. A picture of a PDF never seen.** Held for both. A PDF left while the picture of the one before still covered it is not pictured: the picture held stays the one before, and the window's picture on leaving the PDF viewer (`FileView.pdfPages`) leaves the covered pages out, so the window's own drawing, which holds that picture, is what it takes. Test: `testAPDFLeftWhileTheOneBeforeWasHeldOverItIsNeverPictured` (A, then B held under A's picture with long waits so the outcome does not depend on timing, then C). Seen to fail before.
+
+**8. Scrollers always shown.** Settled by a test, partly as read. PDFKit's scroll view (`PDFScrollView`) shows `autohidesScrollers` false, yet hides its vertical scroller itself while the pages fit, and it magnifies its document view rather than resizing it. With scrollers always shown, a one-page PDF at 600 points wide flipped between two fits (583 and 600 points) and the scroller at every layout for heights from 724 to about 814 points. It is not a loop that runs by itself: at a fixed height, with nothing else laying the view out, it rests (observed over 0.5 s); but every layout in that band, as during a resize, flips it. The column's width is now taken less a scroller whenever scrollers are always shown. Test: `testAnAlwaysShownScrollerNeverMakesTheFitFlipBackAndForth` sweeps 700 to 900 points in 1-point steps with three forced layouts each: the fit holds, nothing is fitted again, and pages taller than the view always have their scroller. Before: 180 failures. With overlay scrollers, the default, nothing changes.
+
+**9. Mobile PDFs over 64 MiB.** Held. When the host connection is lost and comes back, and when the app goes to the background (the host session's demand is dropped there) and returns, the reader service is withdrawn and published again; the reader screen's task is keyed on it and opens its file again, which for a PDF over 64 MiB read the whole file again. The screen now hands back the bytes it shows; while the file's date and size are unchanged they are used again with a single `stat`. Test: in `aHostsPDFOpensFindsAndOpensOfflineAndOneOverTheLimitIsNotRead`, a reconnect (`lost` then `ready`) makes the reader again; reopening with the bytes on show reads nothing more, reopening without them reads it again. Under memory pressure: the bytes are the mapped pages of a removed file, clean and file-backed, so the system can drop them and read them back from that file; its disk space stays taken until the screen closes. If the app is ended in the background, nothing is kept and the file is fetched when it is opened again. The screen's handing back was built for the iOS SDK and not run.
+
+**10. iOS long press.** Made to hold for pages made later, and harmless if the recognizer is not found. The iOS 27.2 SDK headers say `PDFView` is a `UIGestureRecognizerDelegate` and post `PDFViewVisiblePagesChanged` when a page scrolls into sight. The view now switches off the named recognizer again on that notification as well as on layout, and refuses any long press that would start on a link in `gestureRecognizerShouldBegin`, the selector both a recognizer's view and its delegate are asked by, whatever the recognizer is named. Whether a point is on a link is shared (`PDFReading.isLink`) and tested on the Mac: `testALinkIsFoundWhereItIsOnThePage`. Unproven without a device: that PDFKit's recognizers ask this view (as their view or their delegate), that the notification comes as each page's view is made, what the long press showed, and that the name still matches.
+
+**11. iOS draw wait.** On the Mac the arriving PDF's pages are opaque under the picture of the one before, so PDFKit draws them, observed through `ReportingPage`. On iPad the arriving page is held inside `HeldSwap` at opacity 0; a layer at 0 is not rendered, and whether iOS PDFKit draws tiles for it cannot be known without a device. A PDF is now held at an opacity too faint to see (0.0015, under half a level of an 8-bit channel at any contrast) rather than 0, so it is rendered and drawn during the wait; every other kind is held as before. The wait stays at most the spinner's 0.3 s. Test: `testAPageThatMustDrawIsHeldTooFaintToSee` (the opacity rule). Unproven without a device: that iOS PDFKit draws a page through `PDFPage.draw(with:to:)`, so the wait can end early; that a faint layer is drawn; and so that no blank frame shows after the wait. iPhone has no held swap; the PDF shows at once.
+
+**Found clean by the second review, read and not run** (each from the review's reading; this branch did not re-run them):
+- The search was found to use its own copy of the document.
+- Superseded queries were found never to answer.
+- Stepping after a reload was found to keep the match.
+- The chunked read's handle and cap were found sound.
+- The bounded draw wait was found to end at its bound.
+- The page capsule was found sound.
+- Late parse results on mobile were found to be dropped.
+- The unlinked memory-mapped file on iOS was found sound.
+- The untrusted-action fixes were found sound.
+- The search-text and thumbnail cache keys were found sound.
+
+**Pictures.** RelayBar's PDF pictures were retaken (`testPictureAPDF`); `relaybar-locked-*` and `relaybar-over-limit-*` now show Retry beside Open in Default App, which is no longer the prominent button (item 6), and replace the earlier ones. Looked at: `relaybar-locked-light`.
+
+**No regression.** Before (`0427e8b`, in a temporary worktree) and after: RelayBar's `testPictureEachViewer` (20 pictures: Markdown, image, video and the other kinds, light and dark) and the mobile gallery's `Document`, `Image`, `VideoDownload`, `PadReader`, `PadImage`, `PadVideoDownload`, light and dark (12). All 32 pairs are identical byte for byte. Looked at: mobile `PadReader-light`.
+
+**Checks.** `./scripts/test.sh all` passes with warnings as errors: the scripts' own 21; RelayTransport 48; AppComposition 205 (MarkdownRendering 59, DocumentReview 40, Composition 106); RelayBar 906 (RelayBarTests 422, ReaderKitTests 484); mobile 110 (6 XCTest, 104 Swift Testing) and WebViewCheck. Skipped tests are the opt-in picture, live-host and performance tests. The first full run failed to build one new test under warnings as errors (a variable captured by a sendable closure); fixed in the item 3 commit, and the second run passed. `./scripts/test.sh parity`: 60 ledger rows, 0 to fix. The mobile app builds for the iOS SDK without signing. `git diff --check` is clean.
+
+**Still open or unproven.**
+- Nothing was observed in the installed app or on a device; no real click, key, scroll, long press or resize.
+- iOS (items 10 and 11): whether PDFKit's recognizers ask the view, whether the visible-pages notification comes as each page's view is made, what the long press showed, whether a page held faintly is drawn and whether that drawing is reported, so whether a blank frame can still follow the 0.3 s wait.
+- Item 9's handing back of bytes on the reader screen was built for the iOS SDK and not run; the reconnect is shown at the reader's level in a test.
+- Item 8 was shown with scrollers set to always shown on the scroll view in a hidden window, not through System Settings.
+- A tile's first page of a local PDF is still drawn from its path, as an image's thumbnail is (outside item 5).
