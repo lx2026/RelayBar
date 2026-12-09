@@ -29,7 +29,7 @@ Branch `feat/pdf-viewer`, from `56cacf7`, 2026-12-08. Everything ran off screen 
 
 **8. Records.** Row 8.7 of `reader-behaviours.md` (Chosen, Unproven); a PDFs table of seven rows in `ux-parity.md`; `reader.md`, `mobile-app.md` and `security-boundaries.md`.
 
-**Links.** Both apps take a clicked link as a link in a host's page (`testAPDFsLinksGoNoFurtherThanAHostPagesLinks`, mobile `aLinkInAPDFIsTakenAsALinkInAHostsPage`).
+**Links.** Both apps take a clicked link as a link in a host's page: an HTTP, HTTPS or email link opens at once in the system's app, without asking, and any other is refused with the reader's notice (`testAPDFsLinksGoNoFurtherThanAHostPagesLinks`, mobile `aLinkInAPDFIsTakenAsALinkInAHostsPage`).
 
 **Preferences.** A preference document in the shape the build before writes loads unchanged, with PDF on (`testAPreferenceDocumentFromTheBuildBeforeLoadsWithPDFOn`).
 

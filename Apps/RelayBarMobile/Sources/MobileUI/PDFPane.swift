@@ -109,6 +109,17 @@ struct PDFPane: View {
       override func layoutSubviews() {
         super.layoutSubviews()
         fitToWidth()
+        Self.quietenLongPress(in: self)
+      }
+
+      /// PDFKit on iOS has a long press of its own on a page's annotations, links among them
+      /// (`_PDFKitGestureNameAnnotationLongPress`), which does not go through the delegate a tap does. A PDF from a host
+      /// is untrusted, so the press is switched off wherever PDFKit adds it; a tap on a link still reaches `Links`.
+      static func quietenLongPress(in view: UIView) {
+        for recognizer in view.gestureRecognizers ?? [] where recognizer.isEnabled {
+          if recognizer.name?.contains("AnnotationLongPress") == true { recognizer.isEnabled = false }
+        }
+        for child in view.subviews { quietenLongPress(in: child) }
       }
 
       private func fitToWidth() {

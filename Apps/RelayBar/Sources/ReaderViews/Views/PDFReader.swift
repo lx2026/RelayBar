@@ -362,7 +362,8 @@ final class ReaderPDFView: PDFView {
 }
 
 /// What a clicked link in a PDF does: a web or email link goes to the system, as a clicked link in a host's page does,
-/// and any other is refused with the reader's notice. PDFKit asks before following any link that leaves the document.
+/// at once, without asking, and any other is refused with the reader's notice. PDFKit hands this delegate every link
+/// that leaves the document in place of opening it.
 final class PDFLinkPolicy: NSObject, PDFViewDelegate {
   var refuse: (String) -> Void = { _ in }
   func pdfViewWillClick(onLink sender: PDFView, with url: URL) {

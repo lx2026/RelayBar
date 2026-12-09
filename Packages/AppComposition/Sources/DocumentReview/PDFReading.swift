@@ -30,8 +30,9 @@ public enum PDFReadingFailure: Error, Equatable, LocalizedError, Sendable {
 
 /// A PDF read for RelayBar's reader and the mobile reader, on PDFKit, the same on both platforms: its pages, outline,
 /// a page's text, the first page as a picture, and find. A PDF from a host is untrusted, so opening one takes away
-/// every action but a jump within the document and a web link (which each app asks about before following), and
-/// makes form fields read-only. Not tied to a thread: one instance is used from one thread at a time.
+/// every action but a jump within the document and a link to an address, and makes form fields read-only. Each app
+/// takes a clicked link as a link in a host's page: an HTTP, HTTPS or email link opens at once in the system's app,
+/// without asking, and any other is refused with a notice. Not tied to a thread: one instance is used from one thread at a time.
 public final class PDFReading {
   /// At most this many outline rows are read, and no deeper than `outlineDepth`.
   public static let outlineLimit = 2_000
@@ -174,8 +175,8 @@ public final class PDFReading {
 
   // MARK: Untrusted content
 
-  /// Leaves a link within the document and a web link, which each app asks about before following; turns a link to
-  /// another file into a plain link the app refuses or asks about; drops every other action (named actions other than
+  /// Leaves a link within the document and a link to an address, which each app opens at once only for HTTP, HTTPS and
+  /// email; turns a link to another file into a plain link, which each app refuses; drops every other action (named actions other than
   /// moving between pages, form resets, launching, scripts); and makes every form field read-only.
   static func neutralize(_ document: PDFDocument) {
     let moves: Set<PDFActionNamedName> = [.nextPage, .previousPage, .firstPage, .lastPage, .goBack, .goForward]
