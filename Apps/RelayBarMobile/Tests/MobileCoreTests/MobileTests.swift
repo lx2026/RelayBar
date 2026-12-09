@@ -351,11 +351,11 @@ private struct FakeConnection: HostConnection {
   #expect(try Data(contentsOf: url) == future)
 }
 
-@Test func schemeServesDocumentAndAssets() async throws {
+@Test @MainActor func schemeServesDocumentAndAssets() async throws {
   let host = try DemoHost()
-  let scheme = DocumentScheme(path: DemoHost.folder + "/notes/comparison.md")
-  let (main, data) = try await scheme.response(
-    for: scheme.mainURL, html: "<article>Test</article>", files: host)
+  let page = DocumentSchemeHandler(path: DemoHost.folder + "/notes/comparison.md", html: "<article>Test</article>", files: host)
+  let scheme = page.scheme
+  let (main, data) = try #require(try await page.answer(URLRequest(url: scheme.mainURL)))
   #expect(
     main.mimeType == "text/html"
       && String(decoding: data, as: UTF8.self) == "<article>Test</article>")
@@ -364,12 +364,12 @@ private struct FakeConnection: HostConnection {
     ("../notes.txt", "text/plain"),
   ] {
     let url = try #require(URL(string: relative, relativeTo: scheme.mainURL)?.absoluteURL)
-    let (response, bytes) = try await scheme.response(for: url, html: "", files: host)
+    let (response, bytes) = try #require(try await page.answer(URLRequest(url: url)))
     #expect(response.mimeType == mime && !bytes.isEmpty)
   }
   let foreign = try #require(URL(string: "https://example.invalid/report.md"))
   await #expect(throws: URLError.self) {
-    try await scheme.response(for: foreign, html: "", files: host)
+    try await page.answer(URLRequest(url: foreign))
   }
   await #expect(throws: (any Error).self) {
     try await AssetFolder(document: "/doc.md", files: host).read(relative: "../report.md")
@@ -556,16 +556,16 @@ private struct FakeConnection: HostConnection {
   )
 }
 
-@Test func htmlAssetsStayInResolvedDocumentFolder() async throws {
+@Test @MainActor func htmlAssetsStayInResolvedDocumentFolder() async throws {
   let files = FakeFiles()
-  let page = DocumentScheme(path: "/notes/report.html", folderOnly: true)
-  let good = try #require(URL(string: "art.png", relativeTo: page.mainURL)?.absoluteURL)
-  _ = try await page.response(for: good, html: "", files: files)
-  _ = try await page.response(for: good, html: "", files: files)
+  let page = DocumentSchemeHandler(path: "/notes/report.html", html: "", files: files, folderOnly: true)
+  let good = try #require(URL(string: "art.png", relativeTo: page.scheme.mainURL)?.absoluteURL)
+  _ = try await page.answer(URLRequest(url: good))
+  _ = try await page.answer(URLRequest(url: good))
   for target in ["link.png", "../other.png"] {
-    let url = try #require(URL(string: target, relativeTo: page.mainURL)?.absoluteURL)
+    let url = try #require(URL(string: target, relativeTo: page.scheme.mainURL)?.absoluteURL)
     await #expect(throws: URLError.self) {
-      try await page.response(for: url, html: "", files: files)
+      try await page.answer(URLRequest(url: url))
     }
   }
   #expect(await files.reads == 1)
@@ -653,4 +653,30 @@ private struct FakeConnection: HostConnection {
   #expect(entries.first?.place.directory == true)
   #expect(entries.last?.place.directory == false)
   #expect(entries.contains { $0.place.path == DemoHost.report })
+}
+
+/// The mobile reader's scheme, byte for byte: no headers, the HTML page's content security policy in the page, and
+/// the budget an HTML page is held to; a Markdown page's pictures have none, as before the budget was shared.
+@Test @MainActor func theMobileSchemeKeepsItsPolicyAndPlainAnswers() async throws {
+  let policy = MobileScheme.policy
+  #expect(policy.scheme == "relay-document" && policy.headers == nil && policy.metaPolicy == nil)
+  #expect(policy.budget.requests == 128 && policy.budget.bytes == 64 << 20)
+  #expect(MobileScheme.markdownPolicy.budget.requests == .max && MobileScheme.markdownPolicy.budget.bytes == .max)
+  #expect(MobileScheme.htmlPolicy(internet: false).metaPolicy
+    == "default-src 'none'; img-src data: relay-document:; style-src 'unsafe-inline' relay-document:; font-src data: relay-document:; script-src 'unsafe-inline' relay-document:; media-src relay-document:; connect-src relay-document:; frame-src 'none'; form-action 'none'; base-uri 'none'; worker-src 'none'; webrtc 'block'")
+  #expect(MobileScheme.htmlPolicy(internet: true).metaPolicy
+    == "default-src 'none'; img-src data: relay-document: https: http:; style-src 'unsafe-inline' relay-document: https: http:; font-src data: relay-document: https: http:; script-src 'unsafe-inline' relay-document: https: http:; media-src relay-document: https: http:; connect-src relay-document: https: http:; frame-src 'none'; form-action 'none'; base-uri 'none'; worker-src 'none'; webrtc 'block'")
+  #expect(MobileScheme.htmlPolicy(internet: false).page("<p>x</p>")
+    == "<!doctype html><meta charset=\"utf-8\"><meta http-equiv=\"Content-Security-Policy\" content=\""
+      + MobileScheme.htmlPolicy(internet: false).metaPolicy! + "\"><p>x</p>")
+
+  let page = DocumentSchemeHandler(path: "/notes/report.html", html: "<p>x</p>", files: FakeFiles(), folderOnly: true)
+  #expect(page.policy.budget.requests == 128)
+  let (main, data) = try #require(try await page.answer(URLRequest(url: page.scheme.mainURL)))
+  #expect(!(main is HTTPURLResponse) && main.mimeType == "text/html" && main.textEncodingName == "utf-8")
+  #expect(data == Data("<p>x</p>".utf8))
+  let image = try #require(URL(string: "art.png", relativeTo: page.scheme.mainURL)?.absoluteURL)
+  let (picture, _) = try #require(try await page.answer(URLRequest(url: image)))
+  #expect(!(picture is HTTPURLResponse) && picture.mimeType == "image/png" && picture.textEncodingName == nil)
+  #expect(DocumentSchemeHandler(path: "/notes/a.md", html: "", files: nil).policy.budget.requests == .max)
 }

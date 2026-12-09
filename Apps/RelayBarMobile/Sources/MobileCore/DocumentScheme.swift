@@ -3,11 +3,15 @@ import PreviewSupport
 import Foundation
 import UniformTypeIdentifiers
 
-/// The mobile reader's scheme: a page's policy travels in the page itself (`HTMLPreview`), and the folder's files a
-/// page asks for come within the shared budget.
+/// The mobile reader's scheme: a page's policy travels in the page itself (`HTMLPreview`), and the folder's files an
+/// HTML page asks for come within the shared budget.
 package enum MobileScheme {
   package static let policy = SchemePolicy(
     scheme: "relay-document", headers: nil, metaPolicy: nil, budget: (PreviewLimits.requests, PreviewLimits.page))
+  /// A Markdown page's pictures, from anywhere under the host root, have no budget beyond each one's limit, as before
+  /// the budget was shared.
+  package static let markdownPolicy = SchemePolicy(
+    scheme: "relay-document", headers: nil, metaPolicy: nil, budget: (.max, .max))
 
   /// An HTML file's policy: its scripts, and the internet when the host allows it.
   package static func htmlPolicy(internet: Bool) -> SchemePolicy {
@@ -23,9 +27,7 @@ package enum MobileScheme {
 /// to resolve stylesheet, font and image references (including parent segments) normally.
 package actor DocumentScheme {
   package nonisolated let mainURL: URL
-  private var requested: Set<String> = []
   private var assets: [String: Data] = [:]
-  private var totalBytes = 0
   nonisolated let folderOnly: Bool
   package init(path: String, folderOnly: Bool = false) {
     self.folderOnly = folderOnly
@@ -35,56 +37,41 @@ package actor DocumentScheme {
     components.path = path.hasPathPrefix("/") ? path : "/" + path
     mainURL = components.url!
   }
-  package func response(for url: URL, html: String, files: (any RemoteFiles)?) async throws -> (
-    URLResponse, Data
-  ) {
-    guard url.scheme == mainURL.scheme, url.host == mainURL.host, url.user == nil, url.port == nil
-    else { throw URLError(.badURL) }
-    let bytes: Data
-    let type: String
-    if url == mainURL {
-      bytes = Data(html.utf8)
-      type = "text/html"
-    } else {
-      guard let files else { throw URLError(.notConnectedToInternet) }
-      let source = Source(scheme: self, files: files)
-      bytes = try await source.data(at: url.path(percentEncoded: false), limit: PreviewLimits.asset)
-      type = SchemePolicy.mimeType(forExtension: url.pathExtension)
-    }
-    return (MobileScheme.policy.response(for: url, mimeType: type, length: bytes.count), bytes)
-  }
-
   /// The page's folder on the host: below the page's own folder for an HTML file, below the host root for Markdown.
   package struct Source: DocumentResourceSource {
     let scheme: DocumentScheme
-    let files: any RemoteFiles
+    let files: (any RemoteFiles)?
     package var host: String { scheme.mainURL.host ?? "" }
+    /// An HTML page's file stays in the page's folder, by its spelling, before it counts against the budget; a
+    /// Markdown page's picture is checked as it is read.
+    package func path(of url: URL) throws -> String {
+      let path = url.path(percentEncoded: false)
+      guard scheme.folderOnly, url != scheme.mainURL else { return path }
+      let directory = (scheme.mainURL.path(percentEncoded: false) as NSString).deletingLastPathComponent
+      guard !path.pathParts().contains(".."), !path.containsPathByte("\\"),
+        path.hasPathPrefix(directory == "/" ? "/" : directory + "/")
+      else { throw URLError(.noPermissionsToReadFile) }
+      return path
+    }
     package func data(at path: String, limit: Int) async throws -> Data {
+      guard let files else { throw URLError(.notConnectedToInternet) }
       if scheme.folderOnly { return try await scheme.asset(at: path, files: files, limit: limit) }
       return try await AssetFolder(document: "/page", files: files).read(relative: String(path.dropFirst()))
     }
   }
 
-  fileprivate func asset(at path: String, files: any RemoteFiles, limit asset: Int) async throws -> Data {
+  fileprivate func asset(at path: String, files: any RemoteFiles, limit: Int) async throws -> Data {
     if let data = assets[path] { return data }
     let directory = (mainURL.path(percentEncoded: false) as NSString).deletingLastPathComponent
-    guard !path.pathParts().contains(".."), !path.containsPathByte("\\"),
-      path.hasPathPrefix(directory == "/" ? "/" : directory + "/")
-    else { throw URLError(.noPermissionsToReadFile) }
-    guard requested.contains(path) || requested.count < MobileScheme.policy.budget.requests
-    else { throw URLError(.dataLengthExceedsMaximum) }
-    requested.insert(path)
     let root = try await files.resolve(directory)
     let target = try await files.resolve(path)
     guard !ReaderReservedNames.isReserved(path: path), !ReaderReservedNames.isReserved(path: target), target.hasPathPrefix(root == "/" ? "/" : root + "/") else { throw URLError(.noPermissionsToReadFile) }
-    let limit = min(asset, MobileScheme.policy.budget.bytes - totalBytes)
+    // `limit` is the handler's: the file's own limit or what is left of the page's budget, whichever is less.
     let data = try await files.read(target, limit: limit)
     // Another request for this path may have finished during the read.
     if let cached = assets[path] { return cached }
-    guard data.count <= limit, data.count <= MobileScheme.policy.budget.bytes - totalBytes
-    else { throw URLError(.dataLengthExceedsMaximum) }
+    guard data.count <= limit else { throw URLError(.dataLengthExceedsMaximum) }
     assets[path] = data
-    totalBytes += data.count
     return data
   }
 }

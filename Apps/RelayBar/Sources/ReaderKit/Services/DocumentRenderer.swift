@@ -368,8 +368,8 @@ import WebKit
     clearOutline()
     defer { if generation == token { loading = false } }
     do {
-      if reset { try await source.begin() }
-      let data = try await source.data(at: path, limit: documentLimit)
+      if reset { scheme.beginPage(); try await source.begin() }
+      let data = try await scheme.read(try DocumentResources.normalized(path), limit: documentLimit, from: source)
       guard !data.isEmpty else { throw HostError("File is empty. Retry after saving.") }
       let ext = (path as NSString).pathExtension
       if let comments, structured, !showsSource, let open = await Self.value(of: comments, within: commentsWait),
@@ -425,22 +425,21 @@ import WebKit
     ], metaPolicy: policy, budget: (PreviewLimits.requests, DocumentResources.sessionLimit))
   }()
 
-  /// Checks a request from the page and returns the work that answers it.
-  fileprivate func schemeWork(for request: URLRequest) throws -> DocumentSchemeHandler.Work {
-    // A request is served only from the source whose host it names.
-    guard active, let source, let url = request.url, url.host == source.host, url.user == nil, url.password == nil,
-          request.httpMethod == "GET" || request.httpMethod == nil
-    else { throw HostError("Resource outside this folder.") }
-    let path = try DocumentResources.normalized(url.path)
+  /// The page's source while the renderer shows one.
+  fileprivate var schemeSource: DocumentResources? { active ? source : nil }
+
+  /// The work that answers a checked request from the page: the page itself as prepared, another document as a page,
+  /// or a file of its folder.
+  fileprivate func schemeWork(for url: URL, path: String, from source: any DocumentResourceSource) -> DocumentSchemeHandler.Work {
     let prepared = self.prepared?.host == source.host ? self.prepared : nil
     let parser = self.parser, referenceToken = source.host, paper = DocumentPaper.current
-    let documentLimit = self.documentLimit
+    let documentLimit = self.documentLimit, scheme = self.scheme
     return { [weak self] in
       let isDocument = AssetCompanionNames.isDocument(path) || prepared?.path == path
       let bytes: Data
       if prepared?.path == path { bytes = prepared!.data }
       else {
-        let data = try await source.data(at: path, limit: isDocument ? documentLimit : DocumentResources.resourceLimit)
+        let data = try await scheme.read(path, limit: isDocument ? documentLimit : DocumentResources.resourceLimit, from: source)
         if isDocument {
           bytes = Data(try await parser.page(data, extension: (path as NSString).pathExtension, referenceToken: referenceToken,
                                              paper: paper).html.utf8)
@@ -448,10 +447,8 @@ import WebKit
         else { bytes = data }
       }
       guard self != nil else { return nil }
-      let policy = Self.schemePolicy
-      let mime = isDocument ? "text/html" : SchemePolicy.mimeType(forExtension: (path as NSString).pathExtension)
-      let delivered = isDocument ? policy.page(bytes) : bytes
-      return (policy.response(for: url, mimeType: mime, length: delivered.count), delivered)
+      return isDocument ? scheme.servePage(bytes, for: url)
+        : scheme.serve(bytes, for: url, mimeType: SchemePolicy.mimeType(forExtension: (path as NSString).pathExtension))
     }
   }
 
@@ -657,10 +654,15 @@ private struct SendableArguments: @unchecked Sendable {
 /// The renderer's scheme handler, which holds the renderer weakly: a request after it has gone is left unanswered.
 @MainActor private final class ReaderDocumentScheme: DocumentSchemeHandler {
   weak var owner: DocumentRenderer?
-  init(_ owner: DocumentRenderer) { self.owner = owner; super.init() }
+  init(_ owner: DocumentRenderer) { self.owner = owner; super.init(policy: DocumentRenderer.schemePolicy) }
+  override var source: (any DocumentResourceSource)? { owner?.schemeSource }
   override func accept(_ request: URLRequest) throws -> Work {
+    guard owner != nil else { return { nil } }
+    return try super.accept(request)
+  }
+  override func work(for url: URL, path: String, from source: any DocumentResourceSource) throws -> Work {
     guard let owner else { return { nil } }
-    return try owner.schemeWork(for: request)
+    return owner.schemeWork(for: url, path: path, from: source)
   }
   override func spawn(_ work: @escaping @MainActor () async -> Void) -> Task<Void, Never>? { owner?.spawnSchemeWork(work) }
   override func failed(_ error: any Error) { owner?.schemeWorkFailed() }

@@ -46,6 +46,8 @@ public actor DocumentResources: DocumentResourceSource {
     directoryTasks.removeAll(); listedSince = Date(); cache.removeAll(); loaded.removeAll()
     for task in pending { _ = try? await task.value }
   }
+  /// The path a request names, refused when it leaves this folder or names a reserved one.
+  public nonisolated func path(of url: URL) throws -> String { try Self.normalized(url.path) }
   public static func normalized(_ path: String) throws -> String {
     let parts = try components(path)
     guard !parts.contains(where: { ReaderReservedNames.isReserved($0) }) else { throw HostError("Resource outside this folder.") }
@@ -62,9 +64,9 @@ public actor DocumentResources: DocumentResourceSource {
     }
     return parts.map { String(decoding: $0, as: UTF8.self) }
   }
+  /// The page's budget is the scheme handler's; this keeps what the page read so it can be checked again.
   public func data(at path: String, limit: Int = DocumentResources.resourceLimit) async throws -> Data {
     let path = try Self.normalized(path), token = generation
-    guard loaded.contains(path) || loaded.count < PreviewLimits.requests else { throw HostError("This page requests too many files.") }
     loaded.insert(path)
     if let value = cache[path] {
       guard value.data.count <= limit else { throw HostError("File exceeds the preview limit.") }
@@ -101,12 +103,9 @@ public actor DocumentResources: DocumentResourceSource {
     }
     try Task.checkCancellation()
     guard generation == token else { throw CancellationError() }
-    // Evict bytes unrelated to this page before enforcing its aggregate budget.
+    // The cache keeps earlier pages' bytes only while there is room for a page's budget beside them.
     if cache.count >= PreviewLimits.requests || cache.values.reduce(0, { $0 + $1.data.count }) + value.data.count > Self.sessionLimit {
       cache = cache.filter { loaded.contains($0.key) }
-    }
-    guard cache.values.reduce(0, { $0 + $1.data.count }) + value.data.count <= Self.sessionLimit else {
-      throw HostError("Page resources exceed 64 MiB.")
     }
     cache[path] = value
     return value.data
