@@ -3,22 +3,38 @@ import Foundation
 /// A fact a plugin states about itself that needs nothing loaded: a kind of file it adds, that a place saves data, the
 /// palette a place draws with, a page it gives. It is known the moment the tree is planned, before any feature loads,
 /// so a screen that asks it is right on its first paint and never waits for a node.
+///
+/// A key names a capability, not a plugin: any plugin may declare it, and code that reads it gets the same answer
+/// whichever plugin gave it. While a plugin's nodes are mounted its declarations count, whatever phase those nodes are
+/// in, and the Plugins screens report them as in effect beside each node's status (`PluginReport`).
 public protocol DeclarationKey: CompositionKey {
     associatedtype Value: Hashable & Sendable
+    /// What a declared value does, in a few words a person reads on a Plugins screen, such as "Saves data".
+    static func describe(_ value: Value) -> String
+}
+
+public extension DeclarationKey {
+    static func describe(_ value: Value) -> String { "\(name): \(value)" }
 }
 
 /// One value a plugin declares under a key, given where the tree places the plugin
 /// (`FeatureNode.plugin(_:enabled:declares:build:fallback:)`).
 public struct PluginDeclaration: Hashable, @unchecked Sendable {
     let key: ObjectIdentifier
-    let name: String
+    /// The key's name, such as `SavesData`.
+    public let name: String
     /// Always a `Sendable` value: `declare` takes only `K.Value`.
     let value: AnyHashable
+    /// What it does, as the key describes the value.
+    public let text: String
 
     /// Declares `value` under `key`.
     public static func declare<K: DeclarationKey>(_ key: K.Type, _ value: K.Value) -> PluginDeclaration {
-        PluginDeclaration(key: ObjectIdentifier(K.self), name: K.name, value: AnyHashable(value))
+        PluginDeclaration(key: ObjectIdentifier(K.self), name: K.name, value: AnyHashable(value), text: K.describe(value))
     }
+
+    /// Whether it is a value of `key`.
+    public func isDeclared<K: DeclarationKey>(under key: K.Type) -> Bool { self.key == ObjectIdentifier(K.self) }
 
     /// The value, if it was declared under `key`.
     public func value<K: DeclarationKey>(_ key: K.Type) -> K.Value? {
@@ -43,9 +59,29 @@ public struct PlaceDeclarations: Equatable, Sendable {
     /// True when the tree places no plugin here.
     public var isEmpty: Bool { placements.isEmpty }
 
+    /// The placements whose declarations count here: each plugin whose nodes are mounted, whatever phase its nodes are
+    /// in. Every answer below, and what a Plugins screen reports as in effect, is read from these.
+    private var inForce: [PluginPlacement] { placements.filter(\.isActive) }
+
     /// Every value of `key` that the plugins whose nodes are mounted here declare, in tree order.
     public func values<K: DeclarationKey>(_ key: K.Type) -> [K.Value] {
-        placements.filter(\.isActive).flatMap { $0.declarations.compactMap { $0.value(K.self) } }
+        inForce.flatMap { $0.declarations.compactMap { $0.value(K.self) } }
+    }
+
+    /// What `plugin` declares that counts here now: the same declarations every answer of this place reads. Empty
+    /// while its nodes are not mounted here.
+    public func inEffect(of plugin: PluginDescriptor) -> [PluginDeclaration] {
+        inForce.filter { $0.plugin.id == plugin.id }.flatMap(\.declarations)
+    }
+
+    /// The plugins whose declarations under `key` count here, in tree order: who is in effect for a capability.
+    public func plugins<K: DeclarationKey>(declaring key: K.Type) -> [PluginDescriptor] {
+        inForce.filter { $0.declarations.contains { $0.isDeclared(under: key) } }.map(\.plugin)
+    }
+
+    /// The plugins whose declarations under the same key as `declaration` count here, in tree order.
+    public func plugins(declaringKeyOf declaration: PluginDeclaration) -> [PluginDescriptor] {
+        inForce.filter { $0.declarations.contains { $0.key == declaration.key } }.map(\.plugin)
     }
 
     /// Every value of `key` that a plugin placed here declares, mounted or not: what this place could have.
@@ -59,9 +95,11 @@ public struct PlaceDeclarations: Equatable, Sendable {
     /// Whether a plugin whose nodes are mounted here declares anything under `key`.
     public func declares<K: DeclarationKey>(_ key: K.Type) -> Bool { !values(key).isEmpty }
 
-    /// The plugin placed here, mounted or not, that declares `value` under `key`: which plugin gives it in this place.
+    /// The plugin placed here that declares `value` under `key`: which plugin gives it in this place. One whose nodes
+    /// are mounted comes first; otherwise the first placed, mounted or not.
     public func declaring<K: DeclarationKey>(_ key: K.Type, _ value: K.Value) -> PluginDescriptor? {
-        placements.first { $0.declarations.contains { $0.value(K.self) == value } }?.plugin
+        let giving = placements.filter { $0.declarations.contains { $0.value(K.self) == value } }
+        return (giving.first(where: \.isActive) ?? giving.first)?.plugin
     }
 
     /// The plugin placed here, but not mounted, that would declare `value` under `key` if it were: what a notice

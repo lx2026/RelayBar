@@ -106,7 +106,7 @@ private struct PluginRow: View {
                         .fixedSize(horizontal: false, vertical: true)
                 )
                 if let node = composer.trouble(of: plugin) {
-                    StatusLine(kind: node.phase.kind, message: "\(node.phase.kind.word): \(node.phase.reason ?? "")",
+                    StatusLine(kind: node.phase.kind, message: composer.troubleMessage(node, of: plugin),
                                retry: node.phase.kind == .failed ? { composer.retry(node.id) } : nil)
                         .padding(.top, 6)
                 }

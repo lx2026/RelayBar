@@ -128,7 +128,10 @@ extension PluginComposer {
             return nil
         }
         let host = node.container.map { " on " + realmTitle($0) } ?? ""
-        return [node.phase.kind.word + host, node.phase.reason].compactMap { $0 }.joined(separator: " · ")
+        let failing = node.phase.kind == .failed || node.phase.kind == .stuck
+        // A plugin whose node failed while what it declares still counts says what it is still doing.
+        let effects = failing ? report(of: plugin).stillInEffect : nil
+        return [node.phase.kind.word + host, node.phase.reason, effects].compactMap { $0 }.joined(separator: " · ")
     }
 }
 

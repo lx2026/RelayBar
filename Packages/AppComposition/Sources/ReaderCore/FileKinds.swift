@@ -298,14 +298,26 @@ public final class KindCatalog: Sendable {
 /// (`PluginDeclaration`). The tree declares an extension's own with `[ReaderPlugin].declarations(of:)`.
 public enum ReaderDeclarations {
     /// A kind addition that is on in the place, by its id.
-    public enum KindAdditions: DeclarationKey { public typealias Value = String }
+    public enum KindAdditions: DeclarationKey {
+        public typealias Value = String
+        public static func describe(_ value: String) -> String { "Adds file types (\(value))" }
+    }
     /// A kind a plugin brings, whose viewer is on in the place.
-    public enum Kinds: DeclarationKey { public typealias Value = FileKindID }
+    public enum Kinds: DeclarationKey {
+        public typealias Value = FileKindID
+        public static func describe(_ value: FileKindID) -> String { "Shows \(value.rawValue) files" }
+    }
     /// An extension a plugin renders in the place rather than reading it as text (the Mac's Notebook and Table
     /// Preview).
-    public enum Rendered: DeclarationKey { public typealias Value = String }
+    public enum Rendered: DeclarationKey {
+        public typealias Value = String
+        public static func describe(_ value: String) -> String { "Renders .\(value) files" }
+    }
     /// Comments are offered on the place's documents.
-    public enum Comments: DeclarationKey { public typealias Value = Bool }
+    public enum Comments: DeclarationKey {
+        public typealias Value = Bool
+        public static func describe(_ value: Bool) -> String { "Offers comments" }
+    }
 }
 
 /// The kinds of one place: the catalog of the plugins the app mounts, with each switchable addition and kind on only
