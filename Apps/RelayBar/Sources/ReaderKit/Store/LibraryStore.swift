@@ -1061,6 +1061,10 @@ public final class LibraryStore: ObservableObject {
         // Folders the tree lists as they are expanded get their baselines once the change has landed.
         DispatchQueue.main.async { self?.recordRemoteBaselines() }
       }
+      tree.onRemoval = { [weak self, weak tree] paths in
+        guard let self, let tree, remoteFolders === tree else { return }
+        removedElsewhere(paths)
+      }
       remoteIncludesSubfolders = false
     }
     guard let tree = remoteFolders else { return }
@@ -1899,6 +1903,19 @@ public final class LibraryStore: ObservableObject {
       announce(completed == 1 && targets.count == 1 ? "Deleted \(targets[0].name)." : "Deleted \(completed) files.")
     }
     reportFailures(result.failures, "\(completed) \(action == "delete" ? "deleted" : "processed"); \(result.failures.count) failed.")
+  }
+
+  /// Another tree of the host removed files, as another window's delete does: they leave this library's list, its
+  /// search and the file on show as after a delete here. What the tree shows already leaves them out.
+  func removedElsewhere(_ paths: Set<PathKey>) {
+    func gone(_ photo: PhotoItem) -> Bool { paths.contains(photo.relativePath.pathKey) }
+    let hits = search.isActive ? (search.state.progress.nameHits + search.state.progress.textHits).map(\.photo) : []
+    let ids = Set((photos + hits).filter(gone).map(\.id))
+    guard !ids.isEmpty else { return }
+    let oldOrder = visiblePhotos.map(\.id), oldCurrent = selectionID
+    photos.removeAll(where: gone)
+    dropFromSearch(ids)
+    reconcileRemoval(oldOrder: oldOrder, oldCurrent: oldCurrent)
   }
 
   func reconcileRemoval(oldOrder: [String], oldCurrent: String?) {

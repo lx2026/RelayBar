@@ -13,12 +13,21 @@ import Foundation
 ///   the tree that refreshed it shows it no longer; another tree keeps what it loaded, as each tree kept its own;
 /// - a listing asked for before a person removed a file never shows that file again, in any tree: a removal is kept
 ///   while any tree's load of its folder asked before it is in flight or shown, and across `clear()`;
-/// - what a tree shows is what that tree last loaded, so its grid and its search change only when the tree loads.
+/// - what a tree shows is what that tree last loaded, so its grid and its search change only when the tree loads, and
+///   only that tree's own work can let it go: another tree's work never evicts it;
+/// - a removal reaches every tree of the host at once, and everything read from a listing leaves the file out: what a
+///   tree loads or shows, and, through `onRemoval`, what its owner already took from an earlier load.
+///
+/// Memory stays bounded: listings no tree shows are held to `maximumFolders` folders and `maximumFiles` files, and
+/// each tree's shown listings to the same again, its least recently used going first. With `n` trees open that is at
+/// most `(n + 1) × maximumFolders` folders, and `(2n + 1) × maximumFiles` files, since a folder a tree shows also keeps
+/// the host's latest listing of it.
 ///
 /// Folders are keyed by their bytes: two folders whose names differ only in Unicode spelling are two folders on the
 /// host, and one is never served the other's listing.
 public final class RemoteListings: @unchecked Sendable {
   /// Enough for a tree's folders and a document's resources together; the least recently used listing goes first.
+  /// The limit holds for the listings no tree shows, and for each tree's own shown listings.
   public static let maximumFolders = 128
   public static let maximumFiles = 40_000
   /// Removals remembered per host until a listing asked for after them replaces every older one of their folder.
@@ -34,15 +43,18 @@ public final class RemoteListings: @unchecked Sendable {
   private struct Folder {
     /// The host's latest listing, by when it was asked for.
     var newest: Listing
-    /// What each tree last loaded for this folder, until it loads again or goes.
-    var shown: [UUID: Listing] = [:]
+    /// What each tree last loaded for this folder, until it loads again, goes or lets it go under its own limit.
+    var shown: [UUID: Shown] = [:]
     var used: Date
     /// A refresh set the folder aside at this time: a listing asked for before then is served to no document.
     var setAside: Date?
     func isCurrent(_ listing: Listing) -> Bool { setAside.map { listing.asked >= $0 } ?? true }
-    var fileCount: Int {
-      shown.values.reduce(newest.result.files.count) { $0 + ($1.asked == newest.asked ? 0 : $1.result.files.count) }
-    }
+  }
+  private struct Shown {
+    var listing: Listing
+    /// When the tree last loaded or read it: the tree lets its least recently used listing go first.
+    var used: Date
+    var asked: Date { listing.asked }
   }
   private struct Removal { let date: Date; let folder: PathKey }
   /// A tree's load of a folder, from when it asked the host until its listing is shown or the load ends.
@@ -55,6 +67,8 @@ public final class RemoteListings: @unchecked Sendable {
   private var asks: [Key: [UUID: Date]] = [:]
   /// A removal forgotten past `maximumRemovals`: no listing of the folder asked before this is shown.
   private var floors: [Key: Date] = [:]
+  /// Each tree's word that a removal reached its host, by tree. Called on the main actor, where removals are made.
+  private var observers: [UUID: (source: String, removed: @MainActor (Set<PathKey>) -> Void)] = [:]
 
   public init() {}
 
@@ -70,7 +84,10 @@ public final class RemoteListings: @unchecked Sendable {
       let key = Key(source: source, path: path.pathKey)
       let listing = Listing(result: result, asked: asked, made: made)
       keep(listing, key: key)
-      if floors[key].map({ asked >= $0 }) ?? true { folders[key]?.shown[viewer] = listing }
+      if floors[key].map({ asked >= $0 }) ?? true {
+        folders[key]?.shown[viewer] = Shown(listing: listing, used: made)
+        trimShown(viewer: viewer, keeping: key)
+      }
       pruneRemovals(source: source, folder: key.path)
     }
   }
@@ -118,9 +135,9 @@ public final class RemoteListings: @unchecked Sendable {
   func shown(source: String, path: String, viewer: UUID, notBefore date: Date = .distantPast) -> ScanResult? {
     lock.withLock {
       let key = Key(source: source, path: path.pathKey)
-      guard let folder = folders[key], let listing = folder.shown[viewer], listing.made >= date else { return nil }
-      folders[key]?.used = .now
-      return without(removals[source] ?? [:], listing)
+      guard let folder = folders[key], let shown = folder.shown[viewer], shown.listing.made >= date else { return nil }
+      folders[key]?.shown[viewer]?.used = .now
+      return without(removals[source] ?? [:], shown.listing)
     }
   }
 
@@ -128,7 +145,7 @@ public final class RemoteListings: @unchecked Sendable {
   func shownFolders(source: String, viewer: UUID, since date: Date) -> [String] {
     lock.withLock {
       folders.compactMap { key, folder in
-        guard key.source == source, let listing = folder.shown[viewer], listing.made >= date else { return nil }
+        guard key.source == source, let shown = folder.shown[viewer], shown.listing.made >= date else { return nil }
         return String(decoding: key.path.bytes, as: UTF8.self)
       }
     }
@@ -147,9 +164,11 @@ public final class RemoteListings: @unchecked Sendable {
     }
   }
 
-  /// Leaves `paths` out of what every tree shows of `source`, until a listing asked for after now is loaded.
-  public func remove(_ paths: Set<PathKey>, source: String, at date: Date = .now) {
-    lock.withLock {
+  /// Leaves `paths` out of what every tree shows of `source`, until a listing asked for after now is loaded, and tells
+  /// every other tree of `source` at once, so what its owner took from an earlier load leaves them out too. `viewer`
+  /// names the tree that removed them, which its owner has already told.
+  @MainActor public func remove(_ paths: Set<PathKey>, source: String, by viewer: UUID? = nil, at date: Date = .now) {
+    let told = lock.withLock { () -> [@MainActor (Set<PathKey>) -> Void] in
       var kept = removals[source] ?? [:]
       for path in paths {
         let parent = (String(decoding: path.bytes, as: UTF8.self) as NSString).deletingLastPathComponent
@@ -162,12 +181,41 @@ public final class RemoteListings: @unchecked Sendable {
         }
       }
       removals[source] = kept
+      return observers.compactMap { id, observer in id != viewer && observer.source == source ? observer.removed : nil }
+    }
+    guard !paths.isEmpty else { return }
+    for removed in told { removed(paths) }
+  }
+
+  /// `viewer`'s owner is told of each removal from `source` that another tree makes.
+  func observe(viewer: UUID, source: String, _ removed: @escaping @MainActor (Set<PathKey>) -> Void) {
+    lock.withLock { observers[viewer] = (source, removed) }
+  }
+
+  /// Forgets what `viewer` showed: the tree has gone. What only it showed is held to the shared limit from now on.
+  func forget(viewer: UUID) {
+    lock.withLock {
+      observers.removeValue(forKey: viewer)
+      for key in folders.keys { folders[key]?.shown.removeValue(forKey: viewer) }
+      trimShared(keeping: nil)
     }
   }
 
-  /// Forgets what `viewer` showed: the tree has gone.
-  func forget(viewer: UUID) {
-    lock.withLock { for key in folders.keys { folders[key]?.shown.removeValue(forKey: viewer) } }
+  /// How many folders are kept, and how many files their listings hold, shown or not: what the memory bound counts.
+  var keptCounts: (folders: Int, files: Int) {
+    lock.withLock {
+      (folders.count, folders.values.reduce(0) { total, folder in
+        folder.shown.values.reduce(total + folder.newest.result.files.count) {
+          $0 + ($1.asked == folder.newest.asked ? 0 : $1.listing.result.files.count)
+        }
+      })
+    }
+  }
+
+  /// `result`, listed for `source` when asked at `asked`, without the files a person removed after that: what a load
+  /// hands its caller, read through the same rule as what a tree shows.
+  func leavingOutRemovals(_ result: ScanResult, source: String, askedAt asked: Date) -> ScanResult {
+    lock.withLock { without(removals[source] ?? [:], Listing(result: result, asked: asked, made: asked)) }
   }
 
   /// Forgets every listing. A removal goes too, unless a tree's load of its folder asked before it is still in flight,
@@ -185,7 +233,7 @@ public final class RemoteListings: @unchecked Sendable {
   }
 
   /// Keeps `listing` as the folder's latest unless a later-asked one is kept, and lets the least recently used
-  /// folders go past the limits.
+  /// folders no tree shows go past the limits.
   private func keep(_ listing: Listing, key: Key) {
     if var folder = folders[key] {
       if listing.asked >= folder.newest.asked { folder.newest = listing }
@@ -194,11 +242,33 @@ public final class RemoteListings: @unchecked Sendable {
     } else {
       folders[key] = Folder(newest: listing, used: listing.made)
     }
-    var files = folders.values.reduce(0) { $0 + $1.fileCount }
-    for other in folders.keys.sorted(by: { folders[$0]!.used < folders[$1]!.used })
-      where other != key && (folders.count > Self.maximumFolders || files > Self.maximumFiles) {
-      if let gone = folders.removeValue(forKey: other) { files -= gone.fileCount }
+    trimShared(keeping: key)
+  }
+
+  /// Past the limits, the least recently used folders that no tree shows go. A folder a tree shows is that tree's:
+  /// only its own work lets it go.
+  private func trimShared(keeping key: Key?) {
+    let unshown = folders.filter { $0.value.shown.isEmpty }
+    var count = unshown.count, files = unshown.values.reduce(0) { $0 + $1.newest.result.files.count }
+    for (other, folder) in unshown.sorted(by: { $0.value.used < $1.value.used })
+      where other != key && (count > Self.maximumFolders || files > Self.maximumFiles) {
+      folders.removeValue(forKey: other)
+      count -= 1; files -= folder.newest.result.files.count
     }
+  }
+
+  /// Past the limits, `viewer` lets its own least recently used shown listings go, as each window's own cache did;
+  /// a folder it lets go that no other tree shows is held to the shared limit from then on.
+  private func trimShown(viewer: UUID, keeping key: Key) {
+    let mine = folders.compactMap { other, folder in folder.shown[viewer].map { (other, $0) } }
+    var count = mine.count, files = mine.reduce(0) { $0 + $1.1.listing.result.files.count }
+    guard count > Self.maximumFolders || files > Self.maximumFiles else { return }
+    for (other, shown) in mine.sorted(by: { $0.1.used < $1.1.used })
+      where other != key && (count > Self.maximumFolders || files > Self.maximumFiles) {
+      folders[other]?.shown.removeValue(forKey: viewer)
+      count -= 1; files -= shown.listing.result.files.count
+    }
+    trimShared(keeping: key)
   }
 
   /// A removal is forgotten once every listing of its folder kept, shown or still on its way to a tree was asked for
@@ -214,7 +284,7 @@ public final class RemoteListings: @unchecked Sendable {
 
   /// A removal of `key`'s folder made at `date` is forgotten: no tree shows a listing of it asked before then.
   private func raiseFloor(_ key: Key, to date: Date) {
-    for (viewer, listing) in folders[key]?.shown ?? [:] where listing.asked < date { folders[key]?.shown.removeValue(forKey: viewer) }
+    for (viewer, shown) in folders[key]?.shown ?? [:] where shown.asked < date { folders[key]?.shown.removeValue(forKey: viewer) }
     if asks[key]?.values.contains(where: { $0 < date }) == true { floors[key] = max(floors[key] ?? date, date) }
   }
 
