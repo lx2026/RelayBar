@@ -67,9 +67,12 @@ public struct ReaderPanels {
     self.chooseExportFolder = chooseExportFolder; self.confirmExportReplacement = confirmExportReplacement
   }
 
-  /// The upload and download panels, the replace alerts and the export panels.
+  /// The upload and download panels, the replace alerts and the export panels. In a test process each is refused
+  /// before anything reaches the screen (`ScreenEffectRefusals`): it answers as a person who cancelled, and the
+  /// refusal is recorded, so a test that forgot to give its own answers can never put a panel on the screen.
   public static var live: ReaderPanels {
     ReaderPanels(chooseUploadFile: {
+      guard ScreenEffectRefusals.allows("NSOpenPanel: Choose a file to upload") else { return nil }
       let panel = NSOpenPanel()
       panel.title = "Choose a file to upload"
       panel.prompt = "Choose"
@@ -79,6 +82,7 @@ public struct ReaderPanels {
       panel.allowsMultipleSelection = false
       return panel.runModal() == .OK ? panel.url : nil
     }, confirmUploadReplacement: { name in
+      guard ScreenEffectRefusals.allows("NSAlert: Replace “\(name)” on the remote server?") else { return false }
       let alert = NSAlert()
       alert.messageText = "Replace “\(name)” on the remote server?"
       alert.informativeText = "RelayBar stages the complete upload before replacing this named item. "
@@ -88,6 +92,7 @@ public struct ReaderPanels {
       alert.addButton(withTitle: "Cancel")
       return alert.runModal() == .alertFirstButtonReturn
     }, chooseFolderDownload: { name in
+      guard ScreenEffectRefusals.allows("NSOpenPanel: Choose where to download \(name)") else { return nil }
       let panel = NSOpenPanel()
       panel.title = "Choose where to download \(name)"
       panel.prompt = "Choose"
@@ -108,6 +113,7 @@ public struct ReaderPanels {
       }
       return destination
     }, chooseExportFile: { photo in
+      guard ScreenEffectRefusals.allows("NSSavePanel: Export \(photo.name)") else { return nil }
       let panel = NSSavePanel()
       panel.title = "Export"
       panel.prompt = "Export"
@@ -117,6 +123,7 @@ public struct ReaderPanels {
       panel.allowedContentTypes = [UTType(filenameExtension: (photo.name as NSString).pathExtension) ?? .data]
       return panel.runModal() == .OK ? panel.url : nil
     }, chooseExportFolder: { photo in
+      guard ScreenEffectRefusals.allows("NSOpenPanel: Export \(photo.name) with its companions") else { return nil }
       let panel = NSOpenPanel()
       panel.title = "Export"
       panel.message = "Includes \(photo.companions.count) companion files."
@@ -124,6 +131,7 @@ public struct ReaderPanels {
       panel.canCreateDirectories = true; panel.prompt = "Export Here"
       return panel.runModal() == .OK ? panel.url : nil
     }, confirmExportReplacement: { names in
+      guard ScreenEffectRefusals.allows("NSAlert: Replace exported files?") else { return false }
       let alert = NSAlert()
       alert.messageText = "Replace exported files?"
       alert.informativeText = "These files and all their metadata will be replaced:\n" + names.joined(separator: "\n")
@@ -163,8 +171,12 @@ public struct ReaderPanels {
   private var transferRetry: (@MainActor () -> Void)?
   /// The panels and alerts the reader's file commands show; tests answer them instead.
   public var panels = ReaderPanels.live
-  /// Reveal in Finder, after an export or a download; replaceable so tests leave Finder alone.
-  public var revealInFinder: @MainActor (URL) -> Void = { NSWorkspace.shared.activateFileViewerSelecting([$0]) }
+  /// Reveal in Finder, after an export or a download; replaceable so tests leave Finder alone, and refused in a test
+  /// process that did not replace it.
+  public var revealInFinder: @MainActor (URL) -> Void = { url in
+    guard ScreenEffectRefusals.allows("Reveal in Finder: \(url.lastPathComponent)") else { return }
+    NSWorkspace.shared.activateFileViewerSelecting([url])
+  }
   @Published public internal(set) var isExporting = false
 
   /// Whether the library's files are copied through its host.
@@ -401,14 +413,8 @@ public struct ReaderPanels {
   private func presentExport(_ photo: PhotoItem) {
     guard let host = context, !host.isClosing, host.previews.files.canExport else { return }
     if !photo.companions.isEmpty { exportPaired(photo); return }
-    let panel = NSSavePanel()
-    panel.title = "Export"
-    panel.prompt = "Export"
-    panel.nameFieldStringValue = photo.name
-    panel.canCreateDirectories = true
-    panel.isExtensionHidden = false
-    panel.allowedContentTypes = [UTType(filenameExtension: photo.url.pathExtension) ?? .data]
-    guard panel.runModal() == .OK, let url = panel.url else { return }
+    // The same panel as for a host's file, so a test's panels answer it.
+    guard let url = panels.chooseExportFile(photo) else { return }
     // Looked at as soon as the panel returns: only the file there now may be replaced.
     let destination = ExportDestination(chosen: url)
     // The task holds the window, as it did when the store ran it.
@@ -417,12 +423,7 @@ public struct ReaderPanels {
 
   private func exportPaired(_ photo: PhotoItem) {
     guard let host = context, !host.isClosing, !isExporting else { return }
-    let panel = NSOpenPanel()
-    panel.title = "Export"
-    panel.message = "Includes \(photo.companions.count) companion files."
-    panel.canChooseDirectories = true; panel.canChooseFiles = false
-    panel.canCreateDirectories = true; panel.prompt = "Export Here"
-    guard panel.runModal() == .OK, let destination = panel.url else { return }
+    guard let destination = panels.chooseExportFolder(photo) else { return }
     guard !host.isClosing, let feature = host.previews.files.exporter, feature.isActive else { return }
     let sourceRoot = host.rootURL
     isExporting = true
@@ -433,13 +434,7 @@ public struct ReaderPanels {
           let plan = try await feature.plan(photo, root: sourceRoot, folder: destination)
           try Task.checkCancellation()
           guard !host.isClosing, feature.isActive else { return }
-          if !plan.replacementNames.isEmpty {
-            let alert = NSAlert()
-            alert.messageText = "Replace exported files?"
-            alert.informativeText = "These files and all their metadata will be replaced:\n" + plan.replacementNames.joined(separator: "\n")
-            alert.addButton(withTitle: "Replace"); alert.addButton(withTitle: "Cancel")
-            guard alert.runModal() == .alertFirstButtonReturn else { return }
-          }
+          if !plan.replacementNames.isEmpty { guard panels.confirmExportReplacement(plan.replacementNames) else { return } }
           try Task.checkCancellation()
           guard !host.isClosing else { return }
           try await feature.export(plan, root: sourceRoot)

@@ -574,7 +574,7 @@ public final class LibraryStore: ObservableObject {
     _ = try? presentation.task { [self] in
       do {
         let file = photo.remote == nil ? photo : try await previews.media.resolveOriginal(photo)
-        guard !isClosing else { return }
+        guard !isClosing, ScreenEffectRefusals.allows("Open in the default app: \(file.name)") else { return }
         NSWorkspace.shared.open(file.url)
       } catch { if !isClosing { errorMessage = error.localizedDescription } }
     }
@@ -735,7 +735,10 @@ public final class LibraryStore: ObservableObject {
     for waiter in waiters { waiter.resume() }
   }
 
-  var runFolderPanel: (NSOpenPanel) -> NSApplication.ModalResponse = { $0.runModal() }
+  /// Runs the folder panel; refused in a test process that did not replace it, as a person who cancelled.
+  var runFolderPanel: (NSOpenPanel) -> NSApplication.ModalResponse = { panel in
+    ScreenEffectRefusals.allows("NSOpenPanel: \(panel.title ?? "")") ? panel.runModal() : .cancel
+  }
   /// The folder the panel holds once it was confirmed; a test names its own.
   var chosenFolder: (NSOpenPanel) -> URL? = { $0.url }
   /// The reader's window. The app that hosts the reader names it, so a command chosen while another of the app's
