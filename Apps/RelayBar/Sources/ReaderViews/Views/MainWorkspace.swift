@@ -385,9 +385,10 @@ struct FileView: View {
   }
 
   /// The PDF's pages as they are on screen and where they are in `root`; nil when no pages are on show, as behind a
-  /// message for a locked or damaged file, so the picture is of what was on screen.
+  /// message for a locked or damaged file or under the picture of the PDF before, so the picture is of what was on
+  /// screen.
   static func pdfPages(in root: NSView) -> (NSImage, NSRect)? {
-    guard let pages = pdfView(in: root), pages.onShow, let image = pages.picture() else { return nil }
+    guard let pages = pdfView(in: root), pages.seen, let image = pages.picture() else { return nil }
     return (image, pages.convert(pages.bounds, to: root))
   }
 

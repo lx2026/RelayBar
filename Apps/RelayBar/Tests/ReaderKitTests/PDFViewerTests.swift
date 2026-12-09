@@ -365,6 +365,39 @@ final class PDFViewerTests: XCTestCase {
     }
   }
 
+  /// Arrowing from A to B to C before B is drawn: the picture held for C, and the one the window takes on leaving the
+  /// PDF viewer, is still A, which is what the person last saw, never B, which was under A's picture all along.
+  func testAPDFLeftWhileTheOneBeforeWasHeldOverItIsNeverPictured() async throws {
+    QuietWindow.prepareTestProcess()
+    let (store, _) = try await openLibrary(["A.pdf": PDFFixtures.pages(5), "B.pdf": PDFFixtures.pages(3),
+                                            "C.pdf": PDFFixtures.pages(2)])
+    // Long waits, so B stays under A's picture until C is chosen however busy the Mac is.
+    let model = PDFReaderModel(drawWait: .seconds(600), swapDelay: 600)
+    let find = DocumentFind(web: WKWebView())
+    let window = QuietWindow(size: NSSize(width: 600, height: 800))
+    window.contentView = model.view
+    window.orderInOffscreen()
+    defer { window.orderOut(nil); window.contentView = nil }
+    let (pa, pb, pc) = (try photo("A.pdf", in: store), try photo("B.pdf", in: store), try photo("C.pdf", in: store))
+    await model.load(pa, previews: store.previews, find: find)
+    XCTAssertEqual(model.swap.phase, .shown)
+    // Out of the window nothing more is drawn: B waits under A's picture.
+    window.contentView = nil
+    let b = Task { await model.load(pb, previews: store.previews, find: find) }
+    try await waitUntil(seconds: 10, failing: "B is in the view") { model.view.document?.pageCount == 3 }
+    let pictureOfA = try XCTUnwrap(model.outgoing)
+    XCTAssertTrue(model.covered, "B is under A's picture")
+    XCTAssertFalse(model.view.seen, "B's pages are not what the person sees")
+    XCTAssertNil(FileView.pdfPages(in: model.view), "the window does not picture B")
+    b.cancel()
+    let c = Task { await model.load(pc, previews: store.previews, find: find) }
+    try await waitUntil(seconds: 10, failing: "C is in the view") { model.view.document?.pageCount == 2 }
+    XCTAssertTrue(model.outgoing === pictureOfA, "the picture held is still A's")
+    c.cancel()
+    await b.value; await c.value
+    model.close(find: find)
+  }
+
   func testAHostPDFOf11MiBOpensAndOneOver100MiBIsRefusedUnread() async throws {
     QuietWindow.prepareTestProcess()
     let root = FileManager.default.temporaryDirectory.appendingPathComponent("ReaderPDFHost-\(UUID())")

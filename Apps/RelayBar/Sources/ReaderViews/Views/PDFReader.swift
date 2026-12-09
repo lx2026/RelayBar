@@ -132,7 +132,7 @@ enum PDFRail { case none, details, outline }
 @MainActor final class PDFReaderModel: ObservableObject {
   static let failureTitle = "Can’t display this PDF"
   /// The longest a PDF read waits for its first page to be drawn before it says it is ready.
-  static let drawWait = Duration.milliseconds(Int(Motion.spinnerDelay * 1000))
+  nonisolated static let drawWait = Duration.milliseconds(Int(Motion.spinnerDelay * 1000))
   /// The file whose PDF is on show (by `fileStamp`), and the one last loaded or failed.
   @Published private(set) var shown: String?
   @Published private(set) var loaded: String?
@@ -144,7 +144,9 @@ enum PDFRail { case none, details, outline }
   /// A picture of the PDF before, held while the next is read, as the page viewer holds a page (Task 119).
   @Published private(set) var outgoing: NSImage?
   /// The PDF wanted and the one on show; the picture stays while `holding`, the spinner shows once `waiting`.
-  let swap = ContentSwap<String>()
+  let swap: ContentSwap<String>
+  /// The longest this model waits for the page on show to be drawn; tests lengthen it.
+  private let drawWait: Duration
   let view = ReaderPDFView()
   /// "Page 3 of 12" over the pages while the page on show changes.
   let capsule: PageCapsule
@@ -155,7 +157,10 @@ enum PDFRail { case none, details, outline }
   private var valueChanges: AnyCancellable?
   private var pictures = 0
 
-  init(capsule: PageCapsule? = nil) {
+  init(capsule: PageCapsule? = nil, drawWait: Duration = PDFReaderModel.drawWait,
+       swapDelay: TimeInterval = Motion.spinnerDelay) {
+    self.drawWait = drawWait
+    swap = ContentSwap<String>(delay: swapDelay)
     self.capsule = capsule ?? PageCapsule()
     view.capsule = self.capsule
     view.model = self
@@ -211,7 +216,7 @@ enum PDFRail { case none, details, outline }
       // Ready once PDFKit has drawn the page on show, or after the spinner's wait at most, so the PDF before, or the
       // viewer before, never gives way to blank paper (Task 119).
       if let first = view.currentPage ?? reading.document.page(at: 0) {
-        _ = await reading.waitUntilDrawn(first, timeout: Self.drawWait)
+        _ = await reading.waitUntilDrawn(first, timeout: drawWait)
       }
       guard !Task.isCancelled else { return }
       swap.show(id, ready: true)
@@ -232,7 +237,9 @@ enum PDFRail { case none, details, outline }
   /// it, and the wait for the spinner starts, as in the page viewer.
   private func leave(for id: String, find: DocumentFind) {
     pictures += 1
-    outgoing = shownFile != nil && failure == nil ? view.picture() : nil
+    // The picture is of what the person last saw: the pages when they were on show, else the picture still held over
+    // them, as when this PDF was left while the one before was held over it.
+    if !covered { outgoing = shownFile != nil && failure == nil ? view.picture() : nil }
     if view.document != nil { view.document = nil }
     finder?.cancel()
     finder = nil
@@ -254,6 +261,9 @@ enum PDFRail { case none, details, outline }
     session.invalidate()
     Task { await session.close() }
   }
+
+  /// True while the picture of the PDF before is held over the pages, so they are not what the person sees.
+  var covered: Bool { swap.isHolding && outgoing != nil }
 
   /// The picture stays while the new PDF fades in over it, then goes.
   private func dropOutgoing() {
@@ -362,8 +372,10 @@ final class ReaderPDFView: PDFView {
     clip.scroll(to: NSPoint(x: clip.bounds.minX, y: top))
     documentView.enclosingScrollView?.reflectScrolledClipView(clip)
   }
-  /// False while the pages are hidden behind a message or a picture, so nothing pictures them as on screen.
+  /// False while the pages are hidden behind a message, so nothing pictures them as on screen.
   var onShow = true
+  /// True when the pages are what the person sees: on show and not under the picture of the PDF before.
+  var seen: Bool { onShow && model?.covered != true }
   var refuse: (String) -> Void {
     get { links.refuse }
     set { links.refuse = newValue }
