@@ -1603,3 +1603,83 @@ On `fix/seam-and-engines-review-2`, from `fix/seam-and-engines-review`. "Before"
 Not exercised in a running app or against a live host: nothing was launched or installed and no real host was used.
 "Connecting…", "RelayBar is closing.", the busy refusal for a ninth host, a second window's folder after a delete or
 a Refresh, and a website title in the mobile service browser are proven only by tests.
+
+## Joining the kernel and the seam
+
+Branch `merge/kernel-seam`, from `fix/kernel-review-3` (head `6175f95`), with
+`fix/seam-and-engines-review-2` (head `441aa83`) brought in by one merge, `9108fe0`; both lines start at `8e6d4d5`.
+Then `823dccc`.
+
+### Conflicts and how each was resolved
+
+- `Packages/AppComposition/Package.swift`: the `RemoteFileProtocol` target is gone (the seam moved it into RelayBar's
+  `RemoteHostContracts`); `AssetGrouping` and the composition tests keep the kernel's `ReaderCore` dependency.
+- `ReaderComposition.swift`: the kernel's shape (the app's runtime and a path, a `SubtreeMount` the reader sets itself,
+  `ReaderPreferences` and the app's plugin choices) with the seam's session (no connector, link argument, fixed
+  session or `ComposedRemoteAccess`; the renderer reads through the link; a fixture node in place of `relay.link`; the
+  link told when the reader stops). The two lines disagreed on who sets the tree: on the seam line the reader asked
+  RelayBar to set its whole tree, which then read `wantsRemoteSession` to add `reader/host.session`; on the kernel line
+  the reader sets only its subtree. Both hold now: the reader publishes each change of `wantsRemoteSession`
+  (`remoteSessionWants`), raising it before its subtree gains `relay.link` and dropping it after `relay.link` has gone
+  (on stop, after its subtree has unloaded, then waiting for the runtime to settle so the broker session closes too).
+- `RelayBarComposition.swift`: `reader/host.session` stays while the reader asks for a session; the reader's features
+  are no longer listed in RelayBar's tree. RelayBar sets its tree again at once on each change of the wish.
+  `ReaderSession` is made the kernel's way, without a connector (`ReaderWindow.swift` likewise).
+- `ReaderRemoteHelper.swift`: the kernel's `ReaderCore` and `ReaderKit` imports, `RemoteHostContracts` in place of
+  `RemoteFileProtocol`.
+- `RemoteComments.swift`: needs the seam's `SessionReview` and gives its store to the kernel's `CommentStores`.
+- `ReaderPromptSearch.swift`: the kernel's source, the seam's import.
+- `LibraryStore.swift`: search sources followed through the kernel's search place; a remote library's end watched on
+  the seam's `SessionLibrary`.
+- `ReaderTestHost.swift`: the seam's host owns the runtime and offers RelayBar's side; the reader mounts itself at the
+  root with its plugin choices, as on the kernel line; the host sets its own part again on each change of the wish.
+- `SearchTestSupport.swift`, `PDFViewerTests.swift`, `ViewerAnswersGoldenTests.swift`: imports. The kernel line's tests
+  that built `FixedRemoteSession(PartialRemoteSession(…))` build the seam's `SessionDoubles(…)` (no assertion
+  changed), and `SearchText.swift` imports `RemoteHostContracts`.
+- `FileSearchTests.swift`: the seam's wait on the fixture's listed signal; the two polls keep the kernel's form under
+  the one-minute limit.
+- `MobileTests.swift`: both sides' additions kept (the kernel's build 44 preferences test and `TestActionHost`; the
+  seam's mobile scheme policy test).
+- `ReviewWriteTests.swift`, `SchemeHandlerTests.swift`: the seam's waits on the page's and the task's own signals,
+  inside the kernel's one-minute limit. `WebServiceTests.swift`: the kernel's loop under its limit.
+- `composition.md`: the kernel's root, media nodes, comments and plugins; the seam's session, contracts, fixtures and
+  remote realm; and how the wish for a session reaches RelayBar's tree.
+- This record: every section of both sides, in work-item order.
+
+### What the cross-checks found
+
+- **Kernel rules over seam code.** The plugin-name scans (RelayBar, mobile, shared) and the plugin-choice-read scans
+  pass on the joined tree; they read every folder under `Apps/RelayBar/Sources`, `RemoteHostContracts` included.
+  Nothing to change.
+- **Seam contracts over kernel code.** The reader's targets cannot import RelayBar; the only reader code that names
+  `RemoteHostServices` is the seam's session feature. The kernel's new code reaches a host through the reader's
+  session keys (`MediaSource`'s `ReaderRemoteMedia`, `SessionFiles`, `SessionReview`), and the checks on a host's
+  companion text (unreadable, oversized, binary) stay in `SearchText.swift`. The kernel's change to RelayBar's helper
+  (its image extensions from the mounted plugins' catalog) is on RelayBar's side of the seam.
+- **Moved features.** Remote metadata (`HelperMetadataFeature`, now a `MetadataSources` contribution), thumbnails,
+  originals, search on a host (`ReaderSearchPlace` over `MediaRemoteAccess`) and cached listings
+  (`RemoteFolderIndex.cachedListings` over the seam's shared `RemoteListings`) run on the seam's versions. None of
+  `RemoteFileProtocol`, `RemoteFileHost`, `HostSessionFailure`, `RemoteSessionServing`, `RemoteAssetServing`,
+  `ReaderServices.RelaySession`, `ComposedRemoteAccess`, `RemoteAccessFeature`, `FixedRemoteSession`,
+  `PartialRemoteSession`, the reader's `HostFixture`, `RemotePathLoadResult`, `loadPath`, `latestListings`,
+  `ReplyRace` or `prepareOriginal` is in the tree. Two kernel files still imported `RemoteFileProtocol` and the kernel's
+  tests still built the fixed session; both changed in the merge.
+- **Clock waits.** Comparing each side's removed timed lines with the joined tree: two 60-second deadline loops the
+  kernel line had dropped from the mobile `FileSearchTests` came back from the seam side; `823dccc` removes them, each
+  test keeping its one-minute limit as its only guard. No other timed line either side removed is back.
+- **Found by the first run.** `ReaderHostTests.testTheReaderMountedAndUnmountedFiftyTimesLeavesNothingBehind` failed:
+  RelayBar's subscription to the reader's wish held the reader. `823dccc` holds it weakly and drops the subscription
+  with the reader; the test passes in every later run.
+
+### Checks
+
+`./scripts/test.sh all`, warnings as errors, after `823dccc`, three times (counts identical each run): transport 48;
+shared 161 (2 skipped); RelayBar `RelayBarTests` 448 (38 skipped), `ReaderKitTests` 545 (17 skipped) with its one
+expected failure (`TestPluginMountTests`, the stage not yet showing the test plugin's viewer); mobile 154 Swift tests
+with its one known issue (the same step), 8 XCTest cases, and `WebViewCheck` passing; script tests 9. The first run, on
+`9108fe0`, failed only the leak above. `./scripts/test.sh parity`: 0 rows to fix. RelayBar Release build and the
+mobile app for the iOS Simulator: succeeded. Both `Tests/Golden/viewer-answers.jsonl` files are byte-identical to
+`8e6d4d5`. `git diff --check`: clean.
+
+Not exercised in a running app: nothing was launched or installed. Remote folders appearing and going as Show remote
+folders is switched, "RelayBar is closing." on quit, and the Plugins window's wording are unproven on screen.
