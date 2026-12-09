@@ -421,6 +421,61 @@ final class PDFViewerTests: XCTestCase {
     XCTAssertEqual(settings.maximumBytes("pdf"), 100 << 20)
   }
 
+  // MARK: Fit and margins
+
+  /// A page's frame in the PDF view, measured from the view's top left, in points on screen.
+  private func pageFrame(_ index: Int, in view: PDFView) throws -> NSRect {
+    let document = try XCTUnwrap(view.document)
+    let page = try XCTUnwrap(document.page(at: index))
+    let frame = view.convert(page.bounds(for: view.displayBox), from: page)
+    return NSRect(x: frame.minX, y: view.bounds.height - frame.maxY, width: frame.width, height: frame.height)
+  }
+
+  /// A PDF view alone in a window that stays off screen, `size` large, with `document` set before the view has its
+  /// size or after.
+  private func openPages(_ document: PDFDocument, size: NSSize, sizedFirst: Bool,
+                         appearance: NSAppearance.Name = .aqua) -> (ReaderPDFView, QuietWindow) {
+    let view = ReaderPDFView(frame: sizedFirst ? NSRect(origin: .zero, size: size) : .zero)
+    if !sizedFirst { view.document = document }
+    let window = QuietWindow(size: size)
+    window.appearance = NSAppearance(named: appearance)
+    window.contentView = view
+    window.orderInOffscreen()
+    if sizedFirst { view.document = document }
+    window.contentView?.layoutSubtreeIfNeeded()
+    return (view, window)
+  }
+
+  /// Each PDF opens fitted to the width of its column, whatever the one before was zoomed to; a narrower or wider
+  /// column fits it again until the person zooms it, and zoom runs from a quarter of the fit to eight times actual size.
+  func testEachPDFOpensFittedToTheWidthAndIsFittedAgainUntilZoomed() async throws {
+    QuietWindow.prepareTestProcess()
+    let first = try XCTUnwrap(PDFDocument(data: PDFFixtures.make()))
+    let (view, window) = openPages(first, size: NSSize(width: 800, height: 600), sizedFirst: true)
+    defer { window.orderOut(nil); window.contentView = nil }
+    let fitted = view.scaleFactor
+    XCTAssertEqual(fitted, try XCTUnwrap(view.fit.fitted), accuracy: 0.001, "fitted to the column")
+    XCTAssertEqual(view.minScaleFactor, fitted / 4, accuracy: 0.0001, "the smallest is a quarter of the fit")
+    XCTAssertEqual(view.maxScaleFactor, 8, accuracy: 0.0001, "the largest is eight times actual size")
+
+    view.scaleFactor = fitted * 2
+    view.document = try XCTUnwrap(PDFDocument(data: PDFFixtures.make()))
+    window.contentView?.layoutSubtreeIfNeeded()
+    XCTAssertEqual(view.scaleFactor, fitted, accuracy: 0.001, "the next PDF opens fitted, not at the zoom before")
+    XCTAssertFalse(view.fit.isZoomed(view))
+
+    window.setContentSize(NSSize(width: 1000, height: 600))
+    window.contentView?.layoutSubtreeIfNeeded()
+    XCTAssertGreaterThan(view.scaleFactor, fitted * 1.2, "a wider column fits it again")
+
+    view.zoomIn(nil)
+    let zoomed = view.scaleFactor
+    XCTAssertTrue(view.fit.isZoomed(view))
+    window.setContentSize(NSSize(width: 700, height: 600))
+    window.contentView?.layoutSubtreeIfNeeded()
+    XCTAssertEqual(view.scaleFactor, zoomed, accuracy: 0.001, "once zoomed, a change of width leaves the zoom")
+  }
+
   private func pdfView(in view: NSView) -> ReaderPDFView? {
     (view as? ReaderPDFView) ?? view.subviews.lazy.compactMap(pdfView).first
   }

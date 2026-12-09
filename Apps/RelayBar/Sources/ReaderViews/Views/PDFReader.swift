@@ -169,7 +169,7 @@ enum PDFRail { case none, details, outline }
       let old = self.session
       self.session = session
       // The same file read again after it changed keeps its page, zoom and match where they still exist.
-      let place = again ? PDFPlace(view) : nil
+      let place = again ? PDFPlace(view, fit: view.fit) : nil
       let match = again ? self.finder?.reading.position : nil
       self.finder?.cancel()
       let finder = PDFFind(reading: reading)
@@ -246,7 +246,7 @@ enum PDFRail { case none, details, outline }
 
   private func mark(_ current: PDFSelection?, _ matches: [PDFSelection], reveal: Bool) {
     for match in matches { match.color = NSColor.findHighlightColor.withAlphaComponent(0.45) }
-    let place = reveal ? nil : PDFPlace(view)
+    let place = reveal ? nil : PDFPlace(view, fit: view.fit)
     view.highlightedSelections = matches.isEmpty ? nil : matches
     view.setCurrentSelection(current, animate: false)
     if let current, reveal { view.go(to: current) }
@@ -259,10 +259,49 @@ enum PDFRail { case none, details, outline }
   }
 }
 
-/// PDFKit's view as the reader shows it: one continuous column of pages that scales to fit, on the reader's paper. A
-/// link is followed only as a link in a host's page is (`PDFLinkPolicy`).
+/// PDFKit's view as the reader shows it: one continuous column of pages on the reader's paper, each PDF opened fitted
+/// to the column's width with the top of its first page on show, and fitted again as the column changes until the
+/// person zooms it (`PDFFit`). A link is followed only as a link in a host's page is (`PDFLinkPolicy`).
 final class ReaderPDFView: PDFView {
   let links = PDFLinkPolicy()
+  let fit = PDFFit(margins: nil)
+  /// Set by a new document until the view has a width to fit it to and its first page's top is on show.
+  private var opening = false
+  private var fittedWidth: CGFloat = 0
+
+  override var document: PDFDocument? {
+    didSet {
+      guard document !== oldValue else { return }
+      opening = document != nil
+      fittedWidth = 0
+      layoutDocumentView()
+      fitToWidth(newDocument: true)
+    }
+  }
+
+  /// The width the pages may fill: the scroll view's, less a scroller that takes room.
+  var columnWidth: CGFloat { documentView?.enclosingScrollView?.contentSize.width ?? bounds.width }
+
+  override func layout() {
+    super.layout()
+    fitToWidth(newDocument: false)
+  }
+
+  override func setFrameSize(_ newSize: NSSize) {
+    super.setFrameSize(newSize)
+    needsLayout = true
+  }
+
+  private func fitToWidth(newDocument: Bool) {
+    guard document != nil else { return }
+    let width = columnWidth
+    guard newDocument || opening || abs(width - fittedWidth) > 0.5 else { return }
+    let fitted = newDocument || opening ? fit.reset(self, width: width) : fit.refit(self, width: width)
+    guard fitted else { return }
+    fittedWidth = width
+    layoutDocumentView()
+    opening = false
+  }
   /// False while the pages are hidden behind a message or a picture, so nothing pictures them as on screen.
   var onShow = true
   var refuse: (String) -> Void {
@@ -275,7 +314,6 @@ final class ReaderPDFView: PDFView {
     displayMode = .singlePageContinuous
     displayDirection = .vertical
     displaysPageBreaks = true
-    autoScales = true
     acceptsDraggedFiles = false
     delegate = links
   }

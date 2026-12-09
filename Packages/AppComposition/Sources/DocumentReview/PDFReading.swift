@@ -359,14 +359,15 @@ public struct PDFPlace: Equatable, Sendable {
   public let scale: CGFloat?
   public init(page: Int, point: CGPoint?, scale: CGFloat?) { self.page = page; self.point = point; self.scale = scale }
 
-  /// The place `view` shows, or nil with no document.
-  @MainActor public init?(_ view: PDFView) {
+  /// The place `view` shows, or nil with no document. The zoom is kept when `fit` says the person zoomed, or, with no
+  /// fit, whenever the view does not scale itself.
+  @MainActor public init?(_ view: PDFView, fit: PDFFit? = nil) {
     guard let document = view.document, let destination = view.currentDestination, let page = destination.page else { return nil }
     let index = document.index(for: page)
     guard index >= 0, index < document.pageCount else { return nil }
     let point = destination.point
     self.init(page: index, point: point.x.isFinite && point.y.isFinite ? point : nil,
-              scale: view.autoScales ? nil : view.scaleFactor)
+              scale: (fit.map { $0.isZoomed(view) } ?? !view.autoScales) ? view.scaleFactor : nil)
   }
 
   /// Shows this place in `view`'s document, on its last page if this one's page is gone.

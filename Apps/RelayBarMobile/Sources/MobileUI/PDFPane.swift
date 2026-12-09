@@ -45,19 +45,15 @@ struct PDFPane: View {
 
     func makeCoordinator() -> Links { Links() }
 
-    func makeUIView(context: Context) -> PDFView {
-      let view = PDFView()
-      view.displayMode = .singlePageContinuous
-      view.displayDirection = .vertical
-      view.displaysPageBreaks = true
-      view.autoScales = true
+    func makeUIView(context: Context) -> ReaderPagesView {
+      let view = ReaderPagesView()
       view.delegate = context.coordinator
       view.document = model.reading?.document
       context.coordinator.observe(view, model: model)
       model.marks = { [weak view] current, matches, reveal in
         guard let view else { return }
         for match in matches { match.color = UIColor.systemYellow.withAlphaComponent(0.45) }
-        let place = reveal ? nil : PDFPlace(view)
+        let place = reveal ? nil : PDFPlace(view, fit: view.fit)
         view.highlightedSelections = matches.isEmpty ? nil : matches
         view.currentSelection = current
         if let current, reveal { view.go(to: current) }
@@ -70,15 +66,65 @@ struct PDFPane: View {
       return view
     }
 
-    func updateUIView(_ view: PDFView, context: Context) {
+    func updateUIView(_ view: ReaderPagesView, context: Context) {
       context.coordinator.follow = follow
       view.backgroundColor = HousePalette.paper.uiColor(in: form)
       if view.document !== model.reading?.document {
         // The same file read again after it changed keeps its page and zoom.
-        let place = model.keepsPlace ? PDFPlace(view) : nil
+        let place = model.keepsPlace ? PDFPlace(view, fit: view.fit) : nil
         view.document = model.reading?.document
         place?.restore(in: view)
         model.remark()
+      }
+    }
+
+    /// PDFKit's view of continuous vertical pages, each PDF opened fitted to the width and fitted again as the width
+    /// changes until the person pinches it (`PDFFit`), as in RelayBar.
+    final class ReaderPagesView: PDFView {
+      let fit = PDFFit(margins: nil)
+      private var fittedWidth: CGFloat = 0
+      private var opening = false
+
+      override init(frame: CGRect) {
+        super.init(frame: frame)
+        displayMode = .singlePageContinuous
+        displayDirection = .vertical
+        displaysPageBreaks = true
+      }
+
+      required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+      override var document: PDFDocument? {
+        didSet {
+          guard document !== oldValue else { return }
+          opening = document != nil
+          fittedWidth = 0
+          fitToWidth()
+        }
+      }
+
+      override func layoutSubviews() {
+        super.layoutSubviews()
+        fitToWidth()
+      }
+
+      private func fitToWidth() {
+        guard document != nil else { return }
+        let width = bounds.width
+        guard opening || abs(width - fittedWidth) > 0.5 else { return }
+        guard opening ? fit.reset(self, width: width) : fit.refit(self, width: width) else { return }
+        fittedWidth = width
+        if opening {
+          opening = false
+          // The top of the column, with the paper above the first page on show.
+          if let scroll = subviews.lazy.compactMap({ $0 as? UIScrollView }).first {
+            scroll.layoutIfNeeded()
+            let inset = scroll.adjustedContentInset
+            scroll.setContentOffset(CGPoint(x: -inset.left, y: -inset.top), animated: false)
+          } else if let first = document?.page(at: 0) {
+            go(to: PDFDestination(page: first, at: CGPoint(x: 0, y: first.bounds(for: displayBox).maxY)))
+          }
+        }
       }
     }
 

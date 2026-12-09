@@ -181,3 +181,44 @@ final class PDFReadingTests: XCTestCase {
     return url
   }
 }
+
+/// The fit both apps use for a PDF view; the mobile app keeps PDFKit's own paper around the pages.
+@MainActor final class PDFFitTests: XCTestCase {
+  func testAFitWithPDFKitsMarginsFillsTheWidthAndForgetsTheZoomBefore() throws {
+    let view = PDFView(frame: NSRect(x: 0, y: 0, width: 390, height: 700))
+    view.displayMode = .singlePageContinuous
+    view.document = PDFDocument(data: PDFFixtures.make())
+    let fit = PDFFit(margins: nil)
+    XCTAssertTrue(fit.reset(view, width: 390))
+    let insets = view.pageBreakMargins
+    let fitted = try XCTUnwrap(fit.fitted)
+    XCTAssertEqual(fitted * (612 + insets.left + insets.right), 390, accuracy: 0.01, "the page and its paper fill the width")
+    XCTAssertEqual(view.scaleFactor, fitted, accuracy: 0.0001)
+    XCTAssertFalse(view.autoScales)
+    XCTAssertEqual(view.minScaleFactor, fitted / 4, accuracy: 0.0001)
+    XCTAssertEqual(view.maxScaleFactor, 8, accuracy: 0.0001)
+
+    XCTAssertTrue(fit.refit(view, width: 820))
+    XCTAssertEqual(view.scaleFactor, 820 / (612 + insets.left + insets.right), accuracy: 0.001, "a wider view fits again")
+    view.scaleFactor *= 1.5
+    XCTAssertTrue(fit.isZoomed(view))
+    let zoomed = view.scaleFactor
+    fit.refit(view, width: 390)
+    XCTAssertEqual(view.scaleFactor, zoomed, accuracy: 0.0001, "a pinched PDF keeps its zoom when the width changes")
+    XCTAssertEqual(PDFPlace(view, fit: fit)?.scale ?? 0, zoomed, accuracy: 0.0001, "and keeps it when read again")
+
+    view.document = PDFDocument(data: PDFFixtures.make())
+    fit.reset(view, width: 390)
+    XCTAssertEqual(view.scaleFactor, fitted, accuracy: 0.0001, "the next PDF opens fitted")
+    XCTAssertNil(PDFPlace(view, fit: fit)?.scale, "a fitted PDF read again is fitted again")
+  }
+
+  func testNothingIsFittedWithoutADocumentOrAWidth() {
+    let view = PDFView(frame: .zero)
+    let fit = PDFFit(margins: .reader)
+    XCTAssertFalse(fit.reset(view, width: 600), "no document")
+    view.document = PDFDocument(data: PDFFixtures.make())
+    XCTAssertFalse(fit.reset(view, width: 0), "no width yet")
+    XCTAssertNil(fit.fitted)
+  }
+}
