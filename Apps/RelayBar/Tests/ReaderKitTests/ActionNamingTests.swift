@@ -1,54 +1,62 @@
+import CompositionFixtures
 import Foundation
 import ReaderCore
 import XCTest
 @testable import ReaderKit
 
-/// No host, screen or menu names an action: outside the files that define actions, production code names one only
-/// where a feature gives it, and never compares an action's id with a literal. A place runs what the actions declare.
+/// No host, screen or menu names an action: outside the files that define actions, by their paths, production code names
+/// one only where a feature gives it, and holds no literal equal to an action's id, unless the literal means something
+/// else in that file. The ids are the real registries' while the reader runs. A place runs what the actions declare.
+@MainActor
 final class ActionNamingTests: XCTestCase {
-  func testNoProductionCodeOutsideTheActionsNamesAnAction() throws {
-    let ids = Set(LibraryActions.reader.map(\.id))
-    XCTAssertTrue(ids.isSuperset(of: ["open", "delete", "export", "find", "pin-and-next", "escape", "select-mode"]))
-    let found = try ActionNaming.namings(of: ids, in: [Self.root.appendingPathComponent("Apps/RelayBar/Sources"),
-                                                        Self.root.appendingPathComponent("Packages/AppComposition/Sources")])
+  func testNoProductionCodeOutsideTheActionsNamesAnAction() async throws {
+    let url = FileManager.default.temporaryDirectory.appendingPathComponent("action-naming-\(UUID()).json")
+    addTeardownBlock { try? FileManager.default.removeItem(at: url) }
+    let composition = ReaderComposition(preferencesURL: url)
+    try await composition.start()
+    await composition.runtime.settled()
+    let registered = [false, true].flatMap { composition.fileActions(remote: $0).entries.map(\.id) }
+    await composition.stop()
+    let ids = Set(registered).union(LibraryActions.reader.map(\.id))
+    XCTAssertTrue(Set(registered).isSuperset(of: ["open", "delete", "export", "find", "pin-and-next", "escape", "select-mode"]))
+    let found = try ActionNamingScan.namings(
+      ids: ids, types: ["BuiltInActions", "LibraryActions", "MobileActions"], definitions: Self.definitions,
+      folders: ["Apps/RelayBar/Sources", "Packages/AppComposition/Sources"], allowing: Self.allowances)
     XCTAssertEqual(found, [], "production code names an action outside the files that define actions")
   }
 
-  /// The repository's root, from this file's place in it.
-  static let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-    .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-}
-
-/// The source scan, the same in both apps' tests.
-enum ActionNaming {
-  /// The files that define actions, where naming them is their job.
-  static let definitions: Set<String> = ["BuiltInActions.swift", "LibraryActions.swift", "MobileActions.swift"]
-
-  /// Each line, as `file:line text`, that names one of `ids` outside the definitions: a reference to one action of the
-  /// action lists other than where a feature gives it (`.add(`), or an action id as a literal in a file that handles
-  /// file actions. A broker's operation names (`"delete"`, `"archive"`) are not action ids and pass.
-  static func namings(of ids: Set<String>, in folders: [URL]) throws -> [String] {
-    let named = try NSRegularExpression(pattern: #"\b(BuiltInActions|LibraryActions|MobileActions)\.(\w+)"#)
-    var found: [String] = []
-    for folder in folders {
-      let files = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: nil)?.compactMap { $0 as? URL }
-        .filter { $0.pathExtension == "swift" && !$0.path.contains("/.build/") } ?? []
-      XCTAssertFalse(files.isEmpty, "no sources under \(folder.lastPathComponent)")
-      for url in files where !definitions.contains(url.lastPathComponent) {
-        let text = try String(contentsOf: url, encoding: .utf8)
-        let handlesActions = text.range(of: #"\bFileAction(Contribution|Registry|Context|Host)\b|\bPlacedAction\b|\baction\.id\b"#,
-                                        options: .regularExpression) != nil
-        for (number, line) in text.components(separatedBy: "\n").enumerated() {
-          let place = "\(url.lastPathComponent):\(number + 1) \(line.trimmingCharacters(in: .whitespaces))"
-          let range = NSRange(line.startIndex..., in: line)
-          for match in named.matches(in: line, range: range) {
-            let member = (line as NSString).substring(with: match.range(at: 2))
-            if !["all", "reader", "plugin"].contains(member) && !line.contains(".add(") { found.append(place) }
-          }
-          if handlesActions, ids.contains(where: { line.contains("\"\($0)\"") }) { found.append(place) }
-        }
-      }
-    }
-    return found
+  /// The scan catches each way of naming an action without spelling its type, and flags nothing else.
+  func testTheScanCatchesEachDodge() throws {
+    XCTAssertEqual(try ActionNamingScan.missedDodges(), [])
   }
+
+  /// The files that define actions, by path.
+  static let definitions: Set<String> = [
+    "Packages/AppComposition/Sources/ReaderCore/BuiltInActions.swift", "Apps/RelayBar/Sources/ReaderKit/Actions/LibraryActions.swift",
+  ]
+
+  /// Literals equal to an action's id that mean something else where they are.
+  static let allowances: [ActionNamingScan.Allowance] = [
+    .init("Apps/RelayBar/Sources/RelayBar/InterfaceCheck.swift", "export", because: "a row of the interface check"),
+    .init("Apps/RelayBar/Sources/RelayBar/InterfaceCheckDriver.swift", "export", because: "a row of the interface check"),
+    .init("Apps/RelayBar/Sources/RelayBar/RemoteFileBroker.swift", "delete", because: "the broker's operation"),
+    .init("Apps/RelayBar/Sources/RelayBar/RemoteFilesCheck.swift", "upload", because: "a step of the remote files check"),
+    .init("Apps/RelayBar/Sources/RelayBar/RemoteFilesCheck.swift", "find", because: "a step of the remote files check"),
+    .init("Apps/RelayBar/Sources/RelayBar/RemoteFilesCheck.swift", "delete", because: "a step of the remote files check"),
+    .init("Apps/RelayBar/Sources/ReaderKit/Comments/DocumentComments.swift", "open", because: "a comment's status"),
+    .init("Apps/RelayBar/Sources/ReaderKit/Services/ReaderComposition.swift", "delete", because: "a feature of the remote realm"),
+    .init("Apps/RelayBar/Sources/ReaderKit/Services/ReaderComposition.swift", "archive", because: "a feature of the remote realm"),
+    .init("Apps/RelayBar/Sources/ReaderKit/Store/LibraryStore.swift", "delete", because: "the broker's operation"),
+    .init("Apps/RelayBar/Sources/ReaderKit/Store/LibraryStore.swift", "archive", because: "the broker's operation"),
+    .init("Apps/RelayBar/Sources/ReaderKit/Store/LibraryStore+RowActions.swift", "delete", because: "the broker's operation"),
+    .init("Apps/RelayBar/Sources/ReaderKit/Store/LibraryStore+RowActions.swift", "archive", because: "the broker's operation"),
+  ] + sharedAllowances
+
+  /// The shared package's, the same in both apps' scans.
+  static let sharedAllowances: [ActionNamingScan.Allowance] = [
+    .init("Packages/AppComposition/Sources/CompositionFixtures/DocumentReviewFixture.swift", "open", because: "a comment's status"),
+    .init("Packages/AppComposition/Sources/Composition/PreferenceStore.swift", "previous", because: "a backup's extension"),
+    .init("Packages/AppComposition/Sources/MarkdownRendering/ObsidianMarkdownCompatibility.swift", "open",
+          because: "a kind of Markdown token"),
+  ]
 }
