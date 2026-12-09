@@ -282,6 +282,9 @@ public final class LibraryStore: ObservableObject {
   private var startEnded = false
   private var startWaiters: [CheckedContinuation<Void, Never>] = []
   private var featureObservations: Set<AnyCancellable> = []
+  private var searchSourceChanges: AnyCancellable?
+  /// The ids of the text sources library search last read from; text from one that has gone leaves memory.
+  var searchTextSources: Set<String> = []
   var metadataGeneration: String?
   private var selectionCache: (ids: Set<String>, items: [PhotoItem])?
   var visibleCache: [PhotoItem]? { didSet { selectionCache = nil } }
@@ -372,12 +375,12 @@ public final class LibraryStore: ObservableObject {
       port.$generation.dropFirst().sink { [weak self] _ in self?.metadataReaderChanged() }.store(in: &featureObservations)
     }
     // A source of searchable text came, went or was replaced: an active search starts again with what there is now.
-    runtime.port(ReaderServices.PromptSearch.self).$generation.dropFirst()
-      .sink { [weak self] _ in self?.searchSourcesChanged() }.store(in: &featureObservations)
-    runtime.port(ReaderServices.DocumentText.self).$generation.dropFirst()
-      .sink { [weak self] _ in self?.searchSourcesChanged() }.store(in: &featureObservations)
-    runtime.port(ReaderServices.PDFText.self).$generation.dropFirst()
-      .sink { [weak self] _ in self?.searchSourcesChanged() }.store(in: &featureObservations)
+    runtime.port(ReaderServices.Search.self).$value.dropFirst().sink { [weak self] sources in
+      self?.searchSourceChanges = sources?.$all.dropFirst().sink { [weak self] all in
+        self?.searchSourcesChanged(all.map(\.value))
+      }
+      self?.searchSourcesChanged(sources?.entries ?? [])
+    }.store(in: &featureObservations)
     runtime.port(ReaderServices.RelaySession.self).$value.dropFirst().sink { [weak self] session in
       if session == nil, self?.isRemote == true { self?.endSearchForNewLibrary() }
     }.store(in: &featureObservations)

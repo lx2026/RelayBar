@@ -45,21 +45,17 @@ extension LibraryStore {
   /// The sources for a library on this Mac, or on a host, which reads text only when it can review its files.
   func searchSources(remote: Bool, reviewLibrary: Bool) -> [any LibrarySearchTextSource] {
     if remote {
-      guard reviewLibrary,
-            let images = previews.runtime.service(ReaderServices.PromptSearch.self, realm: previews.remoteRealm) else { return [] }
-      return [images]
+      guard reviewLibrary else { return [] }
+      return previews.runtime.service(ReaderServices.Search.self, realm: previews.remoteRealm)?.entries ?? []
     }
-    let documents: (any LibrarySearchTextSource)? = previews.runtime.service(ReaderServices.DocumentText.self)
-    let pdfs: (any LibrarySearchTextSource)? = previews.runtime.service(ReaderServices.PDFText.self)
-    let images: (any LibrarySearchTextSource)? = previews.runtime.service(ReaderServices.PromptSearch.self)
-    return [documents, pdfs, images].compactMap { $0 }
+    return previews.runtime.service(ReaderServices.Search.self)?.entries ?? []
   }
   /// A text source came, went or was replaced. Text from a source that has gone is dropped from memory.
-  func searchSourcesChanged() {
+  func searchSourcesChanged(_ sources: [any LibrarySearchTextSource]) {
     guard !isClosing else { return }
-    if previews.runtime.service(ReaderServices.PromptSearch.self) == nil { searchText.removeAll(from: "prompt-search") }
-    if previews.runtime.service(ReaderServices.DocumentText.self) == nil { searchText.removeAll(from: "documents") }
-    if previews.runtime.service(ReaderServices.PDFText.self) == nil { searchText.removeAll(from: "pdf") }
+    let current = Set(sources.map(\.rule.source))
+    for gone in searchTextSources.subtracting(current) { searchText.removeAll(from: gone) }
+    searchTextSources = current
     search.restart()
   }
   /// A different library, or none: its search ends with it.

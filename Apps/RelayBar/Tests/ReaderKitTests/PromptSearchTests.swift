@@ -87,7 +87,7 @@ final class PromptSearchTests: XCTestCase {
         let root = try makeSearchLibrary(self, ["first.md": "first", "kept.md": "kept"])
         let (store, catalog) = try await openSearchStore(self, root)
         defer { withExtendedLifetime(catalog) {} }
-        let feature = try XCTUnwrap(store.previews.runtime.service(ReaderServices.DocumentText.self))
+        let feature = try XCTUnwrap(store.previews.runtime.contributions(ReaderServices.SearchTextSources.self)["documents"] as? ReaderDocumentTextFeature)
         let first = try XCTUnwrap(store.files(in: "").first { $0.name == "first.md" })
         let kept = try XCTUnwrap(store.files(in: "").first { $0.name == "kept.md" })
         let outside = try makeSearchLibrary(self, ["other.md": "outside"])
@@ -164,8 +164,8 @@ final class PromptSearchTests: XCTestCase {
         let session = FixedRemoteSession(PartialRemoteSession(files: files))
         let composition = ReaderComposition(remoteSession: session)
         try await composition.start()
-        let feature = try XCTUnwrap(composition.runtime.service(ReaderServices.PromptSearch.self, realm: "remote"))
-        XCTAssertFalse(feature === composition.runtime.service(ReaderServices.PromptSearch.self), "Each world has its own instance")
+        let feature = try XCTUnwrap(composition.runtime.contributions(ReaderServices.SearchTextSources.self, realm: "remote")["prompt-search"] as? ReaderPromptSearchFeature)
+        XCTAssertFalse(feature === composition.runtime.contributions(ReaderServices.SearchTextSources.self)["prompt-search"], "Each world has its own instance")
         let read = try await feature.read(photos[0])
         XCTAssertEqual(read?.text, "golden harbor")
         XCTAssertEqual(read?.isComplete, true)
@@ -187,7 +187,7 @@ final class PromptSearchTests: XCTestCase {
         let files = SearchFiles(texts: texts, calls: SearchCalls(), failsFirstRead: [photos[0].id])
         let composition = ReaderComposition.fixture(files: files)
         try await composition.start()
-        let feature = try XCTUnwrap(composition.runtime.service(ReaderServices.PromptSearch.self, realm: "remote"))
+        let feature = try XCTUnwrap(composition.runtime.contributions(ReaderServices.SearchTextSources.self, realm: "remote")["prompt-search"] as? ReaderPromptSearchFeature)
         var read = try await feature.read(photos[0])
         XCTAssertEqual(read?.text, "", "The sentence for an unreadable companion is not text to search")
         XCTAssertEqual(read?.isComplete, false, "so the asset is read again next time")
@@ -209,7 +209,7 @@ final class PromptSearchTests: XCTestCase {
         })
         let composition = ReaderComposition.fixture(files: files)
         try await composition.start()
-        let feature = try XCTUnwrap(composition.runtime.service(ReaderServices.PromptSearch.self, realm: "remote"))
+        let feature = try XCTUnwrap(composition.runtime.contributions(ReaderServices.SearchTextSources.self, realm: "remote")["prompt-search"] as? ReaderPromptSearchFeature)
         let cancelled = Task { try await feature.read(photo) }
         try await gate.waitFor()
         cancelled.cancel()
@@ -231,7 +231,7 @@ final class PromptSearchTests: XCTestCase {
         })
         let composition = ReaderComposition.fixture(files: files)
         try await composition.start()
-        let feature = try XCTUnwrap(composition.runtime.service(ReaderServices.PromptSearch.self, realm: "remote"))
+        let feature = try XCTUnwrap(composition.runtime.contributions(ReaderServices.SearchTextSources.self, realm: "remote")["prompt-search"] as? ReaderPromptSearchFeature)
         let search = Task { try await feature.read(photo) }
         try await gate.waitFor()
         var unloaded = false

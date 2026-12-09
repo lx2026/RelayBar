@@ -19,11 +19,17 @@ enum ReaderServices {
     enum Metadata: ServiceKey { typealias Value = ReaderMetadataFeature }
     enum Previews: ServiceKey { typealias Value = ReaderComposition.Registry }
     enum PlaybackPreviews: ServiceKey { typealias Value = ReaderComposition.Registry }
-    /// The text library search reads for an image or a video in this realm, present while Prompt Search is on.
-    enum PromptSearch: ServiceKey { typealias Value = ReaderPromptSearchFeature }
+    /// What library search reads besides names, from each feature that reads some text: document and PDF text on
+    /// this Mac, and Prompt Search's in each place. Each place collects its own, under the source's id.
+    enum SearchTextSources: ContributionKey {
+        typealias Entry = any LibrarySearchTextSource
+        static let inherits = false
+    }
+    /// The text sources of a place, as library search reads them.
+    enum Search: ServiceKey { typealias Value = Contributions<any LibrarySearchTextSource> }
     static let isolatedInRemoteRealm: [any CompositionKey.Type] = [
-        MediaSource.self, Thumbnails.self, Metadata.self, Previews.self, PlaybackPreviews.self, PromptSearch.self,
-        MoreImageFormats.self, RenderedFormats.self
+        MediaSource.self, Thumbnails.self, Metadata.self, Previews.self, PlaybackPreviews.self, SearchTextSources.self,
+        Search.self, MoreImageFormats.self, RenderedFormats.self
     ]
     /// More Image Formats' extra image extensions, in the place where it is on.
     enum MoreImageFormats: ServiceKey { typealias Value = Set<String> }
@@ -36,9 +42,6 @@ enum ReaderServices {
     // Shared by both worlds: one player and one document renderer follow the selection.
     enum Playback: ServiceKey { typealias Value = ReaderPlaybackFeature }
     enum Documents: ServiceKey { typealias Value = DocumentRendererOwner }
-    /// The text library search reads for Markdown and plain-text files on this Mac. Core, local only.
-    enum DocumentText: ServiceKey { typealias Value = ReaderDocumentTextFeature }
-    enum PDFText: ServiceKey { typealias Value = ReaderPDFTextFeature }
 
     // Local only.
     enum Catalog: ServiceKey { typealias Value = ReaderCatalogFeature }

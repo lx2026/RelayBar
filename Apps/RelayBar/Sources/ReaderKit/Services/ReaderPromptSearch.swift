@@ -187,11 +187,11 @@ private final class PNGSearchBuffer: @unchecked Sendable {
 /// Prompt Search, written once against the realm's media source and mounted in both worlds while its plugin is on.
 struct PromptSearchFeature: Feature {
     @Need(ReaderServices.MediaSource.self) var source
-    @Offer(ReaderServices.PromptSearch.self) var search
+    @Contribute(ReaderServices.SearchTextSources.self) var search
 
     func run(_ context: FeatureContext) async throws {
         let feature = ReaderPromptSearchFeature(context, source: source)
         try context.effect("prompt search", cancel: { feature.cancel() }) {}
-        search.set(feature)
+        try search.add(feature, id: feature.rule.source, order: 2)
     }
 }

@@ -498,7 +498,8 @@ public final class ReaderComposition: ObservableObject {
         var nodes = [
             FeatureNode("thumbnails") { ThumbnailsFeature(operations: operations) },
             FeatureNode("metadata") { MetadataFeature(operations: operations) },
-            FeatureNode("previews") { PreviewHostFeature(registries: registries) }
+            FeatureNode("previews") { PreviewHostFeature(registries: registries) },
+            FeatureNode("search") { LibrarySearchFeature() }
         ]
         for base in Self.descriptors where document.preview(base.id).enabled {
             let current = document.descriptor(base, extendedImages: false)

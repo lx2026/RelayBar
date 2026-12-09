@@ -49,12 +49,12 @@ import PreviewSupport
 /// Library search's reader for document text on this Mac, mounted once at the root.
 struct DocumentTextFeature: Feature {
   @Need(ReaderServices.LocalAccess.self) var access
-  @Offer(ReaderServices.DocumentText.self) var text
+  @Contribute(ReaderServices.SearchTextSources.self) var text
 
   func run(_ context: FeatureContext) async throws {
     let feature = ReaderDocumentTextFeature(context, access: access)
     try context.effect("document text", cancel: { feature.cancel() }) {}
-    text.set(feature)
+    try text.add(feature, id: feature.rule.source, order: 0)
   }
 }
 
@@ -116,11 +116,21 @@ struct DocumentTextFeature: Feature {
 /// Library search's reader for PDF text on this Mac, mounted while PDF is on in Settings.
 struct PDFTextFeature: Feature {
   @Need(ReaderServices.LocalAccess.self) var access
-  @Offer(ReaderServices.PDFText.self) var text
+  @Contribute(ReaderServices.SearchTextSources.self) var text
 
   func run(_ context: FeatureContext) async throws {
     let feature = ReaderPDFTextFeature(context, access: access)
     try context.effect("pdf text", cancel: { feature.cancel() }) {}
-    text.set(feature)
+    try text.add(feature, id: feature.rule.source, order: 1)
   }
+}
+
+/// Library search in one place: collects the text sources the place's features give and offers them together. Like
+/// the other media nodes, it waits for its place's files.
+struct LibrarySearchFeature: Feature {
+  @Need(ReaderServices.MediaSource.self) var source
+  @Collect(ReaderServices.SearchTextSources.self) var sources
+  @Offer(ReaderServices.Search.self) var search
+
+  func run(_ context: FeatureContext) async throws { search.set(sources) }
 }
