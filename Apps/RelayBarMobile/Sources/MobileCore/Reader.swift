@@ -223,6 +223,14 @@ struct ReadRequest {
   let prefs: PreferenceStore<Preferences>
   let observers: Registry<DocumentObserver>
   let context: FeatureContext
+  /// The catalog of the reader plugins the app mounts, which decides what every listed file is.
+  package let kinds: KindCatalog
+  /// What a file of this name is shown as on this host: listed by the catalog, with More Image Formats' addition as
+  /// the host's choice has it.
+  package func kind(of name: String) -> KindFacts {
+    let extended = extendedImages
+    return kinds.resolve(kinds.facts(forName: name), additionIsOn: { $0 != BuiltInKinds.moreImages.id || extended })
+  }
   package func preview(path: String, stamp: FileStamp) async throws -> DocumentPreview? {
     guard ["markdown", "text"].contains(registry.descriptor(for: path)?.id ?? "") else {
       return nil

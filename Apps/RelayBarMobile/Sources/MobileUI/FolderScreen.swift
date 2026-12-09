@@ -115,7 +115,7 @@ struct HistoryLine: View {
   var body: some View {
     let changed = facts[visit.path].map { $0.stamp != visit.stamp } ?? self.changed
     FileLine(
-      icon: FileKind(visit.path, extended: extendedImages).glyph, title: visit.title,
+      icon: reader?.kind(of: visit.path).listGlyph ?? FileKind(visit.path, extended: extendedImages).glyph, title: visit.title,
       subtitle: missing.map { "Turn on " + $0 }
         ?? (imageFile(visit.path, extended: extendedImages)
           ? imageCaption(visit.path, position: facts[visit.path]?.position ?? position)
@@ -556,7 +556,7 @@ private struct FolderLine: View {
                 separator: " · "), height: 200)
           } else {
             VStack(alignment: .leading) {
-              Glyph(FileKind(child, extended: reader?.extendedImages ?? true).glyph)
+              Glyph(reader?.kind(of: child).listGlyph ?? FileKind(child).glyph)
               Text(row.name).mobileFont(17, .semibold)
               Spacer()
               Text(size ?? "").secondaryText()
@@ -565,7 +565,7 @@ private struct FolderLine: View {
         }
       } else {
         FileLine(
-          icon: row.stamp.directory ? "folder" : FileKind(child, extended: reader?.extendedImages ?? true).glyph,
+          icon: row.stamp.directory ? "folder" : reader?.kind(of: child).listGlyph ?? FileKind(child).glyph,
           title: title + (row.companions.isEmpty ? "" : "  { }"),
           subtitle: row.stamp.directory
             ? count.map { "\($0) " + ($0 == 1 ? "item" : "items") } ?? "Folder"

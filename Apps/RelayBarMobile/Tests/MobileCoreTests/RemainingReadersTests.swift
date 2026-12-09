@@ -324,7 +324,7 @@ private actor PreviewFiles: RangeFiles {
       "folderOrder":["\(host.uuidString)","Name"]}}
     """
   try Data(legacy.utf8).write(to: url)
-  let core = try MobileComposition(directory: directory, cache: directory.appending(path: "cache"), keys: DemoKeys())
+  let core = try MobileComposition(directory: directory, cache: directory.appending(path: "cache"), readerPlugins: MobileComposition.readerPlugins, keys: DemoKeys())
   await core.runtime.settled()
   let preferences = try #require(core.runtime.service(Profiles.self))
   let rows = [

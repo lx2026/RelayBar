@@ -38,7 +38,8 @@ package struct DemoHost: RangeFiles, HostConnection {
   private let modified = UInt32(Date().addingTimeInterval(-720).timeIntervalSince1970)
   private let folders: Set<String>
   let notebookPort: UInt16
-  package init(notebookPort: UInt16 = 8888) throws {
+  /// `extra` adds files by path, as a test lists a file of a kind only it declares.
+  package init(notebookPort: UInt16 = 8888, extra: [String: Data] = [:]) throws {
     self.notebookPort = notebookPort
     guard let base = Bundle.module.url(forResource: "Workspace", withExtension: nil),
       let entries = FileManager.default.enumerator(
@@ -64,6 +65,7 @@ package struct DemoHost: RangeFiles, HostConnection {
       Self.folder + "/notes/monthly",
     ])
     files[Self.folder + "/samples/.catalog"] = Data("catalog".utf8)
+    files.merge(extra) { _, added in added }
     let notes = [
       (
         "check-in", "Thursday check-in",

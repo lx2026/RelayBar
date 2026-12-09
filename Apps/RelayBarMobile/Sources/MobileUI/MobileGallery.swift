@@ -23,7 +23,7 @@
       defer { try? FileManager.default.removeItem(at: root) }
       let demo = try DemoHost()
       let core = try MobileComposition(
-        directory: root, cache: root.appending(path: "cache"), keys: DemoKeys()
+        directory: root, cache: root.appending(path: "cache"), readerPlugins: MobileComposition.readerPlugins, keys: DemoKeys()
       ) {
         _, _, _ in demo
       }

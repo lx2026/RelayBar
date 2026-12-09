@@ -126,7 +126,7 @@ import WebKit
   let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
   defer { try? FileManager.default.removeItem(at: root) }
   let demo = try DemoHost()
-  let core = try MobileComposition(directory: root, cache: root.appending(path: "cache")) {
+  let core = try MobileComposition(directory: root, cache: root.appending(path: "cache"), readerPlugins: MobileComposition.readerPlugins) {
     _, _, _ in demo
   }
   let host = try await demo.install(in: core)
@@ -173,7 +173,7 @@ import WebKit
     defer { try? FileManager.default.removeItem(at: root) }
     let port = try loopbackPort()
     let demo = try DemoHost(notebookPort: port)
-    let core = try MobileComposition(directory: root, cache: root.appending(path: "cache")) {
+    let core = try MobileComposition(directory: root, cache: root.appending(path: "cache"), readerPlugins: MobileComposition.readerPlugins) {
       _, _, _ in demo
     }
     let profile = try await demo.install(in: core)
@@ -223,7 +223,7 @@ import WebKit
     defer { try? FileManager.default.removeItem(at: root) }
     let demo = try DemoHost()
     let core = try MobileComposition(
-      directory: root, cache: root.appending(path: "cache"), keys: DemoKeys()
+      directory: root, cache: root.appending(path: "cache"), readerPlugins: MobileComposition.readerPlugins, keys: DemoKeys()
     ) { _, _, _ in demo }
     let host = try await demo.install(in: core)
     let prefs = try #require(core.runtime.service(Profiles.self))

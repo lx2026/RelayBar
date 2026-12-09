@@ -299,7 +299,7 @@ private actor PageTrafficFixture: RemoteFiles {
   defer { try? FileManager.default.removeItem(at: directory) }
   let demo = try DemoHost()
   let cache = directory.appending(path: "cache")
-  let core = try MobileComposition(directory: directory, cache: cache, keys: DemoKeys()) {
+  let core = try MobileComposition(directory: directory, cache: cache, readerPlugins: MobileComposition.readerPlugins, keys: DemoKeys()) {
     _, _, _ in demo
   }
   let profile = try await demo.install(in: core)

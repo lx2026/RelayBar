@@ -2,6 +2,7 @@ import Combine
 import Composition
 import CompositionUI
 import Foundation
+import ReaderCore
 import HouseStyle
 import PreviewSupport
 import WebKit
@@ -192,6 +193,7 @@ struct FormatFeature: Feature {
 struct ReaderFeature: Feature {
   let profile: Profile
   @Constant var cache: DocumentCache
+  @Constant var kinds: KindCatalog
   @Need(Files.self) var files
   @Need(DocumentObservers.self) var observers
   @Need(Profiles.self) var preferences
@@ -206,7 +208,7 @@ struct ReaderFeature: Feature {
       .init(
         files: files, cache: cache, registry: formats, profile: profile, identity: identity,
         prefs: preferences,
-        observers: observers, context: context))
+        observers: observers, context: context, kinds: kinds))
   }
 }
 
@@ -236,6 +238,10 @@ struct ReaderFeature: Feature {
   var forgetPassword: (String) throws -> Void = Keychain.remove
   package private(set) var treeError: String?
   private var subscriptions = Set<AnyCancellable>()
+  /// The reader plugins the app mounts, in order: one line mounts one plugin, and its kinds join the catalog.
+  package static let readerPlugins: [ReaderPlugin] = BuiltInKinds.plugins
+  /// The catalog of the mounted reader plugins' kinds, handed to each host's reader.
+  package let kinds: KindCatalog
   nonisolated package static let plugins: [PluginDescriptor] = [
     notebookPlugin, tablePlugin, scriptsPlugin, pinsPlugin, moreImagesPlugin,
     .init(
@@ -276,10 +282,12 @@ struct ReaderFeature: Feature {
       }
     })
 
+  /// `readerPlugins` are the reader plugins the app mounts (`MobileComposition.readerPlugins`).
   package init(
-    directory: URL, cache: URL, keys: any KeyProvider = EnclaveKeys(),
+    directory: URL, cache: URL, readerPlugins: [ReaderPlugin], keys: any KeyProvider = EnclaveKeys(),
     factory: @escaping ConnectionFactory = TransportConnection.init
   ) throws {
+    kinds = readerPlugins.catalog
     preferences = PreferenceStore(
       url: directory.appendingPathComponent("preferences.json"), initial: Preferences()
     ) { value in
@@ -484,7 +492,7 @@ struct ReaderFeature: Feature {
           } else {
             FeatureNode("browse.files") { PlainFilesFeature() }
           }
-          FeatureNode("readers") { ReaderFeature(profile: host, cache: cache) }
+          FeatureNode("readers") { [kinds] in ReaderFeature(profile: host, cache: cache, kinds: kinds) }
         }
       }
     }

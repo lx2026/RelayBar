@@ -71,7 +71,7 @@ private struct FakeConnection: HostConnection {
   defer { try? FileManager.default.removeItem(at: folder) }
   let remote = FakeFiles()
   let (stream, events) = AsyncStream<ConnectionEvent>.makeStream()
-  let core = try MobileComposition(directory: folder, cache: folder.appending(path: "cache")) {
+  let core = try MobileComposition(directory: folder, cache: folder.appending(path: "cache"), readerPlugins: MobileComposition.readerPlugins) {
     _, _, _ in
     FakeConnection(remote: remote, stream: stream)
   }
@@ -118,7 +118,7 @@ private struct FakeConnection: HostConnection {
     demand.show(nil, in: second)
     await core.runtime.settled()
     #expect(core.runtime.status(profile.realm) == nil)
-    let restart = try MobileComposition(directory: folder, cache: folder.appending(path: "cache"))
+    let restart = try MobileComposition(directory: folder, cache: folder.appending(path: "cache"), readerPlugins: MobileComposition.readerPlugins)
     do {
       await restart.runtime.settled()
       let history = try #require(restart.runtime.service(Profiles.self)?.value.history)
@@ -220,7 +220,7 @@ private struct FakeConnection: HostConnection {
     let store = server.folder.appending(path: "mobile")
     let cache = server.folder.appending(path: "cache")
     let keys = InitiallyLockedKeys(server.signingKey)
-    let core = try MobileComposition(directory: store, cache: cache, keys: keys)
+    let core = try MobileComposition(directory: store, cache: cache, readerPlugins: MobileComposition.readerPlugins, keys: keys)
     let profile = Profile(host: "127.0.0.1", account: NSUserName(), port: server.port)
     let scene = UUID()
     do {
@@ -303,7 +303,7 @@ private struct FakeConnection: HostConnection {
       throw error
     }
     await core.runtime.shutdown()
-    let restart = try MobileComposition(directory: store, cache: cache, keys: keys)
+    let restart = try MobileComposition(directory: store, cache: cache, readerPlugins: MobileComposition.readerPlugins, keys: keys)
     do {
       await restart.runtime.settled()
       let restored = try #require(restart.runtime.service(Profiles.self)?.value)
@@ -346,7 +346,7 @@ private struct FakeConnection: HostConnection {
   let future = Data(#"{"version":99,"preferences":{}}"#.utf8)
   try future.write(to: url)
   #expect(throws: (any Error).self) {
-    try MobileComposition(directory: folder, cache: folder.appending(path: "cache"))
+    try MobileComposition(directory: folder, cache: folder.appending(path: "cache"), readerPlugins: MobileComposition.readerPlugins)
   }
   #expect(try Data(contentsOf: url) == future)
 }
@@ -446,7 +446,7 @@ private struct FakeConnection: HostConnection {
   let dir = URL.temporaryDirectory.appending(path: UUID().uuidString)
   defer { try? FileManager.default.removeItem(at: dir) }
   let demo = try DemoHost()
-  let core = try MobileComposition(directory: dir, cache: dir.appending(path: "cache")) { _, _, _ in
+  let core = try MobileComposition(directory: dir, cache: dir.appending(path: "cache"), readerPlugins: MobileComposition.readerPlugins) { _, _, _ in
     demo
   }
   do {
@@ -530,7 +530,7 @@ private struct FakeConnection: HostConnection {
   let directory = URL.temporaryDirectory.appending(path: UUID().uuidString)
   defer { try? FileManager.default.removeItem(at: directory) }
   var core: MobileComposition? = try MobileComposition(
-    directory: directory, cache: directory.appending(path: "cache"))
+    directory: directory, cache: directory.appending(path: "cache"), readerPlugins: MobileComposition.readerPlugins)
   let runtime = try #require(core?.runtime)
   await runtime.settled()
   let released = { [weak core] in core == nil }
@@ -620,7 +620,7 @@ private struct FakeConnection: HostConnection {
   try store.load()
   try store.update { $0.favourites = [host: ["/notes/a.md", "/notes/b.md"]] }
   let core = try MobileComposition(
-    directory: folder, cache: folder.appending(path: "cache"), keys: DemoKeys())
+    directory: folder, cache: folder.appending(path: "cache"), readerPlugins: MobileComposition.readerPlugins, keys: DemoKeys())
   await core.runtime.settled()
   let prefs = try #require(core.runtime.service(Profiles.self))
   #expect(prefs.value.places(for: host).map(\.path) == ["/notes/a.md", "/notes/b.md"])

@@ -58,7 +58,7 @@ private func jsonFile(_ text: String) -> CachedFile {
   defer { try? FileManager.default.removeItem(at: directory) }
   let demo = try DemoHost()
   let cache = directory.appending(path: "cache")
-  let core = try MobileComposition(directory: directory, cache: cache, keys: DemoKeys()) { _, _, _ in demo }
+  let core = try MobileComposition(directory: directory, cache: cache, readerPlugins: MobileComposition.readerPlugins, keys: DemoKeys()) { _, _, _ in demo }
   var forgotten: [String] = []
   core.forgetPassword = { forgotten.append($0) }
   let profile = try await demo.install(in: core)

@@ -150,7 +150,7 @@ private let configs: [Config] =
   let dir = URL.temporaryDirectory.appending(path: UUID().uuidString)
   defer { try? FileManager.default.removeItem(at: dir) }
   let demo = try DemoHost()
-  let core = try MobileComposition(directory: dir, cache: dir.appending(path: "cache"), keys: DemoKeys()) { _, _, _ in
+  let core = try MobileComposition(directory: dir, cache: dir.appending(path: "cache"), readerPlugins: MobileComposition.readerPlugins, keys: DemoKeys()) { _, _, _ in
     demo
   }
   do {

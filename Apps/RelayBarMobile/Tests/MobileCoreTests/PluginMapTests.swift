@@ -16,7 +16,7 @@ import Testing
   defer { try? FileManager.default.removeItem(at: dir) }
   let demo = try DemoHost()
   let core = try MobileComposition(
-    directory: dir, cache: dir.appending(path: "cache"), keys: DemoKeys()
+    directory: dir, cache: dir.appending(path: "cache"), readerPlugins: MobileComposition.readerPlugins, keys: DemoKeys()
   ) { _, _, _ in demo }
   do {
     let profile = try await demo.install(in: core)
@@ -172,7 +172,7 @@ private func changed(_ before: [String: UInt64], _ after: [String: UInt64]) -> S
   try Data(saved.utf8).write(to: url)
   let demo = try DemoHost()
   let core = try MobileComposition(
-    directory: dir, cache: dir.appending(path: "cache"), keys: DemoKeys()
+    directory: dir, cache: dir.appending(path: "cache"), readerPlugins: MobileComposition.readerPlugins, keys: DemoKeys()
   ) { _, _, _ in demo }
   await core.runtime.settled()
   let prefs = try #require(core.runtime.service(Profiles.self))
