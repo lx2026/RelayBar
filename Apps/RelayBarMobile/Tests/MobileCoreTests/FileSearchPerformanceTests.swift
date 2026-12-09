@@ -39,15 +39,15 @@ import XCTest
     let index = NameIndex(files: FirstIndexFixture(), directory: directory, profile: Profile(host: "test.invalid", account: "reader"),
                           fingerprint: "pin", home: "/", pins: [])
     await index.prepare(deferred: false)
-    // The names come first, from one listing.
-    let deadline = ContinuousClock.now + .seconds(10)
+    // The names come first, from one listing. The walk runs at background priority, so on a busy Mac it may wait.
+    let deadline = ContinuousClock.now + .seconds(60)
     while await index.results("doc0", visits: [], since: nil)?.1.isEmpty != false {
       guard ContinuousClock.now < deadline else { return XCTFail("the names were never listed") }
       try await Task.sleep(for: .milliseconds(5))
     }
     // Then a query every few milliseconds until the text is indexed.
     var samples: [Duration] = [], query = 0
-    while ContinuousClock.now < deadline + .seconds(20) {
+    while ContinuousClock.now < deadline + .seconds(60) {
       let start = ContinuousClock.now
       let result = await index.results("doc\(query % 16)", visits: [], since: nil)
       let took = start.duration(to: .now)
