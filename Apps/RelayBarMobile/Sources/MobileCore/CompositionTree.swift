@@ -166,11 +166,19 @@ struct KindAdditionFeature: Feature {
 }
 
 
-/// The built-in formats; a PDF is built in, as video is (Task 118). Each takes its kind's extensions with the kind
-/// additions placed in the realm; text takes delimited files while the table kind is not placed there. Read from what
-/// the tree declares, so a plugin's node loading late never reloads these formats.
+/// The formats a built-in plugin brings to each place's `formats` node, written in the plugin's own file. The node
+/// registers them in a place until the viewer stage gives each plugin a node of its own; the node keeps its id, so the
+/// Feature Map shows what it did before.
+package struct BuiltInFormats: PluginPart {
+  package let formats: [Format]
+  package init(_ formats: [Format]) { self.formats = formats }
+}
+
+/// The built-in formats of the mounted plugins, in list order; a PDF is built in, as video is (Task 118). Each takes
+/// its kind's extensions with the kind additions placed in the realm; text takes delimited files while the table kind
+/// is not placed there. Read from what the tree declares, so a plugin's node loading late never reloads these formats.
 struct FormatFeature: Feature {
-  var formats: [Format] = [.markdown, .text, .json, .image, .html, .video, .pdf]
+  let formats: [Format]
   @Constant var kinds: KindCatalog
   @Declared(ReaderDeclarations.KindAdditions.self) var additions
   @Declared(ReaderDeclarations.Kinds.self) var placedKinds
@@ -190,6 +198,13 @@ struct FormatFeature: Feature {
           format.render(path: request.path, file: request.file, kinds: kinds, form: request.form))
       }
     }
+  }
+}
+
+extension FormatFeature {
+  /// The formats the plugins in `plugins` bring as built in, in list order.
+  static func formats(of plugins: [Plugin]) -> [Format] {
+    plugins.flatMap { $0.parts(BuiltInFormats.self) }.flatMap(\.formats)
   }
 }
 
@@ -442,6 +457,7 @@ struct ReaderFeature: Feature {
     )
     let kinds = self.kinds
     let mounted = mountedPlugins
+    let builtIn = FormatFeature.formats(of: mounted)
     let runtime = self.runtime
     let searchDirectory = self.searchDirectory
     let states = states
@@ -452,7 +468,7 @@ struct ReaderFeature: Feature {
       mounted.place(.site(PluginSites.AppRoot.self), enabled: choices.plugins.isEnabled)
       FeatureNode("preview-formats") { PreviewFormatsFeature() }
       FeatureNode("built-in-entries") { BuiltInEntries() }
-      FeatureNode("formats") { FormatFeature(kinds: kinds) }
+      FeatureNode("formats") { FormatFeature(formats: builtIn, kinds: kinds) }
       mounted.place(.site(MobileSites.AppFormats.self, app), enabled: choices.plugins.isEnabled)
       for host in hosts {
         let place = MobilePluginPlace(
@@ -473,7 +489,7 @@ struct ReaderFeature: Feature {
         ) {
           mounted.place(.site(PluginSites.EachHost.self, host.id), enabled: enabled)
           FeatureNode("preview-formats") { PreviewFormatsFeature() }
-          FeatureNode("formats") { FormatFeature(kinds: kinds) }
+          FeatureNode("formats") { FormatFeature(formats: builtIn, kinds: kinds) }
           mounted.place(.site(MobileSites.HostFormats.self, place), enabled: enabled)
           FeatureNode("direct") { RouteFeature(route: .direct) }
           FeatureNode("private-name") { RouteFeature(route: .privateName) }

@@ -13,7 +13,9 @@ package enum LocalhostSettings: PluginSettingsKey {
 
 extension Plugin {
   /// Localhost Compatibility: a website that requires localhost opens through the exact-localhost route.
-  package static let localhost = Plugin(describedBy: localhostPlugin, settings: [LocalhostSettings.self], nodes: [
+  package static let localhost = Plugin(describedBy: localhostPlugin, declares: [
+    .declare(PluginEffect.self, "Opens websites as localhost", needs: "exact-localhost"),
+  ], settings: [LocalhostSettings.self], nodes: [
     .at(MobileSites.HostLocations.self) { _ in [FeatureNode("exact-localhost") { RouteFeature(route: .localhost) }] }
   ])
 }

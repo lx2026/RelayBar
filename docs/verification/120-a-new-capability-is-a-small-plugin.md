@@ -2091,3 +2091,105 @@ passes. The existing `FileSearchPerformanceTests` figures: names 47.9–50.4 ms 
 
 Not exercised, so unproven: the change in a running app on iPhone or iPad, a live SSH host, the Plugins screen seen
 on screen, and Data Saver on a real costly network.
+
+## Items 1 to 2: fifth round of review fixes
+
+Branch `fix/kernel-review-5`, fast-forwarded to `fix/kernel-review-4` (`12a5400`) and built on it; no history
+rewritten. The fifth review's rulings W1 to W10.
+
+| Item | What was found | What changed | Covering test |
+| --- | --- | --- | --- |
+| W1 (`6025f6f`) | The tree builders named built-in plugins and kinds: the Mac's `previewNodes` chose nodes by `"image"`, `"video"`, `"pdf"`, and built `search.pdf` itself; mobile's `FormatFeature` held a fixed list of formats. The scan read only switchable plugins. | Each built-in plugin brings its own nodes from its file, at the reader's sites, with its kinds, viewer and reader part (`ReaderKit/Plugins/ImagesPlugin.swift` and the rest; `BuiltInKinds` keeps only the shared lists). The Formats and Documents sites hand a plugin its row of Settings > Previews (`ReaderFormatsSite.format`, `ReaderDocumentsSite.isOn`). Mobile's formats come from each plugin's `BuiltInFormats` part; the node keeps its id `formats`. The scan takes every plugin of the list, built in or not, and names each by its id, its node ids at every site and its reader part's kinds, additions and rows (`PluginNameScan.names(of:sites:in:)`, which fails if a site is left unbuilt). Each app's `later` list, and the shared one, fail on a new hit and on a stale entry. | `PluginNameScanTests` in both apps; `SharedPluginNameScanTests.testEveryPluginOfAListIsNamedByItsIdItsKindsAndItsNodes`, `testALaterListFailsOnANewHitAndOnAStaleEntry` |
+| W2 (`1b9b9f5`) | The offers check counted the test's own reads. | Each read through `service`, `port` or `contributions` is kept with the module of the code that made it (`#fileID`); `OfferReaders.unread` leaves out reads made from the calling test's module and from `CompositionFixtures`. Clearing the reads after the fixture's setup, as the ruling put it, was tried first: it dropped RelayBar's own port for Website Labels' board, which the app resolves once at launch, and the check then failed on an offer the app does read. Keeping each read's module counts what the app's code reads whenever it read it and nothing a test or its helper read. | `OfferReadersTests.testAnOfferReadOnlyByTheFixtureIsReportedUnread` (a fixture's read is unread, an app read made before it counts); both apps' offer checks |
+| W3 (`6025f6f`) | The reader tests' list was a hand copy. | `ReaderPlugins.mounted` is the reader's list; `RelayBarComposition.plugins` and `ReaderTestHost.plugins` use it. | `PluginListTests.testRelayBarsListIsTheReadersListPlusRelayBarsOwn` |
+| W4 (`6025f6f`, `f4eb34f`, `d96e5f1`) | A new plugin broke the build-44 tests, the hand-kept failed-node sets, four project lines, and the exact-list checks of ids, nodes and screen order. | Build 44's tests check a subset: each id it wrote still loads. `FailedNodeTests` in each app fails each node of every plugin in the list in turn and compares the report with the declarations (`FailedNodeCheck`); a plugin's hand-written expectations live in `Tests/…/Plugins/<id>.swift` and the completeness test finds them by id, a missing or stale file failing. `RelayBar/Plugins/` is a synchronised folder (project object version 77). The checks of ids, nodes and order keep every shipped plugin's id, nodes, group and place, and let a new plugin go where it declares. | `FailedNodeTests` (both apps), `XcodeProjectSourcesTests`, `Build44PluginChoicesTests`, `build44PluginChoicesLoadForTheAppAndEachHost`, `PluginTests`, `PluginsScreenTests`, `PluginMapTests` |
+| W5 (`1b9b9f5`) | A wrong node name in `needs:` left an effect "not working" for ever. | When the tree is planned, each `needs` must name a node the plugin brings in that place, on or off; otherwise the plugin is refused: "Plugin “Renderer” is refused: “Renders .x files” needs its node “preview.typo”, which it does not bring at the app's root." A place where the plugin brings no node at all (Comments while the reader's window is closed) is not checked there; the need is unmet and the report says so. | `NeededNodeTests` (three cases) |
+| W6 (`6025f6f`) | `failing` was callable from production code; any folder named `Plugins` was exempt. | The kernel's means is `package` (`replacingNode`); `failing` lives in `CompositionFixtures/FailingPlugins.swift`, which no app's production code links. Only the five known plugin folders, by full path, are exempt. The scan finds a `failing` or `replacingNode` call. | `testAPluginFileIsOneInAKnownPluginFolder`, `testAPluginsFolderElsewhereAndAFailingPluginAreFound` |
+| W7 (`a64f9b4`) | Mobile's "Places lists nothing" was a declaration check. | It also reads the host workspace's `pinned` list, which Places draws, with the plugins on and off. | `contributionsFollowTheirHostRealm` |
+| W8 (`95ca221`) | Pinned Places with `saved-files` failed did not say pinning was gone; seven plugins declared nothing. | Pinned Places declares "Pins from a file's menu and the reader's bar", needing `saved-files`; the Pin buttons Places and search draw follow the list's declaration and stay. Every switchable plugin now declares what a person does through it, with its node: Prompt Search "Finds images by their prompts" and Website Labels "Names websites" (in their shared files, both apps), Reconnect on Wake "Retries waiting tunnels on wake", Delete with Undo "Deletes files with Undo", HTML Scripts "Runs scripts in HTML files", Localhost Compatibility "Opens websites as localhost" (`PluginEffect`, a key for an effect no code reads as a value). | each plugin's own file under `Tests/…/Plugins/`; `FailedNodeTests` |
+| W9 (`47a00f0`) | Notebook and Table were worded "Renders .ipynb files" (one line per extension for a table) on the Mac and "Shows notebook files" on mobile. | One wording from the shared plugin files, `PreviewPlugins.notebookEffect` and `tableEffect` ("Shows notebook files", "Shows table files"), applied with `PluginDeclaration.worded`. The behaviour difference is the `To fix` row "A notebook or table while its preview's node is down" in `ux-parity.md`, owed by the viewer stage; viewer behaviour unchanged. | `notebook-preview.swift` and `table-preview.swift` in both apps |
+| W10 | The record understated the HTML Scripts change. | Recorded here: on mobile the HTML Scripts row's status line used to read "Running", from the app-wide node; it now reads "Running on <host>" while a host is shown, and there is no status line while none is (the plugin is on and nothing of it is placed). Off, it reads "Off" as before. | none needed; the node was unread at `8e6d4d5` |
+
+### What a person could notice
+
+- On either Plugins screen, while a node of Pinned Places, Prompt Search, Website Labels, Reconnect on Wake, Delete with
+  Undo, HTML Scripts or Localhost Compatibility has failed, the row and the plugin's page now say "Not working until
+  fixed: … (Failed: reason)". Nothing changes while nodes run.
+- RelayBar's Notebook Preview and Table Preview, with a node failed, say "Shows notebook files" or "Shows table files"
+  instead of "Renders .ipynb files" or "Renders .csv files, Renders .tsv files".
+- The mobile HTML Scripts status line, as in W10.
+- Nothing else: plugin ids, node ids, saved choices and the Plugins screens' order are unchanged, checked by
+  `PluginTests`, `PluginsScreenTests`, `PluginMapTests` and the build-44 tests. What a person opens, sees and does with
+  PDF, image and video files is unchanged: the Mac's `PDFViewerTests`, `MediaFeatureTests`, `PreviewPluginTests`,
+  `BuiltInKindsTests`, `ContractAdapterTests` (the `pdf` search source) and mobile's `PDFReaderTests` and
+  `MobileTests` pass unchanged, both golden viewer-answer files are byte-identical to `8e6d4d5`, and the Mac's 29
+  off-screen pictures of each viewer (`ViewerPictureTests`, `PDFViewerTests`: image, video, PDF with find, outline,
+  a locked file and one over its limit, each page kind, light and dark) are identical pixel for pixel to the same
+  pictures drawn at `8e6d4d5` (see Checks). The opt-in snapshot tests were skipped in the suite runs, as they are by
+  default, and mobile drew no pictures.
+
+### The `later` lists
+
+Each entry is a place that still names a particular plugin's kind or viewer, with the stage of Task 120 that removes it.
+The scan fails on a hit not listed and on an entry that no longer matches. No tree builder is on any list.
+
+| App | Site | Stage |
+| --- | --- | --- |
+| Mac | `PhotoItem.swift` `PhotoFormat.kind` (`image`, `video`, `markdown`, `html`, `text`, `pdf`) and `PhotoFormat.textExtensions` | viewer stage (item 6) |
+| Mac | `ReaderComposition.descriptors` (the declaration and its `image`, `video`, `markdown`, `html`, `text`, `pdf`, `file` rows), `enabledKinds`, `kind` | viewer stage |
+| Mac | `ReaderComposition.playbackSettingsID` (`playback.video`, `video`), `preparePlayback` (`video`) | viewer stage |
+| Mac | `ReaderPreferences.swift` `defaultPreview`, `validate`, `validate` (`image`), `maximumBytes`, `setMaximumBytesStored`, `updatePreview` | viewer stage |
+| Mac | `ReaderSites.swift` `ReaderFormatsSite.format` (reads the closed list of Settings rows) | viewer stage |
+| Mac | `MainWorkspace.swift` `VideoStage.body` (`video`); `SettingsView.swift` `ReaderSettingsSection.body` | viewer stage |
+| Mac | `DocumentTextSource.swift` `ReaderPDFText.reads` and `.source` (`pdf`); `ReaderComposition.showsPDF` and `.pdf` (`pdf`) | PDF stage (item 9) |
+| Mac | `LibraryStore+Transfers.swift` `LibraryStore.exceedsViewingLimit` (`pdf`) | store split (item 8) |
+| Mobile | `BuiltInKinds.imageLimit` (`image`); `FilePlugins.swift` `canFollow` (`text`, `json`) | viewer stage |
+| Mobile | `PluginPresence.swift` `missingPlugin` (`image`); `Registries.swift` `BuiltInEntries.run` (`image`) | viewer stage |
+| Mobile | `Reader.swift` `Reader.preview` (`markdown`, `text`), `Reader.load` (`text`) | viewer stage |
+| Mobile | `FolderScreen.item`, `HostWorkspace.reportsReady`, `HostWorkspace.relativeFolder`, `PadSelection.markedFolder`, `PadWorkspace.readerOwnsBar` (each `image`) | viewer stage |
+| Shared | `FileViewers.swift` `ViewerID.page` (`page`, `image`, `video`) | viewer stage |
+| Shared | `FileViewers.swift` `ViewerID.page` (`pdf`) | PDF stage |
+| Shared | `AssetCompanionNames.originalArchivePrimaries` (`markdown`); `SearchTextMatch.extensions` (`text`) | viewer stage |
+
+Counts: Mac 34 entries, mobile 13, shared 6. Words a plugin's id shares with something else (a file extension, a
+notebook field, a highlighter language) are on each app's `allowed` list with the reason, not on `later`.
+
+### What a new plugin costs
+
+Measured with a sample plugin that runs one node and declares nothing, added on a scratch branch to each app and
+deleted afterwards: each commit touched the plugin's file and one line of the list, two files. The RelayBar Release
+build compiled the new file with no project edit (its text is in the built binary), and every suite of both apps passed
+with it.
+
+- **Reader plugin on the Mac:** its file in `ReaderKit/Plugins/`, one line in `ReaderPlugins.mounted`; if it declares
+  something, its own test file `Tests/ReaderKitTests/Plugins/<id>.swift`.
+- **RelayBar plugin:** its file in `RelayBar/Plugins/`, one line in `RelayBarComposition.plugins`; if it declares
+  something, `Tests/RelayBarTests/Plugins/<id>.swift`. No project lines.
+- **Mobile plugin:** its file in `MobileCore/Plugins/`, one line in `MobileComposition.plugins`; if it declares
+  something, `Tests/MobileCoreTests/Plugins/<id>.swift`.
+- A plugin a person can see do something declares it (W8), so in practice three files: the plugin, its list line and
+  its own test. A plugin both apps have adds one shared file and a line in each list.
+
+### Checks (fifth round)
+
+After the last code commit, `d96e5f1`, on 2026-12-09:
+
+| Check | Result |
+| --- | --- |
+| `./scripts/test.sh all`, three runs, warnings as errors | Each run passed with the same counts: script tests 22; RelayTransport 48 (Swift Testing); ReaderCoreTests 9; MarkdownRenderingTests 59 (2 skipped); DocumentReviewTests 54; CompositionTests 174 (2 skipped); RelayBarTests 465 (40 skipped); ReaderKitTests 551 (17 skipped); MobileCoreTests 8 XCTest and 181 Swift Testing; the mobile web-view check passed. |
+| Expected failures | One per app, in each run: RelayBar's `TestPluginMountTests.testAFileOfATestOnlyPluginsKindIsListedAsThatKind` (the stage shows `page`, not the test-only plugin's viewer) and mobile's `aTestOnlyPluginMountedThroughThePluginsInputListsItsKind` ("No preview for this format."). |
+| `./scripts/test.sh parity` | 63 rows, 0 rows to fix, 36/36 shared fixture cases. Two rows owed by an active task: "Finding images by prompt text" and the new "A notebook or table while its preview's node is down" (W9); the script does not count either as a failure. |
+| RelayBar Release build (`CODE_SIGNING_ALLOWED=NO`) and the mobile app for the iOS Simulator | Both succeeded. |
+| Golden viewer answers | Both `Tests/Golden/viewer-answers.jsonl` are unchanged from `8e6d4d5`. |
+| Viewer pictures | `ViewerPictureTests` and `PDFViewerTests` with `READER_SNAPSHOT_DIR` set, drawn off screen at `8e6d4d5` and at `d96e5f1`: 29 pictures each, every one identical pixel for pixel (image, video, Markdown, HTML, text, notebook and table rendered, off and refused, and PDF pages with outline, find, full-screen find, a locked file and one over its limit; light and dark). |
+| `git diff --check` | Clean. |
+
+One earlier attempt at the tip's pictures stopped writing after the image picture while the machine ran other builds
+(load average above 80); the main thread was busy updating the reader's view. Drawn again at `d96e5f1` with the
+machine quieter, and at `1b9b9f5`, every picture finished in under 30 seconds. It did not recur in the three suite runs
+or in two further picture runs, so no change was made for it.
+
+Not proven here: nothing was launched and no Plugins screen was seen with a failed node, so the "Not working until
+fixed" wording above rests on the report tests; the mobile HTML Scripts status line (W10) on a device; the opt-in
+snapshot tests (`MainWindowSnapshotTests`, `MarkdownSnapshotTests`, the Plugins window) were skipped, as by default;
+mobile drew no pictures.

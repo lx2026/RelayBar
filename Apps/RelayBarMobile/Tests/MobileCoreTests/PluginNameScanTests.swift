@@ -41,6 +41,14 @@ private let allowed: [String: String] = [
   "MobileUI/ServiceBrowser.swift:ServiceBrowser.load:\"localhost\"": "the host name localhost",
   "WebViewCheck/main.swift:check:\"localhost\"": "the host name localhost",
   "Info.plist:\"localhost\"": "the transport security exception for the host name localhost",
+  "MobileCore/FileSearch.swift:IndexedBody.source:\"text\"": "the name of the search index's body text source",
+  "MobileCore/FileSearch.swift:NameIndex.prepare:\"text\"": "the extension of the search index's body text file",
+  "MobileCore/FileSearch.swift:NameIndex.indexBodies:\"text\"": "the extension of the search index's body text file",
+  "MobileCore/Workspace/study.ipynb:\"markdown\"": "a sample notebook's cell type",
+  "MobileCore/Workspace/study.ipynb:\"text\"": "a sample notebook's output field",
+  "MobileUI/MarkdownView.swift:MarkdownView.Coordinator.webView:\"text\"": "a field of the page's heading message",
+  "MobileUI/MobileGallery.swift:MobileGallery.render:\"table\"": "an HTML element the gallery's picture waits for",
+  "MobileUI/VideoReader.swift:URL.replacingSchemeForPlayback:\"video\"": "the host name of the player's own address",
   // Tools that are not the app: the screen gallery draws each picture with chosen plugins, and the web view check
   // turns on what it checks. Each sets a saved choice and reads none back.
   "MobileUI/MobileGallery.swift:MobileGallery.render":
@@ -53,14 +61,94 @@ private let allowed: [String: String] = [
 /// Where the shared sources name one of the mobile app's own plugins: words its ids share there.
 private let inShared: [String: String] = [
   "PreviewSupport/HTTPServiceProbe.swift:HTTPServiceProbe.loopbackHosts:\"localhost\"": "the host name localhost",
+  // Kind ids, read with every plugin of the list: saved data, the fallback kind, and words of the same spelling.
+  "ReaderCore/FileKinds.swift:FileKindID.legacy:\"image\"": "a kind's name in a file build 44 wrote",
+  "ReaderCore/FileKinds.swift:FileKindID.legacy:\"video\"": "a kind's name in a file build 44 wrote",
+  "ReaderCore/FileKinds.swift:FileKindID.legacy:\"markdown\"": "a kind's name in a file build 44 wrote",
+  "ReaderCore/FileKinds.swift:FileKindID.legacy:\"html\"": "a kind's name in a file build 44 wrote",
+  "ReaderCore/FileKinds.swift:FileKindID.legacy:\"text\"": "a kind's name in a file build 44 wrote",
+  "ReaderCore/FileKinds.swift:FileKindID.legacy:\"pdf\"": "a kind's name in a file build 44 wrote",
+  "ReaderCore/FileKinds.swift:KindCatalog.defaultFile:\"page\"": "the fallback kind's viewer when no plugin gives one",
+  "AssetGrouping/AssetCompanionNames.swift:AssetCompanionNames.groups:\"json\"": "a file extension",
+  "CompositionFixtures/PluginNameScan.swift:PluginNameScan.textExtensions:\"html\"": "a file extension the scan reads",
+  "CompositionFixtures/PluginNameScan.swift:PluginNameScan.textExtensions:\"json\"": "a file extension the scan reads",
+  "DocumentReview/StructuredPreview.swift:StructuredPreview.notebook:\"markdown\"": "a notebook cell's type",
+  "DocumentReview/StructuredPreview.swift:StructuredPreview.notebook:\"text\"": "a notebook output's field",
+  "DocumentReview/StructuredPreview.swift:NotebookPlaces.init:\"text\"": "a notebook output's field",
+  "DocumentReview/StructuredSourceChoice.swift:StructuredPreview.notebookText:\"text\"": "a notebook output's field",
+  "DocumentReview/ViewerFind.swift:WebPageFind.find:\"text\"": "a field of the page's find message",
+  "MarkdownRendering/CodeHighlighter.swift:CodeHighlighter.aliases:\"html\"": "a code block's language",
+  "MarkdownRendering/CodeHighlighter.swift:CodeHighlighter.aliases:\"markdown\"": "a code block's language",
+  "MarkdownRendering/CodeHighlighter.swift:CodeHighlighter.probe:\"json\"": "a code block's language",
+  "MarkdownRendering/MarkdownRenderer.swift:MarkdownRenderer.page:\"table\"": "the Markdown table extension's name",
+  "MarkdownRendering/MarkdownRenderer.swift:MarkdownRenderer.rewrite:\"table\"": "the Markdown table node's name",
+  "PreviewSupport/PreviewPolicy.swift:PreviewFileTypes.markdown:\"markdown\"": "a file extension",
+  "PreviewSupport/PreviewPolicy.swift:PreviewFileTypes.html:\"html\"": "a file extension",
+  "PreviewSupport/PreviewPolicy.swift:PreviewFileTypes.json:\"json\"": "a file extension",
+  "PreviewSupport/PreviewPolicy.swift:PreviewFileTypes.text:\"text\"": "a file extension",
+  "PreviewSupport/PreviewPolicy.swift:PreviewFileTypes.pdf:\"pdf\"": "a file extension",
+  "PreviewSupport/WebsiteName.swift:WebsiteName.recognizing:\"html\"": "a content type",
 ]
 
-/// Reads that name a plugin and can only go at a later step, with the reason and the step. Must stay short.
-private let later: [String: String] = [:]
+/// Where the mobile app's sources still name a particular plugin or kind outside its own files, each with the stage of
+/// Task 120 that removes it. A hit not listed here or in `allowed` fails, and an entry that no longer matches a hit
+/// fails, so the list can only shrink. No entry may be the tree. Task 120 ends with this list empty: the builder of its
+/// last stage deletes it, and `PluginNameScan.sharedLater` with it.
+private let later: [String: String] = [
+  "MobileCore/BuiltInKinds.swift:BuiltInKinds.imageLimit:\"image\"":
+    "viewer stage (item 6): a page's asset reads the image viewer's limit by its kind",
+  "MobileCore/FilePlugins.swift:canFollow:\"text\"":
+    "viewer stage (item 6): `canFollow`'s fixed list of extensions",
+  "MobileCore/FilePlugins.swift:canFollow:\"json\"":
+    "viewer stage (item 6): `canFollow`'s fixed list of extensions",
+  "MobileCore/PluginPresence.swift:MobileComposition.missingPlugin:\"image\"":
+    "viewer stage (item 6): the closed list of route kinds",
+  "MobileCore/Reader.swift:Reader.preview:\"markdown\"":
+    "viewer stage (item 6): which formats show an excerpt, by name",
+  "MobileCore/Reader.swift:Reader.preview:\"text\"":
+    "viewer stage (item 6): which formats show an excerpt, by name",
+  "MobileCore/Reader.swift:Reader.load:\"text\"":
+    "viewer stage (item 6): a table read as text, by the text format's name",
+  "MobileCore/Registries.swift:BuiltInEntries.run:\"image\"":
+    "viewer stage (item 6): the closed list of route kinds",
+  "MobileUI/FolderScreen.swift:FolderScreen.item:\"image\"":
+    "viewer stage (item 6): the closed list of route kinds (`FileKind`, `FolderTile`)",
+  "MobileUI/HostWorkspace.swift:HostWorkspace.reportsReady:\"image\"":
+    "viewer stage (item 6): the closed list of route kinds",
+  "MobileUI/HostWorkspace.swift:HostWorkspace.relativeFolder:\"image\"":
+    "viewer stage (item 6): the closed list of route kinds",
+  "MobileUI/PadWorkspace.swift:PadSelection.markedFolder:\"image\"":
+    "viewer stage (item 6): the closed list of route kinds",
+  "MobileUI/PadWorkspace.swift:PadWorkspace.readerOwnsBar:\"image\"":
+    "viewer stage (item 6): the closed list of route kinds",
+]
 
-@Test func outsideItsOwnDeclarationsTheListAndThePluginsScreensNoMobileCodeNamesAPlugin() throws {
-  let names = try PluginNameScan.names(of: MobileComposition.plugins.descriptors, in: [sources, shared])
+/// Every site the mobile app's plugins use, at the app's root and in a host's realm, each with the environment the tree
+/// builds its nodes from. A plugin's nodes there are named by their ids.
+@MainActor private func sites() -> [PluginSiteEnvironment] {
+  let host = Profile(host: "example.invalid", account: "reader")
+  let preferences = PreferenceStore<Preferences>(url: nil, initial: Preferences())
+  let pins = PreferenceStore<[String: Identity]>(url: nil, initial: [:])
+  let policy = TransferPolicy()
+  let place = { (host: Profile?) in
+    MobilePluginPlace(
+      host: host, choices: Preferences(), preferences: preferences, pins: pins, policy: policy,
+      searchDirectory: FileManager.default.temporaryDirectory, kinds: MobileComposition.plugins.catalog)
+  }
+  return [
+    .site(PluginSites.AppRoot.self), .site(PluginSites.EachHost.self, host.id),
+    .site(MobileSites.AppFormats.self, place(nil)), .site(MobileSites.HostFormats.self, place(host)),
+    .site(MobileSites.HostLocations.self, place(host)), .site(MobileSites.HostFiles.self, place(host)),
+    .site(MobileSites.Host.self, place(host)), .site(ReaderSite.self, .host(host.id)),
+  ]
+}
+
+@Test @MainActor func outsideItsOwnDeclarationsTheListAndThePluginsScreensNoMobileCodeNamesAPlugin() throws {
+  let names = try PluginNameScan.names(of: MobileComposition.plugins, sites: sites(), in: [sources, shared])
   #expect(names.ids.count > 15 && names.constants.count + names.members.count > 20)
+  for word in ["pdf", "image", "video", "page", "markdown", "json", "notebook", "preview.notebook"] {
+    #expect(names.ids.contains(word), "\(word)")
+  }
   let hits = try PluginNameScan.hits(in: sources, names: names) + PluginNameScan.hits(in: app, names: names)
   let all = allowed.merging(later) { a, _ in a }
   let unexplained = PluginNameScan.unexplained(hits, allowed: all)
@@ -70,9 +158,12 @@ private let later: [String: String] = [:]
   // The shared sources, read with the mobile app's own plugins' names.
   let sharedHits = try PluginNameScan.hits(in: shared, names: names)
   let sharedUnexplained = PluginNameScan.unexplained(
-    sharedHits, allowed: PluginNameScan.sharedAllowed.merging(inShared) { a, _ in a })
+    sharedHits,
+    allowed: PluginNameScan.sharedAllowed.merging(inShared) { a, _ in a }.merging(PluginNameScan.sharedLater) { a, _ in a })
   #expect(sharedUnexplained.isEmpty, "A mobile plugin named in shared code:\n\(sharedUnexplained.joined(separator: "\n"))")
   #expect(PluginNameScan.unused(inShared, hits: sharedHits).isEmpty)
+  #expect(PluginNameScan.unused(PluginNameScan.sharedLater, hits: sharedHits).isEmpty, "listed for later but no longer named")
+  #expect(!later.keys.contains { $0.contains(":MobileComposition.tree") }, "the tree names no plugin")
 }
 
 /// The tree names no plugin, and a plugin is constructed only in its own file, under a `Plugins` folder.

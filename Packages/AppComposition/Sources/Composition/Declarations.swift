@@ -17,6 +17,14 @@ public extension DeclarationKey {
     static func describe(_ value: Value) -> String { "\(name): \(value)" }
 }
 
+/// Something a person can do through a plugin that no code reads as a declared value, in the plugin's own words, such
+/// as "Deletes files with Undo": declared with the node it needs, so that while that node is down the Plugins screens
+/// say it is not working, as they do for every effect a plugin declares.
+public enum PluginEffect: DeclarationKey {
+    public typealias Value = String
+    public static func describe(_ value: String) -> String { value }
+}
+
 /// One value a plugin declares under a key, given where the tree places the plugin
 /// (`FeatureNode.plugin(_:enabled:declares:build:fallback:)`), and whether what it does holds from the declaration
 /// alone or needs one of the plugin's nodes to run.
@@ -45,6 +53,12 @@ public struct PluginDeclaration: Hashable, @unchecked Sendable {
     public static func declare<K: DeclarationKey>(_ key: K.Type, _ value: K.Value, needs node: String) -> PluginDeclaration {
         PluginDeclaration(key: ObjectIdentifier(K.self), name: K.name, value: AnyHashable(value), text: K.describe(value),
                           needs: node)
+    }
+
+    /// The same declaration, described as `text`: where two apps declare one effect under different keys (the Mac a
+    /// notebook's extension it renders, mobile the notebook kind), the shared plugin gives both one wording.
+    public func worded(_ text: String) -> PluginDeclaration {
+        PluginDeclaration(key: key, name: name, value: value, text: text, needs: needs)
     }
 
     /// Whether it is a value of `key`.

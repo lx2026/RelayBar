@@ -1,5 +1,6 @@
 import Composition
 import Foundation
+import ReaderCore
 
 /// Finds production code that names a plugin. Outside a plugin's own declarations, the place an app lists the plugins
 /// it mounts, the kernel and the Plugins screens' composers, code asks what a place declares and names no plugin.
@@ -52,7 +53,49 @@ public enum PluginNameScan {
             .sorted { $0.path < $1.path }
     }
 
-    /// The names of `plugins`, the app's real list, and the constants in the Swift files of `roots` that hold one.
+    /// The names of every plugin in `plugins`, an app's real list, built in or switchable: its id and former ids, its
+    /// title, the ids of the kinds, kind additions and Settings > Previews rows its reader parts bring, and the ids of the
+    /// nodes it builds at `sites`, which must give every site a plugin of the list uses; and the constants in the Swift
+    /// files of `roots` that hold one.
+    @MainActor
+    public static func names(of plugins: [Plugin], sites: [PluginSiteEnvironment], in roots: [URL]) throws -> Names {
+        let sources = try roots.flatMap(swiftFiles).map { try String(contentsOf: $0, encoding: .utf8) }
+        return try names(of: plugins, sites: sites, sources: sources)
+    }
+
+    /// The same for `sources`, Swift text: for a sample.
+    @MainActor
+    public static func names(of plugins: [Plugin], sites: [PluginSiteEnvironment], sources: [String]) throws -> Names {
+        var unbuilt: [String] = []
+        var words: Set<String> = []
+        for plugin in plugins {
+            words.insert(plugin.id)
+            let nodes = plugin.nodeIDs(at: sites)
+            words.formUnion(nodes.ids)
+            unbuilt += nodes.unbuilt.map { "\(plugin.id) at \($0)" }
+            for part in plugin.parts(ReaderExtension.self) {
+                words.formUnion(part.kinds.map(\.id.rawValue))
+                words.formUnion(part.additions.map(\.id))
+                words.formUnion(part.settings.map(\.id))
+            }
+        }
+        guard unbuilt.isEmpty else {
+            throw ScanError("The scan was not given every site its plugins use: " + unbuilt.joined(separator: ", "))
+        }
+        var names = try Self.names(of: plugins.compactMap(\.descriptor), sources: sources)
+        names.ids.formUnion(words)
+        let outlines = sources.map(SwiftOutline.init)
+        try names.findConstants(in: outlines)
+        return names
+    }
+
+    struct ScanError: Error, CustomStringConvertible {
+        let description: String
+        init(_ description: String) { self.description = description }
+    }
+
+    /// The names of `plugins`, switchable ones only, and the constants in the Swift files of `roots` that hold one: for
+    /// a sample. An app's scan reads every plugin of its list (`names(of:sites:in:)`).
     public static func names(of plugins: [PluginDescriptor], in roots: [URL]) throws -> Names {
         let sources = try roots.flatMap(swiftFiles).map { try String(contentsOf: $0, encoding: .utf8) }
         return try Self.names(of: plugins, sources: sources)
@@ -132,21 +175,31 @@ public enum PluginNameScan {
         return hits
     }
 
-    /// Whether a file, relative to a sources folder, is a plugin's own file: one in a folder named `Plugins`. A plugin's
-    /// own file names that plugin freely: its descriptor, id, title, declarations, settings and nodes.
+    /// The folders that hold plugins' own files, each by its full path below its sources folder (`Apps/RelayBar/Sources`,
+    /// `Apps/RelayBarMobile/Sources` or `Packages/AppComposition/Sources`). A folder named `Plugins` anywhere else is not
+    /// one: a new plugin folder is added here, where a review sees it.
+    public static let pluginFolders: Set<String> = [
+        "ReaderKit/Plugins", "RelayBar/Plugins", "MobileCore/Plugins", "HouseStyle/Plugins", "ReaderCore/Plugins",
+    ]
+
+    /// Whether a file, relative to a sources folder, is a plugin's own file: one directly in a known plugin folder
+    /// (`pluginFolders`). A plugin's own file names that plugin freely: its descriptor, id, title, declarations,
+    /// settings and nodes.
     public static func isPluginFile(_ relative: String) -> Bool {
-        relative.split(separator: "/").dropLast().contains("Plugins")
+        let parts = relative.split(separator: "/")
+        return parts.count > 1 && pluginFolders.contains(parts.dropLast().joined(separator: "/"))
     }
 
     /// The code that constructs a plugin, in any spelling: a `Plugin` or `PluginDescriptor` built by its type's name,
-    /// through `.init`, `Self` or a type alias, or a plugin derived from another with `adding`. The labels only the
-    /// plugin types' initialisers take (`describedBy:`, `builtIn:`, `isOnByDefault:`) catch a construction whose type
-    /// is inferred or renamed.
+    /// through `.init`, `Self` or a type alias, or a plugin derived from another with `adding` or made to fail with
+    /// `failing` (a test's means, which production code cannot reach). The labels only the plugin types' initialisers
+    /// take (`describedBy:`, `builtIn:`, `isOnByDefault:`) catch a construction whose type is inferred or renamed.
     static func constructionPattern(aliases: Set<String>) throws -> NSRegularExpression {
         let types = (["Plugin", "PluginDescriptor"] + aliases.sorted()).map(NSRegularExpression.escapedPattern(for:))
             .joined(separator: "|")
         return try NSRegularExpression(pattern: #"\b(?:"# + types + #")\s*(?:\.\s*init\s*)?\(|"#
             + #"\b(?:describedBy|builtIn|isOnByDefault)\s*:|\.\s*adding\s*\(\s*(?:declares|settings|parts|nodes)\s*:|"#
+            + #"\.\s*(?:failing|replacingNode)\s*\([^()]*\b(?:node|failingWith)\s*:|"#
             + #"\btypealias\s+\w+\s*=\s*(?:\w+\s*\.\s*)?(?:Plugin|PluginDescriptor)\b"#)
     }
 
@@ -157,7 +210,10 @@ public enum PluginNameScan {
         let code = outline.code as NSString
         let aliases = Set(alias.matches(in: outline.code, range: NSRange(location: 0, length: code.length))
             .map { code.substring(with: $0.range(at: 1)) })
+        // One construction may match twice (`Plugin(builtIn:` is a type call and a label): one hit per line.
+        var seen = Set<String>()
         return try places(of: constructionPattern(aliases: aliases), swift: text, file: file)
+            .filter { seen.insert("\($0.place)#\($0.line)").inserted }
     }
 
     /// Each construction of a plugin in the Swift files of `folder` outside a plugin's own file and outside `exempt`,
@@ -171,19 +227,39 @@ public enum PluginNameScan {
         }
     }
 
-    /// The shared files that define the plugin types themselves, whose initialisers the construction scan would read.
-    public static let pluginTypeFiles: Set<String> = ["Composition/Plugin.swift", "Composition/Plugins.swift"]
+    /// The shared files that define the plugin types themselves, whose initialisers the construction scan would read,
+    /// and the fixtures' means of making a plugin's node fail.
+    public static let pluginTypeFiles: Set<String> = ["Composition/Plugin.swift", "Composition/Plugins.swift",
+                                                      "CompositionFixtures/FailingPlugins.swift"]
 
     /// Where the shared sources name a shared plugin on purpose, each declaration with its reason. Each app's scan
     /// reads the shared sources too, with its own plugins' names, and adds the words its own ids share there.
     public static let sharedAllowed: [String: String] = [
         // A shared plugin's own declarations are in its own file, under a `Plugins` folder, which the scan passes.
-        "ReaderCore/FileKinds.swift:KindAddition.moreImages": "More Image Formats' kind addition, with its extensions",
         "ReaderCore/FileKinds.swift:KindAddition.shipped": "the kind additions the apps ship, for archives written before",
         "AssetGrouping/AssetCompanionNames.swift:AssetCompanionNames.allMedia":
             "every extension that may own companions, the shipped additions' included, for archives written before",
         // Words that are also an id, used for something else.
         "HouseStyle/HousePalette.swift:HousePalette.paper:\"paper\"": "the paper colour's name",
+    ]
+
+    /// Where the shared sources still name a particular plugin's kind or viewer, each with the stage of Task 120 that
+    /// removes it. Each app's scan reads these as it reads its own `later` list: a hit not listed fails, and an entry
+    /// that no longer matches a hit fails, so the list only shrinks. Task 120 ends with it empty; the builder of its
+    /// last stage deletes it, with each app's own.
+    public static let sharedLater: [String: String] = [
+        "ReaderCore/FileViewers.swift:ViewerID.page:\"page\"":
+            "viewer stage (item 6): the viewer ids of the closed `ReaderViewer` list",
+        "ReaderCore/FileViewers.swift:ViewerID.page:\"image\"":
+            "viewer stage (item 6): the viewer ids of the closed `ReaderViewer` list",
+        "ReaderCore/FileViewers.swift:ViewerID.page:\"video\"":
+            "viewer stage (item 6): the viewer ids of the closed `ReaderViewer` list",
+        "ReaderCore/FileViewers.swift:ViewerID.page:\"pdf\"":
+            "PDF stage (item 9): the PDF viewer's id in the closed `ReaderViewer` list",
+        "AssetGrouping/AssetCompanionNames.swift:AssetCompanionNames.originalArchivePrimaries:\"markdown\"":
+            "viewer stage (item 6): the closed list of documents that own companions",
+        "PreviewSupport/SearchTextMatch.swift:SearchTextMatch.extensions:\"text\"":
+            "viewer stage (item 6): the closed list of files whose text search reads",
     ]
 
     /// The hits not allowed, as lines to report: a hit in a plugin's own file is allowed, and a leading-dot hit

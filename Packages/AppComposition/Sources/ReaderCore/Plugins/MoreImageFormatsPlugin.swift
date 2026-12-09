@@ -19,3 +19,11 @@ extension SharedPlugins {
     /// Its addition to the image kind, the same in both apps.
     public static let moreImagesExtension = ReaderExtension(id: "more-images", additions: [.moreImages])
 }
+
+extension KindAddition {
+    /// More Image Formats: WebP, HEIC, GIF, TIFF and BMP read as images while its plugin is on. This is the one list
+    /// of those extensions; each app's catalog carries it, and rows, icons, routes, Settings > Previews, file grouping
+    /// and the host helper read it from there.
+    public static let moreImages = KindAddition(
+        id: PreviewPlugins.moreImages.id, kind: "image", extensions: ["bmp", "gif", "heic", "heif", "tif", "tiff", "webp"])
+}

@@ -119,9 +119,29 @@ public struct Plugin: Sendable, Identifiable {
     /// Whether it brings nodes to `site`.
     public func places<S: PluginSite>(at site: S.Type) -> Bool { nodes.contains { $0.site == ObjectIdentifier(S.self) } }
 
+    /// The ids of the nodes it brings to `sites`, built from each site's environment, its fallbacks' and the nodes below
+    /// them included; and the names of the sites it brings nodes to that `sites` does not give. For a check that finds
+    /// code naming a plugin by its node ids, which must be given every site the plugin uses.
+    @MainActor
+    package func nodeIDs(at sites: [PluginSiteEnvironment]) -> (ids: Set<String>, unbuilt: [String]) {
+        var ids: Set<String> = [], unbuilt: [String] = []
+        func collect(_ nodes: [FeatureNode]) {
+            for node in nodes {
+                if node.pluginKind == nil { ids.insert(node.id) }
+                collect(node.children)
+            }
+        }
+        for set in nodes {
+            guard let site = sites.first(where: { $0.site == set.site }) else { unbuilt.append(set.siteName); continue }
+            collect(set.build(site.environment) + set.fallback(site.environment))
+        }
+        return (ids, unbuilt)
+    }
+
     /// The same plugin with its node `id`, wherever it goes, replaced by one that fails with `reason`: for checks that a
-    /// Plugins screen says what the app does while that node is down.
-    public func failing(node id: String, reason: String = "Failed for this check.") -> Plugin {
+    /// Plugins screen says what the app does while that node is down. Not public: no app's production code can make a
+    /// plugin fail; tests reach it through `CompositionFixtures`.
+    package func replacingNode(_ id: String, failingWith reason: String) -> Plugin {
         Plugin(id: self.id, descriptor: descriptor, declarations: declarations, settings: settings, parts: parts,
                nodes: nodes.map { $0.failing(id, reason: reason) })
     }
@@ -176,9 +196,10 @@ public extension Array where Element == Plugin {
         return placed
     }
 
-    /// The same list with `plugin`'s node `id` failing with `reason`, for checks.
-    func failing(_ descriptor: PluginDescriptor, node id: String, reason: String = "Failed for this check.") -> [Plugin] {
-        map { $0.id == descriptor.id ? $0.failing(node: id, reason: reason) : $0 }
+    /// The same list with `plugin`'s node `id` failing with `reason`, for checks; tests reach it through
+    /// `CompositionFixtures`.
+    package func replacingNode(_ id: String, of descriptor: PluginDescriptor, failingWith reason: String) -> [Plugin] {
+        map { $0.id == descriptor.id ? $0.replacingNode(id, failingWith: reason) : $0 }
     }
 }
 

@@ -10,9 +10,12 @@ extension PreviewPlugins {
 }
 
 extension SharedPlugins {
-    /// Prompt Search, as both apps describe it. Each app places its own node (`Plugin.promptSearch` in each app); on a
-    /// host both give the one source below, which RelayBar's library search and mobile's File Search read.
-    public static let promptSearch = Plugin(describedBy: PreviewPlugins.promptSearch)
+    /// Prompt Search, as both apps describe it, with what it does, which needs its `prompt-search` node. Each app places
+    /// its own node (`Plugin.promptSearch` in each app); on a host both give the one source below, which RelayBar's
+    /// library search and mobile's File Search read.
+    public static let promptSearch = Plugin(describedBy: PreviewPlugins.promptSearch, declares: [
+        .declare(PluginEffect.self, "Finds images by their prompts", needs: "prompt-search"),
+    ])
 }
 
 /// Prompt Search's source on a host, written once for both apps.

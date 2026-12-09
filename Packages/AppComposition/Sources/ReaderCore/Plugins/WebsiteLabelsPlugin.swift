@@ -10,7 +10,10 @@ extension PreviewPlugins {
 }
 
 extension SharedPlugins {
-    /// Website Labels, as both apps describe it. Its node is each app's own: RelayBar probes its tunnels' websites, the
-    /// mobile app names a host's websites by their titles (`Plugin.websiteLabels` in each app).
-    public static let websiteLabels = Plugin(describedBy: PreviewPlugins.websiteLabels)
+    /// Website Labels, as both apps describe it, with what it does, which needs its `service-labels` node. The node is
+    /// each app's own: RelayBar probes its tunnels' websites, the mobile app names a host's websites by their titles
+    /// (`Plugin.websiteLabels` in each app).
+    public static let websiteLabels = Plugin(describedBy: PreviewPlugins.websiteLabels, declares: [
+        .declare(PluginEffect.self, "Names websites", needs: "service-labels"),
+    ])
 }

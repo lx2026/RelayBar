@@ -43,7 +43,7 @@ Make a feature only where something can come or go by itself: a user switch, ava
 
 5. If the user can change it, add a field to the app's preference document and edit it through the preference store. Do not persist feature ids.
 
-6. If the person should be able to switch the whole feature off, declare it as a plugin instead of adding a setting: add a `PluginDescriptor` to the app's catalog (`RelayPlugins` or `ReaderPlugins`) naming the feature ids it contributes, and return its nodes from the tree function only while `preferences.value.plugins.isEnabled(descriptor)` is true. The Plugins window then lists it, shows what it needs and what depends on it, and switches it; nothing else is required.
+6. If the person should be able to switch the whole feature off, make it a plugin instead of adding a setting: one `Plugin` value with its `PluginDescriptor` in its own file in the app's plugin folder (`ReaderKit/Plugins`, `RelayBar/Plugins` or `MobileCore/Plugins`), bringing its nodes at the sites it names, declaring each thing a person can do through it with the node that needs (`declare(_:_:needs:)`, `PluginEffect` when no code reads the value), and one line in the app's list (`ReaderPlugins.mounted`, `RelayBarComposition.plugins` or `MobileComposition.plugins`). A plugin that declares something also has its own test file, `Tests/<target>/Plugins/<id>.swift`, with what the app does while its node is down. The Plugins screens then list it, show what it needs and what depends on it, and switch it; the tree places it and every check of the list covers it, with nothing else to change (see [Composition](composition.md#plugin-type)).
 
 ## Rules of thumb
 

@@ -10,9 +10,16 @@ import Testing
   var prefs = Preferences()
   let host = UUID()
   let ids = Set(MobileComposition.plugins.descriptors.map(\.id))
-  #expect(ids.count == 15)
+  #expect(ids.count == MobileComposition.plugins.descriptors.count, "one choice each")
+  // The fifteen switchable plugins shipped this round keep their ids and defaults; a plugin added later leaves this.
+  let shipped: Set<String> = [
+    "paper", "notebook-preview", "table-preview", "more-images", "html-scripts", "delete-undo", "log-follow",
+    "host-network", "localhost", "pinned-services", "service-labels", "favorites", "prompt-search", "data-saver",
+    "file-search",
+  ]
+  #expect(ids.isSuperset(of: shipped))
   #expect(
-    MobileComposition.plugins.descriptors.filter { !$0.isOnByDefault }.map(\.id).sorted()
+    MobileComposition.plugins.descriptors.filter { shipped.contains($0.id) && !$0.isOnByDefault }.map(\.id).sorted()
       == [deletePlugin.id, networkPlugin.id, logPlugin.id, labelsPlugin.id].sorted())
   for plugin in MobileComposition.plugins.descriptors {
     prefs.plugins.set(plugin, enabled: !plugin.isOnByDefault)
