@@ -1,3 +1,4 @@
+import CompositionFixtures
 import Foundation
 import Testing
 
@@ -11,67 +12,63 @@ private let sources = URL(fileURLWithPath: #filePath).deletingLastPathComponent(
 private let choiceRead = try! NSRegularExpression(
   pattern: #"\.enabled\(\s*[A-Za-z.]*(?:[Pp]lugin|PaperAppearance)|plugins\.isEnabled\(|hostPlugins|\.overrides\[|composer\.isEnabled\("#)
 
-/// Where a choice is read on purpose: the document that saves the choices, and the tree and composer that turn them
-/// into placements. The Plugins screen asks the composer, which answers from these. Each entry is a file and the declaration a read sits in.
+/// Where a choice is read on purpose: the document that saves the choices, property by property, and the tree and
+/// composer that turn them into placements. The Plugins screen asks the composer, which answers from these. Each entry
+/// is a file and the exact declaration, `Type.member`, whose extent the scan finds by its braces.
 private let kernelInputs: Set<String> = [
   // The document that saves the choices: its stored choices, the per-host choice the tree reads, setting it,
   // forgetting a host, and its coding.
-  "MobileCore/Stores.swift:Preferences",
-  "MobileCore/Stores.swift:enabled",
-  "MobileCore/Stores.swift:set",
-  "MobileCore/Stores.swift:forget",
-  "MobileCore/Stores.swift:CodingKeys",
-  "MobileCore/Stores.swift:init",
-  // The tree function places each plugin's nodes from its choice.
-  "MobileCore/CompositionTree.swift:tree",
+  "MobileCore/Stores.swift:Preferences.hostPlugins",
+  "MobileCore/Stores.swift:Preferences.enabled",
+  "MobileCore/Stores.swift:Preferences.set",
+  "MobileCore/Stores.swift:Preferences.forget",
+  "MobileCore/Stores.swift:Preferences.CodingKeys.hosts",
+  "MobileCore/Stores.swift:Preferences.init",
+  // The tree places each plugin's nodes from its choice, the host's or the app's.
+  "MobileCore/CompositionTree.swift:MobileComposition.tree",
+  "MobileCore/PluginPresence.swift:MobilePlugin.node",
   // The Plugins screen's composer reads and writes the choices.
-  "MobileCore/CompositionTree.swift:composer",
+  "MobileCore/CompositionTree.swift:MobileComposition.composer",
   // The tree is planned again when the choices change.
-  "MobileCore/CompositionTree.swift:init",
+  "MobileCore/CompositionTree.swift:MobileComposition.init",
 ]
 
 /// Reads kept until a later step of the plan; must end empty.
 private let notYet: Set<String> = []
-
-/// The declaration a line sits in: the nearest earlier line, indented less, that declares a function, an initialiser,
-/// a lazy property or a type.
-private func enclosing(_ lines: [Substring], _ index: Int) -> String {
-  func indent(_ line: Substring) -> Int { line.prefix { $0 == " " }.count }
-  let depth = indent(lines[index])
-  for line in lines[..<index].reversed() where indent(line) < depth && !line.trimmingCharacters(in: .whitespaces).isEmpty {
-    let text = String(line)
-    for pattern in [#"func\s+(\w+)"#, #"lazy var\s+(\w+)"#, #"\b(init)\("#, #"\b(?:struct|enum|class|extension)\s+(\w+)"#] {
-      if let match = text.range(of: pattern, options: .regularExpression) {
-        let found = String(text[match])
-        return found.replacingOccurrences(of: #"^(func|lazy var|struct|enum|class|extension)\s+|\($"#, with: "",
-                                          options: .regularExpression)
-      }
-    }
-  }
-  return ""
-}
 
 @Test func noCodeOutsideTheKernelAndThePluginsScreenReadsASavedPluginChoice() throws {
   let files = try #require(FileManager.default.enumerator(at: sources, includingPropertiesForKeys: nil))
     .compactMap { $0 as? URL }.filter { $0.pathExtension == "swift" }
   #expect(files.count > 30)
   var reads: [String] = []
+  var used: Set<String> = []
   for file in files {
     let relative = file.path.replacingOccurrences(of: sources.path + "/", with: "")
     let text = try String(contentsOf: file, encoding: .utf8)
-    let lines = text.split(separator: "\n", omittingEmptySubsequences: false)
-    for (index, line) in lines.enumerated() {
-      let string = String(line)
-      guard !string.trimmingCharacters(in: .whitespaces).hasPrefix("//"),
-        choiceRead.firstMatch(in: string, range: NSRange(string.startIndex..., in: string)) != nil
-      else { continue }
-      let place = relative + ":" + enclosing(lines, index)
-      if kernelInputs.contains(place) || notYet.contains(place) { continue }
-      reads.append("\(relative):\(index + 1) in \(enclosing(lines, index)): \(string.trimmingCharacters(in: .whitespaces))")
+    for hit in PluginNameScan.places(of: choiceRead, swift: text, file: relative) {
+      if kernelInputs.contains(hit.place) || notYet.contains(hit.place) { used.insert(hit.place); continue }
+      reads.append(hit.description)
     }
   }
   #expect(reads.isEmpty, "Saved plugin choices read outside the kernel:\n\(reads.joined(separator: "\n"))")
+  #expect(kernelInputs.subtracting(used).isEmpty, "Allowed but no longer read: \(kernelInputs.subtracting(used).sorted())")
   #expect(notYet.isEmpty)
+}
+
+/// A read written in a new property of the document is reported at that property, not allowed by the document's name.
+@Test func aChoiceReadInANewPropertyOfTheDocumentIsReported() {
+  let text = """
+  package struct Preferences: Codable {
+    package var plugins = PluginChoices()
+    package func enabled(_ plugin: PluginDescriptor, host: UUID) -> Bool { plugins.isEnabled(plugin) }
+  }
+  extension Preferences {
+    var savesData: Bool { plugins.isEnabled(dataSaverPlugin) }
+  }
+  """
+  let places = PluginNameScan.places(of: choiceRead, swift: text, file: "MobileCore/Stores.swift").map(\.place)
+  #expect(places == ["MobileCore/Stores.swift:Preferences.enabled", "MobileCore/Stores.swift:Preferences.savesData"])
+  #expect(!kernelInputs.contains("MobileCore/Stores.swift:Preferences.savesData"))
 }
 
 /// The scan finds a read where one is written, so an empty result means none, not a pattern that matches nothing.
