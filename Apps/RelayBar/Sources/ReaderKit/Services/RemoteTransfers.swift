@@ -64,7 +64,8 @@ extension RelayRemoteClient: RemoteTransferring, RemoteHostServing {
     do { try await call(bounded: false, body) }
     catch let error as HostError where error.reason == stale {
       try Task.checkCancellation()
-      listings.record(try await list(source: source, path: folder), source: source.id, path: folder)
+      let asked = Date()
+      listings.record(try await list(source: source, path: folder), source: source.id, path: folder, askedAt: asked)
       try Task.checkCancellation()
       try await call(bounded: false, body)
     }

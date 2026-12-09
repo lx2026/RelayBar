@@ -53,8 +53,9 @@ extension RemoteLibraryServing {
     /// The session's listing of `path` if it was made at or after `date`, otherwise the host's, which is kept.
     public func listing(source: HostSource, path: String, notBefore date: Date) async throws -> ScanResult {
         if let kept = listings.listing(source: source.id, path: path, notBefore: date) { return kept }
+        let asked = Date()
         let result = try await list(source: source, path: path)
-        listings.record(result, source: source.id, path: path)
+        listings.record(result, source: source.id, path: path, askedAt: asked)
         return result
     }
 }

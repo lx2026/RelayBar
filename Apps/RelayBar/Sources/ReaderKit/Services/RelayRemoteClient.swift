@@ -505,8 +505,9 @@ public actor RelayRemoteClient: RemoteLibraryServing, RemoteFileReading, RemoteP
       renewal = pending; renewals[key]?.consumers.insert(consumer)
     } else {
       renewal = Renewal(id: UUID(), task: Task {
+        let asked = Date()
         let result = try await self.list(source: source, path: path)
-        self.listings.record(result, source: source.id, path: path)
+        self.listings.record(result, source: source.id, path: path, askedAt: asked)
         return result
       }, consumers: [consumer])
       renewals[key] = renewal
