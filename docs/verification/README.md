@@ -45,3 +45,4 @@ Task verification reports record automated, visual, manual, security, and live-s
 - [Task 106 — Removing the migration from the earlier beta](106-remove-migration.md)
 - [Task 107 — The app checks its own interface](107-the-app-checks-its-own-interface.md)
 - [Task 113 — One Mac package, and the confirmed defects](113-one-mac-package-and-the-confirmed-defects.md)
+- [Tunnel test races — a child's last output lost to its own exit](tunnel-test-races.md)
