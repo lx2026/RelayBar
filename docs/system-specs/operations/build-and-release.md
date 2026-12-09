@@ -227,6 +227,13 @@ xcodebuild -project Apps/RelayBarMobile/RelayBarMobile.xcodeproj -scheme RelayBa
 
 Preview the archive step with `./scripts/archive-mobile.sh --dry-run`. For a signed archive, the maintainer supplies the confirmed boolean encryption declaration in the app’s Info.plist, sets `DEVELOPMENT_TEAM` and installs the appropriate local signing assets. Run `./scripts/archive-mobile.sh` to create `.build/RelayBarMobile.xcarchive`. Export, upload, TestFlight distribution and App Store publication require explicit maintainer approval. [Export compliance](../../release/mobile/export-compliance.md)
 
+## Going back to an earlier build
+
+A build with Task 120's plugin kernel reads every saved file build 44 wrote. Going back the other way loses
+settings: after a newer build has run, build 44 shows every RelayBar preview limit as its default, and the mobile app
+of build 44 drops pinned places, websites, certificates and prompts the next time it saves. Nothing converts the
+files back; keep a copy of the preferences before installing a newer build if going back may be wanted.
+
 ## Release and installation history
 
 A record of what was published and installed, newest first. It names the separate reader app the betas up to 2.0.0 Beta 6 shipped beside RelayBar, and is left as written.

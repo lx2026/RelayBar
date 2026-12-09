@@ -114,7 +114,7 @@ A slice is stored as a JSON value under its owner's id, only when it differs fro
 ### What a person could notice
 
 - The Feature Map: contribution edges, the `paper-appearance` node while Paper Appearance is off (its standard fallback), `service-labels` in place of `services`, the reader's `search` node, mobile registry nodes gone, and preview formats drawn into `previews`. Node details list contributions under Offers.
-- The mobile website browser says "Waiting for website routes…" until the host's routes are given, where it showed nothing before.
+- The mobile website browser says "Waiting for website routes…" until the host's routes are given. The text is not new: build 44 showed it while the routes registry did not yet exist, then drew the website page with no routes for the moment before the first route was given. The text now stays through that moment instead (corrected by the review fixes, A5).
 - Nothing else: the Plugins lists, Settings and every reader screen are unchanged in the pictures below.
 
 ### Plan and code
@@ -122,7 +122,7 @@ A slice is stored as a JSON value under its owner's id, only when it differs fro
 - The plan's `requires` is carried on the descriptor; no plugin in either catalog requires another today.
 - Notebook and Table Preview contribute their extensions (`RenderedFormats`) instead of reloading the document format, so switching them reloads no format and leaves the file on show alone.
 - `consumers(of:)` is separate from `dependents(of:)`, because a collector stays loaded when an entry goes.
-- A format whose extension another format already claims is left out of the registry and named in `conflicts`, where the registry threw before; no format in either app overlaps another.
+- A format whose extension another format already claims was left out of the registry and named in `conflicts`. The review fixes (B1) replaced that: the kernel refuses the later format and its feature fails with the reason, as the registry's throw did before. No format in either app overlaps another.
 - `reader-preferences.json` still carries an empty `previews` object, because build 44 requires the key.
 - Two flaky tests were root-caused on the way. `PDFReaderTests.testAPDFLeftWhileTheOneBeforeWasHeldOverItIsNeverPictured` failed about 1 run in 6: under load PDFKit draws a page for a view that has already left its window. `PDFReading.waitUntilDrawn` now counts a draw only while the view is in a window (8 of 8 runs passed after). `PDFReadingTests.testMarkingMatchesTakesASmallBoundedSliceOfTheMainActorAtATime` failed in one full run: its ticker was a task of its own, so when the test's task was escalated the search's main-actor turns ran ahead of the ticker. The ticker and the search are now children of one task group, so both are raised alike; 12 of 12 runs passed after, against about 1 failure in 12 before. That rate is too low for 12 runs to prove the fix.
 
@@ -152,6 +152,227 @@ Pictures, taken off screen in light and dark, are in `assets/120-kernel/before` 
 ### Not exercised
 
 The installed app, a live SSH host, a device, and any real click, key or window: unproven for this item. No install was made; installing is item 10's.
+
+## Items 1 and 2: review fixes
+
+Branch `fix/kernel-review`, from `merge/plugin-kernel` at `b174799`. Every finding of the kernel review (A to G) and
+of the merge review (M1 to M9) is listed with what was found, what changed and the test that holds it. Commits:
+`3cb0458` (A to G with M3, M4 and M7), `3583330` (M5), `736d1d9` (M2), `92b5dd2` (M8, M9), `62ffbc7` (M6), and the
+record and system specs after them.
+
+### Things a person can notice (A)
+
+- **A1, order of menus and lists.** Found: lists were sorted by the contributor's place in the tree, so mobile's file
+  menu with Delete with Undo and Log Follow on read `[Delete…, Follow log, Pin, Open]` where build 44 read
+  `[Follow log, Pin, Delete…, Open]`, and Open Location could list the path match first. Changed: a collector orders
+  entries by the `order` each entry declares, then by id; tree position and load time no longer count. Each entry's
+  order is declared where it is given (`LocationOrder`, the file actions' orders). Tests, one per menu or list:
+  mobile `everyMenuAndListBuiltFromContributionsKeepsBuild44sOrder` (file menu `follow, favourite, delete, open`,
+  reader bar `favourite`, row `open`, Locations `path, port, host-port, address, pinned, prompt, remote-address,
+  host`, each also after the plugins load in reverse), the Home sections check in `MobileTests`, RelayBar
+  `testEachListBuiltFromContributionsKeepsItsDeclaredOrder` (metadata sources, search text sources) and the
+  kernel's `testAListFollowsDeclaredOrderNotTreePositionOrLoadTime`.
+- **A2, HEIC, WebP and GIF flashing as files.** Found: the library resolved additions from the running More Image
+  Formats node, so they listed as files until it loaded. Changed: `LibraryStore` reads the additions from the tree's
+  placements (`runtime.runs`), true from the moment the tree is set; it follows the runtime's graph. Test:
+  `testAnAddedImageFormatListsAsAnImageBeforeItsNodeRuns`.
+- **A3, Comments menu items.** Found: at `8e6d4d5` (`ReaderMenus.swift` 109) the items showed whenever the Comments
+  plugin was on (`commentsShown = isPluginEnabled(comments)`, Add enabled by `commentsShown && comments.canAdd`); after
+  the merge they followed the comment store's contributions, so they were missing while the comments feature loaded
+  and while it had failed, two windows where build 44 showed them. Changed: `offersComments` follows the plugin's
+  placement (`runtime.mounts`), so the items show exactly when they did in build 44. Test: the comments check in
+  `ReaderHostTests` (still offered while the comments feature is held out of the tree).
+- **A4, Settings > Previews errors.** Found: a switch or limit change stored the choice and left the reader to apply
+  it, sending a failure to the reader. Changed: while the reader is open, Settings > Previews changes go through it
+  (`setEnabled`, `setMaximumBytes`, `setShowsRemoteFolders` are `async throws`), the reader applies them, and a
+  failure is thrown back to Settings, which shows it as before; the reader's own error handler is not called. Test:
+  the settings check in `ReaderHostTests`.
+- **A5, "Waiting for website routes…".** Found: build 44 showed the text while the routes registry did not exist
+  (`HostWorkspace.swift` 545 at `8e6d4d5`) and then, until the first route was given, drew the website page with no
+  routes. The text now shows until the routes are given, so it stays through that moment instead of an empty page.
+  The record's line in "What a person could notice" said it was new; it is corrected above. No code change: the only
+  difference is that a moment of an empty page during a host's load is now the waiting text. Unproven on a device.
+- **A6, PDF draw wait.** Found: a draw counts only while the view is in a window. Changed: `waitUntilDrawn` asks
+  whether the view is on screen on each poll, so a view in a window returns as soon as it is drawn (within one 4 ms
+  poll, as before) and a view put in a window later returns once it is drawn there, not after the full wait. No path a
+  person sees waits longer: what a person sees is in a window. Test: `testAViewerKnowsWhenThePageOnShowIsDrawn` (in a
+  window, under 50 ms; in a window only after 100 ms, between 100 ms and 1 s).
+
+### The Plugins screen cannot drift (B)
+
+- **B1, one duplicate rule.** Changed: two entries of one realm may not share an id or a claim (`ClaimingEntry`; a
+  preview format claims its extensions). The entry of the feature later in the tree is refused, whichever added
+  first, and that feature fails naming the feature that gave it first, so its plugin shows the reason and never
+  Running. `FilePreviewRegistry.conflicts` is gone. Tests: `testOfTwoFeaturesThatSuspendBeforeAddingTheLaterInTheTreeFailsWhicheverAddsFirst`
+  (both features suspend before adding) and `testASharedClaimIsRefusedByTheSameRule`.
+- **B2, no "is plugin X on" outside the kernel.** Changed: both apps ask `runtime.runs(_:in:)` (placed and none
+  failed) or `runtime.mounts(_:in:)` (placed) instead of the saved choice: RelayBar's `mayRenderStructured`,
+  `settingsID`, Comments and the library's additions; mobile's realm services (`RealmServices`: More Image Formats,
+  Data Saver, Paper Appearance), `MountedPlugins` for screens, and the missing-plugin notice, which now names the
+  plugin from the extensions' own declarations (`[ReaderExtension].plugin(listing:in:)`) and the tree's placements.
+  The reader's copy of the choices is a tree input only. Tests: `PluginChoiceReadsTests` in each app scan every source
+  file. Their `notYet` lists are empty. The reads they allow are the kernel's inputs and the Plugins screen: RelayBar
+  `RelayBarComposition` `tree`, `makePluginComposer`, `isPluginEnabled` (the composer's answer) and
+  `ReaderComposition` `tree`, `mediaNodes`; mobile `Stores.swift` (the document that saves the choices) and
+  `CompositionTree` `tree`, `composer`, `init` (replanning when the choices change). Mobile test
+  `aMissingPluginIsNamedFromWhatThePluginsDeclareAndWhatTheTreeMounts`.
+
+### Kernel faults (C)
+
+- **C1.** `shutdown()` now takes out subtrees mounted at the root. Test: `testShutdownTakesOutASubtreeMountedAtTheRoot`.
+- **C2.** A mount's statuses are the features it set, not the owner's nodes at its place. Test:
+  `testAMountsStatusesAreItsOwnNotTheOwnersNodesAtItsPlace`.
+- **C3.** A replaced handle reports nothing of the mount that replaced it. Test: `testAReplacedHandleReportsNothingOfTheNewMount`.
+- **C4.** `ContributionLease` is used: each open preview result holds its format's entry, so the format's feature
+  does not finish unloading before the result is closed. A lease or an observation let go of is released or
+  cancelled. Test: `testAnObservationLetGoOfIsCancelledAndALeaseLetGoOfIsReleased`.
+- **C5.** A registry that stops following its collection leaves no observer; mobile's `PreviewFormatsFeature` stops
+  its registry when it unloads, so a reload leaves no observer behind. Test: `testAStoppedRegistryLeavesNoObserverBehind`.
+- **C6.** An optional need waits for a provider the tree names at most `optionalWait` (2 seconds) and not at all for
+  one that failed or is stuck; it then loads without, and reloads when the provider offers its value. Test:
+  `testAnOptionalNeedStopsWaitingAfterItsBoundAndTakesTheProviderWhenItComes`.
+
+### Saved data (D)
+
+- **D1.** RelayBar's `validate()` checks the preview owners' values (a limit above zero; a known kind, other than
+  images, within its base limit) and keeps every other owner's settings as written. Test:
+  `testSettingsOfAnyOwnerLoadAndAreKept`.
+- **D2.** `PluginSettings` decodes a value once and keeps it until the settings change. Test:
+  `testAPluginsSettingsAreDecodedOnceUntilTheyChange`.
+- **D3, going back to build 44.** Recorded, no code: after a newer build has run, build 44 shows every RelayBar
+  preview limit as its default, and build 44's mobile app drops pinned places, websites, certificates and prompts at
+  its next save. Going forward is tested (`RelayBar40DataTests`, mobile saved-file tests). The same note is in
+  `build-and-release.md` under "Going back to an earlier build".
+
+### Scope gaps (E)
+
+- **E1.** The four root `Provide` nodes are gone: profiles, trust, the key provider and scene demand are plain
+  values of `MobileComposition`, which features take as constants.
+- **E2.** RelayBar's `Metadata` key is gone: playback and the details read the plain metadata reader from
+  `MetadataSources`, and playback stops when that reader leaves.
+- **E3.** `PluginSettingsDocument` carries real plugins: mobile's preferences conform and Pinned Places reads its
+  settings through `preferences.settings(PinnedPlacesSettings.self, scope:)`; RelayBar's reader preference document
+  conforms. `requires` stays on the descriptor, and the kernel mounts a plugin's nodes only while every plugin it
+  requires is on, but no real plugin sets it: none needs another to run. Reconnect on Wake, Website Labels, Paper
+  Appearance, Prompt Search, Comments, More Image Formats, Notebook Preview, Table Preview, Pinned Places, Pinned
+  Websites, File Search, Delete with Undo, Log Follow, Localhost Compatibility, The Host’s Network, Data Saver and
+  HTML Scripts each read only what the kernel offers them, and each works with every other one off.
+- **E4** is B2.
+
+### One set of extension points (F)
+
+- One duplicate rule (B1); one file action type; `SearchPlace` and the `places:` field are gone, sources are placed
+  by realm; kind additions come from the catalog and the tree's placements (A2, M5); `LibraryStore` follows the
+  runtime's graph, not `previews.settings.$plugins`. Left for later as ruled: RelayBar `PreviewFormats`,
+  `PlaybackFormats` and `RenderedFormats`, mobile `PreviewFormats`, `CommentStores`, `MetadataSources`, and each
+  app's `MoreImageFormats` signal.
+
+### Tests (G)
+
+- `PDFReadingTests.testMarkingMatchesTakesASmallBoundedSliceOfTheMainActorAtATime` ran 100 times off screen, each
+  run alone: 100 passed, 0 failed.
+
+### Merge review (M)
+
+- **M1, file actions not yet one system.** Recorded, not reshaped, as ruled: `show(_:page:)` takes a mobile page id;
+  removal confirms two ways (the host's `remove(_:commit:)` with its undo, an action's `confirmation`); `target` is
+  nil for a `.selection` scope. Written in `composition.md`.
+- **M2, identity check.** Found: `LibrarySearchAccess.bytes(of:limit:)` validated, then opened, and checked only the
+  size against the limit. Changed: every read opens the file, validates it, then checks the open file is the entry
+  its path names (device and inode), regular, of exactly the listed size. Document and companion text, which read
+  separately, now go through the same read. Test: `testAFileSwappedForAnotherAfterItIsOpenedIsNotRead` swaps the file
+  for one of the same size and date between open and check, and shows the swapped file passes `validate()`, so only
+  the identity check refuses it.
+- **M3, weakened tests.** Restored: the distinct-instance and `isActive` checks in `PromptSearchTests` and the
+  independently computed companion text in `ContractAdapterTests`.
+- **M4** is D1.
+- **M5, More Image Formats' second list.** Changed: the extensions are written once, in `KindAddition.moreImages`;
+  each app's catalog carries it, and rows, tiles, icons, routes, a saved file's format, Settings > Previews, file
+  grouping and the host helper read it through the catalog. `PreviewFileTypes.additionalImages` and
+  `images(extended:)` are gone. `extensions(addedBy:)` throws for an unknown switch, failing the node with the
+  reason. Tests: `testAnAdditionsExtensionsComeFromTheOneAdditionAndAnUnknownSwitchFails`,
+  `everyImageListReadsMoreImageFormatsFromItsOneAddition` (mobile),
+  `testTheHelperSettingsAndGroupingReadTheOneAddition` and
+  `testThePreviewDescriptorReadsMoreImageFormatsFromItsOneAddition` (RelayBar); both golden tests unchanged.
+- **M6, Prompt Search.** What each app's search on a host reads today: RelayBar's host place reads names and, through
+  Prompt Search in the remote realm, each image's companion text from the host (`ReaderPromptSearch.swift`
+  `hostText`, the helper's `companionText`); documents and PDFs on a host are found by name only
+  (`DocumentTextSource.swift` `reads`, `!isOnHost`). Mobile's File Search reads names and the text of documents up to
+  2 MiB within its budget (`FileSearch.swift` `indexBodies`) and no companion text. What a person can do with prompts:
+  on RelayBar, type words in library search and find images by companion text and PNG text chunks (on a host, by
+  companions); on mobile, open an image and later type `prompt:` with words in Go to to list opened images whose
+  prompt has them (`Registries.swift` `PromptSearchFeature`), and see the prompt in the image's details. Built: one
+  reader of prompt text, `PromptText` in ReaderCore, used by RelayBar's source (on this Mac and on a host) and by the
+  mobile reader for the `prompt:` places. Noticeable on mobile: `prompt:` now matches all of that text, as RelayBar's
+  search does (companions' text and every PNG text chunk, node graphs included), where it matched the parsed prompt
+  line only; images whose prompt sits only in a ComfyUI graph are now found. Test: `PromptText` in
+  `CatalogAndContributionTests`, the `prompt:` check in `MobileTests`, RelayBar's `PromptSearchTests`. **Not built:
+  mobile's File Search consuming `ReaderKeys.SearchTextSources`.** Mobile searches nothing the RelayBar host search
+  reads (RelayBar reads companion text of a host's images; mobile's search reads none), so consuming the key means
+  File Search reading every image's companions over the connection while it walks a place. That changes what the
+  index reads over SSH, how its byte and document limits and the "Text index limit reached" count are counted, what
+  Data Saver defers, and the saved index, whose text is keyed by one file's stamp where an image's text needs the
+  image's and its companions'. Those are choices for the owner, recorded in the parity ledger as "Different on
+  purpose" with this question.
+- **M7, row tap.** The tap runs the action declared for it (`RowTap.action`, Open) when visible, whatever else is on
+  the row. Test: `aRowTapOpensTheFileWhateverRowActionAHostPluginGives` mounts a second row action from a host
+  plugin.
+- **M8, memory held for a query.** Found: every source's reads used the search's 32 MiB scratch regions. Changed:
+  documents and PDFs are read into bytes they own, freed when dropped, as at `8e6d4d5`; only Prompt Search's PNGs are
+  lent a region (`lentBytes`). Bound, in the comment on `ScratchRegions`: one region per batch worker reading PNGs at
+  the same moment, each touched only as far as the largest PNG it read, at most 32 MiB; build 44 held one 32 MiB
+  buffer per batch worker for the search, touched the same way. Test: `testASearchMapsOneScratchRegionPerWorkerAndOnlyForPNGs`
+  (five PNGs through one worker map one region; documents and PDFs map none).
+- **M9, bytes handed to PDFKit.** A PDF's bytes are now its own (`bytes(of:limit:)` allocates them and frees them
+  when the `Data` is dropped), so no `PDFDocument` reads a scratch region. Prompt Search's lent bytes are parsed by
+  `PNGTextReader`, which copies the chunks out as strings, and dropped before its read returns. Test:
+  `testAPDFDocumentKeepsItsBytesWhileAScratchRegionIsReused` reads a PDF, keeps its document, reuses one region nine
+  times, and finds the document's text unchanged.
+
+### Not traced by the merge review
+
+- `ReaderComposition` init: the reader's choices (`pluginChoices`) are a tree input only, beside the public
+  `plugins:` input and its catalog; `runs`, `activeAdditions` and `offersComments` read the runtime.
+- `ReaderWindow`: makes `ReaderComposition(runtime:at:plugins:…preferences:)` with both sides' inputs; Settings'
+  changes reach it through `ReaderPreferences.composition` while it is open (A4).
+- `RelayBarComposition`: Paper Appearance is prepared from the saved document (`peek()`) before the first window, and
+  the tree is the only reader of the choices besides the composer (B2).
+- `ReaderMediaFeatures`: metadata comes from `MetadataSources` contributions in declared order (E2, A1); `isImage`
+  from the kind.
+- `LibraryStore`: additions from the runtime's placements, following its graph (A2).
+- Mobile menu order at `8e6d4d5`: the file menu read `[Follow log, Pin, Delete…, Open]` (the registries' registration
+  order then); the test above pins it.
+
+### What a person could notice
+
+- Mobile `prompt:` matches an opened image by all its prompt text, as RelayBar's search reads it (M6).
+- The Comments menu items show while the comments feature loads or has failed, as in build 44 (A3).
+- HEIC, WebP and GIF list as images at once (A2); Settings > Previews shows its own errors again (A4).
+- A plugin whose entry another plugin's already takes shows that reason on the Plugins screen instead of Running (B1).
+- Nothing else: no picture, label, shortcut or message differs from `8e6d4d5`.
+
+### Checks run
+
+On 2026-12-09, at the last code commit of this section:
+
+- `./scripts/test.sh all` with warnings as errors: exit 0. Shared: Composition 157 (2 skipped), ReaderCore 9,
+  DocumentReview 51, MarkdownRendering 59 (2 skipped), Swift Testing 48; RelayBar: ReaderKit 507 (17 skipped, and the
+  one expected failure, the test-only plugin's viewer not shown by the stage), the RelayBar target 434 (38 skipped);
+  mobile 130 in 3 suites with 1 known issue (the same stage step); the transport and web view checks all PASS.
+- The run before it failed in mobile `contributionsFollowTheirHostRealm`: `PromptText` joined a PNG's text chunks in
+  dictionary order, which differs between runs (RelayBar's code at `8e6d4d5` did the same). They are now joined in
+  key order; the mobile suite then passed 5 runs of 5 and the full run above. Earlier, one mobile run in 19 recorded
+  an extra issue that 18 later runs did not repeat and whose output was not kept; its cause is not known.
+- `./scripts/test.sh parity`: 62 rows, 0 to fix; 2 definitions, 36/36 fixture cases.
+- Both golden tests pass, and `git diff 8e6d4d5 -- '*/Tests/Golden'` is empty.
+- RelayBar Release (`-configuration Release -destination generic/platform=macOS CODE_SIGNING_ALLOWED=NO`) and the
+  mobile app for the iOS Simulator SDK: both `BUILD SUCCEEDED`.
+- `git diff --check`: clean. No new or changed test opens a panel, sheet, alert or window, opens a URL or activates an
+  app.
+
+Unproven: the installed app, the interface check, a device or simulator on screen, a live SSH host, and any real
+click, key or window, including a person's view of the Comments menu, Settings > Previews errors, the website
+browser's waiting text, a PDF's first draw and mobile's `prompt:` results.
 
 ## Work item 5, first part: golden answers, ReaderCore and the built-in kinds
 

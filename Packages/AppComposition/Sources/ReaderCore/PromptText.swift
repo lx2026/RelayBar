@@ -16,8 +16,8 @@ public enum PromptText {
         kinds.facts(file.file.kind).isMedia && !file.isArchived && (!file.companions.isEmpty || isPNG(file.file.name))
     }
 
-    /// Each companion's text by `read`, in order, within the budget, then the PNG text chunks `chunks` gives within
-    /// what is left. `read` throws for a companion it could not read and gives nil for one with no text; `chunks` is
+    /// Each companion's text by `read`, in order, within the budget, then the PNG text chunks `chunks` gives, in key
+    /// order, within what is left. `read` throws for a companion it could not read and gives nil for one with no text; `chunks` is
     /// nil for a file that is not a PNG.
     public static func read<Companion>(
         companions: [Companion], read: (Companion) async throws -> String?,
@@ -32,7 +32,11 @@ public enum PromptText {
             }
         }.map(\.text)
         if let chunks, remaining > 0 {
-            do { parts.append(String(try await chunks().values.joined(separator: "\n").prefix(remaining))) } catch {
+            // In key order, so the same file always gives the same text.
+            do {
+                let text = try await chunks().sorted { $0.key < $1.key }.map(\.value).joined(separator: "\n")
+                parts.append(String(text.prefix(remaining)))
+            } catch {
                 complete = false
             }
         }
