@@ -66,7 +66,15 @@ def main(ledger_path=LEDGER):
     rows, malformed = behaviour_rows(ledger)
     for line in malformed:
         print(f"Ledger row not in the shape {' | '.join(COLUMNS)}: {line}", file=sys.stderr)
-    outstanding = sum(row["Status"] == "To fix" for row in rows)
+    # A row may rest at "To fix" while an active task spec (one directly in docs/task-specs/) that closes it is named
+    # in its direction; such a row is owed, not outstanding.
+    specs = ledger_path.resolve().parents[2] / "task-specs"
+    active = {m[1] for p in specs.glob("[0-9][0-9][0-9]-*.md") if (m := re.match(r"(\d{3})-", p.name))}
+    def owed(row):
+        return any(f"Task {number}" in row["Direction"] for number in active)
+    fixing = [row for row in rows if row["Status"] == "To fix"]
+    owed_rows = [row for row in fixing if owed(row)]
+    outstanding = len(fixing) - len(owed_rows)
     definitions = 0
     for line in ledger.splitlines():
         if not line.startswith("|"):
@@ -117,6 +125,8 @@ def main(ledger_path=LEDGER):
     print(f"Shared fixture cases covered: {fixtures}")
     print(f"Ledger rows: {len(rows)}")
     print(f"Ledger rows to fix: {outstanding}")
+    for row in owed_rows:
+        print(f"Owed by an active task: {row['Behaviour']}")
     print(f"Total: {definitions} definitions, {fixtures} fixture cases, {outstanding} rows to fix")
     return int(missing or bool(malformed) or not rows)
 
