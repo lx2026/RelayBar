@@ -23,7 +23,8 @@
       ) {
         _, _, _ in demo
       }
-      let profile = try await demo.install(in: core)
+      let profile = try await demo.install(
+        in: core, id: UUID(uuidString: "00000000-0000-4000-8000-000000000114")!)
       do {
         try await render(core, demo, profile, output, only: only)
         await core.runtime.shutdown()
