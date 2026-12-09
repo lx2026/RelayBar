@@ -319,6 +319,8 @@ final class ReaderPDFView: PDFView {
   /// Set by a new document until the view has a width to fit it to and its first page's top is on show.
   private var opening = false
   private var fittedWidth: CGFloat = 0
+  /// How many times the pages were fitted to the column, for tests.
+  private(set) var fits = 0
 
   override var document: PDFDocument? {
     didSet {
@@ -330,8 +332,18 @@ final class ReaderPDFView: PDFView {
     }
   }
 
-  /// The width the pages may fill: the scroll view's, less a scroller that takes room.
-  var columnWidth: CGFloat { documentView?.enclosingScrollView?.contentSize.width ?? bounds.width }
+  /// The width the pages may fill: the scroll view's, less a scroller that takes room. With scrollers always shown,
+  /// PDFKit's scroll view still hides its vertical scroller while the pages fit; fitting to the width it then leaves
+  /// can make the pages taller than the view, which brings the scroller back and narrows the width again, flipping
+  /// at every layout. So with scrollers always shown the width is always taken less a scroller.
+  var columnWidth: CGFloat {
+    guard let scroll = documentView?.enclosingScrollView else { return bounds.width }
+    guard scroll.scrollerStyle == .legacy else { return scroll.contentSize.width }
+    return NSScrollView.contentSize(forFrameSize: scroll.frame.size, horizontalScrollerClass: nil,
+                                    verticalScrollerClass: NSScroller.self, borderType: scroll.borderType,
+                                    controlSize: scroll.verticalScroller?.controlSize ?? .regular,
+                                    scrollerStyle: .legacy).width
+  }
 
   override func layout() {
     super.layout()
@@ -351,6 +363,7 @@ final class ReaderPDFView: PDFView {
     let atTop = isAtTop
     let fitted = newDocument || opening ? fit.reset(self, width: width) : fit.refit(self, width: width)
     guard fitted else { return }
+    fits += 1
     fittedWidth = width
     layoutDocumentView()
     if opening || atTop {

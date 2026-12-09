@@ -398,6 +398,38 @@ final class PDFViewerTests: XCTestCase {
     model.close(find: find)
   }
 
+  /// With scrollers always shown, PDFKit's scroll view still hides its vertical scroller when the pages fit, and a
+  /// fit to the width it leaves made the pages taller than the view, so each layout flipped the scroller and the fit.
+  /// Across the heights where the fitted pages are about as tall as the view, the fit holds still from one layout to
+  /// the next and the pages never stand taller than the view with no scroller.
+  func testAnAlwaysShownScrollerNeverMakesTheFitFlipBackAndForth() async throws {
+    QuietWindow.prepareTestProcess()
+    let view = ReaderPDFView(frame: NSRect(x: 0, y: 0, width: 600, height: 700))
+    let window = QuietWindow(size: NSSize(width: 600, height: 700))
+    window.contentView = view
+    window.orderInOffscreen()
+    defer { window.orderOut(nil); window.contentView = nil }
+    view.document = try XCTUnwrap(PDFDocument(data: PDFFixtures.pages(1)))
+    window.layoutIfNeeded()
+    let scroll = try XCTUnwrap(view.documentView?.enclosingScrollView)
+    scroll.scrollerStyle = .legacy
+    view.needsLayout = true
+    window.layoutIfNeeded()
+    for height in stride(from: 700.0, through: 900.0, by: 1.0) {
+      window.setContentSize(NSSize(width: 600, height: height))
+      window.layoutIfNeeded()
+      let scale = view.scaleFactor, fits = view.fits
+      for _ in 0..<3 { view.needsLayout = true; window.layoutIfNeeded() }
+      XCTAssertEqual(view.scaleFactor, scale, "the fit holds at \(height) points")
+      XCTAssertEqual(view.fits, fits, "no fit again at \(height) points")
+      // PDFKit's scroll view magnifies its document view, which keeps the pages' own size.
+      let documentHeight = try XCTUnwrap(view.documentView).frame.height * scroll.magnification
+      if documentHeight > scroll.contentSize.height + 0.5 {
+        XCTAssertFalse(scroll.verticalScroller?.isHidden ?? true, "pages taller than the view have a scroller at \(height) points: \(documentHeight) in \(scroll.contentSize) has \(scroll.hasVerticalScroller)")
+      }
+    }
+  }
+
   func testAHostPDFOf11MiBOpensAndOneOver100MiBIsRefusedUnread() async throws {
     QuietWindow.prepareTestProcess()
     let root = FileManager.default.temporaryDirectory.appendingPathComponent("ReaderPDFHost-\(UUID())")
