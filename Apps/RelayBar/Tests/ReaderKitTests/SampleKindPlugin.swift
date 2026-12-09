@@ -1,3 +1,4 @@
+import Composition
 import Foundation
 import ReaderCore
 import XCTest
@@ -11,7 +12,20 @@ enum SampleKindPlugin {
   static let kind = FileKindDefinition(
     id: "test-sample-kind", extensions: [ext], viewer: viewer, title: "Sample", typeName: { _ in "Sample" },
     words: { "\($0) sample" }, chip: { _ in "SMPL" }, symbol: "testtube.2", listGlyph: "testtube.2", group: .documents)
-  static let plugin = ReaderPlugin(shared: ReaderExtension(id: "test-sample", kinds: [kind]))
+  /// Its own file action, for files of its kind: in the Mac's Media menu and a row's menu, and in mobile's row menu and
+  /// reader menu, after the app's own. Running it counts, so a test sees it ran; it opens nothing.
+  static let action = FileActionContribution(
+    id: "test-sample-action",
+    placements: [.menu(.media, group: 3, order: 0), .rowMenu(order: 9, separatorBefore: true), .mobileFileMenu(order: 9),
+                 .mobileReaderMenu(order: 9, keyed: false)],
+    title: { _ in "Sample Action" },
+    isVisible: { context in context.targets.contains { $0.file?.kind == kind.id } },
+    act: { _ in runs += 1 })
+  @MainActor static var runs = 0
+  /// The kind, and at the app's root the feature that gives the action: one entry in an app's plugins list mounts both.
+  static let plugin = ReaderPlugin(shared: ReaderExtension(id: "test-sample", kinds: [kind]), appFeatures: { place in
+    place == .localRoot ? [FeatureNode("test-sample.action") { SampleActionFeature() }] : []
+  })
 
   /// Fails when a production source names the plugin, its kind or its extension.
   static func assertNoProductionFileNamesIt(sources: URL, file: StaticString = #filePath, line: UInt = #line) throws {
@@ -25,4 +39,10 @@ enum SampleKindPlugin {
       }
     }
   }
+}
+
+/// Gives the test plugin's file action.
+struct SampleActionFeature: Feature {
+  @Contribute(ReaderKeys.FileActions.self) var actions
+  func run(_ context: FeatureContext) async throws { try actions.add(SampleKindPlugin.action.offered(by: context)) }
 }

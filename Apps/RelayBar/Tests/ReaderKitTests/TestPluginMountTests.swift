@@ -3,6 +3,7 @@ import ReaderCore
 import SwiftData
 import XCTest
 @testable import ReaderKit
+@testable import ReaderViews
 
 /// The test-only plugin mounted through the reader's own plugins input, as RelayBar mounts its list
 /// (`RelayBarComposition.readerPlugins`): a file of its kind is listed with the plugin's chip, words and icon, and
@@ -63,5 +64,52 @@ final class TestPluginMountTests: XCTestCase {
     try SampleKindPlugin.assertNoProductionFileNamesIt(
       sources: URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         .appendingPathComponent("Sources"))
+  }
+
+  /// The plugin's file action, given by its own feature through the same plugins input, appears in the Media menu and a
+  /// row's menu for a file of its kind and runs from there; no file of RelayBar names it, and without the plugin it is
+  /// nowhere.
+  func testATestOnlyPluginsFileActionAppearsInTheMenusItsPlacementsName() async throws {
+    let name = "notes." + SampleKindPlugin.ext
+    let files = [name: Data("sample".utf8), "plain.txt": Data("text".utf8)]
+    let store = try await openLibrary(plugins: BuiltInKinds.plugins + [SampleKindPlugin.plugin], files: files)
+    try await waitUntil(seconds: 10) { store.photos.contains { $0.name == name } }
+    let sample = try XCTUnwrap(store.photos.first { $0.name == name })
+    let plain = try XCTUnwrap(store.photos.first { $0.name == "plain.txt" })
+    try await waitUntil(seconds: 10) {
+      store.previews.fileActions(remote: false).entries.contains { $0.id == SampleKindPlugin.action.id }
+    }
+
+    let menus = ReaderMenus(store: store)
+    let media = try XCTUnwrap(menus.menus().first { $0.title == "Media" }?.submenu)
+    let item = try XCTUnwrap(media.items.first { $0.representedObject as? String == SampleKindPlugin.action.id })
+    XCTAssertEqual(media.items.last, item, "after the app's own")
+    XCTAssertTrue(try XCTUnwrap(media.items.dropLast().last).isSeparatorItem, "in a group of its own")
+    store.showFile(plain)
+    _ = menus.validateMenuItem(item)
+    XCTAssertTrue(item.isHidden, "not for a file of another kind")
+    store.showFile(sample)
+    XCTAssertTrue(menus.validateMenuItem(item))
+    XCTAssertFalse(item.isHidden)
+    XCTAssertEqual(item.title, "Sample Action")
+    let before = SampleKindPlugin.runs
+    menus.performCommand(item)
+    XCTAssertEqual(SampleKindPlugin.runs, before + 1)
+
+    let tree = FileTree.Coordinator(store)
+    func node(_ file: PhotoItem) -> FileTree.Coordinator.Node {
+      let node = FileTree.Coordinator.Node(path: file.relativePath, name: file.name)
+      node.file = file
+      return node
+    }
+    let row = tree.rowActions(node(sample))
+    XCTAssertEqual(row.map(\.title).last, "Sample Action")
+    XCTAssertEqual(row.last?.separatorBefore, true)
+    XCTAssertFalse(tree.rowActions(node(plain)).contains { $0.title == "Sample Action" })
+
+    let without = try await openLibrary(plugins: BuiltInKinds.plugins, files: files)
+    try await waitUntil(seconds: 10) { without.photos.contains { $0.name == name } }
+    let others = ReaderMenus(store: without).menus().compactMap(\.submenu).flatMap(\.items)
+    XCTAssertFalse(others.contains { $0.representedObject as? String == SampleKindPlugin.action.id })
   }
 }

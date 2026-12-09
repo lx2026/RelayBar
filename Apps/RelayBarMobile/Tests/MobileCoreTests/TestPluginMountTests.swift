@@ -3,6 +3,7 @@ import ReaderCore
 import Testing
 
 @testable import MobileCore
+@testable import MobileUI
 
 /// The test-only plugin mounted through the mobile app's own reader plugins input, as the app mounts its list
 /// (`MobileComposition.readerPlugins`): a host's file of its kind is listed with the plugin's icon, the way a folder
@@ -40,6 +41,48 @@ import Testing
   await core.runtime.shutdown()
 
   #expect(try SampleKindPlugin.productionFilesNamingIt(sources: sources) == [])
+}
+
+/// The plugin's file action, given by its own feature through the same plugins input, appears in a host's row menu and
+/// the reader's More menu for a file of its kind, after the app's own, and runs from there; without the plugin it is
+/// nowhere.
+@Test(.timeLimit(.minutes(1))) @MainActor func aTestOnlyPluginsFileActionAppearsInTheMenusItsPlacementsName() async throws {
+  let directory = URL.temporaryDirectory.appending(path: UUID().uuidString)
+  defer { try? FileManager.default.removeItem(at: directory) }
+  let path = DemoHost.folder + "/notes." + SampleKindPlugin.ext
+  let demo = try DemoHost(extra: [path: Data("sample".utf8)])
+  for mounted in [true, false] {
+    let core = try MobileComposition(
+      directory: directory.appending(path: "\(mounted)"), cache: directory.appending(path: "cache-\(mounted)"),
+      readerPlugins: MobileComposition.readerPlugins + (mounted ? [SampleKindPlugin.plugin] : []), keys: DemoKeys()
+    ) { _, _, _ in demo }
+    let profile = try await demo.install(in: core)
+    core.demand.show(profile.id, in: UUID())
+    await core.runtime.settled()
+    let registry = FileActionRegistry(core.runtime.contributions(ReaderKeys.FileActions.self, realm: profile.realm).entries)
+    let host = MobileActionHost(questions: ActionQuestions(), services: [RowOpening(open: {}, page: { _ in })], failure: { _ in })
+    func titles(_ file: String, _ place: FileActionPlacement, _ scope: FileActionContext.Scope) -> [String] {
+      MobileActionHost.shown(registry, at: place, scope, host: host).map { $0.action.title($0.context) }
+    }
+    let sample = FileActionContext.Scope.row(MobileActionHost.file(path, kinds: core.kinds, host: profile.id))
+    let other = FileActionContext.Scope.row(MobileActionHost.file(DemoHost.report, kinds: core.kinds, host: profile.id))
+    let menu = FileActionPlacement.mobileFileMenu(order: 0)
+    if mounted {
+      #expect(titles(path, menu, sample).last == "Sample Action")
+      #expect(!titles(DemoHost.report, menu, other).contains("Sample Action"))
+      let reader = MobileActionHost(shown: MobileActionHost.file(path, kinds: core.kinds, host: profile.id),
+                                    questions: ActionQuestions(), failure: { _ in })
+      let more = MobileActionHost.shown(registry, at: .mobileReaderMenu(order: 0, keyed: false), .shown, host: reader)
+      #expect(more.map { $0.action.title($0.context) }.last == "Sample Action")
+      let before = SampleKindPlugin.runs
+      if let item = more.last { item.action.start(item.context) }
+      #expect(SampleKindPlugin.runs == before + 1)
+    } else {
+      #expect(!registry.actions.contains { $0.id == SampleKindPlugin.action.id })
+      #expect(titles(path, menu, sample).last == "Open")
+    }
+    await core.runtime.shutdown()
+  }
 }
 
 private let sources = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
