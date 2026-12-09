@@ -1,6 +1,5 @@
 import AssetGrouping
 import AppKit
-import UniformTypeIdentifiers
 
 extension LibraryStore {
 
@@ -285,14 +284,8 @@ extension LibraryStore {
   private func presentExport(_ photo: PhotoItem) {
     guard !isClosing, previews.files.canExport else { return }
     if !photo.companions.isEmpty { exportPaired(photo); return }
-    let panel = NSSavePanel()
-    panel.title = "Export"
-    panel.prompt = "Export"
-    panel.nameFieldStringValue = photo.name
-    panel.canCreateDirectories = true
-    panel.isExtensionHidden = false
-    panel.allowedContentTypes = [UTType(filenameExtension: photo.url.pathExtension) ?? .data]
-    guard panel.runModal() == .OK, let url = panel.url else { return }
+    // The app's export panel, as for a host's file; a test's panels answer instead.
+    guard let url = panels.chooseExportFile(photo) else { return }
     // Looked at as soon as the panel returns: only the file there now may be replaced.
     let destination = ExportDestination(chosen: url)
     _ = try? presentation.task { [self] in await export(photo, to: destination) }
@@ -300,12 +293,7 @@ extension LibraryStore {
 
   private func exportPaired(_ photo: PhotoItem) {
     guard !isClosing, !isExporting else { return }
-    let panel = NSOpenPanel()
-    panel.title = "Export"
-    panel.message = "Includes \(photo.companions.count) companion files."
-    panel.canChooseDirectories = true; panel.canChooseFiles = false
-    panel.canCreateDirectories = true; panel.prompt = "Export Here"
-    guard panel.runModal() == .OK, let destination = panel.url else { return }
+    guard let destination = panels.chooseExportFolder(photo) else { return }
     guard !isClosing, let feature = previews.files.exporter, feature.isActive else { return }
     let sourceRoot = rootURL
     isExporting = true
@@ -317,11 +305,7 @@ extension LibraryStore {
           try Task.checkCancellation()
           guard !isClosing, feature.isActive else { return }
           if !plan.replacementNames.isEmpty {
-            let alert = NSAlert()
-            alert.messageText = "Replace exported files?"
-            alert.informativeText = "These files and all their metadata will be replaced:\n" + plan.replacementNames.joined(separator: "\n")
-            alert.addButton(withTitle: "Replace"); alert.addButton(withTitle: "Cancel")
-            guard alert.runModal() == .alertFirstButtonReturn else { return }
+            guard panels.confirmExportReplacement(plan.replacementNames) else { return }
           }
           try Task.checkCancellation()
           guard !isClosing else { return }
