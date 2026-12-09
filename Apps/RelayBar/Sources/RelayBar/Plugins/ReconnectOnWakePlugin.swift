@@ -14,7 +14,9 @@ extension RelayPlugins {
 
 extension Plugin {
     /// Reconnect on Wake: waiting tunnels retry when the Mac wakes or the network returns.
-    static let reconnectOnWake = Plugin(describedBy: RelayPlugins.recovery, nodes: [
+    static let reconnectOnWake = Plugin(describedBy: RelayPlugins.recovery, declares: [
+        .declare(PluginEffect.self, "Retries waiting tunnels on wake", needs: "recovery"),
+    ], nodes: [
         .at(RelayBarSites.Root.self) { environment in
             FeatureNode("recovery") {
                 RecoveryFeature(debounce: environment.recoveryDebounce, events: environment.recoveryEvents)

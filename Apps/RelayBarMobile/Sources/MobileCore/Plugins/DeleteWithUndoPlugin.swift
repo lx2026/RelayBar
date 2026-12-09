@@ -7,7 +7,9 @@ package let deletePlugin = PluginDescriptor(
 
 extension Plugin {
   /// Delete with Undo: a file menu item that deletes with five seconds to undo.
-  package static let deleteWithUndo = Plugin(describedBy: deletePlugin, nodes: [
+  package static let deleteWithUndo = Plugin(describedBy: deletePlugin, declares: [
+    .declare(PluginEffect.self, "Deletes files with Undo", needs: "actions.remove"),
+  ], nodes: [
     .at(MobileSites.HostFormats.self) { _ in [FeatureNode("actions.remove") { DeleteFeature() }] }
   ])
 }

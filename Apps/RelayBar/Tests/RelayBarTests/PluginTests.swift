@@ -945,7 +945,7 @@ final class PluginTests: XCTestCase {
 
 
 /// Hands Reconnect on Wake streams the test pushes into, and counts the streams that started and ended.
-private final class ManualRecoveryEvents: RecoveryEvents {
+final class ManualRecoveryEvents: RecoveryEvents {
     private struct State {
         var streams: [AsyncStream<Void>.Continuation] = []
         var ended = 0

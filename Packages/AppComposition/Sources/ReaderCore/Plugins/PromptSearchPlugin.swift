@@ -10,7 +10,9 @@ extension PreviewPlugins {
 }
 
 extension SharedPlugins {
-    /// Prompt Search, as both apps describe it. Its node is each app's own until search text sources are one engine in
-    /// both (`Plugin.promptSearch` in each app).
-    public static let promptSearch = Plugin(describedBy: PreviewPlugins.promptSearch)
+    /// Prompt Search, as both apps describe it, with what it does, which needs its `prompt-search` node. The node is each
+    /// app's own until search text sources are one engine in both (`Plugin.promptSearch` in each app).
+    public static let promptSearch = Plugin(describedBy: PreviewPlugins.promptSearch, declares: [
+        .declare(PluginEffect.self, "Finds images by their prompts", needs: "prompt-search"),
+    ])
 }

@@ -14,9 +14,13 @@ extension Plugin {
   /// Pinned Places: where it is placed, a host's saved pinned places are listed in Places and indexed for search, and a
   /// row's menu and the reader's bar pin and unpin. The list is read from the saved places through this declaration,
   /// so it is right on the first paint, before the node loads, and stays while the node has failed: the declaration
-  /// holds on its own, and only pinning and unpinning need the `saved-files` node.
+  /// holds on its own, and so do the Pin buttons Places and search draw beside it. Pin and Unpin in a row's menu and on
+  /// the reader's bar need the `saved-files` node, which the second declaration says.
   package static let pinnedPlaces = Plugin(
-    describedBy: favoritesPlugin, declares: [.declare(MobileDeclarations.PinsPlaces.self, true)],
+    describedBy: favoritesPlugin, declares: [
+      .declare(MobileDeclarations.PinsPlaces.self, true),
+      .declare(PluginEffect.self, "Pins from a file's menu and the reader's bar", needs: "saved-files"),
+    ],
     settings: [PinnedPlacesSettings.self],
     nodes: [
       .at(MobileSites.HostLocations.self) { place in
