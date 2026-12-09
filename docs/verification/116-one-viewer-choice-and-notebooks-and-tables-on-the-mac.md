@@ -290,3 +290,162 @@ After C (options 1 and 2):
 - `./scripts/test.sh parity`: 50 ledger rows, 0 to fix, 36/36 shared fixture cases.
 - `git diff --check` is clean.
 - The mobile app builds for the iOS SDK, unsigned.
+
+## Item 4 — `LibraryStore` in files
+
+Branch `refactor/library-store-files`, from `39db149`, 2026-12-08. `LibraryStore.swift` (3,228 lines, one class) is divided along its own `// MARK:` sections into four extensions beside `LibraryStore+Transfers.swift` and `LibraryStore+Window.swift`. `LibraryStore` is still one class. Everything ran off screen. Nothing was installed or notarized, and the build number was not raised.
+
+### Commits
+
+| Commit | File | Lines | Original lines moved | Sections |
+|---|---|---|---|---|
+| `1d81c5c` | `LibraryStore+RowActions.swift` | 419 | 413 | A row's actions; Remote Delete with Undo |
+| `af8225e` | `LibraryStore+Scans.swift` | 430 | 424 | Ending a read, and the whole-library scan behind Subfolders; Keeping the whole-library scan current |
+| `0ce21f3` | `LibraryStore+Back.swift` | 231 | 227 | Back |
+| `6519d84` | `LibraryStore+Search.swift` | 119 | 115 | Library search |
+
+`LibraryStore.swift` keeps 2,049 lines: the file's public types, the class's stored properties, initialiser and deinitialiser, and the 2,000 lines above the first `// MARK:`. That part has no sections of its own to move by, so nothing else moved. The stored properties declared inside the moved sections stay at the end of the class body, in their original order and with their own comments, because an extension cannot hold them: `announce`, `PendingDeletion` with `pendingDeletion`, `deletionHidden` (`@Published`, with `didSet`), `remoteDeletionDelay`, `deletionClock`, `scanAttempts`, `wholeScanRootID`, `shownResultRevision`, `pendingScanRefresh` and `scanRefreshTask`. The comment above `shownResultRevision` describes `searchChanged()`, the function that follows it, so it moved with that function. Each new file holds its imports, `extension LibraryStore {`, the moved lines, and `}`. No `#file`, `#line`, `#function`, `@objc`, `lazy`, `override` or assertion is in the moved code, so moving it does not change any value the code reads.
+
+### Proof that nothing changed
+
+- **Text.** A script outside the repository maps each line of the five files back to its line number in the original file and rebuilds the original. It found no line added, lost or reordered. 115 lines differ, and each is only an access widening: `private` or `fileprivate` dropped, `public private(set)` made `public internal(set)`, or one `private(set)` dropped from an internal property. No declaration became `public`. The lines are listed below.
+- **Tests.** `./scripts/test.sh all`, warnings as errors, passed before and after with the same counts per target: scripts 21; RelayTransport 48; MarkdownRendering 59 (2 skipped); DocumentReview 40; Composition 108 (2 skipped); RelayBarTests 427 (38 skipped); ReaderKitTests 485 (17 skipped); MobileCore 6; mobile swift-testing 112; WebViewCheck 11 PASS. No test file changed.
+- **Pictures.** `ViewerPictureTests` and `PDFViewerTests/testPictureAPDF` (`READER_SNAPSHOT_DIR`) gave 29 pictures, and all 29 after the change are byte-identical to those taken before it. Between two runs on the start commit, the eight PDF pictures other than `full-screen-find-light` differ in bytes but not in pixels. Byte identity for them here is a coincidence of the run.
+- `./scripts/test.sh parity`: 61 ledger rows, 0 to fix, 36/36 shared fixture cases.
+- `swift build -c release --package-path Apps/RelayBar` builds. `git diff --check` is clean.
+
+### Members whose access widened
+
+All are in ReaderKit and now internal (setters `internal(set)`), so nothing outside the module can reach them; the app target imports ReaderKit without `@testable`. The 79 test files with `@testable import ReaderKit` are unchanged and compiled before the change, so none can depend on a member that was private then. No widened name shadows another: the pre-existing extensions (`+Transfers`, `+Window`, `QuickOpen.swift`, `StartPage.swift`) and the test extensions use these names only for getters that were already visible, or for local values. `LibraryStore` conforms only to `ObservableObject`, so no widened member can become a protocol witness.
+
+- **Setters of public properties, 35, all in `LibraryStore.swift`:** `photos`, `rootFolder`, `localFolders`, `documentRevision`, `folderBaselines`, `openedTimes`, `rootURL`, `isScanningSubfolders`, `scannedFolderCount`, `subfolderScanIssue`, `libraryScan`, `originalPreview`, `isLoadingOriginal`, `rootName`, `activeRootID`, `rootUnavailable`, `selectionMissing`, `recentFolders`, `selectedFolderPath`, `filter`, `fileTypeFilter`, `folderIsSelected`, `selectionID`, `batchSelection`, `favorites`, `metadata`, `isScanning`, `isExporting`, `viewMode`, `isFocusMode`, `notice`, `operationProgress`, `operationTotal`, `operationTitle`, `deletionHidden`.
+- **Private members, 80:**
+  - In `LibraryStore.swift`: `tracksChanges`, `localTreeSubscription`, `originalTask`, `searchProvider`, `searchResultsCache`, `resultToken`, `openedSearchResult`, `metadataGeneration`, `visibleCache`, `metadataTask`, `noticeTask`, `localScanTask`, `localScanToken`, `localScanInbox`, `staleScanFolders`, `looseFolders`, `scanStarted`, `scanApplyTime` (its setter), `shownLocation` and its type `ShownLocation`, `backHistory`, `backLibrary`, `backTarget`, `photoIndexCache`, `remoteTask`, `scanGeneration`, `listed`, `listedCache`, `kindCountsCache`, `folderFileCountCache`, `cancelRemoteScan`, `resetRemoteSession`, `preview`, both `remoteAction` overloads, `reconcileRemoval`, `reloadAfterFileChange`, `endScanForFileChange`, `pendingDeletion`, `scanAttempts`, `wholeScanRootID`, `shownResultRevision`, `pendingScanRefresh`, `scanRefreshTask`.
+  - In `LibraryStore+RowActions.swift`: `isHiddenForDeletion`, `scheduleRemoteDeletion`, `setOperationProgress`, `beginFileOperation`, `reportFailures`, `activate`.
+  - In `LibraryStore+Scans.swift`: `endScan`, `scanIfNeeded`, `endLocalScan`, `scanFoldersChanged`.
+  - In `LibraryStore+Back.swift`: `recordBack`, `returnToShownBefore`, `prepareSelection`, `loadMetadata`, `ensureValidSelection`, `clearSelection`, `makeUnavailable`, `loadFavorites`, `loadChangeState`, `recordListing`, `recordRemoteBaselines`, `holdOpened`, `forgetOpened`, `record`, `reloadRecents`, `metadataReaderChanged`, `scopeChanged`.
+  - In `LibraryStore+Search.swift`: `searchChanged`, `currentSearchProvider`, `searchSourcesChanged`, `endSearchForNewLibrary`, `dropFromSearch`, `catalogBecameAvailable`, `favoritesBecameAvailable`, `scanningBecameAvailable`, `installLocalTree`.
+
+Each widening is needed: the compiler asked for it, and every widened name is used in a file other than its own.
+
+<details><summary>Every changed line (115), by its line number in the original file</summary>
+
+| Original line | In | Before | After |
+|---|---|---|---|
+| 54 | `LibraryStore.swift` | `@Published public private(set) var photos` | `@Published public internal(set) var photos` |
+| 55 | `LibraryStore.swift` | `@Published public private(set) var rootFolder` | `@Published public internal(set) var rootFolder` |
+| 56 | `LibraryStore.swift` | `@Published public private(set) var localFolders` | `@Published public internal(set) var localFolders` |
+| 57 | `LibraryStore.swift` | `@Published public private(set) var documentRevision` | `@Published public internal(set) var documentRevision` |
+| 89 | `LibraryStore.swift` | `@Published public private(set) var folderBaselines` | `@Published public internal(set) var folderBaselines` |
+| 90 | `LibraryStore.swift` | `@Published public private(set) var openedTimes` | `@Published public internal(set) var openedTimes` |
+| 92 | `LibraryStore.swift` | `private var tracksChanges` | `var tracksChanges` |
+| 114 | `LibraryStore.swift` | `private var localTreeSubscription` | `var localTreeSubscription` |
+| 116 | `LibraryStore.swift` | `@Published public private(set) var rootURL` | `@Published public internal(set) var rootURL` |
+| 128 | `LibraryStore.swift` | `@Published public private(set) var isScanningSubfolders` | `@Published public internal(set) var isScanningSubfolders` |
+| 129 | `LibraryStore.swift` | `@Published public private(set) var scannedFolderCount` | `@Published public internal(set) var scannedFolderCount` |
+| 131 | `LibraryStore.swift` | `@Published public private(set) var subfolderScanIssue` | `@Published public internal(set) var subfolderScanIssue` |
+| 134 | `LibraryStore.swift` | `@Published public private(set) var libraryScan` | `@Published public internal(set) var libraryScan` |
+| 165 | `LibraryStore.swift` | `@Published public private(set) var originalPreview` | `@Published public internal(set) var originalPreview` |
+| 166 | `LibraryStore.swift` | `@Published public private(set) var isLoadingOriginal` | `@Published public internal(set) var isLoadingOriginal` |
+| 167 | `LibraryStore.swift` | `private var originalTask` | `var originalTask` |
+| 168 | `LibraryStore.swift` | `@Published public private(set) var rootName` | `@Published public internal(set) var rootName` |
+| 169 | `LibraryStore.swift` | `@Published public private(set) var activeRootID` | `@Published public internal(set) var activeRootID` |
+| 172 | `LibraryStore.swift` | `@Published public private(set) var rootUnavailable` | `@Published public internal(set) var rootUnavailable` |
+| 173 | `LibraryStore.swift` | `@Published public private(set) var selectionMissing` | `@Published public internal(set) var selectionMissing` |
+| 174 | `LibraryStore.swift` | `@Published public private(set) var recentFolders` | `@Published public internal(set) var recentFolders` |
+| 175 | `LibraryStore.swift` | `@Published public private(set) var selectedFolderPath` | `@Published public internal(set) var selectedFolderPath` |
+| 186 | `LibraryStore.swift` | `@Published public private(set) var filter` | `@Published public internal(set) var filter` |
+| 187 | `LibraryStore.swift` | `@Published public private(set) var fileTypeFilter` | `@Published public internal(set) var fileTypeFilter` |
+| 190 | `LibraryStore.swift` | `@Published public private(set) var folderIsSelected` | `@Published public internal(set) var folderIsSelected` |
+| 191 | `LibraryStore.swift` | `@Published public private(set) var selectionID` | `@Published public internal(set) var selectionID` |
+| 192 | `LibraryStore.swift` | `@Published public private(set) var batchSelection` | `@Published public internal(set) var batchSelection` |
+| 196 | `LibraryStore.swift` | `@Published public private(set) var favorites` | `@Published public internal(set) var favorites` |
+| 220 | `LibraryStore.swift` | `private var searchProvider` | `var searchProvider` |
+| 223 | `LibraryStore.swift` | `private var searchResultsCache` | `var searchResultsCache` |
+| 225 | `LibraryStore.swift` | `private var resultToken` | `var resultToken` |
+| 226 | `LibraryStore.swift` | `@Published private var openedSearchResult` | `@Published var openedSearchResult` |
+| 230 | `LibraryStore.swift` | `@Published public private(set) var metadata` | `@Published public internal(set) var metadata` |
+| 231 | `LibraryStore.swift` | `@Published public private(set) var isScanning` | `@Published public internal(set) var isScanning` |
+| 232 | `LibraryStore.swift` | `@Published public private(set) var isExporting` | `@Published public internal(set) var isExporting` |
+| 233 | `LibraryStore.swift` | `@Published public private(set) var viewMode` | `@Published public internal(set) var viewMode` |
+| 234 | `LibraryStore.swift` | `@Published public private(set) var isFocusMode` | `@Published public internal(set) var isFocusMode` |
+| 235 | `LibraryStore.swift` | `@Published public private(set) var notice` | `@Published public internal(set) var notice` |
+| 249 | `LibraryStore.swift` | `@Published public private(set) var operationProgress` | `@Published public internal(set) var operationProgress` |
+| 250 | `LibraryStore.swift` | `@Published public private(set) var operationTotal` | `@Published public internal(set) var operationTotal` |
+| 251 | `LibraryStore.swift` | `@Published public private(set) var operationTitle` | `@Published public internal(set) var operationTitle` |
+| 278 | `LibraryStore.swift` | `private var metadataGeneration` | `var metadataGeneration` |
+| 280 | `LibraryStore.swift` | `private var visibleCache` | `var visibleCache` |
+| 281 | `LibraryStore.swift` | `private var metadataTask` | `var metadataTask` |
+| 282 | `LibraryStore.swift` | `private var noticeTask` | `var noticeTask` |
+| 283 | `LibraryStore.swift` | `private var localScanTask` | `var localScanTask` |
+| 284 | `LibraryStore.swift` | `private var localScanToken` | `var localScanToken` |
+| 285 | `LibraryStore.swift` | `private var localScanInbox` | `var localScanInbox` |
+| 287 | `LibraryStore.swift` | `private var staleScanFolders` | `var staleScanFolders` |
+| 289 | `LibraryStore.swift` | `private var looseFolders` | `var looseFolders` |
+| 292 | `LibraryStore.swift` | `private var scanStarted` | `var scanStarted` |
+| 294 | `LibraryStore.swift` | `private(set) var scanApplyTime` | `var scanApplyTime` |
+| 298 | `LibraryStore.swift` | `private var shownLocation` | `var shownLocation` |
+| 305 | `LibraryStore.swift` | `private var backHistory` | `var backHistory` |
+| 306 | `LibraryStore.swift` | `private var backLibrary` | `var backLibrary` |
+| 308 | `LibraryStore.swift` | `private var backTarget` | `var backTarget` |
+| 309 | `LibraryStore.swift` | `private enum ShownLocation` | `enum ShownLocation` |
+| 311 | `LibraryStore.swift` | `private var photoIndexCache` | `var photoIndexCache` |
+| 314 | `LibraryStore.swift` | `private var remoteTask` | `var remoteTask` |
+| 318 | `LibraryStore.swift` | `private var scanGeneration` | `var scanGeneration` |
+| 554 | `LibraryStore.swift` | `private func listed` | `func listed` |
+| 592 | `LibraryStore.swift` | `private var listedCache` | `var listedCache` |
+| 806 | `LibraryStore.swift` | `private var kindCountsCache` | `var kindCountsCache` |
+| 807 | `LibraryStore.swift` | `private var folderFileCountCache` | `var folderFileCountCache` |
+| 1124 | `LibraryStore.swift` | `private func cancelRemoteScan` | `func cancelRemoteScan` |
+| 1165 | `LibraryStore.swift` | `private func resetRemoteSession` | `func resetRemoteSession` |
+| 1613 | `LibraryStore.swift` | `private func preview` | `func preview` |
+| 1837 | `LibraryStore.swift` | `private func remoteAction` | `func remoteAction` |
+| 1842 | `LibraryStore.swift` | `private func remoteAction` | `func remoteAction` |
+| 1878 | `LibraryStore.swift` | `private func reconcileRemoval` | `func reconcileRemoval` |
+| 1958 | `LibraryStore.swift` | `private func reloadAfterFileChange` | `func reloadAfterFileChange` |
+| 1984 | `LibraryStore.swift` | `private func endScanForFileChange` | `func endScanForFileChange` |
+| 2107 | `LibraryStore.swift` | `private var pendingDeletion` | `var pendingDeletion` |
+| 2109 | `LibraryStore.swift` | `@Published public private(set) var deletionHidden` | `@Published public internal(set) var deletionHidden` |
+| 2121 | `LibraryStore+RowActions.swift` | `private func isHiddenForDeletion` | `func isHiddenForDeletion` |
+| 2131 | `LibraryStore+RowActions.swift` | `private func scheduleRemoteDeletion` | `func scheduleRemoteDeletion` |
+| 2267 | `LibraryStore+RowActions.swift` | `private func setOperationProgress` | `func setOperationProgress` |
+| 2268 | `LibraryStore+RowActions.swift` | `private func beginFileOperation` | `func beginFileOperation` |
+| 2276 | `LibraryStore+RowActions.swift` | `private func reportFailures` | `func reportFailures` |
+| 2387 | `LibraryStore+RowActions.swift` | `private func activate` | `func activate` |
+| 2460 | `LibraryStore+Scans.swift` | `@discardableResult private func endScan` | `@discardableResult func endScan` |
+| 2480 | `LibraryStore.swift` | `private var scanAttempts` | `var scanAttempts` |
+| 2482 | `LibraryStore.swift` | `private var wholeScanRootID` | `var wholeScanRootID` |
+| 2495 | `LibraryStore+Scans.swift` | `private func scanIfNeeded` | `func scanIfNeeded` |
+| 2702 | `LibraryStore+Scans.swift` | `private func endLocalScan` | `func endLocalScan` |
+| 2834 | `LibraryStore+Back.swift` | `private func recordBack` | `func recordBack` |
+| 2847 | `LibraryStore+Back.swift` | `private func returnToShownBefore` | `func returnToShownBefore` |
+| 2883 | `LibraryStore+Back.swift` | `private func prepareSelection` | `func prepareSelection` |
+| 2890 | `LibraryStore+Back.swift` | `private func loadMetadata` | `func loadMetadata` |
+| 2901 | `LibraryStore+Back.swift` | `private func ensureValidSelection` | `func ensureValidSelection` |
+| 2914 | `LibraryStore+Back.swift` | `private func clearSelection` | `func clearSelection` |
+| 2922 | `LibraryStore+Back.swift` | `private func makeUnavailable` | `func makeUnavailable` |
+| 2959 | `LibraryStore+Back.swift` | `private func loadFavorites` | `func loadFavorites` |
+| 2964 | `LibraryStore+Back.swift` | `private func loadChangeState` | `func loadChangeState` |
+| 2979 | `LibraryStore+Back.swift` | `private func recordListing` | `func recordListing` |
+| 2988 | `LibraryStore+Back.swift` | `private func recordRemoteBaselines` | `func recordRemoteBaselines` |
+| 3001 | `LibraryStore+Back.swift` | `private func holdOpened` | `func holdOpened` |
+| 3016 | `LibraryStore+Back.swift` | `private func forgetOpened` | `func forgetOpened` |
+| 3022 | `LibraryStore+Back.swift` | `private func record` | `func record` |
+| 3023 | `LibraryStore+Back.swift` | `private func reloadRecents` | `func reloadRecents` |
+| 3028 | `LibraryStore+Back.swift` | `private func metadataReaderChanged` | `func metadataReaderChanged` |
+| 3037 | `LibraryStore+Back.swift` | `private func scopeChanged` | `func scopeChanged` |
+| 3045 | `LibraryStore.swift` | `private var shownResultRevision` | `var shownResultRevision` |
+| 3046 | `LibraryStore+Search.swift` | `private func searchChanged` | `func searchChanged` |
+| 3055 | `LibraryStore+Search.swift` | `private func currentSearchProvider` | `func currentSearchProvider` |
+| 3091 | `LibraryStore+Search.swift` | `private func searchSourcesChanged` | `func searchSourcesChanged` |
+| 3099 | `LibraryStore+Search.swift` | `private func endSearchForNewLibrary` | `func endSearchForNewLibrary` |
+| 3108 | `LibraryStore+Search.swift` | `private func dropFromSearch` | `func dropFromSearch` |
+| 3114 | `LibraryStore+Search.swift` | `private func catalogBecameAvailable` | `func catalogBecameAvailable` |
+| 3118 | `LibraryStore+Search.swift` | `private func favoritesBecameAvailable` | `func favoritesBecameAvailable` |
+| 3123 | `LibraryStore+Search.swift` | `private func scanningBecameAvailable` | `func scanningBecameAvailable` |
+| 3140 | `LibraryStore+Search.swift` | `private func installLocalTree` | `func installLocalTree` |
+| 3162 | `LibraryStore+Scans.swift` | `private func scanFoldersChanged` | `func scanFoldersChanged` |
+| 3179 | `LibraryStore.swift` | `private var pendingScanRefresh` | `var pendingScanRefresh` |
+| 3180 | `LibraryStore.swift` | `private var scanRefreshTask` | `var scanRefreshTask` |
+
+</details>
