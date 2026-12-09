@@ -51,6 +51,14 @@ public enum FileTypeGroup: String, Sendable, CaseIterable { case images, videos,
 /// Whether a kind's files own companions (a generation sidecar, notes) or stand alone.
 public enum Pairing: Sendable { case media, standalone }
 
+/// What a kind's files are called where Archive and Delete name the kinds they act on: "image" and "images",
+/// "Markdown" and "Markdown".
+public struct AssetNoun: Sendable, Equatable {
+    public let one: String
+    public let many: String
+    public init(_ one: String, _ many: String) { self.one = one; self.many = many }
+}
+
 /// One kind of file, as an extension declares it: its extensions, its viewer, its words and pictures.
 public struct FileKindDefinition: Identifiable, Sendable {
     public let id: FileKindID
@@ -77,15 +85,19 @@ public struct FileKindDefinition: Identifiable, Sendable {
     public let scanned: Bool
     /// The details rail's header over capture rows ("Video", "Capture"); nil when the kind has none of its own.
     public let ownsCaptureDetails: String?
+    /// The kind's files can be archived and deleted, with their companions, and are called this when the reader says
+    /// which kinds those commands act on; nil when they act on none of its files.
+    public let assetNoun: AssetNoun?
 
     public init(id: FileKindID, extensions: Set<String>, viewer: ViewerID, fallback: FileKindID? = nil, title: String,
                 typeName: @escaping @Sendable (String) -> String, words: @escaping @Sendable (String) -> String,
                 chip: @escaping @Sendable (String) -> String? = { _ in nil }, symbol: String, listGlyph: String,
                 group: FileTypeGroup, pairing: Pairing = .standalone, scanned: Bool = false,
-                ownsCaptureDetails: String? = nil) {
+                ownsCaptureDetails: String? = nil, assetNoun: AssetNoun? = nil) {
         self.id = id; self.extensions = extensions; self.viewer = viewer; self.fallback = fallback; self.title = title
         self.typeName = typeName; self.words = words; self.chip = chip; self.symbol = symbol; self.listGlyph = listGlyph
         self.group = group; self.pairing = pairing; self.scanned = scanned; self.ownsCaptureDetails = ownsCaptureDetails
+        self.assetNoun = assetNoun
     }
 }
 

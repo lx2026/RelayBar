@@ -13,19 +13,19 @@ public enum BuiltInKinds {
         id: "image", extensions: PreviewFileTypes.coreImages, viewer: .image, title: "Images",
         typeName: { ext in ext == "png" ? "PNG" : PreviewFileTypes.coreImages.contains(ext) ? "JPEG" : "Image" },
         words: { "\($0) image" }, symbol: "photo", listGlyph: "photo", group: .images, pairing: .media, scanned: true,
-        ownsCaptureDetails: "Capture")
+        ownsCaptureDetails: "Capture", assetNoun: AssetNoun("image", "images"))
     public static let video = FileKindDefinition(
         id: "video", extensions: PreviewFileTypes.video, viewer: .video, title: "Video", typeName: { $0.uppercased() },
         words: { "\($0) video" }, symbol: "play.rectangle", listGlyph: "film", group: .videos, pairing: .media,
-        scanned: true, ownsCaptureDetails: "Video")
+        scanned: true, ownsCaptureDetails: "Video", assetNoun: AssetNoun("video", "videos"))
     public static let markdown = FileKindDefinition(
         id: "markdown", extensions: PreviewFileTypes.markdown, viewer: .page, title: "Markdown",
         typeName: { _ in "Markdown" }, words: { _ in "Markdown document" }, chip: { _ in "MD" }, symbol: "doc.text",
-        listGlyph: "doc.text", group: .documents, scanned: true)
+        listGlyph: "doc.text", group: .documents, scanned: true, assetNoun: AssetNoun("Markdown", "Markdown"))
     public static let html = FileKindDefinition(
         id: "html", extensions: PreviewFileTypes.html, viewer: .page, title: "HTML", typeName: { _ in "HTML" },
         words: { _ in "HTML document" }, symbol: "globe", listGlyph: "chevron.left.forwardslash.chevron.right",
-        group: .documents, scanned: true)
+        group: .documents, scanned: true, assetNoun: AssetNoun("HTML", "HTML"))
     /// A PDF is its own kind, listed beside the media and never paired with them; with PDF off in Settings it is
     /// another file, as it was before it had a viewer, and stays among the other files.
     public static let pdf = FileKindDefinition(

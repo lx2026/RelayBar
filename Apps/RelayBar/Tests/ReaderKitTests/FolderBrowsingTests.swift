@@ -76,7 +76,7 @@ final class FolderBrowsingTests: XCTestCase {
     XCTAssertEqual(store.visiblePhotos.map(\.name), ["bundle.zip"])
     XCTAssertFalse(store.mutations.canDelete)
     XCTAssertFalse(store.mutations.canArchive)
-    XCTAssertNotNil(store.mutations.groupedActionHelp)
+    XCTAssertEqual(store.mutations.groupedActionHelp, "Archive and delete are available for images, videos, Markdown and HTML.")
     XCTAssertNil(store.remoteError)
     await store.shutdown()
     await client.shutdown()

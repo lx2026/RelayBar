@@ -72,7 +72,7 @@ import RemoteHostContracts
 
   private var canMutateSelection: Bool {
     guard let host = context else { return false }
-    return !host.isClosing && host.libraryIsReachable && !host.showsOpenChooser && !host.actionPhotos.isEmpty && host.actionPhotos.allSatisfy { $0.companionOwnerID == nil && AssetCompanionNames.isPrimary($0.name) } && !host.rootUnavailable && !isScanning && !isFileOperation && !isExporting
+    return !host.isClosing && host.libraryIsReachable && !host.showsOpenChooser && !host.actionPhotos.isEmpty && host.actionPhotos.allSatisfy { $0.companionOwnerID == nil && isAsset($0) } && !host.rootUnavailable && !isScanning && !isFileOperation && !isExporting
       && (host.viewMode == .contactSheet || !host.selectionMissing)
   }
   public var canDelete: Bool {
@@ -85,13 +85,22 @@ import RemoteHostContracts
       ? host.previews.files.canRemoteArchive && host.folderIndex?.limitedHost != true : host.previews.files.canArchive)
   }
   public var deleteTitle: String { deletesAfterDelay ? "Delete" : "Move to Trash" }
+  /// Whether Archive and Delete act on the file: its kind says so, as the place's catalog declares it with every
+  /// kind addition, which is how archives and a host's listing group files.
+  private func isAsset(_ photo: PhotoItem) -> Bool {
+    context?.previews.kinds.facts(forName: photo.name).definition.assetNoun != nil
+  }
   public var groupedActionHelp: String? {
     guard let host = context else { return nil }
+    let kinds = host.previews.kinds.definitions
     if host.actionPhotos.contains(where: { $0.companionOwnerID != nil }) {
-      return "Companion files are managed with their image or video. Select the owner to manage the whole group."
+      let owners = kinds.filter { $0.pairing == .media }.compactMap(\.assetNoun?.one)
+      return "Companion files are managed with their \(owners.joined(separator: " or ")). Select the owner to manage the whole group."
     }
-    if host.actionPhotos.contains(where: { !AssetCompanionNames.isPrimary($0.name) }) {
-      return "Archive and delete are available for images, videos, Markdown and HTML."
+    if host.actionPhotos.contains(where: { !isAsset($0) }) {
+      let names = kinds.compactMap(\.assetNoun?.many)
+      let listed = names.count > 1 ? names.dropLast().joined(separator: ", ") + " and " + names.last! : names.joined()
+      return "Archive and delete are available for \(listed)."
     }
     return nil
   }
@@ -152,7 +161,7 @@ import RemoteHostContracts
 
   public func canDelete(_ photo: PhotoItem) -> Bool {
     guard let host = context else { return false }
-    return host.canActOnRow && photo.companionOwnerID == nil && AssetCompanionNames.isPrimary(photo.name)
+    return host.canActOnRow && photo.companionOwnerID == nil && isAsset(photo)
       && (deletesAfterDelay ? host.previews.files.canRemoteDelete : host.previews.files.canTrash)
   }
   /// Move to Trash or Delete on a row.
