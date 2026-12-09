@@ -392,8 +392,8 @@ final class RelayBarComposition: ObservableObject {
         reader = session
         // RelayBar's contracts are in the tree exactly while the reader asks for a session: its subtree is its own, so
         // the tree is set again at once each time that changes, before the reader's session goes in and after it leaves.
-        readerSessionWants = session.composition.remoteSessionWants.sink { [weak self] _ in
-            guard let self, reader === session else { return }
+        readerSessionWants = session.composition.remoteSessionWants.sink { [weak self, weak session] _ in
+            guard let self, let session, reader === session else { return }
             do { try runtime.set(tree()) } catch { errorMessage = error.localizedDescription }
         }
         // Open Quickly… chosen while another of RelayBar's windows is key brings the file window forward in an active app.
@@ -438,6 +438,7 @@ final class RelayBarComposition: ObservableObject {
             await session.shutDown()
             guard let self else { return }
             reader = nil
+            readerSessionWants = nil
             do { try await apply() } catch { NSLog("RelayBar: could not unmount the reader: %@", error.localizedDescription) }
             readerEnding = nil
         }
