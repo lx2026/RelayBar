@@ -12,7 +12,7 @@ import UniformTypeIdentifiers
 import WebKit
 
 /// A single ephemeral WebKit view. Custom-scheme reads cannot reach arbitrary URLs or app actions.
-@MainActor public final class DocumentRenderer: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelegate, WKURLSchemeHandler, WKScriptMessageHandler {
+@MainActor public final class DocumentRenderer: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
   @Published public private(set) var error: String?
   @Published public private(set) var loading = false
   @Published public private(set) var canGoBack = false
@@ -59,7 +59,8 @@ import WebKit
   /// The host of the source in use. Each location gets a new source and so a new host: a page still on show from
   /// the last location keeps its old host, which reaches nothing once the new source is in place.
   private var host: String? { source?.host }
-  private var tasks: [ObjectIdentifier: Task<Void, Never>] = [:]
+  /// Serves the page and its folder's files to WebKit.
+  private lazy var scheme = ReaderDocumentScheme(self)
   private var loadTask: Task<Void, Never>?
   var remoteCommentPath: (() -> String?)?
   /// Starts reading the comments of a file being opened, when comments are kept for it; nil otherwise. A table or
@@ -122,7 +123,7 @@ import WebKit
     super.init()
     let config = WKWebViewConfiguration()
     config.websiteDataStore = .nonPersistent()
-    config.setURLSchemeHandler(WeakDocumentScheme(self), forURLScheme: "reader-document")
+    config.setURLSchemeHandler(scheme, forURLScheme: Self.schemePolicy.scheme)
     config.preferences.javaScriptCanOpenWindowsAutomatically = false
     config.mediaTypesRequiringUserActionForPlayback = .all
     // This handler reports a resource failure only; it cannot invoke any file/app command.
@@ -180,7 +181,7 @@ import WebKit
     find.show(nil)
     clearOutline()
     loadTask?.cancel(); loadTask = nil; pollTask?.cancel(); pollTask = nil
-    for task in tasks.values { task.cancel() }; tasks.removeAll()
+    scheme.cancelAll()
     webView.stopLoading()
     let previous = retirement, retired = work, source = source
     work = EffectScope()
@@ -294,7 +295,7 @@ import WebKit
   }
   private func updateHistory() { canGoBack = historyIndex > 0; canGoForward = historyIndex + 1 < history.count }
   private func scrollPosition() async -> Double? {
-    guard !Task.isCancelled, let path, let page = webView.url, page.scheme == "reader-document",
+    guard !Task.isCancelled, let path, let page = webView.url, page.scheme == Self.schemePolicy.scheme,
           page.host == host, page.path == "/" + path else { return nil }
     // A stopped web process can leave a JavaScript callback unanswered. Scroll history is best effort.
     let (positions, reply) = AsyncStream<Double>.makeStream()
@@ -384,12 +385,12 @@ import WebKit
       guard generation == token, !Task.isCancelled else { return }
       hasPageOutline = page.hasOutline
       prepared = (source.host, path, Data(page.html.utf8))
-      for task in tasks.values { task.cancel() }; tasks.removeAll()
+      scheme.cancelAll()
       error = nil
-      var url = URLComponents(); url.scheme = "reader-document"; url.host = source.host; url.path = "/" + path
+      var url = URLComponents(); url.scheme = Self.schemePolicy.scheme; url.host = source.host; url.path = "/" + path
       guard let navigation = webView.load(URLRequest(url: url.url!)) else { throw HostError("Preview could not open. Retry.") }
       pendingPage = (navigation, location, path)
-      pendingDocument = DisplayedDocument(location: location, path: path, data: data, showsSource: showsSource, positioned: page.positioned,
+      pendingDocument = DisplayedDocument(location: location, path: path, data: data, showsSource: showsSource, positioned: page.positionedSource,
                                           formattedJSON: page.formattedJSON,
                                           rendersStructured: page.rendersStructured)
     } catch {
@@ -414,60 +415,59 @@ import WebKit
     }
   }
 
-  public func webView(_ webView: WKWebView, start urlSchemeTask: WKURLSchemeTask) {
-    let key = ObjectIdentifier(urlSchemeTask)
+  /// The reader's scheme: a page served with its policy both as headers and as an early meta element, which policies
+  /// the page wrote cannot relax, and its folder's files within the shared budget.
+  nonisolated static let schemePolicy: SchemePolicy = {
+    let policy = "default-src 'none'; script-src reader-document: http: https: 'unsafe-inline' 'unsafe-eval'; style-src reader-document: http: https: 'unsafe-inline'; img-src reader-document: http: https: data: blob:; font-src reader-document: http: https: data:; media-src reader-document: http: https: blob:; connect-src reader-document: http: https: ws: wss:; frame-src 'none'; object-src 'none'; worker-src blob:; base-uri 'none'; form-action 'none'"
+    return SchemePolicy(scheme: "reader-document", headers: [
+      "Content-Security-Policy": policy, "Cache-Control": "no-store", "Access-Control-Allow-Origin": "*",
+      "X-Content-Type-Options": "nosniff"
+    ], metaPolicy: policy, budget: (PreviewLimits.requests, DocumentResources.sessionLimit))
+  }()
+
+  /// Checks a request from the page and returns the work that answers it.
+  fileprivate func schemeWork(for request: URLRequest) throws -> DocumentSchemeHandler.Work {
     // A request is served only from the source whose host it names.
-    guard active, let source, let url = urlSchemeTask.request.url, url.host == source.host, url.user == nil, url.password == nil,
-          urlSchemeTask.request.httpMethod == "GET" || urlSchemeTask.request.httpMethod == nil
-    else { urlSchemeTask.didFailWithError(HostError("Resource outside this folder.")); return }
-    let path: String
-    do { path = try DocumentResources.normalized(url.path) }
-    catch { urlSchemeTask.didFailWithError(error); return }
+    guard active, let source, let url = request.url, url.host == source.host, url.user == nil, url.password == nil,
+          request.httpMethod == "GET" || request.httpMethod == nil
+    else { throw HostError("Resource outside this folder.") }
+    let path = try DocumentResources.normalized(url.path)
     let prepared = self.prepared?.host == source.host ? self.prepared : nil
     let parser = self.parser, referenceToken = source.host, paper = DocumentPaper.current
     let documentLimit = self.documentLimit
-    tasks[key] = try? work.task { [weak self] in
-      do {
-        let isDocument = AssetCompanionNames.isDocument(path) || prepared?.path == path
-        let bytes: Data
-        if prepared?.path == path { bytes = prepared!.data }
-        else {
-          let data = try await source.data(at: path, limit: isDocument ? documentLimit : DocumentResources.resourceLimit)
-          if isDocument {
-            bytes = Data(try await parser.page(data, extension: (path as NSString).pathExtension, referenceToken: referenceToken,
-                                               paper: paper).html.utf8)
-          }
-          else { bytes = data }
+    return { [weak self] in
+      let isDocument = AssetCompanionNames.isDocument(path) || prepared?.path == path
+      let bytes: Data
+      if prepared?.path == path { bytes = prepared!.data }
+      else {
+        let data = try await source.data(at: path, limit: isDocument ? documentLimit : DocumentResources.resourceLimit)
+        if isDocument {
+          bytes = Data(try await parser.page(data, extension: (path as NSString).pathExtension, referenceToken: referenceToken,
+                                             paper: paper).html.utf8)
         }
-        guard !Task.isCancelled, let self, tasks[key] != nil else { return }
-        let mime = isDocument ? "text/html" : UTType(filenameExtension: (path as NSString).pathExtension)?.preferredMIMEType ?? "application/octet-stream"
-        let policy = "default-src 'none'; script-src reader-document: http: https: 'unsafe-inline' 'unsafe-eval'; style-src reader-document: http: https: 'unsafe-inline'; img-src reader-document: http: https: data: blob:; font-src reader-document: http: https: data:; media-src reader-document: http: https: blob:; connect-src reader-document: http: https: ws: wss:; frame-src 'none'; object-src 'none'; worker-src blob:; base-uri 'none'; form-action 'none'"
-        // Headers and an early meta policy are both supplied; authored policies cannot relax them.
-        let delivered = isDocument ? Data(("<!doctype html><meta charset=\"utf-8\"><meta http-equiv=\"Content-Security-Policy\" content=\"" + policy + "\">").utf8) + bytes : bytes
-        let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: [
-          "Content-Type": mime + (mime.hasPrefix("text/") ? "; charset=utf-8" : ""),
-          "Content-Security-Policy": policy, "Cache-Control": "no-store", "Access-Control-Allow-Origin": "*",
-          "X-Content-Type-Options": "nosniff"
-        ])!
-        urlSchemeTask.didReceive(response); urlSchemeTask.didReceive(delivered); urlSchemeTask.didFinish()
-        tasks.removeValue(forKey: key)
-      } catch {
-        guard !Task.isCancelled, let self, tasks[key] != nil else { return }
-        self.error = "Some resources could not be loaded."
-        urlSchemeTask.didFailWithError(error); tasks.removeValue(forKey: key)
+        else { bytes = data }
       }
+      guard self != nil else { return nil }
+      let policy = Self.schemePolicy
+      let mime = isDocument ? "text/html" : SchemePolicy.mimeType(forExtension: (path as NSString).pathExtension)
+      let delivered = isDocument ? policy.page(bytes) : bytes
+      return (policy.response(for: url, mimeType: mime, length: delivered.count), delivered)
     }
   }
-  public func webView(_ webView: WKWebView, stop urlSchemeTask: WKURLSchemeTask) {
-    tasks.removeValue(forKey: ObjectIdentifier(urlSchemeTask))?.cancel()
+
+  fileprivate func spawnSchemeWork(_ operation: @escaping @MainActor () async -> Void) -> Task<Void, Never>? {
+    try? work.task(operation)
   }
+
+  fileprivate func schemeWorkFailed() { error = "Some resources could not be loaded." }
+
   public func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
     guard let url = navigationAction.request.url else { decisionHandler(.cancel); return }
     // The reader owns document history; WebKit's Backspace navigation bypasses file selection.
     if navigationAction.navigationType == .backForward { decisionHandler(.cancel); return }
     if url.absoluteString == "about:blank", navigationAction.targetFrame?.isMainFrame == true { decisionHandler(.allow); return }
     guard active else { decisionHandler(.cancel); return }
-    if url.scheme == "reader-document", let host, url.host == host {
+    if url.scheme == Self.schemePolicy.scheme, let host, url.host == host {
       if navigationAction.navigationType == .linkActivated, url.path != webView.url?.path {
         let target = String(url.path.dropFirst())
         onNavigate?(target)
@@ -515,7 +515,7 @@ import WebKit
     // Recorded once per load. The scheme handler renders by this same extension, and a page's
     // script can change the address afterwards only without a new load.
     let page = webView.url
-    showsMarkdown = page?.scheme == "reader-document" && host != nil && page?.host == host
+    showsMarkdown = page?.scheme == Self.schemePolicy.scheme && host != nil && page?.host == host
       && PreviewFileTypes.markdown.contains(page?.pathExtension.lowercased() ?? "")
   }
   public func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
@@ -654,11 +654,16 @@ private struct SendableArguments: @unchecked Sendable {
   init(_ value: [String: Any]) { self.value = value }
 }
 
-@MainActor private final class WeakDocumentScheme: NSObject, WKURLSchemeHandler {
+/// The renderer's scheme handler, which holds the renderer weakly: a request after it has gone is left unanswered.
+@MainActor private final class ReaderDocumentScheme: DocumentSchemeHandler {
   weak var owner: DocumentRenderer?
-  init(_ owner: DocumentRenderer) { self.owner = owner }
-  func webView(_ webView: WKWebView, start urlSchemeTask: WKURLSchemeTask) { owner?.webView(webView, start: urlSchemeTask) }
-  func webView(_ webView: WKWebView, stop urlSchemeTask: WKURLSchemeTask) { owner?.webView(webView, stop: urlSchemeTask) }
+  init(_ owner: DocumentRenderer) { self.owner = owner; super.init() }
+  override func accept(_ request: URLRequest) throws -> Work {
+    guard let owner else { return { nil } }
+    return try owner.schemeWork(for: request)
+  }
+  override func spawn(_ work: @escaping @MainActor () async -> Void) -> Task<Void, Never>? { owner?.spawnSchemeWork(work) }
+  override func failed(_ error: any Error) { owner?.schemeWorkFailed() }
 }
 
 @MainActor private final class WeakDocumentMessage: NSObject, WKScriptMessageHandler {

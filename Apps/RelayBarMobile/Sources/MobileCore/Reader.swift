@@ -88,13 +88,7 @@ package struct ReadDocument: Identifiable, Sendable {
 }
 
 @MainActor package func plainTextPage(_ source: String, form: HouseForm) -> String {
-  "<style>" + MarkdownRenderer.stylesheet + DocumentPaper(form: form).palette + "</style><article><pre>"
-    + MarkdownRenderer.escaped(source) + "</pre></article>"
-}
-
-/// The shared JSON page under the reader's palette, as the Mac reader shows it.
-@MainActor func jsonPage(_ body: String, form: HouseForm) -> String {
-  "<style>" + MarkdownRenderer.stylesheet + DocumentPaper(form: form).palette + "</style>" + body
+  DocumentPageBuilder.textPage(source, palette: DocumentPaper(form: form).palette)
 }
 
 package enum Format: String, CaseIterable, Sendable {
@@ -139,43 +133,38 @@ package enum Format: String, CaseIterable, Sendable {
     }
     if source.first == "\u{feff}" { source.removeFirst() }
     doc.source = source
-    // Up to 2 MiB of JSON that parses shows formatted and coloured; anything else, as the file's own text.
-    if self == .json, let pretty = MarkdownRenderer.prettyJSON(file.data) {
-      let page = MarkdownRenderer.jsonDocument(pretty)
-      try Task.checkCancellation()
-      doc.html = await jsonPage(page, form: form ?? HousePalette.form)
-    }
+    let kind: DocumentPageBuilder.Kind
     switch self {
-    case .html:
-      doc.html = source
-    case .notebook: doc.html = try StructuredPreview.notebook(file.data)
-    case .table:
-      doc.html = try StructuredPreview.table(
-        file.data, delimiter: path.lowercased().hasSuffix(".tsv") ? "\t" : ",")
-    default: break
+    case .markdown: kind = .markdown
+    case .html: kind = .html
+    case .json: kind = .json
+    case .notebook: kind = .notebook
+    case .table: kind = .table(delimiter: path.lowercased().hasSuffix(".tsv") ? "\t" : ",")
+    default: kind = .text
     }
+    // A table or a notebook is drawn as the shared page draws it, its palette laid over in the viewer; a page that is
+    // the file's own text is drawn by the viewer from `source`.
+    let palette = self == .markdown || self == .json ? await Self.palette(form) : ""
+    let page = try DocumentPageBuilder.build(
+      file.data, source: source, kind: kind,
+      options: .init(referenceToken: token, palette: palette, sourcePositions: sourcePositions, structured: .drawn,
+                     enrichmentCountsFileBytes: true))
+    doc.html = page.showsOwnText ? nil : page.html
     // A rendered table or notebook marks its cells with the lines of the file's own text, which comments map through.
-    if self == .notebook || self == .table { doc.positionedSource = MarkdownRenderer.normalizedLineEndings(source) }
+    doc.positionedSource = page.positionedSource
     if self == .markdown {
-      doc.wordCount = source.split(whereSeparator: \.isWhitespace).count
-      let page = MarkdownRenderer.page(
-        source,
-        options: .init(
-          referenceToken: token, images: .passthrough,
-          enriched: file.data.count <= MarkdownRenderer.maximumEnrichedByteCount, sourcePositions: sourcePositions))
-      doc.positionedSource = page.positionedSource
+      let summary = DocumentPageBuilder.summary(of: source)
+      doc.wordCount = summary.wordCount
       doc.token = token
       doc.codeBlocks = page.codeBlocks
-      doc.html = await MarkdownRenderer.body(page, palette: DocumentPaper(form: form ?? HousePalette.form).palette)
-      let lines = source.split(whereSeparator: \.isNewline)
-      if let heading = lines.first(where: { $0.hasPrefix("# ") }) {
-        doc.title = String(heading.dropFirst(2))
-      }
-      doc.excerpt = String((lines.first { !$0.hasPrefix("#") } ?? "").prefix(200))
+      if let title = summary.title { doc.title = title }
+      doc.excerpt = summary.excerpt
     }
     try Task.checkCancellation()
     return doc
   }
+
+  @MainActor private static func palette(_ form: HouseForm?) -> String { DocumentPaper(form: form ?? HousePalette.form).palette }
 }
 
 package struct AssetFolder: Sendable {

@@ -11,7 +11,7 @@ public enum DocumentLocation: Hashable, Sendable {
 }
 
 /// One root-scoped, read-only source for WebKit. It never accepts shell commands or mutation requests.
-public actor DocumentResources {
+public actor DocumentResources: DocumentResourceSource {
   public static let documentLimit = PreviewLimits.document
   public static let resourceLimit = PreviewLimits.asset
   public static let sessionLimit = PreviewLimits.page

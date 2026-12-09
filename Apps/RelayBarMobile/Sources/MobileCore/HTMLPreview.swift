@@ -18,15 +18,9 @@ import WebKit
   {
     self.host = host
     self.internet = internet
-    let sources = internet ? "relay-document: https: http:" : "relay-document:"
-    let csp =
-      "default-src 'none'; img-src data: \(sources); style-src 'unsafe-inline' \(sources); font-src data: \(sources); script-src 'unsafe-inline' \(sources); media-src \(sources); connect-src \(sources); frame-src 'none'; form-action 'none'; base-uri 'none'; worker-src 'none'; webrtc 'block'"
     handler = DocumentSchemeHandler(
       // As on the Mac: a leading doctype keeps the page out of quirks mode once the policy precedes it.
-      path: path,
-      html: "<!doctype html><meta charset=\"utf-8\"><meta http-equiv=\"Content-Security-Policy\" content=\"\(csp)\">"
-        + html,
-      files: files, folderOnly: true)
+      path: path, html: MobileScheme.htmlPolicy(internet: internet).page(html), files: files, folderOnly: true)
     let config = WKWebViewConfiguration()
     ReaderFind.install(in: config)
     config.websiteDataStore = .nonPersistent()
@@ -48,7 +42,7 @@ import WebKit
     config.userContentController.addUserScript(WKUserScript(
       source: Self.disableRTC, injectionTime: .atDocumentStart, forMainFrameOnly: false, in: .page))
     config.defaultWebpagePreferences.allowsContentJavaScript = scripts
-    config.setURLSchemeHandler(handler, forURLScheme: "relay-document")
+    config.setURLSchemeHandler(handler, forURLScheme: MobileScheme.policy.scheme)
     comments?.install(in: config)
     #if os(iOS)
       let reader = ReviewWebView(frame: .zero, configuration: config)
