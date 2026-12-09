@@ -91,7 +91,7 @@ final class BuiltInKindsTests: XCTestCase {
     XCTAssertEqual(declared.map(\.title), ReaderComposition.descriptors.map(\.title))
     XCTAssertEqual(declared.map(\.maximumBytes), ReaderComposition.descriptors.map(\.maximumBytes))
     for descriptor in ReaderComposition.descriptors where descriptor.id != "file" {
-      XCTAssertEqual(BuiltInKinds.catalog.definition(FileKindID(rawValue: descriptor.id)).extensions(extendedImages: true),
+      XCTAssertEqual(BuiltInKinds.catalog.extensions(of: FileKindID(rawValue: descriptor.id), additionIsOn: { _ in true }),
                      descriptor.extensions, descriptor.id)
     }
   }
@@ -207,29 +207,17 @@ final class BuiltInKindsTests: XCTestCase {
   }
 
   /// A kind a plugin declares only in this test target: the catalog of the built-in extensions and that plugin sees
-  /// it, through the plugin's static declaration and through its feature's contribution, and the built-in catalog
-  /// does not. No production file names it.
-  func testAKindDeclaredOnlyInTheTestTargetIsSeenByTheCatalog() async throws {
-    let plugins = BuiltInKinds.extensions.map { ReaderPlugin(shared: $0) } + [SampleKindPlugin.plugin]
+  /// it, and the built-in catalog does not. No production file names it.
+  func testAKindDeclaredOnlyInTheTestTargetIsSeenByTheCatalog() throws {
+    let plugins = BuiltInKinds.plugins + [SampleKindPlugin.plugin]
     let catalog = plugins.catalog
-    XCTAssertEqual(catalog.kind(forExtension: SampleKindPlugin.ext, extendedImages: true), SampleKindPlugin.kind.id)
-    XCTAssertEqual(catalog.definition(SampleKindPlugin.kind.id).symbol, "testtube.2")
+    XCTAssertEqual(catalog.kind(forExtension: SampleKindPlugin.ext), SampleKindPlugin.kind.id)
+    XCTAssertEqual(catalog.facts(forName: "a." + SampleKindPlugin.ext).symbol, "testtube.2")
     XCTAssertEqual(catalog.chip(forName: "a." + SampleKindPlugin.ext, kind: SampleKindPlugin.kind.id), "SMPL")
-    XCTAssertEqual(BuiltInKinds.catalog.kind(forExtension: SampleKindPlugin.ext, extendedImages: true), .file)
+    XCTAssertEqual(BuiltInKinds.catalog.kind(forExtension: SampleKindPlugin.ext), .file)
     for ext in ViewerAnswersGoldenTests.extensions {
-      XCTAssertEqual(catalog.kind(forExtension: ext, extendedImages: true),
-                     BuiltInKinds.catalog.kind(forExtension: ext, extendedImages: true), "the plugin takes nothing else")
+      XCTAssertEqual(catalog.facts(forExtension: ext), BuiltInKinds.catalog.facts(forExtension: ext), "the plugin takes nothing else")
     }
-
-    let runtime = FeatureRuntime(), kinds = ReaderContributions<ReaderKeys.FileKinds>()
-    try runtime.set(SampleKindPlugin.mounted(into: kinds))
-    await runtime.settled()
-    XCTAssertEqual(KindCatalog(BuiltInKinds.catalog.definitions + kinds.entries)
-      .kind(forExtension: SampleKindPlugin.ext, extendedImages: true), SampleKindPlugin.kind.id)
-    try runtime.set([])
-    await runtime.settled()
-    XCTAssertTrue(kinds.entries.isEmpty, "the kind leaves with the plugin's feature")
-    _ = await runtime.shutdown()
 
     try SampleKindPlugin.assertNoProductionFileNamesIt(
       sources: URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()

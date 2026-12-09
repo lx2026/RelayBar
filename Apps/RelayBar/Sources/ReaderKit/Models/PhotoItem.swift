@@ -15,6 +15,14 @@ public enum PhotoFormat: String, Codable, CaseIterable, Sendable {
   case file = "File"
   case pdf = "PDF"
 
+  /// The format a file of these facts was before kinds were open: a kind no built-in format names is a file.
+  init(facts: KindFacts, name: String) {
+    let ext = (name as NSString).pathExtension.lowercased()
+    self = Self.kinds.contains(facts.id) ? Self(rawValue: facts.definition.typeName(ext)) ?? .file : .file
+  }
+
+  private static let kinds = Set(allCases.map(\.kind))
+
   /// The kind this format is, in the catalog of built-in kinds every answer below is read from.
   public var kind: FileKindID {
     switch self {
@@ -28,6 +36,8 @@ public enum PhotoFormat: String, Codable, CaseIterable, Sendable {
     }
   }
   public var definition: FileKindDefinition { BuiltInKinds.catalog.definition(kind) }
+  /// The facts of the built-in kind this format is.
+  public var facts: KindFacts { BuiltInKinds.catalog.facts(kind) }
 
   /// The viewer that shows a file of this format, as its kind declares; switched over wherever the reader differs by it.
   public var viewer: ReaderViewer { ReaderViewer(definition.viewer) ?? .page }
@@ -38,19 +48,15 @@ public enum PhotoFormat: String, Codable, CaseIterable, Sendable {
 
   /// A file a scan finds as media, or as a Markdown or HTML document; nil for one only listed among the others.
   public init?(pathExtension: String) {
-    let ext = pathExtension.lowercased()
-    guard let kind = BuiltInKinds.catalog.scannedKind(forExtension: ext, extendedImages: true) else { return nil }
-    self.init(rawValue: BuiltInKinds.catalog.definition(kind).typeName(ext))
+    guard let facts = BuiltInKinds.catalog.scannedFacts(forExtension: pathExtension) else { return nil }
+    self.init(facts: facts, name: "x." + pathExtension)
   }
 
   public static let textExtensions = BuiltInKinds.text.extensions
 
   /// A file that is not media: a PDF is its own format, as a listed file beside the media, never paired with them.
   public static func browsing(pathExtension: String) -> Self {
-    if let format = Self(pathExtension: pathExtension) { return format }
-    let ext = pathExtension.lowercased()
-    let kind = BuiltInKinds.catalog.kind(forExtension: ext, extendedImages: true)
-    return Self(rawValue: BuiltInKinds.catalog.definition(kind).typeName(ext)) ?? .file
+    Self(facts: BuiltInKinds.catalog.facts(forExtension: pathExtension), name: "x." + pathExtension)
   }
 }
 
@@ -87,9 +93,24 @@ public struct PhotoItem: Identifiable, Hashable, Sendable {
   public var modifiedAt: Date? { info.value.modifiedAt }
   public var fileIdentifier: String? { info.value.fileIdentifier }
   var searchName: SearchMatching.Candidate { info.value.searchName }
-  public internal(set) var format: PhotoFormat
+  /// What the file is, decided from its name once, at listing, by the catalog of the mounted plugins, with
+  /// everything a file asks of its kind worked out in advance.
+  public private(set) var facts: KindFacts
   /// What the file is, as the catalog of kinds names it.
-  public var kind: FileKindID { format.kind }
+  public var kind: FileKindID { facts.id }
+  /// The closed list of formats the reader had before kinds were open, worked out once from `facts`: a kind no
+  /// built-in format names is a file. Kept while the places that switch over it move to the kind.
+  public private(set) var format: PhotoFormat
+  /// Shows the file as another kind of the same catalog, as More Image Formats off shows an image it adds as a file.
+  public mutating func show(as facts: KindFacts) {
+    self.facts = facts
+    format = PhotoFormat(facts: facts, name: name)
+  }
+  /// The viewer that shows the file, while the places that switch over the closed list remain.
+  public var viewer: ReaderViewer { ReaderViewer(facts.viewer) ?? .page }
+  public var isImage: Bool { facts.viewer == .image }
+  public var isVideo: Bool { facts.viewer == .video }
+  public var isMedia: Bool { isImage || isVideo }
   public var companions: [AssetFile]
   /// The first JSON supplies the generation summary; every companion remains in the group.
   public var sidecar: AssetFile? { companions.first { $0.url.pathExtension.lowercased() == "json" } }
@@ -125,7 +146,7 @@ public struct PhotoItem: Identifiable, Hashable, Sendable {
     relativePath: String,
     folderRelativePath: String,
     name: String,
-    format: PhotoFormat,
+    kind: KindFacts,
     fileSize: Int64,
     createdAt: Date?,
     modifiedAt: Date?,
@@ -138,7 +159,8 @@ public struct PhotoItem: Identifiable, Hashable, Sendable {
       folderRelativePath: Self.native(folderRelativePath), name: Self.native(name), fileSize: fileSize,
       createdAt: createdAt, modifiedAt: modifiedAt, fileIdentifier: fileIdentifier,
       searchName: SearchMatching.Candidate(name: name, path: relativePath)))
-    self.format = format
+    facts = kind
+    format = PhotoFormat(facts: kind, name: name)
     self.companions = companions
     self.archiveID = archiveID
     self.archiveManifest = archiveManifest
@@ -209,5 +231,20 @@ public enum FileTypeFilter: String, CaseIterable, Identifiable, Sendable {
     case .other: .other
     }
   }
-  public func includes(_ format: PhotoFormat) -> Bool { group.map { format.definition.group == $0 } ?? true }
+  public func includes(_ facts: KindFacts) -> Bool { group.map { facts.group == $0 } ?? true }
+  public func includes(_ photo: PhotoItem) -> Bool { includes(photo.facts) }
+  /// The filter of a kind's group.
+  public static func of(_ group: FileTypeGroup) -> FileTypeFilter {
+    switch group {
+    case .images: .images
+    case .videos: .videos
+    case .documents: .documents
+    case .other: .other
+    }
+  }
+  /// Counts a file of these facts under each filter that includes it: every file, and its group's.
+  public static func count(_ facts: KindFacts, by: Int = 1, into counts: inout [FileTypeFilter: Int]) {
+    counts[.all, default: 0] += by
+    counts[of(facts.group), default: 0] += by
+  }
 }

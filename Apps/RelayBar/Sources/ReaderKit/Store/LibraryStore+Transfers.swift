@@ -333,7 +333,7 @@ extension LibraryStore {
   /// Where the reader stops showing a file at its limit, it offers Export Exact Copy… instead.
   public func exceedsViewingLimit(_ photo: PhotoItem) -> Bool {
     guard photo.remote != nil else { return false }
-    switch photo.format.viewer {
+    switch photo.viewer {
     case .video: return photo.fileSize > Int64(PreviewLimits.video)
     case .page: return photo.fileSize > Int64(documentRenderer.documentLimit)
     case .pdf:

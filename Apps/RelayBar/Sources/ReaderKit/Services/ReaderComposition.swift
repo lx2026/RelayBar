@@ -4,6 +4,7 @@ import Composition
 import DocumentReview
 import HouseStyle
 import PreviewSupport
+import ReaderCore
 import RemoteFileProtocol
 import SwiftData
 
@@ -251,7 +252,7 @@ struct VideoPlaybackFormat: Feature {
         let remote = source.isRemote, session = source.session, playback = playback
         try registry.register(descriptor, in: context) { request in
             try context.checkActive()
-            guard request.photo.format.isVideo, (request.photo.remote != nil) == remote else {
+            guard request.photo.isVideo, (request.photo.remote != nil) == remote else {
                 throw CompositionError("Choose a video at this location to play.")
             }
             try playback.prepare(request.photo, downloadOriginal: request.downloadOriginal) { photo in
@@ -318,6 +319,10 @@ public final class ReaderComposition: ObservableObject {
     /// True while the reader's features are part of the app's tree: from `start()` until `stop()` removes them.
     private var mounted = false
     public let files: ReaderFileFeatures
+    /// The reader's plugins, as the app mounts them: their kinds decide what every listed file is.
+    public let plugins: [ReaderPlugin]
+    /// The catalog of the plugins' kinds and additions, handed to everything that lists files.
+    public let kinds: KindCatalog
     public let remoteLibrary = ReaderRemoteLibrary()
     public let library: ReaderLibraryFeatures
     /// The reader's settings, owned by the app for its whole run; this opening reads and writes through them.
@@ -398,13 +403,17 @@ public final class ReaderComposition: ObservableObject {
     /// `connector` reaches the app's remote-file service; with neither a connector nor a `link`, remote folders are
     /// unavailable. `remoteSession` mounts a fixed session in
     /// place of the link (fixtures). `settings` defaults to a document of this opening's own at `preferencesURL`.
-    public init(mount: ReaderFeatureMount, link: ReaderRemoteLink? = nil, connector: ReaderRemoteLink.Connector? = nil,
+    /// `plugins` is the app's mounting list (`RelayBarComposition.readerPlugins`).
+    public init(mount: ReaderFeatureMount, plugins: [ReaderPlugin], link: ReaderRemoteLink? = nil, connector: ReaderRemoteLink.Connector? = nil,
                 settings: ReaderSettings? = nil, preferencesURL: URL? = nil,
                 fileFeatures: ReaderFileFeatures? = nil, mediaFeatures: ReaderMediaFeatures? = nil,
                 libraryFeatures: ReaderLibraryFeatures? = nil, remoteSession: FixedRemoteSession? = nil,
                 additionalFeatures: [FeatureNode] = []) {
         self.mount = mount
         runtime = mount.runtime
+        self.plugins = plugins
+        let kinds = KindCatalog(extensions: plugins.map(\.shared))
+        self.kinds = kinds
         files = fileFeatures ?? ReaderFileFeatures()
         library = libraryFeatures ?? ReaderLibraryFeatures()
         media = mediaFeatures ?? ReaderMediaFeatures()
@@ -426,6 +435,8 @@ public final class ReaderComposition: ObservableObject {
         files.attach(runtime); library.attach(runtime); media.attach(runtime, remoteRealm: mount.id("remote"))
         remoteLibrary.attach(runtime)
         link.runtime = runtime
+        link.kinds = kinds
+        library.kinds = kinds
         // A late request must never reopen a composition that has shut down; only an explicit start does.
         link.ensureStarted = { [weak self] in
             guard let self, !closing else { throw CancellationError() }
@@ -446,6 +457,12 @@ public final class ReaderComposition: ObservableObject {
         runtime.$statuses.sink { [weak self] in self?.report($0) }.store(in: &observations)
         // The comments controller follows its feature as the plugin is switched or reloaded.
         runtime.$statuses.receive(on: DispatchQueue.main).sink { [weak self] _ in self?.commentsController?.featureChanged() }.store(in: &observations)
+    }
+
+    /// The kind additions on under `choices`, by id: an addition is on while the plugin of the extension that makes it
+    /// is on, and always for an extension that is built in.
+    public func activeAdditions(_ choices: PluginChoices) -> Set<String> {
+        Set(plugins.lazy.map(\.shared).filter { $0.plugin.map(choices.isEnabled) ?? true }.flatMap(\.additions).map(\.id))
     }
 
     // MARK: Tree
@@ -496,7 +513,7 @@ public final class ReaderComposition: ObservableObject {
             FeatureNode("library.scanning") { ScanningFeature(data: data) }
         }
         FeatureNode("files.trash") { TrashFeature(operations: files.operations, history: files.history) }
-        FeatureNode("files.archive") { ArchiveFeature(operations: files.operations) }
+        FeatureNode("files.archive") { [kinds] in ArchiveFeature(operations: files.operations, kinds: kinds) }
         FeatureNode("files.export") { ExportFeature(operations: files.operations) }
         FeatureNode("playback") { PlaybackFeature(controller: player) }
         FeatureNode("documents") { DocumentsFeature(owner: owner) }
@@ -564,14 +581,11 @@ public final class ReaderComposition: ObservableObject {
     /// The preview format that serves the file: its kind. A notebook is another file and a table is text, whether or
     /// not its plugin renders it.
     public func kind(for photo: PhotoItem) -> String {
-        switch photo.format.viewer {
-        case .image: return "image"
-        case .video: return "video"
-        case .page:
-            switch photo.format { case .markdown: return "markdown"; case .html: return "html"; case .text: return "text"; default: return "file" }
-        // With PDF off in Settings, a PDF is another file, as it was before it had a viewer.
-        case .pdf: return enabledKinds.contains("pdf") ? "pdf" : "file"
-        }
+        // A kind with a Settings > Previews row that is off reads as the kind it falls back to, if it has one: with
+        // PDF off a PDF is another file, as it was before it had a viewer. The file is already as the store shows it.
+        let rows = Set(Self.descriptors.map(\.id)), enabled = enabledKinds
+        return kinds.resolve(photo.facts, additionIsOn: { _ in true },
+                             viewerIsOn: { !rows.contains($0.rawValue) || enabled.contains($0.rawValue) }).id.rawValue
     }
 
     /// True when a PDF is shown in the PDF viewer: PDF is on in Settings. Off, it is another file, as before Task 118.
@@ -766,7 +780,7 @@ public final class ReaderComposition: ObservableObject {
     public func preparePlayback(_ photo: PhotoItem, downloadOriginal: Bool = true) {
         guard !closing else { return }
         clearPlayback()
-        guard photo.format.isVideo else { return }
+        guard photo.isVideo else { return }
         let token = playbackGeneration, previous = playbackRetirement
         playbackTask = Task {
             await previous?.value

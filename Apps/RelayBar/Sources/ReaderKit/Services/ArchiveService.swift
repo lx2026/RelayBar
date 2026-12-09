@@ -1,5 +1,6 @@
 import AssetGrouping
 import Foundation
+import ReaderCore
 
 public enum ArchiveService {
   /// The file that marks the folder as the reader's archive, and its text.
@@ -86,7 +87,8 @@ public enum ArchiveService {
     }
   }
 
-  public static func load(root: URL, rootID: UUID) -> (photos: [PhotoItem], warnings: [String]) {
+  /// The archived files below `root`, each of the kind `kinds`, the catalog of the reader's plugins, says it is.
+  public static func load(root: URL, rootID: UUID, kinds: KindCatalog) -> (photos: [PhotoItem], warnings: [String]) {
     let archive = root.resolvingSymlinksInPath().appendingPathComponent("Archive")
     guard isManaged(archive) else { return ([], []) }
     var photos: [PhotoItem] = [], warnings: [String] = []
@@ -95,12 +97,12 @@ public enum ArchiveService {
       guard folders.count <= 10_000 else { throw AssetError("Archive exceeds 10,000 entries. Open it in Finder to manage it.") }
       for folder in folders {
         do {
-          let (record, files, manifest) = try read(folder, root: root)
-          guard let media = files.first, let format = PhotoFormat(pathExtension: media.url.pathExtension) else { throw AssetError("Unsupported archive entry.") }
+          let (record, files, manifest) = try read(folder, root: root) { kinds.scannedFacts(forExtension: $0) != nil }
+          guard let media = files.first, let facts = kinds.scannedFacts(forExtension: media.url.pathExtension) else { throw AssetError("Unsupported archive entry.") }
           let original = record.members[0].path
           photos.append(PhotoItem(id: "\(rootID):archive:\(record.id)", rootID: rootID,
             url: media.url, relativePath: original, folderRelativePath: (original as NSString).deletingLastPathComponent,
-            name: (original as NSString).lastPathComponent, format: format, fileSize: media.size,
+            name: (original as NSString).lastPathComponent, kind: facts, fileSize: media.size,
             createdAt: record.createdAt, modifiedAt: media.modifiedAt, fileIdentifier: media.identifier,
             companions: Array(files.dropFirst()), archiveID: record.id, archiveManifest: manifest))
           if files.contains(where: { $0.url.path.localPathRemainder(after: folder.path + "/") == nil }) {
@@ -112,7 +114,8 @@ public enum ArchiveService {
     return (photos.sorted { $0.relativePath.localizedStandardCompare($1.relativePath) == .orderedAscending }, warnings)
   }
 
-  private static func read(_ folder: URL, root: URL) throws -> (Record, [AssetFile], AssetFile) {
+  /// `isListed` says whether a file of an extension is listed as one of the files an archive holds.
+  private static func read(_ folder: URL, root: URL, isListed: (String) -> Bool) throws -> (Record, [AssetFile], AssetFile) {
     guard let id = UUID(uuidString: folder.lastPathComponent),
           folder.standardizedFileURL.path == folder.resolvingSymlinksInPath().standardizedFileURL.path else { throw AssetError("Unrecognized archive directory.") }
     let manifest = try AssetFile.snapshot(folder.appendingPathComponent(manifestName), relativePath: "Archive/\(id)/\(manifestName)")
@@ -120,7 +123,7 @@ public enum ArchiveService {
     let record = try JSONDecoder().decode(Record.self, from: Data(contentsOf: manifest.url))
     guard record.version == 1, record.id == id, (1...10_000).contains(record.members.count),
           Set(record.members.map { ($0.path as NSString).lastPathComponent }).count == record.members.count,
-          PhotoFormat(pathExtension: (record.members[0].path as NSString).pathExtension) != nil else {
+          isListed((record.members[0].path as NSString).pathExtension) else {
       throw AssetError("Invalid archive members.")
     }
     let paths = record.members.map(\.path)
@@ -144,7 +147,9 @@ public enum ArchiveService {
     let archive = try AssetPaths.below(root, relativePath: "Archive")
     guard isManaged(archive) else { throw AssetError("Archive is unavailable.") }
     let folder = archive.appendingPathComponent(id.uuidString)
-    let (_, files, _) = try read(folder, root: root)
+    // The record still holds a file of the archived file's own extension, which was listed as a kind a scan finds.
+    let listed = (photo.name as NSString).pathExtension.lowercased()
+    let (_, files, _) = try read(folder, root: root) { photo.facts.scanned && $0.lowercased() == listed }
     let pending = files.filter { $0.url.path.localPathRemainder(after: folder.path + "/") != nil }
     var destinations: [URL: URL] = [:]
     for member in pending {

@@ -32,6 +32,7 @@ final class ViewerChoiceTests: XCTestCase {
     }
   }
 
-  // 15 since the held picture's readiness became a named answer (Task 120), so it can be recorded.
-  static let expectedSites = 15
+  // 15 since the held picture's readiness became a named answer (Task 120), so it can be recorded; 14 since a file's
+  // Settings kind is resolved by the catalog's one fallback function, not a switch over its viewer.
+  static let expectedSites = 14
 }

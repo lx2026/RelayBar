@@ -9,7 +9,7 @@ final class RemoteTests: XCTestCase {
     HostEntry(name: name, path: "/photos/" + name, directory: directory, size: size, modified: "fixture time")
   }
   private func client(_ entries: [HostEntry]) -> RelayRemoteClient {
-    RelayRemoteClient(host: HostFixture.listing(entries))
+    RelayRemoteClient(kinds: BuiltInKinds.catalog, host: HostFixture.listing(entries))
   }
   func testPathAndSourceValidation() {
     for path in ["relative", "/a/../secret", "/a/./b", "/a\nb", "/a\0b"] { XCTAssertFalse(RemoteFileRules.validPath(path)) }
@@ -38,7 +38,7 @@ final class RemoteTests: XCTestCase {
   }
   func testRepeatedOrUnrequestedEntriesInRepliesAreRejected() async throws {
     func stats(_ entries: [HostEntry]) -> RelayRemoteClient {
-      RelayRemoteClient(host: HostFixture(stats: { _, _ in entries }))
+      RelayRemoteClient(kinds: BuiltInKinds.catalog, host: HostFixture(stats: { _, _ in entries }))
     }
     let page = entry("page.html"), style = entry("style.css")
     for reply in [[page, page], [page, entry("other.css")], [page, entry("style.css", directory: true)]] {
@@ -56,7 +56,7 @@ final class RemoteTests: XCTestCase {
     catch { XCTAssertEqual(error.localizedDescription, "Invalid resource response.") }
 
     func archive(_ records: [HostStoredAsset]) -> RelayRemoteClient {
-      RelayRemoteClient(host: HostFixture(archived: { _ in HostArchive(listingID: UUID(), records: records) }))
+      RelayRemoteClient(kinds: BuiltInKinds.catalog, host: HostFixture(archived: { _ in HostArchive(listingID: UUID(), records: records) }))
     }
     let id = UUID()
     func record(_ id: UUID, folder: String) -> HostStoredAsset {
@@ -74,7 +74,7 @@ final class RemoteTests: XCTestCase {
   /// each under its own name. Cut by character, both became `x.png` and the reply trapped the app on a repeated key.
   func testStatisticsKeepAFileWhoseNameStartsWithACombiningMarkApart() async throws {
     let marked = "\u{0301}x.png"
-    let stats = RelayRemoteClient(host: HostFixture(stats: { _, paths in
+    let stats = RelayRemoteClient(kinds: BuiltInKinds.catalog, host: HostFixture(stats: { _, paths in
       paths.map { HostEntry(name: String($0.split(separator: "/").last ?? ""), path: $0, directory: false, size: 4, modified: "1", fingerprint: "f") }
     }))
     let resources = DocumentResources(location: .remote(source, "/photos"), client: stats)
@@ -84,7 +84,7 @@ final class RemoteTests: XCTestCase {
     XCTAssertEqual(LibraryStore.documentPath(remote: "/\(marked)", root: "/").unicodeScalars.map(\.value), marked.unicodeScalars.map(\.value))
     XCTAssertEqual(LibraryStore.documentPath(remote: "/photos/a/b.md", root: "/photos"), "a/b.md")
     // A reply in the other Unicode spelling of what was asked is not the file asked about.
-    let spelled = RelayRemoteClient(host: HostFixture(stats: { _, _ in
+    let spelled = RelayRemoteClient(kinds: BuiltInKinds.catalog, host: HostFixture(stats: { _, _ in
       [HostEntry(name: "cafe\u{0301}.md", path: "/photos/cafe\u{0301}.md", directory: false, size: 4, modified: "1")]
     }))
     do { _ = try await spelled.documentStats(source: source, root: "/photos", paths: ["/photos/caf\u{00E9}.md"]); XCTFail("Accepted another spelling") }
@@ -117,7 +117,7 @@ final class RemoteTests: XCTestCase {
     defer { try? FileManager.default.removeItem(at: root) }
     let data = Data("image-bytes!".utf8)
     let transfer = FixtureHost(entries: [entry("a.jpg")], data: data)
-    let client = RelayRemoteClient(host: transfer.host, cacheRoot: root.appendingPathComponent("private"))
+    let client = RelayRemoteClient(kinds: BuiltInKinds.catalog, host: transfer.host, cacheRoot: root.appendingPathComponent("private"))
     let photo = try await client.list(source: source, path: "/photos").photos[0]
     async let first = client.resolve(photo)
     async let second = client.resolve(photo)
@@ -137,7 +137,7 @@ final class RemoteTests: XCTestCase {
     // The mark fuses with the slash before it into one Swift character, but the name is ordinary to the file system.
     let name = "\u{301}accent.png"
     let transfer = FixtureHost(entries: [entry(name)], data: Data("accent-bytes".utf8))
-    let client = RelayRemoteClient(host: transfer.host, cacheRoot: root.appendingPathComponent("private"))
+    let client = RelayRemoteClient(kinds: BuiltInKinds.catalog, host: transfer.host, cacheRoot: root.appendingPathComponent("private"))
     let listed = try await client.list(source: source, path: "/photos").photos
     let photo = try XCTUnwrap(listed.first)
     let local: PhotoItem
@@ -147,7 +147,7 @@ final class RemoteTests: XCTestCase {
   }
   func testCancellingAPendingListCancelsTheCallAndWaitsForIt() async throws {
     let pending = PendingHost()
-    let client = RelayRemoteClient(host: pending.host)
+    let client = RelayRemoteClient(kinds: BuiltInKinds.catalog, host: pending.host)
     let source = source
     let task = Task { try await client.list(source: source, path: "/photos") }
     try await Task.sleep(for: .milliseconds(40)); task.cancel()
@@ -158,7 +158,7 @@ final class RemoteTests: XCTestCase {
   func testOnlyAFailureMarkedUnavailableEndsTheSession() async throws {
     let told = Told()
     for (failure, ends) in [(HostError("File missing."), false), (HostError("Closing.", sessionFailure: .unavailable), true)] {
-      let client = RelayRemoteClient(host: HostFixture(list: { _, _, _, _ in throw failure }), sessionFailure: { await told.add($0) })
+      let client = RelayRemoteClient(kinds: BuiltInKinds.catalog, host: HostFixture(list: { _, _, _, _ in throw failure }), sessionFailure: { await told.add($0) })
       do { _ = try await client.list(source: source, path: "/photos"); XCTFail("Expected \(failure.message)") }
       catch { XCTAssertEqual(error.localizedDescription, failure.message) }
       let count = await told.errors.count
@@ -167,7 +167,7 @@ final class RemoteTests: XCTestCase {
   }
   func testACallThatNeverEndsFailsAtTheDeadlineAndATransferHasNone() async throws {
     let pending = PendingHost()
-    let client = RelayRemoteClient(host: pending.host, deadline: .milliseconds(100))
+    let client = RelayRemoteClient(kinds: BuiltInKinds.catalog, host: pending.host, deadline: .milliseconds(100))
     do { _ = try await client.list(source: source, path: "/photos"); XCTFail("Expected the deadline") }
     catch { XCTAssertEqual(error.localizedDescription, "Remote request timed out. Retry when the host is available.") }
     XCTAssertEqual(RelayRemoteClient.defaultDeadline, .seconds(180))
@@ -186,7 +186,7 @@ final class RemoteTests: XCTestCase {
     let sourceFile = Bundle.module.resourceURL!.appendingPathComponent("Fixtures/landscape.mp4")
     let data = try Data(contentsOf: sourceFile)
     let transport = FixtureHost(entries: [entry("a.mp4", size: Int64(data.count))], data: data)
-    let client = RelayRemoteClient(host: transport.host, cacheRoot: root.appendingPathComponent("private"))
+    let client = RelayRemoteClient(kinds: BuiltInKinds.catalog, host: transport.host, cacheRoot: root.appendingPathComponent("private"))
     let photo = try await client.list(source: source, path: "/photos").photos[0]
     let player = PlaybackController()
     let metadata = VideoMetadataReader()
@@ -213,7 +213,7 @@ final class RemoteTests: XCTestCase {
   func testBatchMutationRenewsExpiredListingButRefusesChangedAsset() async throws {
     for changed in [false, true] {
       let transport = ExpiringListingHost(changed: changed)
-      let client = RelayRemoteClient(host: transport.host)
+      let client = RelayRemoteClient(kinds: BuiltInKinds.catalog, host: transport.host)
       let photo = try await client.list(source: source, path: "/photos").photos[0]
       for n in 0..<40 { _ = try await client.list(source: source, path: "/other\(n)") }
       do {
@@ -232,7 +232,7 @@ final class RemoteTests: XCTestCase {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent("ReaderRenewal-\(UUID())")
     let transport = ExpiringListingHost(changed: changed)
     defer { try? FileManager.default.removeItem(at: root) }
-    let client = RelayRemoteClient(host: transport.host, cacheRoot: root.appendingPathComponent("private"))
+    let client = RelayRemoteClient(kinds: BuiltInKinds.catalog, host: transport.host, cacheRoot: root.appendingPathComponent("private"))
     let photo = try await client.list(source: source, path: "/photos").photos[0]
     for n in 0..<40 { _ = try await client.list(source: source, path: "/other\(n)") }
     do {

@@ -29,7 +29,7 @@ public enum PhotoQuery {
       let passesFavorite = (filter != .favorites || favorite) && (filter != .notFavorited || !favorite)
       let passesArchive = (filter == .archive) == (photo.archiveID != nil)
       let passesCompanion = includeCompanions || photo.companionOwnerID == nil
-      return inFolder && passesFavorite && passesArchive && passesCompanion && fileType.includes(photo.format)
+      return inFolder && passesFavorite && passesArchive && passesCompanion && fileType.includes(photo.facts)
     }
   }
 }

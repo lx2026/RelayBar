@@ -37,7 +37,7 @@ struct StartPageView: View {
   private var showsRemote: Bool { store.showsRemoteFolders }
   private var content: StartPageContent {
     StartPage.content(query, libraries: libraries, hosts: showsRemote ? store.remoteHosts : [], expanded: expanded,
-                      expandedHosts: expandedHosts)
+                      expandedHosts: expandedHosts, kinds: store.previews.kinds)
   }
 
   var body: some View {

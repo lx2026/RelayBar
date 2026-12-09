@@ -407,7 +407,7 @@ private actor LateReplyFixture {
 extension RemoteCompositionTests {
     func testACancelledCallNeverReturnsAReplyThatArrivesLate() async throws {
         let fixture = LateReplyFixture()
-        let client = RelayRemoteClient(host: fixture.host)
+        let client = RelayRemoteClient(kinds: BuiltInKinds.catalog, host: fixture.host)
         let task = Task { try await client.list(source: HostSource(id: String(repeating: "a", count: 64), name: "Fixture"), path: "/images") }
         for _ in 0..<100 {
             if await fixture.isWaiting { break }

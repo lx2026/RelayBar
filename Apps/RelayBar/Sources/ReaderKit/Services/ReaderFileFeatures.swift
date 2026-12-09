@@ -1,6 +1,7 @@
 import Combine
 import Composition
 import Foundation
+import ReaderCore
 
 struct TrashGroup: Sendable {
     let rootURL: URL
@@ -188,14 +189,17 @@ final class ReaderTrashFeature {
 final class ReaderArchiveFeature {
     private let work: ReaderFeatureWork
     private let operations: ReaderLocalFileOperations
+    private let kinds: KindCatalog
     private weak var context: FeatureContext?
     var isActive: Bool { work.isActive }
-    init(_ context: FeatureContext, operations: ReaderLocalFileOperations, access: ReaderLocalAccessFeature) {
-        self.context = context; self.operations = operations; work = ReaderFeatureWork(context, access: access)
+    init(_ context: FeatureContext, operations: ReaderLocalFileOperations, kinds: KindCatalog, access: ReaderLocalAccessFeature) {
+        self.context = context; self.operations = operations; self.kinds = kinds
+        work = ReaderFeatureWork(context, access: access)
     }
     func cancel() { work.cancel() }
     func load(root: URL, rootID: UUID) async throws -> (photos: [PhotoItem], warnings: [String]) {
-        let result = try await work.run(roots: [root]) { ArchiveService.load(root: root, rootID: rootID) }
+        let kinds = kinds
+        let result = try await work.run(roots: [root]) { ArchiveService.load(root: root, rootID: rootID, kinds: kinds) }
         guard let context else { throw CancellationError() }
         try context.checkActive()
         return result
@@ -269,11 +273,13 @@ struct TrashFeature: Feature {
 
 struct ArchiveFeature: Feature {
     @Constant var operations: ReaderLocalFileOperations
+    /// The catalog of the reader's plugins: an archived file is listed as its kind.
+    @Constant var kinds: KindCatalog
     @Need(ReaderServices.LocalAccess.self) var access
     @Offer(ReaderServices.Archive.self) var archive
 
     func run(_ context: FeatureContext) async throws {
-        archive.set(ReaderArchiveFeature(context, operations: operations, access: access))
+        archive.set(ReaderArchiveFeature(context, operations: operations, kinds: kinds, access: access))
     }
 }
 

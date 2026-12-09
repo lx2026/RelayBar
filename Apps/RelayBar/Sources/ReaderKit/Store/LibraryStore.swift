@@ -64,7 +64,7 @@ public final class LibraryStore: ObservableObject {
   public func infoFlag(for photo: PhotoItem?) -> InfoFlag {
     guard let photo else { return .mediaInfo }
     if photo.format == .markdown { return .documentOutline }
-    switch photo.format.viewer {
+    switch photo.viewer {
     case .page: return .documentInfo
     // A PDF's details stand with its outline in "On this page", shown until Hide Details as a Markdown file's are;
     // off, it is another file.
@@ -327,19 +327,20 @@ public final class LibraryStore: ObservableObject {
   @Published public private(set) var isClosing = false
   private var playbackReady: AnyCancellable?
   var hasRemoteAuthority: Bool { showsRemoteFolders && previews.remoteLibrary.isAvailable }
-  private var extendedImages = true
+  /// The kind additions whose plugins are on, such as More Image Formats'.
+  private var activeAdditions: Set<String> = []
   private var imageChoiceObservation: AnyCancellable?
 
   private func displayed(_ items: [PhotoItem]) -> [PhotoItem] {
-    guard !extendedImages else { return items }
+    guard !previews.kinds.additions.allSatisfy({ activeAdditions.contains($0.id) }) else { return items }
     return items.map(displayed)
   }
 
   /// A file as the reader shows it: with More Image Formats off, an image only it adds is another file.
   func displayed(_ value: PhotoItem) -> PhotoItem {
-    guard !extendedImages, value.format == .additionalImage else { return value }
+    guard let addition = value.facts.addition, !activeAdditions.contains(addition) else { return value }
     var item = value
-    item.format = .file
+    item.show(as: previews.kinds.resolve(value.facts, additionIsOn: activeAdditions.contains))
     return item
   }
 
@@ -381,9 +382,9 @@ public final class LibraryStore: ObservableObject {
       if session == nil, self?.isRemote == true { self?.endSearchForNewLibrary() }
     }.store(in: &featureObservations)
     search.onChange = { [weak self] in self?.searchChanged() }
-    imageChoiceObservation = previews.settings.$plugins.map { $0.isEnabled(PreviewPlugins.moreImages) }
-      .removeDuplicates().sink { [weak self] enabled in
-        self?.extendedImages = enabled
+    imageChoiceObservation = previews.settings.$plugins.map { [previews] in previews.activeAdditions($0) }
+      .removeDuplicates().sink { [weak self] active in
+        self?.activeAdditions = active
         self?.scopeChanged()
         self?.objectWillChange.send()
       }
@@ -528,9 +529,9 @@ public final class LibraryStore: ObservableObject {
     let pinned = filter == .favorites ? true : filter == .notFavorited ? false : nil
     let totals = pinned == nil ? progress.formatCounts : nil
     if let totals {
-      for (format, total) in totals {
-        let shown = !extendedImages && format == .additionalImage ? PhotoFormat.file : format
-        for kind in FileTypeFilter.allCases where kind.includes(shown) { kinds[kind, default: 0] += total }
+      for (facts, total) in totals {
+        let shown = previews.kinds.resolve(facts, additionIsOn: activeAdditions.contains)
+        FileTypeFilter.count(shown, by: total, into: &kinds)
       }
       count = kinds[fileTypeFilter, default: 0]
     }
@@ -540,11 +541,11 @@ public final class LibraryStore: ObservableObject {
         let photo = displayed(found.photo)
         if let pinned, favorites.contains(photo.favoriteID) != pinned { continue }
         if totals == nil {
-          for kind in FileTypeFilter.allCases where kind.includes(photo.format) { kinds[kind, default: 0] += 1 }
+          FileTypeFilter.count(photo.facts, into: &kinds)
         }
-        guard fileTypeFilter.includes(photo.format) else { continue }
+        guard fileTypeFilter.includes(photo) else { continue }
         if totals == nil { count += 1 }
-        if hits.count < limit { hits.append(photo.format == found.photo.format ? found : found.showing(photo)) }
+        if hits.count < limit { hits.append(photo.facts == found.photo.facts ? found : found.showing(photo)) }
         if totals != nil && hits.count == limit { break lists }
       }
     }
@@ -733,7 +734,7 @@ public final class LibraryStore: ObservableObject {
     return photo.companions.map { companion in
       if let item = listed[companion.relativePath] { return item }
       var item = FileScanner.item(companion, rootID: photo.rootID,
-                                  format: .browsing(pathExtension: (companion.relativePath as NSString).pathExtension))
+                                  kind: previews.kinds.facts(forName: companion.relativePath))
       item.companionOwnerID = photo.id
       if let remote = photo.remote, let entry = remote.companions.first(where: { $0.path == companion.relativePath }) {
         item.remote = RemoteAssetReference(source: remote.source, listingID: remote.listingID, entry: entry)
@@ -805,7 +806,7 @@ public final class LibraryStore: ObservableObject {
       favorites: favorites, includeSubfolders: includesSubfolders, includeCompanions: showsSidecarFiles, onThisMac: !isRemote)
     var counts: [FileTypeFilter: Int] = [:]
     for photo in scope {
-      for kind in FileTypeFilter.allCases where kind.includes(photo.format) { counts[kind, default: 0] += 1 }
+      FileTypeFilter.count(photo.facts, into: &counts)
     }
     kindCountsCache = counts
     return counts
@@ -1272,7 +1273,7 @@ public final class LibraryStore: ObservableObject {
     guard !isClosing, !isFileOperation else { return }
     folderIsSelected = false
     if filter == .archive && photo.archiveID == nil { filter = .all }
-    if !fileTypeFilter.includes(photo.format) { fileTypeFilter = .all }
+    if !fileTypeFilter.includes(photo) { fileTypeFilter = .all }
     if photo.companionOwnerID != nil, !showsSidecarFiles { showsSidecarFiles = true }
     if (filter == .favorites && !isFavorite(photo)) || (filter == .notFavorited && isFavorite(photo)) { filter = .all }
     selectedFolderPath = photo.folderRelativePath
@@ -1628,7 +1629,7 @@ public final class LibraryStore: ObservableObject {
       metadata = ImageMetadata()
       return
     }
-    if changed || metadata.identity.isEmpty || (photo.format.isVideo && playback.player == nil && !playback.isPreparing) { prepareSelection(photo) }
+    if changed || metadata.identity.isEmpty || (photo.isVideo && playback.player == nil && !playback.isPreparing) { prepareSelection(photo) }
   }
   public func navigate(by offset: Int) {
     let items = visiblePhotos
@@ -1676,7 +1677,7 @@ public final class LibraryStore: ObservableObject {
       viewMode = .contactSheet
       rememberLayout()
       isFocusMode = false
-      if let photo = selectedPhoto, photo.remote != nil && photo.format.isVideo { previews.preparePlayback(photo) }
+      if let photo = selectedPhoto, photo.remote != nil && photo.isVideo { previews.preparePlayback(photo) }
     } else {
       guard selectedPhoto != nil else { return }
       viewMode = .inspect
@@ -1693,7 +1694,7 @@ public final class LibraryStore: ObservableObject {
     viewMode = .inspect
     rememberLayout()
     preview(photo)
-    if photo.format.isVideo && playback.player == nil { prepareSelection(photo) }
+    if photo.isVideo && playback.player == nil { prepareSelection(photo) }
   }
   public func openViewer() {
     guard canInspect else { return }
@@ -1727,7 +1728,7 @@ public final class LibraryStore: ObservableObject {
 
   /// Whether the file's viewer has the find bar: a page or a PDF.
   static func findsText(in photo: PhotoItem?) -> Bool {
-    switch photo?.format.viewer {
+    switch photo?.viewer {
     case .page, .pdf: true
     case .image, .video, nil: false
     }
@@ -1735,7 +1736,7 @@ public final class LibraryStore: ObservableObject {
 
   /// Whether Refresh reads the file on show again: a page or a PDF.
   static func refreshReloadsPage(_ photo: PhotoItem?) -> Bool {
-    switch photo?.format.viewer {
+    switch photo?.viewer {
     case .page, .pdf: true
     case .image, .video, nil: false
     }
@@ -1815,7 +1816,7 @@ public final class LibraryStore: ObservableObject {
   /// How long the window may take to enter full screen before the viewer gives up; tests shorten it.
   var focusEntryTimeout: TimeInterval = 3
   public func togglePlayback() {
-    guard hasAvailableSelection, viewMode == .inspect, selectedPhoto?.format.isVideo == true else { return }
+    guard hasAvailableSelection, viewMode == .inspect, selectedPhoto?.isVideo == true else { return }
     if playback.player == nil, let photo = selectedPhoto, photo.remote != nil, !playback.isPreparing {
       previews.preparePlayback(photo, downloadOriginal: true); return
     }

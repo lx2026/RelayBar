@@ -267,7 +267,7 @@ struct FileTree: NSViewRepresentable {
       }
       let cell = (outlineView.makeView(withIdentifier: TreeCell.identifier, owner: self) as? TreeCell) ?? TreeCell()
       let error = store.remoteFolders?.nodes[node.path]?.error ?? store.localFolders?.errors[node.path]
-      let symbol = error != nil ? "exclamationmark.circle" : node.file?.format.symbol ?? "folder"
+      let symbol = error != nil ? "exclamationmark.circle" : node.file?.facts.symbol ?? "folder"
       cell.configure(name: node.name, symbol: symbol, symbolDescription: error != nil ? "Retry" : node.file?.format.rawValue ?? "Folder",
                      isRoot: node.isRoot, favorite: node.file.map(store.isFavorite) ?? false,
                      changed: node.file.map(store.isChanged) ?? false,

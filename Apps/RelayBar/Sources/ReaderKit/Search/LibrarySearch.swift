@@ -1,4 +1,5 @@
 import Foundation
+import ReaderCore
 import DocumentReview
 import PreviewSupport
 
@@ -257,7 +258,7 @@ import PreviewSupport
     var textHits: [SearchHit] = []
     /// Text matches read since the result was last handed over; merged in then, so one read costs no copy.
     var newText: [SearchHit] = []
-    var formatCounts: [PhotoFormat: Int] = [:]
+    var formatCounts: [KindFacts: Int] = [:]
     var queue: [Candidate] = []
     var head = 0
     var unmatched = 0
@@ -455,7 +456,7 @@ import PreviewSupport
     if !diff.dropped.isEmpty {
       let dropped = diff.dropped
       for list in [kept!.nameHits, kept!.textHits] {
-        for hit in list where dropped.contains(hit.id) { kept!.formatCounts[hit.photo.format, default: 0] -= 1 }
+        for hit in list where dropped.contains(hit.id) { kept!.formatCounts[hit.photo.facts, default: 0] -= 1 }
       }
       kept!.nameHits.removeAll { dropped.contains($0.id) }
       kept!.textHits.removeAll { dropped.contains($0.id) }
@@ -493,7 +494,7 @@ import PreviewSupport
         try check(token)
         kept!.unmatched -= range.count
         for list in [result.nameHits, result.textHits] {
-          for hit in list { kept!.formatCounts[hit.photo.format, default: 0] += 1 }
+          for hit in list { kept!.formatCounts[hit.photo.facts, default: 0] += 1 }
         }
         kept!.nameHits = merged.0
         kept!.textHits = merged.1
@@ -517,7 +518,7 @@ import PreviewSupport
       let photo = candidate.entry.photo
       // A file that changed or went while its text was read has been looked at again, or is gone.
       guard kept?.seen[photo.id] == photo.contentID, let match else { return }
-      kept!.formatCounts[photo.format, default: 0] += 1
+      kept!.formatCounts[photo.facts, default: 0] += 1
       kept!.newText.append(Self.textHit(candidate, match))
     }
   }
@@ -723,7 +724,7 @@ import PreviewSupport
     let ids = Set((host.nameHits + host.textHits).map(\.id))
     await listed.search(query) { listed in
       var combined = host
-      combined.textHits += listed.textHits.filter { $0.photo.format.isMedia && !ids.contains($0.id) }
+      combined.textHits += listed.textHits.filter { $0.photo.isMedia && !ids.contains($0.id) }
       combined.textHits.sort(by: SearchHit.textOrder)
       publish(combined)
     }

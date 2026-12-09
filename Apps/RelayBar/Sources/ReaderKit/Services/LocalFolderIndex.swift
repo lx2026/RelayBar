@@ -3,6 +3,7 @@ import Combine
 import Composition
 import CoreServices
 import Foundation
+import ReaderCore
 
 /// Metadata for expanded directories only. FSEvents reconciles changed branches, never rescans the root.
 @MainActor public final class LocalFolderIndex: ObservableObject {
@@ -26,7 +27,10 @@ import Foundation
   public var onPathsChanged: ((_ paths: Set<String>, _ all: Bool) -> Void)?
   private var tasks: [String: Task<ScanResult, Error>] = [:]
   private var watcher: FolderWatcher?
-  public init(root: URL, rootID: UUID, authorize: @escaping @MainActor () throws -> Void = {}) {
+  /// The catalog of the reader's plugins, which decides the kind of every file listed.
+  public let kinds: KindCatalog
+  public init(root: URL, rootID: UUID, kinds: KindCatalog, authorize: @escaping @MainActor () throws -> Void = {}) {
+    self.kinds = kinds
     self.root = root; self.rootID = rootID
     self.authorize = authorize
     watcher = FolderWatcher(root: root) { [weak self] paths in
@@ -70,14 +74,14 @@ import Foundation
       return result
     }
     guard results[path] != nil || results.count < 64 else { throw HostError("Folder tree limit reached. Open a smaller folder.") }
-    let root = root, rootID = rootID
+    let root = root, rootID = rootID, kinds = kinds
     // Start the directory read before the first suspension, while the window lays out.
     // stop() cancels and joins every reader in tasks before releasing the root.
     let report = path.isEmpty ? ReaderStage.topReadMeasured : nil
     let task = Task.detached(priority: .userInitiated) {
       let start = report == nil ? nil : ContinuousClock.now
       defer { if let start { report?(start.duration(to: .now)) } }
-      return try FileScanner.directory(rootURL: root, rootID: rootID, path: path)
+      return try FileScanner.directory(rootURL: root, rootID: rootID, path: path, kinds: kinds)
     }
     tasks[path] = task; loading.insert(path)
     defer { tasks.removeValue(forKey: path); loading.remove(path) }

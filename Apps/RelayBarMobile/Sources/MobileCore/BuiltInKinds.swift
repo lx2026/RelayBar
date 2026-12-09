@@ -14,8 +14,7 @@ package enum BuiltInKinds {
   static let text = page("text", PreviewFileTypes.text, title: "Text", typeName: "Text", glyph: "doc.text", group: .documents)
   static let json = page("json", PreviewFileTypes.json, title: "Json", typeName: "JSON", glyph: "curlybraces", group: .documents)
   static let image = FileKindDefinition(
-    id: "image", extensions: PreviewFileTypes.coreImages, extendedExtensions: PreviewFileTypes.additionalImages,
-    viewer: .image, title: "Image",
+    id: "image", extensions: PreviewFileTypes.coreImages, viewer: .image, title: "Image",
     typeName: { ext in ext == "png" ? "PNG" : PreviewFileTypes.coreImages.contains(ext) ? "JPEG" : "Image" },
     words: { "\($0) image" }, symbol: "photo", listGlyph: "photo", group: .images, pairing: .media, scanned: true,
     ownsCaptureDetails: "Capture")
@@ -37,6 +36,10 @@ package enum BuiltInKinds {
   static let pdf = FileKindDefinition(
     id: "pdf", extensions: PreviewFileTypes.pdf, viewer: .pdf, fallback: .file, title: "PDF", typeName: { _ in "PDF" },
     words: { "\($0) file" }, symbol: "doc.richtext", listGlyph: "doc.richtext", group: .other)
+
+  /// More Image Formats: WebP, HEIC, GIF, TIFF and BMP read as images while its plugin is on for the host.
+  static let moreImages = KindAddition(id: PreviewPlugins.moreImages.id, kind: "image",
+                                       extensions: PreviewFileTypes.additionalImages)
 
   private static func page(
     _ id: FileKindID, _ extensions: Set<String>, title: String, typeName: String, glyph: String, group: FileTypeGroup,
@@ -95,7 +98,8 @@ package enum BuiltInKinds {
 
   // MARK: Extensions and the catalog
 
-  /// The built-in extensions: one per viewer, and Notebook Preview and Table Preview with their plugins.
+  /// The built-in extensions: one per viewer, Notebook Preview and Table Preview with their plugins, and More Image
+  /// Formats, which adds to the image kind.
   package static let extensions: [ReaderExtension] = [
     ReaderExtension(id: "page", kinds: [markdown, text, json, html]),
     ReaderExtension(id: "image", kinds: [image]),
@@ -103,7 +107,10 @@ package enum BuiltInKinds {
     ReaderExtension(id: "notebook", plugin: PreviewPlugins.notebook, kinds: [notebook]),
     ReaderExtension(id: "table", plugin: PreviewPlugins.table, kinds: [table]),
     ReaderExtension(id: "pdf", kinds: [pdf]),
+    ReaderExtension(id: "more-images", plugin: PreviewPlugins.moreImages, additions: [moreImages]),
   ]
+  /// The built-in extensions as the plugins the mobile reader mounts, in the same order.
+  package static let plugins: [ReaderPlugin] = extensions.map { ReaderPlugin(shared: $0) }
   static let viewers: [FileViewerDefinition] = [pageViewer, imageViewer, videoViewer, pdfViewer]
 
   package static let catalog = KindCatalog(extensions: extensions)

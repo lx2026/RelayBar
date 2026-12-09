@@ -6,7 +6,7 @@ import XCTest
 final class RemoteBatchDeleteTests: XCTestCase {
   func testRecursiveBatchRenewsWithinRetainedListingLimit() async throws {
     let fixture = RetainedDeleteFixture()
-    let client = RelayRemoteClient(host: fixture.host)
+    let client = RelayRemoteClient(kinds: BuiltInKinds.catalog, host: fixture.host)
     let source = HostSource(id: String(repeating: "c", count: 64), name: "Fixture")
     var photos: [PhotoItem] = []
     for index in 0..<70 { photos += try await client.list(source: source, path: "/photos/\(index)").photos }
@@ -17,7 +17,7 @@ final class RemoteBatchDeleteTests: XCTestCase {
   }
   func testHundredAssetsUseOneRequestAndReturnIndividualFailures() async throws {
     let fixture = BatchDeleteFixture()
-    let client = RelayRemoteClient(host: fixture.host)
+    let client = RelayRemoteClient(kinds: BuiltInKinds.catalog, host: fixture.host)
     let source = HostSource(id: String(repeating: "c", count: 64), name: "Fixture")
     let photos = try await client.list(source: source, path: "/photos").photos
     XCTAssertEqual(photos.count, 100)

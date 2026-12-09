@@ -561,7 +561,7 @@ final class FolderOpeningTests: XCTestCase {
 
   func testARemoteListingThatNeverAnswersFailsIntoTheErrorStateWithRetry() async throws {
     let calls = NeverAnsweringList()
-    let client = RelayRemoteClient(host: calls.host, deadline: .milliseconds(150))
+    let client = RelayRemoteClient(kinds: BuiltInKinds.catalog, host: calls.host, deadline: .milliseconds(150))
     addTeardownBlock { await client.shutdown() }
     let store = remoteStore { try await client.list(source: $0, path: $1) }
     let source = HostSource(id: String(repeating: "f", count: 64), name: "Silent host")

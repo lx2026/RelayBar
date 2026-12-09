@@ -63,9 +63,11 @@ package struct DocumentPreview: Codable, Equatable, Sendable {
 package struct ReadDocument: Identifiable, Sendable {
   package let id = UUID()
   package let path: String
-  /// The format it was read as, which decides its viewer.
+  /// The format it was read as.
   package let format: Format
-  package var viewer: ReaderViewer { format.viewer }
+  /// What it is, worked out once when it is read: its kind's facts, which decide its viewer.
+  package let kind: KindFacts
+  package var viewer: ReaderViewer { ReaderViewer(kind.viewer) ?? .page }
   package let file: CachedFile
   package var wordCount = 0
   package var source = ""
@@ -85,6 +87,11 @@ package struct ReadDocument: Identifiable, Sendable {
   package var isHTML: Bool { format == .html }
   package var changed = false
   package var position = ReadingPosition()
+
+  package init(path: String, format: Format, file: CachedFile, title: String, kinds: KindCatalog = BuiltInKinds.catalog) {
+    self.path = path; self.format = format; self.file = file; self.title = title
+    kind = kinds.facts(format.kind)
+  }
 }
 
 @MainActor package func plainTextPage(_ source: String, form: HouseForm) -> String {
@@ -108,7 +115,8 @@ package enum Format: String, CaseIterable, Sendable {
   /// Its registration: the kind's extensions and title, and its viewer's limit for it.
   func descriptor(extendedImages: Bool) -> PreviewDescriptor {
     .init(
-      id: rawValue, title: definition.title, extensions: definition.extensions(extendedImages: extendedImages),
+      id: rawValue, title: definition.title,
+      extensions: BuiltInKinds.catalog.extensions(of: kind, additionIsOn: { $0 != BuiltInKinds.moreImages.id || extendedImages }),
       maximumBytes: BuiltInKinds.viewer(for: kind).limits.maximumBytes[kind] ?? Int64(PreviewLimits.document))
   }
 

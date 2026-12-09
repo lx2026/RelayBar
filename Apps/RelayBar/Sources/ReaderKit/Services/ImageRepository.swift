@@ -39,22 +39,22 @@ public actor ImageRepository {
     guard !Task.isCancelled else { return nil }
     if photo.remote != nil {
       guard let remoteClient else { return nil }
-      if photo.format.isVideo, let local = await remoteClient.cachedMedia(photo) {
-        return await image(for: local.url, maxPixelSize: maxPixelSize, cacheImage: cacheImage)
+      if photo.isVideo, let local = await remoteClient.cachedMedia(photo) {
+        return await image(for: local.url, source: Self.thumbnailSource(for: photo), maxPixelSize: maxPixelSize, cacheImage: cacheImage)
       }
       if photo.remote?.limitedHost == true {
         // A host with no Python 3 makes no previews. Tiles show their file icon; the image on show is decoded here
         // from its original, within the reader's limit for originals.
-        guard priority == 0, !photo.format.isVideo,
+        guard priority == 0, !photo.isVideo,
               let local = try? await remoteClient.resolve(photo, includeCompanions: false, allowVideo: false, priority: 0),
               !Task.isCancelled else { return nil }
-        return await image(for: local.url, maxPixelSize: maxPixelSize, cacheImage: cacheImage)
+        return await image(for: local.url, source: Self.thumbnailSource(for: photo), maxPixelSize: maxPixelSize, cacheImage: cacheImage)
       }
       guard let result = try? await remoteClient.preview(photo, pixels: priority > 0 ? 512 : maxPixelSize, priority: priority),
             let data = result.image, !Task.isCancelled else { return nil }
       return await image(data: data, key: photo.contentID, maxPixelSize: maxPixelSize, cacheImage: cacheImage)
     }
-    return await image(for: photo.url, maxPixelSize: maxPixelSize, cacheImage: cacheImage)
+    return await image(for: photo.url, source: Self.thumbnailSource(for: photo), maxPixelSize: maxPixelSize, cacheImage: cacheImage)
   }
 
   public func image(data: Data, key: String, maxPixelSize: Int, cacheImage: Bool = true) async -> CGImage? {
@@ -80,7 +80,8 @@ public actor ImageRepository {
     return value
   }
 
-  public func image(for url: URL, maxPixelSize: Int, cacheImage: Bool = true) async -> CGImage? {
+  /// `source` is what the tile is drawn from, read from the kind of the file the bytes are.
+  public func image(for url: URL, source: ThumbnailSource, maxPixelSize: Int, cacheImage: Bool = true) async -> CGImage? {
     guard !Task.isCancelled else { return nil }
     let normalizedSize = max(64, ((maxPixelSize + 63) / 64) * 64)
     let values = try? url.resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey])
@@ -97,7 +98,7 @@ public actor ImageRepository {
     if let cached = cache.object(forKey: key) { slots.release(); return cached.image }
     let task = Task.detached(priority: .userInitiated) {
       let result: CGImage?
-      switch Self.thumbnailSource(forExtension: url.pathExtension) {
+      switch source {
       case .poster: result = await Self.poster(url: url, maxPixelSize: normalizedSize)
       // A PDF's first page, for its tile (Task 118); nil when it is locked or cannot be read.
       case .firstPage: result = PDFReading.firstPage(url: url, maxPixels: normalizedSize)
@@ -156,9 +157,10 @@ public actor ImageRepository {
 extension ImageRepository {
   /// What a local file's tile is drawn from: a video's poster frame, a PDF's first page, or the image itself.
   public enum ThumbnailSource: String, Sendable { case poster, firstPage, image }
-  public nonisolated static func thumbnailSource(forExtension ext: String) -> ThumbnailSource {
-    if PhotoFormat(pathExtension: ext)?.isVideo == true { return .poster }
-    if PreviewFileTypes.pdf.contains(ext.lowercased()) { return .firstPage }
+  /// Read from the kind the file was listed as, by the catalog of the reader's plugins.
+  public nonisolated static func thumbnailSource(for photo: PhotoItem) -> ThumbnailSource {
+    if photo.isVideo { return .poster }
+    if photo.facts.viewer == .pdf { return .firstPage }
     return .image
   }
 }

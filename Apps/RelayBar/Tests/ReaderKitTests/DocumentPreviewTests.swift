@@ -344,7 +344,7 @@ final class DocumentPreviewTests: XCTestCase {
   @MainActor func testRemoteWebKitFetchesOnlyRequestedResourcesAndRefreshesChangedBytes() async throws {
     QuietWindow.prepareTestProcess()
     let root = try root(), fixture = DocumentBrokerFixture(root: root)
-    let client = RelayRemoteClient(host: fixture.host, cacheRoot: root.appendingPathComponent("cache"))
+    let client = RelayRemoteClient(kinds: BuiltInKinds.catalog, host: fixture.host, cacheRoot: root.appendingPathComponent("cache"))
     let source = HostSource(id: String(repeating: "d", count: 64), name: "Documents")
     let listing = try await client.list(source: source, path: "/project")
     XCTAssertEqual(listing.files.count, 6)
@@ -384,7 +384,7 @@ final class DocumentPreviewTests: XCTestCase {
     try Data("<h1>First</h1>".utf8).write(to: first.appendingPathComponent("page.html"))
     try Data("first's own".utf8).write(to: first.appendingPathComponent("own.txt"))
     let fixture = HandoverFixture(root: shared)
-    let client = RelayRemoteClient(host: fixture.host, cacheRoot: shared.appendingPathComponent("cache"))
+    let client = RelayRemoteClient(kinds: BuiltInKinds.catalog, host: fixture.host, cacheRoot: shared.appendingPathComponent("cache"))
     let source = HostSource(id: String(repeating: "d", count: 64), name: "Second")
     let renderer = DocumentRenderer(client: client)
     let window = QuietWindow(size: NSSize(width: 900, height: 700), styleMask: [.titled])
@@ -733,7 +733,7 @@ extension DocumentPreviewTests {
   @MainActor func testThePageBeforeStaysUntilTheNextIsDrawnFromAHost() async throws {
     QuietWindow.prepareTestProcess()
     let root = try root(), fixture = DocumentBrokerFixture(root: root)
-    let client = RelayRemoteClient(host: fixture.host, cacheRoot: root.appendingPathComponent("cache"))
+    let client = RelayRemoteClient(kinds: BuiltInKinds.catalog, host: fixture.host, cacheRoot: root.appendingPathComponent("cache"))
     let source = HostSource(id: String(repeating: "d", count: 64), name: "Documents")
     let location = DocumentLocation.remote(source, "/project")
     let renderer = DocumentRenderer(client: client)

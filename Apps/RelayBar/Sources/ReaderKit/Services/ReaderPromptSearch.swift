@@ -31,7 +31,7 @@ final class ReaderPromptSearchFeature: BatchedSearchTextSource {
 
     /// Images and videos with something to read: companions, or a PNG's own text.
     nonisolated static func reads(_ photo: PhotoItem) -> Bool {
-        photo.format.isMedia && photo.archiveID == nil && (!photo.companions.isEmpty || photo.format == .png)
+        photo.isMedia && photo.archiveID == nil && (!photo.companions.isEmpty || photo.format == .png)
     }
 
     /// The text is read again when the asset, or any of its companions, changes size, modification time or file

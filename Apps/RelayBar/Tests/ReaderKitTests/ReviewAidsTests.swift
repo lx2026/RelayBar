@@ -207,7 +207,7 @@ final class ReviewAidsTests: XCTestCase {
 
   private let early = "2026-11-16T20:00:00+00:00", late = "2026-11-16T21:00:00+00:00"
   private func remoteStore(_ container: ModelContainer, _ fixture: MarkerFixture) async -> LibraryStore {
-    let client = RelayRemoteClient(host: fixture.host)
+    let client = RelayRemoteClient(kinds: BuiltInKinds.catalog, host: fixture.host)
     let actions = FixtureRemoteActions(mutation: { photo, action, _ in
       XCTAssertEqual(action, .archive); await fixture.archive(photo); return UUID()
     }, deletion: { photos, _ in await fixture.delete(photos); return [] },

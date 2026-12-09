@@ -1,6 +1,7 @@
 import Combine
 import DocumentReview
 import Foundation
+import ReaderCore
 import os
 import PreviewSupport
 
@@ -182,7 +183,8 @@ final class LibraryScanInbox: @unchecked Sendable {
 /// listing the tree uses. It never enters a hidden folder, a package or a folder named in `SkippedFolders`
 /// that it meets on the way down; the folders it starts from are always entered.
 enum LibraryScanWalker {
-  static func walk(rootURL: URL, rootID: UUID, starts: [String], limits: LibraryScanLimits = .standard,
+  /// `kinds` decides the kind of every file listed.
+  static func walk(rootURL: URL, rootID: UUID, kinds: KindCatalog, starts: [String], limits: LibraryScanLimits = .standard,
                    interval: Duration = .milliseconds(150), inbox: LibraryScanInbox? = nil,
                    emit: (LibraryScanBatch) -> Void) throws {
     let root = rootURL.resolvingSymlinksInPath().standardizedFileURL
@@ -205,7 +207,7 @@ enum LibraryScanWalker {
       guard entered.insert(path).inserted else { continue }
       guard folders < limits.folders else { limit = .folders(limits.folders); break }
       let listing: ScanResult
-      do { listing = try autoreleasepool { try FileScanner.directory(rootURL: root, rootID: rootID, path: path) } }
+      do { listing = try autoreleasepool { try FileScanner.directory(rootURL: root, rootID: rootID, path: path, kinds: kinds) } }
       catch is CancellationError { throw CancellationError() }
       catch { batch.unreadable.append(path); continue }
       folders += 1
@@ -242,7 +244,7 @@ enum LibraryScanWalker {
     batch.limit = limit
     if starts.contains("") {
       batch.rootFolder = tree(at: "", name: root.lastPathComponent, shape: shape)
-      let archive = ArchiveService.load(root: root, rootID: rootID)
+      let archive = ArchiveService.load(root: root, rootID: rootID, kinds: kinds)
       batch.archive = archive.photos
       batch.warnings = archive.warnings
       // An interrupted grouped move can leave a member at its original location.
@@ -255,7 +257,7 @@ enum LibraryScanWalker {
   /// of them that is not in `known` is new and is walked too, up to `limit` folders in all. A folder that can no
   /// longer be listed because it is not there, and a child in `previous` that a listed folder no longer has, are
   /// reported as gone.
-  static func relist(rootURL: URL, rootID: UUID, folders: [String], known: Set<String>, previous: [String: [String]],
+  static func relist(rootURL: URL, rootID: UUID, kinds: KindCatalog, folders: [String], known: Set<String>, previous: [String: [String]],
                      limit: Int) throws -> LibraryScanBatch {
     let root = rootURL.resolvingSymlinksInPath().standardizedFileURL
     var batch = LibraryScanBatch(), queue = folders.sorted(), cursor = 0, entered = Set<String>()
@@ -264,7 +266,7 @@ enum LibraryScanWalker {
       let path = queue[cursor]; cursor += 1
       guard entered.insert(path).inserted else { continue }
       let listing: ScanResult
-      do { listing = try autoreleasepool { try FileScanner.directory(rootURL: root, rootID: rootID, path: path) } }
+      do { listing = try autoreleasepool { try FileScanner.directory(rootURL: root, rootID: rootID, path: path, kinds: kinds) } }
       catch is CancellationError { throw CancellationError() }
       catch {
         let url = path.isEmpty ? root : root.appendingPathComponent(path, isDirectory: true)

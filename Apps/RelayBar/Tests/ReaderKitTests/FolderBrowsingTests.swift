@@ -53,7 +53,7 @@ final class FolderBrowsingTests: XCTestCase {
     let names = ["notes.txt", "data.json", "script.py", "bundle.zip"]
     let root = FileManager.default.temporaryDirectory.appendingPathComponent("ReaderRemoteBrowsing-\(UUID())")
     addTeardownBlock { try? FileManager.default.removeItem(at: root) }
-    let client = RelayRemoteClient(host: HostFixture(list: { _, path, _, _ in
+    let client = RelayRemoteClient(kinds: BuiltInKinds.catalog, host: HostFixture(list: { _, path, _, _ in
       guard path == "/notes" else { throw HostError("Unexpected listing: \(path)") }
       return HostListing(id: UUID(), entries: names.map { HostEntry(name: $0, path: "/notes/" + $0,
         directory: false, size: 7, modified: "0", fingerprint: $0) })

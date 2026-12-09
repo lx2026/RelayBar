@@ -1,3 +1,4 @@
+import ReaderCore
 import DocumentReview
 import PreviewSupport
 import Foundation
@@ -22,7 +23,8 @@ public struct ScanResult: Sendable {
 
 public enum FileScanner {
   /// One directory of metadata. No document contents, image decoding or recursive walk.
-  public static func directory(rootURL: URL, rootID: UUID, path: String) throws -> ScanResult {
+  /// Lists one folder. `kinds` is the catalog of the reader's plugins, which decides what each file is.
+  public static func directory(rootURL: URL, rootID: UUID, path: String, kinds: KindCatalog) throws -> ScanResult {
     let folder = path.isEmpty ? rootURL : try AssetPaths.below(rootURL, relativePath: path)
     guard !ReaderReservedNames.isReserved(path: folder.path) else { throw CocoaError(.fileReadNoPermission) }
     let keys: Set<URLResourceKey> = [.isDirectoryKey, .isSymbolicLinkKey, .isRegularFileKey,
@@ -43,8 +45,8 @@ public enum FileScanner {
         let file = AssetFile(url: folder.appendingPathComponent(url.lastPathComponent, isDirectory: false),
           relativePath: relative, size: Int64(values.fileSize ?? 0), modifiedAt: values.contentModificationDate,
           identifier: values.fileResourceIdentifier.map { String(describing: $0) })
-        if let format = PhotoFormat(pathExtension: url.pathExtension) {
-          photos.append(item(file, rootID: rootID, format: format))
+        if let facts = kinds.scannedFacts(forExtension: url.pathExtension) {
+          photos.append(item(file, rootID: rootID, kind: facts))
         } else { extras.append(file) }
       }
     }
@@ -54,12 +56,12 @@ public enum FileScanner {
         FolderListing.precedes(($0.name, true, folderDates[$0.id]?.timeIntervalSince1970),
                                ($1.name, true, folderDates[$1.id]?.timeIntervalSince1970))
       }),
-      files: allFiles(photos: photos, extras: extras, rootID: rootID))
+      files: allFiles(photos: photos, extras: extras, rootID: rootID, kinds: kinds))
   }
-  public static func item(_ file: AssetFile, rootID: UUID, format: PhotoFormat = .text) -> PhotoItem {
+  public static func item(_ file: AssetFile, rootID: UUID, kind: KindFacts) -> PhotoItem {
     PhotoItem(id: FavoriteRecord.makeKey(rootID: rootID, relativePath: file.relativePath), rootID: rootID,
       url: file.url, relativePath: file.relativePath, folderRelativePath: (file.relativePath as NSString).deletingLastPathComponent,
-      name: file.url.lastPathComponent, format: format, fileSize: file.size, createdAt: nil,
+      name: file.url.lastPathComponent, kind: kind, fileSize: file.size, createdAt: nil,
       modifiedAt: file.modifiedAt, fileIdentifier: file.identifier)
   }
   static func newestFirst(_ a: PhotoItem, _ b: PhotoItem) -> Bool {
@@ -67,15 +69,15 @@ public enum FileScanner {
                            (b.name, false, b.modifiedAt?.timeIntervalSince1970))
   }
 
-  static func allFiles(photos: [PhotoItem], extras: [AssetFile], rootID: UUID) -> [PhotoItem] {
+  static func allFiles(photos: [PhotoItem], extras: [AssetFile], rootID: UUID, kinds: KindCatalog) -> [PhotoItem] {
     let owners = Dictionary(photos.flatMap { photo in photo.companions.map { ($0.relativePath, photo.id) } }, uniquingKeysWith: { first, _ in first })
     return (photos + extras.map { file in
-      var value = item(file, rootID: rootID, format: .browsing(pathExtension: file.url.pathExtension))
+      var value = item(file, rootID: rootID, kind: kinds.facts(forExtension: file.url.pathExtension))
       value.companionOwnerID = owners[file.relativePath]
       return value
     }).sorted(by: newestFirst)
   }
-  public static func scan(rootURL: URL, rootID: UUID) throws -> ScanResult {
+  public static func scan(rootURL: URL, rootID: UUID, kinds: KindCatalog) throws -> ScanResult {
     let rootURL = rootURL.resolvingSymlinksInPath().standardizedFileURL
     let fileManager = FileManager.default
     guard !ReaderReservedNames.isReserved(path: rootURL.path) else { throw CocoaError(.fileReadNoPermission) }
@@ -127,7 +129,7 @@ public enum FileScanner {
         if fileURL.lastPathComponent.hasPrefix(".") { enumerator.skipDescendants() }
         continue
       }
-      guard let format = PhotoFormat(pathExtension: fileURL.pathExtension) else {
+      guard let facts = kinds.scannedFacts(forExtension: fileURL.pathExtension) else {
         if let file = try? AssetFile.snapshot(fileURL, relativePath: relativePath(for: fileURL, below: standardizedRoot)),
            fileURL.standardizedFileURL == fileURL.resolvingSymlinksInPath().standardizedFileURL {
           sidecars.append(file)
@@ -151,7 +153,7 @@ public enum FileScanner {
           relativePath: relativePath,
           folderRelativePath: normalizedFolderPath,
           name: fileURL.lastPathComponent,
-          format: format,
+          kind: facts,
           fileSize: Int64(values.fileSize ?? 0),
           createdAt: values.creationDate,
           modifiedAt: values.contentModificationDate,
@@ -162,14 +164,14 @@ public enum FileScanner {
 
     photos.sort { $0.relativePath.localizedStandardCompare($1.relativePath) == .orderedAscending }
     photos = AssetPairing.pair(photos, sidecars: sidecars)
-    let archive = managedArchive ? ArchiveService.load(root: standardizedRoot, rootID: rootID) : (photos: [], warnings: [])
+    let archive = managedArchive ? ArchiveService.load(root: standardizedRoot, rootID: rootID, kinds: kinds) : (photos: [], warnings: [])
     // An interrupted grouped move can leave a member at its original location.
     let recoveryURLs = Set(archive.photos.flatMap(\.exportMembers).map(\.url))
     photos.removeAll { recoveryURLs.contains($0.url) }
     sidecars.removeAll { recoveryURLs.contains($0.url) }
     let rootFolder = FolderTreeBuilder.build(rootURL: standardizedRoot, photos: photos, folderDates: folderDates)
     return ScanResult(photos: photos + archive.photos, rootFolder: rootFolder, warnings: archive.warnings,
-      files: allFiles(photos: photos, extras: sidecars, rootID: rootID) + archive.photos)
+      files: allFiles(photos: photos, extras: sidecars, rootID: rootID, kinds: kinds) + archive.photos)
   }
 
   private static func relativePath(for fileURL: URL, below rootURL: URL) -> String {

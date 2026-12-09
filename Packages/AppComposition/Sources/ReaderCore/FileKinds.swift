@@ -55,8 +55,6 @@ public struct FileKindDefinition: Identifiable, Sendable {
     public let id: FileKindID
     /// Lowercased, without the dot.
     public let extensions: Set<String>
-    /// Added while More Image Formats is on (images only).
-    public let extendedExtensions: Set<String>
     public let viewer: ViewerID
     /// The kind it reads as when its viewer is off: pdf → file, notebook → file, table → text.
     public let fallback: FileKindID?
@@ -79,81 +77,174 @@ public struct FileKindDefinition: Identifiable, Sendable {
     /// The details rail's header over capture rows ("Video", "Capture"); nil when the kind has none of its own.
     public let ownsCaptureDetails: String?
 
-    public init(id: FileKindID, extensions: Set<String>, extendedExtensions: Set<String> = [], viewer: ViewerID,
-                fallback: FileKindID? = nil, title: String, typeName: @escaping @Sendable (String) -> String,
-                words: @escaping @Sendable (String) -> String, chip: @escaping @Sendable (String) -> String? = { _ in nil },
-                symbol: String, listGlyph: String, group: FileTypeGroup, pairing: Pairing = .standalone,
-                scanned: Bool = false, ownsCaptureDetails: String? = nil) {
-        self.id = id; self.extensions = extensions; self.extendedExtensions = extendedExtensions; self.viewer = viewer
-        self.fallback = fallback; self.title = title; self.typeName = typeName; self.words = words; self.chip = chip
-        self.symbol = symbol; self.listGlyph = listGlyph; self.group = group; self.pairing = pairing
-        self.scanned = scanned; self.ownsCaptureDetails = ownsCaptureDetails
-    }
-
-    /// The extensions it claims, with More Image Formats on or off.
-    public func extensions(extendedImages: Bool) -> Set<String> {
-        extendedImages ? extensions.union(extendedExtensions) : extensions
+    public init(id: FileKindID, extensions: Set<String>, viewer: ViewerID, fallback: FileKindID? = nil, title: String,
+                typeName: @escaping @Sendable (String) -> String, words: @escaping @Sendable (String) -> String,
+                chip: @escaping @Sendable (String) -> String? = { _ in nil }, symbol: String, listGlyph: String,
+                group: FileTypeGroup, pairing: Pairing = .standalone, scanned: Bool = false,
+                ownsCaptureDetails: String? = nil) {
+        self.id = id; self.extensions = extensions; self.viewer = viewer; self.fallback = fallback; self.title = title
+        self.typeName = typeName; self.words = words; self.chip = chip; self.symbol = symbol; self.listGlyph = listGlyph
+        self.group = group; self.pairing = pairing; self.scanned = scanned; self.ownsCaptureDetails = ownsCaptureDetails
     }
 }
 
-/// The kinds of the mounted extensions, in mount order, with `file` last. Lookups are a dictionary by extension, built
-/// once. The catalog is immutable, so a listing on any thread may ask it.
+/// Extensions one extension adds to a kind another declares, such as More Image Formats' WebP, HEIC, GIF, TIFF and
+/// BMP to images. A file of such an extension is listed as that kind; while the addition is off it is shown as the
+/// kind its extension has without it.
+public struct KindAddition: Identifiable, Sendable, Hashable {
+    /// The switch that turns it on and off: the plugin's id.
+    public let id: String
+    public let kind: FileKindID
+    public let extensions: Set<String>
+    public init(id: String, kind: FileKindID, extensions: Set<String>) {
+        self.id = id; self.kind = kind; self.extensions = extensions
+    }
+}
+
+/// Everything a listed file asks of its kind, worked out once per kind and per addition when the catalog is built, so
+/// a file holds it and asks no dictionary. Two facts are equal when they are of the same kind and addition.
+public final class KindFacts: Hashable, Sendable, CustomStringConvertible {
+    public let definition: FileKindDefinition
+    /// The addition that gave a file this kind, when only an addition claims its extension.
+    public let addition: String?
+    public var id: FileKindID { definition.id }
+    public let viewer: ViewerID
+    public let group: FileTypeGroup
+    public let isMedia: Bool
+    public let scanned: Bool
+    public let symbol: String
+    public let listGlyph: String
+
+    init(_ definition: FileKindDefinition, addition: String?) {
+        self.definition = definition; self.addition = addition
+        viewer = definition.viewer; group = definition.group; isMedia = definition.pairing == .media
+        scanned = definition.scanned; symbol = definition.symbol; listGlyph = definition.listGlyph
+    }
+
+    public static func == (a: KindFacts, b: KindFacts) -> Bool {
+        a === b || (a.definition.id == b.definition.id && a.addition == b.addition)
+    }
+    public func hash(into hasher: inout Hasher) { hasher.combine(definition.id); hasher.combine(addition) }
+    public var description: String { addition.map { "\(id)+\($0)" } ?? id.rawValue }
+}
+
+/// The kinds of the mounted extensions, in mount order, with `file` last, and the additions they make to each other's
+/// kinds. A file is listed with every addition; whether an addition is on, and whether a kind's viewer is on, is
+/// applied when the file is shown (`resolve`). The catalog is immutable, so a listing on any thread may ask it.
 public final class KindCatalog: Sendable {
     public let definitions: [FileKindDefinition]
-    private let byID: [FileKindID: FileKindDefinition]
-    private let byExtension: [String: FileKindID]
-    private let extendedByExtension: [String: FileKindID]
-    private let fileDefinition: FileKindDefinition
+    public let additions: [KindAddition]
+    /// The group of every kind, for counting files by the type filter's groups.
+    public let groups: [FileKindID: FileTypeGroup]
+    private let facts: [FileKindID: KindFacts]
+    private let plain: [String: KindFacts]
+    private let listed: [String: KindFacts]
+    private let fileFacts: KindFacts
 
-    /// The first kind to claim an extension keeps it. A catalog always has a `file` kind; one is made if none is given.
-    public init(_ definitions: [FileKindDefinition]) {
+    /// The first kind to claim an extension keeps it; an addition claims only an extension no kind claims. A catalog
+    /// always has a `file` kind; one is made if none is given.
+    public init(_ definitions: [FileKindDefinition], additions: [KindAddition] = []) {
         let file = definitions.first { $0.id == .file } ?? KindCatalog.defaultFile
         let ordered = definitions.filter { $0.id != .file } + [file]
         self.definitions = ordered
-        fileDefinition = file
-        byID = Dictionary(ordered.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        var plain: [String: FileKindID] = [:], extended: [String: FileKindID] = [:]
-        for definition in ordered {
-            for ext in definition.extensions where plain[ext] == nil { plain[ext] = definition.id }
-            for ext in definition.extensions(extendedImages: true) where extended[ext] == nil { extended[ext] = definition.id }
+        self.additions = additions
+        var facts: [FileKindID: KindFacts] = [:], plain: [String: KindFacts] = [:]
+        for definition in ordered where facts[definition.id] == nil {
+            let made = KindFacts(definition, addition: nil)
+            facts[definition.id] = made
+            for ext in definition.extensions where plain[ext] == nil { plain[ext] = made }
         }
-        byExtension = plain; extendedByExtension = extended
+        var listed = plain
+        for addition in additions {
+            guard let base = facts[addition.kind] else { continue }
+            let made = KindFacts(base.definition, addition: addition.id)
+            for ext in addition.extensions where listed[ext] == nil { listed[ext] = made }
+        }
+        self.facts = facts; self.plain = plain; self.listed = listed
+        fileFacts = facts[.file]!
+        groups = facts.mapValues(\.group)
     }
 
-    /// The catalog of every kind of `extensions`, in order.
-    public convenience init(extensions: [ReaderExtension]) { self.init(extensions.flatMap(\.kinds)) }
-
-    /// The kind of a file with this extension; `file` when no kind claims it.
-    public func kind(forExtension ext: String, extendedImages: Bool) -> FileKindID {
-        let ext = ext.lowercased()
-        return (extendedImages ? extendedByExtension[ext] : byExtension[ext]) ?? .file
+    /// The catalog of every kind and addition of `extensions`, in order.
+    public convenience init(extensions: [ReaderExtension]) {
+        self.init(extensions.flatMap(\.kinds), additions: extensions.flatMap(\.additions))
     }
 
+    /// What a file with this extension is listed as, with every addition; `file` when nothing claims it.
+    public func facts(forExtension ext: String) -> KindFacts { listed[ext.lowercased()] ?? fileFacts }
+    /// What a file with this name is listed as.
+    public func facts(forName name: String) -> KindFacts { facts(forExtension: (name as NSString).pathExtension) }
+    /// A kind's facts without an addition; `file`'s for a kind the catalog does not have.
+    public func facts(_ id: FileKindID) -> KindFacts { facts[id] ?? fileFacts }
+
+    /// The kind of a file with this extension, with every addition.
+    public func kind(forExtension ext: String) -> FileKindID { facts(forExtension: ext).id }
     /// The kind a scan finds as media, or nil for a file only listed among the others.
-    public func scannedKind(forExtension ext: String, extendedImages: Bool) -> FileKindID? {
-        let kind = kind(forExtension: ext, extendedImages: extendedImages)
-        return definition(kind).scanned ? kind : nil
+    public func scannedFacts(forExtension ext: String) -> KindFacts? {
+        let found = facts(forExtension: ext)
+        return found.scanned ? found : nil
+    }
+
+    /// The kind a file is shown as. A file listed through an addition that is off is shown as the kind its extension
+    /// has without it; then, while a kind's viewer is off, as the kind it falls back to (pdf → file), until a kind
+    /// whose viewer is on, or one with no fallback, which stays as it is.
+    public func resolve(_ listed: KindFacts, additionIsOn: (String) -> Bool, viewerIsOn: (FileKindID) -> Bool = { _ in true })
+        -> KindFacts {
+        var current = listed
+        if let addition = current.addition, !additionIsOn(addition) {
+            current = plainFacts(of: listed)
+        }
+        var seen: Set<FileKindID> = []
+        while !viewerIsOn(current.id), seen.insert(current.id).inserted, let fallback = current.definition.fallback {
+            current = facts(fallback)
+        }
+        return current
+    }
+
+    /// The kind of a file with this extension, with only the additions that are on.
+    public func kind(forExtension ext: String, additionIsOn: (String) -> Bool) -> FileKindID {
+        resolve(facts(forExtension: ext), additionIsOn: additionIsOn).id
+    }
+
+    private func plainFacts(of listed: KindFacts) -> KindFacts {
+        for addition in additions where addition.id == listed.addition {
+            for ext in addition.extensions where self.listed[ext] === listed { return plain[ext] ?? fileFacts }
+        }
+        return fileFacts
     }
 
     /// `file`'s definition for a kind the catalog does not have.
-    public func definition(_ id: FileKindID) -> FileKindDefinition { byID[id] ?? fileDefinition }
-    public func contains(_ id: FileKindID) -> Bool { byID[id] != nil }
+    public func definition(_ id: FileKindID) -> FileKindDefinition { facts(id).definition }
+    public func contains(_ id: FileKindID) -> Bool { facts[id] != nil }
 
-    /// The extensions of the kinds that own companions.
-    public func mediaExtensions(extendedImages: Bool) -> Set<String> {
-        definitions.filter { $0.pairing == .media }.reduce(into: []) { $0.formUnion($1.extensions(extendedImages: extendedImages)) }
+    /// A kind's extensions with the additions that are on.
+    public func extensions(of id: FileKindID, additionIsOn: (String) -> Bool) -> Set<String> {
+        additions.filter { $0.kind == id && additionIsOn($0.id) }
+            .reduce(definition(id).extensions) { $0.union($1.extensions) }
     }
 
-    public func extensions(group: FileTypeGroup, extendedImages: Bool = true) -> Set<String> {
-        definitions.filter { $0.group == group }.reduce(into: []) { $0.formUnion($1.extensions(extendedImages: extendedImages)) }
+    /// The extensions of the kinds that own companions, with the additions that are on.
+    public func mediaExtensions(additionIsOn: (String) -> Bool) -> Set<String> {
+        definitions.filter { $0.pairing == .media }.reduce(into: []) {
+            $0.formUnion(extensions(of: $1.id, additionIsOn: additionIsOn))
+        }
+    }
+
+    /// The extensions of a group's kinds, with every addition unless `additionIsOn` says otherwise.
+    public func extensions(group: FileTypeGroup, additionIsOn: (String) -> Bool = { _ in true }) -> Set<String> {
+        definitions.filter { $0.group == group }.reduce(into: []) {
+            $0.formUnion(extensions(of: $1.id, additionIsOn: additionIsOn))
+        }
     }
 
     /// The short kind label of a file: the kind's own, else the extension in capitals (at most five letters), FILE
     /// with none, JPG for JPEG and HTML for HTM.
-    public func chip(forName name: String, kind: FileKindID) -> String {
+    public func chip(forName name: String, kind: FileKindID) -> String { Self.chip(forName: name, definition: definition(kind)) }
+
+    public static func chip(forName name: String, definition: FileKindDefinition) -> String {
         let ext = (name as NSString).pathExtension.lowercased()
         if ext.isEmpty { return "FILE" }
-        return definition(kind).chip(ext) ?? Self.defaultChip(ext)
+        return definition.chip(ext) ?? defaultChip(ext)
     }
 
     public static func defaultChip(_ ext: String) -> String {

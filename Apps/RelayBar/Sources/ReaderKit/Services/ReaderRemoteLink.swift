@@ -2,6 +2,7 @@ import RemoteFileProtocol
 import Combine
 import Composition
 import Foundation
+import ReaderCore
 
 /// Discovery and the session, owned by one feature. While that feature runs, the link opens a session when the
 /// reader first asks for a remote folder, fills the session slot once the catalog answers, and clears it the moment
@@ -49,6 +50,8 @@ public final class ReaderRemoteLink: ObservableObject {
     private var active: Active?
     private var hidden = false
     weak var runtime: FeatureRuntime?
+    /// The catalog of the reader's plugins, set by the reader that owns the link; a session opens only with it.
+    var kinds: KindCatalog?
     /// Starts the composition if a view asks to connect before it has.
     var ensureStarted: (@MainActor () async throws -> Void)?
 
@@ -140,9 +143,10 @@ public final class ReaderRemoteLink: ObservableObject {
         if let probe = active.probe { await probe.value; return }
         let token = active.session, existing = active.client
         // A new session is opened afresh; RelayBar ending it ends the session at once.
-        let host = existing == nil ? connector { [weak self] error in self?.failed(error, session: token) } : nil
-        guard let client = existing ?? host.map({ RelayRemoteClient(host: $0, progress: progress,
-            sessionFailure: { [weak self] error in await self?.failed(error, session: token) }) }) else {
+        let kinds = kinds
+        let host = existing == nil && kinds != nil ? connector { [weak self] error in self?.failed(error, session: token) } : nil
+        guard let client = existing ?? host.flatMap({ host in kinds.map { RelayRemoteClient(kinds: $0, host: host, progress: progress,
+            sessionFailure: { [weak self] error in await self?.failed(error, session: token) }) } }) else {
             withdraw("Remote folders are unavailable.")
             return
         }

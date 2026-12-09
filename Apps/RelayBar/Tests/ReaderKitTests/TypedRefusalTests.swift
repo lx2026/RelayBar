@@ -18,7 +18,7 @@ final class TypedRefusalTests: XCTestCase {
   }
 
   private func client(_ host: RefusingHost) -> RelayRemoteClient {
-    RelayRemoteClient(host: host.fixture, cacheRoot: scratch.appendingPathComponent("cache"))
+    RelayRemoteClient(kinds: BuiltInKinds.catalog, host: host.fixture, cacheRoot: scratch.appendingPathComponent("cache"))
   }
 
   // MARK: Delete after a stale listing

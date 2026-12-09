@@ -6,6 +6,7 @@ import CompositionUI
 import ReaderViews
 import ReaderKit
 import PreviewSupport
+import ReaderCore
 import HouseStyle
 
 /// The services RelayBar's features exchange. A key is a type, so a feature can only name what exists.
@@ -147,6 +148,8 @@ struct ReaderHostFeature: Feature {
 final class RelayBarComposition: ObservableObject {
     /// The node the reader's features are mounted under.
     nonisolated static let readerID = "reader"
+    /// The reader plugins RelayBar mounts, in order: one line mounts one plugin, and its kinds join the reader's catalog.
+    static let readerPlugins: [ReaderPlugin] = BuiltInKinds.plugins
     @Published var errorMessage: String?
     let runtime = FeatureRuntime()
     /// The reader, from the window first opening until RelayBar quits. Closing the window keeps it, as the separate
@@ -396,7 +399,7 @@ final class RelayBarComposition: ObservableObject {
     private func makeReader(showingWindow: Bool) -> ReaderSession? {
         let mount = ReaderFeatureMount(runtime: runtime, path: Self.readerID) { [weak self] in try self?.applyTree() }
         let session: ReaderSession
-        do { session = try ReaderSession(mount: mount, storage: environment.readerStorage, settings: readerSettings, connector: readerConnector) }
+        do { session = try ReaderSession(mount: mount, plugins: Self.readerPlugins, storage: environment.readerStorage, settings: readerSettings, connector: readerConnector) }
         catch { errorMessage = error.localizedDescription; return nil }
         readerMountShowsWindow = showingWindow
         reader = session

@@ -200,7 +200,7 @@ extension LibraryStore {
       let additions = PhotoQuery.visiblePhotos(in: delta, folderRelativePath: selectedFolderPath, filter: filter,
         favorites: favorites, includeSubfolders: includesSubfolders, includeCompanions: showsSidecarFiles, onThisMac: !isRemote)
       for photo in additions {
-        for kind in FileTypeFilter.allCases where kind.includes(photo.format) { counts[kind, default: 0] += 1 }
+        FileTypeFilter.count(photo.facts, into: &counts)
       }
       kindCountsCache = counts
     }

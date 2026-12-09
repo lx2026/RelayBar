@@ -19,7 +19,7 @@ public final class PlaybackController: ObservableObject {
                load: @escaping @MainActor (PhotoItem) async throws -> (PhotoItem, VideoInfo)) {
     clear()
     isRemote = photo.remote != nil
-    guard photo.format.isVideo, photo.remote == nil || downloadOriginal else { release(); return }
+    guard photo.isVideo, photo.remote == nil || downloadOriginal else { release(); return }
     do { try work.own { release() } } catch { release(); return }
     let token = generation
     isPreparing = true

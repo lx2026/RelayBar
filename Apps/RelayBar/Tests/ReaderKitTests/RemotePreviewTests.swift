@@ -12,7 +12,7 @@ final class RemotePreviewTests: XCTestCase {
   }
   func testPreviewAndMetadataReuseWithinTheSameSessionWithoutFetchingOriginal() async throws {
     let fixture = PreviewFixture(), cache = try cache()
-    let first = RelayRemoteClient(host: fixture.host, previewCache: cache)
+    let first = RelayRemoteClient(kinds: BuiltInKinds.catalog, host: fixture.host, previewCache: cache)
     let listed = try await first.list(source: source, path: "/photos")
     let photo = try XCTUnwrap(listed.photos.first)
     let preview = try await first.preview(photo, pixels: 400)
@@ -21,7 +21,7 @@ final class RemotePreviewTests: XCTestCase {
     _ = try await first.preview(photo, pixels: 400)
     let firstCounts = await fixture.counts
     XCTAssertEqual(firstCounts["preview"], 1)
-    let second = RelayRemoteClient(host: fixture.host, previewCache: cache)
+    let second = RelayRemoteClient(kinds: BuiltInKinds.catalog, host: fixture.host, previewCache: cache)
     let secondList = try await second.list(source: source, path: "/photos")
     let secondPhoto = try XCTUnwrap(secondList.photos.first)
     let reused = try await second.preview(secondPhoto, pixels: 400)
@@ -46,7 +46,7 @@ final class RemotePreviewTests: XCTestCase {
   }
   func testChangedRemoteFileInvalidatesDiskPreview() async throws {
     let fixture = PreviewFixture(), cache = try cache()
-    let client = RelayRemoteClient(host: fixture.host, previewCache: cache)
+    let client = RelayRemoteClient(kinds: BuiltInKinds.catalog, host: fixture.host, previewCache: cache)
     let firstList = try await client.list(source: source, path: "/photos")
     let a = try XCTUnwrap(firstList.photos.first)
     _ = try await client.preview(a, pixels: 2048)
@@ -60,7 +60,7 @@ final class RemotePreviewTests: XCTestCase {
   }
   func testMissingPreviewDependencyDoesNotFallBackToOriginal() async throws {
     let fixture = PreviewFixture(failure: "Install Pillow on this host.")
-    let client = RelayRemoteClient(host: fixture.host, previewCache: try cache())
+    let client = RelayRemoteClient(kinds: BuiltInKinds.catalog, host: fixture.host, previewCache: try cache())
     let listed = try await client.list(source: source, path: "/photos")
     let photo = try XCTUnwrap(listed.photos.first)
     do { _ = try await client.preview(photo, pixels: 512); XCTFail("Expected missing dependency") }
@@ -70,7 +70,7 @@ final class RemotePreviewTests: XCTestCase {
   }
   func testSimultaneousConsumersShareOnePreviewAndBoundedCacheEvicts() async throws {
     let fixture = PreviewFixture(), cache = try cache()
-    let client = RelayRemoteClient(host: fixture.host, previewCache: cache)
+    let client = RelayRemoteClient(kinds: BuiltInKinds.catalog, host: fixture.host, previewCache: cache)
     let listed = try await client.list(source: source, path: "/photos")
     let photo = try XCTUnwrap(listed.photos.first)
     async let a = client.preview(photo, pixels: 2048)

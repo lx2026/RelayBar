@@ -76,7 +76,7 @@ extension LibraryStore {
     _ = try? presentation.task { [previews] in await previews.media.pin(photo.remote == nil ? nil : photo) }
     previews.clearPlayback()
     loadMetadata(for: photo)
-    if !selectionMissing && (viewMode == .inspect || (photo.remote != nil && photo.format.isVideo)) { previews.preparePlayback(photo) }
+    if !selectionMissing && (viewMode == .inspect || (photo.remote != nil && photo.isVideo)) { previews.preparePlayback(photo) }
   }
   func loadMetadata(for photo: PhotoItem) {
     metadataTask?.cancel()

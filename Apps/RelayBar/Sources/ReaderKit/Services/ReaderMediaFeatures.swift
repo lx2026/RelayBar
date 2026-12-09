@@ -2,6 +2,7 @@ import AppKit
 import RemoteFileProtocol
 import Combine
 import Composition
+import ReaderCore
 
 /// What a media reader may ask of the session. Every call, including a cache read, is rejected once
 /// the owning feature has been withdrawn, before and after it runs.
@@ -249,7 +250,7 @@ public final class ReaderMediaFeatures {
     func attach(_ runtime: FeatureRuntime, remoteRealm: String) { self.runtime = runtime; self.remoteRealm = remoteRealm }
     private func metadataFeature(for photo: PhotoItem) -> ReaderMetadataFeature? {
         if photo.remote == nil { return metadata }
-        if photo.format.isImage, let helperMetadata, helperMetadata.isActive { return helperMetadata }
+        if photo.isImage, let helperMetadata, helperMetadata.isActive { return helperMetadata }
         return remoteMetadata
     }
     func metadataGeneration(for photo: PhotoItem) -> String? {

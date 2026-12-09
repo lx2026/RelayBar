@@ -6,29 +6,34 @@ import XCTest
 /// The catalog answers from the kinds it is given, and a contribution lives exactly as long as its feature.
 @MainActor
 final class CatalogAndContributionTests: XCTestCase {
-    private static func kind(_ id: FileKindID, _ extensions: Set<String>, extended: Set<String> = [], scanned: Bool = false,
-                             chip: String? = nil) -> FileKindDefinition {
-        FileKindDefinition(id: id, extensions: extensions, extendedExtensions: extended, viewer: "page", title: id.rawValue,
-                           typeName: { _ in id.rawValue }, words: { "\($0) \(id.rawValue)" }, chip: { _ in chip },
-                           symbol: "doc", listGlyph: "doc", group: .documents, scanned: scanned)
+    private static func kind(_ id: FileKindID, _ extensions: Set<String>, scanned: Bool = false, chip: String? = nil,
+                             fallback: FileKindID? = nil, group: FileTypeGroup = .documents) -> FileKindDefinition {
+        FileKindDefinition(id: id, extensions: extensions, viewer: ViewerID(rawValue: id.rawValue), fallback: fallback,
+                           title: id.rawValue, typeName: { _ in id.rawValue }, words: { "\($0) \(id.rawValue)" },
+                           chip: { _ in chip }, symbol: "doc", listGlyph: "doc", group: group, scanned: scanned)
     }
 
-    func testLookupsByExtensionWithTheFirstClaimFileLastAndMoreImageFormats() {
+    func testLookupsByExtensionWithTheFirstClaimFileLastAndAnAddition() {
         let catalog = KindCatalog([
-            Self.kind("image", ["png"], extended: ["webp"], scanned: true),
+            Self.kind("image", ["png"], scanned: true, group: .images),
             Self.kind("markdown", ["md"], chip: "MD"),
             Self.kind("other", ["md", "txt"])
-        ])
+        ], additions: [KindAddition(id: "more", kind: "image", extensions: ["webp", "png"])])
         XCTAssertEqual(catalog.definitions.map(\.id), ["image", "markdown", "other", "file"])
-        XCTAssertEqual(catalog.kind(forExtension: "MD", extendedImages: true), "markdown", "the first kind keeps an extension")
-        XCTAssertEqual(catalog.kind(forExtension: "txt", extendedImages: true), "other")
-        XCTAssertEqual(catalog.kind(forExtension: "webp", extendedImages: true), "image")
-        XCTAssertEqual(catalog.kind(forExtension: "webp", extendedImages: false), .file)
-        XCTAssertEqual(catalog.kind(forExtension: "xyz", extendedImages: true), .file)
-        XCTAssertEqual(catalog.scannedKind(forExtension: "png", extendedImages: true), "image")
-        XCTAssertNil(catalog.scannedKind(forExtension: "md", extendedImages: true))
+        XCTAssertEqual(catalog.kind(forExtension: "MD"), "markdown", "the first kind keeps an extension")
+        XCTAssertEqual(catalog.kind(forExtension: "txt"), "other")
+        XCTAssertEqual(catalog.kind(forExtension: "webp"), "image", "listed with every addition")
+        XCTAssertEqual(catalog.facts(forExtension: "webp").addition, "more")
+        XCTAssertNil(catalog.facts(forExtension: "png").addition, "an addition claims only what no kind claims")
+        XCTAssertEqual(catalog.kind(forExtension: "webp", additionIsOn: { _ in false }), .file)
+        XCTAssertEqual(catalog.kind(forExtension: "xyz"), .file)
+        XCTAssertEqual(catalog.scannedFacts(forExtension: "png")?.id, "image")
+        XCTAssertNil(catalog.scannedFacts(forExtension: "md"))
         XCTAssertEqual(catalog.definition("nothing").id, .file)
-        XCTAssertEqual(catalog.mediaExtensions(extendedImages: true), [])
+        XCTAssertEqual(catalog.extensions(of: "image", additionIsOn: { _ in true }), ["png", "webp"])
+        XCTAssertEqual(catalog.extensions(of: "image", additionIsOn: { _ in false }), ["png"])
+        XCTAssertEqual(catalog.groups["image"], .images)
+        XCTAssertEqual(catalog.groups[.file], .other)
         XCTAssertEqual(catalog.chip(forName: "a.md", kind: "markdown"), "MD")
         XCTAssertEqual(catalog.chip(forName: "a.jpeg", kind: .file), "JPG")
         XCTAssertEqual(catalog.chip(forName: "a.htm", kind: .file), "HTML")
@@ -36,18 +41,37 @@ final class CatalogAndContributionTests: XCTestCase {
         XCTAssertEqual(catalog.chip(forName: "a", kind: .file), "FILE")
     }
 
+    /// One function answers what a file is shown as: an addition that is off first, then a kind whose viewer is off
+    /// falls back, until a viewer that is on or a kind with no fallback.
+    func testResolveAppliesAnAdditionThenEachFallback() {
+        let catalog = KindCatalog([
+            Self.kind("image", ["png"], scanned: true, group: .images),
+            Self.kind("pdf", ["pdf"], fallback: .file),
+            Self.kind("notebook", ["ipynb"], fallback: "pdf")
+        ], additions: [KindAddition(id: "more", kind: "image", extensions: ["webp"])])
+        let webp = catalog.facts(forExtension: "webp")
+        XCTAssertEqual(catalog.resolve(webp, additionIsOn: { _ in true }), webp)
+        XCTAssertEqual(catalog.resolve(webp, additionIsOn: { _ in false }).id, .file)
+        let notebook = catalog.facts(forExtension: "ipynb")
+        XCTAssertEqual(catalog.resolve(notebook, additionIsOn: { _ in true }, viewerIsOn: { $0 != "notebook" }).id, "pdf")
+        XCTAssertEqual(catalog.resolve(notebook, additionIsOn: { _ in true }, viewerIsOn: { $0 == .file }).id, .file)
+        XCTAssertEqual(catalog.resolve(notebook, additionIsOn: { _ in true }, viewerIsOn: { _ in false }).id, .file,
+                       "a kind with no fallback stays as it is")
+        XCTAssertTrue(catalog.facts(forExtension: "png") === catalog.facts(forExtension: "PNG"), "facts are made once")
+    }
+
     private struct Contributing: Feature {
         let id: String
-        @Constant var into: ReaderContributions<ReaderKeys.FileKinds>
+        @Constant var into: ReaderContributions<ReaderKeys.TypingFields>
         func run(_ context: FeatureContext) async throws {
-            try into.add(CatalogAndContributionTests.kind(FileKindID(rawValue: id), [id]), in: context)
+            try into.add(TypingFieldEntry(TypingField(identifier: id, leavesOn: [])), in: context)
         }
         static func == (a: Self, b: Self) -> Bool { a.id == b.id }
     }
 
     func testAContributionLivesAsLongAsItsFeatureAndASecondOfTheSameIdIsRefused() async throws {
         let runtime = FeatureRuntime()
-        let kinds = ReaderContributions<ReaderKeys.FileKinds>()
+        let kinds = ReaderContributions<ReaderKeys.TypingFields>()
         try runtime.set([
             FeatureNode("a") { Contributing(id: "sample", into: kinds) },
             FeatureNode("b") { Contributing(id: "sample", into: kinds) }

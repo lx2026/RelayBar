@@ -1,6 +1,7 @@
 import RemoteFileProtocol
 import DocumentReview
 import Foundation
+import ReaderCore
 import PreviewSupport
 
 /// One recent folder as the start page lists it, with the files last read in it.
@@ -67,8 +68,9 @@ public enum StartPage {
   /// and six Recent Hosts with their count of recent paths. With text: every remembered file, folder and host that
   /// matches by Task 094's rule, best first within each section, and letters-in-order matches only while fewer than
   /// five names contain the text.
+  /// `kinds` gives each file row its kind's symbol.
   public static func content(_ typed: String, libraries: [StartLibrary], hosts: [HostSource],
-                             expanded: Bool, expandedHosts: Set<String> = []) -> StartPageContent {
+                             expanded: Bool, expandedHosts: Set<String> = [], kinds: KindCatalog) -> StartPageContent {
     typealias Row = QuickOpenRow
     let query = SearchMatching.Query(typed)
     var files: [Row] = []
@@ -87,7 +89,7 @@ public enum StartPage {
         let folder = (relative as NSString).deletingLastPathComponent
         let root = library.row.detail
         var row = Row(id: library.row.id + "\n" + path, title: name, detail: folder, section: "Recent Files",
-                      symbol: PhotoFormat.browsing(pathExtension: (name as NSString).pathExtension).symbol,
+                      symbol: kinds.facts(forName: name).symbol,
                       destination: .recentFile(library.library, path), prepared: prepared, tier: rank ?? 0)
         row.host = library.row.host
         row.lead = folder.isEmpty ? root : root == "/" ? root : root + "/"
@@ -296,7 +298,7 @@ extension LibraryStore {
     let folder = (path as NSString).deletingLastPathComponent
     let id = FavoriteRecord.makeKey(rootID: rootID, relativePath: path)
     let missing = PhotoItem(id: id, rootID: rootID, url: url, relativePath: path, folderRelativePath: folder, name: name,
-                            format: .browsing(pathExtension: (name as NSString).pathExtension), fileSize: 0,
+                            kind: previews.kinds.facts(forName: name), fileSize: 0,
                             createdAt: nil, modifiedAt: nil, fileIdentifier: nil)
     openSearchFile(id: id, folder: folder, missing: missing)
   }

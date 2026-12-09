@@ -5,6 +5,7 @@ import AssetGrouping
 import Combine
 import CryptoKit
 import Foundation
+import ReaderCore
 
 public struct RemoteAssetReference: Hashable, Sendable {
   public let source: HostSource
@@ -52,6 +53,8 @@ public actor RelayRemoteClient: RemoteAssetServing {
   public static let unreadableCompanionPrefix = "Cannot preview: "
   /// The text given in place of a companion larger than a preview reads.
   public static let oversizedCompanionText = "Preview exceeds 2 MiB."
+  /// The catalog of the reader's plugins: what each listed file is.
+  public let kinds: KindCatalog
   private let progress: @Sendable (String, String?) -> Void
   /// How long a call other than a transfer may take before it fails into the error state with Retry.
   public static let defaultDeadline: Duration = .seconds(180)
@@ -84,12 +87,14 @@ public actor RelayRemoteClient: RemoteAssetServing {
   private var rechecks: Set<String> = []
 
   /// `host` is the session RelayBar opened for this reader; `sessionFailure` is told when a call says it has ended.
-  public init(host: any RemoteFileHost, cacheRoot: URL? = nil,
+  /// `kinds` is the catalog of the reader's plugins, which decides what each listed file is.
+  public init(kinds: KindCatalog, host: any RemoteFileHost, cacheRoot: URL? = nil,
               previewCache: RemotePreviewCache = RemotePreviewCache(),
               progress: @escaping @Sendable (String, String?) -> Void = { _, _ in },
               sessionFailure: @escaping @Sendable (HostError) async -> Void = { _ in },
               deadline: Duration = RelayRemoteClient.defaultDeadline,
               listingDeadline: Duration = RelayRemoteClient.defaultListingDeadline) {
+    self.kinds = kinds
     self.progress = progress
     self.deadline = deadline
     self.listingDeadline = min(listingDeadline, deadline)
@@ -158,10 +163,10 @@ public actor RelayRemoteClient: RemoteAssetServing {
     let files = listed.filter { !$0.directory }
     let filesByPath = Dictionary(uniqueKeysWithValues: files.map { ($0.path, $0) })
     var photos = files.compactMap { entry -> PhotoItem? in
-      guard let format = PhotoFormat(pathExtension: (entry.name as NSString).pathExtension) else { return nil }
+      guard let facts = kinds.scannedFacts(forExtension: (entry.name as NSString).pathExtension) else { return nil }
       return PhotoItem(id: FavoriteRecord.makeKey(rootID: rootID, relativePath: entry.path), rootID: rootID,
         url: Self.remoteURL(source: source.id, path: entry.path), relativePath: entry.path,
-        folderRelativePath: expectedParent, name: entry.name, format: format, fileSize: entry.size,
+        folderRelativePath: expectedParent, name: entry.name, kind: facts, fileSize: entry.size,
         createdAt: nil, modifiedAt: ChangeTracking.parse(entry.modified), fileIdentifier: nil)
     }
     let companions = files.filter { !AssetCompanionNames.isMedia($0.name) }.map {
@@ -182,7 +187,7 @@ public actor RelayRemoteClient: RemoteAssetServing {
     }
       .map { FolderNode(id: $0.path, name: $0.name, relativePath: $0.path, photoCount: 0, children: []) }
     let extraFiles = companions.filter { !AssetCompanionNames.isPrimary($0.relativePath) }
-    let allFiles = FileScanner.allFiles(photos: photos, extras: extraFiles, rootID: rootID).map { item in
+    let allFiles = FileScanner.allFiles(photos: photos, extras: extraFiles, rootID: rootID, kinds: kinds).map { item in
       var item = item
       if item.remote == nil, let entry = filesByPath[item.relativePath] {
         item.remote = RemoteAssetReference(source: source, listingID: listingID, entry: entry)
@@ -224,7 +229,7 @@ public actor RelayRemoteClient: RemoteAssetServing {
   }
   /// Whether a cached original is keyed by its content, so it outlives a new listing, or by the listing it came from.
   static func keysByContent(_ photo: PhotoItem) -> Bool {
-    switch photo.format.viewer {
+    switch photo.viewer {
     // A PDF is keyed as a page is, as it was when it was another file, so its cached original outlives a refresh.
     case .page, .pdf: true
     case .image, .video: false
@@ -237,7 +242,7 @@ public actor RelayRemoteClient: RemoteAssetServing {
   }
   public func resolve(_ photo: PhotoItem, includeCompanions: Bool = false, allowVideo: Bool = false, priority: Int = 0) async throws -> PhotoItem {
     guard let remote = photo.remote else { return photo }
-    if photo.format.isVideo && !allowVideo {
+    if photo.isVideo && !allowVideo {
       if let cached = cachedMedia(photo) { return cached }
       throw HostError("Open this video to download it for playback (up to 100 MiB).")
     }
@@ -262,7 +267,7 @@ public actor RelayRemoteClient: RemoteAssetServing {
     // This resolved value is for decoding or a specifically requested export only.
     // The store retains the remote original, never this cache-backed value.
     PhotoItem(id: photo.id, rootID: photo.rootID, url: media.url, relativePath: photo.relativePath,
-      folderRelativePath: photo.folderRelativePath, name: photo.name, format: photo.format,
+      folderRelativePath: photo.folderRelativePath, name: photo.name, kind: photo.facts,
       fileSize: media.size, createdAt: nil, modifiedAt: media.modifiedAt, fileIdentifier: media.identifier, companions: companions)
   }
   private func read(_ photo: PhotoItem, entry: HostEntry, priority: Int) async throws -> AssetFile {
@@ -500,11 +505,11 @@ public actor RelayRemoteClient: RemoteAssetServing {
             record.members.count == record.originals.count, record.members.count <= PreviewLimits.entries,
             record.originals.allSatisfy(RemoteFileRules.validPath),
             record.members.allSatisfy({ RemoteFileRules.validPath($0.path) && RemoteFileRules.validName($0.name) && $0.size >= 0 }),
-            let format = PhotoFormat(pathExtension: (media.name as NSString).pathExtension) else { throw HostError("Invalid asset record.") }
+            let facts = kinds.scannedFacts(forExtension: (media.name as NSString).pathExtension) else { throw HostError("Invalid asset record.") }
       let rootID = Self.rootID(source.id)
       let companions = Array(record.members.dropFirst())
       var photo = PhotoItem(id: record.id.uuidString, rootID: rootID, url: Self.remoteURL(source: source.id, path: media.path),
-        relativePath: original, folderRelativePath: "", name: media.name, format: format, fileSize: media.size,
+        relativePath: original, folderRelativePath: "", name: media.name, kind: facts, fileSize: media.size,
         createdAt: nil, modifiedAt: nil, fileIdentifier: nil,
         companions: companions.map { AssetFile(url: Self.remoteURL(source: source.id, path: $0.path), relativePath: $0.path, size: $0.size, modifiedAt: nil, identifier: nil) },
         archiveID: record.id)

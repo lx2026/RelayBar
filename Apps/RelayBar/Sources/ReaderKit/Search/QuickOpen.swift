@@ -1,6 +1,7 @@
 import RemoteFileProtocol
 import DocumentReview
 import Foundation
+import ReaderCore
 import PreviewSupport
 
 public struct QuickOpenRow: Identifiable, Sendable {
@@ -148,6 +149,7 @@ extension LibraryStore {
     let localChildren = localFolders?.results.values.flatMap { $0.rootFolder.children.map(\.quickName) } ?? []
     let preparedFolders = scanIndex.quickFolders
     let available = isSearchAvailable
+    let kinds = previews.kinds
     return try await FileListSearch.offMain {
       typealias Row = QuickOpenRow
       var fileRows: [Row] = [], folderRows: [Row] = [], libraries: [Row] = []
@@ -176,7 +178,7 @@ extension LibraryStore {
         let parent = (path as NSString).deletingLastPathComponent
 
         let row = Row(id: id, title: name, detail: parent, section: folder ? "Folders" : query == nil ? "Recent files" : "Files",
-          symbol: folder ? "folder" : PhotoFormat.browsing(pathExtension: (name as NSString).pathExtension).symbol,
+          symbol: folder ? "folder" : kinds.facts(forName: name).symbol,
           destination: folder ? .folder(full) : .file(full), prepared: prepared, tier: rank ?? 0, recent: visited, time: time)
         func retain(_ row: Row, in rows: inout [Row], cutoff: inout Order?) {
           rows.append(row)

@@ -2,6 +2,7 @@ import Combine
 import DocumentReview
 import Composition
 import Foundation
+import ReaderCore
 import SwiftData
 
 struct LibraryRootInfo: Sendable {
@@ -21,10 +22,12 @@ final class ReaderLibraryData {
     let defaults: UserDefaults
     /// A scanner given in place of the reader's own walk, as tests do; nil uses the walk.
     let scanner: ReaderLibraryFeatures.Scanner?
+    /// The catalog of the reader's plugins, which decides the kind of every file a scan lists.
+    let kinds: KindCatalog
     /// The recent folders a person removed from the list, by root identifier.
     static let hiddenRootsKey = "hiddenRecentRoots"
-    init(context: ModelContext, defaults: UserDefaults, scanner: ReaderLibraryFeatures.Scanner?) {
-        self.context = context; self.defaults = defaults; self.scanner = scanner
+    init(context: ModelContext, defaults: UserDefaults, scanner: ReaderLibraryFeatures.Scanner?, kinds: KindCatalog) {
+        self.context = context; self.defaults = defaults; self.scanner = scanner; self.kinds = kinds
     }
 }
 
@@ -285,7 +288,7 @@ final class ReaderScanningFeature {
         try context.checkActive()
         let url = try catalog.authorizedRoot(rootID, matching: root)
         let access = try access.acquire([url], rootID: rootID)
-        let index = LocalFolderIndex(root: root, rootID: rootID, authorize: { [weak context] in
+        let index = LocalFolderIndex(root: root, rootID: rootID, kinds: library.kinds, authorize: { [weak context] in
             guard let context else { throw CancellationError() }
             try context.checkActive()
         })
@@ -301,7 +304,8 @@ final class ReaderScanningFeature {
         guard let context, !closed else { throw CompositionError("Local scanning is unavailable.") }
         try context.checkActive()
         let authorized = try catalog.authorizedRoot(rootID, matching: root)
-        let scanner = library.scanner ?? { try FileScanner.scan(rootURL: $0, rootID: $1) }
+        let kinds = library.kinds
+        let scanner = library.scanner ?? { try FileScanner.scan(rootURL: $0, rootID: $1, kinds: kinds) }
         let result = try await work.run(roots: [authorized], rootID: rootID) { try await scanner(root, rootID) }
         guard !closed else { throw CancellationError() }
         try context.checkActive()
@@ -320,13 +324,13 @@ final class ReaderScanningFeature {
                      inbox: LibraryScanInbox, emit: @escaping @Sendable (LibraryScanBatch) -> Void) async throws {
         guard let context, !closed else { throw CompositionError("Local scanning is unavailable.") }
         try context.checkActive()
-        let scanner = library.scanner
+        let scanner = library.scanner, kinds = library.kinds
         try await work.run(roots: [authorized], rootID: rootID) {
             if let scanner {
                 inbox.close()
                 emit(LibraryScanWalker.batch(from: try await scanner(root, rootID)))
             } else {
-                try LibraryScanWalker.walk(rootURL: root, rootID: rootID, starts: starts, limits: limits, inbox: inbox, emit: emit)
+                try LibraryScanWalker.walk(rootURL: root, rootID: rootID, kinds: kinds, starts: starts, limits: limits, inbox: inbox, emit: emit)
             }
         }
         guard !closed else { throw CancellationError() }
@@ -339,8 +343,9 @@ final class ReaderScanningFeature {
         guard let context, !closed else { throw CompositionError("Local scanning is unavailable.") }
         try context.checkActive()
         let authorized = try catalog.authorizedRoot(rootID, matching: root)
+        let kinds = library.kinds
         let batch = try await work.run(roots: [authorized], rootID: rootID) {
-            try LibraryScanWalker.relist(rootURL: root, rootID: rootID, folders: folders, known: known, previous: previous, limit: limit)
+            try LibraryScanWalker.relist(rootURL: root, rootID: rootID, kinds: kinds, folders: folders, known: known, previous: previous, limit: limit)
         }
         guard !closed else { throw CancellationError() }
         try context.checkActive()
@@ -389,6 +394,8 @@ struct ScanningFeature: Feature {
 /// The shell's view of the local library. Each property is present while its feature is loaded.
 @MainActor
 public final class ReaderLibraryFeatures {
+    /// The catalog of the reader's plugins, set by the reader that owns these features before any of them runs.
+    var kinds = KindCatalog([])
     public typealias Scanner = @Sendable (URL, UUID) async throws -> ScanResult
     let accessOperations: ReaderSecurityScopeOperations
     /// The open catalog. Its features join the tree once this is bound.
@@ -414,6 +421,6 @@ public final class ReaderLibraryFeatures {
     func bind(_ model: ModelContext) throws {
         if let data {
             guard data.context === model else { throw CompositionError("The library already uses another catalog.") }
-        } else { data = ReaderLibraryData(context: model, defaults: defaults, scanner: scanner) }
+        } else { data = ReaderLibraryData(context: model, defaults: defaults, scanner: scanner, kinds: kinds) }
     }
 }

@@ -755,7 +755,7 @@ struct NativeContactSheet: NSViewRepresentable {
     if pdfGlyph {
       cancelLoad()
       card.picture = nil
-      card.placeholder = photo.format.symbol
+      card.placeholder = photo.facts.symbol
       return
     }
     guard loadedPixels < pixelSize, requestedPixels < pixelSize else { return }
@@ -780,7 +780,7 @@ struct NativeContactSheet: NSViewRepresentable {
       if card.picture == nil {
         card.placeholder = ReaderComposition.missingPictureSymbol(photo)
       }
-      if photo.format.isVideo {
+      if photo.isVideo {
         let info = try? await previews.media.videoInfo(photo)
         guard !Task.isCancelled, contentID == photo.contentID else { return }
         card.chip = .duration(info?.durationLabel)
@@ -1028,7 +1028,7 @@ struct NativeContactSheet: NSViewRepresentable {
 extension ReaderComposition {
   /// A tile drawn as a page rather than a picture.
   func drawsPageTile(_ photo: PhotoItem) -> Bool {
-    switch photo.format.viewer {
+    switch photo.viewer {
     case .page: true
     // A PDF on this Mac shows its first page; with PDF off it is another file, drawn as a page, as before.
     case .pdf: !showsPDF(photo)
@@ -1041,12 +1041,12 @@ extension ReaderComposition {
 
   /// The chip a media tile starts with, before its picture or a video's length is known.
   static func firstTileChip(_ photo: PhotoItem) -> ThumbnailCard.Chip? {
-    photo.format.isVideo ? .duration(nil) : photo.format == .pdf ? .kind(photo.kindChip) : nil
+    photo.isVideo ? .duration(nil) : photo.format == .pdf ? .kind(photo.kindChip) : nil
   }
 
   /// The symbol a media tile shows when it has no picture.
   static func missingPictureSymbol(_ photo: PhotoItem) -> String {
-    photo.format.isVideo ? (photo.remote?.limitedHost == true ? "film" : "play.slash")
-      : photo.format == .pdf ? photo.format.symbol : "photo"
+    photo.isVideo ? (photo.remote?.limitedHost == true ? "film" : "play.slash")
+      : photo.format == .pdf ? photo.facts.symbol : "photo"
   }
 }

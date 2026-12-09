@@ -15,10 +15,10 @@ public struct FolderTile: Identifiable, Hashable, Sendable {
 
 extension PhotoItem {
   /// The short kind label shown in chips: the extension in capitals, MD for Markdown and HTML for HTM.
-  public var kindChip: String { BuiltInKinds.catalog.chip(forName: name, kind: kind) }
+  public var kindChip: String { KindCatalog.chip(forName: name, definition: facts.definition) }
 
   /// The kind in words, as the details rail's last line gives it.
-  public var kindDescription: String { format.definition.words(kindChip) }
+  public var kindDescription: String { facts.definition.words(kindChip) }
 }
 
 extension FileTypeFilter {

@@ -293,7 +293,7 @@ final class StructuredCommentTests: XCTestCase {
     let comment = ReaderComment(body: "Across two cells.", quote: CommentQuote(exact: "alpha,1", prefix: "name,count ", suffix: " beta,2 "),
                                 lines: lines(2), view: .source, position: CommentPosition(start: 11, end: 18))
     let peer = TablePeer(csv: csv, comment: comment)
-    let client = RelayRemoteClient(host: peer.host, cacheRoot: folder.appendingPathComponent("cache"))
+    let client = RelayRemoteClient(kinds: BuiltInKinds.catalog, host: peer.host, cacheRoot: folder.appendingPathComponent("cache"))
     let composition = ReaderComposition(preferencesURL: folder.appendingPathComponent("prefs.json"), remoteSession: FixedRemoteSession(client))
     let (store, _) = try await openSearchStore(self, folder, composition: composition)
     await store.openRemote(RemoteSearchTests.source, path: "/docs")

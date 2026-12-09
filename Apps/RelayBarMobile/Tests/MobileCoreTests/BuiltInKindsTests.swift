@@ -50,7 +50,7 @@ private func document(_ format: Format) -> ReadDocument {
   for ext in extensions {
     let name = ext.isEmpty ? "sample" : "sample.\(ext)"
     for extended in [true, false] {
-      let kind = BuiltInKinds.catalog.kind(forExtension: ext, extendedImages: extended)
+      let kind = BuiltInKinds.catalog.kind(forExtension: ext, additionIsOn: { _ in extended })
       let declared = BuiltInKinds.viewer(for: kind).tiles(kind).remote
       let live: TilePolicy.Picture = switch FolderTile(name, extended: extended) {
       case .thumbnail: .thumbnail
@@ -72,7 +72,7 @@ private func document(_ format: Format) -> ReadDocument {
   for ext in extensions {
     let name = ext.isEmpty ? "sample" : "sample.\(ext)"
     for extended in [true, false] {
-      let kind = BuiltInKinds.catalog.kind(forExtension: ext, extendedImages: extended)
+      let kind = BuiltInKinds.catalog.kind(forExtension: ext, additionIsOn: { _ in extended })
       #expect(BuiltInKinds.catalog.definition(kind).listGlyph == FileKind(name, extended: extended).glyph, "\(ext) \(extended)")
     }
   }
@@ -90,25 +90,13 @@ private func document(_ format: Format) -> ReadDocument {
   #expect(BuiltInKinds.extensions.first { $0.kinds.contains { $0.id == "table" } }?.plugin?.id == "table-preview")
 }
 
-/// A kind declared only in the test target reaches the catalog, statically and through its feature's contribution,
-/// and the built-in catalog does not have it. No production file names it.
-@Test @MainActor func aKindDeclaredOnlyInTheTestTargetIsSeenByTheCatalog() async throws {
-  let plugins = BuiltInKinds.extensions.map { ReaderPlugin(shared: $0) } + [SampleKindPlugin.plugin]
-  #expect(plugins.catalog.kind(forExtension: SampleKindPlugin.ext, extendedImages: true) == SampleKindPlugin.kind.id)
-  #expect(plugins.catalog.definition(SampleKindPlugin.kind.id).listGlyph == "testtube.2")
-  #expect(BuiltInKinds.catalog.kind(forExtension: SampleKindPlugin.ext, extendedImages: true) == .file)
-
-  let runtime = FeatureRuntime()
-  let kinds = ReaderContributions<ReaderKeys.FileKinds>()
-  try runtime.set(SampleKindPlugin.mounted(into: kinds))
-  await runtime.settled()
-  #expect(
-    KindCatalog(BuiltInKinds.catalog.definitions + kinds.entries).kind(
-      forExtension: SampleKindPlugin.ext, extendedImages: true) == SampleKindPlugin.kind.id)
-  try runtime.set([])
-  await runtime.settled()
-  #expect(kinds.entries.isEmpty, "the kind leaves with the plugin's feature")
-  _ = await runtime.shutdown()
+/// A kind declared only in the test target reaches the catalog of the plugins it is mounted with, and the built-in
+/// catalog does not have it. No production file names it.
+@Test @MainActor func aKindDeclaredOnlyInTheTestTargetIsSeenByTheCatalog() throws {
+  let plugins = BuiltInKinds.plugins + [SampleKindPlugin.plugin]
+  #expect(plugins.catalog.kind(forExtension: SampleKindPlugin.ext) == SampleKindPlugin.kind.id)
+  #expect(plugins.catalog.facts(forName: "a." + SampleKindPlugin.ext).listGlyph == "testtube.2")
+  #expect(BuiltInKinds.catalog.kind(forExtension: SampleKindPlugin.ext) == .file)
 
   #expect(try SampleKindPlugin.productionFilesNamingIt(sources: sources) == [])
 }

@@ -253,7 +253,7 @@ struct MoreActions: View {
   var body: some View {
     Button(store.isExporting ? "Exporting…" : "Export Exact Copy…", action: store.exportSelected)
       .disabled(!store.canExport).help(store.exportHelp)
-    if let photo = store.selectedPhoto, photo.remote != nil, photo.format.isImage {
+    if let photo = store.selectedPhoto, photo.remote != nil, photo.isImage {
       Button("Original", action: store.loadOriginal)
         .disabled(store.isLoadingOriginal || store.originalPreview != nil || !store.hasAvailableSelection)
         .help("Download full-resolution original")
@@ -291,7 +291,7 @@ struct FileView: View {
   /// covers.
   enum Place: String { case reader, stage, pdf }
   static func place(_ photo: PhotoItem, previews: ReaderComposition) -> Place {
-    switch photo.format.viewer {
+    switch photo.viewer {
     case .page: .reader
     case .image, .video: .stage
     // With PDF off in Settings, a PDF is another file in the page viewer, as before Task 118.
@@ -314,7 +314,7 @@ struct FileView: View {
   /// When the viewer of a file says it is ready, lifting the picture before: once it has drawn, or never, for a video,
   /// whose stage the picture before covers until the wait for a spinner ends.
   static func readiness(_ photo: PhotoItem, previews: ReaderComposition) -> ViewerReadiness {
-    switch photo.format.viewer {
+    switch photo.viewer {
     case .page, .image, .pdf: .afterDrawing
     case .video: .afterWait
     }
@@ -661,7 +661,7 @@ private struct MediaStage: View {
   private var mediaSize: CGSize? {
     if let loadedSize, loadedSize.id == (store.originalPreview ?? photo).contentID { return loadedSize.size }
     // While the next image loads, the stage keeps the shape of the one still on show, and changes with it (Task 119).
-    if let loadedSize, photo.format.isImage { return loadedSize.size }
+    if let loadedSize, photo.isImage { return loadedSize.size }
     guard let value = store.metadata.identity.first(where: { $0.label == "Dimensions" })?.value else { return nil }
     let parts = value.components(separatedBy: " × ").compactMap { Double($0.trimmingCharacters(in: .whitespaces)) }
     return parts.count == 2 && parts[0] > 0 && parts[1] > 0 ? CGSize(width: parts[0], height: parts[1]) : nil
@@ -682,7 +682,7 @@ private struct MediaStage: View {
             Button("Retry", action: store.refresh).buttonStyle(FilledButtonStyle())
           }
         } else {
-          switch photo.format.viewer {
+          switch photo.viewer {
           case .video:
             VideoStage(photo: photo, playback: store.playback, store: store)
           case .image:
@@ -705,7 +705,7 @@ private struct MediaStage: View {
         guard viewerFocused, press.modifiers.isEmpty else { return .ignored }
         switch press.key {
         case .space:
-          guard photo.format.isVideo else { return .ignored }
+          guard photo.isVideo else { return .ignored }
           store.togglePlayback()
         case .return: return .ignored
         case .escape: store.escape()
@@ -717,7 +717,7 @@ private struct MediaStage: View {
         return .handled
       }
       // Only clicks on the image/background claim the viewer; AVKit retains its controls.
-      .onTapGesture { if !photo.format.isVideo { viewerFocused = true } }
+      .onTapGesture { if !photo.isVideo { viewerFocused = true } }
       .onAppear { if mayTakeFocus { viewerFocused = true } }
       .onChange(of: photo.id) { _, _ in if mayTakeFocus { viewerFocused = true } }
       if showsRail { DetailsRail(photo: photo, store: store).transition(.opacity) }
@@ -935,7 +935,7 @@ extension ReaderComposition {
 
   /// A page's reading progress in the top row. A PDF in its viewer has none; with PDF off it is another file, as before.
   func showsReadingProgress(_ photo: PhotoItem) -> Bool {
-    switch photo.format.viewer {
+    switch photo.viewer {
     case .page: true
     case .pdf: !showsPDF(photo)
     case .image, .video: false
@@ -944,7 +944,7 @@ extension ReaderComposition {
 
   /// The Comments button in the top row: a page, and a PDF while PDF is off in Settings.
   func showsCommentsButton(_ photo: PhotoItem) -> Bool {
-    switch photo.format.viewer {
+    switch photo.viewer {
     case .page: true
     case .pdf: !showsPDF(photo)
     case .image, .video: false
@@ -953,7 +953,7 @@ extension ReaderComposition {
 
   /// Back and Forward within a page in More: a page, and a PDF while PDF is off in Settings.
   func showsPageHistory(_ photo: PhotoItem) -> Bool {
-    switch photo.format.viewer {
+    switch photo.viewer {
     case .page: true
     case .pdf: !showsPDF(photo)
     case .image, .video: false

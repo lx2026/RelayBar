@@ -3,6 +3,7 @@ import Composition
 import OSLog
 import ReaderViews
 import ReaderKit
+import ReaderCore
 import SwiftData
 import SwiftUI
 
@@ -191,11 +192,12 @@ final class ReaderSession {
     let menus: ReaderMenus
     private let shutdown: ReaderShutdown
 
-    /// `settings` are the app's for its whole run; `connector` reaches the remote files RelayBar offers.
-    init(mount: ReaderFeatureMount, storage: ReaderStorage, settings: ReaderSettings,
+    /// `settings` are the app's for its whole run; `connector` reaches the remote files RelayBar offers; `plugins` are
+    /// the reader plugins the app mounts.
+    init(mount: ReaderFeatureMount, plugins: [ReaderPlugin], storage: ReaderStorage, settings: ReaderSettings,
          connector: @escaping ReaderRemoteLink.Connector) throws {
         container = try storage.openCatalog()
-        composition = ReaderComposition(mount: mount, connector: connector, settings: settings)
+        composition = ReaderComposition(mount: mount, plugins: plugins, connector: connector, settings: settings)
         store = LibraryStore(defaults: storage.defaults, previews: composition)
         menus = ReaderMenus(store: store)
         shutdown = ReaderShutdown(store: store, deadline: storage.shutdownDeadline)

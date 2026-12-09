@@ -6,7 +6,7 @@ import ImageIO
 public enum ImageMetadataReader {
   /// A page's or a PDF's details are its kind and size only; an image's and a video's are read from the file.
   static func readsFileFactsOnly(_ photo: PhotoItem) -> Bool {
-    switch photo.format.viewer {
+    switch photo.viewer {
     case .page, .pdf: true
     case .image, .video: false
     }
@@ -21,7 +21,7 @@ public enum ImageMetadataReader {
     }
     if let remote = photo.remote {
       guard let remoteClient else { return ImageMetadata() }
-      if photo.format.isVideo {
+      if photo.isVideo {
         var result: ImageMetadata
         if let local = await remoteClient.cachedMedia(photo) {
           result = await readEmbedded(photo: local, videoMetadata: videoMetadata)
@@ -98,7 +98,7 @@ public enum ImageMetadataReader {
   }
 
   private static func readEmbedded(photo: PhotoItem, videoMetadata: VideoMetadataReader) async -> ImageMetadata {
-    if photo.format.isVideo {
+    if photo.isVideo {
       let video = await videoMetadata.info(for: photo)
       var rows = identityRows(for: photo, dimensions: nil)
       if let duration = video.durationLabel { rows.append(MetadataRow(label: "Duration", value: duration)) }

@@ -56,7 +56,7 @@ extension RelayRemoteClient: RemoteReviewServing {
       let modified = ChangeTracking.parse(entry.modified)
       var photo = PhotoItem(id: FavoriteRecord.makeKey(rootID: rootID, relativePath: path), rootID: rootID,
         url: Self.remoteURL(source: library.source.id, path: path), relativePath: path, folderRelativePath: folder,
-        name: entry.name, format: .browsing(pathExtension: (entry.name as NSString).pathExtension),
+        name: entry.name, kind: kinds.facts(forName: entry.name),
         fileSize: entry.size, createdAt: nil, modifiedAt: modified, fileIdentifier: nil)
       // Opening lists the parent. A thumbnail requested before then uses the usual fingerprint-checked listing renewal.
       photo.remote = RemoteAssetReference(source: library.source, listingID: library.id, entry: entry)

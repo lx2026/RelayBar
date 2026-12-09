@@ -1,4 +1,5 @@
 import Foundation
+import ReaderCore
 import PreviewSupport
 
 /// One file a library search found.
@@ -49,7 +50,7 @@ public struct SearchProgress: Equatable, Sendable {
   /// Text matches, newest first; they come after every name match.
   public var textHits: [SearchHit] = [] { didSet { formatCounts = nil } }
   /// Local matching maintains these totals as hits arrive. A provider replacing either list invalidates them.
-  var formatCounts: [PhotoFormat: Int]?
+  var formatCounts: [KindFacts: Int]?
   /// Files whose names, and text where search reads it, have been looked at.
   public var covered = 0
   /// Files the library is known to hold now.
