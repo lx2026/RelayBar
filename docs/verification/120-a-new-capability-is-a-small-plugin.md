@@ -530,6 +530,224 @@ Unproven: the installed app, the interface check, a device or simulator on scree
 click, key or window, including a person's view of mobile's first paint of a host's folder, Recent list and iPad
 columns, a host plugin's refused entry on the Plugins screen, and the reader's message for a failed host node.
 
+## Items 1 and 2: third round of review fixes
+
+Branch `fix/kernel-review-3`, from `fix/kernel-review-2` at `d41050c`. The third review (K1 to K10) read the code and
+ran nothing; each finding is listed with what was found, what changed and the test that holds it. Commits: `d0abfeb`
+(K10), `25dea13` (K5), `9057c38` (K9), `11db20d` (K1 report), `47b39e4` (K2), `8f12231` (K1(a), K3, K6 and K7 on
+mobile), `47fa4b2` (K6 on the Mac), `257d333` (K4), `b591ecb` (K8), and this record with the system specs.
+
+### Where a premise was not quite so
+
+- **K6 on the Mac.** `PhotoFormat`'s members that read the built-in catalog (`definition`, `facts`, `viewer`,
+  `init?(pathExtension:)`, `browsing`) had no production caller at `8e6d4d5` or before this change; only tests used
+  them. Every row, chip, word, icon and viewer a person sees on the Mac already came from the file's `facts`, made by
+  the catalog of the mounted plugins. They are now test-only. The Details pane's Type row and a folder row's spoken
+  name use `PhotoFormat`'s name, which is "File" for every kind outside its closed list, Notebook and Table included,
+  as at `8e6d4d5`; a new plugin's kind shows the same, and that stays, since no visible change was ruled.
+- **K8, rows before the reader's tree.** See K8 below: the first value is as the review feared, but no row can be
+  drawn from it.
+
+### What a plugin does, and what the Plugins screens say (K1, K3)
+
+- **K1(a), a failed node and the effects that need no loading.** Found: a plugin's declarations count while it is
+  placed and on, whatever its nodes do; at `8e6d4d5` Data Saver also held transfers back, titles and the index while
+  its node had failed, and the pinned list came from saved preferences. Changed: nothing about Data Saver; the
+  mobile pinned list and Pin/Unpin read `Preferences.places(for:)` (Pinned Places' saved data, as at `8e6d4d5`),
+  shown only where a plugin declares `PinsPlaces`; the node no longer gives the list. Tests:
+  `pinnedPlacesAreRightOnTheFirstPaint` (mobile: right while nothing of the host has loaded).
+- **K1(b), the report.** Changed: `PluginComposer.report(of:)` (`CompositionUI/PluginReport.swift`) gives, per
+  plugin, each place it is placed (realm, on, mounted), what it declares in force there
+  (`PlaceDeclarations.inEffect(of:)`, the same values behaviour reads) and each node's state, word, reason and
+  Retry, with each offer and its number of readers, all from the runtime's placements and graph. The Mac window's
+  status line and the mobile list's row add "Still in effect: …" to a failed or stuck node's reason
+  (`troubleMessage`, `stillInEffect`). Tests: `testAFailedNodeIsReportedBesideWhatItsPluginStillHasInEffect`,
+  `testARunningPluginIsReportedInEffectWithoutAFailure` (kernel), `testAPluginWhoseNodeFailedIsReportedWithWhatItStillDoes`
+  (RelayBar: a test plugin declaring comments, whose node fails, with Comments off: reported failed with Retry and
+  "Still in effect: Offers comments", and the reader offers comments from its declaration),
+  `aPluginWhoseNodeFailedIsReportedWithWhatItStillDoes` (mobile: a test plugin declaring Saves data, whose node
+  fails, with Data Saver off: reported failed with "Still in effect: Saves data", and the host saves data and fetches
+  no thumbnails on a costly network).
+- **K3, flags for one plugin.** Changed: `SavesData`, `PinsPlaces`, `PinsWebsites`, `IndexesFiles`,
+  `ReachesOtherMachines` and `Pages` are documented as capabilities any plugin may declare and describe their
+  values in words. Each mobile plugin is a `MobilePlugin` in its own file (`TransferPolicy.swift`, `Registries.swift`,
+  `ServiceAddress.swift`, `ServiceLabels.swift`, `ServiceApproval.swift`, `FileSearch.swift`, `FilePlugins.swift`,
+  `HTMLPreview.swift`, `CompositionTree.swift` for the reader extensions' plugins) with its descriptor, declarations,
+  nodes and fallback; the tree only lists where each goes, in the same order, and mounts `addedPlugins` (tests).
+  `composition.md` now says no such key is added for one plugin. Test: `aCapabilityDeclaredByAnyPluginIsReadFromThatPlugin`
+  (mobile: with the app's own six plugins off, a test-only plugin declaring the capabilities gets transfers held
+  back, pinning, pinned websites, the index, other machines and the log page, and the report names it as the plugin
+  in effect for each). On the Mac the reader's keys (`Comments`, `Kinds`, `KindAdditions`, `Rendered`) were already
+  read from any plugin; the RelayBar report test declares `Comments` from a test plugin.
+
+### What the Plugins screens list (K2)
+
+- **K2, an offer nothing reads.** Found: the Mac's More Image Formats node offered `MoreImageFormats`, which nothing
+  read; the new test found one more, the app-wide Paper Appearance node's `PaperSurface`, which nothing reads in
+  either app (mobile reads it in a host's realm, from the host's node). Changed: More Image Formats' node only checks
+  that the catalog holds the addition its plugin declares (as on mobile) and the key is gone; the app-wide Paper
+  Appearance node is `PaperPaletteFeature`, which applies the palette and offers nothing; the host node still offers
+  `PaperSurface`. The map now shows `remote/preview.more-images` running rather than waiting for `MediaSource`.
+  Tests: `testEveryOfferAPluginIsListedWithHasAReader` (RelayBar, every plugin on, the reader mounted with its
+  host's realm) and `everyOfferAPluginIsListedWithHasAReader` (mobile), both through `OfferReaders` in
+  `CompositionFixtures`, which also proves it catches the former `MoreImageFormats` offer.
+
+### The plugin-name scan (K4)
+
+- Found: holders matched by a fixed list of type names, static constants skipped, extents guessed from indentation,
+  `Preferences` allowed whole, Swift files only. Changed (`PluginNameScan`, `SwiftOutline` in `CompositionFixtures`):
+  ids, former ids and titles come from each app's real list (`RelayPlugins.all`, `MobileComposition.plugins`, the
+  shared descriptors); a `PluginDescriptor(` anywhere is a hit; constants holding a plugin are found by following
+  values until nothing new is found, any type, static or not, by name, `Type.member`, bare or through `Self` inside
+  their type (a parameter of the same name excepted); a value only read from a plugin (`plugin.id`, a method's
+  answer, a function's answer) is not followed, unless it is a value's own `id:`; allowances are `File:Type.member`,
+  with extents found by brackets; property lists and text resources are read (the mobile `Info.plist`, RelayBar's
+  packaging `Info.plist`); the shared sources are scanned again with each app's names. `PluginChoiceReadsTests` in
+  both apps use the same places, and mobile allows `Preferences.hostPlugins`, `.enabled`, `.set`, `.forget`,
+  `.CodingKeys`, `.init` one by one. Self-tests, each a sample source string: `aDescriptorHeldInAnyTypeIsFoundWhereverItIsUsed`
+  (`enum X { static let p = PluginDescriptor(…) }` used as `X.p` and `X . p`, held in a struct and a tuple),
+  `aListOfSiblingPluginsIsFoundWhereverItIsUsed`, `indentationDoesNotMoveAHitIntoAnAllowedDeclaration`,
+  `aComputedPropertyOfAnAllowedTypeIsItsOwnPlace`, `aChoiceReadInANewPropertyOfTheDocumentIsReported`,
+  `anIdInAPropertyListIsFound`, `theNameScanFindsEachWayAPluginIsNamed`. The scan found the K6 reads below.
+  Not followed: a constant held as an instance property and reached through an instance (`self.x`, `value.x`).
+
+### Search memory, tests, parity (K5, K9, K10)
+
+- **K5, a large PNG mapped on a share.** Changed: a PNG over 32 MiB is mapped only on a local, fixed volume (`statfs`
+  says `MNT_LOCAL` and not `MNT_REMOVABLE`, as `mappedIfSafe` decided); elsewhere it is read into memory of its own.
+  The identity check after reading stays. Tests: `testAPNGOverThirtyTwoMebibytesOnAShareIsReadNotMapped`,
+  `testOnlyALocalFixedVolumeIsMapped`.
+- **K9, a 30 ms pause.** Changed: the index counts the listings waiting for foreground traffic (`yielding`), and the
+  test holds its page until that count is above zero. Test: `listingYieldsToForegroundPage`.
+- **K10, an owed row matched loosely.** Changed: a row is owed only when its direction links a spec file that exists
+  directly in `docs/task-specs/`. Test: `test_only_a_linked_active_task_spec_makes_a_row_owed`.
+
+### The catalog of the mounted plugins (K6, K7)
+
+- **K6.** Found: mobile `ReadDocument`'s kind, `Format`'s title, viewer, offline limit and descriptor, Log Follow's
+  test and the saved-document path read the built-in catalog. Changed: each takes the catalog of the mounted reader
+  plugins (`kinds`); an asset's image limit is the image viewer's own. The catalogs of the built-in extensions alone
+  moved into each app's tests (`BuiltInCatalog.swift`). Tests: `aFormatReadsTheCatalogOfTheMountedPlugins` (mobile:
+  a test-only plugin's text extension opens as text with the mounted catalog's facts, and Log Follow follows it),
+  the extended `testAFileOfATestOnlyPluginsKindIsListedAsThatKind` (RelayBar); both fail on production code that
+  builds or reads a catalog of the built-in extensions alone.
+- **K7, thumbnails before Data Saver loads.** Changed: a host's thumbnail limit is read from `SavesData` and the
+  network from the first paint (`TransferPolicy.thumbnailLimit(savesData:costly:)`); the node's value, once loaded,
+  is the same. A small improvement a person could notice, recorded in `mobile-app.md`. Test:
+  `theThumbnailLimitFollowsDataSaverFromTheFirstPaint`.
+
+### Facts established (K8)
+
+- **Rows before the reader's tree, on the Mac.** `activeAdditionChanges` reads RelayBar's runtime placements; while
+  RelayBar's own plugins are placed and the reader's are not, its first value has no More Image Formats although the
+  plugin is on. No row is drawn from it: a folder is listed only after the reader starts, and starting places its
+  tree first, so a GIF is never shown as another file. Test: `testAMoreImageFormatsFileIsNeverListedAsAnotherFileBeforeTheReaderIsPlaced`.
+- **Row icons on mobile.** For every extension in the golden record, with every addition and with none,
+  `facts.listGlyph` is the icon the old `FileKind.glyph` gave (at `8e6d4d5` a row drew `listGlyph` once the host's
+  reader loaded and `FileKind.glyph` before). Test: `theRowIconIsTheOldGlyphForEveryRecordedExtension`.
+
+### What a person could notice
+
+- On mobile, on a costly network with Data Saver on, a folder no longer starts thumbnail fetches before Data Saver's
+  node has loaded (K7).
+- On both Plugins screens, a failed or stuck node's reason is followed by "Still in effect: …" when its plugin still
+  declares something (K1(b)).
+- On the Mac's map, `preview.more-images` (on a host) runs instead of waiting, and offers nothing; the app-wide
+  `paper-appearance` node offers nothing (K2).
+
+### Checks run
+
+- `./scripts/test.sh all`, exit 0, no unexpected failures: CompositionTests 164 (2 skipped), DocumentReviewTests 51,
+  MarkdownRenderingTests 59 (2 skipped), ReaderCoreTests 9, RelayBar's ReaderKitTests 515 (17 skipped) and
+  RelayBarTests 438 (38 skipped), the mobile package's 152 and 48 Swift tests and 6 XCTest cases. Each app has
+  exactly one expected failure, the test-only plugin's own viewer (`TestPluginMountTests`, stage step 2). Both golden
+  records are unchanged from `8e6d4d5` and their tests passed; the saved-data tests (build 44's files) passed.
+- `./scripts/test.sh parity`, exit 0: 2 definitions outside AppComposition, 36/36 fixture cases, 62 rows, 0 to fix.
+- RelayBar Release build (`CODE_SIGNING_ALLOWED=NO`) and the mobile app for the iOS Simulator SDK: both succeeded.
+- `git diff --check` clean.
+
+Not exercised in a running app: nothing was launched or installed and no live host was used. The "Still in effect"
+line on either Plugins screen, the map's changed edges and the mobile thumbnails on a costly network are proven by
+tests only, not seen on screen.
+
+## Item 3: one Plugins screen
+
+Branch `feat/one-plugins-screen`, from `fix/kernel-review-2` at `d41050c`.
+
+### What was there
+
+Before this item there were four screen files: the Mac window `PluginComposerView.swift` (222 lines), and mobile's `MobilePluginsList.swift` (190), `MobilePluginsWorkspace.swift` (143) and `MobilePluginDetail.swift` (130). Both apps also kept a hand-written list of plugins passed to the composer (`plugins:`). The table lists every element and behaviour of each screen. Line numbers are those files at `d41050c`: `CV` is `PluginComposerView.swift`, `ML` `MobilePluginsList.swift`, `MW` `MobilePluginsWorkspace.swift` and `MD` `MobilePluginDetail.swift`. A tick means the one screen has the element in every app that has that surface, as of this item.
+
+| Element or behaviour | Mac window | iPhone | iPad | One screen |
+| --- | --- | --- | --- | --- |
+| Heading "Plugins" with each app's sentence | CV 44–49 | ML 36–41 | ML 36–41 | ✓ `PluginsList`, words per layout, unchanged |
+| Row: symbol, title, summary, switch | CV 73–112 | ML 70–117 | ML 70–117 (summary only on the iPhone, ML 106–108) | ✓ the same per layout |
+| Status line per row ("Running on host", "Off for host only", "Failed · reason") | – | ML 119–132 | ML 119–132 | ✓ all three; Mac gains it |
+| Mark and Retry on a row whose feature failed | CV 98–110 (reason only, "Failed: reason") | – | – | ✓ all three; wording now "Failed · reason" (one status line for both) |
+| Groups under section titles | – | ML 46–58 | ML 46–58 | ✓ all three, from each descriptor's `group`; Mac gains them |
+| Storage error at the top | CV 60–63 | ML 43–45 | ML 43–45 | ✓ with the failed mark |
+| Show on Map (tap on icon, title, summary; accessibility action) | CV 117–130 | – (stack opens the page) | MW 25–30 | ✓ window and columns |
+| Row opens the plugin's page | – | ML 83–88 | via inspector | ✓ stack; beside a map when the plugin has no feature on it |
+| Selected plugin's row highlighted | – | – | ML 74, 95–97 | ✓ window and columns; Mac gains it |
+| Combined accessibility label (title, On/Off, source, summary, status) | CV 116 (title only) | ML 89 | ML 89 | ✓ all three |
+| Switch reverts and shows a message when storing fails | CV 93–97 | ML 135–162 | ML 135–162 | ✓ `PluginSwitch`, system Toggle in the window |
+| Map scrolling both ways, scroll to selection | CV 159–189 | – | MW 125–141 | ✓ |
+| Tap beside the features clears the selection | CV 173 | – | – | ✓ iPad gains it |
+| Legend: five states | CV 191–198 | – | MW 90–95 | ✓ |
+| Legend: "Plugin" | – | – | MW 92–95 | ✓ Mac gains it |
+| Host filter ("All hosts", each host) | – (no hosts) | – | MW 35–40, 97–110 | ✓ where the app keeps a choice per host |
+| Inspector: id, phase, reason, Retry, needs, offers, consumers, also unloads | CV 202–221 | – | MW 51–64 | ✓ `FeatureInspector` |
+| Inspector: "Plugin" link opening the page in a sheet with Done | – | – | MW 55–57, 75–80 | ✓ Mac gains it (sheet 460×560 minimum) |
+| Inspector: host realm named by its host | – | – | MW 84–89 | ✓ |
+| Selectable id and reason | CV 208 | MD 51–69 | MW 51–64 | ✓ |
+| Window sizes 900×540 minimum, columns 248 and 220 | CV 17–32 | – | – | ✓ unchanged |
+| iPad column widths min(320, 27%) and min(270, 23%) | – | – | MW 32, 66 | ✓ unchanged |
+| Layout switch at 760 points | – | `SettingsScreen.swift` 40–48 | same | ✓ `PluginsLayout.touch` |
+| Plugin page: title, switch, summary, status app-wide and per host with Retry | – | MD 37–72 | MD 37–72 | ✓ `PluginDetail`; Mac reaches it from the inspector |
+| Plugin page: choice per host (Inherit, On, Off) with state and source | – | MD 80–108 | MD 80–108 | ✓ where the app keeps host choices |
+| Plugin page: app supplement (allowed destinations) | – | MD 5–19 | MD 5–19 | ✓ `pluginDetailSupplement` |
+| Plugin page: needs, offers, what turning it off unloads | – | MD 72 | MD 72 | ✓ |
+| Search or filtering of the list | – | – | – | none existed on any screen; none added |
+
+### What changed
+
+- One screen: `CompositionUI/PluginsWorkspace.swift` (`PluginsWorkspace`, `PluginsLayout`, the map and columns), `PluginsList.swift` (list, row, status line, switch, section title) and `PluginDetail.swift` (renamed from `MobilePluginDetail.swift`). `PluginComposerView.swift`, `MobilePluginsList.swift` and `MobilePluginsWorkspace.swift` are removed. The Mac window hosts `PluginsWorkspace(layout: .window)`; mobile Settings hosts `PluginsWorkspace(layout: .touch)`; the mobile gallery uses `.stack` and `.columns`.
+- The composer keeps no list of plugins. Its `plugins` and `groups` come from the placements the tree declares and the runtime reports; `plugins:` is gone from every initializer. RelayBar reads the reader's placements without running the reader (`ReaderComposition.declaredPlacements`), and a test holds them equal to the running reader's.
+- A plugin in either app's plugins input that runs features is placed with its declarations at each place (`[ReaderPlugin].placedFeatures`), so the screen shows it with no screen change.
+- Order: rows now follow the tree's order of placement, regrouped by each plugin's group. On the Mac the groups are Network, Appearance, Pages, Previews; on mobile Appearance, Previews, Files, Pages, Network, where before mobile followed its own hand-written order (Previews, Pages, Network, Files, Appearance).
+- Wording: the Mac's trouble line read "Failed: reason" and now reads "Failed · reason", mobile's form, because one status line serves both. No other label changed.
+- The plugin-name scan lost the allowance `ReaderKit/Services/ReaderComposition.swift:nodes`, which no longer matched anything; no allowance was added.
+
+Production lines: the four screen files held 685 lines and the three that replace them hold 705. Across the files this item touched (all of `CompositionUI`, `ReaderComposition.swift`, `RelayBarComposition.swift`, `RelayPlugins.swift`, `ReaderExtension.swift`, mobile `SettingsScreen.swift`, `CompositionTree.swift` and `MobileGallery.swift`) the count went from 4,986 to 5,068: the declared reader placements add 39 lines and each app gains what the other had.
+
+### Acceptance tests
+
+- `RelayBarTests/PluginsScreenTests`: before the reader runs the screen lists RelayBar's and the reader's plugins in tree order and in their groups; every node the map marks as a plugin's is one the runtime stamped with it (owner, members, what a switch changes, Show on Map); the reader's declared placements equal the running reader's.
+- `ReaderKitTests/PluginsScreenTestPluginTests`: the test-only plugin, mounted through `ReaderComposition(plugins:)`, is listed under "Tests" before the reader runs, is stamped at the root and in the remote realm once it runs, offers `TypingFields`, reads "Running" and can be shown on the map; no production or `CompositionUI` file names it.
+- Mobile `PluginMapTests`: the same stamp check for every plugin with the demo host, and the test-only plugin mounted through `MobileComposition(readerPlugins:)` is listed with its offers and "Running on" the host.
+- The shared `MobilePluginTests`, `RealmPluginTests`, `KernelReviewTests` and `ComposerSnapshotTests` use the composer without `plugins:`.
+
+### Pictures
+
+Before (`d41050c`) and after, off screen, light and dark, are in `assets/120-item3/`: the shared composer and workspace boards (window, iPad columns, iPhone list and page, a failed plugin with its reason, legend, per-host choices), RelayBar's Plugins window boards, and mobile's Plugins, PluginDetail, PadPlugins and Settings boards. What each pair shows:
+
+- Mac window: groups and section titles, a status line under each row, the selected plugin's row highlighted, "Plugin" in the legend and in the inspector. Intended parity.
+- Mac and iPad failed plugin: the row shows the failed mark, "Failed · reason" and Retry. Intended parity (Mac wording as above).
+- Shared iPad board of the failed plugin: the fixture's groups are now the descriptors' own ("Search", "Library") instead of a group the test passed by hand, and the host filter is gone because that fixture keeps no choice per host. Intended: the filter is shown where an app keeps a choice per host, which mobile always does (PadPlugins still shows it).
+- Mobile Plugins and PadPlugins: the same rows, switches and statuses in the new order. Intended, follows from the rule that no list is kept by hand; the owner may prefer another order (open question).
+- Mobile Settings: only the demo's freshly generated key differs.
+- Plugin page boards: identical.
+
+### Checks
+
+- `./scripts/test.sh all`: exit 0, warnings as errors. Script tests 21; shared package 439 (38 skipped by switch); RelayBar 513 (17 skipped); mobile 141 in Swift Testing. The only expected failure in RelayBar is `TestPluginMountTests.testAFileOfATestOnlyPluginsKindIsListedAsThatKind` (the test-only plugin's viewer); the only known issue in mobile is `aTestOnlyPluginMountedThroughThePluginsInputListsItsKind` (the same). Both `ViewerAnswersGoldenTests` pass and neither `Tests/Golden/viewer-answers.jsonl` changed.
+- `./scripts/test.sh parity`: exit 0; 2 definitions outside `AppComposition`, 36/36 fixture cases, 62 ledger rows, 0 to fix.
+- `PluginNameScanTests` and `PluginChoiceReadsTests` pass in both apps with no allowance added. The preference-document tests (`testAPreferenceDocumentOfTodaysShapeLoadsWithEverySwitchWhereItWas` and mobile's saved-choice tests) pass unchanged: choices, per host on mobile, save and load as before.
+- RelayBar Release build (`xcodebuild … -configuration Release … CODE_SIGNING_ALLOWED=NO build`) and the mobile build for the iOS Simulator SDK: both succeeded.
+- `git diff --check`: clean.
+
+Unproven, because nothing here ran in a running app: a real click or tap on a row, switch, Retry, the inspector's "Plugin" link and the sheet it opens on the Mac, the host filter and host choices on a device, the tap that clears the selection on touch, keyboard use in the Mac window, and VoiceOver in either app. The pictures are drawn off screen; the installed app was not built, installed or checked with `--check-interface` in this item.
+
 ## Work item 5, first part: golden answers, ReaderCore and the built-in kinds
 
 Branch `feat/reader-core`, from `1f25eb1`. Built from the ReaderCore design's sections 1 and 3 (steps 0 and 1) and its
@@ -940,143 +1158,3 @@ The shared copies are longer than either app's because they carry both apps' rul
 Not exercised in a running app: nothing was launched or installed and no live host was used. The find bar, the
 pages, the scheme's answers and the website labels on screen in either app are unproven for this piece; the mobile app
 was built, not run.
-
-## Items 1 and 2: third round of review fixes
-
-Branch `fix/kernel-review-3`, from `fix/kernel-review-2` at `d41050c`. The third review (K1 to K10) read the code and
-ran nothing; each finding is listed with what was found, what changed and the test that holds it. Commits: `d0abfeb`
-(K10), `25dea13` (K5), `9057c38` (K9), `11db20d` (K1 report), `47b39e4` (K2), `8f12231` (K1(a), K3, K6 and K7 on
-mobile), `47fa4b2` (K6 on the Mac), `257d333` (K4), `b591ecb` (K8), and this record with the system specs.
-
-### Where a premise was not quite so
-
-- **K6 on the Mac.** `PhotoFormat`'s members that read the built-in catalog (`definition`, `facts`, `viewer`,
-  `init?(pathExtension:)`, `browsing`) had no production caller at `8e6d4d5` or before this change; only tests used
-  them. Every row, chip, word, icon and viewer a person sees on the Mac already came from the file's `facts`, made by
-  the catalog of the mounted plugins. They are now test-only. The Details pane's Type row and a folder row's spoken
-  name use `PhotoFormat`'s name, which is "File" for every kind outside its closed list, Notebook and Table included,
-  as at `8e6d4d5`; a new plugin's kind shows the same, and that stays, since no visible change was ruled.
-- **K8, rows before the reader's tree.** See K8 below: the first value is as the review feared, but no row can be
-  drawn from it.
-
-### What a plugin does, and what the Plugins screens say (K1, K3)
-
-- **K1(a), a failed node and the effects that need no loading.** Found: a plugin's declarations count while it is
-  placed and on, whatever its nodes do; at `8e6d4d5` Data Saver also held transfers back, titles and the index while
-  its node had failed, and the pinned list came from saved preferences. Changed: nothing about Data Saver; the
-  mobile pinned list and Pin/Unpin read `Preferences.places(for:)` (Pinned Places' saved data, as at `8e6d4d5`),
-  shown only where a plugin declares `PinsPlaces`; the node no longer gives the list. Tests:
-  `pinnedPlacesAreRightOnTheFirstPaint` (mobile: right while nothing of the host has loaded).
-- **K1(b), the report.** Changed: `PluginComposer.report(of:)` (`CompositionUI/PluginReport.swift`) gives, per
-  plugin, each place it is placed (realm, on, mounted), what it declares in force there
-  (`PlaceDeclarations.inEffect(of:)`, the same values behaviour reads) and each node's state, word, reason and
-  Retry, with each offer and its number of readers, all from the runtime's placements and graph. The Mac window's
-  status line and the mobile list's row add "Still in effect: …" to a failed or stuck node's reason
-  (`troubleMessage`, `stillInEffect`). Tests: `testAFailedNodeIsReportedBesideWhatItsPluginStillHasInEffect`,
-  `testARunningPluginIsReportedInEffectWithoutAFailure` (kernel), `testAPluginWhoseNodeFailedIsReportedWithWhatItStillDoes`
-  (RelayBar: a test plugin declaring comments, whose node fails, with Comments off: reported failed with Retry and
-  "Still in effect: Offers comments", and the reader offers comments from its declaration),
-  `aPluginWhoseNodeFailedIsReportedWithWhatItStillDoes` (mobile: a test plugin declaring Saves data, whose node
-  fails, with Data Saver off: reported failed with "Still in effect: Saves data", and the host saves data and fetches
-  no thumbnails on a costly network).
-- **K3, flags for one plugin.** Changed: `SavesData`, `PinsPlaces`, `PinsWebsites`, `IndexesFiles`,
-  `ReachesOtherMachines` and `Pages` are documented as capabilities any plugin may declare and describe their
-  values in words. Each mobile plugin is a `MobilePlugin` in its own file (`TransferPolicy.swift`, `Registries.swift`,
-  `ServiceAddress.swift`, `ServiceLabels.swift`, `ServiceApproval.swift`, `FileSearch.swift`, `FilePlugins.swift`,
-  `HTMLPreview.swift`, `CompositionTree.swift` for the reader extensions' plugins) with its descriptor, declarations,
-  nodes and fallback; the tree only lists where each goes, in the same order, and mounts `addedPlugins` (tests).
-  `composition.md` now says no such key is added for one plugin. Test: `aCapabilityDeclaredByAnyPluginIsReadFromThatPlugin`
-  (mobile: with the app's own six plugins off, a test-only plugin declaring the capabilities gets transfers held
-  back, pinning, pinned websites, the index, other machines and the log page, and the report names it as the plugin
-  in effect for each). On the Mac the reader's keys (`Comments`, `Kinds`, `KindAdditions`, `Rendered`) were already
-  read from any plugin; the RelayBar report test declares `Comments` from a test plugin.
-
-### What the Plugins screens list (K2)
-
-- **K2, an offer nothing reads.** Found: the Mac's More Image Formats node offered `MoreImageFormats`, which nothing
-  read; the new test found one more, the app-wide Paper Appearance node's `PaperSurface`, which nothing reads in
-  either app (mobile reads it in a host's realm, from the host's node). Changed: More Image Formats' node only checks
-  that the catalog holds the addition its plugin declares (as on mobile) and the key is gone; the app-wide Paper
-  Appearance node is `PaperPaletteFeature`, which applies the palette and offers nothing; the host node still offers
-  `PaperSurface`. The map now shows `remote/preview.more-images` running rather than waiting for `MediaSource`.
-  Tests: `testEveryOfferAPluginIsListedWithHasAReader` (RelayBar, every plugin on, the reader mounted with its
-  host's realm) and `everyOfferAPluginIsListedWithHasAReader` (mobile), both through `OfferReaders` in
-  `CompositionFixtures`, which also proves it catches the former `MoreImageFormats` offer.
-
-### The plugin-name scan (K4)
-
-- Found: holders matched by a fixed list of type names, static constants skipped, extents guessed from indentation,
-  `Preferences` allowed whole, Swift files only. Changed (`PluginNameScan`, `SwiftOutline` in `CompositionFixtures`):
-  ids, former ids and titles come from each app's real list (`RelayPlugins.all`, `MobileComposition.plugins`, the
-  shared descriptors); a `PluginDescriptor(` anywhere is a hit; constants holding a plugin are found by following
-  values until nothing new is found, any type, static or not, by name, `Type.member`, bare or through `Self` inside
-  their type (a parameter of the same name excepted); a value only read from a plugin (`plugin.id`, a method's
-  answer, a function's answer) is not followed, unless it is a value's own `id:`; allowances are `File:Type.member`,
-  with extents found by brackets; property lists and text resources are read (the mobile `Info.plist`, RelayBar's
-  packaging `Info.plist`); the shared sources are scanned again with each app's names. `PluginChoiceReadsTests` in
-  both apps use the same places, and mobile allows `Preferences.hostPlugins`, `.enabled`, `.set`, `.forget`,
-  `.CodingKeys`, `.init` one by one. Self-tests, each a sample source string: `aDescriptorHeldInAnyTypeIsFoundWhereverItIsUsed`
-  (`enum X { static let p = PluginDescriptor(…) }` used as `X.p` and `X . p`, held in a struct and a tuple),
-  `aListOfSiblingPluginsIsFoundWhereverItIsUsed`, `indentationDoesNotMoveAHitIntoAnAllowedDeclaration`,
-  `aComputedPropertyOfAnAllowedTypeIsItsOwnPlace`, `aChoiceReadInANewPropertyOfTheDocumentIsReported`,
-  `anIdInAPropertyListIsFound`, `theNameScanFindsEachWayAPluginIsNamed`. The scan found the K6 reads below.
-  Not followed: a constant held as an instance property and reached through an instance (`self.x`, `value.x`).
-
-### Search memory, tests, parity (K5, K9, K10)
-
-- **K5, a large PNG mapped on a share.** Changed: a PNG over 32 MiB is mapped only on a local, fixed volume (`statfs`
-  says `MNT_LOCAL` and not `MNT_REMOVABLE`, as `mappedIfSafe` decided); elsewhere it is read into memory of its own.
-  The identity check after reading stays. Tests: `testAPNGOverThirtyTwoMebibytesOnAShareIsReadNotMapped`,
-  `testOnlyALocalFixedVolumeIsMapped`.
-- **K9, a 30 ms pause.** Changed: the index counts the listings waiting for foreground traffic (`yielding`), and the
-  test holds its page until that count is above zero. Test: `listingYieldsToForegroundPage`.
-- **K10, an owed row matched loosely.** Changed: a row is owed only when its direction links a spec file that exists
-  directly in `docs/task-specs/`. Test: `test_only_a_linked_active_task_spec_makes_a_row_owed`.
-
-### The catalog of the mounted plugins (K6, K7)
-
-- **K6.** Found: mobile `ReadDocument`'s kind, `Format`'s title, viewer, offline limit and descriptor, Log Follow's
-  test and the saved-document path read the built-in catalog. Changed: each takes the catalog of the mounted reader
-  plugins (`kinds`); an asset's image limit is the image viewer's own. The catalogs of the built-in extensions alone
-  moved into each app's tests (`BuiltInCatalog.swift`). Tests: `aFormatReadsTheCatalogOfTheMountedPlugins` (mobile:
-  a test-only plugin's text extension opens as text with the mounted catalog's facts, and Log Follow follows it),
-  the extended `testAFileOfATestOnlyPluginsKindIsListedAsThatKind` (RelayBar); both fail on production code that
-  builds or reads a catalog of the built-in extensions alone.
-- **K7, thumbnails before Data Saver loads.** Changed: a host's thumbnail limit is read from `SavesData` and the
-  network from the first paint (`TransferPolicy.thumbnailLimit(savesData:costly:)`); the node's value, once loaded,
-  is the same. A small improvement a person could notice, recorded in `mobile-app.md`. Test:
-  `theThumbnailLimitFollowsDataSaverFromTheFirstPaint`.
-
-### Facts established (K8)
-
-- **Rows before the reader's tree, on the Mac.** `activeAdditionChanges` reads RelayBar's runtime placements; while
-  RelayBar's own plugins are placed and the reader's are not, its first value has no More Image Formats although the
-  plugin is on. No row is drawn from it: a folder is listed only after the reader starts, and starting places its
-  tree first, so a GIF is never shown as another file. Test: `testAMoreImageFormatsFileIsNeverListedAsAnotherFileBeforeTheReaderIsPlaced`.
-- **Row icons on mobile.** For every extension in the golden record, with every addition and with none,
-  `facts.listGlyph` is the icon the old `FileKind.glyph` gave (at `8e6d4d5` a row drew `listGlyph` once the host's
-  reader loaded and `FileKind.glyph` before). Test: `theRowIconIsTheOldGlyphForEveryRecordedExtension`.
-
-### What a person could notice
-
-- On mobile, on a costly network with Data Saver on, a folder no longer starts thumbnail fetches before Data Saver's
-  node has loaded (K7).
-- On both Plugins screens, a failed or stuck node's reason is followed by "Still in effect: …" when its plugin still
-  declares something (K1(b)).
-- On the Mac's map, `preview.more-images` (on a host) runs instead of waiting, and offers nothing; the app-wide
-  `paper-appearance` node offers nothing (K2).
-
-### Checks run
-
-- `./scripts/test.sh all`, exit 0, no unexpected failures: CompositionTests 164 (2 skipped), DocumentReviewTests 51,
-  MarkdownRenderingTests 59 (2 skipped), ReaderCoreTests 9, RelayBar's ReaderKitTests 515 (17 skipped) and
-  RelayBarTests 438 (38 skipped), the mobile package's 152 and 48 Swift tests and 6 XCTest cases. Each app has
-  exactly one expected failure, the test-only plugin's own viewer (`TestPluginMountTests`, stage step 2). Both golden
-  records are unchanged from `8e6d4d5` and their tests passed; the saved-data tests (build 44's files) passed.
-- `./scripts/test.sh parity`, exit 0: 2 definitions outside AppComposition, 36/36 fixture cases, 62 rows, 0 to fix.
-- RelayBar Release build (`CODE_SIGNING_ALLOWED=NO`) and the mobile app for the iOS Simulator SDK: both succeeded.
-- `git diff --check` clean.
-
-Not exercised in a running app: nothing was launched or installed and no live host was used. The "Still in effect"
-line on either Plugins screen, the map's changed edges and the mobile thumbnails on a costly network are proven by
-tests only, not seen on screen.
