@@ -814,3 +814,20 @@ On `fix/seam-and-engines-review-2`, from `fix/seam-and-engines-review`. "Before"
   `DocumentPageBuilderTests.testEnrichmentCountsTheFileBytesOnlyWhenAsked`: a Markdown file whose text is at the limit
   with a byte order mark is enriched when the text is counted (RelayBar) and plain when the file is (mobile). Both
   pin what the code did before; neither file changed since then.
+
+### Checks run (second round)
+
+- S2, mobile suite under load (`swift test` in `Apps/RelayBarMobile`, off screen, while the RelayBar Release build ran
+  again and again beside it, load average 13 to 30). First set, 50 runs: 48 passed. Neither of S2's tests failed;
+  the two failures were two other tests: `selectedPassageWritesSharedFormatAndConcurrentEditIsReapplied` (its WebKit
+  selection was not reported within a 6-second limit) and `switchingDataSaverChangesWhatItsPageNames` (`readers` and
+  `search.files` reload once `files` offers again, after `settle`'s 50 ms quiet moment). One run of a second set also
+  failed `testFileSearchRespondsAtTheNameAndDocumentLimits`, whose 100 ms median was wall-clock time (median 101 ms).
+  Root cause in each: a wall-clock limit on work a loaded Mac delays; nothing in the product. Changed: the review
+  test waits for the comments script's attach and then for the selection; the plugin test waits for every node the
+  page names to load again, then settles and compares for equality as before; the limits test holds the same budgets
+  to the processor time the process spends per query (54 ms and 52 ms median here) and prints the wall-clock time;
+  the waits in `listingYieldsToForegroundPage`, `ReaderFindTests.until` and the service browser test keep only a
+  60-second guard. Second set with these changes, 50 runs under the same load: 50 passed.
+- RelayBar Release build: succeeded (20 times as the load above). Mobile app for the iOS Simulator: succeeded.
+

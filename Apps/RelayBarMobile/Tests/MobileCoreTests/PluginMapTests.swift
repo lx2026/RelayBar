@@ -102,6 +102,14 @@ private func changed(_ before: [String: UInt64], _ after: [String: UInt64]) -> S
     for on in [false, true] {
       let before = generations(core.runtime)
       try prefs.update { $0.plugins.set(plugin, enabled: on) }
+      // A dependent reloads once the feature it needs offers again, which a loaded Mac can delay past `settle`'s
+      // quiet moment: wait for every named node to have loaded again (the limit only catches a hang), then settle
+      // so a further reload is still counted.
+      let until = ContinuousClock.now + .seconds(60)
+      while !named.isSubset(of: changed(before, generations(core.runtime))), ContinuousClock.now < until {
+        await core.runtime.settled()
+        try await Task.sleep(for: .milliseconds(10))
+      }
       try await settle(core.runtime)
       let after = generations(core.runtime)
       let actual = changed(before, after)

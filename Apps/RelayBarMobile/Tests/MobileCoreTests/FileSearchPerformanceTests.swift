@@ -13,17 +13,21 @@ import XCTest
     await index.prepare(deferred: false)
     _ = await index.results("", visits: [], since: nil, waitForIndex: true)
 
+    // The budget is held to the processor time this process spends on a query, which other processes loading the
+    // Mac do not change; the index is built, and the XCTest suite runs alone in its process. Wall-clock times are
+    // printed for the record.
     func check(_ queries: [(String, String)], limit: Duration) async {
-      var samples: [Duration] = []
+      var samples: [Duration] = [], elapsed: [Duration] = []
       for (query, expectedPath) in queries {
-        let start = ContinuousClock.now
+        let start = ContinuousClock.now, used = processorTime()
         let result = await index.results(query, visits: [], since: nil)
-        samples.append(start.duration(to: .now))
+        samples.append(processorTime() - used)
+        elapsed.append(start.duration(to: .now))
         XCTAssertEqual(result?.1.first?.id, expectedPath, query)
       }
       let median = samples.sorted()[samples.count / 2]
-      print("Mobile File Search target \(limit), samples \(samples), median \(median)")
-      XCTAssertLessThan(median, limit, "Search samples: \(samples)")
+      print("Mobile File Search target \(limit), processor time \(samples), median \(median), wall clock \(elapsed)")
+      XCTAssertLessThan(median, limit, "Processor time per query: \(samples)")
     }
 
     await check((19995...19999).map { ("item\($0)", "/item\($0).bin") }, limit: .milliseconds(100))
@@ -93,6 +97,14 @@ import XCTest
     }
     await index.stop()
   }
+}
+
+/// The processor time, user and system, this process has used.
+private func processorTime() -> Duration {
+  var usage = rusage()
+  getrusage(RUSAGE_SELF, &usage)
+  func duration(_ time: timeval) -> Duration { .seconds(time.tv_sec) + .microseconds(time.tv_usec) }
+  return duration(usage.ru_utime) + duration(usage.ru_stime)
 }
 
 /// A fold step that blocks its thread until opened, and says when it has been reached.

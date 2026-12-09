@@ -28,7 +28,7 @@ import XCTest
   }
 
   private func until(_ condition: () -> Bool) async throws {
-    let deadline = ContinuousClock.now + .seconds(5)
+    let deadline = ContinuousClock.now + .seconds(60)  // only catches a hang
     while !condition() {
       guard ContinuousClock.now < deadline else { throw URLError(.timedOut) }
       try await Task.sleep(for: .milliseconds(10))

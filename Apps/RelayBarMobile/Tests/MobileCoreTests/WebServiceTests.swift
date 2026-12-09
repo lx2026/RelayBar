@@ -232,7 +232,7 @@ import WebKit
     await core.runtime.settled()
     let page = ServiceBrowser()
     func wait(_ condition: () -> Bool) async throws {
-      let deadline = ContinuousClock.now + .seconds(6)
+      let deadline = ContinuousClock.now + .seconds(60)  // only catches a hang
       while !condition() {
         guard ContinuousClock.now < deadline else { throw URLError(.timedOut) }
         try await Task.sleep(for: .milliseconds(25))

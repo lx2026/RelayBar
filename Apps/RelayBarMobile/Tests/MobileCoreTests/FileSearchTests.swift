@@ -272,7 +272,7 @@ private actor PageTrafficFixture: RemoteFiles {
   func stat(_ path: String) -> FileStamp { .init(directory: false) }
   func list(_ path: String) async throws -> [FileRow] {
     events.append("listing began")
-    let deadline = ContinuousClock.now + .seconds(2)
+    let deadline = ContinuousClock.now + .seconds(60)  // only catches a hang
     while !events.contains("page began"), .now < deadline {
       try await Task.sleep(for: .milliseconds(2))
     }
@@ -296,7 +296,7 @@ private actor PageTrafficFixture: RemoteFiles {
     files: base, directory: store, profile: Profile(host: "test.invalid", account: "reader"),
     fingerprint: "pin", home: "/", pins: [])
   await index.prepare(deferred: false)
-  let deadline = ContinuousClock.now + .seconds(2)
+  let deadline = ContinuousClock.now + .seconds(60)  // only catches a hang
   while await base.events.isEmpty, .now < deadline { try await Task.sleep(for: .milliseconds(2)) }
   let visible = IndexedFiles(base: base, index: index)
   _ = try await visible.read("/note", limit: 32)
