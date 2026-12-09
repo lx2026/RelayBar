@@ -203,7 +203,7 @@ final class ReaderHostTests: XCTestCase {
         // Every command the reader declares has an item, so nothing it can do is missing from the menu bar.
         let ids = Set(menu.items.compactMap(\.submenu).flatMap(\.items).filter { $0.target === session.menus }
             .compactMap { $0.representedObject as? String })
-        XCTAssertEqual(ids, Set(LibraryActions.reader.filter { $0.responderAction == nil && $0.placements.contains(where: \.isMenuBar) }
+        XCTAssertEqual(ids, Set(LibraryActions.reader.filter { $0.standardCommand == nil && $0.placements.contains(where: \.isAppMenu) }
             .map(\.id)))
         // Command-W is the window's own Close; the reader's Parent Folder shows only in a remote folder.
         XCTAssertEqual(item("File", "Close")?.action, #selector(NSWindow.performClose(_:)))

@@ -36,10 +36,7 @@ struct DocumentPreview: View {
           Text(error).font(.subheadline).foregroundStyle(ReaderPalette.muted).lineLimit(1).help(error)
           Spacer(minLength: 0)
           Button("Retry") { if photo.remote == nil { renderer.retry() } else { show() } }
-          if store.exceedsViewingLimit(photo) {
-            Button("Export Exact Copy…", action: store.exportSelected).disabled(!store.canExport)
-          }
-          Button("Open in Default App", action: store.openSelectedInDefaultApp).disabled(!store.canOpenSelectedInDefaultApp)
+          UnavailableActions(store: store, style: .plain)
         }.buttonStyle(.plain).padding(.horizontal, ReaderMetrics.readerLeading).frame(height: ReaderMetrics.barHeight)
           .background(ReaderPalette.panel)
           .transition(.move(edge: .top).combined(with: .opacity))

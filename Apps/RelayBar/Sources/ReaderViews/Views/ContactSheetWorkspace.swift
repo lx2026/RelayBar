@@ -1,5 +1,6 @@
 import PreviewSupport
 import AppKit
+import ReaderCore
 import Combine
 import ReaderKit
 import HouseStyle
@@ -53,8 +54,8 @@ private struct IconsRow: View {
       }
       Spacer(minLength: 12)
       subfolders
-      Button(store.isSelecting ? "Done" : "Select", action: store.toggleSelectMode)
-        .buttonStyle(TextButtonStyle(isOn: store.isSelecting)).disabled(store.visiblePhotos.isEmpty || store.isFileOperation)
+      // Select, or Done while files are being chosen.
+      PlacedActions(store: store, place: .choosing(order: 0))
       // Rounded by hand: a stepped slider draws a tick for every step.
       Slider(value: Binding(get: { store.thumbnailWidth }, set: { value in
         Task { await store.setThumbnailWidth((value / 10).rounded() * 10) }
@@ -240,12 +241,12 @@ struct NativeContactSheet: NSViewRepresentable {
     context.coordinator.grid = grid
     grid.dataSource = context.coordinator
     grid.onPreview = { [weak coordinator = context.coordinator] index in coordinator?.preview(index) }
-    grid.onInspect = { [weak coordinator = context.coordinator] in coordinator?.inspect() }
-    grid.onOpenFolder = { [weak coordinator = context.coordinator] index in coordinator?.openFolder(index) }
+    grid.onPrimary = { [weak coordinator = context.coordinator] index in coordinator?.primary(index) }
+    grid.onKey = { [weak coordinator = context.coordinator] key, modifiers, index in
+      coordinator?.takeKey(key, modifiers: modifiers, at: index) ?? false
+    }
     grid.onFocusChange = { [weak coordinator = context.coordinator] in coordinator?.updateVisibleThumbnails() }
     grid.onClear = { [weak coordinator = context.coordinator] in coordinator?.clear() }
-    grid.onEscape = { [weak store] in store?.escape() }
-    grid.onFavorite = { [weak coordinator = context.coordinator] in coordinator?.store.toggleFavorite() }
     grid.onLayoutChange = { [weak coordinator = context.coordinator] in coordinator?.updateVisibleThumbnails() }
     grid.preferredThumbnailWidth = store.thumbnailWidth
     scroll.documentView = grid
@@ -449,13 +450,29 @@ struct NativeContactSheet: NSViewRepresentable {
       grid.currentIndex = index
       syncSelection()
     }
-    func inspect() {
-      guard let photo = store.selectedPhoto else { return }
-      store.inspect(photo)
+    /// The folder of the tile at `index`, if it is a folder's.
+    private func folder(_ index: Int?) -> String? {
+      guard let index, folders.indices.contains(index) else { return nil }
+      return folders[index].path
     }
-    func openFolder(_ index: Int) {
-      guard folders.indices.contains(index) else { return }
-      store.selectFolder(folders[index].path)
+    /// A double click on a tile runs the action that takes `.primary` for it: a folder's opens it, a file's opens the
+    /// viewer.
+    func primary(_ index: Int?) {
+      let host = LibraryActionHost(store: store, surface: .grid)
+      let folder = folder(index)
+      // A folder's tile the grid has since lost does nothing.
+      if index != nil, folder == nil { return }
+      if let primary = host.registry.primary({ host.context($0, tile: folder) }) { primary.action.start(primary.context) }
+    }
+    /// A key on the grid's current tile, by the actions' keys at `.fileGrid`: Escape, Return, G and F. A key an action
+    /// owns is taken even when it cannot act on the tile, as G on a folder always was.
+    func takeKey(_ key: Key, modifiers: KeyModifiers, at index: Int?) -> Bool {
+      let host = LibraryActionHost(store: store, surface: .grid)
+      if let found = host.gridKey(key, modifiers: modifiers, folder: folder(index)) {
+        found.action.start(found.context)
+        return true
+      }
+      return host.owns(key, modifiers: modifiers, at: .fileGrid)
     }
     func clear() { grid?.deselectAll(nil); syncSelection() }
   }
@@ -494,12 +511,12 @@ struct NativeContactSheet: NSViewRepresentable {
 
 @MainActor final class MediaCollectionView: NSCollectionView {
   var onPreview: ((Int) -> Void)?
-  var onInspect: (() -> Void)?
-  var onOpenFolder: ((Int) -> Void)?
+  /// A double click: a folder's tile by its index, or nil for the file on show.
+  var onPrimary: ((Int?) -> Void)?
+  /// A key on the current tile, at its index; true when an action took it.
+  var onKey: ((Key, KeyModifiers, Int?) -> Bool)?
   var onFocusChange: (() -> Void)?
   var onClear: (() -> Void)?
-  var onEscape: (() -> Void)?
-  var onFavorite: (() -> Void)?
   var onLayoutChange: (() -> Void)?
   /// Folder tiles lead the grid; they are focused and opened, never selected.
   var folderCount = 0
@@ -523,7 +540,7 @@ struct NativeContactSheet: NSViewRepresentable {
   func activateItem(at index: Int) {
     guard !blocked, (0..<numberOfItems(inSection: 0)).contains(index) else { return }
     window?.makeFirstResponder(self)
-    if index < folderCount { onOpenFolder?(index); return }
+    if index < folderCount { onPrimary?(index); return }
     choose(index, extending: false, previewOnly: selectionMode)
   }
   override var acceptsFirstResponder: Bool { true }
@@ -571,7 +588,7 @@ struct NativeContactSheet: NSViewRepresentable {
     let index = indexPathForItem(at: convert(event.locationInWindow, from: nil))?.item
     if let index, index < folderCount {
       doubleClickSelection = nil
-      if event.clickCount >= 2 { onOpenFolder?(index); return }
+      if event.clickCount >= 2 { onPrimary?(index); return }
       currentIndex = index
       onFocusChange?()
       return
@@ -583,7 +600,7 @@ struct NativeContactSheet: NSViewRepresentable {
         currentIndex = index
         onPreview?(index)
         doubleClickSelection = nil
-        onInspect?()
+        onPrimary?(nil)
         return
       }
       if event.clickCount == 1 && selectionIndexPaths.count > 1
@@ -593,7 +610,7 @@ struct NativeContactSheet: NSViewRepresentable {
       } else { doubleClickSelection = nil }
       choose(index, extending: event.modifierFlags.contains(.shift), toggling: event.modifierFlags.contains(.command),
         previewOnly: selectionMode && !event.modifierFlags.contains(.shift) && !event.modifierFlags.contains(.command))
-      if event.clickCount == 2 { onInspect?() }
+      if event.clickCount == 2 { onPrimary?(nil) }
     } else {
       super.mouseDown(with: event) // Native marquee and blank-space behavior.
     }
@@ -627,13 +644,9 @@ struct NativeContactSheet: NSViewRepresentable {
     guard !blocked else { return }
     let flags = event.modifierFlags.intersection([.command, .shift, .option, .control])
     let onFolder = currentIndex.map { $0 < folderCount } ?? false
-    if event.keyCode == 53 && flags.isEmpty { onEscape?(); return }
-    if event.keyCode == 36 && flags.isEmpty {
-      if onFolder, let currentIndex { onOpenFolder?(currentIndex) } else { onInspect?() }
-      return
-    }
-    if event.charactersIgnoringModifiers?.lowercased() == "g", flags.isEmpty { if !onFolder { onInspect?() }; return }
-    if event.charactersIgnoringModifiers?.lowercased() == "f", flags.isEmpty { onFavorite?(); return }
+    // Escape, Return, G and F: the actions' keys on the grid.
+    if let key = MediaKeyAction.key(event),
+       onKey?(key, MediaKeyAction.modifiers(event.modifierFlags), onFolder ? currentIndex : nil) == true { return }
     if event.charactersIgnoringModifiers?.lowercased() == "a", flags == [.command, .shift] { onClear?(); return }
     if event.charactersIgnoringModifiers?.lowercased() == "a", flags == .command {
       let count = numberOfItems(inSection: 0)

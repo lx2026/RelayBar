@@ -258,7 +258,8 @@ final class FileActionsGoldenTests: XCTestCase {
   /// The find bar's step buttons, as `DocumentFindBar` draws them from the actions at `.findBar`: each is enabled
   /// exactly while the find bar can step, and the menu bar keeps their shortcuts.
   static func describeFindBar(_ store: LibraryStore) -> [String] {
-    ["# find bar"] + PlacedActions.shown(store, at: .findBar(order: 0)).map { action, _, context in
+    ["# find bar"] + PlacedActions.shown(store, at: .findBar(order: 0)).map { item in
+      let (action, context) = (item.action, item.context)
       let enabled = action.isEnabled(context)
       return "findbar \(action.title(context)) symbol=\(action.symbol?(context) ?? "") help=\(action.help?(context) ?? "")"
         + " enabled=" + (enabled == store.documentRenderer.find.canStep ? "canStep" : "\(enabled)")
@@ -306,7 +307,7 @@ final class FileActionsGoldenTests: XCTestCase {
 @MainActor
 enum TopRow {
   /// The names the golden file gives the buttons, where they differ from the action's id.
-  private static let names = ["toggle-selection": "select"]
+  private static let names = ["toggle-selection": "select", "pin-and-next": "pin"]
 
   static func describe(_ store: LibraryStore) -> [String] {
     var lines: [String] = []
@@ -314,11 +315,11 @@ enum TopRow {
     let filesRow = store.viewMode == .inspect && store.selectedPhoto != nil
     guard filesRow || !store.actionPhotos.isEmpty else { return ["top none"] }
     if filesRow {
-      lines += buttons(store, .selection(order: 0)) + buttons(store, .navigation(order: 0))
+      lines += buttons(store, .choosing(order: 0)) + buttons(store, .navigation(order: 0))
     }
-    lines += buttons(store, .toolbar(order: 0))
+    lines += buttons(store, .viewerBar(order: 0))
     lines.append("top more symbol=ellipsis label=More actions")
-    for (index, item) in PlacedActions.shown(store, at: .more(order: 0, separatorBefore: false)).enumerated() {
+    for (index, item) in PlacedActions.shown(store, at: .viewerMenu(order: 0, separatorBefore: false, keyed: false)).enumerated() {
       if item.placement.separatorBefore, index > 0 { lines.append("more ---") }
       lines.append("more \(item.action.title(item.context))" + (item.action.help?(item.context).map { " help=\($0)" } ?? "")
                    + (item.action.isEnabled(item.context) ? "" : " disabled"))
@@ -327,7 +328,8 @@ enum TopRow {
   }
 
   private static func buttons(_ store: LibraryStore, _ place: FileActionPlacement) -> [String] {
-    PlacedActions.shown(store, at: place).map { action, _, context in
+    PlacedActions.shown(store, at: place).map { item in
+      let (action, context) = (item.action, item.context)
       let disabled = action.isEnabled(context) ? "" : " disabled"
       guard let symbol = action.symbol?(context) else { return "top \(action.title(context))" + disabled }
       var text = "top \(names[action.id] ?? action.id) symbol=\(symbol)"
@@ -351,12 +353,14 @@ enum ViewerKeys {
     guard store.selectedPhoto != nil, store.viewMode == .inspect else { return [] }
     let host = LibraryActionHost(store: store)
     return [(" ", "Space"), ("\r", "Return"), ("\u{1B}", "Escape"), ("f", "F"), ("g", "G"), ("x", "X")].map { key, name in
-      "stage \(name) -> \(host.viewerKey(key)?.action.id ?? "ignored")"
+      "stage \(name) -> \(host.viewerKey(key).map { stageNames[$0.action.id] ?? $0.action.id } ?? "ignored")"
     }
   }
 
   /// The names the golden file gives the window's keys, recorded from the enum the reader had before.
-  static let names = ["pin": "favorite", "toggle-selection": "toggleSelection"]
+  static let names = ["pin-and-next": "favorite", "toggle-selection": "toggleSelection"]
+  /// The names the golden file gives the viewer's keys: the ids the actions had before Pin and Next took its own.
+  static let stageNames = ["pin-and-next": "pin"]
 }
 
 private actor GoldenHost {

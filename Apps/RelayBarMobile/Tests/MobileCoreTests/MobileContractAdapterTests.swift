@@ -38,7 +38,7 @@ import Testing
   var shownFile: ViewerFile?
   var session: (any ViewerSession)?
   var isBusy = false
-  var coversLibrary = false
+  func holds(_ condition: ActionCondition, at placement: FileActionPlacement) -> Bool { true }
   var answer = false
   var asked: [ActionConfirmation] = []
   func confirm(_ question: ActionConfirmation) async -> Bool { asked.append(question); return answer }
@@ -69,11 +69,11 @@ import Testing
 @Test @MainActor func mobileRemoveHostAsksFirst() async throws {
   var removed = 0
   let removal = FileActionContribution(
-    id: "remove-host", placements: [.mobileFileMenu(order: 1)], role: .destructive, title: { _ in "Remove" },
+    id: "remove-host", placements: [.rowMenu(order: 1, separatorBefore: false)], role: .destructive, title: { _ in "Remove" },
     confirmation: { _ in ActionConfirmation(title: "Remove this saved host?", confirm: "Remove", isDestructive: true) },
     perform: { _ in removed += 1 })
   let host = MobileActions()
-  let context = FileActionContext(scope: .library, placement: .mobileFileMenu(order: 1), host: host)
+  let context = FileActionContext(scope: .library, placement: .rowMenu(order: 1, separatorBefore: false), host: host)
   try await removal.run(context)
   #expect(removed == 0)
   host.answer = true

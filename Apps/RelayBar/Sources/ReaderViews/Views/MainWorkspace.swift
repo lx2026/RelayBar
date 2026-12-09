@@ -182,7 +182,7 @@ private struct FileRow: View {
         CommentsButton(comments: store.previews.comments, documentPath: store.documentPath(photo))
       }
       // Select mode's Done and the file's own check, then Previous and Next either side of the file's position.
-      PlacedActions(store: store, place: .selection(order: 0))
+      PlacedActions(store: store, place: .choosing(order: 0))
       PlacedActions(store: store, place: .navigation(order: 0)) { $0.order ?? 0 < 1 }
       Text(position).font(.system(size: 12).monospacedDigit()).foregroundStyle(ReaderPalette.muted)
         .lineLimit(1).fixedSize().padding(.horizontal, 2)
@@ -211,8 +211,8 @@ struct FileActions: View {
   @ObservedObject var store: LibraryStore
   var body: some View {
     HStack(spacing: 6) {
-      PlacedActions(store: store, place: .toolbar(order: 0))
-      IconMenu(systemImage: "ellipsis", label: "More actions") { PlacedActions(store: store, place: .more(order: 0, separatorBefore: false)) }
+      PlacedActions(store: store, place: .viewerBar(order: 0))
+      IconMenu(systemImage: "ellipsis", label: "More actions") { PlacedActions(store: store, place: .viewerMenu(order: 0, separatorBefore: false, keyed: false)) }
     }
   }
 }
@@ -703,16 +703,11 @@ struct VideoStage: View {
         WorkspaceMessage(symbol: "play.slash", title: "Video preview disabled", detail: "Enable video in Settings.") {}
       } else if let failure = playback.failure {
         WorkspaceMessage(symbol: "play.slash", title: "Video unavailable", detail: failure) {
-          if photo.remote == nil {
-            Button("Reveal in Finder") { NSWorkspace.shared.activateFileViewerSelecting([photo.url]) }.buttonStyle(FilledButtonStyle())
-          } else {
-            HStack(spacing: 10) {
+          HStack(spacing: 10) {
+            if photo.remote != nil {
               Button("Retry") { previews.preparePlayback(photo, downloadOriginal: true) }.buttonStyle(FilledButtonStyle())
-              if let store, store.exceedsViewingLimit(photo) {
-                Button("Export Exact Copy…", action: store.exportSelected).buttonStyle(FilledButtonStyle(prominent: false))
-                  .disabled(!store.canExport)
-              }
             }
+            if let store { UnavailableActions(store: store, style: .filled(retries: photo.remote != nil)) }
           }
         }
       } else if let player = playback.player {

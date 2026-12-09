@@ -104,7 +104,8 @@ final class SearchViewTests: XCTestCase {
       table.keyDown(with: try key(code, characters, window: window))
     }
     XCTAssertEqual(TypingGuard.field(for: table), .results)
-    XCTAssertNil(MediaKeyAction.resolve(keyCode: 51, modifiers: [], viewing: true, editingText: TypingGuard.field(for: table) != nil))
+    XCTAssertNil(LibraryActionHost(store: store).windowKey(keyCode: 51, modifiers: [],
+                                                           editingText: TypingGuard.field(for: table) != nil))
     XCTAssertEqual(store.photos.count, files)
     XCTAssertEqual(store.selectedPhoto?.name, "top.md")
     table.keyDown(with: try key(36, "\r", window: window))
@@ -140,7 +141,11 @@ final class SearchViewTests: XCTestCase {
     XCTAssertEqual(field.stringValue, "")
   }
 
-  func testKeysTypedInTheFieldOrTheListNeverRunAShortcutAndClosingEitherLeavesBackspaceHarmless() {
+  func testKeysTypedInTheFieldOrTheListNeverRunAShortcutAndClosingEitherLeavesBackspaceHarmless() async throws {
+    let root = try makeSearchLibrary(self, ["a.md": "# A"])
+    let (store, catalog) = try await openSearchStore(self, root)
+    defer { withExtendedLifetime(catalog) {} }
+    store.showFile(try XCTUnwrap(store.files(in: "").first))
     // Focus left the results list on its own (its rows went away): Backspace is dropped and the field takes the focus.
     var typing = TypingGuard()
     XCTAssertEqual(typing.key(code: 125, focused: .results, wouldAct: false), .pass)
@@ -151,7 +156,7 @@ final class SearchViewTests: XCTestCase {
       var typing = TypingGuard()
       XCTAssertEqual(typing.key(code: 53, focused: focused, wouldAct: false), .pass)
       XCTAssertEqual(typing.key(code: 51, focused: .search, wouldAct: false), .pass)
-      XCTAssertNil(MediaKeyAction.resolve(keyCode: 51, modifiers: [], viewing: true, editingText: true))
+      XCTAssertNil(LibraryActionHost(store: store).windowKey(keyCode: 51, modifiers: [], editingText: true))
       XCTAssertEqual(typing.key(code: 51, focused: nil, wouldAct: true), .swallow(refocusSearch: true))
     }
     XCTAssertEqual(typing.key(code: 48, focused: .results, wouldAct: false), .pass, "Tab leaves on purpose")

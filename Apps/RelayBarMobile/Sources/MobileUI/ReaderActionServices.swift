@@ -30,6 +30,7 @@ import SwiftUI
   func canComment(_ context: FileActionContext) -> Bool { true }
   func comment(_ context: FileActionContext) { beginComment() }
 
+  func exportTitle(_ context: FileActionContext) -> String { "Save to Files" }
   func offersExport(_ context: FileActionContext) -> Bool { true }
   func canExport(_ context: FileActionContext) -> Bool { true }
   func isExporting(_ context: FileActionContext) -> Bool { false }
@@ -44,6 +45,8 @@ import SwiftUI
 
 /// Previous and Next through the folder's files, from the file on show at `index` of `paths`.
 @MainActor struct FolderStepping: FileStepping {
+  /// The folder's files run top to bottom beside the reader.
+  var stepsVertically: Bool { true }
   let paths: [String]
   let index: Int
   let open: (String) -> Void
@@ -72,7 +75,7 @@ struct PlacedFileActions<Content: View>: View {
     Entries(registry: registry) { entries in
       let items = MobileActionHost.shown(FileActionRegistry(entries), at: place, .shown, host: host)
         .filter { including($0.placement) }
-      ForEach(items, id: \.action.id) { item in content(item.action, item.context) }
+      ForEach(items) { item in content(item.action, item.context) }
     }
   }
 }
@@ -80,15 +83,30 @@ struct PlacedFileActions<Content: View>: View {
 extension View {
   /// The action's shortcut as the item's keyboard shortcut, where the item takes it.
   @ViewBuilder func actionShortcut(_ shortcut: KeyShortcut?) -> some View {
-    if let shortcut, let character = shortcut.key.first {
-      keyboardShortcut(KeyEquivalent(character), modifiers: shortcut.eventModifiers)
+    if let shortcut {
+      keyboardShortcut(shortcut.keyEquivalent, modifiers: shortcut.eventModifiers)
     } else {
       self
     }
   }
 }
 
+/// How the mobile app turns the actions' keys into SwiftUI's, in one place.
 extension KeyShortcut {
+  var keyEquivalent: KeyEquivalent {
+    switch key {
+    case .character(let character): KeyEquivalent(character)
+    case .space: .space
+    case .return: .return
+    case .escape: .escape
+    case .delete: .delete
+    case .forwardDelete: .deleteForward
+    case .up: .upArrow
+    case .down: .downArrow
+    case .left: .leftArrow
+    case .right: .rightArrow
+    }
+  }
   var eventModifiers: EventModifiers {
     var flags: EventModifiers = []
     if modifiers.contains(.command) { flags.insert(.command) }

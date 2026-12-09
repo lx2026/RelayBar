@@ -86,7 +86,7 @@ import SwiftUI
     }
     func menus() -> [[ViewReader.Control]] {
       var result: [[ViewReader.Control]] = []
-      for control in ViewReader(opening: ["PlaceRows"], colour: { _ in "other" }).read(PlaceRows(workspace: workspace)) {
+      for control in ViewReader(opening: ["PlaceRows", "Entries"], colour: { _ in "other" }).read(PlaceRows(workspace: workspace)) {
         if control.kind == .contextMenu { result.append([]) } else if control.kind == .button, !result.isEmpty {
           result[result.count - 1].append(control)
         }

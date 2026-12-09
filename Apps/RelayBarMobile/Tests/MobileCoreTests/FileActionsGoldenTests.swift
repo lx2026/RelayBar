@@ -87,20 +87,18 @@ import Testing
         let scope: FileActionContext.Scope =
           isFolder ? .folder(path) : .row(MobileActionHost.file(path, kinds: core.kinds, host: profile.id, size: 7, modified: 1))
         let name = (path as NSString).lastPathComponent + (removable ? "" : " (fixed)")
-        let menu = FileActionPlacement.mobileFileMenu(order: 0)
-        let context = FileActionContext(scope: scope, placement: menu, host: host)
-        for item in registry.items(for: menu) where item.action.isVisible(context) {
-          lines.append("row.\(name) " + item.action.title(context) + (item.action.role == .destructive ? " destructive" : "")
-                       + (item.action.isEnabled(context) ? "" : " disabled"))
+        for item in MobileActionHost.rowMenu(registry, scope, host: host) {
+          lines.append("row.\(name) " + item.action.title(item.context) + (item.action.role == .destructive ? " destructive" : "")
+                       + (item.action.isEnabled(item.context) ? "" : " disabled"))
         }
-        let tap = RowTap.item(registry, FileActionContext(scope: scope, placement: .mobileRow, host: host))
-        lines.append("tap.\(name) \(tap.map { $0.action.title(FileActionContext(scope: scope, placement: $0.placement, host: host)) } ?? "none")")
+        let tap = MobileActionHost.primary(registry, scope, host: host)
+        lines.append("tap.\(name) \(tap.map { $0.action.title($0.context) } ?? "none")")
       }
     }
     for path in [DemoHost.image, DemoHost.report] {
       let host = MobileActionHost(shown: MobileActionHost.file(path, kinds: core.kinds, host: profile.id), questions: ActionQuestions(),
                                   failure: { _ in })
-      let bar = FileActionPlacement.mobileReaderBar(order: 0)
+      let bar = FileActionPlacement.viewerBar(order: 0)
       let context = FileActionContext(scope: .shown, placement: bar, host: host)
       for item in registry.items(for: bar) where item.action.isVisible(context) {
         guard let symbol = item.action.symbol else { continue }
@@ -129,12 +127,13 @@ import Testing
     func key(_ shortcut: KeyShortcut?) -> String {
       guard let shortcut else { return "" }
       let modifiers = (shortcut.modifiers.contains(.shift) ? "⇧" : "") + (shortcut.modifiers.contains(.command) ? "⌘" : "")
-      return " [\(modifiers)\(shortcut.key)]"
+      guard case .character(let character) = shortcut.key else { return " [\(modifiers)\(shortcut.key)]" }
+      return " [\(modifiers)\(character)]"
     }
     for viewer in ["page", "pdf", "image", "video"] {
       for marks in [false, true] {
         for selection in [false, true] {
-          let items = shown(.mobileReaderMenu(order: 0, keyed: false), host(viewer: viewer, marks: marks, selection: selection))
+          let items = shown(.viewerMenu(order: 0, separatorBefore: false, keyed: false), host(viewer: viewer, marks: marks, selection: selection))
             .map { action, context in
               action.title(context) + (context.placement.isKeyed ? key(action.shortcut) : "")
                 + (action.isEnabled(context) ? "" : " disabled")
@@ -153,7 +152,7 @@ import Testing
     let paths = ["/a.md", "/b.md", "/c.md"]
     for index in paths.indices {
       let stepping = host(extra: [FolderStepping(paths: paths, index: index, open: { _ in })])
-      let items = shown(.mobileNavigation(order: 0), stepping)
+      let items = shown(.navigation(order: 0), stepping)
       func wide(_ item: (FileActionContribution, FileActionContext)) -> String {
         "\(item.0.title(item.1)) symbol=\(item.0.symbol?(item.1) ?? "")" + (item.0.isEnabled(item.1) ? "" : " disabled")
       }
@@ -165,7 +164,7 @@ import Testing
       lines.append("nav menu \(position) " + (["Back to <folder>"] + items.map(menu)).joined(separator: " | "))
     }
     for focused in [false, true] {
-      for (action, context) in shown(.mobileReaderTrailing(order: 0), host(extra: [ReaderFocus(isFocused: focused, toggle: {})])) {
+      for (action, context) in shown(.viewerBarEnd(order: 0), host(extra: [ReaderFocus(isFocused: focused, toggle: {})])) {
         lines.append("focus \(action.title(context)) symbol=\(action.symbol?(context) ?? "")")
       }
     }

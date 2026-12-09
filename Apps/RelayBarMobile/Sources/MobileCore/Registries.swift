@@ -65,17 +65,6 @@ enum DocumentObservers: ContributionKey {
 }
 package enum ThumbnailLimit: ServiceKey { package typealias Value = Int }
 
-/// The action a tap on a file's row runs, as the app declares it: Open. Another plugin's row action, even one its host
-/// realm sorts first, never takes the tap, and the tap runs nothing for a row Open does not show for.
-package enum RowTap {
-  package static let action = "open"
-  @MainActor package static func item(_ registry: FileActionRegistry, _ context: FileActionContext)
-    -> (action: FileActionContribution, placement: FileActionPlacement)?
-  {
-    registry.items(for: .mobileRow).first { $0.action.id == action && $0.action.isVisible(context) }
-  }
-}
-
 /// The order Open Location offers what typed text could be, as build 44 offered it: the host's own resolvers in the
 /// order its features gave them, then the app's.
 enum LocationOrder {
@@ -132,8 +121,12 @@ struct FavouritesFeature: Feature {
   @Contribute(ReaderKeys.FileActions.self) var actions
   @Constant var preferences: PreferenceStore<Preferences>
   func run(_ context: FeatureContext) async throws {
-    // Offered for every file and folder but the host's home folder, in a row's menu and on the reader's bar.
-    try actions.add(BuiltInActions.pin.using(PinnedPlacesPinning(preferences: preferences, host: host)).offered(by: context))
+    // Pin, for every file and folder but the host's home folder, in a row's menu, on the reader's bar and in a pinned
+    // place's menu, with Move Up and Move Down beside it there.
+    try actions.add(MobileActions.pinPlace.using(PinnedPlacesPinning(preferences: preferences, host: host)).offered(by: context))
+    let ordering = PinnedPlacesOrdering(preferences: preferences, host: host)
+    try actions.add(MobileActions.movePlaceUp.using(ordering).offered(by: context))
+    try actions.add(MobileActions.movePlaceDown.using(ordering).offered(by: context))
     pinned.set(PinnedPlacesReader(preferences: preferences, host: host))
   }
 }

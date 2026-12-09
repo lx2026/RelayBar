@@ -1,16 +1,21 @@
 import Foundation
 
-// The file actions both apps offer, each written once: its places in RelayBar and on mobile, its keys, its words and
-// when it shows and is enabled. What it does is asked of the app through a service the app's `FileActionHost` gives
-// (`FileOpening`, `FilePinning` and the others below); an app without the service does not show the action.
+// The file actions both apps offer, each written once: its places by role, its keys, its words and when it shows and
+// is enabled. What it does is asked of the app through a service the app's `FileActionHost` gives (`FileOpening` and
+// the others below); an app without the service does not show the action. Where each app carries an action out its own
+// way, the difference lives in that service, such as how a file is removed (`FileRemoval`); it is recorded with its
+// reason in the parity ledger.
 
 /// Opens a file in its viewer or a folder's listing, as a tap on it would.
 @MainActor public protocol FileOpening {
+    /// "Open", or "Open Folder" where the app names a folder's.
+    func openTitle(_ context: FileActionContext) -> String
     func canOpen(_ context: FileActionContext) -> Bool
     func open(_ context: FileActionContext)
 }
 
-/// Pins what an action is for: the Mac's pinned files, mobile's pinned places.
+/// Pins what an action is for. Each app's Pin is its own action, as each means something else to a person: the Mac's
+/// Pin and Next flags the files chosen and moves on; mobile's Pin adds a pinned place.
 @MainActor public protocol FilePinning {
     /// Whether Pin is offered for it at all, such as never for a host's home folder.
     func offersPin(_ context: FileActionContext) -> Bool
@@ -23,6 +28,8 @@ import Foundation
 @MainActor public protocol FileRemoval {
     /// "Move to Trash" or "Delete".
     func verb(_ context: FileActionContext) -> String
+    /// The item's words where it is drawn, such as "Move to Trash 2 Assets" in the Mac's menu or "Delete…" on mobile.
+    func removalTitle(_ context: FileActionContext) -> String
     func offersRemoval(_ context: FileActionContext) -> Bool
     func canRemove(_ context: FileActionContext) -> Bool
     /// True while files are being chosen, when the button says how many it acts on.
@@ -35,6 +42,8 @@ import Foundation
 
 /// Saves an exact copy of a file elsewhere: the Mac's Export Exact Copy…, mobile's Save to Files.
 @MainActor public protocol FileExporting {
+    /// "Export Exact Copy…" on the Mac, "Save to Files" on mobile.
+    func exportTitle(_ context: FileActionContext) -> String
     func offersExport(_ context: FileActionContext) -> Bool
     func canExport(_ context: FileActionContext) -> Bool
     func isExporting(_ context: FileActionContext) -> Bool
@@ -53,6 +62,8 @@ import Foundation
 
 /// Shows the file before or after the one on show.
 @MainActor public protocol FileStepping {
+    /// True where the files run top to bottom, so Previous points up.
+    var stepsVertically: Bool { get }
     func canStep(_ context: FileActionContext, by offset: Int) -> Bool
     func step(_ context: FileActionContext, by offset: Int)
 }
@@ -66,62 +77,32 @@ import Foundation
 
 /// The file actions both apps offer, one value each, contributed by each app's feature for it.
 public enum BuiltInActions {
-    /// Open: a sidebar row's first item and ⌘↓ on the Mac; a row's tap and the last item of its menu on mobile.
+    /// Open: the first item of a row's menu, ⌘↓ in the list, and what choosing a row or a tile runs; on mobile the row's
+    /// tap, its menu's last item.
     public static let open = FileActionContribution(
         id: "open",
-        placements: [.rowMenu(order: 0, separatorBefore: false), .rowKey, .mobileRow, .mobileFileMenu(order: 4)],
-        viewerKeys: [KeyShortcut(key: "\u{F701}", modifiers: .command, keyCodes: [125])],
-        title: { context in
-            switch context.placement {
-            case .mobileRow, .mobileFileMenu: context.target?.isFolder == true ? "Open Folder" : "Open"
-            default: "Open"
-            }
-        },
-        isVisible: { $0.target != nil && $0.service(FileOpening.self) != nil },
+        placements: [.rowMenu(order: 0, separatorBefore: false), .primary],
+        keys: [ActionKey(.down, modifiers: .command, at: .fileList), ActionKey(.return, at: .fileGrid),
+               ActionKey("g", at: .fileGrid, when: .onFile)],
+        needs: [.service(FileOpening.self)],
+        title: { context in context.service(FileOpening.self)?.openTitle(context) ?? "Open" },
+        isVisible: { $0.target != nil },
         isEnabled: { context in context.service(FileOpening.self)?.canOpen(context) ?? false },
         act: { context in context.service(FileOpening.self)?.open(context) })
 
-    /// Pin and Next on the Mac, by the menu bar, the top row and F in the viewer; Pin or Unpin on mobile, in a row's
-    /// menu and on the reader's bar.
-    public static let pin = FileActionContribution(
-        id: "pin",
-        placements: [.menu(.media, group: 1, order: 0), .toolbar(order: 0), .viewerKey,
-                     .mobileFileMenu(order: 2), .mobileReaderBar(order: 0)],
-        viewerKeys: [KeyShortcut(key: "f", keyCodes: [3])],
-        title: { context in
-            let pinned = isPinned(context)
-            switch context.placement {
-            case .menu: return pinned ? "Unpin and Next (F)" : "Pin and Next (F)"
-            default: return pinned ? "Unpin" : "Pin"
-            }
-        },
-        symbol: { isPinned($0) ? "pin.fill" : "pin" },
-        tint: { isPinned($0) ? .highlighted : .muted },
-        help: { isPinned($0) ? "Unpin and next (F)" : "Pin and next (F)" },
-        accessibilityLabel: { context in
-            if case .toolbar = context.placement { return isPinned(context) ? "Unpin this item" : "Pin this item" }
-            return isPinned(context) ? "Unpin" : "Pin"
-        },
-        isVisible: { context in context.service(FilePinning.self)?.offersPin(context) ?? false },
-        isEnabled: { context in context.service(FilePinning.self)?.canPin(context) ?? false },
-        act: { context in try context.service(FilePinning.self)?.togglePin(context) })
-
-    /// Move to Trash or Delete on the Mac, by the menu bar, the top row, a file row's menu and ⌫; Delete… with five
-    /// seconds to undo on mobile, while Delete with Undo is on.
+    /// Removes the files chosen or a row's file: the Mac's Move to Trash or Delete, by the menu bar, the top row, a
+    /// file row's menu and ⌫; mobile's Delete… with five seconds to undo, while Delete with Undo is on. How each app
+    /// removes is its `FileRemoval`.
     public static let delete = FileActionContribution(
         id: "delete",
-        placements: [.menu(.media, group: 2, order: 1), .toolbar(order: 2), .rowMenu(order: 2, separatorBefore: true),
-                     .viewerKey, .rowKey, .mobileFileMenu(order: 3)],
-        viewerKeys: [KeyShortcut(key: "", keyCodes: [51, 117]), KeyShortcut(key: "", modifiers: .command, keyCodes: [51, 117])],
+        placements: [.appMenu(.media, group: 2, order: 1), .viewerBar(order: 2), .rowMenu(order: 3, separatorBefore: true)],
+        keys: [ActionKey(.delete, at: .window), ActionKey(.forwardDelete, at: .window),
+               ActionKey(.delete, modifiers: .command, at: .window), ActionKey(.forwardDelete, modifiers: .command, at: .window),
+               ActionKey(.delete, at: .fileList), ActionKey(.forwardDelete, at: .fileList),
+               ActionKey(.delete, modifiers: .command, at: .fileList), ActionKey(.forwardDelete, modifiers: .command, at: .fileList)],
         role: .destructive,
-        title: { context in
-            let verb = context.service(FileRemoval.self)?.verb(context) ?? "Delete"
-            switch context.placement {
-            case .menu: return "\(verb) \(context.host.targets.count) Assets"
-            case .mobileFileMenu: return "Delete…"
-            default: return verb
-            }
-        },
+        needs: [.service(FileRemoval.self)],
+        title: { context in context.service(FileRemoval.self)?.removalTitle(context) ?? "Delete" },
         symbol: { _ in "trash" },
         tint: { _ in .destructive },
         help: { context in context.service(FileRemoval.self)?.removalHelp(context) },
@@ -135,100 +116,90 @@ public enum BuiltInActions {
         confirmation: { context in context.service(FileRemoval.self)?.confirmation(context) },
         act: { context in try context.service(FileRemoval.self)?.remove(context) })
 
-    /// Export Exact Copy… on the Mac, by the menu bar, More, a file row's menu and a double click on a file with
-    /// nothing to show; Save to Files in mobile's reader menu.
+    /// Saves an exact copy of a file elsewhere: by the Mac's menu bar, a file row's menu and the viewer's message for a
+    /// file it cannot show; Export Exact Copy… on the Mac and Save to Files on mobile in the viewer's menu.
     public static let export = FileActionContribution(
         id: "export",
-        placements: [.menu(.media, group: 2, order: 2), .more(order: 0, separatorBefore: false),
-                     .rowMenu(order: 1, separatorBefore: false), .rowDoubleClick, .mobileReaderMenu(order: 4, keyed: false)],
-        shortcut: KeyShortcut(key: "e", modifiers: [.command, .shift]),
-        title: { context in
-            switch context.placement {
-            case .more: context.service(FileExporting.self)?.isExporting(context) == true ? "Exporting…" : "Export Exact Copy…"
-            case .mobileReaderMenu: "Save to Files"
-            default: "Export Exact Copy…"
-            }
-        },
+        placements: [.appMenu(.media, group: 2, order: 2), .viewerMenu(order: 4, separatorBefore: false, keyed: false),
+                     .rowMenu(order: 1, separatorBefore: false), .unavailable(order: 0)],
+        shortcut: KeyShortcut("e", modifiers: [.command, .shift]),
+        needs: [.service(FileExporting.self)],
+        title: { context in context.service(FileExporting.self)?.exportTitle(context) ?? "Export Exact Copy…" },
         help: { context in context.service(FileExporting.self)?.exportHelp(context) },
         isVisible: { context in context.service(FileExporting.self)?.offersExport(context) ?? false },
         isEnabled: { context in context.service(FileExporting.self)?.canExport(context) ?? false },
         act: { context in context.service(FileExporting.self)?.export(context) })
 
-    /// Find… in the Mac's Edit menu and ⇧F in the viewer; Find in Document in mobile's reader menu. Both take ⌘F.
+    /// Find… in the Edit menu and ⇧F in a document; Find in Document in the viewer's menu where no menu bar has Find.
+    /// Both take ⌘F.
     public static let find = FileActionContribution(
         id: "find",
-        placements: [.menu(.edit, group: 3, order: 0), .viewerKey, .mobileReaderMenu(order: 0, keyed: true)],
-        shortcut: KeyShortcut(key: "f", modifiers: .command),
-        viewerKeys: [KeyShortcut(key: "f", modifiers: .shift)],
-        title: { context in
-            if case .mobileReaderMenu = context.placement { return "Find in Document" }
-            return "Find…"
-        },
+        placements: [.appMenu(.edit, group: 3, order: 0), .viewerMenu(order: 0, separatorBefore: false, keyed: true)],
+        shortcut: KeyShortcut("f", modifiers: .command),
+        keys: [ActionKey("f", modifiers: .shift, at: .document)],
+        requires: [.filesInView, ActionRequirement(.noAppMenu, otherwise: .hidden, at: [.viewerMenu])],
+        needs: [.service(TextFinding.self)],
+        title: { context in context.placement.role == .viewerMenu ? "Find in Document" : "Find…" },
         isVisible: { context in context.service(TextFinding.self)?.offersFind(context) ?? false },
         isEnabled: { context in context.service(TextFinding.self)?.canFind(context) ?? false },
         act: { context in context.service(TextFinding.self)?.find(context) })
 
-    /// Find Next in the Mac's Edit menu, and the find bar's next match in both apps.
+    /// Find Next in the Edit menu, and the find bar's next match.
     public static let findNext = findStep(id: "find-next", offset: 1, menuOrder: 1, barOrder: 1, menuTitle: "Find Next",
                                           barTitle: "Next match", symbol: "chevron.down",
-                                          shortcut: KeyShortcut(key: "g", modifiers: .command), help: "Next match (⌘G)")
-    /// Find Previous in the Mac's Edit menu, and the find bar's previous match in both apps.
+                                          shortcut: KeyShortcut("g", modifiers: .command), help: "Next match (⌘G)")
+    /// Find Previous in the Edit menu, and the find bar's previous match.
     public static let findPrevious = findStep(id: "find-previous", offset: -1, menuOrder: 2, barOrder: 0,
                                               menuTitle: "Find Previous", barTitle: "Previous match", symbol: "chevron.up",
-                                              shortcut: KeyShortcut(key: "g", modifiers: [.command, .shift]),
+                                              shortcut: KeyShortcut("g", modifiers: [.command, .shift]),
                                               help: "Previous match (⇧⌘G)")
 
     private static func findStep(id: String, offset: Int, menuOrder: Int, barOrder: Int, menuTitle: String, barTitle: String,
                                  symbol: String, shortcut: KeyShortcut, help: String) -> FileActionContribution {
         FileActionContribution(
-            id: id, placements: [.menu(.edit, group: 3, order: menuOrder), .findBar(order: barOrder)], shortcut: shortcut,
-            title: { context in context.placement.isMenuBar ? menuTitle : barTitle },
+            id: id, placements: [.appMenu(.edit, group: 3, order: menuOrder), .findBar(order: barOrder)], shortcut: shortcut,
+            needs: [.service(TextFinding.self)],
+            title: { context in context.placement.isAppMenu ? menuTitle : barTitle },
             symbol: { _ in symbol },
             help: { _ in help },
             accessibilityLabel: { _ in barTitle },
-            isVisible: { $0.service(TextFinding.self) != nil },
             isEnabled: { context in context.service(TextFinding.self)?.canStepMatch(context) ?? false },
             act: { context in context.service(TextFinding.self)?.stepMatch(context, by: offset) })
     }
 
-    /// The file before the one on show: the Mac's Media menu, top row and ← in the viewer; mobile's reader navigation.
+    /// The file before the one on show: the Media menu, the navigation and ← while a file is on show.
     public static let previous = step(id: "previous", offset: -1, menuOrder: 0, menuTitle: "Previous File (← in viewer)",
-                                      title: "Previous file", macSymbol: "chevron.left", mobileSymbol: "chevron.up",
-                                      help: "Previous file (← in viewer)", keyCode: 123)
-    /// The file after the one on show: the Mac's Media menu, top row and → in the viewer; mobile's reader navigation.
+                                      title: "Previous file", symbols: ("chevron.left", "chevron.up"),
+                                      help: "Previous file (← in viewer)", key: .left)
+    /// The file after the one on show: the Media menu, the navigation and → while a file is on show.
     public static let next = step(id: "next", offset: 1, menuOrder: 1, menuTitle: "Next File (→ in viewer)",
-                                  title: "Next file", macSymbol: "chevron.right", mobileSymbol: "chevron.down",
-                                  help: "Next file (→ in viewer)", keyCode: 124)
+                                  title: "Next file", symbols: ("chevron.right", "chevron.down"),
+                                  help: "Next file (→ in viewer)", key: .right)
 
-    private static func step(id: String, offset: Int, menuOrder: Int, menuTitle: String, title: String, macSymbol: String,
-                             mobileSymbol: String, help: String, keyCode: UInt16) -> FileActionContribution {
+    private static func step(id: String, offset: Int, menuOrder: Int, menuTitle: String, title: String,
+                             symbols: (across: String, down: String), help: String, key: Key) -> FileActionContribution {
         FileActionContribution(
             id: id,
-            placements: [.menu(.media, group: 0, order: menuOrder), .navigation(order: menuOrder), .viewerKey,
-                         .mobileNavigation(order: menuOrder)],
-            viewerKeys: [KeyShortcut(key: "", keyCodes: [keyCode], conditions: .viewing)],
-            title: { context in context.placement.isMenuBar ? menuTitle : title },
-            symbol: { context in
-                if case .mobileNavigation = context.placement { return mobileSymbol }
-                return macSymbol
-            },
+            placements: [.appMenu(.media, group: 0, order: menuOrder), .navigation(order: menuOrder)],
+            keys: [ActionKey(key, at: .window, when: .viewing)],
+            needs: [.service(FileStepping.self)],
+            title: { context in context.placement.isAppMenu ? menuTitle : title },
+            symbol: { context in context.service(FileStepping.self)?.stepsVertically == true ? symbols.down : symbols.across },
             help: { _ in help },
             accessibilityLabel: { _ in title },
-            isVisible: { $0.service(FileStepping.self) != nil },
             isEnabled: { context in context.service(FileStepping.self)?.canStep(context, by: offset) ?? false },
             act: { context in context.service(FileStepping.self)?.step(context, by: offset) })
     }
 
-    /// Add Comment in the Mac's Edit menu, ⌥⌘M; Comment on selection in mobile's reader menu.
+    /// Add Comment in the Edit menu, ⌥⌘M; Comment on selection in the viewer's menu where no menu bar has it.
     public static let addComment = FileActionContribution(
         id: "add-comment",
-        placements: [.menu(.edit, group: 2, order: 0), .mobileReaderMenu(order: 2, keyed: false)],
-        shortcut: KeyShortcut(key: "m", modifiers: [.command, .option]),
+        placements: [.appMenu(.edit, group: 2, order: 0), .viewerMenu(order: 2, separatorBefore: false, keyed: false)],
+        shortcut: KeyShortcut("m", modifiers: [.command, .option]),
+        requires: [.filesInView, ActionRequirement(.noAppMenu, otherwise: .hidden, at: [.viewerMenu])],
+        needs: [.service(Commenting.self)],
         separatorFollowsVisibility: true,
-        title: { context in
-            if case .mobileReaderMenu = context.placement { return "Comment on selection" }
-            return "Add Comment"
-        },
+        title: { context in context.placement.role == .viewerMenu ? "Comment on selection" : "Add Comment" },
         isVisible: { context in context.service(Commenting.self)?.offersComment(context) ?? false },
         isEnabled: { context in
             guard let commenting = context.service(Commenting.self) else { return false }
@@ -237,10 +208,5 @@ public enum BuiltInActions {
         act: { context in context.service(Commenting.self)?.comment(context) })
 
     /// Every action above, in the order the apps contribute them.
-    public static let all: [FileActionContribution] = [open, pin, delete, export, find, findNext, findPrevious, previous, next,
-                                                       addComment]
-
-    @MainActor private static func isPinned(_ context: FileActionContext) -> Bool {
-        context.service(FilePinning.self)?.isPinned(context) ?? false
-    }
+    public static let all: [FileActionContribution] = [open, delete, export, find, findNext, findPrevious, previous, next, addComment]
 }

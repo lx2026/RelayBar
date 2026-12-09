@@ -295,12 +295,10 @@ struct FileTree: NSViewRepresentable {
     }
     func rowActions(_ node: Node) -> [RowAction] {
       guard !node.isHiddenRow else { return [] }
-      let host = LibraryActionHost(store: store, row: node.file)
-      return host.registry.items(for: .rowMenu(order: 0, separatorBefore: false)).compactMap { action, placement in
-        let context = host.context(placement, folder: node.path)
-        guard action.isVisible(context) else { return nil }
-        return RowAction(title: action.title(context), enabled: action.isEnabled(context),
-                         separatorBefore: placement.separatorBefore) { action.start(context) }
+      let host = LibraryActionHost(store: store, row: node.file, surface: .list)
+      return host.registry.shown(at: .rowMenu(order: 0, separatorBefore: false)) { host.context($0, folder: node.path) }.map { item in
+        RowAction(title: item.action.title(item.context), enabled: item.action.isEnabled(item.context),
+                  separatorBefore: item.placement.separatorBefore) { item.action.start(item.context) }
       }
     }
     func menuNeedsUpdate(_ menu: NSMenu) {
@@ -315,47 +313,40 @@ struct FileTree: NSViewRepresentable {
       }
     }
     /// The action a key takes for the selected row, such as ⌘↓ to open it (Task 109) or ⌫ to delete it, by the
-    /// actions' keys at `.rowKey`. A key an action owns is taken even without a row it can act on.
-    func rowKey(_ event: NSEvent) -> (action: FileActionContribution, placement: FileActionPlacement)? {
-      LibraryActionHost(store: store).registry.items(for: .rowKey).first { action, _ in
-        action.viewerKeys.contains { key in
-          key.keyCodes.contains(event.keyCode) && key.modifiers == MediaKeyAction.modifiers(event.modifierFlags)
-        }
-      }
-    }
+    /// actions' keys at `.fileList`. A key an action owns is taken even without a row it can act on.
     func takeKey(_ event: NSEvent) -> Bool {
-      guard let (action, placement) = rowKey(event) else { return false }
+      guard let key = MediaKeyAction.key(code: event.keyCode) else { return false }
+      let modifiers = MediaKeyAction.modifiers(event.modifierFlags)
+      guard LibraryActionHost(store: store).owns(key, modifiers: modifiers, at: .fileList) else { return false }
       guard let outline, let node = outline.item(atRow: outline.selectedRow) as? Node, !node.isHiddenRow else { return true }
-      let context = LibraryActionHost(store: store, row: node.file).context(placement, folder: node.path)
-      if action.isVisible(context) { action.start(context) }
-      // The rows follow at once what the action changed, such as a folder ⌘↓ expanded.
+      let host = LibraryActionHost(store: store, row: node.file, surface: .list,
+                                   expand: { [weak outline] in outline?.expandItem(node) })
+      if let found = host.listKey(key, modifiers: modifiers, folder: node.path) { found.action.start(found.context) }
+      // The rows follow at once what the action changed.
       update(store)
       return true
     }
-    /// A double click on a row runs the actions at `.rowDoubleClick` that show for it: a file the reader cannot show
-    /// offers Export Exact Copy…, as the Remote Files window offered its download (Task 109).
+    /// A double click on a row runs the action that takes `.primary` for it: a file the reader cannot show offers
+    /// Export Exact Copy…, as the Remote Files window offered its download (Task 109).
     @objc func doubleClicked(_ sender: NSOutlineView) {
       guard sender.clickedRow >= 0, let node = sender.item(atRow: sender.clickedRow) as? Node, !node.isHiddenRow else { return }
-      let host = LibraryActionHost(store: store, row: node.file)
-      for (action, placement) in host.registry.items(for: .rowDoubleClick) {
-        let context = host.context(placement, folder: node.path)
-        if action.isVisible(context) { action.start(context) }
-      }
+      let host = LibraryActionHost(store: store, row: node.file, surface: .list)
+      if let primary = host.registry.primary({ host.context($0, folder: node.path) }) { primary.action.start(primary.context) }
     }
-    /// The library actions that used to sit in the toolbar: the file actions at `.libraryMenu` that show now. The main
+    /// The library actions that used to sit in the toolbar: the file actions at `.listMenu` that show now. The main
     /// menu keeps their shortcuts.
     func libraryMenu() -> NSMenu {
       let menu = NSMenu()
       menu.autoenablesItems = false
       let host = LibraryActionHost(store: store)
-      for (action, placement) in host.registry.items(for: .libraryMenu(order: 0, separatorBefore: false)) {
-        let context = host.context(placement)
-        guard action.isVisible(context) else { continue }
-        if placement.separatorBefore, !menu.items.isEmpty { menu.addItem(.separator()) }
-        let item = ClosureMenuItem(title: action.title(context), keyEquivalent: action.shortcut?.key ?? "") {
+      for placed in host.registry.shown(at: .listMenu(order: 0, separatorBefore: false), context: host.context) {
+        let (action, context) = (placed.action, placed.context)
+        if placed.placement.separatorBefore, !menu.items.isEmpty { menu.addItem(.separator()) }
+        let item = ClosureMenuItem(title: action.title(context),
+                                   keyEquivalent: action.shortcut.map { MediaKeyAction.keyEquivalent($0.key) } ?? "") {
           action.start(context)
         }
-        item.keyEquivalentModifierMask = ReaderMenus.modifiers(action.shortcut?.modifiers ?? [])
+        item.keyEquivalentModifierMask = MediaKeyAction.flags(action.shortcut?.modifiers ?? [])
         item.isEnabled = action.isEnabled(context)
         menu.addItem(item)
       }

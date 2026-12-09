@@ -95,13 +95,22 @@ struct LogContent: View {
 }
 
 /// A screen's side of ReaderCore's `FileActionHost` for the file or folder its actions are for: how it asks, and the
-/// services the screen gives its actions there, such as opening a row or stepping through the folder.
+/// services the screen gives its actions there, such as opening a row or stepping through the folder. This is where the
+/// mobile app maps each role to its own surfaces: a row's tap (`.primary`) and context menu, the reader's bar, its More
+/// menu, its navigation and its find bar, and a pinned place's menu. It has no menu bar.
 @MainActor final class MobileActionHost: FileActionHost {
   var targets: [ViewerFile] { shownFile.map { [$0] } ?? [] }
   let shownFile: ViewerFile?
+  /// The viewer stage gives the session of the viewer on show; until it does, an action that needs one is not offered.
   var session: (any ViewerSession)? { nil }
   var isBusy: Bool { false }
-  var coversLibrary: Bool { false }
+  /// A host's files are always in view; there is no menu bar, so the viewer's menu carries what one would.
+  func holds(_ condition: ActionCondition, at placement: FileActionPlacement) -> Bool {
+    switch condition {
+    case .filesInView, .noAppMenu: true
+    default: false
+    }
+  }
   private let services: [Any]
   private let questions: ActionQuestions
   private let failure: (String) -> Void
@@ -120,13 +129,22 @@ struct LogContent: View {
     action.start(FileActionContext(scope: scope, placement: placement, host: self))
   }
 
-  /// The actions at `place` that show for `scope` now, each with its placement and context.
+  /// The actions at `place` that show for `scope` now, each with its placement and context, one for each variant.
   static func shown(_ registry: FileActionRegistry, at place: FileActionPlacement, _ scope: FileActionContext.Scope,
-                    host: MobileActionHost) -> [(action: FileActionContribution, placement: FileActionPlacement, context: FileActionContext)] {
-    registry.items(for: place).compactMap { action, placement in
-      let context = FileActionContext(scope: scope, placement: placement, host: host)
-      return action.isVisible(context) ? (action, placement, context) : nil
-    }
+                    host: MobileActionHost) -> [PlacedAction] {
+    registry.shown(at: place) { FileActionContext(scope: scope, placement: $0, host: host) }
+  }
+
+  /// A row's menu as the app draws it: the items in order, with the action a tap runs last.
+  static func rowMenu(_ registry: FileActionRegistry, _ scope: FileActionContext.Scope, host: MobileActionHost) -> [PlacedAction] {
+    let items = shown(registry, at: .rowMenu(order: 0, separatorBefore: false), scope, host: host)
+    let primary = { (item: PlacedAction) in item.action.placements.contains(.primary) }
+    return items.filter { !primary($0) } + items.filter(primary)
+  }
+
+  /// The action a tap on a row runs: the first that takes `.primary` for it.
+  static func primary(_ registry: FileActionRegistry, _ scope: FileActionContext.Scope, host: MobileActionHost) -> PlacedAction? {
+    registry.primary { FileActionContext(scope: scope, placement: $0, host: host) }
   }
 
   /// A file of a host as an action sees it.
@@ -188,8 +206,8 @@ struct FileActionButtons: View {
   let host: MobileActionHost
   var body: some View {
     Entries(registry: registry) { entries in
-      let items = MobileActionHost.shown(FileActionRegistry(entries), at: .mobileFileMenu(order: 0), scope, host: host)
-      ForEach(items, id: \.action.id) { item in
+      let items = MobileActionHost.rowMenu(FileActionRegistry(entries), scope, host: host)
+      ForEach(items) { item in
         Button(item.action.title(item.context), role: item.action.role == .destructive ? .destructive : nil) {
           item.action.start(item.context)
         }.disabled(!item.action.isEnabled(item.context))
@@ -214,6 +232,8 @@ struct RemovalTarget: Identifiable {
   let row: FileRow
   let start: (RemovalTarget) -> Void
   func verb(_ context: FileActionContext) -> String { "Delete" }
+  /// Delete… asks first, with five seconds to undo after.
+  func removalTitle(_ context: FileActionContext) -> String { "Delete…" }
   func offersRemoval(_ context: FileActionContext) -> Bool { context.target != nil }
   func canRemove(_ context: FileActionContext) -> Bool { true }
   func isChoosing(_ context: FileActionContext) -> Bool { false }
@@ -230,11 +250,17 @@ struct RemovalTarget: Identifiable {
   }
 }
 
-/// A folder's rows' side of opening: a tap or Open shows the row, and Follow log shows it in its page.
-@MainActor struct RowOpening: FileOpening, PageShowing {
+/// A folder's rows' side of opening: a tap or Open shows the row, Follow log shows it in its page, and Open <companion>
+/// shows a companion beside it.
+@MainActor struct RowOpening: FileOpening, PageShowing, CompanionOpening {
   let open: () -> Void
   let page: (String) -> Void
+  var companions: [String] = []
+  var openCompanion: (String) -> Void = { _ in }
+  func openTitle(_ context: FileActionContext) -> String { context.target?.isFolder == true ? "Open Folder" : "Open" }
   func canOpen(_ context: FileActionContext) -> Bool { true }
+  func companions(_ context: FileActionContext) -> [String] { companions }
+  func openCompanion(_ name: String, _ context: FileActionContext) { openCompanion(name) }
   func open(_ context: FileActionContext) { open() }
   func show(_ file: ViewerFile, page: String) { self.page(page) }
 }

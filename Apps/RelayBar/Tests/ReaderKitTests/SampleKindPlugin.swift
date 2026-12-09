@@ -12,13 +12,18 @@ enum SampleKindPlugin {
   static let kind = FileKindDefinition(
     id: "test-sample-kind", extensions: [ext], viewer: viewer, title: "Sample", typeName: { _ in "Sample" },
     words: { "\($0) sample" }, chip: { _ in "SMPL" }, symbol: "testtube.2", listGlyph: "testtube.2", group: .documents)
-  /// Its own file action, for files of its kind: in the Mac's Media menu and a row's menu, and in mobile's row menu and
-  /// reader menu, after the app's own. Running it counts, so a test sees it ran; it opens nothing.
+  /// Its own file action, for files of its kind, with its placements listed once by role: the app menu's Media menu,
+  /// a row's menu, the viewer's bar and its menu, which takes its shortcut where no menu bar does, and S in the viewer.
+  /// Each app draws it where it has each role, after the app's own. Running it counts, so a test sees it ran; it opens
+  /// nothing.
   static let action = FileActionContribution(
     id: "test-sample-action",
-    placements: [.menu(.media, group: 3, order: 0), .rowMenu(order: 9, separatorBefore: true), .mobileFileMenu(order: 9),
-                 .mobileReaderMenu(order: 9, keyed: false)],
+    placements: [.appMenu(.media, group: 3, order: 0), .rowMenu(order: 9, separatorBefore: true), .viewerBar(order: 9),
+                 .viewerMenu(order: 11, separatorBefore: true, keyed: true)],
+    shortcut: KeyShortcut("s", modifiers: [.control, .option, .command]),
+    keys: [ActionKey("s", at: .viewer)],
     title: { _ in "Sample Action" },
+    symbol: { _ in "testtube.2" },
     isVisible: { context in context.targets.contains { $0.file?.kind == kind.id } },
     act: { _ in runs += 1 })
   @MainActor static var runs = 0

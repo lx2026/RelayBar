@@ -122,10 +122,10 @@ struct ReaderScreen: View {
                 }.accessibilityLabel("Back to " + parent)
                 if let i = paths.firstIndex(of: path) {
                   // Previous and Next either side of the file's position.
-                  PlacedFileActions(registry: actions, place: .mobileNavigation(order: 0), host: host,
+                  PlacedFileActions(registry: actions, place: .navigation(order: 0), host: host,
                                     including: { $0.order ?? 0 < 1 }, content: navigationButton)
                   Text("\(i + 1) of \(paths.count)").secondaryText().fixedSize()
-                  PlacedFileActions(registry: actions, place: .mobileNavigation(order: 0), host: host,
+                  PlacedFileActions(registry: actions, place: .navigation(order: 0), host: host,
                                     including: { $0.order ?? 0 >= 1 }, content: navigationButton)
                 }
               } else {
@@ -133,7 +133,7 @@ struct ReaderScreen: View {
                   Button("Back to " + (parent as NSString).lastPathComponent) { openFolder(parent) }
                   if let i = paths.firstIndex(of: path) {
                     Text("\(i + 1) of \(paths.count)")
-                    PlacedFileActions(registry: actions, place: .mobileNavigation(order: 0), host: host, content: menuItem)
+                    PlacedFileActions(registry: actions, place: .navigation(order: 0), host: host, content: menuItem)
                   }
                 } label: {
                   Glyph("chevron.left").frame(width: 32, height: 44)
@@ -166,7 +166,7 @@ struct ReaderScreen: View {
             switch Self.barControl(doc) {
             case .pin:
               // The file on show's actions on the bar, such as Pin: those that give a symbol there.
-              PlacedFileActions(registry: actions, place: .mobileReaderBar(order: 0), host: host) { action, context in
+              PlacedFileActions(registry: actions, place: .viewerBar(order: 0), host: host) { action, context in
                 if let symbol = action.symbol {
                   IconButton(label: action.title(context), symbol: symbol(context), circle: false) {
                     action.start(context)
@@ -257,7 +257,7 @@ struct ReaderScreen: View {
             }
             #if os(iOS)
               Menu {
-                PlacedFileActions(registry: actions, place: .mobileReaderMenu(order: 0, keyed: false), host: host,
+                PlacedFileActions(registry: actions, place: .viewerMenu(order: 0, separatorBefore: false, keyed: false), host: host,
                                   content: menuItem)
               } label: {
                 Glyph("ellipsis.circle").frame(width: 44, height: 44)
@@ -266,7 +266,7 @@ struct ReaderScreen: View {
             #else
               Glyph("ellipsis.circle").frame(width: 44, height: 44)
             #endif
-            PlacedFileActions(registry: actions, place: .mobileReaderTrailing(order: 0), host: host) { action, context in
+            PlacedFileActions(registry: actions, place: .viewerBarEnd(order: 0), host: host) { action, context in
               IconButton(label: action.title(context), symbol: action.symbol?(context) ?? "", circle: false) {
                 action.start(context)
               }

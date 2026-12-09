@@ -67,13 +67,7 @@ struct PDFReader: View {
                   if retries {
                     Button("Retry") { retry += 1 }.buttonStyle(FilledButtonStyle())
                   }
-                  if store.exceedsViewingLimit(photo) {
-                    Button("Export Exact Copy…", action: store.exportSelected).buttonStyle(FilledButtonStyle(prominent: false))
-                      .disabled(!store.canExport)
-                  }
-                  Button("Open in Default App", action: store.openSelectedInDefaultApp)
-                    .buttonStyle(FilledButtonStyle(prominent: !retries))
-                    .disabled(!store.canOpenSelectedInDefaultApp)
+                  UnavailableActions(store: store, style: .filled(retries: retries))
                 }
               }
               .background(ReaderPalette.paper)

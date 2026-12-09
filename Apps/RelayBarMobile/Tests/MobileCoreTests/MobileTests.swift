@@ -460,23 +460,24 @@ private struct FakeConnection: HostConnection {
     let locations = core.runtime.contributions(Locations.self, realm: profile.realm)
     let actions = core.runtime.contributions(ReaderKeys.FileActions.self, realm: profile.realm)
     let sections = core.runtime.contributions(Sections.self, realm: profile.realm)
-    let fav = try #require(actions.entries.first { $0.id == "pin" })
+    let fav = try #require(actions.entries.first { $0.id == "pin-place" })
     let places = prefs.value.places(for: profile.id).map(\.path)
     let shown = ViewerFile(id: doc.path, name: doc.title, kind: "image", place: .host(source: "", path: doc.path), size: 0,
                            modified: nil, stamp: "")
-    try await fav.run(FileActionContext(scope: .row(shown), placement: .mobileFileMenu(order: 0), host: TestActionHost()))
+    try await fav.run(FileActionContext(scope: .row(shown), placement: .rowMenu(order: 2, separatorBefore: false),
+                                        host: TestActionHost()))
     #expect(prefs.value.places(for: profile.id).map(\.path) == places + [doc.path])
     // The actions sit where their placements say: the menu shows Unpin, now pinned, then Open; a tap on the row opens;
     // the reader's bar has Pin alone, with its symbol.
     let registry = FileActionRegistry(actions.entries)
-    let context = FileActionContext(scope: .row(shown), placement: .mobileFileMenu(order: 0), host: TestActionHost())
+    let context = FileActionContext(scope: .row(shown), placement: .rowMenu(order: 0, separatorBefore: false), host: TestActionHost())
     #expect(
-      registry.items(for: .mobileFileMenu(order: 0)).filter { $0.action.isVisible(context) }.map { $0.action.title(context) }
-        == ["Unpin", "Open"])
-    #expect(registry.items(for: .mobileRow).map(\.action.id) == ["open"])
+      registry.items(for: .rowMenu(order: 0, separatorBefore: false)).filter { $0.action.isVisible(context) }
+        .map { $0.action.title(context) } == ["Open", "Unpin"])
+    #expect(registry.items(for: .primary).map(\.action.id) == ["open"])
     // Pinned Places is offered in the host's own realm, where the host's screens read their places.
     #expect(core.runtime.service(PinnedPlaces.self, realm: profile.realm) != nil)
-    #expect(registry.items(for: .mobileReaderBar(order: 0)).map(\.action.id) == ["pin"])
+    #expect(registry.items(for: .viewerBar(order: 0)).map(\.action.id) == ["pin-place"])
     #expect(fav.symbol?(context) == "pin.fill")
     #expect(
       sections.entries.sorted { $0.order < $1.order }.map(\.id) == [
@@ -731,10 +732,11 @@ private struct Build44Preferences: Encodable {
   var shownFile: ViewerFile?
   var session: (any ViewerSession)?
   var isBusy = false
-  var coversLibrary = false
+  func holds(_ condition: ActionCondition, at placement: FileActionPlacement) -> Bool { true }
   func confirm(_ question: ActionConfirmation) async -> Bool { false }
   func report(_ error: Error) {}
   func service<Service>(_ type: Service.Type) -> Service? { self as? Service }
+  func openTitle(_ context: FileActionContext) -> String { "Open" }
   func canOpen(_ context: FileActionContext) -> Bool { true }
   func open(_ context: FileActionContext) {}
 }

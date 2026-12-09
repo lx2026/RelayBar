@@ -1,67 +1,89 @@
 import Composition
 import Foundation
 
-/// The menus of the Mac's menu bar that take reader actions, in menu bar order.
-public enum MenuBarMenu: String, Sendable, CaseIterable { case file, edit, view, media, verification }
+/// A menu of an app's menu bar, named by what it holds, in menu bar order. An app without a menu bar draws none.
+public enum AppMenu: String, Sendable, CaseIterable { case file, edit, view, media, verification }
 
-/// Where an action is drawn. Each case is one surface of one app; an action both apps offer lists a placement in each.
+/// Where an action is drawn, named by its role. A plugin lists its placements once; each app maps every role to its
+/// own surface in one place (RelayBar's `LibraryActionHost`, mobile's `MobileActionHost`), and an app without a
+/// surface for a role draws nothing there.
 public enum FileActionPlacement: Hashable, Sendable {
-    /// A menu of the Mac's menu bar; a separator falls between groups.
-    case menu(MenuBarMenu, group: Int, order: Int)
-    /// The Mac's top row of file buttons, before the More menu.
-    case toolbar(order: Int)
-    /// The Mac's top row in Files mode: Previous and Next, either side of the file's position.
-    case navigation(order: Int)
-    /// The Mac's top row in Files mode while files are being chosen: Done and the file's own check.
-    case selection(order: Int)
-    /// The Mac's More menu, at the end of the top row.
-    case more(order: Int, separatorBefore: Bool)
-    /// A sidebar row's menu and its accessibility actions.
+    /// A menu of the app's menu bar; a separator falls between groups.
+    case appMenu(AppMenu, group: Int, order: Int)
+    /// What choosing a file or a folder runs: a tap on its row on mobile; on the Mac a double click on its row or its
+    /// tile, or Return on its tile. The first action that shows for the target takes it.
+    case primary
+    /// A file's or a folder's own menu: a row's right-click or context menu and its accessibility actions.
     case rowMenu(order: Int, separatorBefore: Bool)
-    /// A key the Mac's sidebar tree takes for its selected row.
-    case rowKey
-    /// A double click on a file's row in the Mac's sidebar.
-    case rowDoubleClick
-    /// The Mac's sidebar library menu.
-    case libraryMenu(order: Int, separatorBefore: Bool)
-    /// A key the focused viewer takes (`viewerKeys`).
-    case viewerKey
-    /// The find bar over a document, in either app.
+    /// Buttons on a file's or a folder's row itself, after its name.
+    case rowBar(order: Int)
+    /// The menu for the whole list of files, such as the Mac's library menu.
+    case listMenu(order: Int, separatorBefore: Bool)
+    /// A pinned place's own menu.
+    case placeMenu(order: Int)
+    /// The bar of buttons for the file on show or the files chosen.
+    case viewerBar(order: Int)
+    /// The bar's end, after the viewer's menu.
+    case viewerBarEnd(order: Int)
+    /// The viewer's More menu; `keyed` when the item takes the action's shortcut there, as Find in Document takes ⌘F
+    /// where no menu bar does.
+    case viewerMenu(order: Int, separatorBefore: Bool, keyed: Bool)
+    /// Previous and Next through the folder, either side of the file's position.
+    case navigation(order: Int)
+    /// While files are being chosen: Select or Done, and the file's own check.
+    case choosing(order: Int)
+    /// The find bar over a document.
     case findBar(order: Int)
-    /// Mobile's file menu: a row's context menu.
-    case mobileFileMenu(order: Int)
-    /// A tap on a file's or a folder's row on mobile, which runs the action the app declares for it.
-    case mobileRow
-    /// Mobile's reader bar, such as Pin on an image.
-    case mobileReaderBar(order: Int)
-    /// Mobile's reader More menu; `keyed` when the item takes the action's shortcut there, as Find in Document takes ⌘F.
-    case mobileReaderMenu(order: Int, keyed: Bool)
-    /// Mobile's folder navigation in the reader: Previous and Next beside the position, or in its menu when narrow.
-    case mobileNavigation(order: Int)
-    /// Mobile's reader bar after its More menu, such as Focus.
-    case mobileReaderTrailing(order: Int)
+    /// What the viewer offers instead when it cannot show a file or list a folder, such as opening it elsewhere.
+    case unavailable(order: Int)
+    /// A key of the action's `keys` at its place. Never listed in `placements`: it is the placement a key's context has.
+    case key(KeyPlace)
+
+    /// The role, with its order and its menu set aside.
+    public enum Role: Hashable, Sendable {
+        case appMenu, primary, rowMenu, rowBar, listMenu, placeMenu, viewerBar, viewerBarEnd, viewerMenu, navigation, choosing,
+             findBar, unavailable, key
+    }
+
+    public var role: Role {
+        switch self {
+        case .appMenu: .appMenu
+        case .primary: .primary
+        case .rowMenu: .rowMenu
+        case .rowBar: .rowBar
+        case .listMenu: .listMenu
+        case .placeMenu: .placeMenu
+        case .viewerBar: .viewerBar
+        case .viewerBarEnd: .viewerBarEnd
+        case .viewerMenu: .viewerMenu
+        case .navigation: .navigation
+        case .choosing: .choosing
+        case .findBar: .findBar
+        case .unavailable: .unavailable
+        case .key: .key
+        }
+    }
 
     /// The order within its place; nil for a place with one item at a time.
     public var order: Int? {
         switch self {
-        case .menu(_, _, let order), .toolbar(let order), .navigation(let order), .selection(let order),
-             .more(let order, _), .rowMenu(let order, _), .libraryMenu(let order, _), .findBar(let order),
-             .mobileFileMenu(let order), .mobileReaderBar(let order), .mobileReaderMenu(let order, _),
-             .mobileNavigation(let order), .mobileReaderTrailing(let order): order
-        case .viewerKey, .mobileRow, .rowKey, .rowDoubleClick: nil
+        case .appMenu(_, _, let order), .rowMenu(let order, _), .rowBar(let order), .listMenu(let order, _), .placeMenu(let order),
+             .viewerBar(let order), .viewerBarEnd(let order), .viewerMenu(let order, _, _), .navigation(let order),
+             .choosing(let order), .findBar(let order), .unavailable(let order): order
+        case .primary, .key: nil
         }
     }
 
     /// The group within a menu; 0 elsewhere.
-    public var group: Int { if case .menu(_, let group, _) = self { group } else { 0 } }
+    public var group: Int { if case .appMenu(_, let group, _) = self { group } else { 0 } }
 
-    /// Whether the item takes the action's shortcut where it is drawn on mobile.
-    public var isKeyed: Bool { if case .mobileReaderMenu(_, let keyed) = self { keyed } else { false } }
+    /// Whether the item takes the action's shortcut where it is drawn as a menu item of its own place.
+    public var isKeyed: Bool { if case .viewerMenu(_, _, let keyed) = self { keyed } else { false } }
 
     /// Whether a separator comes before the item where it is drawn.
     public var separatorBefore: Bool {
         switch self {
-        case .more(_, let separator), .rowMenu(_, let separator), .libraryMenu(_, let separator): separator
+        case .rowMenu(_, let separator), .listMenu(_, let separator), .viewerMenu(_, let separator, _): separator
         default: false
         }
     }
@@ -69,28 +91,14 @@ public enum FileActionPlacement: Hashable, Sendable {
     /// The same place with its order set aside, so items of one place can be found and sorted together.
     public var place: String {
         switch self {
-        case .menu(let menu, _, _): "menu.\(menu.rawValue)"
-        case .toolbar: "toolbar"
-        case .navigation: "navigation"
-        case .selection: "selection"
-        case .more: "more"
-        case .rowMenu: "rowMenu"
-        case .rowKey: "rowKey"
-        case .rowDoubleClick: "rowDoubleClick"
-        case .libraryMenu: "libraryMenu"
-        case .viewerKey: "viewerKey"
-        case .findBar: "findBar"
-        case .mobileFileMenu: "mobileFileMenu"
-        case .mobileRow: "mobileRow"
-        case .mobileReaderBar: "mobileReaderBar"
-        case .mobileReaderMenu: "mobileReaderMenu"
-        case .mobileNavigation: "mobileNavigation"
-        case .mobileReaderTrailing: "mobileReaderTrailing"
+        case .appMenu(let menu, _, _): "appMenu.\(menu.rawValue)"
+        case .key(let place): "key.\(place)"
+        default: "\(role)"
         }
     }
 
     /// True for a place of the menu bar.
-    public var isMenuBar: Bool { if case .menu = self { true } else { false } }
+    public var isAppMenu: Bool { role == .appMenu }
 }
 
 public struct KeyModifiers: OptionSet, Hashable, Sendable {
@@ -102,7 +110,39 @@ public struct KeyModifiers: OptionSet, Hashable, Sendable {
     public static let control = Self(rawValue: 1 << 3)
 }
 
-/// When a viewer key acts, besides its key and modifiers.
+/// A key, the same in both apps; each app translates it to its own events.
+public enum Key: Hashable, Sendable {
+    /// A letter, digit or punctuation key, by its unshifted character in lower case, such as "f" or "[".
+    case character(Character)
+    case space, `return`, escape, delete, forwardDelete, up, down, left, right
+}
+
+/// A key with its modifiers, such as ⌘F: a menu item's or a button's key equivalent.
+public struct KeyShortcut: Hashable, Sendable {
+    public let key: Key
+    public let modifiers: KeyModifiers
+    public init(_ key: Key, modifiers: KeyModifiers = []) { self.key = key; self.modifiers = modifiers }
+    /// A character key, such as `KeyShortcut("f", modifiers: .command)`.
+    public init(_ character: Character, modifiers: KeyModifiers = []) { self.init(.character(character), modifiers: modifiers) }
+}
+
+/// Where a key acts. Each app decides which of its views are each place.
+public enum KeyPlace: Hashable, Sendable {
+    /// The window, whatever has the focus, unless text is being typed.
+    case window
+    /// The viewer with the focus.
+    case viewer
+    /// The document on show, with the key's modifiers, unless text is being typed.
+    case document
+    /// The list of files with the focus, for its selected row, such as the Mac's sidebar tree.
+    case fileList
+    /// The grid of files with the focus, for its current tile.
+    case fileGrid
+    /// A key nothing with the focus took, such as Escape reaching the window.
+    case unhandled
+}
+
+/// When a key acts, besides its key and modifiers.
 public struct KeyConditions: OptionSet, Hashable, Sendable {
     public let rawValue: Int
     public init(rawValue: Int) { self.rawValue = rawValue }
@@ -110,61 +150,104 @@ public struct KeyConditions: OptionSet, Hashable, Sendable {
     public static let viewing = Self(rawValue: 1 << 0)
     /// Only while files are being chosen.
     public static let selecting = Self(rawValue: 1 << 1)
+    /// Only on a file, not a folder.
+    public static let onFile = Self(rawValue: 1 << 2)
 }
 
-/// A key: as a menu item's or a button's key equivalent, its character and modifiers; as a viewer key, also the key
-/// codes the window takes it by and when it acts.
-public struct KeyShortcut: Hashable, Sendable {
-    /// The character; "\u{F700}" for ↑, " " for Space, "\u{1B}" for Escape. Empty for a key taken by code alone.
-    public let key: String
+/// A key an action takes at a place, and when.
+public struct ActionKey: Hashable, Sendable {
+    public let key: Key
     public let modifiers: KeyModifiers
-    /// For viewer keys the window resolves by key code; empty for a key the focused viewer takes by character.
-    public let keyCodes: Set<UInt16>
+    public let place: KeyPlace
     public let conditions: KeyConditions
-    public init(key: String, modifiers: KeyModifiers = [], keyCodes: Set<UInt16> = [], conditions: KeyConditions = []) {
-        self.key = key; self.modifiers = modifiers; self.keyCodes = keyCodes; self.conditions = conditions
+    public init(_ key: Key, modifiers: KeyModifiers = [], at place: KeyPlace, when conditions: KeyConditions = []) {
+        self.key = key; self.modifiers = modifiers; self.place = place; self.conditions = conditions
+    }
+    public init(_ character: Character, modifiers: KeyModifiers = [], at place: KeyPlace, when conditions: KeyConditions = []) {
+        self.init(.character(character), modifiers: modifiers, at: place, when: conditions)
     }
 }
 
-/// What the menu bar does with an action while the start page covers a kept folder: none acts on the folder behind it.
-public enum OverStartPage: Sendable {
-    /// Shown, and never enabled.
-    case disabled
-    /// As it is anywhere else, such as Open Quickly….
-    case available
-    /// Not shown, such as Upload….
-    case hidden
+/// A state of the app that the host answers for a placement, such as whether a library's files are in view.
+public struct ActionCondition: Hashable, Sendable {
+    public let name: String
+    public init(_ name: String) { self.name = name }
+    /// The files of a library are in view: not while a start page covers them.
+    public static let filesInView = Self("files in view")
+    /// The app has no menu bar, so the viewer's menu carries what a menu bar would.
+    public static let noAppMenu = Self("no app menu")
+}
+
+/// A condition an action asks of the host, at some roles or all, and what it is where the condition does not hold.
+public struct ActionRequirement: Hashable, Sendable {
+    public enum Otherwise: Hashable, Sendable { case disabled, hidden }
+    public let condition: ActionCondition
+    public let otherwise: Otherwise
+    /// The roles it is asked at; nil for every role.
+    public let roles: Set<FileActionPlacement.Role>?
+    public init(_ condition: ActionCondition, otherwise: Otherwise, at roles: Set<FileActionPlacement.Role>? = nil) {
+        self.condition = condition; self.otherwise = otherwise; self.roles = roles
+    }
+    func applies(at placement: FileActionPlacement) -> Bool { roles?.contains(placement.role) ?? true }
+    /// Disabled while no library's files are in view: what every action is unless it says otherwise.
+    public static let filesInView = Self(.filesInView, otherwise: .disabled)
+    /// Hidden while no library's files are in view, such as Upload….
+    public static let filesInViewOrHidden = Self(.filesInView, otherwise: .hidden)
+}
+
+/// Something an action cannot act without, such as a service or the viewer's session. An action whose need is not met
+/// is not offered at all.
+public struct ActionNeed: Sendable {
+    public let name: String
+    let isMet: @MainActor @Sendable (FileActionContext) -> Bool
+    public init(_ name: String, isMet: @escaping @MainActor @Sendable (FileActionContext) -> Bool) {
+        self.name = name; self.isMet = isMet
+    }
+    /// The session of the viewer on show, which the viewer stage gives the host.
+    public static let session = Self("the viewer's session") { $0.host.session != nil }
+    /// A service of the host, or one the action brought (`FileActionContribution.using`).
+    public static func service<Service>(_ type: Service.Type) -> Self {
+        Self(String(describing: type)) { $0.service(Service.self) != nil }
+    }
 }
 
 /// How a button draws its symbol.
 public enum ActionTint: Sendable { case standard, muted, highlighted, destructive }
 
-/// One action on files, defined once: it draws the menu item, the button, the row menu item, the key and the mobile
-/// button wherever its placements say, in either app. What it does is asked of the app through `FileActionHost`'s
-/// services, so the same value serves both apps.
-public struct FileActionContribution: Identifiable, Sendable {
+/// A command the view with the focus carries out, as the system's own menus send it: the view that takes it enables
+/// it, and the action's `perform` is not called.
+public enum StandardCommand: String, Hashable, Sendable { case close, cut, copy, paste, pasteAndMatchStyle, delete, selectAll }
+
+/// One action on files, defined once: it draws the menu item, the button, the row menu item and the key wherever its
+/// placements and keys say, in either app. What it does is asked of the app through `FileActionHost`'s services, so the
+/// same value serves both apps.
+public struct FileActionContribution: Identifiable, Sendable, ClaimingEntry {
     public enum Role: Sendable { case normal, destructive }
     public let id: String
     public let placements: [FileActionPlacement]
+    /// Its key equivalent where it is drawn as a menu item or a button that takes one.
     public let shortcut: KeyShortcut?
-    /// Unmodified keys in the viewer, never in the menu bar.
-    public let viewerKeys: [KeyShortcut]
+    /// The keys it takes, each at its place; a key it owns is taken even when it cannot act now.
+    public let keys: [ActionKey]
     public let role: Role
-    /// What the menu bar does with it while the start page covers the library.
-    public let overStartPage: OverStartPage
+    /// Conditions the host answers, and what the action is where one does not hold.
+    public let requires: [ActionRequirement]
+    /// What it cannot act without: an action whose need is not met is not offered.
+    public let needs: [ActionNeed]
     /// In a menu bar menu, the separator before its group is hidden while it is hidden.
     public let separatorFollowsVisibility: Bool
-    /// A standard item the menu bar sends along the responder chain, by selector name (`cut:`); the responder that
-    /// takes it enables it, and `perform` is not called.
-    public let responderAction: String?
+    /// A command the view with the focus carries out instead of `perform`, such as Copy.
+    public let standardCommand: StandardCommand?
     public let title: @MainActor @Sendable (FileActionContext) -> String
     public let symbol: (@MainActor @Sendable (FileActionContext) -> String)?
     public let tint: (@MainActor @Sendable (FileActionContext) -> ActionTint)?
     public let help: (@MainActor @Sendable (FileActionContext) -> String?)?
     public let accessibilityLabel: (@MainActor @Sendable (FileActionContext) -> String)?
-    public let isVisible: @MainActor @Sendable (FileActionContext) -> Bool
-    public let isEnabled: @MainActor @Sendable (FileActionContext) -> Bool
-    /// A menu item with a check mark, such as Show Sidecar Files; nil for an item that is not a setting.
+    /// One item for each, such as each companion file to open; nil for one item.
+    public let variants: (@MainActor @Sendable (FileActionContext) -> [String])?
+    private let visible: @MainActor @Sendable (FileActionContext) -> Bool
+    private let enabled: @MainActor @Sendable (FileActionContext) -> Bool
+    /// A menu item with a check mark, or a button drawn as on; nil for an item that is not a setting.
     public let isChecked: (@MainActor @Sendable (FileActionContext) -> Bool)?
     /// The one way an action confirms: asked before `perform`, in the app's own way, and nil to run at once. An action
     /// that learns part way that it needs to ask, once it knows what it would replace, asks through `context.confirm`.
@@ -175,29 +258,88 @@ public struct FileActionContribution: Identifiable, Sendable {
     public let act: (@MainActor @Sendable (FileActionContext) throws -> Void)?
     /// Throws once the feature that gave the action has stopped; set by `offered(by:)`.
     public private(set) var stillOffered: @MainActor @Sendable () throws -> Void = {}
+    /// Gives the context the services the action brought (`using`).
+    private var bind: @MainActor @Sendable (FileActionContext) -> FileActionContext = { $0 }
 
-    public init(id: String, placements: [FileActionPlacement], shortcut: KeyShortcut? = nil, viewerKeys: [KeyShortcut] = [],
-                role: Role = .normal, overStartPage: OverStartPage = .disabled, separatorFollowsVisibility: Bool = false,
-                responderAction: String? = nil,
+    public init(id: String, placements: [FileActionPlacement], shortcut: KeyShortcut? = nil, keys: [ActionKey] = [],
+                role: Role = .normal, requires: [ActionRequirement] = [.filesInView], needs: [ActionNeed] = [],
+                separatorFollowsVisibility: Bool = false, standardCommand: StandardCommand? = nil,
                 title: @escaping @MainActor @Sendable (FileActionContext) -> String,
                 symbol: (@MainActor @Sendable (FileActionContext) -> String)? = nil,
                 tint: (@MainActor @Sendable (FileActionContext) -> ActionTint)? = nil,
                 help: (@MainActor @Sendable (FileActionContext) -> String?)? = nil,
                 accessibilityLabel: (@MainActor @Sendable (FileActionContext) -> String)? = nil,
+                variants: (@MainActor @Sendable (FileActionContext) -> [String])? = nil,
                 isVisible: @escaping @MainActor @Sendable (FileActionContext) -> Bool = { _ in true },
                 isEnabled: @escaping @MainActor @Sendable (FileActionContext) -> Bool = { _ in true },
                 isChecked: (@MainActor @Sendable (FileActionContext) -> Bool)? = nil,
                 confirmation: (@MainActor @Sendable (FileActionContext) -> ActionConfirmation?)? = nil,
                 perform: (@MainActor @Sendable (FileActionContext) async throws -> Void)? = nil,
                 act: (@MainActor @Sendable (FileActionContext) throws -> Void)? = nil) {
-        self.id = id; self.placements = placements; self.shortcut = shortcut; self.viewerKeys = viewerKeys
-        self.role = role; self.overStartPage = overStartPage
-        self.separatorFollowsVisibility = separatorFollowsVisibility; self.responderAction = responderAction
+        self.id = id; self.placements = placements; self.shortcut = shortcut; self.keys = keys
+        self.role = role; self.requires = requires; self.needs = needs
+        self.separatorFollowsVisibility = separatorFollowsVisibility; self.standardCommand = standardCommand
         self.title = title; self.symbol = symbol; self.tint = tint
-        self.help = help; self.accessibilityLabel = accessibilityLabel; self.isVisible = isVisible
-        self.isEnabled = isEnabled; self.isChecked = isChecked; self.confirmation = confirmation
+        self.help = help; self.accessibilityLabel = accessibilityLabel; self.variants = variants; self.visible = isVisible
+        self.enabled = isEnabled; self.isChecked = isChecked; self.confirmation = confirmation
         self.act = act
         self.perform = perform ?? { context in try act?(context) }
+    }
+
+    /// Whether it shows for `context`: its needs are met, no requirement hides it, and it says it shows.
+    @MainActor public func isVisible(_ context: FileActionContext) -> Bool {
+        let context = bind(context)
+        guard needs.allSatisfy({ $0.isMet(context) }) else { return false }
+        for requirement in requires where requirement.otherwise == .hidden && requirement.applies(at: context.placement) {
+            if !context.host.holds(requirement.condition, at: context.placement) { return false }
+        }
+        return visible(context)
+    }
+
+    /// Whether it can act for `context` now: no requirement disables it, and it says it can.
+    @MainActor public func isEnabled(_ context: FileActionContext) -> Bool {
+        let context = bind(context)
+        for requirement in requires where requirement.applies(at: context.placement) {
+            if !context.host.holds(requirement.condition, at: context.placement) { return false }
+        }
+        return enabled(context)
+    }
+
+    /// The needs not met for `context`, by name: what an action that is not offered is waiting for.
+    @MainActor public func unmetNeeds(_ context: FileActionContext) -> [String] {
+        let context = bind(context)
+        return needs.filter { !$0.isMet(context) }.map(\.name)
+    }
+
+    /// What it claims among the actions of one realm: its key equivalent and each of its keys at its place. Two actions
+    /// that would answer one key in one place clash, and the kernel refuses the later plugin, as it refuses an id given
+    /// twice.
+    public var claims: Set<String> {
+        var claims = Set(keys.map { "key \(Self.describe($0.key, $0.modifiers)) at \($0.place)" })
+        if let shortcut { claims.insert("shortcut \(Self.describe(shortcut.key, shortcut.modifiers))") }
+        return claims
+    }
+
+    /// A key with its modifiers as a person reads it, such as ⇧⌘F.
+    public static func describe(_ key: Key, _ modifiers: KeyModifiers) -> String {
+        var text = ""
+        if modifiers.contains(.control) { text += "⌃" }
+        if modifiers.contains(.option) { text += "⌥" }
+        if modifiers.contains(.shift) { text += "⇧" }
+        if modifiers.contains(.command) { text += "⌘" }
+        switch key {
+        case .character(let character): text += String(character).uppercased()
+        case .space: text += "Space"
+        case .return: text += "↩"
+        case .escape: text += "⎋"
+        case .delete: text += "⌫"
+        case .forwardDelete: text += "⌦"
+        case .up: text += "↑"
+        case .down: text += "↓"
+        case .left: text += "←"
+        case .right: text += "→"
+        }
+        return text
     }
 
     /// The same action, which once `feature` stops no longer goes on: a step that runs later, such as a removal after
@@ -211,25 +353,29 @@ public struct FileActionContribution: Identifiable, Sendable {
     /// The same action with `service` found first whenever it asks for a service: a plugin's feature gives the service
     /// its action needs, such as Pinned Places' pins, where the app's host has none.
     public func using(_ service: some Sendable) -> Self {
-        let bind: @MainActor @Sendable (FileActionContext) -> FileActionContext = { $0.serving(service) }
-        let (title, symbol, tint, help, label) = (self.title, self.symbol, self.tint, self.help, self.accessibilityLabel)
-        let (isVisible, isEnabled, isChecked, confirmation) = (self.isVisible, self.isEnabled, self.isChecked, self.confirmation)
+        let outer = bind
+        let bind: @MainActor @Sendable (FileActionContext) -> FileActionContext = { outer($0).serving(service) }
+        let (title, symbol, tint, help, label, variants) = (self.title, self.symbol, self.tint, self.help, self.accessibilityLabel,
+                                                           self.variants)
+        let (visible, enabled, isChecked, confirmation) = (self.visible, self.enabled, self.isChecked, self.confirmation)
         let (perform, act) = (self.perform, self.act)
         var copy = FileActionContribution(
-            id: id, placements: placements, shortcut: shortcut, viewerKeys: viewerKeys, role: role, overStartPage: overStartPage,
-            separatorFollowsVisibility: separatorFollowsVisibility, responderAction: responderAction,
+            id: id, placements: placements, shortcut: shortcut, keys: keys, role: role, requires: requires, needs: needs,
+            separatorFollowsVisibility: separatorFollowsVisibility, standardCommand: standardCommand,
             title: { @MainActor @Sendable in title(bind($0)) },
             symbol: symbol.map { symbol in { @MainActor @Sendable in symbol(bind($0)) } },
             tint: tint.map { tint in { @MainActor @Sendable in tint(bind($0)) } },
             help: help.map { help in { @MainActor @Sendable in help(bind($0)) } },
             accessibilityLabel: label.map { label in { @MainActor @Sendable in label(bind($0)) } },
-            isVisible: { @MainActor @Sendable in isVisible(bind($0)) },
-            isEnabled: { @MainActor @Sendable in isEnabled(bind($0)) },
+            variants: variants.map { variants in { @MainActor @Sendable in variants(bind($0)) } },
+            isVisible: { @MainActor @Sendable in visible(bind($0)) },
+            isEnabled: { @MainActor @Sendable in enabled(bind($0)) },
             isChecked: isChecked.map { checked in { @MainActor @Sendable in checked(bind($0)) } },
             confirmation: confirmation.map { confirmation in { @MainActor @Sendable in confirmation(bind($0)) } },
             perform: { @MainActor @Sendable in try await perform(bind($0)) },
             act: act.map { act in { @MainActor @Sendable in try act(bind($0)) } })
         copy.stillOffered = stillOffered
+        copy.bind = bind
         return copy
     }
 
@@ -254,7 +400,6 @@ public struct FileActionContribution: Identifiable, Sendable {
         }
     }
 }
-
 /// A question asked before an action goes on, such as replacing files already there or deleting a file.
 public struct ActionConfirmation: Hashable, Sendable {
     public let title: String
@@ -275,6 +420,8 @@ public struct ActionConfirmation: Hashable, Sendable {
     public let scope: Scope
     public let placement: FileActionPlacement
     public let host: any FileActionHost
+    /// Which of the action's `variants` the item is for, such as the companion file to open; nil for an action without.
+    public private(set) var variant: String?
     private var stillOffered: @MainActor @Sendable () throws -> Void = {}
     /// Services the action brought with it (`FileActionContribution.using`), found before the host's.
     private var services: [any Sendable] = []
@@ -285,6 +432,13 @@ public struct ActionConfirmation: Hashable, Sendable {
     func offering(_ action: FileActionContribution) -> Self {
         var copy = self
         copy.stillOffered = action.stillOffered
+        return copy
+    }
+
+    /// The same context for one of the action's variants.
+    public func with(variant: String) -> Self {
+        var copy = self
+        copy.variant = variant
         return copy
     }
 
@@ -302,6 +456,7 @@ public struct ActionConfirmation: Hashable, Sendable {
         var copy = FileActionContext(scope: scope, placement: placement, host: host)
         copy.stillOffered = stillOffered
         copy.services = services
+        copy.variant = variant
         return copy
     }
 
@@ -376,13 +531,22 @@ public struct ActionConfirmation: Hashable, Sendable {
     var shownFile: ViewerFile? { get }
     var session: (any ViewerSession)? { get }
     var isBusy: Bool { get }
-    /// The start page is over a kept folder.
-    var coversLibrary: Bool { get }
+    /// Whether `condition` holds where an action is drawn at `placement`, such as whether a library's files are in view.
+    func holds(_ condition: ActionCondition, at placement: FileActionPlacement) -> Bool
     /// Asks the person, in the app's own way: an alert on the Mac, a confirmation dialog or sheet on mobile.
     func confirm(_ question: ActionConfirmation) async -> Bool
     func report(_ error: Error)
     /// A service the app gives its actions, such as `FileOpening`; nil where it has none.
     func service<Service>(_ type: Service.Type) -> Service?
+}
+
+/// One item an app draws: an action at one of its placements, with the context it shows and runs in.
+public struct PlacedAction: Identifiable {
+    public let action: FileActionContribution
+    public let placement: FileActionPlacement
+    public let context: FileActionContext
+    /// Unique at its place: the action's id, with its variant.
+    public var id: String { context.variant.map { "\(action.id).\($0)" } ?? action.id }
 }
 
 /// Collects the file actions and answers each place's items in order.
@@ -402,14 +566,34 @@ public struct ActionConfirmation: Hashable, Sendable {
         return found.sorted { ($0.0, $0.1, $0.2) < ($1.0, $1.1, $1.2) }.map { ($0.3, $0.4) }
     }
 
-    /// The first action at `place` (`.viewerKey` or `.rowKey`) that shows there and has a key `matches` takes while
-    /// `conditions` hold. Whether it is enabled is for the action itself: a key it takes is its own even when it cannot act
-    /// now, so it never reaches anything else.
-    public func key(at place: FileActionPlacement, holding conditions: KeyConditions, context: (FileActionPlacement) -> FileActionContext,
-                    matches: (KeyShortcut) -> Bool) -> (action: FileActionContribution, context: FileActionContext)? {
-        for (action, placement) in items(for: place) {
-            guard action.viewerKeys.contains(where: { conditions.isSuperset(of: $0.conditions) && matches($0) }) else { continue }
+    /// The items that show at `placement`'s place now, in order: one for each variant of an action that has variants.
+    public func shown(at placement: FileActionPlacement, context: (FileActionPlacement) -> FileActionContext) -> [PlacedAction] {
+        items(for: placement).flatMap { action, placement -> [PlacedAction] in
             let context = context(placement)
+            let contexts = action.variants.map { variants in variants(context).map { context.with(variant: $0) } } ?? [context]
+            return contexts.filter(action.isVisible).map { PlacedAction(action: action, placement: placement, context: $0) }
+        }
+    }
+
+    /// The action that takes `.primary` for a target: the first that shows for it.
+    public func primary(_ context: (FileActionPlacement) -> FileActionContext) -> PlacedAction? {
+        shown(at: .primary, context: context).first
+    }
+
+    /// The actions that own a key at `place`, in contribution order, whatever their conditions: `matches` says
+    /// whether an action's key is the one pressed.
+    public func owners(at place: KeyPlace, matches: (ActionKey) -> Bool) -> [(action: FileActionContribution, key: ActionKey)] {
+        actions.compactMap { action in action.keys.first { $0.place == place && matches($0) }.map { (action, $0) } }
+    }
+
+    /// The first action with a key that `matches` takes, at its place, while `conditions` hold, and that shows there.
+    /// Whether it is enabled is for the action itself: a key it takes is its own even when it cannot act now, so it
+    /// never reaches anything else.
+    public func key(holding conditions: KeyConditions, context: (FileActionPlacement) -> FileActionContext,
+                    matches: (ActionKey) -> Bool) -> (action: FileActionContribution, context: FileActionContext)? {
+        for action in actions {
+            guard let key = action.keys.first(where: { matches($0) && conditions.isSuperset(of: $0.conditions) }) else { continue }
+            let context = context(.key(key.place))
             guard action.isVisible(context) else { continue }
             return (action, context)
         }

@@ -4,31 +4,42 @@ import ReaderCore
 
 /// The library's side of ReaderCore's `FileActionHost`: what the reader's file actions read and do, answered from the
 /// store as its menus, buttons and keys did before they were drawn from the registry. One is made for each place that
-/// draws actions; a sidebar row's names the file or folder of its row.
+/// draws actions; a sidebar row's names the file or folder of its row. This is where RelayBar maps each role to its own
+/// surfaces: the window's menus and top row, the sidebar tree (`list`) and the contact sheet (`grid`).
 @MainActor
 public final class LibraryActionHost: FileActionHost {
+  /// Which of the window's views the actions are drawn in or keyed from.
+  public enum Surface: Sendable { case window, list, grid }
   public let store: LibraryStore
   /// The row's file, for a sidebar row's actions.
   public let row: PhotoItem?
+  public let surface: Surface
+  /// Expands the row's folder in the sidebar's tree, as its disclosure chevron does; the tree gives it.
+  public let expand: (() -> Void)?
   /// Called each time Open Quickly… brings the window forward from the menu bar; the app logs it.
   public let broughtForward: () -> Void
 
-  public init(store: LibraryStore, row: PhotoItem? = nil, broughtForward: @escaping () -> Void = {}) {
-    self.store = store; self.row = row; self.broughtForward = broughtForward
+  public init(store: LibraryStore, row: PhotoItem? = nil, surface: Surface = .window, expand: (() -> Void)? = nil,
+              broughtForward: @escaping () -> Void = {}) {
+    self.store = store; self.row = row; self.surface = surface; self.expand = expand; self.broughtForward = broughtForward
   }
 
   public var targets: [ViewerFile] { store.actionPhotos.map(file) }
   public var shownFile: ViewerFile? { store.selectedPhoto.map(file) }
+  /// The viewer stage gives the session of the viewer on show; until it does, an action that needs one is not offered.
   public var session: (any ViewerSession)? { nil }
   public var isBusy: Bool { store.isFileOperation }
-  public var coversLibrary: Bool { store.startPageCoversLibrary }
-  public func confirm(_ question: ActionConfirmation) async -> Bool {
-    let alert = NSAlert()
-    alert.messageText = question.title
-    alert.informativeText = [question.subject, question.message].filter { !$0.isEmpty }.joined(separator: "\n")
-    alert.addButton(withTitle: question.confirm); alert.addButton(withTitle: "Cancel")
-    return store.window().map { _ in alert.runModal() == .alertFirstButtonReturn } ?? false
+  /// The Mac has a menu bar. A library's files are out of view where the start page covers them: from the menu bar and
+  /// for a key nothing with the focus took, which reach past the start page. The window's own surfaces, its rows, top
+  /// row and viewer, are behind the start page then, and ask nothing of it.
+  public func holds(_ condition: ActionCondition, at placement: FileActionPlacement) -> Bool {
+    switch condition {
+    case .filesInView: !(store.startPageCoversLibrary && (placement.isAppMenu || placement == .key(.unhandled)))
+    default: false
+    }
   }
+  /// Asks as the reader's other confirmations ask, through its panels: an alert with the action's button first.
+  public func confirm(_ question: ActionConfirmation) async -> Bool { store.panels.confirmAction(question) }
   public func report(_ error: Error) { store.errorMessage = error.localizedDescription }
   public func service<Service>(_ type: Service.Type) -> Service? { self as? Service }
 
@@ -46,10 +57,11 @@ public final class LibraryActionHost: FileActionHost {
     return row
   }
 
-  /// The scope a place's actions are for: the files chosen, as the menu bar, the top row and the keys act.
+  /// The scope a place's actions are for: the files chosen, as the menu bar, the top row and the keys act; the
+  /// library, for the library menu.
   public static func scope(for placement: FileActionPlacement) -> FileActionContext.Scope {
     switch placement {
-    case .libraryMenu: .library
+    case .listMenu: .library
     default: .selection
     }
   }
@@ -59,9 +71,14 @@ public final class LibraryActionHost: FileActionHost {
     FileActionContext(scope: Self.scope(for: placement), placement: placement, host: self)
   }
 
-  /// The context of a sidebar row's action: its file, or its folder.
+  /// The context of a sidebar row's or a tile's action: its file, or its folder.
   public func context(_ placement: FileActionPlacement, folder path: String) -> FileActionContext {
     FileActionContext(scope: row.map { .row(file($0)) } ?? .folder(path), placement: placement, host: self)
+  }
+
+  /// The context of a tile's action: the file on show, or a folder's tile.
+  public func context(_ placement: FileActionPlacement, tile folder: String?) -> FileActionContext {
+    FileActionContext(scope: folder.map { .folder($0) } ?? .shown, placement: placement, host: self)
   }
 
   /// The actions the reader offers where its files are: this Mac's, or the remote realm's with this Mac's after them.
@@ -69,27 +86,35 @@ public final class LibraryActionHost: FileActionHost {
 }
 
 extension LibraryActionHost: FileOpening {
+  public func openTitle(_ context: FileActionContext) -> String { "Open" }
   public func canOpen(_ context: FileActionContext) -> Bool { !store.isFileOperation }
   public func open(_ context: FileActionContext) {
-    if let file = rowFile(context) {
-      store.showFile(file)
-    } else if case .folder(let path)? = context.target {
-      // ⌘↓ on a folder's row expands it as well as showing it.
-      if case .rowKey = context.placement { store.expandFolder(path) }
-      store.selectFolder(path)
+    switch (surface, context.placement) {
+    case (.list, .primary):
+      // A double click on a file's row in the tree: a file the reader cannot show offers Export Exact Copy…, as the
+      // Remote Files window offered its download. The single click before it already showed the file.
+      if let file = rowFile(context) { store.exportIfNoPreview(file) }
+    case (.grid, _):
+      // A tile: a folder's opens it; a file's opens the viewer on the file on show.
+      if case .folder(let path)? = context.target { store.selectFolder(path) }
+      else if let photo = store.selectedPhoto { store.inspect(photo) }
+    default:
+      if let file = rowFile(context) {
+        store.showFile(file)
+      } else if case .folder(let path)? = context.target {
+        // ⌘↓ on a folder's row expands it as well as showing it.
+        if context.placement.role == .key { if let expand { expand() } else { store.expandFolder(path) } }
+        store.selectFolder(path)
+      }
     }
   }
 }
 
-extension LibraryActionHost: FilePinning {
-  public func offersPin(_ context: FileActionContext) -> Bool { true }
-  public func canPin(_ context: FileActionContext) -> Bool { store.canFavorite }
-  public func isPinned(_ context: FileActionContext) -> Bool { store.allActionPhotosFavorite }
-  public func togglePin(_ context: FileActionContext) throws { store.toggleFavorite() }
-}
-
 extension LibraryActionHost: FileRemoval {
   public func verb(_ context: FileActionContext) -> String { store.deleteTitle }
+  public func removalTitle(_ context: FileActionContext) -> String {
+    context.placement.isAppMenu ? "\(store.deleteTitle) \(targets.count) Assets" : store.deleteTitle
+  }
   public func offersRemoval(_ context: FileActionContext) -> Bool {
     switch context.placement {
     case .rowMenu: rowFile(context) != nil
@@ -110,7 +135,7 @@ extension LibraryActionHost: FileRemoval {
     switch context.placement {
     case .rowMenu:
       if let file = rowFile(context) { store.deleteFile(file) }
-    case .rowKey:
+    case .key(.fileList):
       // ⌫ in the tree deletes the selected row only while it is the file on show.
       guard let file = rowFile(context), store.selectionID == file.id else { return }
       store.deleteSelected()
@@ -120,9 +145,14 @@ extension LibraryActionHost: FileRemoval {
 }
 
 extension LibraryActionHost: FileExporting {
+  public func exportTitle(_ context: FileActionContext) -> String {
+    context.placement.role == .viewerMenu && store.isExporting ? "Exporting…" : "Export Exact Copy…"
+  }
   public func offersExport(_ context: FileActionContext) -> Bool {
     switch context.placement {
-    case .rowMenu, .rowDoubleClick: rowFile(context) != nil
+    case .rowMenu: rowFile(context) != nil
+    // The viewer's message offers it for a host's file too large to show.
+    case .unavailable: store.selectedPhoto.map(store.exceedsViewingLimit) ?? false
     default: true
     }
   }
@@ -134,13 +164,11 @@ extension LibraryActionHost: FileExporting {
   }
   public func isExporting(_ context: FileActionContext) -> Bool { store.isExporting }
   public func exportHelp(_ context: FileActionContext) -> String? {
-    if case .more = context.placement { return store.exportHelp }
-    return nil
+    context.placement.role == .viewerMenu ? store.exportHelp : nil
   }
   public func export(_ context: FileActionContext) {
     switch context.placement {
     case .rowMenu: if let file = rowFile(context) { store.exportFile(file) }
-    case .rowDoubleClick: if let file = rowFile(context) { store.exportIfNoPreview(file) }
     default: store.exportSelected()
     }
   }
@@ -149,7 +177,7 @@ extension LibraryActionHost: FileExporting {
 extension LibraryActionHost: TextFinding {
   public func offersFind(_ context: FileActionContext) -> Bool { true }
   public func canFind(_ context: FileActionContext) -> Bool {
-    if case .viewerKey = context.placement { return store.showsSearchableDocument }
+    if context.placement.role == .key { return store.showsSearchableDocument }
     return store.isSearchAvailable
   }
   public func find(_ context: FileActionContext) { store.revealFind() }
@@ -162,6 +190,7 @@ extension LibraryActionHost: TextFinding {
 }
 
 extension LibraryActionHost: FileStepping {
+  public var stepsVertically: Bool { false }
   public func canStep(_ context: FileActionContext, by offset: Int) -> Bool { store.hasAvailableSelection }
   public func step(_ context: FileActionContext, by offset: Int) { store.navigate(by: offset) }
 }

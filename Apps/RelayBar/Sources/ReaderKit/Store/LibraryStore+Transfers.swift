@@ -2,6 +2,7 @@ import AppKit
 import RemoteFileProtocol
 import Foundation
 import PreviewSupport
+import ReaderCore
 import UniformTypeIdentifiers
 
 /// An upload or a download, as the operation strip shows it.
@@ -52,16 +53,22 @@ public struct ReaderPanels {
   public var chooseExportFolder: @MainActor (_ photo: PhotoItem) -> URL?
   /// Export Exact Copy… into a folder that already has some of the files.
   public var confirmExportReplacement: @MainActor (_ names: [String]) -> Bool
+  /// The question a file action asks before it goes on, as the replace alerts ask: a warning with the action's own
+  /// button first, drawn as destructive for a destructive action, and Cancel. Unless given, it answers no without
+  /// showing anything, as a test's panels do.
+  public var confirmAction: @MainActor (_ question: ActionConfirmation) -> Bool
 
   public init(chooseUploadFile: @escaping @MainActor () -> URL?,
               confirmUploadReplacement: @escaping @MainActor (String) -> Bool,
               chooseFolderDownload: @escaping @MainActor (String) -> URL?,
               chooseExportFile: @escaping @MainActor (PhotoItem) -> URL?,
               chooseExportFolder: @escaping @MainActor (PhotoItem) -> URL?,
-              confirmExportReplacement: @escaping @MainActor ([String]) -> Bool) {
+              confirmExportReplacement: @escaping @MainActor ([String]) -> Bool,
+              confirmAction: @escaping @MainActor (ActionConfirmation) -> Bool = { _ in false }) {
     self.chooseUploadFile = chooseUploadFile; self.confirmUploadReplacement = confirmUploadReplacement
     self.chooseFolderDownload = chooseFolderDownload; self.chooseExportFile = chooseExportFile
     self.chooseExportFolder = chooseExportFolder; self.confirmExportReplacement = confirmExportReplacement
+    self.confirmAction = confirmAction
   }
 
   /// The upload and download panels, the replace alerts and the export panels.
@@ -125,6 +132,14 @@ public struct ReaderPanels {
       alert.messageText = "Replace exported files?"
       alert.informativeText = "These files and all their metadata will be replaced:\n" + names.joined(separator: "\n")
       alert.addButton(withTitle: "Replace"); alert.addButton(withTitle: "Cancel")
+      return alert.runModal() == .alertFirstButtonReturn
+    }, confirmAction: { question in
+      let alert = NSAlert()
+      alert.messageText = question.title
+      alert.informativeText = [question.subject, question.message].filter { !$0.isEmpty }.joined(separator: "\n")
+      alert.alertStyle = .warning
+      alert.addButton(withTitle: question.confirm).hasDestructiveAction = question.isDestructive
+      alert.addButton(withTitle: "Cancel")
       return alert.runModal() == .alertFirstButtonReturn
     })
   }

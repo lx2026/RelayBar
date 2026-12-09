@@ -4,7 +4,7 @@ import ReaderCore
 import ReaderKit
 
 /// The reader's commands as menus for the app's main menu: File, Edit, View, Media and, in debug builds,
-/// Verification. Every item is a file action drawn from the reader's registry at its `.menu` placement, so a plugin's
+/// Verification. Every item is a file action drawn from the reader's registry at its `.appMenu` placement, so a plugin's
 /// action appears here without a change to this file. Each title, enabled state and visibility follows the store
 /// whenever AppKit validates an item, which it does before a menu opens and before it performs a key equivalent.
 @MainActor
@@ -12,7 +12,7 @@ public final class ReaderMenus: NSObject, NSMenuItemValidation, NSMenuDelegate {
   public let store: LibraryStore
   /// Called each time Open Quickly… brings the window forward; the host logs it.
   public var broughtForward: () -> Void = {}
-  private var built: [(menu: MenuBarMenu, items: NSMenu)] = []
+  private var built: [(menu: AppMenu, items: NSMenu)] = []
   private var shown: [String] = []
   private var observations: [ContributionObservation] = []
 
@@ -22,7 +22,7 @@ public final class ReaderMenus: NSObject, NSMenuItemValidation, NSMenuDelegate {
 
   /// File, Edit, View and Media, then Verification in debug builds, in menu bar order.
   public func menus() -> [NSMenuItem] {
-    var tops: [MenuBarMenu] = [.file, .edit, .view, .media]
+    var tops: [AppMenu] = [.file, .edit, .view, .media]
 #if DEBUG
     tops.append(.verification)
 #endif
@@ -44,7 +44,7 @@ public final class ReaderMenus: NSObject, NSMenuItemValidation, NSMenuDelegate {
     }
   }
 
-  private static func title(_ menu: MenuBarMenu) -> String { menu.rawValue.prefix(1).uppercased() + menu.rawValue.dropFirst() }
+  private static func title(_ menu: AppMenu) -> String { menu.rawValue.prefix(1).uppercased() + menu.rawValue.dropFirst() }
 
   /// The host the actions read: the remote realm's registry holds this Mac's actions and the remote realm's own, so
   /// the menus are drawn from it, and an action the library on show does not offer is hidden as it is validated.
@@ -58,14 +58,14 @@ public final class ReaderMenus: NSObject, NSMenuItemValidation, NSMenuDelegate {
   private func refill() {
     let registry = allActions
     let signature = built.flatMap { menu, _ in
-      registry.items(for: .menu(menu, group: 0, order: 0)).map { "\(menu.rawValue).\($0.action.id).\($0.placement.group)" }
+      registry.items(for: .appMenu(menu, group: 0, order: 0)).map { "\(menu.rawValue).\($0.action.id).\($0.placement.group)" }
     }
     guard signature != shown else { return }
     shown = signature
     for (menu, items) in built {
       items.removeAllItems()
       var group: Int?
-      for (action, placement) in registry.items(for: .menu(menu, group: 0, order: 0)) {
+      for (action, placement) in registry.items(for: .appMenu(menu, group: 0, order: 0)) {
         if let group, group != placement.group {
           let separator = NSMenuItem.separator()
           // The separator before a group whose first item hides with it, such as Add Comment's.
@@ -79,27 +79,31 @@ public final class ReaderMenus: NSObject, NSMenuItemValidation, NSMenuDelegate {
   }
 
   private func item(_ action: FileActionContribution, _ placement: FileActionPlacement) -> NSMenuItem {
-    let key = action.shortcut?.key ?? ""
+    let key = action.shortcut.map { MediaKeyAction.keyEquivalent($0.key) } ?? ""
     let item: NSMenuItem
-    if let responder = action.responderAction {
-      // An item AppKit sends along the responder chain, as the system's own menus do.
-      item = NSMenuItem(title: action.title(host.context(placement)), action: NSSelectorFromString(responder), keyEquivalent: key)
+    if let command = action.standardCommand {
+      // A command AppKit sends along the responder chain, as the system's own menus do.
+      item = NSMenuItem(title: action.title(host.context(placement)), action: Self.selector(command), keyEquivalent: key)
     } else {
       item = NSMenuItem(title: action.title(host.context(placement)), action: #selector(performCommand(_:)), keyEquivalent: key)
       item.target = self
     }
-    item.keyEquivalentModifierMask = key.isEmpty ? [] : Self.modifiers(action.shortcut?.modifiers ?? [])
+    item.keyEquivalentModifierMask = key.isEmpty ? [] : MediaKeyAction.flags(action.shortcut?.modifiers ?? [])
     item.representedObject = action.id
     return item
   }
 
-  static func modifiers(_ modifiers: KeyModifiers) -> NSEvent.ModifierFlags {
-    var flags: NSEvent.ModifierFlags = []
-    if modifiers.contains(.command) { flags.insert(.command) }
-    if modifiers.contains(.shift) { flags.insert(.shift) }
-    if modifiers.contains(.option) { flags.insert(.option) }
-    if modifiers.contains(.control) { flags.insert(.control) }
-    return flags
+  /// The selector AppKit sends for a standard command, as its own menus send it.
+  static func selector(_ command: StandardCommand) -> Selector {
+    switch command {
+    case .close: #selector(NSWindow.performClose(_:))
+    case .cut: #selector(NSText.cut(_:))
+    case .copy: #selector(NSText.copy(_:))
+    case .paste: #selector(NSText.paste(_:))
+    case .pasteAndMatchStyle: #selector(NSTextView.pasteAsPlainText(_:))
+    case .delete: #selector(NSText.delete(_:))
+    case .selectAll: #selector(NSText.selectAll(_:))
+    }
   }
 
   // MARK: Validation
@@ -118,7 +122,7 @@ public final class ReaderMenus: NSObject, NSMenuItemValidation, NSMenuDelegate {
   private static func found(_ id: String, in registry: FileActionRegistry)
     -> (action: FileActionContribution, placement: FileActionPlacement)? {
     for action in registry.actions where action.id == id {
-      if let placement = action.placements.first(where: \.isMenuBar) { return (action, placement) }
+      if let placement = action.placements.first(where: \.isAppMenu) { return (action, placement) }
     }
     return nil
   }
@@ -132,19 +136,14 @@ public final class ReaderMenus: NSObject, NSMenuItemValidation, NSMenuDelegate {
   }
 
   /// Sets the item's title and visibility for the store's current state and says whether it is enabled. While the
-  /// start page covers a kept folder, the commands are those of the start page: none acts on the folder behind it.
+  /// start page covers a kept folder, no library's files are in view, so each action is as its requirements say:
+  /// none acts on the folder behind it.
   private func validate(_ action: FileActionContribution, _ placement: FileActionPlacement, _ item: NSMenuItem) -> Bool {
     let context = host.context(placement)
     item.title = action.title(context)
     item.isHidden = !action.isVisible(context)
     if let checked = action.isChecked { item.state = checked(context) ? .on : .off }
-    let enabled = action.isEnabled(context)
-    guard store.startPageCoversLibrary else { return enabled }
-    switch action.overStartPage {
-    case .available: return enabled
-    case .hidden: item.isHidden = true; return false
-    case .disabled: return false
-    }
+    return action.isEnabled(context)
   }
 
   // MARK: Actions

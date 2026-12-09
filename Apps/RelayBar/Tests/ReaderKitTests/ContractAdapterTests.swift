@@ -243,7 +243,7 @@ final class ContractAdapterTests: XCTestCase {
     var shownFile: ViewerFile?
     var session: (any ViewerSession)?
     var isBusy = false
-    var coversLibrary = false
+    func holds(_ condition: ActionCondition, at placement: FileActionPlacement) -> Bool { condition == .filesInView }
     var answers: [Bool] = []
     var asked: [ActionConfirmation] = []
     func confirm(_ question: ActionConfirmation) async -> Bool { asked.append(question); return answers.isEmpty ? false : answers.removeFirst() }
@@ -293,25 +293,25 @@ final class ContractAdapterTests: XCTestCase {
   func testFileActionsConfirmCheckAndReachTypedServices() async throws {
     let setting = SidecarSetting()
     // Show Sidecar Files: a checked menu item over a service the feature declared.
-    let toggle = FileActionContribution(id: "show-sidecars", placements: [.libraryMenu(order: 1, separatorBefore: false)],
+    let toggle = FileActionContribution(id: "show-sidecars", placements: [.listMenu(order: 1, separatorBefore: false)],
                                         title: { _ in "Show Sidecar Files" }, isChecked: { _ in setting.shows },
                                         perform: { _ in setting.shows.toggle() })
     // Remove a saved host: asked first.
     var removed = 0
     let removal = FileActionContribution(
-      id: "remove-host", placements: [.mobileFileMenu(order: 1)], role: .destructive, title: { _ in "Remove" },
+      id: "remove-host", placements: [.rowMenu(order: 1, separatorBefore: false)], role: .destructive, title: { _ in "Remove" },
       confirmation: { _ in ActionConfirmation(title: "Remove this saved host?", confirm: "Remove", isDestructive: true) },
       perform: { _ in removed += 1 })
     // Export with a replacement asked part way, once the action knows what it would replace.
     var exported = 0
-    let export = FileActionContribution(id: "export", placements: [.more(order: 1, separatorBefore: false)],
+    let export = FileActionContribution(id: "export", placements: [.viewerMenu(order: 1, separatorBefore: false, keyed: false)],
                                         title: { _ in "Export…" }, perform: { context in
       guard await context.confirm(ActionConfirmation(title: "Replace exported files?", confirm: "Replace")) else { return }
       exported += 1
     })
     // Rotate: reaches the sample viewer's own session, typed, through the plugin's list of its sessions.
     let sessions = ViewerSessions<SampleSession>()
-    let rotate = FileActionContribution(id: "rotate", placements: [.viewerKey], viewerKeys: [KeyShortcut(key: "r")],
+    let rotate = FileActionContribution(id: "rotate", placements: [.key(.viewer)], keys: [ActionKey("r", at: .viewer)],
                                         title: { _ in "Rotate" }, isEnabled: { sessions.shown(in: $0.host) != nil },
                                         perform: { context in sessions.shown(in: context.host)?.rotated += 90 })
     let host = Actions()

@@ -73,8 +73,8 @@ final class CommentEditorKeysTests: XCTestCase {
     ]
     for (code, characters, modifiers) in shortcuts {
       // While the editor has the keyboard nothing is a shortcut, and the guard lets the key through to it.
-      XCTAssertNil(MediaKeyAction.resolve(keyCode: code, modifiers: modifiers, viewing: true,
-                                          editingText: TypingGuard.field(for: window.firstResponder) != nil, selecting: true))
+      XCTAssertNil(LibraryActionHost(store: store).windowKey(
+        keyCode: code, modifiers: modifiers, editingText: TypingGuard.field(for: window.firstResponder) != nil))
       XCTAssertEqual(guardState.key(code: code, focused: .comment, wouldAct: true), .pass)
       editor.keyDown(with: try key(code, characters, modifiers, window: window))
     }

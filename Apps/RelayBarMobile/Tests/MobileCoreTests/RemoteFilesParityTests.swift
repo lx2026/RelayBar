@@ -108,8 +108,8 @@
     // Item 3: a folder that fails offers Retry, Unpin for one of the host's Places, and Dismiss back to what was
     // shown before.
     @Test func aFolderThatFailsOffersRetryUnpinAndDismiss() async throws {
-      #expect(FolderScreen.failureActions(pinned: false) == ["Retry", "Dismiss"])
-      #expect(FolderScreen.failureActions(pinned: true) == ["Retry", "Unpin", "Dismiss"])
+      // Unpin among them is read from the registry by `aFolderThatFailsOffersUnpinOnlyWhilePinned`.
+      #expect(FolderScreen.failureActions([]) == ["Retry", "Dismiss"])
       #expect(RemoteFolderFailure.title == "Remote folder unavailable")
 
       let peer = try OpenSSHFixture(forwarding: false)

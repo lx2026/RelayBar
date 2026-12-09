@@ -61,25 +61,25 @@ import Testing
     await core.runtime.settled()
     let registry = FileActionRegistry(core.runtime.contributions(ReaderKeys.FileActions.self, realm: profile.realm).entries)
     let host = MobileActionHost(questions: ActionQuestions(), services: [RowOpening(open: {}, page: { _ in })], failure: { _ in })
-    func titles(_ file: String, _ place: FileActionPlacement, _ scope: FileActionContext.Scope) -> [String] {
-      MobileActionHost.shown(registry, at: place, scope, host: host).map { $0.action.title($0.context) }
+    func titles(_ file: String, _ scope: FileActionContext.Scope) -> [String] {
+      MobileActionHost.rowMenu(registry, scope, host: host).map { $0.action.title($0.context) }
     }
     let sample = FileActionContext.Scope.row(MobileActionHost.file(path, kinds: core.kinds, host: profile.id))
     let other = FileActionContext.Scope.row(MobileActionHost.file(DemoHost.report, kinds: core.kinds, host: profile.id))
-    let menu = FileActionPlacement.mobileFileMenu(order: 0)
     if mounted {
-      #expect(titles(path, menu, sample).last == "Sample Action")
-      #expect(!titles(DemoHost.report, menu, other).contains("Sample Action"))
+      #expect(titles(path, sample).suffix(2) == ["Sample Action", "Open"])
+      #expect(!titles(DemoHost.report, other).contains("Sample Action"))
       let reader = MobileActionHost(shown: MobileActionHost.file(path, kinds: core.kinds, host: profile.id),
                                     questions: ActionQuestions(), failure: { _ in })
-      let more = MobileActionHost.shown(registry, at: .mobileReaderMenu(order: 0, keyed: false), .shown, host: reader)
+      let more = MobileActionHost.shown(registry, at: .viewerMenu(order: 0, separatorBefore: false, keyed: false), .shown,
+                                        host: reader)
       #expect(more.map { $0.action.title($0.context) }.last == "Sample Action")
       let before = SampleKindPlugin.runs
       if let item = more.last { item.action.start(item.context) }
       #expect(SampleKindPlugin.runs == before + 1)
     } else {
       #expect(!registry.actions.contains { $0.id == SampleKindPlugin.action.id })
-      #expect(titles(path, menu, sample).last == "Open")
+      #expect(titles(path, sample).last == "Open")
     }
     await core.runtime.shutdown()
   }

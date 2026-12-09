@@ -329,8 +329,8 @@ struct FolderScreen: View {
         }.menuStyle(.borderlessButton).menuIndicator(.hidden).tint(HouseColor.ink).fixedSize()
           .accessibilityLabel("Folder menu")
       }
-      if !pad && workspace.canPin && path != homePath {
-        workspace.pinButton(.init(path: path, directory: true))
+      if !pad {
+        workspace.placeButtons(.init(path: path, directory: true), at: .viewerBar(order: 0))
       }
     }.card(22)
   }
@@ -358,32 +358,35 @@ struct FolderScreen: View {
       }
     }
   }
-  static let unpin = "Unpin"
-  /// Beside a folder that failed: Retry, Unpin when it is one of the host's Places (the folders the app remembers;
-  /// it keeps no recent folders to remove), and Dismiss back to what was shown before.
-  static func failureActions(pinned: Bool) -> [String] {
-    [RemoteFolderFailure.retry] + (pinned ? [unpin] : []) + [RemoteFolderFailure.dismiss]
+  /// Beside a folder that failed: Retry, the file actions it offers instead, such as Unpin when it is one of the host's
+  /// Places (the folders the app remembers; it keeps no recent folders to remove), and Dismiss back to what was shown
+  /// before.
+  static func failureActions(_ offered: [String]) -> [String] {
+    [RemoteFolderFailure.retry] + offered + [RemoteFolderFailure.dismiss]
+  }
+  /// The file actions a folder that failed offers instead, in order.
+  static func unavailable(_ registry: FileActionRegistry, path: String, workspace: HostWorkspace) -> [PlacedAction] {
+    workspace.placeActions(registry, .init(path: path, directory: true), at: .unavailable(order: 0))
   }
   private var failed: some View {
-    let pinned = workspace.canPin && workspace.pinned.contains { $0.path == path }
+    let offered = actions.map { Self.unavailable(FileActionRegistry($0.entries), path: path, workspace: workspace) } ?? []
     return VStack(alignment: .leading, spacing: 10) {
       Glyph("network").font(.title2).foregroundStyle(HouseColor.muted)
       Text(RemoteFolderFailure.title).mobileFont(20, .semibold)
       if let failure { Text(failure).secondaryText().textSelection(.enabled) }
       HStack(spacing: 10) {
-        ForEach(Self.failureActions(pinned: pinned), id: \.self) { title in
-          FailureButton(title: title, prominent: title == RemoteFolderFailure.retry) {
-            switch title {
-            case RemoteFolderFailure.retry:
-              failure = nil
-              attempt += 1
-            case Self.unpin:
-              workspace.togglePin(.init(path: path, directory: true))
-              workspace.back()
-            default: workspace.back()
-            }
+        FailureButton(title: RemoteFolderFailure.retry, prominent: true) {
+          failure = nil
+          attempt += 1
+        }
+        // An action taken instead, such as Unpin, leaves the folder as Dismiss does.
+        ForEach(offered) { item in
+          FailureButton(title: item.action.title(item.context)) {
+            item.action.start(item.context)
+            workspace.back()
           }
         }
+        FailureButton(title: RemoteFolderFailure.dismiss) { workspace.back() }
       }.padding(.top, 6)
     }.padding(.vertical, 28).frame(maxWidth: .infinity, alignment: .leading)
   }
@@ -480,7 +483,9 @@ struct FolderScreen: View {
       ? .folder(child)
       : .row(MobileActionHost.file(child, kinds: workspace.core.kinds, host: workspace.profile.id,
                                    size: row.stamp.size, modified: row.stamp.modified))
-    let opening = RowOpening(open: { open(route) }, page: { page in open(.init(kind: page, path: child)) })
+    let opening = RowOpening(
+      open: { open(route) }, page: { page in open(.init(kind: page, path: child)) }, companions: row.companions,
+      openCompanion: { name in open(.document((path as NSString).appendingPathComponent(name))) })
     var services: [Any] = [opening]
     if row.remove != nil { services.append(RowRemoval(path: child, row: row, start: { deletion = $0 })) }
     let host = MobileActionHost(questions: questions, services: services, failure: { message = $0 })
@@ -493,16 +498,10 @@ struct FolderScreen: View {
           (path as NSString).appendingPathComponent($0.name)
         }
       }
-      if let actions,
-        let tap = RowTap.item(
-          FileActionRegistry(actions.entries), FileActionContext(scope: scope, placement: .mobileRow, host: host))
-      {
-        host.run(tap.action, scope, at: tap.placement)
+      if let actions, let tap = MobileActionHost.primary(FileActionRegistry(actions.entries), scope, host: host) {
+        tap.action.start(tap.context)
       }
     }.contextMenu {
-      ForEach(row.companions, id: \.self) { name in
-        Button("Open " + name) { open(.document((path as NSString).appendingPathComponent(name))) }
-      }
       if let actions {
         FileActionButtons(registry: actions, scope: scope, host: host)
       }
