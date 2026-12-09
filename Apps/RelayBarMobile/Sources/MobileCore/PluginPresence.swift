@@ -105,6 +105,8 @@ package struct MobilePluginPlace {
   package var kinds: PlaceKinds { PlaceKinds(catalog, declarations) }
   package var savesData: Bool { declarations.declares(MobileDeclarations.SavesData.self) }
   package var canPin: Bool { declarations.declares(MobileDeclarations.PinsPlaces.self) }
+  /// The form the host's scenes and documents draw in: the one source both read, right on the first paint.
+  package var form: HouseForm { PaperAppearance.form(declarations) }
 }
 
 extension MobileComposition {

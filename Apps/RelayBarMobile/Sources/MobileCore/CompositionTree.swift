@@ -463,7 +463,7 @@ struct ReaderFeature: Feature {
         FeatureNode.realm(
           host.realm,
           isolating: [
-            PaperSurface.self, NetworkAccess.self, Pages.self, Formats.self, PreviewFormats.self, HTMLScripts.self,
+            NetworkAccess.self, Pages.self, Formats.self, PreviewFormats.self, HTMLScripts.self,
             Session.self, SessionFiles.self, FileSearch.self, Files.self, Readers.self,
             AuthenticationPort.self, Sections.self,
             Locations.self, ReaderKeys.FileActions.self, ThumbnailLimit.self, DocumentObservers.self,

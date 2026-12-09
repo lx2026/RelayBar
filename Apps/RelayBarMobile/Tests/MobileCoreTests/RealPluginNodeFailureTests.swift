@@ -177,3 +177,22 @@ private let reason = "Failed for this check."
   let declaring = Set(MobileComposition.plugins.filter { !$0.declarations.isEmpty }.compactMap(\.descriptor?.id))
   #expect(declaring == checked)
 }
+
+/// Q3 of the fourth review: a host's scenes and its documents draw in one form, read from what the host's realm
+/// declares, right on the first paint before any node of the host loads, and following the host's own choice.
+@Test(.timeLimit(.minutes(1))) @MainActor func aHostsPaperFormComesFromOneSourceFromTheFirstPaint() async throws {
+  let directory = URL.temporaryDirectory.appending(path: UUID().uuidString)
+  defer { try? FileManager.default.removeItem(at: directory) }
+  let demo = try DemoHost()
+  let core = try MobileComposition(
+    directory: directory, cache: directory.appending(path: "cache"), plugins: MobileComposition.plugins,
+    keys: DemoKeys()
+  ) { _, _, _ in demo }
+  let profile = try await demo.install(in: core)
+  #expect(core.runtime.status(profile.realm + "/paper-appearance") == nil, "nothing of the host has loaded")
+  #expect(workspace(core, profile).place.form == .paper, "the host's scenes are on paper from the first paint")
+  #expect(core.catalog(for: profile).form == .paper, "the host's documents read the same")
+  try core.profiles.update { $0.set(PaperAppearance.plugin, for: profile.id, enabled: false) }
+  #expect(workspace(core, profile).place.form == .standard, "off for the host")
+  await core.runtime.shutdown()
+}

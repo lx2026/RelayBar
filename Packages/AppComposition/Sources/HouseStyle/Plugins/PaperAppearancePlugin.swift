@@ -17,7 +17,8 @@ extension Plugin {
     /// Paper Appearance, one definition for both apps. It declares paper wherever it is on, which holds from the
     /// declaration alone: each app applies its palette, and draws each host's scenes, from what its tree declares
     /// (`PaperAppearance.form`). At the app's root its node also applies the palette, drawing standard colours as its
-    /// fallback while it is off; in each host's realm its node offers the form to the host's scenes.
+    /// fallback while it is off. In each host's realm its node is the plugin's place there, for the host's own choice;
+    /// the host's scenes and documents read the form from the declaration, so they are right before it loads.
     public static let paperAppearance = Plugin(
         describedBy: PaperAppearance.plugin,
         declares: [.declare(PaperAppearance.Form.self, .paper)],
@@ -28,7 +29,7 @@ extension Plugin {
                 FeatureNode("paper-appearance") { PaperPaletteFeature(form: .standard) }
             },
             .at(PluginSites.EachHost.self) { _ in
-                FeatureNode("paper-appearance") { PaperAppearanceFeature(form: .paper, appliesPalette: false) }
+                FeatureNode("paper-appearance") { PaperAppearanceFeature() }
             }
         ])
 }

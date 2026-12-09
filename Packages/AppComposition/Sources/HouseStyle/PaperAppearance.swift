@@ -24,9 +24,6 @@ public enum PaperAppearance {
     }
 }
 
-/// The form a scene draws in, offered where Paper Appearance is on.
-public enum PaperSurface: ServiceKey { public typealias Value = HouseForm }
-
 /// Paper Appearance for the whole app, in both apps: applies its form to `HousePalette`.
 public struct PaperPaletteFeature: Feature {
     public let form: HouseForm
@@ -34,20 +31,10 @@ public struct PaperPaletteFeature: Feature {
     public func run(_ context: FeatureContext) async throws { HousePalette.apply(form) }
 }
 
-/// Paper Appearance for one host's scenes: offers its form to them. (`appliesPalette` also applies it to the app's
-/// palette, for a tree that places it outside every realm.)
+/// Paper Appearance's node in one host's realm. What the host's scenes and documents draw in is read from what the
+/// plugin declares there (`PaperAppearance.form`), so it is right on the first paint, before this node loads, and
+/// stays while it has failed; the node is the plugin's place in the host, which the Plugins screens show there.
 public struct PaperAppearanceFeature: Feature {
-    public let form: HouseForm
-    public let appliesPalette: Bool
-    @Offer(PaperSurface.self) var surface
-
-    public init(form: HouseForm, appliesPalette: Bool) {
-        self.form = form
-        self.appliesPalette = appliesPalette
-    }
-
-    public func run(_ context: FeatureContext) async throws {
-        if appliesPalette { HousePalette.apply(form) }
-        surface.set(form)
-    }
+    public init() {}
+    public func run(_ context: FeatureContext) async throws {}
 }

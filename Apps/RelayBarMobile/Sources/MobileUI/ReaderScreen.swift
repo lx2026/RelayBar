@@ -41,8 +41,9 @@ struct ReaderScreen: View {
   let core: MobileComposition
   @ObservedObject var profiles: PreferenceStore<Preferences>
   @ObservedObject var reader: ServicePort<Reader>
-  /// The form Paper Appearance's node offers in the host's realm, standard where it does not run.
-  private var paperForm: HouseForm { reader.value?.place.form ?? .standard }
+  /// The form the host's documents are drawn in, from what its realm's plugins declare: the source the host's scenes
+  /// read too, right before the reader loads.
+  private var paperForm: HouseForm { core.catalog(for: profile).form }
   @ObservedObject var scriptPort: ServicePort<Bool>
   @ObservedObject var files: ServicePort<any RemoteFiles>
   @Environment(\.readerMarks) private var marks
