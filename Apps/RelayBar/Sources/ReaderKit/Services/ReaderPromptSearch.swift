@@ -96,16 +96,12 @@ final class ReaderPromptSearchFeature: BatchedSearchTextSource {
         var remaining = textBudget
         var parts: [String] = []
         var isComplete = true
-        for file in photo.companions.prefix(PreviewLimits.companions) {
-            guard remaining > 0 else { break }
-            do {
-                guard let whole = try SidecarReader.searchableText(file) else { continue }
-                let text = PreviewLimits.companionText(whole, remaining: &remaining)
-                parts.append(text)
-            } catch {
+        parts = CompanionText.read(photo.companions, remaining: &remaining) { file in
+            do { return try SidecarReader.searchableText(file) } catch {
                 isComplete = false
+                return nil
             }
-        }
+        }.map(\.text)
         if photo.format == .png, remaining > 0 {
             do {
                 let chunks: [String: String]

@@ -128,18 +128,10 @@ package enum Format: String, CaseIterable, Sendable {
     // A PDF is opened by the shared reader where it is shown, which says there if it is locked or damaged.
     if self == .pdf { return doc }
     if self == .image {
-      guard let source = CGImageSourceCreateWithData(file.data as CFData, nil),
-        let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [String: Any]
-      else {
-        throw CompositionError("No image preview.")
-      }
+      guard let facts = ImageFileDetails.read(data: file.data) else { throw CompositionError("No image preview.") }
       doc.details = PNGTextReader.read(data: file.data)
-      if let w = props[kCGImagePropertyPixelWidth as String],
-        let h = props[kCGImagePropertyPixelHeight as String]
-      {
-        doc.details["Dimensions"] = "\(w) × \(h)"
-      }
-      doc.cameraFields = ImageDetails.flatten(props.filter { $0.key != kCGImagePropertyPNGDictionary as String })
+      if let dimensions = facts.dimensions { doc.details["Dimensions"] = dimensions }
+      doc.cameraFields = facts.cameraFields
       return doc
     }
     guard !file.data.contains(0), var source = String(data: file.data, encoding: .utf8) else {
@@ -292,20 +284,24 @@ struct ReadRequest {
       let companions =
         AssetCompanionNames.groups(media: owners, files: names)[
           (path as NSString).lastPathComponent] ?? []
-      var remaining = PreviewLimits.companionCharacters
-      for name in companions.prefix(PreviewLimits.companions) where remaining > 0 {
+      var remaining = PreviewLimits.companionCharacters, bytes: [String: Data] = [:]
+      let texts = try await CompanionText.read(companions, remaining: &remaining) { name -> String? in
         try Task.checkCancellation()
         let sidecar = (folder as NSString).appendingPathComponent(name)
         guard let data = try? await files.read(sidecar, limit: PreviewLimits.companionBytes),
           !data.contains(0), let text = String(data: data, encoding: .utf8)
-        else { continue }
-        let clipped = PreviewLimits.companionText(text, remaining: &remaining)
-        if clipped == text, let fields = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+        else { return nil }
+        bytes[name] = data
+        return text
+      }
+      for companion in texts {
+        if companion.whole, let data = bytes[companion.name],
+          let fields = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
           for (key, value) in fields where value is String || value is NSNumber {
             doc.details[key] = String(describing: value)
           }
         } else {
-          doc.details[name] = clipped
+          doc.details[companion.name] = companion.text
         }
       }
     case .page, .video, .pdf: break

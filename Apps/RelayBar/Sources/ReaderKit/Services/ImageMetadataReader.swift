@@ -26,7 +26,7 @@ public enum ImageMetadataReader {
         if let local = await remoteClient.cachedMedia(photo) {
           result = await readEmbedded(photo: local, videoMetadata: videoMetadata)
           result.sidecarText = await remoteSidecarText(photo, remoteClient)
-        } else { result = ImageMetadata(identity: identityRows(for: photo, properties: [:])) }
+        } else { result = ImageMetadata(identity: identityRows(for: photo, dimensions: nil)) }
         result.identity.append(MetadataRow(label: "Source", value: remote.source.name))
         return result
       }
@@ -38,7 +38,7 @@ public enum ImageMetadataReader {
           result = await readEmbedded(photo: local, videoMetadata: videoMetadata)
           result.sidecarText = await remoteSidecarText(photo, remoteClient)
         } catch {
-          result = ImageMetadata(identity: identityRows(for: photo, properties: [:]))
+          result = ImageMetadata(identity: identityRows(for: photo, dimensions: nil))
           result.identity.append(MetadataRow(label: "Preview", value: error.localizedDescription))
         }
         result.identity.append(MetadataRow(label: "Source", value: remote.source.name))
@@ -49,7 +49,7 @@ public enum ImageMetadataReader {
         guard let remotePreview else { throw HostError("Preview helper unavailable.") }
         let preview = try await remotePreview.preview(photo, pixels: 2048)
         let fields = preview.metadata ?? [:], text = preview.text ?? [:]
-        result = ImageMetadata(identity: identityRows(for: photo, properties: [:]))
+        result = ImageMetadata(identity: identityRows(for: photo, dimensions: nil))
         for key in ["Dimensions", "Duration", "Codec", "Modified"] {
           if let value = fields[key], !value.isEmpty { result.identity.append(MetadataRow(label: key, value: value)) }
         }
@@ -60,7 +60,7 @@ public enum ImageMetadataReader {
         result.prompt = ai.prompt; result.negativePrompt = ai.negativePrompt; result.aiGeneration = ai.rows
         result.sidecarText = preview.sidecar
       } catch {
-        result = ImageMetadata(identity: identityRows(for: photo, properties: [:]))
+        result = ImageMetadata(identity: identityRows(for: photo, dimensions: nil))
         result.identity.append(MetadataRow(label: "Preview", value: error.localizedDescription))
       }
       result.identity.append(MetadataRow(label: "Source", value: remote.source.name))
@@ -71,7 +71,7 @@ public enum ImageMetadataReader {
     if let shown = shownCompanion(photo)?.companions.first {
       result.sidecarText = await Task.detached(priority: .userInitiated) {
         var remaining = PreviewLimits.companionCharacters
-        return PreviewLimits.companionText(SidecarReader.read(shown), remaining: &remaining)
+        return CompanionText.read([shown], remaining: &remaining) { SidecarReader.read($0) }.first?.text
       }.value
     }
     return result
@@ -100,7 +100,7 @@ public enum ImageMetadataReader {
   private static func readEmbedded(photo: PhotoItem, videoMetadata: VideoMetadataReader) async -> ImageMetadata {
     if photo.format.isVideo {
       let video = await videoMetadata.info(for: photo)
-      var rows = identityRows(for: photo, properties: [:])
+      var rows = identityRows(for: photo, dimensions: nil)
       if let duration = video.durationLabel { rows.append(MetadataRow(label: "Duration", value: duration)) }
       if let width = video.width, let height = video.height {
         rows.append(MetadataRow(label: "Dimensions", value: "\(width) × \(height)"))
@@ -116,12 +116,12 @@ public enum ImageMetadataReader {
   }
 
   private static func readSynchronously(photo: PhotoItem) -> ImageMetadata {
-    let properties = imageProperties(at: photo.url)
+    let facts = ImageFileDetails.read(url: photo.url)
     let pngText = photo.format == .png ? ((try? PNGTextReader.read(from: photo.url)) ?? [:]) : [:]
-    let flattened = ImageDetails.flatten(properties.filter { $0.key != kCGImagePropertyPNGDictionary as String })
+    let flattened = facts.cameraFields
 
     var metadata = ImageMetadata()
-    metadata.identity = identityRows(for: photo, properties: properties)
+    metadata.identity = identityRows(for: photo, dimensions: facts.dimensions)
     metadata.embedded = embeddedRows(flattened: flattened, pngText: pngText)
 
     let ai = ImageDetails.interpret(pngText: pngText, flattened: flattened)
@@ -132,19 +132,7 @@ public enum ImageMetadataReader {
     return metadata
   }
 
-  private static func imageProperties(at url: URL) -> [String: Any] {
-    let options: [CFString: Any] = [kCGImageSourceShouldCache: false]
-    guard
-      let source = CGImageSourceCreateWithURL(url as CFURL, options as CFDictionary),
-      let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, options as CFDictionary)
-        as? [String: Any]
-    else {
-      return [:]
-    }
-    return properties
-  }
-
-  private static func identityRows(for photo: PhotoItem, properties: [String: Any]) -> [MetadataRow]
+  private static func identityRows(for photo: PhotoItem, dimensions: String?) -> [MetadataRow]
   {
     let byteFormatter = ByteCountFormatter()
     byteFormatter.countStyle = .file
@@ -153,11 +141,7 @@ public enum ImageMetadataReader {
     dateFormatter.timeStyle = .short
 
     var rows = [MetadataRow(label: "Type", value: photo.format.rawValue)]
-    if let width = properties[kCGImagePropertyPixelWidth as String] as? NSNumber,
-      let height = properties[kCGImagePropertyPixelHeight as String] as? NSNumber
-    {
-      rows.append(MetadataRow(label: "Dimensions", value: "\(width) × \(height)"))
-    }
+    if let dimensions { rows.append(MetadataRow(label: "Dimensions", value: dimensions)) }
     rows.append(
       MetadataRow(label: "File size", value: byteFormatter.string(fromByteCount: photo.fileSize)))
     if let createdAt = photo.createdAt {

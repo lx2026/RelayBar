@@ -249,20 +249,14 @@ public actor RelayRemoteClient: RemoteAssetServing {
     return localPhoto(photo, media: media, companions: companions)
   }
   public func companionText(_ photo: PhotoItem) async -> [HostCompanionText] {
-    var result: [HostCompanionText] = [], remaining = PreviewLimits.companionCharacters
-    for entry in (photo.remote?.companions ?? []).prefix(PreviewLimits.companions) {
-      guard remaining > 0 else { break }
-      let text: String
-      if entry.size > SidecarReader.maximumBytes { text = Self.oversizedCompanionText }
-      else {
-        do {
-          let file = try await read(photo, entry: entry, priority: 0)
-          text = await Task.detached { SidecarReader.read(file) }.value
-        } catch { text = Self.unreadableCompanionPrefix + error.localizedDescription }
-      }
-      result.append(HostCompanionText(name: entry.name, text: PreviewLimits.companionText(text, remaining: &remaining)))
-    }
-    return result
+    var remaining = PreviewLimits.companionCharacters
+    return await CompanionText.read(photo.remote?.companions ?? [], remaining: &remaining) { entry -> String? in
+      if entry.size > SidecarReader.maximumBytes { return Self.oversizedCompanionText }
+      do {
+        let file = try await read(photo, entry: entry, priority: 0)
+        return await Task.detached { SidecarReader.read(file) }.value
+      } catch { return Self.unreadableCompanionPrefix + error.localizedDescription }
+    }.map { HostCompanionText(name: $0.name.name, text: $0.text) }
   }
   private func localPhoto(_ photo: PhotoItem, media: AssetFile, companions: [AssetFile]) -> PhotoItem {
     // This resolved value is for decoding or a specifically requested export only.
