@@ -6,7 +6,8 @@ import PackageDescription
 let shared: [Target.Dependency] = [
     .product(name: "Composition", package: "AppComposition"), .product(name: "DocumentReview", package: "AppComposition"),
     .product(name: "PreviewSupport", package: "AppComposition"), .product(name: "RemoteFileProtocol", package: "AppComposition"),
-    .product(name: "AssetGrouping", package: "AppComposition"), .product(name: "HouseStyle", package: "AppComposition")
+    .product(name: "AssetGrouping", package: "AppComposition"), .product(name: "HouseStyle", package: "AppComposition"),
+    .product(name: "ReaderCore", package: "AppComposition")
 ]
 
 let package = Package(

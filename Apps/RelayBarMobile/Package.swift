@@ -34,6 +34,7 @@ let package = Package(
         .product(name: "AssetGrouping", package: "AppComposition"),
         .product(name: "HouseStyle", package: "AppComposition"),
         .product(name: "MarkdownRendering", package: "AppComposition"),
+        .product(name: "ReaderCore", package: "AppComposition"),
         .product(name: "RelayTransport", package: "RelayTransport"),
       ], resources: [.copy("Workspace")], swiftSettings: checks),
     .target(

@@ -12,7 +12,8 @@ let package = Package(
         .library(name: "RemoteFileProtocol", targets: ["RemoteFileProtocol"]),
         .library(name: "AssetGrouping", targets: ["AssetGrouping"]),
         .library(name: "MarkdownRendering", targets: ["MarkdownRendering"]),
-        .library(name: "HouseStyle", targets: ["HouseStyle"])
+        .library(name: "HouseStyle", targets: ["HouseStyle"]),
+        .library(name: "ReaderCore", targets: ["ReaderCore"])
     ],
     dependencies: [
         .package(url: "https://github.com/swiftlang/swift-cmark", exact: "0.8.0"),
@@ -37,6 +38,11 @@ let package = Package(
             .product(name: "SwiftMath", package: "SwiftMath")
         ]),
         .testTarget(name: "CompositionTests", dependencies: ["Composition", "CompositionUI", "CompositionFixtures", "PreviewSupport", "RemoteFileProtocol", "AssetGrouping", "HouseStyle"]),
+        // The reader's extension points, shared by both apps. Checked strictly for concurrency, as the mobile app is.
+        .target(name: "ReaderCore", dependencies: ["Composition", "PreviewSupport", "DocumentReview", "HouseStyle"],
+                swiftSettings: [.enableExperimentalFeature("StrictConcurrency")]),
+        .testTarget(name: "ReaderCoreTests", dependencies: ["ReaderCore", "Composition", "PreviewSupport", "CompositionFixtures"],
+                    swiftSettings: [.enableExperimentalFeature("StrictConcurrency")]),
         .testTarget(name: "MarkdownRenderingTests", dependencies: ["MarkdownRendering", "CompositionFixtures"],
                     resources: [.copy("ReferencePages")])
     ]
