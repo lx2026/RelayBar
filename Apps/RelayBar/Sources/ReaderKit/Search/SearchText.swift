@@ -166,10 +166,12 @@ final class LibrarySearchAccess: SearchTextAccess, @unchecked Sendable {
       let before = try DocumentResources.stamp(fd)
       guard before.1 <= limit else { throw CompositionError("This file exceeds the search limit.") }
       guard before.1 > 0 else { return Data() }
-      // A PNG larger than a scratch region is mapped from the file opened and identified above, as build 44 read it
-      // (`mappedIfSafe`), rather than copied into a heap buffer of its full size.
-      if lent && before.1 > ScratchRegions.capacity { return try Self.map(fd, count: before.1, stamp: before.0) }
-      let useScratch = lent
+      // A PNG larger than a scratch region is read as build 44 read it (`mappedIfSafe`): mapped from the file opened
+      // and identified above where the volume is local and fixed, otherwise read into memory of its own, so a share
+      // or a disk that goes away mid-read cannot take the mapping with it.
+      let oversized = lent && before.1 > ScratchRegions.capacity
+      if oversized && Self.mayMap(fd) { return try Self.map(fd, count: before.1, stamp: before.0) }
+      let useScratch = lent && !oversized
       let region = useScratch ? try scratch.take() : UnsafeMutableRawPointer.allocate(byteCount: before.1, alignment: 16)
       let scratch = scratch
       let giveBack = { useScratch ? scratch.give(region) : region.deallocate() }
@@ -193,6 +195,22 @@ final class LibrarySearchAccess: SearchTextAccess, @unchecked Sendable {
 
   /// How many lent reads were mapped from their file because they were larger than a scratch region.
   static let mappedReads = OSAllocatedUnfairLock(initialState: 0)
+
+  /// Whether a file on this descriptor's volume may be mapped, as `mappedIfSafe` decides: only on a local volume that
+  /// is not removable. Tests replace the answer to read a file as if it were on a share.
+  static let volumeAllowsMapping = OSAllocatedUnfairLock<(@Sendable (statfs) -> Bool)?>(initialState: nil)
+
+  static func mayMap(_ fd: Int32) -> Bool {
+    var volume = statfs()
+    guard fstatfs(fd, &volume) == 0 else { return false }
+    if let answer = volumeAllowsMapping.withLock({ $0 }) { return answer(volume) }
+    return mayMap(volumeFlags: volume.f_flags)
+  }
+
+  /// Local and not removable: a network share or a removable disk is read instead.
+  static func mayMap(volumeFlags flags: UInt32) -> Bool {
+    flags & UInt32(MNT_LOCAL) != 0 && flags & UInt32(MNT_REMOVABLE) == 0
+  }
 
   /// The open file's bytes as a read-only mapping, unmapped when the bytes are dropped; refused if the file changed
   /// while it was mapped.

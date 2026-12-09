@@ -66,6 +66,34 @@ final class SearchMemoryTests: XCTestCase {
     XCTAssertEqual(prompts.lastScratchRegionCount, 0, "no scratch region and no copy")
   }
 
+  /// A PNG over 32 MiB on a network share or a removable disk is read into memory of its own, as `mappedIfSafe` read it
+  /// at build 44, so a volume that goes away mid-read cannot crash RelayBar; the identity check still runs first.
+  func testAPNGOverThirtyTwoMebibytesOnAShareIsReadNotMapped() async throws {
+    let root = try makeSearchLibrary(self, ["one.md": "harbour one"])
+    var large = PNGTextFixture.data(text: "a whale under the ice")
+    large.append(Data(count: (33 << 20) - large.count))
+    try large.write(to: root.appendingPathComponent("large.png"))
+    let (store, catalog) = try await openSearchStore(self, root)
+    defer { withExtendedLifetime(catalog) {} }
+    let file = try XCTUnwrap(store.files(in: "").first { $0.name == "large.png" })
+    LibrarySearchAccess.volumeAllowsMapping.withLock { $0 = { _ in false } }
+    defer { LibrarySearchAccess.volumeAllowsMapping.withLock { $0 = nil } }
+    let before = LibrarySearchAccess.mappedReads.withLock { $0 }
+    let prompts = try SearchSourceProbe(store.previews.runtime, "prompt-search")
+    let texts = try await prompts.readBatch([file])
+    XCTAssertTrue(texts.first??.text.contains("a whale under the ice") == true)
+    XCTAssertEqual(LibrarySearchAccess.mappedReads.withLock { $0 } - before, 0, "read, not mapped")
+    XCTAssertEqual(prompts.lastScratchRegionCount, 0, "and not through a scratch region")
+  }
+
+  /// Only a local volume that is not removable is mapped, as `mappedIfSafe` decides.
+  func testOnlyALocalFixedVolumeIsMapped() {
+    XCTAssertTrue(LibrarySearchAccess.mayMap(volumeFlags: UInt32(MNT_LOCAL)))
+    XCTAssertFalse(LibrarySearchAccess.mayMap(volumeFlags: UInt32(MNT_LOCAL | MNT_REMOVABLE)))
+    XCTAssertFalse(LibrarySearchAccess.mayMap(volumeFlags: 0), "a network share")
+    XCTAssertFalse(LibrarySearchAccess.mayMap(volumeFlags: UInt32(MNT_REMOVABLE)))
+  }
+
   /// A PDF document made from search's bytes owns them: reading other files through a scratch region, again and
   /// again, while the document is alive leaves its text as it was.
   func testAPDFDocumentKeepsItsBytesWhileAScratchRegionIsReused() async throws {
