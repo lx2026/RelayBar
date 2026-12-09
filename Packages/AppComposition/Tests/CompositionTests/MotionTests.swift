@@ -129,3 +129,22 @@ final class MotionTests: XCTestCase {
         XCTAssertEqual(swap.shown, "b")
     }
 }
+
+/// A page held under the page before is hidden; one that must draw meanwhile, as a PDF on iPad, is held too faint to
+/// see in any 8-bit channel yet above zero, so it is rendered and drawn by the time it shows. The page before and a
+/// page no longer held are as they were.
+final class HeldSwapOpacityTests: XCTestCase {
+  func testAPageThatMustDrawIsHeldTooFaintToSee() {
+    typealias Swap = HeldSwap<Int, EmptyView>
+    XCTAssertEqual(Swap.layerOpacity(isNew: true, holding: true, waiting: false, drawsWhileHeld: false), 0)
+    XCTAssertEqual(Swap.layerOpacity(isNew: true, holding: true, waiting: false, drawsWhileHeld: true), Swap.heldOpacity)
+    XCTAssertGreaterThan(Swap.heldOpacity, 0)
+    XCTAssertLessThan(Swap.heldOpacity * 255, 0.5, "under half a level of an 8-bit channel")
+    for draws in [false, true] {
+      XCTAssertEqual(Swap.layerOpacity(isNew: true, holding: false, waiting: false, drawsWhileHeld: draws), 1)
+      XCTAssertEqual(Swap.layerOpacity(isNew: true, holding: false, waiting: true, drawsWhileHeld: draws), 1)
+      XCTAssertEqual(Swap.layerOpacity(isNew: false, holding: true, waiting: false, drawsWhileHeld: draws), 1)
+      XCTAssertEqual(Swap.layerOpacity(isNew: false, holding: false, waiting: true, drawsWhileHeld: draws), 0)
+    }
+  }
+}

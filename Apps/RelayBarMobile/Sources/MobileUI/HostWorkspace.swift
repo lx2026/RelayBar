@@ -183,6 +183,10 @@ struct HostWorkspace: View, WorkspaceViews {
   }
   /// The pages that say when they are drawn: the reader's documents and images.
   static func reportsReady(_ route: Route) -> Bool { ["document", "image"].contains(route.kind) }
+  /// A PDF's view draws its pages only once they are rendered, so it is held faintly rather than not at all.
+  static func drawsWhileHeld(_ route: Route) -> Bool {
+    route.kind == "document" && PreviewFileTypes.pdf.contains((route.path as NSString).pathExtension.lowercased())
+  }
   func page(_ route: Route) -> some View {
     Group {
       if route.plainTable != true,
@@ -216,12 +220,18 @@ struct HostWorkspace: View, WorkspaceViews {
         ) {
           if let primary = pad.primary {
             // A file replacing a file keeps the one before on show until the next is drawn (Task 119).
-            HeldSwap(id: primary, waits: { Self.reportsReady($0) }) { page($0) }
+            HeldSwap(id: primary, waits: { Self.reportsReady($0) }, drawsWhileHeld: { Self.drawsWhileHeld($0) }) {
+              page($0)
+            }
           } else {
             PadStart(workspace: self)
           }
         } secondary: {
-          if let route = pad.beside { HeldSwap(id: route, waits: { Self.reportsReady($0) }) { page($0) } }
+          if let route = pad.beside {
+            HeldSwap(id: route, waits: { Self.reportsReady($0) }, drawsWhileHeld: { Self.drawsWhileHeld($0) }) {
+              page($0)
+            }
+          }
         }
         .overlay {
           if searchingReader {

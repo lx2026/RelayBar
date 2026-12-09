@@ -91,13 +91,29 @@ public extension EnvironmentValues {
 public struct HeldSwap<ID: Hashable, Content: View>: View {
     let id: ID
     let waits: (ID) -> Bool
+    let drawsWhileHeld: (ID) -> Bool
     let content: (ID) -> Content
     @StateObject private var swap = ContentSwap<ID>()
     @State private var outgoing: ID?
     @State private var leaving: Task<Void, Never>?
 
-    public init(id: ID, waits: @escaping (ID) -> Bool, @ViewBuilder content: @escaping (ID) -> Content) {
-        self.id = id; self.waits = waits; self.content = content
+    /// `drawsWhileHeld` names the pages that must be drawn while they are still held under the page before, as a PDF,
+    /// whose view draws its pages only once they are rendered: such a page is held at `heldOpacity`, too faint to see,
+    /// rather than not rendered at all, so it is drawn by the time it shows.
+    public init(id: ID, waits: @escaping (ID) -> Bool, drawsWhileHeld: @escaping (ID) -> Bool = { _ in false },
+                @ViewBuilder content: @escaping (ID) -> Content) {
+        self.id = id; self.waits = waits; self.drawsWhileHeld = drawsWhileHeld; self.content = content
+    }
+
+    /// The opacity of a page held under the page before when it must be drawn meanwhile: under half a level of an
+    /// 8-bit channel at any contrast, so nothing of it can be seen, yet above zero, so it is rendered.
+    public static var heldOpacity: Double { 0.0015 }
+
+    /// The opacity of a layer: the new page is hidden while the page before is held over it (faintly there if it must
+    /// draw meanwhile); the page before goes once the spinner's wait is over.
+    public static func layerOpacity(isNew: Bool, holding: Bool, waiting: Bool, drawsWhileHeld: Bool) -> Double {
+        if isNew { return holding ? (drawsWhileHeld ? heldOpacity : 0) : 1 }
+        return waiting ? 0 : 1
     }
 
     public var body: some View {
@@ -107,7 +123,8 @@ public struct HeldSwap<ID: Hashable, Content: View>: View {
                 let isNew = layer == id
                 content(layer)
                     // The new page fades in over the page before, which stays whole beneath it until it goes.
-                    .opacity(isNew ? (swap.isHolding && outgoing != nil ? 0 : 1) : (swap.phase == .waiting ? 0 : 1))
+                    .opacity(Self.layerOpacity(isNew: isNew, holding: swap.isHolding && outgoing != nil,
+                                               waiting: swap.phase == .waiting, drawsWhileHeld: drawsWhileHeld(layer)))
                     .allowsHitTesting(isNew)
                     .accessibilityHidden(!isNew)
                     .environment(\.contentSwap, ContentSwapSlot { if isNew { swap.ready(layer) } })
