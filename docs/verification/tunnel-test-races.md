@@ -116,3 +116,9 @@ The mobile app starts no processes and has no port forwarding, so it has no such
 - How often this happened on the owner's Mac or with a real server: no real SSH connection was made. The loop rate (about one in ten under deliberate load) is for the fake fixture, whose children exit immediately after writing; real `ssh` also writes and exits at once, so the window is of the same kind.
 - The installed app was not rebuilt, installed or exercised; this record covers tests only.
 - The reader's remote-file master (`RemoteFileSSHSession`) stores its standard error in the handler directly, not through the main queue, so it does not have this race in the same form; its handler and its exit cleanup are not under one lock, which leaves a narrower window that was not measured.
+
+## After the merge
+
+- One change on top of the fix (`49e28fe`): the pipe's handler takes its chunk with the same non-waiting read the master's collection uses, not `availableData`, so nothing ever waits on a pipe while holding the lock the main queue needs to collect.
+- 40 consecutive runs of `ChildOutputOrderingTests` and `TunnelStoreIntegrationTests` with that change in (39 tests a run): 0 failures.
+- An independent read of the fix and the change, before and after, against seven questions (a stall on the main queue, blocking at exit, lost or doubled output, readers during the master's life, the spin at end of file, raw reads beside a `FileHandle`, anything a person could notice): no defect found. It confirmed that waiting for end of file on a control operation at exit is old behaviour, and that the master's standard error is read only after the master exits.
