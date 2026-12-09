@@ -172,6 +172,8 @@ enum PDFRail { case none, details, outline }
     let again = shownFile == photo.id
     if !again { leave(for: id, find: find) }
     if loaded != id { failure = nil }
+    // However the load ends, done, failed or cut short, the PDF read before is let go once it is out of the view.
+    defer { letGoOfHidden() }
     do {
       let session = try await previews.pdf(photo)
       guard !Task.isCancelled, !session.isClosed, let reading = session.content.pdf else { await session.close(); return }
@@ -186,6 +188,8 @@ enum PDFRail { case none, details, outline }
       finder.resume = match.flatMap { $0 > 0 ? $0 : nil }
       self.finder = finder
       view.document = reading.document
+      // The PDF before is out of the view now, whether the load goes on to show this one or is cut short.
+      if let old { Self.release(old) }
       view.layoutDocumentView()
       // PDFKit's layout goes back to the top of the page itself; a PDF just opened shows the paper above it.
       if let place { place.restore(in: view) } else { view.showTop() }
@@ -204,8 +208,6 @@ enum PDFRail { case none, details, outline }
       guard !Task.isCancelled else { return }
       swap.show(id, ready: true)
       dropOutgoing()
-      old?.invalidate()
-      if let old { await old.close() }
     } catch {
       guard !Task.isCancelled else { return }
       failure = error.localizedDescription
@@ -232,6 +234,19 @@ enum PDFRail { case none, details, outline }
     swap.show(id)
   }
 
+  /// Closes the PDF read before unless its pages are the ones in the view: the session is kept only while its document
+  /// is on show, or held behind a message for the same file read again.
+  private func letGoOfHidden() {
+    guard let session, session.content.pdf?.document !== view.document else { return }
+    self.session = nil
+    Self.release(session)
+  }
+
+  private static func release(_ session: PreviewSession<ReaderPreviewContent>) {
+    session.invalidate()
+    Task { await session.close() }
+  }
+
   /// The picture stays while the new PDF fades in over it, then goes.
   private func dropOutgoing() {
     guard outgoing != nil else { return }
@@ -247,10 +262,8 @@ enum PDFRail { case none, details, outline }
     finder?.cancel()
     capsule.close()
     find.show(viewer: nil)
-    let session = session
+    if let session { Self.release(session) }
     self.session = nil
-    session?.invalidate()
-    if let session { Task { await session.close() } }
   }
 
   func go(_ index: Int) {

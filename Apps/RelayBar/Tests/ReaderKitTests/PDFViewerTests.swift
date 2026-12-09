@@ -230,6 +230,38 @@ final class PDFViewerTests: XCTestCase {
     await features.stop()
   }
 
+  /// Moving on while the next PDF waits for its page to be drawn lets go of the PDF before it: after A, then B left
+  /// during its wait, then C, only C is open; after A, then B left during its wait, then a Markdown file, none is.
+  func testALoadCutShortLetsGoOfEveryPDFNoLongerOnShow() async throws {
+    let (store, _) = try await openLibrary(["A.pdf": PDFFixtures.pages(5), "B.pdf": PDFFixtures.pages(3),
+                                            "C.pdf": PDFFixtures.pages(2)])
+    let previews = store.previews
+    let open = { previews.registry.openSessions(kind: "pdf") }
+    for ending in ["C", "Markdown"] {
+      // Out of a window nothing is drawn, so each load waits the whole draw wait, long enough to move on within it.
+      let model = PDFReaderModel()
+      let find = DocumentFind(web: WKWebView())
+      await model.load(try photo("A.pdf", in: store), previews: previews, find: find)
+      XCTAssertEqual(open(), 1)
+      let b = try photo("B.pdf", in: store)
+      let loading = Task { await model.load(b, previews: previews, find: find) }
+      try await waitUntil(seconds: 5, failing: "B is in its draw wait") { model.view.document?.pageCount == 3 }
+      loading.cancel()
+      await loading.value
+      XCTAssertNotEqual(model.swap.phase, .shown, "B was left during its draw wait")
+      try await waitUntil(seconds: 5, failing: "A is let go once B is in the view, \(open()) are open") { open() == 1 }
+      if ending == "C" {
+        await model.load(try photo("C.pdf", in: store), previews: previews, find: find)
+        try await waitUntil(seconds: 5, failing: "only C is open, \(open()) are") { open() == 1 }
+        XCTAssertEqual(model.view.document?.pageCount, 2)
+        model.close(find: find)
+      } else {
+        model.close(find: find)
+      }
+      try await waitUntil(seconds: 5, failing: "none is open after \(ending), \(open()) are") { open() == 0 }
+    }
+  }
+
   /// A PDF shows the details it showed before it had a viewer, its type and file size among them, and its outline
   /// above them when it has one and there is room, as a Markdown file's "On this page" has its headings above where it
   /// is and when it changed. Shown until Hide Details, which hides both.

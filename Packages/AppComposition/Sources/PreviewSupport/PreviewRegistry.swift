@@ -145,5 +145,8 @@ public final class FilePreviewRegistry<Request, Content>: ObservableObject {
         return session
     }
 
+    /// How many results of `kind` are open: produced and not yet closed.
+    public func openSessions(kind: String) -> Int { registrations[kind]?.sessions.count ?? 0 }
+
     private func publish() { descriptors = registrations.values.map(\.descriptor).sorted { $0.id < $1.id } }
 }
