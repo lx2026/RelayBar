@@ -72,7 +72,7 @@ A `.json` file of at most 2 MiB that parses shows pretty-printed with sorted key
 
 ## More Image Formats
 
-With More Image Formats on (the default), BMP, GIF, HEIC, HEIF, TIFF and WebP preview as images, locally and on a host. `preview.image` registers them, so switching the plugin reloads `preview.image` and `remote/preview.image`; the plugin's own nodes, `preview.more-images` and `remote/preview.more-images`, hold nothing and show the switch on the Feature Map. Nothing else reloads.
+With More Image Formats on (the default), BMP, GIF, HEIC, HEIF, TIFF and WebP preview as images, locally and on a host. The plugin's nodes declare its kind addition where the tree places them, so the library and each place's `preview.image` know the extra formats the moment the tree is set, before anything loads: such a file lists as an image from the first paint. `preview.image` registers them, so switching the plugin reloads `preview.image` and `remote/preview.image`; the plugin's own nodes, `preview.more-images` and `remote/preview.more-images`, hold nothing and show the switch on the Feature Map. Nothing else reloads. A kind addition any mounted reader plugin declares reaches the image formats, Settings > Previews and the host helper the same way.
 
 ## Notebooks and tables
 

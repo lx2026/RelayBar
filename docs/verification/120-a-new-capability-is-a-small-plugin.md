@@ -205,7 +205,7 @@ record and system specs after them.
   first, and that feature fails naming the feature that gave it first, so its plugin shows the reason and never
   Running. `FilePreviewRegistry.conflicts` is gone. Tests: `testOfTwoFeaturesThatSuspendBeforeAddingTheLaterInTheTreeFailsWhicheverAddsFirst`
   (both features suspend before adding) and `testASharedClaimIsRefusedByTheSameRule`.
-- **B2, no "is plugin X on" outside the kernel.** Changed: both apps ask `runtime.runs(_:in:)` (placed and none
+- **B2, no "is plugin X on" outside the kernel.** (Corrected in the second round, R3.) Changed: both apps ask `runtime.runs(_:in:)` (placed and none
   failed) or `runtime.mounts(_:in:)` (placed) instead of the saved choice: RelayBar's `mayRenderStructured`,
   `settingsID`, Comments and the library's additions; mobile's realm services (`RealmServices`: More Image Formats,
   Data Saver, Paper Appearance), `MountedPlugins` for screens, and the missing-plugin notice, which now names the
@@ -286,7 +286,7 @@ record and system specs after them.
 - **M3, weakened tests.** Restored: the distinct-instance and `isActive` checks in `PromptSearchTests` and the
   independently computed companion text in `ContractAdapterTests`.
 - **M4** is D1.
-- **M5, More Image Formats' second list.** Changed: the extensions are written once, in `KindAddition.moreImages`;
+- **M5, More Image Formats' second list.** (Corrected in the second round, R6.) Changed: the extensions are written once, in `KindAddition.moreImages`;
   each app's catalog carries it, and rows, tiles, icons, routes, a saved file's format, Settings > Previews, file
   grouping and the host helper read it through the catalog. `PreviewFileTypes.additionalImages` and
   `images(extended:)` are gone. `extensions(addedBy:)` throws for an unknown switch, failing the node with the
@@ -373,6 +373,140 @@ On 2026-12-09, at the last code commit of this section:
 Unproven: the installed app, the interface check, a device or simulator on screen, a live SSH host, and any real
 click, key or window, including a person's view of the Comments menu, Settings > Previews errors, the website
 browser's waiting text, a PDF's first draw and mobile's `prompt:` results.
+
+## Items 1 and 2: second round of review fixes
+
+Branch `fix/kernel-review-2`, from `fix/kernel-review` at `cc08501`. The second review (R1 to R12) read the code and
+ran nothing; each finding is listed with what was found, what changed and the test that holds it. Commits: `3186946`
+(R1), `01b8dea` and `7acb2fc` (R7), `fb48502` (R5), `c991e5f` (R10), `cdec0cd` (R2, R3, R4, R6, R9), `78b16c6`
+(R4), `c79c770` (R3), `bec83cf` (R2, R6, R11), `1e21051` (R8), and the record and system specs after them.
+
+### What a plugin declares, one catalog per place (R2, R3, R6)
+
+- **R2, HEIC, WebP and GIF listed as files on mobile until More Image Formats loaded; folder titles ignored Data
+  Saver until its node loaded.** Changed: a plugin node carries what it declares (`FeatureNode.plugin(_:enabled:
+  declares:)`: its kinds, kind additions, rendered extensions, comments, pages, saving data, reaching other
+  machines, pinning, indexing). The runtime publishes the placements of the tree it plans, so each place's
+  declarations (`runtime.declarations(in:)`) are known the moment the tree is set, before any feature loads. A
+  feature reads them with `@Declared` and is reloaded only when they change. Mobile screens ask one `PlaceCatalog`
+  per host (kinds, saves data, can pin), RelayBar's reader asks `declarations(remote:)` and `placeKinds(remote:)`;
+  folder, Recent, iPad, search results and the library read the same catalog, so the first paint is right. Tests:
+  `testWhatAPluginDeclaresIsKnownWhenTheTreeIsSetBeforeAnyNodeLoads`,
+  `testAFeatureReadsItsPlacesDeclarationsWithoutWaitingAndReloadsOnlyWhenTheyChange` (kernel),
+  `testAdditionsAreKnownBeforeAnythingLoadsAndHoldWhileTheTreeLoads` (RelayBar), `aHostsListsAreRightFromTheFirstPaint`
+  (mobile: the catalog every list reads, with the row and tile functions, answers right while nothing of the host
+  has loaded, follows a switch at once, and never changes its answer as the host's nodes load).
+- **R3, "is plugin X on" under other names.** Changed: `runtime.runs`, `runtime.mounts`, `MountedPlugins`, the
+  `placements(hosts:choices:)` fallback and the hand-kept `pluginPages` map are gone. Each plugin declares its own
+  pages (`MobileDeclarations.Pages`), and the missing-plugin notice names the plugin from the place's declarations
+  (`missing`). `ServiceBrowser` and `SettingsScreen` ask which plugin declares `ReachesOtherMachines` instead of
+  naming The Host's Network. The Plugins screens' `changes(switching:)` lists a feature that reads a declaration of
+  the plugin in its realm as one the switch reloads (`FeatureGraph.dependents(…declares:)`), so the screen names the
+  same features as before. The new scan (`PluginNameScan` in `CompositionFixtures`) looks for every plugin's id, its
+  former ids and the constants that hold it, in each app's sources and the shared ones; each allowed place is a file
+  and a declaration (plus the string, for a literal) with its reason; no file is allowed whole. Tests:
+  `PluginNameScanTests` (RelayBar), `outsideItsOwnDeclarationsTheListAndThePluginsScreensNoMobileCodeNamesAPlugin`
+  and `theNameScanFindsEachWayAPluginIsNamed` (mobile), `SharedPluginNameScanTests`. Each also fails on an allowance
+  that no longer matches anything. The earlier choice-read scans (`PluginChoiceReadsTests`) stay, with mobile's
+  `Stores.swift` now allowed by declaration, not whole.
+- **The scan's list of reads that can only go at a later step is empty in all three scans.** No read had to wait
+  for the viewer stage or comments as a page tool.
+- **R6, `images(extended:)` read the static catalog.** Changed: it is gone in both apps. Settings > Previews, the
+  host helper's script, rows, tiles, routes and each place's image format read the catalog of the plugins the app
+  mounts, through the place's declarations; `AssetCompanionNames.isMedia(_:media:)` takes the place's media set. The
+  static image row of `ReaderComposition.descriptors` keeps every built-in image extension, as the golden records.
+  Tests: `testAKindAdditionFromAnyMountedPluginReachesEachPlacesImageFormat` (RelayBar, a test plugin's `.smpx`),
+  the host helper test with a test plugin's `smpy`, `aMountedPluginsKindAdditionReachesRowsAndFormats` (mobile).
+
+### Kernel and data (R4, R5, R8, R10)
+
+- **R4, a nearer realm's entry hid an outer one silently.** Listed: no production case. In neither app does a
+  host's entry share an id with an entry of an enclosing place, with every plugin on (RelayBar's own sources add
+  none). Changed: an entry hides the outer entry with its id only when it says so (`replacesOuter`) and the outer
+  allows it (`replaceableBy` its plugin, or the same plugin); any other clash fails the nearer feature with its
+  reason, shown on the Plugins screen, as within a realm. Tests: `testAHostPluginsEntryWithTheAppsIDFailsInsteadOfHidingIt`,
+  `testAnEntryReplacesTheEnclosingOneOnlyWhereItSaysSoAndMay` (kernel), `aHostPluginsOpenFailsAndTheHostKeepsTheAppsOpen`
+  (a host plugin's row action `open`: it fails, the row tap still opens the file) and
+  `theAppsTreeWithEveryPluginOnRefusesNoEntry` (mobile), `testTheReadersTreeWithAHostRefusesNoEntry` (RelayBar).
+- **R5, a PNG over 32 MiB was copied into a heap buffer.** Changed: it is read mapped (`mappedIfSafe`), as at
+  `8e6d4d5`, after the same identity check. Test: `testAPNGOverThirtyTwoMebibytesIsMappedNotCopied`.
+- **R8, `requires`.** No real plugin depends on another today, so none declares it; the mechanism stays covered by
+  the kernel's tests. Per plugin, RelayBar: Recovery, Website Labels, Paper Appearance, More Image Formats, Notebook
+  Preview, Table Preview, Prompt Search and Comments each read only the app's and the reader's own services. Mobile:
+  Notebook Preview, Table Preview, HTML Scripts, Pinned Websites, More Image Formats, Pinned Places, Prompt Search,
+  Log Follow, Localhost Compatibility, The Host's Network, Website Labels, Data Saver, Delete with Undo and Paper
+  Appearance likewise. File Search reads what Pinned Places and Data Saver declare and works without either (it
+  searches the host's home and current places, and indexes without deferring). Tests: `testNoPluginNeedsWhatOnlyAnotherPluginGives`
+  (RelayBar) and `noMobilePluginNeedsWhatOnlyAnotherPluginGives`: each plugin in turn is switched off and every
+  other plugin's nodes stay running.
+- **R10, optional needs and time.** Reproduced at `cc08501` under eight busy processes: 20 of 50 mobile runs failed.
+  `breadthFirstResumeAndDeferredSearch` 16 and `listingYieldsToForegroundPage` 14 (each test's own wall-clock
+  deadline), `webKitAssetCallbacksAndStop` 2 (the same), `ReviewWriteTests` once (`-1001`, the test's 6 s request
+  timeout), `FileSearchPerformanceTests` once (a timing budget, left as it is), and
+  `switchingDataSaverChangesWhatItsPageNames` 2: the optional wait for Data Saver expired, so `files` loaded without
+  it and reloaded when it came, and the switch named only `files` and `thumbnail-budget`. That last one is the
+  review's case. Changed: no production feature has an optional need any more: what a feature took from another
+  plugin's node it now reads from the place's declarations, known before anything loads, so a late node never
+  reloads what a person is looking at. The kernel's wait goes through `FeatureRuntime.sleep`, which its tests
+  replace (`ManualWait`). The tests above wait on their condition under `.timeLimit(.minutes(1))`; their own
+  deadlines are gone. Hang guards of 10 to 15 s elsewhere, and the 5 s XCTest guard in `ReaderFindTests`, never
+  tripped in the 50 runs and stay.
+
+### Errors and the merge (R9, R11, R12)
+
+- **R9, `reader/host` failures.** At `8e6d4d5` the reader reported every failure under its place, its host nodes
+  included, through its error handler; after the merge the app's message did. Restored: the reader reports the app's
+  own nodes below its place too, with the same words (`id: reason`), once. Test:
+  `testAFailureOfTheAppsNodeBelowTheReadersPlaceIsShownByTheReaderOnce`.
+- **R11, a Settings switch whose load fails.** What `8e6d4d5` does differs from the ruling's premise: a store or tree
+  error is thrown to Settings and shown there (still so, tested in `ReaderHostTests`); a feature that fails as it
+  loads after the switch is reported once by the reader's error handler, not by Settings, at `8e6d4d5` and now.
+  Nothing reaches both. Kept as at `8e6d4d5`. Test: `testAFeatureThatFailsAfterASwitchIsShownOnceByTheReader`
+  (switching Markdown on against a test feature that holds its extension: one error, from the reader).
+- **R12, two merge resolutions read in full.** `ReaderComposition` init, against `8e6d4d5`: mount, plugins and
+  their catalog, file, library and media features, the preference document (was `ReaderSettings`), transfers and
+  their progress, the link or connector, the fixed session, extra features, the remote access port and its client,
+  the player, the document owner, attaching the features, the link's runtime and catalog, the library's catalog, the
+  late-start guard, the withdraw handler, republishing the runtime's, preferences', link's, transfers' and files'
+  changes, and following the comments feature: each is in the init now. `8e6d4d5`'s `report(_:)` (every failure
+  under the reader's place, once, not while closing) is now `failureReports` plus `hostFailureReports` (R9). Against
+  `feat/plugin-kernel` (`b00b476`): the plugin choices publisher, the preference document observer and
+  `failureReports` are kept; added since are `hostFailureReports`, `changingDirectly` (A4) and the declarations
+  (R2). `ReaderMediaFeatures`, against both: thumbnails, originals, the operations and invalidation are as they
+  were; the `Metadata` offer and `HelperMetadata` became `MetadataSources` entries (helper order 0, plain 1, A1, E2);
+  the details pick the first active reader that reads the kind; the player reads the plain reader when it prepares a
+  video, stops the video on show when that reader goes and prepares none until it returns, which is what
+  `@Need(Metadata)` did by reloading. Test: `testMetadataAndPlaybackWithdrawalLeavesImageRenderingActive`. Nothing
+  was dropped.
+
+### Recorded, no change
+
+- **R1.** Mobile's prompt index keeps the parsed prompt first, as build 44 stored it, then the wider text, so a long
+  companion or a large ComfyUI graph cannot push it out. Tests: `anImageWithALongCompanionAndALargeGraphIsStillFoundByItsParsedPrompt`,
+  `anImageWithoutAParsedPromptKeepsItsWiderTextAndOneWithNeitherNothing`. The wider matching stays, recorded in the
+  parity row.
+- **R7.** The parity row "Finding images by prompt text" is `To fix`, owed by this task: mobile's File Search is to
+  read through `ReaderKeys.SearchTextSources`. Not built here, as ruled.
+- RelayBar's library search joins a PNG's text chunks in key order; before, the order varied per run. A query that
+  spans two chunks, or text cut at the budget, can now give a different answer, the same each time.
+
+### Corrections to the section above
+
+- **B2** said both apps ask `runtime.runs` or `runtime.mounts`, with `MountedPlugins` for screens. Those asked
+  whether a plugin was placed under other names (R3); they are gone, and screens ask the place's declarations.
+- **M5** said `images(extended:)` was gone. It was not: it read the static catalog in both apps (R6). It is gone
+  now.
+- **A2** said `LibraryStore` reads the additions from `runtime.runs`; it reads the place's declarations.
+- **A3** said `offersComments` follows `runtime.mounts`; it follows whether a plugin placed on this Mac declares
+  comments, which is the same moment.
+
+### What a person could notice
+
+- On mobile, HEIC, WebP and GIF list as images, and a folder's title follows Data Saver, from the first paint.
+- A host plugin whose entry would hide one of the app's shows its reason on the Plugins screen (no plugin does
+  today).
+- A failure of RelayBar's host node below the reader shows in the reader again, as in build 44.
+- Nothing else: no picture, label, shortcut, menu item, order or message differs from `8e6d4d5`.
 
 ## Work item 5, first part: golden answers, ReaderCore and the built-in kinds
 
