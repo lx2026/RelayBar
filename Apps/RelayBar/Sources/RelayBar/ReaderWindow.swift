@@ -13,12 +13,12 @@ import SwiftUI
 @MainActor
 struct AppShell {
     /// `.regular` while the reader's window is open, `.accessory` once it has closed.
-    var setActivationPolicy: @MainActor (NSApplication.ActivationPolicy) -> Void
+    var setDockPresence: @MainActor (NSApplication.ActivationPolicy) -> Void
     /// Brings the app forward after one of its windows was shown.
-    var activate: @MainActor () -> Void
+    var comeForward: @MainActor () -> Void
     /// Installs the main menu and its Window menu; nil gives back the menu the app had before.
     var installMenu: @MainActor (RelayBarMainMenu?) -> Void
-    /// Makes the reader's window.
+    /// Makes the reader's window and the Plugins window.
     var makeWindow: @MainActor (_ contentRect: NSRect, _ style: NSWindow.StyleMask) -> NSWindow
     /// The name the reader window's frame is saved under; nil saves nothing.
     var frameAutosaveName: String?
@@ -30,8 +30,8 @@ struct AppShell {
     static var live: AppShell {
         let keeper = MainMenuKeeper()
         return AppShell(
-            setActivationPolicy: { NSApplication.shared.setActivationPolicy($0) },
-            activate: { NSApplication.shared.activateOverOtherApps() },
+            setDockPresence: { ScreenEffects.setActivationPolicy($0) },
+            comeForward: { ScreenEffects.activate() },
             installMenu: { keeper.keep($0) },
             makeWindow: { NSWindow(contentRect: $0, styleMask: $1, backing: .buffered, defer: false) },
             frameAutosaveName: "RelayBar Reader",
@@ -39,7 +39,7 @@ struct AppShell {
                 ScreenEffects.ask(.init(title: "Quit RelayBar?", message: "Running tunnels will stop.",
                                         buttons: ["Quit", "Cancel"])) == 0
             },
-            terminate: { NSApplication.shared.terminate(nil) })
+            terminate: { ScreenEffects.quit() })
     }
 }
 
@@ -52,7 +52,6 @@ struct AppShell {
 /// services. With nil the menus the app had before come back and nothing is kept.
 @MainActor
 final class MainMenuKeeper: NSObject, NSMenuDelegate {
-    private let app: NSApplication
     private var kept: RelayBarMainMenu?
     /// The main, Services and Help menus the app had before RelayBar's.
     private var replaced: (main: NSMenu?, services: NSMenu?, help: NSMenu?)?
@@ -63,8 +62,6 @@ final class MainMenuKeeper: NSObject, NSMenuDelegate {
     /// only when something else has changed it since.
     private var servicesReadBack: NSMenu?
 
-    init(app: NSApplication = .shared) { self.app = app }
-
     func keep(_ menu: RelayBarMainMenu?) {
         guard let menu else {
             stopObserving()
@@ -72,14 +69,14 @@ final class MainMenuKeeper: NSObject, NSMenuDelegate {
             kept = nil
             servicesReadBack = nil
             if let replaced {
-                app.mainMenu = replaced.main
-                app.servicesMenu = replaced.services
-                app.helpMenu = replaced.help
+                NSApp.mainMenu = replaced.main
+                NSApp.servicesMenu = replaced.services
+                NSApp.helpMenu = replaced.help
             }
             replaced = nil
             return
         }
-        if kept == nil { replaced = (app.mainMenu, app.servicesMenu, app.helpMenu) }
+        if kept == nil { replaced = (NSApp.mainMenu, NSApp.servicesMenu, NSApp.helpMenu) }
         if kept !== menu {
             stopObserving()
             if kept?.appMenu.delegate === self { kept?.appMenu.delegate = nil }
@@ -89,10 +86,10 @@ final class MainMenuKeeper: NSObject, NSMenuDelegate {
         restore()
         guard observations.isEmpty else { return }
         observations = [
-            app.observe(\.mainMenu) { [weak self] _, _ in self?.scheduleRestore() },
-            app.observe(\.windowsMenu) { [weak self] _, _ in self?.scheduleRestore() },
-            app.observe(\.servicesMenu) { [weak self] _, _ in self?.scheduleRestore() },
-            app.observe(\.helpMenu) { [weak self] _, _ in self?.scheduleRestore() }
+            NSApp.observe(\.mainMenu) { [weak self] _, _ in self?.scheduleRestore() },
+            NSApp.observe(\.windowsMenu) { [weak self] _, _ in self?.scheduleRestore() },
+            NSApp.observe(\.servicesMenu) { [weak self] _, _ in self?.scheduleRestore() },
+            NSApp.observe(\.helpMenu) { [weak self] _, _ in self?.scheduleRestore() }
         ]
         let names = [NSMenu.didAddItemNotification, NSMenu.didRemoveItemNotification, NSMenu.didChangeItemNotification]
         itemObservers = [menu.menu, menu.appMenu].flatMap { watched in
@@ -121,32 +118,19 @@ final class MainMenuKeeper: NSObject, NSMenuDelegate {
         for (top, submenu) in zip(kept.tops, kept.submenus) where top.submenu !== submenu { top.submenu = submenu }
         if !kept.appMenu.items.elementsEqual(kept.appItems, by: ===) { kept.appMenu.items = kept.appItems }
         if kept.servicesItem.submenu !== kept.services { kept.servicesItem.submenu = kept.services }
-        if app.mainMenu !== kept.menu { app.mainMenu = kept.menu }
-        if app.windowsMenu !== kept.windows { app.windowsMenu = kept.windows }
-        if app.servicesMenu !== kept.services, app.servicesMenu !== servicesReadBack || servicesReadBack == nil {
-            app.servicesMenu = kept.services
-            servicesReadBack = app.servicesMenu
+        if NSApp.mainMenu !== kept.menu { NSApp.mainMenu = kept.menu }
+        if NSApp.windowsMenu !== kept.windows { NSApp.windowsMenu = kept.windows }
+        if NSApp.servicesMenu !== kept.services, NSApp.servicesMenu !== servicesReadBack || servicesReadBack == nil {
+            NSApp.servicesMenu = kept.services
+            servicesReadBack = NSApp.servicesMenu
         }
-        if app.helpMenu !== kept.help { app.helpMenu = kept.help }
+        if NSApp.helpMenu !== kept.help { NSApp.helpMenu = kept.help }
     }
 
     private func stopObserving() {
         observations = []
         for observer in itemObservers { NotificationCenter.default.removeObserver(observer) }
         itemObservers = []
-    }
-}
-
-extension NSApplication {
-    /// Comes forward over the app in front, as the separate reader app did. A window shown from the popover was asked
-    /// for by the person, but the click on the status item does not give the app the system's leave to come forward,
-    /// so `activate()` alone leaves the window behind the app in front with the keyboard there. The deprecated
-    /// `activate(ignoringOtherApps:)` is called through its selector.
-    func activateOverOtherApps() {
-        let selector = NSSelectorFromString("activateIgnoringOtherApps:")
-        guard responds(to: selector) else { activate(); return }
-        typealias Activate = @convention(c) (AnyObject, Selector, Bool) -> Void
-        unsafeBitCast(method(for: selector), to: Activate.self)(self, selector, true)
     }
 }
 
@@ -236,9 +220,8 @@ final class ReaderWindowController: NSObject, NSWindowDelegate {
     /// window's views went with it, so a new one is drawn from what the reader kept.
     func show(_ session: ReaderSession) {
         if let window {
-            if window.isMiniaturized { window.deminiaturize(nil) }
-            window.makeKeyAndOrderFront(nil)
-            shell.activate()
+            ScreenEffects.bringForward(window, restoringFromDock: true)
+            shell.comeForward()
             return
         }
         let window = shell.makeWindow(NSRect(origin: .zero, size: Self.defaultSize),
@@ -260,8 +243,8 @@ final class ReaderWindowController: NSObject, NSWindowDelegate {
         window.delegate = self
         session.store.window = { [weak window] in window }
         self.window = window
-        window.makeKeyAndOrderFront(nil)
-        shell.activate()
+        ScreenEffects.bringForward(window)
+        shell.comeForward()
     }
 
     func close() { window?.close() }

@@ -291,7 +291,7 @@ final class TunnelStore: ObservableObject {
 
     func quit() {
         stopAll()
-        NSApplication.shared.terminate(nil)
+        ScreenEffects.quit()
     }
 
     /// Makes every scheduled retry now. Reconnect on Wake calls this when the Mac wakes or the network returns.

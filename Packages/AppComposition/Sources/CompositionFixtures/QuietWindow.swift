@@ -1,6 +1,7 @@
 #if os(macOS)
 import AppKit
 import HouseStyle
+import PreviewSupport
 
 /// The window RelayBar's and the shared package's tests make. It never appears: every frame it is given is moved far
 /// outside every screen, it is never key or main, and a request to order it in puts it behind everything, still off
@@ -9,7 +10,7 @@ import HouseStyle
 /// Frames keep their size and their offsets from each other, so a test can still check that a window grows downwards
 /// from a fixed title bar.
 @MainActor
-open class QuietWindow: NSWindow {
+open class QuietWindow: NSWindow, StaysOffScreen {
     /// Where a window made with `init(size:)` sits.
     public static let origin = NSPoint(x: -100_000, y: -100_000)
     private static var prepared = false

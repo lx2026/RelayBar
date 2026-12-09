@@ -151,7 +151,10 @@ final class SettingsWindowTests: XCTestCase {
             makeTunnels: { TunnelStore(defaults: defaults, persistsRetryLimit: false) },
             makeUpdates: { _ in UnavailableUpdateService() },
             loginService: login,
-            recoveryEvents: QuietRecoveryEvents()
+            recoveryEvents: QuietRecoveryEvents(),
+            shell: AppShell(setDockPresence: { _ in }, comeForward: {}, installMenu: { _ in },
+                            makeWindow: { QuietWindow(contentRect: $0, styleMask: $1, backing: .buffered, defer: false) },
+                            frameAutosaveName: nil, confirmQuit: { false }, terminate: {})
         )
         addTeardownBlock {
             await composition.stop()

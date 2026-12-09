@@ -9,6 +9,8 @@ let package = Package(
         .library(name: "Composition", targets: ["Composition", "CompositionUI"]),
         .library(name: "PreviewSupport", targets: ["PreviewSupport"]),
         .library(name: "CompositionFixtures", targets: ["CompositionFixtures"]),
+        // Linked only by test targets: fails the running test when it reaches a live screen effect.
+        .library(name: "ScreenEffectReports", targets: ["ScreenEffectReports"]),
         .library(name: "RemoteFileProtocol", targets: ["RemoteFileProtocol"]),
         .library(name: "AssetGrouping", targets: ["AssetGrouping"]),
         .library(name: "MarkdownRendering", targets: ["MarkdownRendering"]),
@@ -29,6 +31,7 @@ let package = Package(
         .systemLibrary(name: "CZlib"),
         .target(name: "PreviewSupport", dependencies: ["Composition", "CZlib"]),
         .target(name: "CompositionFixtures", dependencies: ["Composition", "PreviewSupport", "HouseStyle"], resources: [.copy("PNG")]),
+        .target(name: "ScreenEffectReports"),
         .target(name: "RemoteFileProtocol", dependencies: ["DocumentReview"]),
         .target(name: "AssetGrouping", dependencies: ["PreviewSupport", "ReaderCore"]),
         .target(name: "MarkdownRendering", dependencies: [

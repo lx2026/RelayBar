@@ -1,4 +1,5 @@
 import AppKit
+import ReaderKit
 import ReaderViews
 
 /// RelayBar's menu bar while the reader's window is open: the app menu with Services, the reader's File, Edit, View and Media
@@ -48,18 +49,18 @@ final class RelayBarMainMenu: NSObject {
         servicesItem.submenu = services
         app.addItem(servicesItem)
         app.addItem(.separator())
-        app.addItem(standard("Hide RelayBar", #selector(NSApplication.hide(_:)), "h"))
-        app.addItem(standard("Hide Others", #selector(NSApplication.hideOtherApplications(_:)), "h", [.command, .option]))
-        app.addItem(standard("Show All", #selector(NSApplication.unhideAllApplications(_:)), ""))
+        app.addItem(standard(.hide, "Hide RelayBar", "h"))
+        app.addItem(standard(.hideOthers, "Hide Others", "h", [.command, .option]))
+        app.addItem(standard(.showAll, "Show All", ""))
         app.addItem(.separator())
         app.addItem(item("Quit RelayBar", #selector(quitRelayBar(_:)), "q"))
         appItems = app.items
         add(app, title: "RelayBar")
         for top in reader.menus() { menu.addItem(top) }
-        windows.addItem(standard("Minimize", #selector(NSWindow.performMiniaturize(_:)), "m"))
-        windows.addItem(standard("Zoom", #selector(NSWindow.performZoom(_:)), ""))
+        windows.addItem(standard(.minimize, "Minimize", "m"))
+        windows.addItem(standard(.zoom, "Zoom", ""))
         windows.addItem(.separator())
-        windows.addItem(standard("Bring All to Front", #selector(NSApplication.arrangeInFront(_:)), ""))
+        windows.addItem(standard(.bringAllToFront, "Bring All to Front", ""))
         add(windows, title: "Window")
         add(help, title: "Help")
         tops = menu.items
@@ -78,11 +79,9 @@ final class RelayBarMainMenu: NSObject {
         return item
     }
 
-    private func standard(_ title: String, _ action: Selector, _ key: String,
+    private func standard(_ item: ScreenEffects.StandardItem, _ title: String, _ key: String,
                           _ modifiers: NSEvent.ModifierFlags = .command) -> NSMenuItem {
-        let item = NSMenuItem(title: title, action: action, keyEquivalent: key)
-        item.keyEquivalentModifierMask = key.isEmpty ? [] : modifiers
-        return item
+        ScreenEffects.standardItem(item, title: title, key: key, modifiers: modifiers)
     }
 
     @objc func showAbout(_ sender: Any?) { about() }

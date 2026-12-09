@@ -2,6 +2,8 @@ import CompositionFixtures
 import Foundation
 import PreviewSupport
 import ReaderCore
+import ScreenEffectReports
+import AppKit
 import XCTest
 @testable import ReaderKit
 
@@ -11,21 +13,27 @@ import XCTest
 final class ScreenEffectsTests: XCTestCase {
   /// The seam's own file, the one place RelayBar may call AppKit for these.
   static let seam = "Apps/RelayBar/Sources/ReaderKit/Services/ScreenEffects.swift"
+  /// The files besides the seam allowed such calls, each with why.
+  static let allowances: [ScreenEffectScan.Allowance] = [
+    .init(seam, because: "the seam itself, whose live form refuses in a test process"),
+    .init("Apps/RelayBar/Sources/RelayBar/InterfaceCheck.swift",
+          because: "the owner's interface check, which starts a copy of the app on screen; it refuses to start in a test process"),
+    .init("Apps/RelayBar/Sources/RelayBar/InterfaceCheckDriver.swift",
+          because: "drives that copy on screen; it refuses to start in a test process"),
+    .init("Packages/AppComposition/Sources/CompositionFixtures/QuietWindow.swift",
+          because: "the tests' window, which keeps itself off screen and the test process from becoming active"),
+    .init("Packages/AppComposition/Sources/CompositionFixtures/SourceScans.swift", because: "the scan's own patterns and self-test lines"),
+  ]
 
   func testNoProductionCodeShowsAPanelAnAlertFinderOrAnotherAppOutsideTheSeam() throws {
-    let found = try ScreenEffectScan.calls(under: "Apps/RelayBar/Sources", allowing: Self.seam)
+    let found = try ScreenEffectScan.calls(under: ["Apps/RelayBar/Sources", "Packages/AppComposition/Sources"],
+                                           allowing: Self.allowances)
     XCTAssertEqual(found, [], "a direct call that can put something on the screen, outside ScreenEffects.swift")
   }
 
-  func testTheScanFindsEachKindOfCall() {
-    let lines = ["let panel = NSSavePanel()", "let p = NSOpenPanel()", "let alert = NSAlert()", "panel.runModal()",
-                 "window.beginSheet(sheet)", "NSWorkspace.shared.open(url)", "NSWorkspace.shared.activateFileViewerSelecting([u])",
-                 "UIApplication.shared.open(url)", "UIActivityViewController(activityItems: [], applicationActivities: nil)",
-                 "_ = NSWorkspace .shared .open(url)"]
-    for line in lines { XCTAssertTrue(ScreenEffectScan.isCall(line), line) }
-    for line in ["// NSAlert() in a comment", "window is NSSavePanel", "/// shows NSWorkspace.shared.open(url)"] {
-      XCTAssertFalse(ScreenEffectScan.isCall(line), line)
-    }
+  /// Every spelling the reviews named is caught, and nothing that shows nothing is.
+  func testTheScanCatchesEveryWayAroundIt() {
+    XCTAssertEqual(ScreenEffectScan.missedDodges(), [])
   }
 
   func testTheLiveSeamRefusesInATestProcessAndSaysWhatWasAsked() async throws {
@@ -42,13 +50,57 @@ final class ScreenEffectsTests: XCTestCase {
       XCTAssertFalse(panels.confirmUploadReplacement("a.png"))
       XCTAssertNil(panels.chooseFolderDownload("photos"))
       XCTAssertFalse(panels.confirmExportReplacement(["a.png"]))
+      let shown = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 10, height: 10), styleMask: [.titled], backing: .buffered,
+                           defer: true)
+      shown.title = "Plain"
+      ScreenEffects.bringForward(shown, restoringFromDock: true)
+      ScreenEffects.toggleFullScreen(shown)
+      XCTAssertFalse(shown.isVisible)
+      ScreenEffects.setActivationPolicy(.regular)
+      ScreenEffects.unhideWithoutActivation()
+      ScreenEffects.showAboutPanel()
+      ScreenEffects.quit()
+      XCTAssertFalse(ScreenEffects.allowsInterfaceCheck())
     }
     XCTAssertEqual(witnessed.all, [
       "the alert “A question”", "the panel “Export”", "another app opening https://example.com", "Finder showing a.png",
       "the alert “Go on?”", "the panel “Choose a file to upload”", "the alert “Replace “a.png” on the remote server?”",
-      "the panel “Choose where to download photos”", "the alert “Replace exported files?”"
+      "the panel “Choose where to download photos”", "the alert “Replace exported files?”",
+      "the window “Plain” coming forward", "the window “Plain” going full screen", "RelayBar joining the Dock",
+      "RelayBar's windows unhidden", "the About panel", "RelayBar quitting", "the interface check"
     ])
     XCTAssertTrue(ScreenEffectRefusals.refused.contains("Finder showing a.png"))
+  }
+
+  /// A test's own window keeps itself off screen, so it may be ordered in and keyed; the process cannot become active, so
+  /// coming forward is nothing to refuse.
+  func testATestsOwnWindowMayComeForwardOffScreen() {
+    let window = QuietWindow(size: NSSize(width: 20, height: 20))
+    let witnessed = Witnessed()
+    ScreenEffectRefusals.$witness.withValue({ witnessed.add($0) }) {
+      ScreenEffects.bringForward(window)
+      ScreenEffects.toggleFullScreen(window)
+      ScreenEffects.activate()
+    }
+    XCTAssertEqual(witnessed.all, [])
+    XCTAssertTrue(window.isVisible)
+    XCTAssertFalse(NSScreen.screens.contains { $0.frame.intersects(window.frame) })
+    window.orderOut(nil)
+  }
+
+  /// A test that reaches a live effect without its own answers fails, naming the effect, and the run goes on: the failure
+  /// the reporter would record is handed to this test, so the run keeps its known issues.
+  func testARefusalFailsTheTestThatReachedItAndTheRunGoesOn() {
+    XCTAssertTrue(ScreenEffectRefusals.failsTheTest)
+    let failures = Witnessed()
+    var after = false
+    ScreenEffectRefusalReporter.$intercept.withValue({ failures.add($0) }) {
+      ScreenEffects.showAboutPanel()
+      after = true
+    }
+    XCTAssertTrue(after)
+    XCTAssertEqual(failures.all.count, 1)
+    XCTAssertTrue(failures.all.first?.contains("the About panel") == true)
   }
 
   /// A store a test forgot to give its own panels still shows nothing: Open in Default App, Reveal in Finder and the

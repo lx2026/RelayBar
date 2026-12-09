@@ -57,7 +57,7 @@ private struct RelayBarMenuContent: View {
                 }.padding().frame(width: RelayBarPopoverLayout.width)
             }
         }
-        .onAppear { NSApp.unhideWithoutActivation() }
+        .onAppear { ScreenEffects.unhideWithoutActivation() }
         .alert("RelayBar", isPresented: Binding(get: { composition.errorMessage != nil }, set: {
             if !$0 { composition.errorMessage = nil }
         })) { Button("OK") { composition.errorMessage = nil } } message: { Text(composition.errorMessage ?? "") }
@@ -166,7 +166,7 @@ final class RelayBarAppDelegate: NSObject, NSApplicationDelegate {
             NSApplication.shared.appearance = NSAppearance(named: .aqua)
         }
         guard arguments.contains("--preview-window") else { return }
-        NSApplication.shared.setActivationPolicy(.regular)
+        ScreenEffects.setActivationPolicy(.regular)
 
         let previewStore: TunnelStore
         if arguments.contains("--grouping-preview") {
@@ -323,8 +323,8 @@ final class RelayBarAppDelegate: NSObject, NSApplicationDelegate {
         window.title = "RelayBar Preview"
         window.contentView = NSHostingView(rootView: rootView)
         window.center()
-        window.makeKeyAndOrderFront(nil)
-        NSApplication.shared.activate()
+        ScreenEffects.bringForward(window)
+        ScreenEffects.activate(overOtherApps: false)
         previewWindow = window
     }
     #else

@@ -34,7 +34,7 @@ final class InterfaceCheckDriver: NSObject {
 
     /// Called once the app has started; drives it and ends the process with the result.
     static func startIfConfigured(_ composition: RelayBarComposition) {
-        guard let configuration else { return }
+        guard let configuration, ScreenEffects.allowsInterfaceCheck() else { return }
         let driver = InterfaceCheckDriver(composition: composition, configuration: configuration)
         Task { await driver.run() }
     }

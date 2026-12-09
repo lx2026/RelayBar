@@ -2,6 +2,7 @@ import AppKit
 import CoreText
 import Foundation
 import IOKit
+import ReaderKit
 
 /// `RelayBar --check-interface [--now] [--pictures <folder>]`: drives a second copy of the app on screen, as a person
 /// would use it, and prints one line per row. The copy is this bundle under the identifier `checkIdentifier`, run in a
@@ -114,6 +115,7 @@ enum InterfaceCheck {
     }
 
     static func run(_ options: Options) -> Exit {
+        guard ScreenEffects.allowsInterfaceCheck() else { return .refused }
         if !options.now {
             var announced = false
             while true {

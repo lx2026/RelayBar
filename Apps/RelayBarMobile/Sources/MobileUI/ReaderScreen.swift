@@ -96,7 +96,7 @@ struct ReaderScreen: View {
   @State private var noticeTimer: Task<Void, Never>?
   /// Bytes of a video downloaded so far, while it is being downloaded.
   @State private var fetched: Int64?
-  @Environment(\.openURL) private var openURL
+  private var openLink = ScreenEffects.LinkOpener()
   /// Told when the file is drawn, so the file before can give way to it (Task 119).
   @Environment(\.contentSwap) private var contentSwap
 
@@ -739,7 +739,7 @@ struct ReaderScreen: View {
   func follow(_ link: ReaderLink) {
     switch link {
     case .copy, .anchor: return
-    case .external(let url): ScreenEffects.open(url, with: openURL)
+    case .external(let url): openLink(url)
     case .refused(let message): show(message)
     case .file(let target):
       Task {

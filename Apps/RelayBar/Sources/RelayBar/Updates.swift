@@ -119,7 +119,7 @@ protocol UpdateInstallPrompting {
 @MainActor
 struct SystemUpdateInstallPrompt: UpdateInstallPrompting {
     func decision(activeTunnelCount: Int) -> UpdateInstallDecision {
-        NSApplication.shared.activateOverOtherApps()
+        ScreenEffects.activate()
         let noun = activeTunnelCount == 1 ? "tunnel" : "tunnels"
         let answer = ScreenEffects.ask(.init(
             title: "RelayBar Update Is Ready",
@@ -402,7 +402,7 @@ private final class SparkleUpdateService: NSObject, UpdateServicing, SPUUpdaterD
         }
         checkCompletion = completion
         checkResult = nil
-        NSApplication.shared.activateOverOtherApps()
+        ScreenEffects.activate()
         controller.checkForUpdates(nil)
     }
 

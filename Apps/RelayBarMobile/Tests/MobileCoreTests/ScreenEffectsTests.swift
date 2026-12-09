@@ -1,6 +1,7 @@
 import CompositionFixtures
 import Foundation
 import PreviewSupport
+import ScreenEffectReports
 import SwiftUI
 import Testing
 
@@ -10,19 +11,37 @@ import Testing
 /// through `ScreenEffects`, whose live form refuses in a test process.
 @Suite struct ScreenEffectsTests {
   static let seam = "Apps/RelayBarMobile/Sources/MobileUI/ScreenEffects.swift"
+  /// The files besides the seam allowed such calls, each with why.
+  static let allowances: [ScreenEffectScan.Allowance] = [
+    .init(seam, because: "the seam itself, whose live form refuses in a test process"),
+    .init("Packages/AppComposition/Sources/CompositionFixtures/QuietWindow.swift",
+          because: "the tests' window, which keeps itself off screen and the test process from becoming active"),
+    .init("Packages/AppComposition/Sources/CompositionFixtures/SourceScans.swift", because: "the scan's own patterns and self-test lines"),
+  ]
 
   @Test func noProductionCodeShowsASheetOrAnotherAppOutsideTheSeam() throws {
-    #expect(try ScreenEffectScan.calls(under: "Apps/RelayBarMobile/Sources", allowing: Self.seam) == [])
+    #expect(try ScreenEffectScan.calls(under: ["Apps/RelayBarMobile/Sources", "Packages/AppComposition/Sources"],
+                                       allowing: Self.allowances) == [])
   }
 
-  @Test func theScanFindsEachKindOfCall() {
-    for line in ["UIApplication.shared.open(url)", "UIActivityViewController(activityItems: [file], applicationActivities: nil)",
-                 "openURL(url)", ".fileExporter(isPresented: $x, item: y, contentTypes: [.data])", "NSWorkspace.shared.open(url)"] {
-      #expect(ScreenEffectScan.isCall(line), "\(line)")
+  /// Every spelling the reviews named is caught, and nothing that shows nothing is.
+  @Test func theScanCatchesEveryWayAroundIt() {
+    #expect(ScreenEffectScan.missedDodges() == [])
+  }
+
+  /// A test that reaches a live effect without its own answers fails, naming the effect, and the run goes on: the failure
+  /// the reporter would record is handed to this test, so the run keeps its known issues.
+  @Test func aRefusalFailsTheTestThatReachedItAndTheRunGoesOn() {
+    #expect(ScreenEffectRefusals.failsTheTest)
+    let failures = Seen()
+    var after = false
+    ScreenEffectRefusalReporter.$intercept.withValue({ failures.add($0) }) {
+      #expect(!ScreenEffects.presentsShareSheet(URL(fileURLWithPath: "/tmp/notes.md")))
+      after = true
     }
-    for line in ["ScreenEffects.open(url, with: openURL)", "// openURL(url)", "@Environment(\\.openURL) private var openURL"] {
-      #expect(!ScreenEffectScan.isCall(line), "\(line)")
-    }
+    #expect(after)
+    #expect(failures.all.count == 1)
+    #expect(failures.all.first?.contains("the share sheet for notes.md") == true)
   }
 
   @MainActor @Test func theLiveSeamRefusesInATestProcessAndSaysWhatWasAsked() {

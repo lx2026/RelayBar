@@ -1713,7 +1713,7 @@ public final class LibraryStore: ObservableObject {
   public func escape() {
     if viewMode == .contactSheet && isScanningSubfolders { stopSubfolderScan(); return }
     if let window = window(), window.styleMask.contains(.fullScreen) {
-      window.toggleFullScreen(nil)
+      ScreenEffects.toggleFullScreen(window)
       isFocusMode = false
     } else if isFocusMode { isFocusMode = false }
     else if viewMode == .inspect { toggleContactSheet() }
@@ -1765,7 +1765,7 @@ public final class LibraryStore: ObservableObject {
   private func revealSearchColumn() -> Bool {
     let hidden = isFocusMode || showsFolderOutline == false
     if isFocusMode {
-      if let window = window(), window.styleMask.contains(.fullScreen) { window.toggleFullScreen(nil) }
+      if let window = window(), window.styleMask.contains(.fullScreen) { ScreenEffects.toggleFullScreen(window) }
       isFocusMode = false
     }
     if showsFolderOutline == false { showsFolderOutline = true }
@@ -1779,7 +1779,7 @@ public final class LibraryStore: ObservableObject {
       if viewMode == .contactSheet, let selectedPhoto { inspect(selectedPhoto) }
       beginFocusMode(watching: window)
     }
-    window.toggleFullScreen(nil)
+    ScreenEffects.toggleFullScreen(window)
   }
   /// The full-screen viewer lasts only while its window is full screen: it ends when the window leaves full
   /// screen however that happens, closes, or has not entered full screen within `focusEntryTimeout`.

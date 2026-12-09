@@ -16,7 +16,7 @@ public enum LibraryActions {
     isEnabled: { library, _ in !library.store.isFileOperation },
     perform: { library, context in
       if context.placement.isAppMenu {
-        library.store.window()?.makeKeyAndOrderFront(nil)
+        if let window = library.store.window() { ScreenEffects.bringForward(window) }
         library.broughtForward()
       }
       library.store.presentOpenChooser()

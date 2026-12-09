@@ -234,7 +234,7 @@ final class ReaderHostTests: XCTestCase {
         }
         app.mainMenu = earlier
         app.helpMenu = earlierHelp
-        let keeper = MainMenuKeeper(app: app)
+        let keeper = MainMenuKeeper()
         keeper.keep(installed)
         XCTAssertTrue(app.mainMenu === installed.menu && app.windowsMenu === installed.windows)
         XCTAssertTrue(app.servicesMenu === installed.services && app.helpMenu === installed.help,
@@ -634,8 +634,8 @@ final class RecordingShell {
     var terminations = 0
 
     func makeShell() -> AppShell {
-        AppShell(setActivationPolicy: { [unowned self] in policies.append($0) },
-                 activate: { [unowned self] in activations += 1 },
+        AppShell(setDockPresence: { [unowned self] in policies.append($0) },
+                 comeForward: { [unowned self] in activations += 1 },
                  installMenu: { [unowned self] in menus.append($0) },
                  makeWindow: { [unowned self] rect, style in
                      windowsMade += 1

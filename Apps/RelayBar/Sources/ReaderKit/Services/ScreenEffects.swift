@@ -4,9 +4,11 @@ import ReaderCore
 import UniformTypeIdentifiers
 
 /// RelayBar's one seam for every effect that can put something on the screen or start another app: its alerts, its
-/// open and save panels, Finder, and opening a file or a link in another app. Nothing else in RelayBar calls AppKit for
-/// these (`ScreenEffectsTests` scans for it). In a test process each refuses, records what was asked and stops the run
-/// (`ScreenEffectRefusals`), so a test that forgot to give its own answers puts nothing on the owner's screen.
+/// open and save panels, Finder, opening a file or a link in another app, a window brought forward, made key or taken to
+/// full screen, the app coming forward, joining the Dock or quitting, and the About panel. Nothing else in RelayBar calls
+/// AppKit for these (`ScreenEffectsTests` scans for it). In a test process each refuses, records what was asked and
+/// fails the test that asked (`ScreenEffectRefusals`), so a test that forgot to give its own answers puts nothing on the
+/// owner's screen. A window that stays off screen (`StaysOffScreen`, as every test's window does) may still be ordered.
 public enum ScreenEffects {
   /// An alert, as RelayBar asks a question.
   public struct Alert: Sendable {
@@ -92,6 +94,100 @@ public enum ScreenEffects {
     }
     return NSWorkspace.shared.open(url)
   }
+
+  /// Brings `window` forward and makes it key; out of the Dock first when `restoringFromDock` and it is there.
+  @MainActor public static func bringForward(_ window: NSWindow, restoringFromDock: Bool = false) {
+    guard window is StaysOffScreen || ScreenEffectRefusals.allows("the window “\(window.title)” coming forward") else { return }
+    if restoringFromDock, window.isMiniaturized { window.deminiaturize(nil) }
+    window.makeKeyAndOrderFront(nil)
+  }
+
+  /// Takes `window` into full screen, or out of it.
+  @MainActor public static func toggleFullScreen(_ window: NSWindow) {
+    guard window is StaysOffScreen || ScreenEffectRefusals.allows("the window “\(window.title)” going full screen") else { return }
+    window.toggleFullScreen(nil)
+  }
+
+  /// Sends `window` to the Dock, as a double click on its title bar may.
+  @MainActor public static func minimize(_ window: NSWindow) {
+    guard window is StaysOffScreen || ScreenEffectRefusals.allows("the window “\(window.title)” going to the Dock") else { return }
+    window.performMiniaturize(nil)
+  }
+
+  /// Zooms `window`, as a double click on its title bar may.
+  @MainActor public static func zoom(_ window: NSWindow) {
+    guard window is StaysOffScreen || ScreenEffectRefusals.allows("the window “\(window.title)” zooming") else { return }
+    window.performZoom(nil)
+  }
+
+  /// Makes RelayBar the active app, over the app in front, as the separate reader app did. A window shown from the
+  /// popover was asked for by the person, but the click on the status item does not give the app the system's leave to
+  /// come forward, so `activate()` alone leaves the window behind the app in front with the keyboard there. The
+  /// deprecated `activate(ignoringOtherApps:)` is called through its selector. In a test process that cannot become
+  /// active (`QuietWindow` makes it so) there is nothing to do and nothing is refused.
+  @MainActor public static func activate(overOtherApps: Bool = true) {
+    let app = NSApplication.shared
+    if TestProcess.isRunning, app.activationPolicy() == .prohibited { return }
+    guard ScreenEffectRefusals.allows("RelayBar coming forward") else { return }
+    let selector = NSSelectorFromString("activateIgnoringOtherApps:")
+    guard overOtherApps, app.responds(to: selector) else { app.activate(); return }
+    typealias Activate = @convention(c) (AnyObject, Selector, Bool) -> Void
+    unsafeBitCast(app.method(for: selector), to: Activate.self)(app, selector, true)
+  }
+
+  /// Puts RelayBar in the Dock with a menu bar (`.regular`) or takes it out (`.accessory`).
+  @MainActor public static func setActivationPolicy(_ policy: NSApplication.ActivationPolicy) {
+    guard ScreenEffectRefusals.allows("RelayBar \(policy == .regular ? "joining" : "leaving") the Dock") else { return }
+    NSApplication.shared.setActivationPolicy(policy)
+  }
+
+  /// Shows RelayBar's windows again after Hide, without making it active.
+  @MainActor public static func unhideWithoutActivation() {
+    guard ScreenEffectRefusals.allows("RelayBar's windows unhidden") else { return }
+    NSApplication.shared.unhideWithoutActivation()
+  }
+
+  /// The standard About panel.
+  @MainActor public static func showAboutPanel() {
+    guard ScreenEffectRefusals.allows("the About panel") else { return }
+    NSApplication.shared.orderFrontStandardAboutPanel(nil)
+  }
+
+  /// Quits RelayBar, through `applicationShouldTerminate`.
+  @MainActor public static func quit() {
+    guard ScreenEffectRefusals.allows("RelayBar quitting") else { return }
+    NSApplication.shared.terminate(nil)
+  }
+
+  /// The system's standard items of the app and Window menus, each sent along the responder chain and enabled by
+  /// AppKit as a person chooses it.
+  public enum StandardItem: Sendable {
+    case hide, hideOthers, showAll, minimize, zoom, bringAllToFront
+
+    var action: Selector {
+      switch self {
+      case .hide: #selector(NSApplication.hide(_:))
+      case .hideOthers: #selector(NSApplication.hideOtherApplications(_:))
+      case .showAll: #selector(NSApplication.unhideAllApplications(_:))
+      case .minimize: #selector(NSWindow.performMiniaturize(_:))
+      case .zoom: #selector(NSWindow.performZoom(_:))
+      case .bringAllToFront: #selector(NSApplication.arrangeInFront(_:))
+      }
+    }
+  }
+
+  /// A standard menu item: no target, so AppKit sends and enables it as usual. In a test process its target is one that
+  /// refuses it, so a test that performs it hides, shows or arranges nothing.
+  @MainActor public static func standardItem(_ standard: StandardItem, title: String, key: String,
+                                             modifiers: NSEvent.ModifierFlags = .command) -> NSMenuItem {
+    let item = NSMenuItem(title: title, action: standard.action, keyEquivalent: key)
+    item.keyEquivalentModifierMask = key.isEmpty ? [] : modifiers
+    if TestProcess.isRunning { item.target = RefusingStandardItems.shared }
+    return item
+  }
+
+  /// Starts the owner's interface check, which drives a copy of the app on screen; never in a test process.
+  public static func allowsInterfaceCheck() -> Bool { ScreenEffectRefusals.allows("the interface check") }
 }
 
 public extension ReaderPanels {
@@ -141,4 +237,17 @@ public extension ReaderPanels {
         isWarning: true, buttons: [question.confirm, "Cancel"], destructive: question.isDestructive ? 0 : nil)) == 0
     })
   }
+}
+
+/// The target of the standard menu items in a test process: each refuses, naming the item.
+@MainActor private final class RefusingStandardItems: NSObject, NSMenuItemValidation {
+  static let shared = RefusingStandardItems()
+  func validateMenuItem(_ menuItem: NSMenuItem) -> Bool { true }
+  private func refuse(_ sender: Any?) { _ = ScreenEffectRefusals.allows("the menu item “\((sender as? NSMenuItem)?.title ?? "")”") }
+  @objc func hide(_ sender: Any?) { refuse(sender) }
+  @objc func hideOtherApplications(_ sender: Any?) { refuse(sender) }
+  @objc func unhideAllApplications(_ sender: Any?) { refuse(sender) }
+  @objc func performMiniaturize(_ sender: Any?) { refuse(sender) }
+  @objc func performZoom(_ sender: Any?) { refuse(sender) }
+  @objc func arrangeInFront(_ sender: Any?) { refuse(sender) }
 }
