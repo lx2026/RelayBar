@@ -35,7 +35,7 @@ final class RemoteListingsTests: XCTestCase {
       listings.show(Self.listing(path, files: ["x.md"]), source: "s", path: path, askedAt: at, viewer: tree, at: at)
     }
     let refreshed = start.addingTimeInterval(10)
-    listings.setAside(source: "s", under: "/a", where: { RemoteFolderIndex.contains($0, in: $1) }, at: refreshed)
+    listings.setAside(source: "s", under: "/a", viewer: tree, where: { RemoteFolderIndex.contains($0, in: $1) }, at: refreshed)
     XCTAssertNil(listings.listing(source: "s", path: "/a", notBefore: .distantPast))
     XCTAssertNil(listings.listing(source: "s", path: "/a/b", notBefore: .distantPast))
     XCTAssertNil(listings.shown(source: "s", path: "/a", viewer: tree))
@@ -324,4 +324,84 @@ extension RemoteListingsTests {
       catch { XCTAssertEqual(error.localizedDescription, message, invalid.debugDescription) }
     }
   }
+}
+
+/// Two windows over one session: a removal holds while any tree's load of its folder, asked before it, is in flight.
+extension RemoteListingsTests {
+  /// Window B's first load of a folder starts; window A deletes a file and loads the folder again; B's older listing
+  /// arrives afterwards and must still leave the file out.
+  func testADeletedFileStaysOutOfASecondWindowWhoseLoadWasInFlight() async throws {
+    let listings = RemoteListings(), gate = ListingGate(), host = HostFiles(["x.md", "y.md"])
+    let a = RemoteFolderIndex(source: Self.source, path: "/a", listings: listings) { _, path in
+      Self.listing(path, files: await host.names)
+    }
+    let b = RemoteFolderIndex(source: Self.source, path: "/a", listings: listings) { _, path in
+      let names = await host.names
+      await gate.wait()
+      return Self.listing(path, files: names)
+    }
+    let second = Task { try await b.load("/a") }
+    await gate.arrived()
+    _ = try await a.load("/a")
+    a.remove(a.files(at: "/a").filter { $0.name == "x.md" })
+    await host.delete("x.md")
+    a.invalidate("/a")
+    _ = try await a.load("/a")
+    XCTAssertEqual(a.files(at: "/a").map(\.name), ["y.md"])
+    await gate.open()
+    _ = try await second.value
+    XCTAssertEqual(b.files(at: "/a").map(\.name), ["y.md"], "The deleted file stays out of the second window's grid")
+    XCTAssertEqual(b.cachedListings.flatMap { $0.map(\.name) }, ["y.md"], "and out of its search")
+  }
+
+  /// Refreshing a folder in one window leaves what another window loaded on show, as when each tree kept its own.
+  func testRefreshingInOneWindowLeavesAnotherWindowsFolderShown() async throws {
+    let listings = RemoteListings()
+    let a = RemoteFolderIndex(source: Self.source, path: "/a", listings: listings) { _, path in Self.listing(path, files: ["x.md"]) }
+    let b = RemoteFolderIndex(source: Self.source, path: "/a", listings: listings) { _, path in Self.listing(path, files: ["x.md"]) }
+    _ = try await a.load("/a"); _ = try await b.load("/a")
+    a.invalidate("/a")
+    XCTAssertEqual(a.cachedFiles(at: "/a"), nil)
+    XCTAssertEqual(b.files(at: "/a").map(\.name), ["x.md"])
+    XCTAssertNil(listings.listing(source: Self.source.id, path: "/a", notBefore: .distantPast), "No document is served it")
+  }
+
+  /// The same, with the session's listings cleared while B's load is in flight, as when the session shuts down with
+  /// its windows still open.
+  func testARemovalHoldsAcrossClearingTheListingsWhileALoadIsInFlight() async throws {
+    let listings = RemoteListings(), gate = ListingGate()
+    let a = RemoteFolderIndex(source: Self.source, path: "/a", listings: listings) { _, path in
+      Self.listing(path, files: ["x.md", "y.md"])
+    }
+    let b = RemoteFolderIndex(source: Self.source, path: "/a", listings: listings) { _, path in
+      await gate.wait(); return Self.listing(path, files: ["x.md", "y.md"])
+    }
+    let second = Task { try await b.load("/a") }
+    await gate.arrived()
+    _ = try await a.load("/a")
+    a.remove(a.files(at: "/a").filter { $0.name == "x.md" })
+    listings.clear()
+    await gate.open()
+    _ = try await second.value
+    XCTAssertEqual(b.files(at: "/a").map(\.name), ["y.md"])
+  }
+
+  /// Once no load asked before a removal is in flight and every kept listing was asked after it, the removal goes:
+  /// a file of that name made on the host later shows.
+  func testARemovalIsForgottenOnlyOnceNoOlderLoadIsInFlight() async throws {
+    let listings = RemoteListings(), start = Date(timeIntervalSince1970: 1_000)
+    let tree = UUID()
+    let ask = listings.asking(source: "s", path: "/a", at: start)
+    listings.remove(["/a/x.md".pathKey], source: "s", at: start.addingTimeInterval(1))
+    listings.show(Self.listing("/a", files: ["y.md"]), source: "s", path: "/a", askedAt: start.addingTimeInterval(2), viewer: tree)
+    XCTAssertTrue(listings.remembersRemoval(of: "/a/x.md", source: "s"), "An older load is still in flight")
+    listings.settled(ask)
+    XCTAssertFalse(listings.remembersRemoval(of: "/a/x.md", source: "s"))
+  }
+}
+
+private actor HostFiles {
+  private(set) var names: [String]
+  init(_ names: [String]) { self.names = names }
+  func delete(_ name: String) { names.removeAll { $0 == name } }
 }

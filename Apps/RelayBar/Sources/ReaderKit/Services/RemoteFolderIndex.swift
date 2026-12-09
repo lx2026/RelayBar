@@ -35,7 +35,7 @@ import Foundation
   public private(set) var limitedHost = false
   private let rootLoader: Loader?
   private let loader: Loader
-  private struct Flight { let id: UUID; let asked: Date; let task: Task<ScanResult, Error>; var consumers: Set<UUID> }
+  private struct Flight { let id: UUID; let asked: Date; let ask: RemoteListings.Ask; let task: Task<ScanResult, Error>; var consumers: Set<UUID> }
   /// The session's listings. What this tree shows is what it last loaded, kept there under `viewer`: another writer's
   /// listing never changes the grid, and a folder this tree listed within the last minute is shown again from there.
   private let listings: RemoteListings
@@ -58,7 +58,7 @@ import Foundation
     expanded = [rootPath]
   }
   deinit {
-    for flight in flights.values { flight.task.cancel() }
+    for flight in flights.values { flight.task.cancel(); listings.settled(flight.ask) }
     listings.forget(viewer: viewer)
   }
 
@@ -103,24 +103,26 @@ import Foundation
   }
   public func invalidate(_ path: String) {
     revision += 1
-    listings.setAside(source: source.id, under: path, where: { Self.contains($0, in: $1) })
-    for key in Array(flights.keys) where Self.contains(String(decoding: key.bytes, as: UTF8.self), in: path) {
-      flights.removeValue(forKey: key)?.task.cancel(); loading.remove(String(decoding: key.bytes, as: UTF8.self))
-    }
+    listings.setAside(source: source.id, under: path, viewer: viewer, where: { Self.contains($0, in: $1) })
+    for key in Array(flights.keys) where Self.contains(String(decoding: key.bytes, as: UTF8.self), in: path) { land(key) }
   }
   public func remove(_ items: [PhotoItem]) {
     let paths = Set(items.flatMap { $0.fileMembers.map(\.relativePath.pathKey) })
     revision += 1
     let folders = Set(items.map(\.folderRelativePath.pathKey))
-    for path in Array(flights.keys) where folders.contains(path) {
-      flights.removeValue(forKey: path)?.task.cancel(); loading.remove(String(decoding: path.bytes, as: UTF8.self))
-    }
+    for path in Array(flights.keys) where folders.contains(path) { land(path) }
     listings.remove(paths, source: source.id)
     objectWillChange.send()
   }
   public func cancelAll() {
-    for flight in flights.values { flight.task.cancel() }
-    flights.removeAll(); loading.removeAll()
+    for key in Array(flights.keys) { land(key) }
+    loading.removeAll()
+  }
+  /// Ends the load of `key`, whatever it brought, cancelling it if it is still running.
+  private func land(_ key: PathKey) {
+    guard let flight = flights.removeValue(forKey: key) else { return }
+    flight.task.cancel(); loading.remove(String(decoding: key.bytes, as: UTF8.self))
+    listings.settled(flight.ask)
   }
   public func stop() {
     guard !isStopped else { return }
@@ -157,7 +159,8 @@ import Foundation
     } else {
       let loader = path == rootPath ? (rootLoader ?? loader) : loader, source = source, asked = Date()
       let task = Task { [work] in try await work.run { try await loader(source, path) } }
-      flight = Flight(id: UUID(), asked: asked, task: task, consumers: [consumer])
+      flight = Flight(id: UUID(), asked: asked, ask: listings.asking(source: source.id, path: path, at: asked), task: task,
+                      consumers: [consumer])
       flights[key] = flight; loading.insert(path)
       nodes[path]?.error = nil
     }
@@ -187,9 +190,7 @@ import Foundation
     let key = path.pathKey
     guard flights[key]?.id == id else { return }
     flights[key]?.consumers.remove(consumer)
-    if flights[key]?.consumers.isEmpty == true {
-      flights.removeValue(forKey: key)?.task.cancel(); loading.remove(path)
-    }
+    if flights[key]?.consumers.isEmpty == true { land(key) }
   }
   private func install(_ result: ScanResult, path: String, asked: Date) throws {
     revision += 1
