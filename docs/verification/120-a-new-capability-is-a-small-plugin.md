@@ -268,6 +268,31 @@ this commit:
   another's work runs, a document's pictures shown from a tree's listing, the preview cache written by installed build
   44 being ignored and made again on a real Mac, and an upload's progress in the strip. These rest on the tests above.
 
+### Merged onto the golden answers and the shared engines
+
+Branch `merge/host-contracts`, from `8d06d8a` (Work items 5 first part and 7 done). The seven commits above were
+cherry-picked in order, keeping their messages.
+
+- **Where the path rules live.** Item 7 moved the remote path and name rules out of `RemoteFileWire` into
+  `DocumentReview` (`isValidRemotePath`, `isValidRemoteName` in `PathBytes.swift`) and made `RemoteFileProtocol` depend
+  on `DocumentReview`. This item moves `RemoteFileWire` into RelayBar's package, which the mobile app does not depend on,
+  so the rules stay in `DocumentReview` in the shared package, the one copy both apps check by, and
+  `RemoteHostContracts` now depends on `Composition` and `DocumentReview` (not on `Composition` only, as the design
+  note above says). `RemoteFileRules.validPath` and `validName` remain the shared rules under their old names.
+- Conflicts: `Packages/AppComposition/Package.swift` drops the `RemoteFileProtocol` product, target and test
+  dependency and keeps `ReaderCore` and its tests; `Apps/RelayBar/Package.swift` uses `RemoteHostContracts` in place of
+  the `RemoteFileProtocol` product and keeps `ReaderCore`; `RemoteFileWire.swift` keeps `import DocumentReview` with the
+  item's removal of `#if os(macOS)`; `RemotePreviewCache.swift` keeps `ContentDigest.sha256Hex` in place of CryptoKit
+  and the item's own `.preview` file shape; this record keeps every section, in work-item order.
+- One file not in conflict needed the move too: RelayBar's `ViewerAnswersGoldenTests` imported `RemoteFileProtocol`
+  and now imports `RemoteHostContracts`. Its record is unchanged.
+- Each commit built with RelayBar's tests, warnings as errors. After the last: `./scripts/test.sh all` exit 0
+  (scripts 21; transport 48; ReaderCore 5; Markdown rendering 59, 2 skipped; DocumentReview 51; Composition 121,
+  2 skipped; RelayBar 435, 38 skipped; reader 504, 17 skipped; mobile 6 and 119, and its WebKit check; 0 failures),
+  `./scripts/test.sh parity` 0 rows to fix,
+  both golden answers tests pass unchanged, `XcodeProjectSourcesTests` passes, the RelayBar Release build and the
+  mobile app's iOS Simulator build succeed. No defect was found in either piece.
+
 ## Work item 5, first part: golden answers, ReaderCore and the built-in kinds
 
 Branch `feat/reader-core`, from `1f25eb1`. Built from the ReaderCore design's sections 1 and 3 (steps 0 and 1) and its
