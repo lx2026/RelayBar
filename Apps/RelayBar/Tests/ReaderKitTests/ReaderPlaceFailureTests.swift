@@ -35,3 +35,24 @@ final class ReaderPlaceFailureTests: XCTestCase {
 private struct ReaderPlaceNothing: Feature {
   func run(_ context: FeatureContext) async throws {}
 }
+
+/// The reader's tree, with a host's session so its remote realm runs, refuses no entry: no feature in the host's
+/// realm gives an id an enclosing place gives without declaring that it replaces it.
+@MainActor
+final class ReaderNearerEntryTests: XCTestCase {
+  func testTheReadersTreeWithAHostRefusesNoEntry() async throws {
+    let preferences = FileManager.default.temporaryDirectory.appendingPathComponent("nearer-\(UUID()).json")
+    defer { try? FileManager.default.removeItem(at: preferences) }
+    let reader = ReaderComposition(preferencesURL: preferences, remoteSession: FixedRemoteSession(PartialRemoteSession()))
+    try await reader.start()
+    await reader.runtime.settled()
+    let refused = reader.runtime.statuses.compactMap { status -> String? in
+      guard case .failed(let reason) = status.phase, reason.contains("enclosing") else { return nil }
+      return "\(status.id): \(reason)"
+    }
+    XCTAssertEqual(refused, [])
+    let realm = reader.remoteRealm + "/"
+    XCTAssertTrue(reader.runtime.statuses.contains { $0.id.hasPrefix(realm) && $0.isActive }, "the host's realm runs")
+    await reader.stop()
+  }
+}
