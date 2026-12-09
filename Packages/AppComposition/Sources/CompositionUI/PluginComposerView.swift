@@ -191,14 +191,7 @@ private struct FeatureMap: View {
 private struct Legend: View {
     var body: some View {
         HStack(spacing: 14) {
-            ForEach(PhaseKind.allCases, id: \.self) { kind in
-                HStack(spacing: 5) {
-                    StatusMark(kind: kind)
-                    Text(kind.word)
-                        .font(.system(size: 11))
-                        .foregroundStyle(HouseColor.muted)
-                }
-            }
+            PhaseLegend(markSpacing: 5, font: .system(size: 11)) { EmptyView() }
         }
         .accessibilityElement(children: .combine)
     }

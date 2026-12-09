@@ -175,3 +175,23 @@ private struct FeatureMapNode: View {
         }
     }
 }
+
+/// The five states a feature can be in, each with its mark, as the map draws them. The caller lays the entries out;
+/// `extra` follows the five.
+struct PhaseLegend<Extra: View>: View {
+    var markSpacing: CGFloat
+    var font: Font
+    @ViewBuilder var extra: Extra
+
+    var body: some View {
+        ForEach(PhaseKind.allCases, id: \.self) { kind in
+            HStack(spacing: markSpacing) {
+                StatusMark(kind: kind)
+                Text(kind.word)
+                    .font(font)
+                    .foregroundStyle(HouseColor.muted)
+            }
+        }
+        extra
+    }
+}

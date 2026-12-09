@@ -88,10 +88,10 @@ public struct MobilePluginsWorkspace: View {
         return ([realmTitle(realm)] + parts.dropFirst()).joined(separator: "/")
     }
 
-    @ViewBuilder private var legend: some View {
-        HStack(spacing: 4) { StatusMark(kind: .running); Text("Running") }
-        HStack(spacing: 4) { StatusMark(kind: .waiting); Text("Waiting") }
-        Label("Plugin", systemImage: "rectangle").foregroundStyle(HouseColor.accent)
+    private var legend: some View {
+        PhaseLegend(markSpacing: 4, font: .caption) {
+            Label("Plugin", systemImage: "rectangle").foregroundStyle(HouseColor.accent)
+        }
     }
 
     private var hostBinding: Binding<String?> {
