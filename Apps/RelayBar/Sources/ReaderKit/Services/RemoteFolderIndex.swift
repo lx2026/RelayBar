@@ -198,8 +198,10 @@ import Foundation
         try authorize()
         // A cancelled/old request must never overwrite a replacement load.
         try install(result, path: path, asked: flight.asked)
+        // Read before the load is let go, while what it must leave out is still kept for it.
+        let handed = listings.leavingOutRemovals(result, source: source.id, path: path, askedAt: flight.asked)
         release(path, id: flight.id, consumer: consumer)
-        return listings.leavingOutRemovals(result, source: source.id, askedAt: flight.asked)
+        return handed
       } catch {
         if !(error is CancellationError), flights[key]?.id == flight.id {
           revision += 1

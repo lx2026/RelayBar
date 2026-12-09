@@ -102,6 +102,30 @@ final class ListingsAcrossTreesTests: XCTestCase {
     XCTAssertEqual(loaded.files.map(\.name), ["y.md"])
   }
 
+  /// Past the removals kept, the oldest is forgotten (the store review's H9). What another tree shows is never let go
+  /// for it: the removal is written into the listings kept from before it, and a load asked before it and still on its
+  /// way shows without the file when it arrives.
+  func testForgettingTheOldestRemovalNeverLetsGoOfWhatAnotherTreeShows() async throws {
+    let listings = RemoteListings(), gate = ListingGate()
+    let b = RemoteFolderIndex(source: Self.source, path: "/", listings: listings) { _, path in Self.listing(path, files: ["x.md", "y.md"]) }
+    let c = RemoteFolderIndex(source: Self.source, path: "/", listings: listings) { _, path in
+      await gate.wait(); return Self.listing(path, files: ["x.md", "y.md"])
+    }
+    _ = try await b.load("/a")
+    let pending = Task { try await c.load("/a") }
+    await gate.arrived()
+    listings.remove(["/a/x.md".pathKey], source: Self.source.id, at: Date())
+    let others = Set((0..<RemoteListings.maximumRemovals).map { "/c/\($0).md".pathKey })
+    listings.remove(others, source: Self.source.id, at: Date().addingTimeInterval(1))
+    XCTAssertFalse(listings.remembersRemoval(of: "/a/x.md", source: Self.source.id), "The oldest removal is forgotten")
+    XCTAssertEqual(b.cachedFiles(at: "/a")?.map(\.name), ["y.md"], "B still shows its folder, without the file")
+    XCTAssertEqual(b.cachedListings.flatMap { $0.map(\.name) }, ["y.md"], "and its search reads it so")
+    await gate.open()
+    let loaded = try await pending.value
+    XCTAssertEqual(loaded.files.map(\.name), ["y.md"], "A load asked before the removal hands it back without the file")
+    XCTAssertEqual(c.cachedFiles(at: "/a")?.map(\.name), ["y.md"], "and its tree shows the folder")
+  }
+
   // MARK: Two stores over one host's listings
 
   private struct Window { let store: LibraryStore; let deleted: DeletedPaths }
