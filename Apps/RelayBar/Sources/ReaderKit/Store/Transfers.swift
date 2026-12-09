@@ -141,9 +141,12 @@ public struct ReaderPanels {
   private weak var operationState: (any FileOperationState)?
   /// The busy state shared with the file operations: a copy holds it while it runs, and waits while another holds it.
   private var operations: any FileOperationState { operationState! }
+  private weak var scanState: (any ScanActivity)?
+  /// The read of the folder on show: no copy starts while it runs.
+  private var scans: any ScanActivity { scanState! }
   init() {}
-  func attach(_ context: any TransfersContext, operations: any FileOperationState) {
-    self.context = context; operationState = operations
+  func attach(_ context: any TransfersContext, operations: any FileOperationState, scans: any ScanActivity) {
+    self.context = context; operationState = operations; scanState = scans
   }
   /// Ends the transfer that is running, as the window closes.
   func stop() { transferTask?.cancel() }
@@ -174,7 +177,7 @@ public struct ReaderPanels {
   private var canTransfer: Bool { canTransferNow && transferFolder != nil }
   private var canTransferNow: Bool {
     !host.isClosing && host.isRemote && host.hasRemoteAuthority && host.previews.files.canRemoteTransfer
-      && !host.isScanning && !operations.isFileOperation && !isExporting && host.filter != .archive && !host.showsOpenChooser
+      && !scans.isScanning && !operations.isFileOperation && !isExporting && host.filter != .archive && !host.showsOpenChooser
   }
   /// Download Folder… on a folder row of the tree, which need not be the folder on show (Task 109).
   public func canDownloadFolder(at folder: String) -> Bool {
@@ -214,7 +217,7 @@ public struct ReaderPanels {
     let size = (try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize).map(Int64.init)
     runTransfer(FileTransfer(kind: .upload, name: name, progress: RemoteTransferProgress(completed: 0, total: size)),
       retry: { [weak self] reason in
-        guard let self else { return }
+        guard let self, let host = self.context else { return }
         guard host.remoteSource == source, host.remoteFolders != nil else {
           host.errorMessage = "Return to the original remote folder and choose Upload again."
           return
@@ -316,11 +319,11 @@ public struct ReaderPanels {
     transferTask = try? host.presentation.task { [weak self] in
       do {
         try await work(report)
-        guard let self, transferID == id else { return }
+        guard let self, let host = self.context, transferID == id else { return }
         operations.isFileOperation = false; transfer = nil; transferRetry = nil; transferTask = nil
         if !host.isClosing { await done() }
       } catch {
-        guard let self, transferID == id else { return }
+        guard let self, let host = self.context, transferID == id else { return }
         operations.isFileOperation = false; transferTask = nil
         let cancelled = transfer?.phase == .cancelling || error is CancellationError
         if host.isClosing || cancelled {
@@ -454,7 +457,6 @@ public struct ReaderPanels {
   var previews: ReaderComposition { get }
   var presentation: EffectScope { get }
   var errorMessage: String? { get set }
-  var isScanning: Bool { get }
   var showsOpenChooser: Bool { get }
   var isRemote: Bool { get }
   var hasRemoteAuthority: Bool { get }

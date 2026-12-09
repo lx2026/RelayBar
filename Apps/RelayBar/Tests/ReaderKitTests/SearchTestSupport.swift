@@ -122,7 +122,7 @@ func searchAndSettle(_ store: LibraryStore, _ query: String) async throws {
 @MainActor
 func settleSearch(_ store: LibraryStore) async throws {
   try await waitUntil(seconds: 10) {
-    store.searchState.search.state.phase == .finished && !store.libraryScan.isScanning && !store.isScanningSubfolders
+    store.searchState.search.state.phase == .finished && !store.scans.libraryScan.isScanning && !store.scans.isScanningSubfolders
   }
   await store.searchState.search.settled()
 }

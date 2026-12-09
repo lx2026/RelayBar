@@ -43,7 +43,7 @@ extension LibraryStore {
     if case .local(let id, let folder)? = target, !isRemote, activeRootID == id, localFolders != nil {
       selectFolder(folder); return
     }
-    endScan()
+    scans.endScan()
     remoteFolders?.cancelAll()
     switch target {
     case .local(let id, let folder)?:
@@ -64,10 +64,10 @@ extension LibraryStore {
     resetRemoteSession()
     localFolders?.stop(); localFolders = nil; localTreeSubscription = nil
     previews.library.closeLocalRoot()
-    scanIndex.reset(rootID: nil); libraryScan = LibraryScanStatus(); staleScanFolders = []; wholeScanRootID = nil
+    scans.forgetLibraryScan(rootID: nil)
     clearSelection(); photos = []; rootFolder = nil; rootURL = nil; activeRootID = nil; shownLocation = nil
     rootName = ""; selectedFolderPath = ""; filter = .all; rootUnavailable = false; isFocusMode = false
-    folderBaselines = [:]; openedTimes = [:]; tracksChanges = false
+    scans.forgetChangeState()
     showsOpenChooser = false
   }
 
@@ -111,11 +111,11 @@ extension LibraryStore {
     metadata = ImageMetadata()
   }
   func makeUnavailable(record: LibraryRootInfo, url: URL? = nil) {
-    endScan()
+    scans.endScan()
     resetRemoteSession()
     localFolders?.stop(); localFolders = nil; localTreeSubscription = nil
     previews.library.closeLocalRoot()
-    scanIndex.reset(rootID: nil); libraryScan = LibraryScanStatus(); staleScanFolders = []; wholeScanRootID = nil
+    scans.forgetLibraryScan(rootID: nil)
     clearSelection()
     photos = []
     rootFolder = nil
@@ -126,7 +126,7 @@ extension LibraryStore {
     isFocusMode = false
     viewMode = .inspect
     loadFavorites(rootID: record.id)
-    folderBaselines = [:]; openedTimes = [:]; tracksChanges = false
+    scans.forgetChangeState()
   }
   func showNotice(_ message: String, action: String? = nil, reveal: URL? = nil) {
     guard !isClosing else { return }
@@ -151,64 +151,6 @@ extension LibraryStore {
     guard let feature = previews.library.favorites, feature.isActive else { favorites = []; return }
     do { favorites = try feature.favorites(rootID: rootID) }
     catch { errorMessage = "Could not load pins: \(error.localizedDescription)" }
-  }
-  func loadChangeState(rootID: UUID) {
-    folderBaselines = [:]; openedTimes = [:]; tracksChanges = false
-    guard let feature = previews.library.favorites, feature.isActive,
-          let state = try? feature.changeState(rootID: rootID) else { return }
-    folderBaselines = state.baselines; openedTimes = state.opened; tracksChanges = true
-  }
-  /// A folder's first listing sets its baseline from the files in it.
-  private func recordBaseline(folder: String, files: [PhotoItem]) {
-    guard tracksChanges, folderBaselines[folder] == nil, let rootID = activeRootID,
-          let feature = previews.library.favorites, feature.isActive,
-          let baseline = try? feature.recordBaseline(rootID: rootID, folder: folder, baseline: ChangeTracking.baseline(of: files)) else { return }
-    folderBaselines[folder] = baseline
-  }
-  /// One folder's own listing: its baseline the first time, and its opened times for files it no longer has.
-  /// Only this listing can tell that one of its files is gone; the reader's own moves are kept for Undo and Restore.
-  func recordListing(folder: String, files: [PhotoItem]) {
-    let listed = files.filter { $0.archiveID == nil && $0.folderRelativePath == folder }
-    recordBaseline(folder: folder, files: listed)
-    guard let rootID = activeRootID, !openedTimes.isEmpty, let feature = previews.library.favorites, feature.isActive,
-          let dropped = try? feature.pruneOpened(rootID: rootID, folder: folder, keeping: Set(listed.map(\.relativePath))) else { return }
-    for key in dropped { openedTimes.removeValue(forKey: key) }
-  }
-  // A whole-library scan sets baselines for folders not listed before, written when it ends (see
-  // `flushScanBaselines`). It never drops opened times: it skips folders the tree shows, so absence proves nothing.
-  func recordRemoteBaselines() {
-    guard tracksChanges, !isClosing, let tree = remoteFolders, let rootID = activeRootID,
-          let feature = previews.library.favorites, feature.isActive else { return }
-    var missing: [String: Date] = [:]
-    for (path, node) in tree.nodes where node.isLoaded && folderBaselines[path] == nil {
-      // A folder whose listing has left the cache is skipped rather than given an empty baseline; a cached empty
-      // listing gets the same baseline as opening the folder would give it.
-      if let files = tree.cachedFiles(at: path) { missing[path] = ChangeTracking.baseline(of: files) }
-    }
-    guard !missing.isEmpty, let inForce = try? feature.recordBaselines(rootID: rootID, missing) else { return }
-    folderBaselines.merge(inForce) { _, stored in stored }
-  }
-  /// Keeps the opened times of files the reader is about to move to the Trash or the Archive.
-  func holdOpened(_ targets: [PhotoItem]) {
-    guard tracksChanges, let feature = previews.library.favorites, feature.isActive else { return }
-    try? feature.holdOpened(keys: trackingKeys(targets).intersection(openedTimes.keys))
-  }
-  /// The keys files' opened times are kept under. An archived remote file's companions keep the paths they had
-  /// before it was archived, as Archive held them under those.
-  private func trackingKeys(_ photos: [PhotoItem]) -> Set<String> {
-    Set(photos.flatMap { photo in
-      let originals = photo.remote?.originals.dropFirst() ?? []
-      let paths = originals.count == photo.companions.count && !originals.isEmpty ? Array(originals) : photo.companions.map(\.relativePath)
-      return [photo.favoriteID] + paths.map { FavoriteRecord.makeKey(rootID: photo.rootID, relativePath: $0) }
-    })
-  }
-  /// Drops the opened times of files a remote Delete removed for good. An archived file's entry, held since it was
-  /// archived, goes too unless a file listed at its path since has taken it over.
-  func forgetOpened(_ deleted: [PhotoItem]) {
-    guard tracksChanges, let feature = previews.library.favorites, feature.isActive else { return }
-    guard let dropped = try? feature.forgetOpened(keys: trackingKeys(deleted.filter { $0.archiveID == nil }),
-                                                  heldKeys: trackingKeys(deleted.filter { $0.archiveID != nil })) else { return }
-    for key in dropped { openedTimes.removeValue(forKey: key) }
   }
   func record(_ id: UUID) -> LibraryRootInfo? { try? previews.library.catalog?.record(id) }
   func reloadRecents() {

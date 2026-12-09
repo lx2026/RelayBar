@@ -9,7 +9,7 @@ extension LibraryStore {
   /// A row in the tree acts on itself from its right-click menu and its accessibility actions, as a row of the Remote
   /// Files window did: it is shown first, then the action runs on it (Task 109).
   var canActOnRow: Bool {
-    !isClosing && !mutations.isFileOperation && !transfers.isExporting && !showsOpenChooser && !rootUnavailable && !isScanning
+    !isClosing && !mutations.isFileOperation && !transfers.isExporting && !showsOpenChooser && !rootUnavailable && !scans.isScanning
       && (!isRemote || hasRemoteAuthority)
   }
   /// Whether a file has nothing to show in the reader, so opening it offers Export Exact Copy… instead. A notebook
@@ -67,7 +67,7 @@ extension LibraryStore {
     guard !isClosing, let scanning = previews.library.scanning, scanning.isActive else { return }
     let opened = ContinuousClock.now
     ReaderStage.openingCheckpoint?("recent")
-    let token = endScan()
+    let token = scans.endScan()
     // The old tree retires in the background: a listing stuck in the file system must not hold this open.
     localFolders?.stop()
     let tree: LocalFolderIndex
@@ -83,7 +83,7 @@ extension LibraryStore {
     defer { if localFolders !== tree { tree.stop() } }
     await previews.retireSelection()
     ReaderStage.openingCheckpoint?("retire")
-    guard scanGeneration == token, !isClosing, scanning.isActive else { return }
+    guard scans.scanGeneration == token, !isClosing, scanning.isActive else { return }
     localTreeSubscription = nil
     showsOpenChooser = false
     resetRemoteSession()
@@ -96,16 +96,16 @@ extension LibraryStore {
     fileTypeFilter = .all
     folderIsSelected = true
     await settlePreferences()
-    guard scanGeneration == token, !isClosing, scanning.isActive else { return }
+    guard scans.scanGeneration == token, !isClosing, scanning.isActive else { return }
     viewMode = previews.preferences.value.layout(for: record.id)
     isFocusMode = false
     photos = []
     rootFolder = nil
-    scanIndex.reset(rootID: record.id); libraryScan = LibraryScanStatus(); staleScanFolders = []; wholeScanRootID = nil
-    subfolderScanIssue = nil; scannedFolderCount = 0
+    scans.forgetLibraryScan(rootID: record.id)
+    scans.clearSubfolderProgress()
     clearSelection()
     loadFavorites(rootID: record.id)
-    loadChangeState(rootID: record.id)
+    scans.loadChangeState(rootID: record.id)
     installLocalTree(tree)
     if let ready = tree.results[""] { installDirectory("", ready) }
     ReaderStage.openingCheckpoint?("setup")
@@ -113,7 +113,7 @@ extension LibraryStore {
       let listed = ContinuousClock.now
       let result = try await firstListing.value
       ReaderStage.openingCheckpoint?("listing")
-      guard localFolders === tree, scanGeneration == token else { return }
+      guard localFolders === tree, scans.scanGeneration == token else { return }
       if rootFolder == nil { rootFolder = result.rootFolder }
       ensureValidSelection(reload: true)
       shownLocation = .local(record.id, "")
@@ -124,7 +124,7 @@ extension LibraryStore {
         """)
       ReaderLog.library.notice("Library open: \(ReaderLog.milliseconds(opened.duration(to: now)), privacy: .public) ms to the top level")
       // After the first paint: the walk runs off the main actor and hands over its first batch no sooner than 150 ms on.
-      scanIfNeeded(force: true)
+      scans.scanIfNeeded(force: true)
       ReaderStage.openingCheckpoint?("selection")
     } catch {
       if !isClosing, localFolders === tree, !tree.isStopped { errorMessage = error.localizedDescription }

@@ -18,9 +18,14 @@ import RemoteHostContracts
   private weak var searchState: (any SearchRemoval)?
   /// The library search: files an operation removed leave its results at once.
   private var search: any SearchRemoval { searchState! }
+  private weak var scanState: (any ScanControl)?
+  /// The scans: an operation waits for the read on show, ends a running Subfolders scan before it changes files and
+  /// starts it again after, and keeps or drops the opened times of the files it moves.
+  private var scans: any ScanControl { scanState! }
   init() {}
-  func attach(_ context: any FileMutationsContext, transfers: any TransferActivity, search: any SearchRemoval) {
-    self.context = context; transferState = transfers; searchState = search
+  func attach(_ context: any FileMutationsContext, transfers: any TransferActivity, search: any SearchRemoval,
+              scans: any ScanControl) {
+    self.context = context; transferState = transfers; searchState = search; scanState = scans
   }
 
   public var undoCount: Int { host.previews.files.undoCount }
@@ -59,7 +64,7 @@ import RemoteHostContracts
   public var undoTitle: String { host.previews.files.undoTitle }
 
   private var canMutateSelection: Bool {
-    !host.isClosing && (!host.isRemote || host.hasRemoteAuthority) && !host.showsOpenChooser && !host.actionPhotos.isEmpty && host.actionPhotos.allSatisfy { $0.companionOwnerID == nil && AssetCompanionNames.isPrimary($0.name) } && !host.rootUnavailable && !host.isScanning && !isFileOperation && !transfers.isExporting
+    !host.isClosing && (!host.isRemote || host.hasRemoteAuthority) && !host.showsOpenChooser && !host.actionPhotos.isEmpty && host.actionPhotos.allSatisfy { $0.companionOwnerID == nil && AssetCompanionNames.isPrimary($0.name) } && !host.rootUnavailable && !scans.isScanning && !isFileOperation && !transfers.isExporting
       && (host.viewMode == .contactSheet || !host.selectionMissing)
   }
   public var canDelete: Bool { canMutateSelection && (host.isRemote ? host.previews.files.canRemoteDelete : host.previews.files.canTrash) }
@@ -82,7 +87,8 @@ import RemoteHostContracts
       return
     }
     if host.isRemote { scheduleRemoteDeletion(); return }
-    _ = try? host.presentation.task { [self] in await deleteSelection() }
+    // The task holds the window, as it did when the store ran it.
+    _ = try? host.presentation.task { [self, host] in _ = host; await deleteSelection() }
   }
 
 
@@ -94,9 +100,9 @@ import RemoteHostContracts
   func remoteAction(_ action: String, targets: [PhotoItem], root path: String) async {
     let source = host.remoteSource, tree = host.remoteFolders
     let oldOrder = host.visiblePhotos.map(\.id), oldCurrent = host.selectionID
-    host.cancelRemoteScan()
+    scans.cancelRemoteScan()
     // Only Archive can be undone (by Restore); a remote Delete is permanent.
-    if action == "archive" { host.holdOpened(targets) }
+    if action == "archive" { scans.holdOpened(targets) }
     beginFileOperation(action == "delete" ? "Deleting" : action == "restore" ? "Restoring" : "Archiving", total: targets.count, stopsPlayback: true)
     let result: RemoteMutationResult
     do {
@@ -110,7 +116,7 @@ import RemoteHostContracts
     } catch { isFileOperation = false; if !host.isClosing { host.errorMessage = error.localizedDescription }; return }
     isFileOperation = false
     let removedTargets = targets.filter { result.removed.contains($0.id) }
-    if action == "delete" { host.forgetOpened(removedTargets) }
+    if action == "delete" { scans.forgetOpened(removedTargets) }
     guard !host.isClosing, host.remoteSource == source, host.remoteFolders === tree else { return }
     operationProgress = result.processed
     let removedPaths = Set(removedTargets.flatMap { $0.fileMembers.map(\.relativePath) })
@@ -192,7 +198,7 @@ import RemoteHostContracts
   private func sendPendingDeletion() {
     guard let pending = pendingDeletion else { return }
     pendingDeletion = nil
-    _ = try? host.presentation.task { [self] in
+    _ = try? host.presentation.task { [self, host] in
       while isFileOperation || transfers.isExporting {
         try? await Task.sleep(for: .milliseconds(100))
         guard !Task.isCancelled, !host.isClosing else { break }
@@ -233,8 +239,8 @@ import RemoteHostContracts
     let targets = host.actionPhotos
     let oldItems = host.visiblePhotos
     let oldCurrent = host.selectionID
-    let wasScanning = host.endScanForFileChange()
-    host.holdOpened(targets)
+    let wasScanning = scans.endScanForFileChange()
+    scans.holdOpened(targets)
     beginFileOperation("Moving to Trash", total: targets.count, stopsPlayback: true)
     let result: TrashBatchResult
     do { result = try await feature.move(targets, root: rootURL, rootID: activeRootID) { [weak self] in self?.setOperationProgress($0) } }
@@ -249,7 +255,7 @@ import RemoteHostContracts
     if !result.partialRecoveries.isEmpty {
       await host.reloadAfterFileChange(Set(result.partialRecoveries.map(\.photo.folderRelativePath)), rootURL: rootURL,
                                   rootID: activeRootID, rescan: wasScanning)
-    } else if wasScanning { host.scanIfNeeded(force: true) }
+    } else if wasScanning { scans.scanIfNeeded(force: true) }
     host.reconcileRemoval(oldOrder: oldItems.map(\.id), oldCurrent: oldCurrent)
     let message = "Moved \(result.successes.count) to Trash"
       + (result.unprocessed.isEmpty ? "" : " · \(result.unprocessed.count) not processed")
@@ -261,15 +267,15 @@ import RemoteHostContracts
   public func cancelFileOperation() { host.previews.files.cancel() }
   public func archiveSelected() {
     guard canArchive else { return }
-    _ = try? host.presentation.task { [self] in await archiveSelection() }
+    _ = try? host.presentation.task { [self, host] in _ = host; await archiveSelection() }
   }
   public func archiveSelection() async {
     if host.isRemote { await remoteAction(host.filter == .archive ? "restore" : "archive"); return }
     guard canArchive, let rootURL = host.rootURL, let activeRootID = host.activeRootID, let feature = host.previews.files.archive else { return }
     let targets = host.actionPhotos
     let restoring = host.filter == .archive
-    let wasScanning = host.endScanForFileChange()
-    if !restoring { host.holdOpened(targets) }
+    let wasScanning = scans.endScanForFileChange()
+    if !restoring { scans.holdOpened(targets) }
     beginFileOperation(restoring ? "Restoring Archive" : "Archiving", total: targets.count, stopsPlayback: true)
     let result: ArchiveBatchResult
     do { result = try await feature.apply(targets, root: rootURL, restoring: restoring) { [weak self] in self?.setOperationProgress($0) } }
@@ -309,10 +315,10 @@ import RemoteHostContracts
     fileActionSummary = summary
     fileActionFailures = failures
   }
-  public func undoTrash() { _ = try? host.presentation.task { [self] in await restoreLastTrash() } }
+  public func undoTrash() { _ = try? host.presentation.task { [self, host] in _ = host; await restoreLastTrash() } }
   public func restoreLastTrash() async {
     guard canUndoTrash, let feature = host.previews.files.trash else { return }
-    let wasScanning = host.endScanForFileChange()
+    let wasScanning = scans.endScanForFileChange()
     beginFileOperation("Restoring from Trash", total: host.previews.files.undoAssetCount, stopsPlayback: false)
     let result: TrashRestoreResult
     do {
@@ -346,7 +352,6 @@ import RemoteHostContracts
   var presentation: EffectScope { get }
   var errorMessage: String? { get set }
   var notice: ReaderNotice? { get }
-  var isScanning: Bool { get }
   var showsOpenChooser: Bool { get }
   var rootUnavailable: Bool { get }
   var selectionMissing: Bool { get }
@@ -375,12 +380,7 @@ import RemoteHostContracts
   func reconcileRemoval(oldOrder: [String], oldCurrent: String?)
   func showNotice(_ message: String, action: String?, reveal: URL?)
   func dismissNotice()
-  func endScanForFileChange() -> Bool
-  func scanIfNeeded(force: Bool)
-  func cancelRemoteScan()
   func reloadAfterFileChange(_ folders: Set<String>, rootURL: URL, rootID: UUID, rescan: Bool) async
-  func holdOpened(_ targets: [PhotoItem])
-  func forgetOpened(_ deleted: [PhotoItem])
 }
 
 extension FileMutationsContext {

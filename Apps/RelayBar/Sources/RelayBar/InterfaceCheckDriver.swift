@@ -406,7 +406,7 @@ final class InterfaceCheckDriver: NSObject {
             await press(Press("⌘[", "[", 33), at: point, expect: "the folder opened before \(folder)",
                         named: "⌘[ goes back to the folder before", prepare: {
                 self.log("\(point) ⌘[: back steps \(store.backSteps), reading \(store.isReadingFolder), folder "
-                    + "\"\(store.selectedFolderPath)\", scanning \(store.isScanning), subfolders \(store.isScanningSubfolders)")
+                    + "\"\(store.selectedFolderPath)\", scanning \(store.scans.isScanning), subfolders \(store.scans.isScanningSubfolders)")
             }) {
                 Self.wentBack(store, to: "")
             }

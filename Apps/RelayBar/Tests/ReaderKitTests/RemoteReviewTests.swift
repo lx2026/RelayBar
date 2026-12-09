@@ -19,7 +19,7 @@ import WebKit
     let choices = try await store.quickOpenRows("")
     let location = try XCTUnwrap(choices.first { $0.id == "remote:" + UUID.named("docs").uuidString })
     store.openQuickRow(location)
-    try await waitUntil { store.remoteFolders?.reviewLibrary != nil && !store.isScanning }
+    try await waitUntil { store.remoteFolders?.reviewLibrary != nil && !store.scans.isScanning }
 
     let now = Date()
     await store.searchState.prepareQuickOpen(now: now)
@@ -31,7 +31,7 @@ import WebKit
     let second = await peer.namesCount
     XCTAssertEqual(second, 2)
     store.refresh()
-    try await waitUntil { !store.isScanning }
+    try await waitUntil { !store.scans.isScanning }
     await store.searchState.prepareQuickOpen()
     let third = await peer.namesCount
     XCTAssertEqual(third, 3)

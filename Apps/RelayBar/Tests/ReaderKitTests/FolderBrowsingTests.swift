@@ -67,7 +67,7 @@ final class FolderBrowsingTests: XCTestCase {
     XCTAssertNotNil(store.selectedPhoto)
     store.setViewMode(.contactSheet)
     store.selectFolder("/notes")
-    for _ in 0..<200 where store.isScanning || !store.folderIsSelected {
+    for _ in 0..<200 where store.scans.isScanning || !store.folderIsSelected {
       try await Task.sleep(for: .milliseconds(5))
     }
     XCTAssertEqual(store.viewMode, .contactSheet, "Choosing a folder keeps the mode the reader is in")

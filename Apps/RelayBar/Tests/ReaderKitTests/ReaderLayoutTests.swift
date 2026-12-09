@@ -29,7 +29,7 @@ final class ReaderLayoutTests: XCTestCase {
     let store = LibraryStore(defaults: defaults, previews: ReaderComposition().startingWith(subfolders: false))
     await store.start(modelContext: model.mainContext)
     await store.openRoot(root)
-    for _ in 0..<200 where store.localFolders?.results[""] == nil || store.isScanning {
+    for _ in 0..<200 where store.localFolders?.results[""] == nil || store.scans.isScanning {
       try await Task.sleep(for: .milliseconds(5))
     }
     return (store, root)

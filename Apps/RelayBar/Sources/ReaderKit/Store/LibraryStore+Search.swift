@@ -9,7 +9,7 @@ extension LibraryStore {
   func favoritesBecameAvailable() {
     guard !isClosing, let activeRootID else { return }
     loadFavorites(rootID: activeRootID)
-    if !rootUnavailable { loadChangeState(rootID: activeRootID) }
+    if !rootUnavailable { scans.loadChangeState(rootID: activeRootID) }
   }
   func scanningBecameAvailable() {
     guard !isClosing, !isRemote, !rootUnavailable, let rootURL, let activeRootID,
@@ -25,7 +25,7 @@ extension LibraryStore {
         catch { if !isClosing, localFolders === tree, !tree.isStopped { errorMessage = error.localizedDescription } }
       }
       // The scan that ran under the feature just replaced ended with it.
-      scanIfNeeded(force: true)
+      scans.scanIfNeeded(force: true)
     } catch { errorMessage = error.localizedDescription }
   }
   func installLocalTree(_ tree: LocalFolderIndex) {
@@ -41,7 +41,7 @@ extension LibraryStore {
     }
     tree.onPathsChanged = { [weak self, weak tree] paths, all in
       guard let self, !isClosing, self.localFolders === tree else { return }
-      self.scanFoldersChanged(paths, all: all)
+      scans.scanFoldersChanged(paths, all: all)
     }
   }
 }

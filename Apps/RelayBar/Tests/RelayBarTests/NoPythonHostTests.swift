@@ -529,7 +529,7 @@ final class NoPythonReaderTests: XCTestCase {
         // The image on show is fetched from its original meanwhile; the listing asks the helper first.
         XCTAssertEqual(actions.filter { $0.hasPrefix("helper") || $0.hasPrefix("ls") }.prefix(2), ["helper list", "ls /docs"],
                        "Refresh asks the host's helper again")
-        let settled = await waitUntil(seconds: 5) { !store.isScanning }
+        let settled = await waitUntil(seconds: 5) { !store.scans.isScanning }
         XCTAssertTrue(settled)
         XCTAssertTrue(store.isLimitedHost)
         XCTAssertNil(store.notice, "the notice is not shown twice for one host")
@@ -580,7 +580,7 @@ final class NoPythonReaderTests: XCTestCase {
         try Data("Taken at the harbour.".utf8).write(to: host.folder.appendingPathComponent("docs/b.txt"))
         try Data([0, 0, 0, 24]).write(to: host.folder.appendingPathComponent("docs/take.mov"))
         store.refresh()
-        let listed = await waitUntil(seconds: 5) { store.photos.contains { $0.name == "take.mov" } && !store.isScanning }
+        let listed = await waitUntil(seconds: 5) { store.photos.contains { $0.name == "take.mov" } && !store.scans.isScanning }
         XCTAssertTrue(listed)
         let window = try XCTUnwrap(fixture.app.readerWindow.window)
         let content = try XCTUnwrap(window.contentView)

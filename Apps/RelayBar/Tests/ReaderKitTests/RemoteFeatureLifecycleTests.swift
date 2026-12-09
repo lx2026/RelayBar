@@ -176,7 +176,7 @@ final class RemoteFeatureLifecycleTests: XCTestCase {
             return ScanResult(photos: photos, rootFolder: FolderNode(id: path, name: path, relativePath: path, photoCount: 1, children: children))
         })
         await store.openRemote(source, path: "/photos")
-        await store.setIncludesSubfolders(true)
+        await store.scans.setIncludesSubfolders(true)
         try await gate.waitFor()
         let before = store.photos.map(\.id)
         var drained = false
@@ -189,7 +189,7 @@ final class RemoteFeatureLifecycleTests: XCTestCase {
         XCTAssertTrue(store.remoteFolders?.isStopped == true, "All child reads stop before joining the recursive scan")
         await gate.release()
         try await disable.value
-        try await waitFor { !store.isScanningSubfolders }
+        try await waitFor { !store.scans.isScanningSubfolders }
         XCTAssertEqual(store.photos.map(\.id), before)
         XCTAssertFalse(store.mutations.canDelete)
         await store.shutdown()

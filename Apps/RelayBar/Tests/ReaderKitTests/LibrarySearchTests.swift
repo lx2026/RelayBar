@@ -201,11 +201,11 @@ final class LibrarySearchTests: XCTestCase {
     let root = try deepLibrary()
     let (store, catalog) = try await openSearchStore(self, root, subfolders: false, mode: .inspect)
     defer { withExtendedLifetime(catalog) {} }
-    XCTAssertEqual(store.libraryScan.phase, .idle, "Files mode with Subfolders off needs no scan")
+    XCTAssertEqual(store.scans.libraryScan.phase, .idle, "Files mode with Subfolders off needs no scan")
     store.searchState.setSearchQuery("mid")
-    XCTAssertEqual(store.libraryScan.phase, .scanning)
+    XCTAssertEqual(store.scans.libraryScan.phase, .scanning)
     try await settleSearch(store)
-    XCTAssertEqual(store.libraryScan.phase, .finished)
+    XCTAssertEqual(store.scans.libraryScan.phase, .finished)
     XCTAssertEqual(names(store), ["mid.txt"])
     XCTAssertEqual(store.listedFolderCountForTests, 1, "Nothing deeper was added to the tree")
   }
@@ -214,9 +214,9 @@ final class LibrarySearchTests: XCTestCase {
     let root = try makeSearchLibrary(self, ["one/a-note.md": "", "two/b-note.md": "", "three/c-note.md": "", "d-note.md": ""])
     let (store, catalog) = try await openSearchStore(self, root)
     defer { withExtendedLifetime(catalog) {} }
-    store.scanLimits = LibraryScanLimits(folders: 2, files: 100)
+    store.scans.scanLimits = LibraryScanLimits(folders: 2, files: 100)
     try await searchAndSettle(store, "note")
-    XCTAssertEqual(store.libraryScan.limit, .folders(2))
+    XCTAssertEqual(store.scans.libraryScan.limit, .folders(2))
     XCTAssertEqual(store.searchState.searchSummary.notices, ["Searched the first 2 folders."])
     XCTAssertEqual(store.searchState.searchResultCount, 2, "The top level and the one folder the scan reached")
   }

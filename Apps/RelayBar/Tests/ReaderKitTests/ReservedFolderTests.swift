@@ -27,7 +27,7 @@ final class ReservedFolderTests: XCTestCase {
     let store = LibraryStore(defaults: defaults, previews: ReaderComposition().startingWith(subfolders: false))
     await store.start(modelContext: model.mainContext)
     await store.openRoot(root)
-    for _ in 0..<400 where store.localFolders?.results[""] == nil || store.isScanning { try await Task.sleep(for: .milliseconds(5)) }
+    for _ in 0..<400 where store.localFolders?.results[""] == nil || store.scans.isScanning { try await Task.sleep(for: .milliseconds(5)) }
     return (store, root)
   }
 
@@ -41,8 +41,8 @@ final class ReservedFolderTests: XCTestCase {
     // Subfolders scans the whole library; nothing below .relaybar is found, at the top or deeper. (With a document
     // on show, turning Subfolders on refreshes only its folder, so the folder is chosen again first.)
     store.selectFolder("notes"); store.selectFolder("")
-    await store.setIncludesSubfolders(true)
-    for _ in 0..<400 where store.isScanningSubfolders || !store.visiblePhotos.contains(where: { $0.relativePath == "notes/plan.md" }) {
+    await store.scans.setIncludesSubfolders(true)
+    for _ in 0..<400 where store.scans.isScanningSubfolders || !store.visiblePhotos.contains(where: { $0.relativePath == "notes/plan.md" }) {
       try await Task.sleep(for: .milliseconds(5))
     }
     XCTAssertFalse(store.visiblePhotos.contains { ReaderReservedNames.isReserved(path: $0.relativePath) }, note, file: file, line: line)
@@ -54,7 +54,7 @@ final class ReservedFolderTests: XCTestCase {
       XCTAssertEqual(found, ["report.md", "notes/plan.md"], "\(query): \(note)", file: file, line: line)
     }
     store.searchState.clearSearch()
-    await store.setIncludesSubfolders(false)
+    await store.scans.setIncludesSubfolders(false)
   }
 
   func testTheReservedFolderIsInNoListingCountScanOrSearch() async throws {

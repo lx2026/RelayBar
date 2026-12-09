@@ -37,7 +37,7 @@ struct QuickOpenPalette: View {
   }
   private var revision: Revision {
     Revision(query: query, root: store.activeRootID, tree: store.remoteFolders?.revision ?? store.localFolders?.revision ?? 0,
-      scan: store.libraryScan.revision, host: store.searchState.namesRevision, recent: store.recentFolders.map(\.id), remote: store.remoteLocations)
+      scan: store.scans.libraryScan.revision, host: store.searchState.namesRevision, recent: store.recentFolders.map(\.id), remote: store.remoteLocations)
   }
   private func enabled(_ row: QuickOpenRow) -> Bool {
     switch row.destination {

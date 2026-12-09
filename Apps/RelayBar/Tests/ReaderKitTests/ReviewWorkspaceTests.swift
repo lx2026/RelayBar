@@ -22,7 +22,7 @@ final class ReviewWorkspaceTests: XCTestCase {
     store.setFileTypeFilter(.images)
     store.setViewMode(.contactSheet)
     for _ in 0..<200 {
-      if store.visiblePhotos.count == 3 && !store.isScanning { break }
+      if store.visiblePhotos.count == 3 && !store.scans.isScanning { break }
       try await Task.sleep(for: .milliseconds(5))
     }
     try await body(store)

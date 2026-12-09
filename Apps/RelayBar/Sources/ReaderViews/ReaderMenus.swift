@@ -154,7 +154,7 @@ public final class ReaderMenus: NSObject, NSMenuItemValidation, NSMenuDelegate {
       item.title = store.allActionPhotosFavorite ? "Unpin and Next (F)" : "Pin and Next (F)"
       return store.canFavorite
     case .contactSheet:
-      return !(store.visiblePhotos.isEmpty || store.isScanning || store.mutations.isFileOperation
+      return !(store.visiblePhotos.isEmpty || store.scans.isScanning || store.mutations.isFileOperation
                || (store.viewMode == .contactSheet && store.batchSelection.ids.isEmpty))
     case .openViewer, .fullScreen: return store.canInspect
     case .play:

@@ -102,17 +102,17 @@ private struct IconsRow: View {
     // A search covers the whole library, whatever Subfolders shows.
     if store.filter != .archive, !store.searchState.isSearching {
       HStack(spacing: 6) {
-        Toggle("Subfolders", isOn: Binding(get: { store.includesSubfolders }, set: { value in Task { await store.setIncludesSubfolders(value) } }))
+        Toggle("Subfolders", isOn: Binding(get: { store.scans.includesSubfolders }, set: { value in Task { await store.scans.setIncludesSubfolders(value) } }))
           .toggleStyle(.checkbox).controlSize(.small).disabled(store.mutations.isFileOperation).fixedSize()
-        if store.isScanningSubfolders {
+        if store.scans.isScanningSubfolders {
           ProgressView().controlSize(.mini)
-          Button("Stop", action: store.stopSubfolderScan).buttonStyle(.plain).help("Stop scanning (Escape)")
-        } else if store.subfolderScanIssue != nil {
+          Button("Stop", action: store.scans.stopSubfolderScan).buttonStyle(.plain).help("Stop scanning (Escape)")
+        } else if store.scans.subfolderScanIssue != nil {
           Button { showsScanDetails.toggle() } label: { Image(systemName: "exclamationmark.circle") }
             .buttonStyle(.plain).help("Some subfolders have not been read").accessibilityLabel("Scan incomplete")
             .popover(isPresented: $showsScanDetails) {
               VStack(alignment: .leading, spacing: 12) {
-                Text(store.subfolderScanIssue ?? "").textSelection(.enabled)
+                Text(store.scans.subfolderScanIssue ?? "").textSelection(.enabled)
                 Button("Retry") { showsScanDetails = false; store.refresh() }
               }.font(.callout).padding(16).frame(width: 320)
             }
@@ -128,7 +128,7 @@ private struct KindChips: View {
   @ObservedObject var store: LibraryStore
   var body: some View {
     let counts = store.kindCounts
-    let folders = store.includesSubfolders || store.searchState.isSearching ? 0 : store.subfolders.count
+    let folders = store.scans.includesSubfolders || store.searchState.isSearching ? 0 : store.subfolders.count
     HStack(spacing: 2) {
       chip(.all, "All", (counts[.all] ?? 0) + folders)
       chip(.documents, "Documents", counts[.documents] ?? 0)
@@ -189,7 +189,7 @@ struct EmptyFilesView: View {
     if store.isReadingFolder { return "Reading folder…" }
     if store.folderReadError != nil { return "Folder unavailable" }
     if store.searchState.isSearching { return store.searchState.searchSummary.line.hasPrefix("Searching") ? "Searching…" : "No results" }
-    if store.isScanningSubfolders { return "Scanning…" }
+    if store.scans.isScanningSubfolders { return "Scanning…" }
     if store.hasFileFilters { return "No matching files" }
     return store.filter == .archive ? "Archive is empty" : "No files in this folder"
   }
@@ -198,7 +198,7 @@ struct EmptyFilesView: View {
     if let error = store.folderReadError { return error }
     if store.searchState.isSearching { return store.hasFileFilters ? "Change the search or the filter to see other files." : "" }
     if store.hasFileFilters { return "Change the filter to see other files." }
-    if store.filter != .archive, !store.includesSubfolders, store.folderContainsSubfolders {
+    if store.filter != .archive, !store.scans.includesSubfolders, store.folderContainsSubfolders {
       return "Choose a subfolder in the sidebar, or include subfolders."
     }
     return ""
@@ -424,7 +424,7 @@ struct NativeContactSheet: NSViewRepresentable {
         cell.configureFolder(folders[index], active: isActive(index))
       } else if photos.indices.contains(index - offset) {
         let photo = photos[index - offset]
-        cell.configure(photo, favorite: store.isFavorite(photo), changed: store.isChanged(photo), active: isActive(index),
+        cell.configure(photo, favorite: store.isFavorite(photo), changed: store.scans.isChanged(photo), active: isActive(index),
           selecting: store.isSelecting, pixelSize: grid?.thumbnailPixels ?? 384, previews: store.previews,
           companion: store.companionDescription(photo), cacheImage: !store.searchState.isSearching || photo.remote != nil)
       }

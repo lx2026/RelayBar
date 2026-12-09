@@ -77,9 +77,9 @@ final class RemoteSearchTests: XCTestCase {
     try await searchAndSettle(store, "match")
     XCTAssertEqual(store.searchState.searchResultCount, 1)
     let rounds = store.searchState.search.state
-    await store.setIncludesSubfolders(true)
+    await store.scans.setIncludesSubfolders(true)
     var widenedWhileScanning = false, waited = false
-    while store.isScanningSubfolders {
+    while store.scans.isScanningSubfolders {
       if store.searchState.searchResultCount > 1 { widenedWhileScanning = true }
       if store.searchState.search.state.phase == .waiting { waited = true }
       try await Task.sleep(for: .milliseconds(5))

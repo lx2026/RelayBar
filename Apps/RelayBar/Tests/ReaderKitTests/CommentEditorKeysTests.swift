@@ -45,7 +45,7 @@ final class CommentEditorKeysTests: XCTestCase {
     let store = LibraryStore(defaults: defaults, previews: ReaderComposition(fileFeatures: ReaderFileFeatures(operations: operations)))
     await store.start(modelContext: model.mainContext)
     await store.openRoot(root)
-    for _ in 0..<400 where store.visiblePhotos.count < 3 || store.isScanning { try await Task.sleep(for: .milliseconds(5)) }
+    for _ in 0..<400 where store.visiblePhotos.count < 3 || store.scans.isScanning { try await Task.sleep(for: .milliseconds(5)) }
     store.selectFile(try XCTUnwrap(store.visiblePhotos.first { $0.name == "a.md" }))
     store.mutations.deleteSelected()
     for _ in 0..<400 where !store.mutations.canUndoTrash { try await Task.sleep(for: .milliseconds(5)) }

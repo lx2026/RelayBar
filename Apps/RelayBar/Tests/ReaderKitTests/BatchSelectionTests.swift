@@ -118,7 +118,7 @@ final class BatchSelectionTests: XCTestCase {
     let store = LibraryStore(defaults: UserDefaults(suiteName: "ReaderBatchTest.\(UUID())")!)
     await store.start(modelContext: container.mainContext)
     await store.openRoot(root)
-    await store.setIncludesSubfolders(false)
+    await store.scans.setIncludesSubfolders(false)
     store.setViewMode(.contactSheet)
     XCTAssertEqual(store.viewMode, .contactSheet)
     let photos = store.visiblePhotos

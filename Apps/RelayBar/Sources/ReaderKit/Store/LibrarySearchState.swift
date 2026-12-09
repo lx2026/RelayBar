@@ -14,9 +14,12 @@ import RemoteHostContracts
   private weak var operationState: (any DeletionVisibility)?
   /// The file operations: a search waits while one runs, and leaves out what a remote Delete is waiting to send.
   private var operations: any DeletionVisibility { operationState! }
+  private weak var scanState: (any SearchScans)?
+  /// The scans: a search on this Mac needs the whole-library scan, reads what its index found, and says how far it got.
+  private var scans: any SearchScans { scanState! }
   init() {}
-  func attach(_ context: any LibrarySearchContext, operations: any DeletionVisibility) {
-    self.context = context; operationState = operations
+  func attach(_ context: any LibrarySearchContext, operations: any DeletionVisibility, scans: any SearchScans) {
+    self.context = context; operationState = operations; scanState = scans
     search.onChange = { [weak self] in self?.searchChanged() }
   }
   /// The filters, the pinned files or the library changed: the results are filtered again when next asked for.
@@ -118,7 +121,7 @@ import RemoteHostContracts
     resultToken = UUID()
     let starting = !search.isActive
     search.setQuery(query, provider: currentSearchProvider(), remote: host.isRemote)
-    if starting, !host.isRemote { host.requestLibraryScan() }
+    if starting, !host.isRemote { scans.requestLibraryScan() }
   }
   /// Ends the search: the results list gives way to the tree, which marks the file on show.
   public func clearSearch() {
@@ -152,7 +155,7 @@ import RemoteHostContracts
   public var searchSummary: SearchSummary {
     let state = search.state, count = searchResultCount
     let results = count == 1 ? "1 result" : "\(count.formatted()) results"
-    let growing = host.isRemote ? host.isScanningSubfolders : host.libraryScan.isScanning && host.libraryScan.rootID == host.activeRootID
+    let growing = host.isRemote ? scans.isScanningSubfolders : scans.libraryScan.isScanning && scans.libraryScan.rootID == host.activeRootID
     let line: String
     if state.phase == .waiting {
       // The rows still on show, and what they covered, belong to the previous query.
@@ -167,22 +170,22 @@ import RemoteHostContracts
     var notices: [String] = []
     if host.isRemote {
       if host.remoteFolders?.reviewLibrary != nil, let notice = state.progress.notice { notices.append(notice) }
-    } else if host.libraryScan.rootID == host.activeRootID {
-      switch host.libraryScan.limit {
+    } else if scans.libraryScan.rootID == host.activeRootID {
+      switch scans.libraryScan.limit {
       case .folders(let limit)?: notices.append("Searched the first \(limit.formatted()) folders.")
       case .files(let limit)?: notices.append("Searched the first \(limit.formatted()) files.")
       case nil: break
       }
-      if !host.libraryScan.skipped.isEmpty {
-        let names = Set(host.libraryScan.skipped.map { ($0 as NSString).lastPathComponent }).sorted()
+      if !scans.libraryScan.skipped.isEmpty {
+        let names = Set(scans.libraryScan.skipped.map { ($0 as NSString).lastPathComponent }).sorted()
         let shown = names.prefix(3).joined(separator: ", ") + (names.count > 3 ? "…" : "")
-        let folders = host.libraryScan.skipped.count == 1 ? "1 folder" : "\(host.libraryScan.skipped.count) folders"
+        let folders = scans.libraryScan.skipped.count == 1 ? "1 folder" : "\(scans.libraryScan.skipped.count) folders"
         notices.append("Not searched: \(folders) (\(shown)).")
       }
-      if host.libraryScan.unreadable > 0 {
-        notices.append("\(host.libraryScan.unreadable) \(host.libraryScan.unreadable == 1 ? "folder" : "folders") could not be read.")
+      if scans.libraryScan.unreadable > 0 {
+        notices.append("\(scans.libraryScan.unreadable) \(scans.libraryScan.unreadable == 1 ? "folder" : "folders") could not be read.")
       }
-      if host.libraryScan.phase == .stopped { notices.append("Stopped. Results cover the folders read so far.") }
+      if scans.libraryScan.phase == .stopped { notices.append("Stopped. Results cover the folders read so far.") }
     }
     let more = count > Self.searchResultLimit
       ? "Showing the first \(Self.searchResultLimit) of \(count.formatted()). Type more to narrow the search." : nil
@@ -235,7 +238,7 @@ import RemoteHostContracts
     if let tree = host.remoteFolders {
       return .init(lists: [host.photos] + tree.cachedListings, root: tree.rootPath, rootID: host.activeRootID)
     }
-    return .init(lists: [host.photos], rootID: host.activeRootID, skipped: host.scanIndex.rootID == host.activeRootID ? host.scanIndex.skipped : [])
+    return .init(lists: [host.photos], rootID: host.activeRootID, skipped: scans.scanIndex.rootID == host.activeRootID ? scans.scanIndex.skipped : [])
   }
   /// The text search reads besides names: Markdown and plain text, and with Prompt Search on an image's companions
   /// and PNG text. A capable host reads its own documents during the walk.
@@ -285,7 +288,7 @@ import RemoteHostContracts
   }
 
   public func prepareQuickOpen(now: Date = Date()) async {
-    guard host.isRemote else { host.requestLibraryScan(); return }
+    guard host.isRemote else { scans.requestLibraryScan(); return }
     guard let grant = host.remoteFolders?.reviewLibrary,
           let feature = host.previews.remoteLibrary.feature else { return }
     if let cache = hostNames, cache.grant == grant.id, now.timeIntervalSince(cache.time) < 300 { return }
@@ -338,10 +341,6 @@ import RemoteHostContracts
   var favorites: Set<PhotoItem.ID> { get }
   var activeAdditions: Set<String> { get }
   func displayed(_ value: PhotoItem) -> PhotoItem
-  var libraryScan: LibraryScanStatus { get }
-  var scanIndex: LibraryScanIndex { get }
-  var isScanningSubfolders: Bool { get }
-  func requestLibraryScan()
   func ensureValidSelection(reload: Bool)
   func openSearchFile(id: PhotoItem.ID, folder: String, fallback: PhotoItem?, missing: PhotoItem?)
   /// The search's results changed: the list the views show is built again when next asked for.

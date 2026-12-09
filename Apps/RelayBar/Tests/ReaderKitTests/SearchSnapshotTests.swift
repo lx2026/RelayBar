@@ -55,10 +55,10 @@ final class SearchSnapshotTests: XCTestCase {
     try await waitUntil { TypingGuard.field(for: window.firstResponder) == .find }
     try await record(host, in: window, "094-fields", to: directory)
     store.presentOpenChooser()
-    try await waitUntil { TypingGuard.field(for: window.firstResponder) == .quickOpen && store.libraryScan.isScanning }
+    try await waitUntil { TypingGuard.field(for: window.firstResponder) == .quickOpen && store.scans.libraryScan.isScanning }
     try await record(host, in: window, "094-indexing", to: directory)
     await gate.releaseAll()
-    try await waitUntil { store.libraryScan.phase == .finished }
+    try await waitUntil { store.scans.libraryScan.phase == .finished }
     try await record(host, in: window, "094-empty", to: directory)
     let field = try XCTUnwrap(host.firstView(NSTextField.self) { $0.identifier == TypingGuard.quickOpenIdentifier })
     let delegate = try XCTUnwrap(field.delegate as? ReaderSearchField.Coordinator)

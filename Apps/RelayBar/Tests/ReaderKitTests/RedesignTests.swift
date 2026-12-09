@@ -169,7 +169,7 @@ final class RedesignTests: XCTestCase {
     await store.openRoot(root)
     let id = try XCTUnwrap(store.activeRootID)
     store.setViewMode(.contactSheet)
-    let loaded = await eventually { store.photos.count == 2 && !store.isScanningSubfolders }
+    let loaded = await eventually { store.photos.count == 2 && !store.scans.isScanningSubfolders }
     XCTAssertTrue(loaded)
     XCTAssertEqual(store.folderChoices.map(\.relativePath), ["Child"], "Root files plus one child need a scope menu")
     store.selectFolder("Child")
@@ -180,7 +180,7 @@ final class RedesignTests: XCTestCase {
     await store.openRoot(relocated, replacingRootID: id)
     XCTAssertEqual(store.activeRootID, id)
     // Icons is remembered: the top level is on show at once and the subfolder's file arrives with the scan.
-    let relocatedScan = await eventually { !store.isScanningSubfolders && store.libraryScan.phase == .finished }
+    let relocatedScan = await eventually { !store.scans.isScanningSubfolders && store.scans.libraryScan.phase == .finished }
     XCTAssertTrue(relocatedScan)
     XCTAssertEqual(store.selectionID, selectedID)
     XCTAssertTrue(store.favorites.contains(selectedID))
@@ -215,7 +215,7 @@ final class RedesignTests: XCTestCase {
     await store.start(modelContext: container.mainContext)
     await store.openRoot(slow)
     store.setViewMode(.contactSheet)
-    let scanning = await eventually { store.isScanningSubfolders }
+    let scanning = await eventually { store.scans.isScanningSubfolders }
     XCTAssertTrue(scanning)
     XCTAssertFalse(store.isReadingFolder, "The Subfolders scan never makes the folder on show \"reading\"")
     await store.openRoot(fast)
@@ -295,7 +295,7 @@ final class RedesignTests: XCTestCase {
     XCTAssertNil(store.errorMessage)
     XCTAssertEqual(try Data(contentsOf: url), original)
     XCTAssertFalse(store.mutations.canUndoTrash)
-    let restored = await eventually { store.selectedPhoto != nil && !store.isScanning }
+    let restored = await eventually { store.selectedPhoto != nil && !store.scans.isScanning }
     XCTAssertTrue(restored)
   }
 

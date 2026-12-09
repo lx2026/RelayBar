@@ -291,7 +291,7 @@ final class RemoteTransferTests: XCTestCase {
     XCTAssertEqual(opened, ["/photos"])
     store.refresh()
     store.selectFolder("/photos/sub")
-    try await waitUntil { store.selectedFolderPath == "/photos/sub" && !store.isScanning }
+    try await waitUntil { store.selectedFolderPath == "/photos/sub" && !store.scans.isScanning }
     try await Task.sleep(for: .milliseconds(50))
     opened = await host.opened
     XCTAssertEqual(opened, ["/photos"], "Refreshing or moving inside the library is not a new open")

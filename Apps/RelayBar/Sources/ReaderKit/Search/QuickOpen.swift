@@ -85,7 +85,7 @@ extension LibraryStore {
       if searchState.fetchingNames { return "Indexing host…" }
       return searchState.namesIssue ?? (searchState.hostNames?.grant == grant.id ? searchState.hostNames?.index.notice : nil)
     }
-    if libraryScan.isScanning { return "Indexing… \(libraryScan.files.formatted()) files" }
+    if scans.libraryScan.isScanning { return "Indexing… \(scans.libraryScan.files.formatted()) files" }
     let notice = searchState.searchSummary.notices.joined(separator: " ")
     return notice.isEmpty ? nil : notice
   }
@@ -106,7 +106,7 @@ extension LibraryStore {
     let remote = remoteFolders
     let remoteNodes = remote?.nodes
     let localChildren = localFolders?.results.values.flatMap { $0.rootFolder.children.map(\.quickName) } ?? []
-    let preparedFolders = scanIndex.quickFolders
+    let preparedFolders = scans.scanIndex.quickFolders
     let available = searchState.isSearchAvailable
     let kinds = previews.kinds
     return try await FileListSearch.offMain {

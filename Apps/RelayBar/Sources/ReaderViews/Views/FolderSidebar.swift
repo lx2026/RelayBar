@@ -227,7 +227,7 @@ struct FileTree: NSViewRepresentable {
         expansion = expanded
       }
       // Pins, the root row's actions and its progress are drawn by the cells; refresh them in place.
-      let state = "\(store.favorites.hashValue)|\(store.openedTimes.hashValue)|\(store.folderBaselines.hashValue)|\(store.isScanning || store.isScanningSubfolders)|\(store.mutations.isFileOperation)|\(store.canRefresh)|\(store.transfers.canUpload)|\(store.remotePath)"
+      let state = "\(store.favorites.hashValue)|\(store.scans.openedTimes.hashValue)|\(store.scans.folderBaselines.hashValue)|\(store.scans.isScanning || store.scans.isScanningSubfolders)|\(store.mutations.isFileOperation)|\(store.canRefresh)|\(store.transfers.canUpload)|\(store.remotePath)"
       if state != decoration {
         decoration = state
         let rows = outline.rows(in: outline.visibleRect)
@@ -270,10 +270,10 @@ struct FileTree: NSViewRepresentable {
       let symbol = error != nil ? "exclamationmark.circle" : node.file?.facts.symbol ?? "folder"
       cell.configure(name: node.name, symbol: symbol, symbolDescription: error != nil ? "Retry" : node.file?.format.rawValue ?? "Folder",
                      isRoot: node.isRoot, favorite: node.file.map(store.isFavorite) ?? false,
-                     changed: node.file.map(store.isChanged) ?? false,
+                     changed: node.file.map(store.scans.isChanged) ?? false,
                      detail: node.file.map(LibraryStore.treeDetail))
       if node.isRoot {
-        cell.showActions(menu: libraryMenu(), scanning: store.isScanning || store.isScanningSubfolders)
+        cell.showActions(menu: libraryMenu(), scanning: store.scans.isScanning || store.scans.isScanningSubfolders)
       }
       let companion = node.file.flatMap(store.companionDescription)
       cell.toolTip = error ?? (node.path + (companion.map { "\n" + $0 } ?? ""))
