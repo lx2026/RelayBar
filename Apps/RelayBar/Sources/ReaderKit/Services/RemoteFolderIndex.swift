@@ -139,7 +139,9 @@ import Foundation
     try Task.checkCancellation()
     guard !isStopped else { throw CancellationError() }
     try authorize()
-    guard RemoteFileRules.validPath(path), Self.contains(path, in: rootPath) else {
+    // The path is the tree's own node or the folder the store opened, both checked before; the client checks it
+    // again as every listing is asked for. The tree only keeps a load inside itself.
+    guard Self.contains(path, in: rootPath) else {
       throw HostError("Choose a folder within this tree.")
     }
     let key = path.pathKey

@@ -304,3 +304,24 @@ private actor Counter {
   private var value = 0
   func next() -> Int { value += 1; return value }
 }
+
+extension RemoteListingsTests {
+  /// The tree no longer checks a path's spelling itself: a path outside it is still refused, and a path the rules
+  /// refuse is still never listed, since the client checks every listing it asks for.
+  func testATreeRefusesAPathOutsideItAndTheClientRefusesAnInvalidOne() async throws {
+    let client = RelayRemoteClient(kinds: BuiltInKinds.catalog, host: RemoteHost.doubles(browsing: BrowsingDouble(list: { _, _, _, _ in
+      XCTFail("An invalid path reached RelayBar"); return HostListing(id: UUID(), entries: [])
+    })))
+    let tree = RemoteFolderIndex(source: Self.source, path: "/a", listings: client.listings) { source, path in
+      try await client.list(source: source, path: path)
+    }
+    do { _ = try await tree.load("/b"); XCTFail("Listed a folder outside the tree") }
+    catch { XCTAssertEqual(error.localizedDescription, "Choose a folder within this tree.") }
+    let refusals = ["/a/../etc": "Choose a folder within this tree.",
+                    "/a/line\nbreak": "Choose a saved host and enter an absolute remote folder path."]
+    for (invalid, message) in refusals {
+      do { _ = try await tree.load(invalid); XCTFail("Listed \(invalid.debugDescription)") }
+      catch { XCTAssertEqual(error.localizedDescription, message, invalid.debugDescription) }
+    }
+  }
+}
