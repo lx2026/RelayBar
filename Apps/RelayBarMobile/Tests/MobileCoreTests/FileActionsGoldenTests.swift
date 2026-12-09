@@ -9,8 +9,11 @@ import Testing
 /// Every place the mobile app offers a file action, recorded for files and folders of a host with the optional plugins
 /// off and on: a row's menu, a tap on the row, the reader's bar and its More menu, the find bar and the folder
 /// navigation. Each item is written with its title, symbol, role, shortcut and enabled state, in order, and compared with
-/// `Tests/Golden/file-actions.txt`, recorded from the app as it was before its actions were drawn from one registry.
-/// Nothing here performs an action, so no sheet, share sheet or file picker can open.
+/// `Tests/Golden/file-actions.txt`. The `view.*` sections that follow are read from the views themselves (`GoldenViews`):
+/// each row's context menu as `FolderScreen.item(_:)` builds it, the route a tap and each opening choice opens, what Pin
+/// changes, and each pinned place's menu with what Move and Unpin do; they were recorded by the same reader at commit
+/// 8e6d4d5, before the actions were drawn from one registry, and match it. No choice that asks, shares or deletes runs,
+/// so no sheet, share sheet or file picker can open.
 @Test(.timeLimit(.minutes(2))) @MainActor func everyMobilePlaceOffersTheSameActionsAsRecorded() async throws {
   let golden = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
     .appendingPathComponent("Golden/file-actions.txt")
@@ -20,7 +23,7 @@ import Testing
   let core = try MobileComposition(
     directory: dir, cache: dir.appending(path: "cache"), readerPlugins: MobileComposition.readerPlugins, keys: DemoKeys()
   ) { _, _, _ in demo }
-  var lines: [String] = []
+  var lines: [String] = [], views: [String] = []
   do {
     let profile = try await demo.install(in: core)
     core.demand.show(profile.id, in: UUID())
@@ -42,8 +45,10 @@ import Testing
       }
       await core.runtime.settled()
       lines += MobileActionSurfaces.describe(core: core, profile: profile, round: round)
+      views += await GoldenViews.describe(core: core, profile: profile, round: round)
     }
     lines += MobileActionSurfaces.describeReader(core: core, profile: profile)
+    lines += views
   } catch {
     await core.runtime.shutdown()
     throw error

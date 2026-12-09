@@ -135,3 +135,209 @@ nav wide position=3 of 3 Previous file symbol=chevron.up | Next file symbol=chev
 nav menu position=3 of 3 Back to <folder> | Previous file | Next file disabled
 focus Focus symbol=arrow.up.left.and.arrow.down.right
 focus Leave Focus symbol=arrow.up.left.and.arrow.down.right
+# view.default
+viewrow.report.md Pin | Open
+viewtap.report.md -> document:/runs/poster-study/report.md
+viewpress.report.md Pin -> pins poster-study,notes,report.md
+viewpress.report.md Open -> document:/runs/poster-study/report.md
+viewrow.grid-0031.png Pin | Open
+viewtap.grid-0031.png -> image:/runs/poster-study/samples/grid-0031.png
+viewpress.grid-0031.png Pin -> pins poster-study,notes,grid-0031.png
+viewpress.grid-0031.png Open -> image:/runs/poster-study/samples/grid-0031.png
+viewrow.train.log Pin | Open
+viewtap.train.log -> document:/runs/poster-study/train.log
+viewpress.train.log Pin -> pins poster-study,notes,train.log
+viewpress.train.log Open -> document:/runs/poster-study/train.log
+viewrow.weights.bin Pin | Open
+viewtap.weights.bin -> document:/runs/poster-study/weights.bin
+viewpress.weights.bin Pin -> pins poster-study,notes,weights.bin
+viewpress.weights.bin Open -> document:/runs/poster-study/weights.bin
+viewrow.samples Pin | Open Folder
+viewtap.samples -> folder:/runs/poster-study/samples
+viewpress.samples Pin -> pins poster-study,notes,samples
+viewpress.samples Open Folder -> folder:/runs/poster-study/samples
+viewrow./ Open Folder
+viewtap./ -> folder:/
+viewpress./ Open Folder -> folder:/
+viewrow.report.md (companions) Open report.html | Open report.pdf | Pin | Open
+viewtap.report.md (companions) -> document:/runs/poster-study/report.md
+viewpress.report.md (companions) Open report.html -> document:/runs/poster-study/report.html
+viewpress.report.md (companions) Open report.pdf -> document:/runs/poster-study/report.pdf
+viewpress.report.md (companions) Pin -> pins poster-study,notes,report.md
+viewpress.report.md (companions) Open -> document:/runs/poster-study/report.md
+viewrow.report.md (fixed) Pin | Open
+viewtap.report.md (fixed) -> document:/runs/poster-study/report.md
+viewpress.report.md (fixed) Pin -> pins poster-study,notes,report.md
+viewpress.report.md (fixed) Open -> document:/runs/poster-study/report.md
+viewrow.grid-0031.png (fixed) Pin | Open
+viewtap.grid-0031.png (fixed) -> image:/runs/poster-study/samples/grid-0031.png
+viewpress.grid-0031.png (fixed) Pin -> pins poster-study,notes,grid-0031.png
+viewpress.grid-0031.png (fixed) Open -> image:/runs/poster-study/samples/grid-0031.png
+viewrow.train.log (fixed) Pin | Open
+viewtap.train.log (fixed) -> document:/runs/poster-study/train.log
+viewpress.train.log (fixed) Pin -> pins poster-study,notes,train.log
+viewpress.train.log (fixed) Open -> document:/runs/poster-study/train.log
+viewrow.weights.bin (fixed) Pin | Open
+viewtap.weights.bin (fixed) -> document:/runs/poster-study/weights.bin
+viewpress.weights.bin (fixed) Pin -> pins poster-study,notes,weights.bin
+viewpress.weights.bin (fixed) Open -> document:/runs/poster-study/weights.bin
+viewrow.samples (fixed) Pin | Open Folder
+viewtap.samples (fixed) -> folder:/runs/poster-study/samples
+viewpress.samples (fixed) Pin -> pins poster-study,notes,samples
+viewpress.samples (fixed) Open Folder -> folder:/runs/poster-study/samples
+viewrow./ (fixed) Open Folder
+viewtap./ (fixed) -> folder:/
+viewpress./ (fixed) Open Folder -> folder:/
+viewrow.report.md (companions) (fixed) Open report.html | Open report.pdf | Pin | Open
+viewtap.report.md (companions) (fixed) -> document:/runs/poster-study/report.md
+viewpress.report.md (companions) (fixed) Open report.html -> document:/runs/poster-study/report.html
+viewpress.report.md (companions) (fixed) Open report.pdf -> document:/runs/poster-study/report.pdf
+viewpress.report.md (companions) (fixed) Pin -> pins poster-study,notes,report.md
+viewpress.report.md (companions) (fixed) Open -> document:/runs/poster-study/report.md
+places pins=poster-study,notes,samples,report.md,grid-0031.png
+place.1 Move Down | Unpin
+place.2 Move Up | Move Down | Unpin
+place.3 Move Up | Move Down | Unpin
+place.4 Move Up | Move Down | Unpin
+place.5 Move Up | Unpin
+placepress.1 Move Down -> pins notes,poster-study,samples,report.md,grid-0031.png
+placepress.2 Move Up -> pins notes,poster-study,samples,report.md,grid-0031.png
+placepress.2 Move Down -> pins poster-study,samples,notes,report.md,grid-0031.png
+placepress.3 Move Up -> pins poster-study,samples,notes,report.md,grid-0031.png
+placepress.3 Move Down -> pins poster-study,notes,report.md,samples,grid-0031.png
+placepress.4 Move Up -> pins poster-study,notes,report.md,samples,grid-0031.png
+placepress.4 Move Down -> pins poster-study,notes,samples,grid-0031.png,report.md
+placepress.5 Move Up -> pins poster-study,notes,samples,grid-0031.png,report.md
+placepress.3 Unpin -> pins poster-study,notes,report.md,grid-0031.png
+placepress.3 Unpin -> pins poster-study,notes,grid-0031.png
+placepress.3 Unpin -> pins poster-study,notes
+# view.all-on
+viewrow.report.md Follow log | Pin | Delete… destructive | Open
+viewtap.report.md -> document:/runs/poster-study/report.md
+viewpress.report.md Follow log -> log:/runs/poster-study/report.md
+viewpress.report.md Pin -> pins poster-study,notes,report.md
+viewpress.report.md Open -> document:/runs/poster-study/report.md
+viewrow.grid-0031.png Pin | Delete… destructive | Open
+viewtap.grid-0031.png -> image:/runs/poster-study/samples/grid-0031.png
+viewpress.grid-0031.png Pin -> pins poster-study,notes,grid-0031.png
+viewpress.grid-0031.png Open -> image:/runs/poster-study/samples/grid-0031.png
+viewrow.train.log Follow log | Pin | Delete… destructive | Open
+viewtap.train.log -> document:/runs/poster-study/train.log
+viewpress.train.log Follow log -> log:/runs/poster-study/train.log
+viewpress.train.log Pin -> pins poster-study,notes,train.log
+viewpress.train.log Open -> document:/runs/poster-study/train.log
+viewrow.weights.bin Pin | Delete… destructive | Open
+viewtap.weights.bin -> document:/runs/poster-study/weights.bin
+viewpress.weights.bin Pin -> pins poster-study,notes,weights.bin
+viewpress.weights.bin Open -> document:/runs/poster-study/weights.bin
+viewrow.samples Pin | Delete… destructive | Open Folder
+viewtap.samples -> folder:/runs/poster-study/samples
+viewpress.samples Pin -> pins poster-study,notes,samples
+viewpress.samples Open Folder -> folder:/runs/poster-study/samples
+viewrow./ Delete… destructive | Open Folder
+viewtap./ -> folder:/
+viewpress./ Open Folder -> folder:/
+viewrow.report.md (companions) Open report.html | Open report.pdf | Follow log | Pin | Delete… destructive | Open
+viewtap.report.md (companions) -> document:/runs/poster-study/report.md
+viewpress.report.md (companions) Open report.html -> document:/runs/poster-study/report.html
+viewpress.report.md (companions) Open report.pdf -> document:/runs/poster-study/report.pdf
+viewpress.report.md (companions) Follow log -> log:/runs/poster-study/report.md
+viewpress.report.md (companions) Pin -> pins poster-study,notes,report.md
+viewpress.report.md (companions) Open -> document:/runs/poster-study/report.md
+viewrow.report.md (fixed) Follow log | Pin | Open
+viewtap.report.md (fixed) -> document:/runs/poster-study/report.md
+viewpress.report.md (fixed) Follow log -> log:/runs/poster-study/report.md
+viewpress.report.md (fixed) Pin -> pins poster-study,notes,report.md
+viewpress.report.md (fixed) Open -> document:/runs/poster-study/report.md
+viewrow.grid-0031.png (fixed) Pin | Open
+viewtap.grid-0031.png (fixed) -> image:/runs/poster-study/samples/grid-0031.png
+viewpress.grid-0031.png (fixed) Pin -> pins poster-study,notes,grid-0031.png
+viewpress.grid-0031.png (fixed) Open -> image:/runs/poster-study/samples/grid-0031.png
+viewrow.train.log (fixed) Follow log | Pin | Open
+viewtap.train.log (fixed) -> document:/runs/poster-study/train.log
+viewpress.train.log (fixed) Follow log -> log:/runs/poster-study/train.log
+viewpress.train.log (fixed) Pin -> pins poster-study,notes,train.log
+viewpress.train.log (fixed) Open -> document:/runs/poster-study/train.log
+viewrow.weights.bin (fixed) Pin | Open
+viewtap.weights.bin (fixed) -> document:/runs/poster-study/weights.bin
+viewpress.weights.bin (fixed) Pin -> pins poster-study,notes,weights.bin
+viewpress.weights.bin (fixed) Open -> document:/runs/poster-study/weights.bin
+viewrow.samples (fixed) Pin | Open Folder
+viewtap.samples (fixed) -> folder:/runs/poster-study/samples
+viewpress.samples (fixed) Pin -> pins poster-study,notes,samples
+viewpress.samples (fixed) Open Folder -> folder:/runs/poster-study/samples
+viewrow./ (fixed) Open Folder
+viewtap./ (fixed) -> folder:/
+viewpress./ (fixed) Open Folder -> folder:/
+viewrow.report.md (companions) (fixed) Open report.html | Open report.pdf | Follow log | Pin | Open
+viewtap.report.md (companions) (fixed) -> document:/runs/poster-study/report.md
+viewpress.report.md (companions) (fixed) Open report.html -> document:/runs/poster-study/report.html
+viewpress.report.md (companions) (fixed) Open report.pdf -> document:/runs/poster-study/report.pdf
+viewpress.report.md (companions) (fixed) Follow log -> log:/runs/poster-study/report.md
+viewpress.report.md (companions) (fixed) Pin -> pins poster-study,notes,report.md
+viewpress.report.md (companions) (fixed) Open -> document:/runs/poster-study/report.md
+places pins=poster-study,notes,samples,report.md,grid-0031.png
+place.1 Move Down | Unpin
+place.2 Move Up | Move Down | Unpin
+place.3 Move Up | Move Down | Unpin
+place.4 Move Up | Move Down | Unpin
+place.5 Move Up | Unpin
+placepress.1 Move Down -> pins notes,poster-study,samples,report.md,grid-0031.png
+placepress.2 Move Up -> pins notes,poster-study,samples,report.md,grid-0031.png
+placepress.2 Move Down -> pins poster-study,samples,notes,report.md,grid-0031.png
+placepress.3 Move Up -> pins poster-study,samples,notes,report.md,grid-0031.png
+placepress.3 Move Down -> pins poster-study,notes,report.md,samples,grid-0031.png
+placepress.4 Move Up -> pins poster-study,notes,report.md,samples,grid-0031.png
+placepress.4 Move Down -> pins poster-study,notes,samples,grid-0031.png,report.md
+placepress.5 Move Up -> pins poster-study,notes,samples,grid-0031.png,report.md
+placepress.3 Unpin -> pins poster-study,notes,report.md,grid-0031.png
+placepress.3 Unpin -> pins poster-study,notes,grid-0031.png
+placepress.3 Unpin -> pins poster-study,notes
+# view.all-off
+viewrow.report.md Open
+viewtap.report.md -> document:/runs/poster-study/report.md
+viewpress.report.md Open -> document:/runs/poster-study/report.md
+viewrow.grid-0031.png Open
+viewtap.grid-0031.png -> image:/runs/poster-study/samples/grid-0031.png
+viewpress.grid-0031.png Open -> image:/runs/poster-study/samples/grid-0031.png
+viewrow.train.log Open
+viewtap.train.log -> document:/runs/poster-study/train.log
+viewpress.train.log Open -> document:/runs/poster-study/train.log
+viewrow.weights.bin Open
+viewtap.weights.bin -> document:/runs/poster-study/weights.bin
+viewpress.weights.bin Open -> document:/runs/poster-study/weights.bin
+viewrow.samples Open Folder
+viewtap.samples -> folder:/runs/poster-study/samples
+viewpress.samples Open Folder -> folder:/runs/poster-study/samples
+viewrow./ Open Folder
+viewtap./ -> folder:/
+viewpress./ Open Folder -> folder:/
+viewrow.report.md (companions) Open report.html | Open report.pdf | Open
+viewtap.report.md (companions) -> document:/runs/poster-study/report.md
+viewpress.report.md (companions) Open report.html -> document:/runs/poster-study/report.html
+viewpress.report.md (companions) Open report.pdf -> document:/runs/poster-study/report.pdf
+viewpress.report.md (companions) Open -> document:/runs/poster-study/report.md
+viewrow.report.md (fixed) Open
+viewtap.report.md (fixed) -> document:/runs/poster-study/report.md
+viewpress.report.md (fixed) Open -> document:/runs/poster-study/report.md
+viewrow.grid-0031.png (fixed) Open
+viewtap.grid-0031.png (fixed) -> image:/runs/poster-study/samples/grid-0031.png
+viewpress.grid-0031.png (fixed) Open -> image:/runs/poster-study/samples/grid-0031.png
+viewrow.train.log (fixed) Open
+viewtap.train.log (fixed) -> document:/runs/poster-study/train.log
+viewpress.train.log (fixed) Open -> document:/runs/poster-study/train.log
+viewrow.weights.bin (fixed) Open
+viewtap.weights.bin (fixed) -> document:/runs/poster-study/weights.bin
+viewpress.weights.bin (fixed) Open -> document:/runs/poster-study/weights.bin
+viewrow.samples (fixed) Open Folder
+viewtap.samples (fixed) -> folder:/runs/poster-study/samples
+viewpress.samples (fixed) Open Folder -> folder:/runs/poster-study/samples
+viewrow./ (fixed) Open Folder
+viewtap./ (fixed) -> folder:/
+viewpress./ (fixed) Open Folder -> folder:/
+viewrow.report.md (companions) (fixed) Open report.html | Open report.pdf | Open
+viewtap.report.md (companions) (fixed) -> document:/runs/poster-study/report.md
+viewpress.report.md (companions) (fixed) Open report.html -> document:/runs/poster-study/report.html
+viewpress.report.md (companions) (fixed) Open report.pdf -> document:/runs/poster-study/report.pdf
+viewpress.report.md (companions) (fixed) Open -> document:/runs/poster-study/report.md
+places hidden

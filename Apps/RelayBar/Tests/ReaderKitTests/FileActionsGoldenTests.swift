@@ -2,6 +2,7 @@ import AppKit
 import ReaderCore
 import RemoteFileProtocol
 import SwiftData
+import SwiftUI
 import XCTest
 @testable import ReaderKit
 @testable import ReaderViews
@@ -19,21 +20,48 @@ final class FileActionsGoldenTests: XCTestCase {
 
   func testEveryPlaceOffersTheSameActionsAsRecorded() async throws {
     var lines: [String] = [], findBar: [String] = []
+    // Sections added after the first record, appended so no earlier line moves: see `GoldenSurfaces`.
+    var views: [String] = [], keyEquivalents: [String] = [], added: [String] = []
     for state in LocalState.allCases {
       let store = try await localStore(opening: state != .start)
       try await state.apply(to: store)
       lines += Self.describe(store, state: "local." + state.rawValue)
-      if state == .page { findBar = Self.describeFindBar(store) }
+      views += GoldenSurfaces.describeViews(store, state: "local." + state.rawValue)
+      if LocalState.keyEquivalentStates.contains(state) {
+        keyEquivalents += GoldenSurfaces.describeKeyEquivalents(store, state: "local." + state.rawValue)
+      }
+      if state == .page {
+        findBar = Self.describeFindBar(store)
+        store.revealFind()
+        views += GoldenSurfaces.describeFindBarView(Self.findBarView(store))
+        store.documentRenderer.find.close()
+      }
       await store.shutdown()
     }
-    for state in RemoteState.allCases {
+    for state in RemoteState.allCases + RemoteState.added {
       let store = try await remoteStore()
       try await state.apply(to: store)
-      lines += Self.describe(store, state: "remote." + state.rawValue)
+      if RemoteState.added.contains(state) {
+        added += Self.describe(store, state: "remote." + state.rawValue)
+      } else {
+        lines += Self.describe(store, state: "remote." + state.rawValue)
+      }
+      views += GoldenSurfaces.describeViews(store, state: "remote." + state.rawValue)
+      if state == .folder { keyEquivalents += GoldenSurfaces.describeKeyEquivalents(store, state: "remote.folder") }
       await store.shutdown()
     }
     lines += Self.describeKeys()
     lines += findBar
+    lines += added + views + keyEquivalents
+    let local = try await localStore(opening: true)
+    lines += try await GoldenSurfaces.describeTree(local, label: "local", rows: ["a.png", "data.bin", "sub"])
+    lines += try await GoldenSurfaces.describeDoubleClick(local, label: "local", rows: ["a.png", "notes.md", "sub"])
+    lines += try await GoldenSurfaces.describeWindowKeys(local, files: ["notes.md", "a.png", "clip.mov"])
+    await local.shutdown()
+    let remote = try await remoteStore()
+    lines += try await GoldenSurfaces.describeTree(remote, label: "remote", rows: ["notes.md", "data.bin"])
+    lines += try await GoldenSurfaces.describeDoubleClick(remote, label: "remote", rows: ["notes.md", "data.bin", "sub"])
+    await remote.shutdown()
     let text = lines.joined(separator: "\n") + "\n"
     if ProcessInfo.processInfo.environment["RECORD_FILE_ACTIONS"] == "1" {
       try text.write(to: Self.golden, atomically: true, encoding: .utf8)
@@ -51,6 +79,8 @@ final class FileActionsGoldenTests: XCTestCase {
 
   enum LocalState: String, CaseIterable {
     case start, icons, image, imagePinned, page, video, pdf, other, imageInfo, selecting, iconsTwo, archive, typing, covered, busy
+    /// The states whose menu bar key equivalents are recorded.
+    static let keyEquivalentStates: [Self] = [.image, .page, .typing, .covered, .busy, .selecting]
     @MainActor func apply(to store: LibraryStore) async throws {
       func show(_ name: String) throws {
         store.showFile(try XCTUnwrap(store.visiblePhotos.first { $0.name == name }, name))
@@ -81,6 +111,10 @@ final class FileActionsGoldenTests: XCTestCase {
 
   enum RemoteState: String, CaseIterable {
     case folder, page, other, selecting
+    /// A host's archived files, in Icons mode with the Archive filter: recorded after the first record.
+    case archive
+    static let allCases: [Self] = [.folder, .page, .other, .selecting]
+    static let added: [Self] = [.archive]
     @MainActor func apply(to store: LibraryStore) async throws {
       func show(_ name: String) throws {
         store.showFile(try XCTUnwrap(store.visiblePhotos.first { $0.name == name }, name))
@@ -90,9 +124,13 @@ final class FileActionsGoldenTests: XCTestCase {
       case .page: try show("notes.md")
       case .other: try show("data.bin")
       case .selecting: try show("notes.md"); store.toggleSelectMode(); store.toggleCurrentSelection()
+      case .archive: store.viewMode = .contactSheet; store.filter = .archive
       }
     }
   }
+
+  /// The find bar over a document, as the reader's document view makes it.
+  static func findBarView(_ store: LibraryStore) -> some View { DocumentFindBar(find: store.documentRenderer.find, store: store) }
 
   private func localStore(opening: Bool) async throws -> LibraryStore {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent("FileActionsGolden-\(UUID())")
@@ -109,8 +147,20 @@ final class FileActionsGoldenTests: XCTestCase {
     catalogs.append(model)
     let preferences = root.deletingLastPathComponent().appendingPathComponent("FileActionsGolden-\(UUID()).json")
     addTeardownBlock { try? FileManager.default.removeItem(at: preferences) }
-    let store = LibraryStore(defaults: defaults,
-                             previews: ReaderComposition(preferencesURL: preferences).startingWith(subfolders: false))
+    // Move to Trash moves into a folder of the test's own, so a recorded ⌫ touches nothing outside it and is undone.
+    let trash = root.deletingLastPathComponent().appendingPathComponent("FileActionsGoldenTrash-\(UUID())")
+    try FileManager.default.createDirectory(at: trash, withIntermediateDirectories: true)
+    addTeardownBlock { try? FileManager.default.removeItem(at: trash) }
+    var operations = ReaderLocalFileOperations()
+    operations.trash = { photos, progress in
+      await BatchTrash.move(photos, operation: { source in
+        let destination = trash.appendingPathComponent(UUID().uuidString + "-" + source.lastPathComponent)
+        try FileManager.default.moveItem(at: source, to: destination)
+        return destination
+      }, progress: progress)
+    }
+    let store = LibraryStore(defaults: defaults, previews: ReaderComposition(
+      preferencesURL: preferences, fileFeatures: ReaderFileFeatures(operations: operations)).startingWith(subfolders: false))
     store.panels = Self.refusingPanels
     await store.start(modelContext: model.mainContext)
     guard opening else { return store }

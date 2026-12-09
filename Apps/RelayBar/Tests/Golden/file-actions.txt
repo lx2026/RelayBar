@@ -1517,3 +1517,504 @@ key → viewing=true selecting=true editing=false -> next
 # find bar
 findbar Previous match symbol=chevron.up help=Previous match (⇧⌘G) enabled=canStep
 findbar Next match symbol=chevron.down help=Next match (⌘G) enabled=canStep
+# remote.archive
+menu.File Open Quickly… [⌘o]
+menu.File Open Folder… [⇧⌘o]
+menu.File Add Path…
+menu.File ---
+menu.File Upload… disabled
+menu.File Download Folder… disabled
+menu.File ---
+menu.File Close [⌘w]
+menu.Edit Undo Trash [⌘z] disabled
+menu.Edit Redo Typing [⇧⌘z] disabled hidden
+menu.Edit ---
+menu.Edit Cut [⌘x]
+menu.Edit Copy [⌘c]
+menu.Edit Paste [⌘v]
+menu.Edit Paste and Match Style [⌥⇧⌘v]
+menu.Edit Delete
+menu.Edit Select All [⌘a]
+menu.Edit ---
+menu.Edit Add Comment [⌥⌘m] disabled
+menu.Edit ---
+menu.Edit Find… [⌘f]
+menu.Edit Find Next [⌘g] disabled
+menu.Edit Find Previous [⇧⌘g] disabled
+menu.Edit Search Library… [⇧⌘f]
+menu.View Back [⌘[]
+menu.View Parent Folder [⌘↑]
+menu.View Refresh Folder [⌘r]
+menu.Media Previous File (← in viewer)
+menu.Media Next File (→ in viewer)
+menu.Media ---
+menu.Media Pin and Next (F) disabled
+menu.Media Contact Sheet (G in viewer) disabled
+menu.Media Open Viewer (Return)
+menu.Media Full Screen Viewer [⌃⌘f]
+menu.Media Play (Space in viewer) disabled
+menu.Media ---
+menu.Media Restore Selected Assets disabled
+menu.Media Delete 0 Assets disabled
+menu.Media Export Exact Copy… [⇧⌘e] disabled
+menu.Verification Open Bundled Verification Library
+menu.Verification Light Appearance
+menu.Verification Dark Appearance
+menu.Verification System Appearance
+menu.Verification ---
+menu.Verification Minimum Window
+menu.Verification Default Window
+row.sub Open
+row.sub Download Folder… disabled
+row.sub accessibility Open
+library Open… [⌘o]
+library Parent Folder [⌘↑]
+library Refresh [⌘r]
+library Add Path…
+library ---
+library Upload… disabled
+library Download Folder… disabled
+top none
+# view.local.start
+view top Select style=TextButtonStyle disabled
+# view.local.icons
+view top Select style=TextButtonStyle
+view top symbol=pin style=IconButtonStyle tint=muted help=Pin and next (F) label=Pin this item
+view top symbol=archivebox style=IconButtonStyle tint=muted help=Archive and delete are available for images, videos, Markdown and HTML. label=Archive disabled
+view top symbol=trash style=IconButtonStyle tint=red help=Archive and delete are available for images, videos, Markdown and HTML. label=Move to Trash disabled
+view top menu symbol=ellipsis help=More actions label=More actions
+view more Export Exact Copy… help=Export (⇧⌘E)
+view more Full Screen
+view more Open in Default App
+view more ---
+view more Hide Details
+# view.local.image
+view top symbol=chevron.left style=IconButtonStyle tint=muted help=Previous file (← in viewer) label=Previous file
+view top symbol=chevron.right style=IconButtonStyle tint=muted help=Next file (→ in viewer) label=Next file
+view top symbol=pin style=IconButtonStyle tint=muted help=Pin and next (F) label=Pin this item
+view top symbol=archivebox style=IconButtonStyle tint=muted help=Move selected groups to Archive label=Archive
+view top symbol=trash style=IconButtonStyle tint=red help=Move selected items and companion files to Trash (⌫) label=Move to Trash
+view top menu symbol=ellipsis help=More actions label=More actions
+view more Export Exact Copy… help=Export (⇧⌘E)
+view more Full Screen
+view more Open in Default App
+view more ---
+view more Hide Details
+# view.local.imagePinned
+view top symbol=chevron.left style=IconButtonStyle tint=muted help=Previous file (← in viewer) label=Previous file
+view top symbol=chevron.right style=IconButtonStyle tint=muted help=Next file (→ in viewer) label=Next file
+view top symbol=pin.fill style=IconButtonStyle tint=amber help=Unpin and next (F) label=Unpin this item
+view top symbol=archivebox style=IconButtonStyle tint=muted help=Move selected groups to Archive label=Archive
+view top symbol=trash style=IconButtonStyle tint=red help=Move selected items and companion files to Trash (⌫) label=Move to Trash
+view top menu symbol=ellipsis help=More actions label=More actions
+view more Export Exact Copy… help=Export (⇧⌘E)
+view more Full Screen
+view more Open in Default App
+view more ---
+view more Hide Details
+# view.local.page
+view top symbol=chevron.left style=IconButtonStyle tint=muted help=Previous file (← in viewer) label=Previous file
+view top symbol=chevron.right style=IconButtonStyle tint=muted help=Next file (→ in viewer) label=Next file
+view top symbol=pin style=IconButtonStyle tint=muted help=Pin and next (F) label=Pin this item
+view top symbol=archivebox style=IconButtonStyle tint=muted help=Move selected groups to Archive label=Archive
+view top symbol=trash style=IconButtonStyle tint=red help=Move selected items and companion files to Trash (⌫) label=Move to Trash
+view top menu symbol=ellipsis help=More actions label=More actions
+view more Export Exact Copy… help=Export (⇧⌘E)
+view more Full Screen
+view more Back disabled
+view more Forward disabled
+view more Open in Default App
+view more ---
+view more Hide Details
+# view.find bar
+view findbar symbol=chevron.up help=Previous match (⇧⌘G) label=Previous match disabled
+view findbar symbol=chevron.down help=Next match (⌘G) label=Next match disabled
+view findbar Done
+view findbar ---
+# view.local.video
+view top symbol=chevron.left style=IconButtonStyle tint=muted help=Previous file (← in viewer) label=Previous file
+view top symbol=chevron.right style=IconButtonStyle tint=muted help=Next file (→ in viewer) label=Next file
+view top symbol=pin style=IconButtonStyle tint=muted help=Pin and next (F) label=Pin this item
+view top symbol=archivebox style=IconButtonStyle tint=muted help=Move selected groups to Archive label=Archive
+view top symbol=trash style=IconButtonStyle tint=red help=Move selected items and companion files to Trash (⌫) label=Move to Trash
+view top menu symbol=ellipsis help=More actions label=More actions
+view more Export Exact Copy… help=Export (⇧⌘E)
+view more Full Screen
+view more Open in Default App
+view more ---
+view more Hide Details
+# view.local.pdf
+view top symbol=chevron.left style=IconButtonStyle tint=muted help=Previous file (← in viewer) label=Previous file
+view top symbol=chevron.right style=IconButtonStyle tint=muted help=Next file (→ in viewer) label=Next file
+view top symbol=pin style=IconButtonStyle tint=muted help=Pin and next (F) label=Pin this item
+view top symbol=archivebox style=IconButtonStyle tint=muted help=Archive and delete are available for images, videos, Markdown and HTML. label=Archive disabled
+view top symbol=trash style=IconButtonStyle tint=red help=Archive and delete are available for images, videos, Markdown and HTML. label=Move to Trash disabled
+view top menu symbol=ellipsis help=More actions label=More actions
+view more Export Exact Copy… help=Export (⇧⌘E)
+view more Full Screen
+view more Open in Default App
+view more ---
+view more Hide Details
+# view.local.other
+view top symbol=chevron.left style=IconButtonStyle tint=muted help=Previous file (← in viewer) label=Previous file
+view top symbol=chevron.right style=IconButtonStyle tint=muted help=Next file (→ in viewer) label=Next file
+view top symbol=pin style=IconButtonStyle tint=muted help=Pin and next (F) label=Pin this item
+view top symbol=archivebox style=IconButtonStyle tint=muted help=Archive and delete are available for images, videos, Markdown and HTML. label=Archive disabled
+view top symbol=trash style=IconButtonStyle tint=red help=Archive and delete are available for images, videos, Markdown and HTML. label=Move to Trash disabled
+view top menu symbol=ellipsis help=More actions label=More actions
+view more Export Exact Copy… help=Export (⇧⌘E)
+view more Full Screen
+view more Back disabled
+view more Forward disabled
+view more Open in Default App
+view more ---
+view more Show Details
+# view.local.imageInfo
+view top symbol=chevron.left style=IconButtonStyle tint=muted help=Previous file (← in viewer) label=Previous file
+view top symbol=chevron.right style=IconButtonStyle tint=muted help=Next file (→ in viewer) label=Next file
+view top symbol=pin style=IconButtonStyle tint=muted help=Pin and next (F) label=Pin this item
+view top symbol=archivebox style=IconButtonStyle tint=muted help=Move selected groups to Archive label=Archive
+view top symbol=trash style=IconButtonStyle tint=red help=Move selected items and companion files to Trash (⌫) label=Move to Trash
+view top menu symbol=ellipsis help=More actions label=More actions
+view more Export Exact Copy… help=Export (⇧⌘E)
+view more Full Screen
+view more Open in Default App
+view more ---
+view more Hide Details
+# view.local.selecting
+view top Done style=TextButtonStyle
+view top symbol=checkmark.circle.fill style=IconButtonStyle tint=muted help=Toggle selection (Space) label=Selected
+view top symbol=chevron.left style=IconButtonStyle tint=muted help=Previous file (← in viewer) label=Previous file
+view top symbol=chevron.right style=IconButtonStyle tint=muted help=Next file (→ in viewer) label=Next file
+view top symbol=pin style=IconButtonStyle tint=muted help=Pin and next (F) label=Pin this item
+view top symbol=archivebox style=IconButtonStyle tint=muted help=Move selected groups to Archive label=Archive
+view top symbol=trash style=IconButtonStyle tint=red help=Move selected items and companion files to Trash (⌫) label=Move to Trash 1
+view top menu symbol=ellipsis help=More actions label=More actions
+view more Export Exact Copy… help=Export (⇧⌘E)
+view more Full Screen
+view more Open in Default App
+view more ---
+view more Hide Details
+# view.local.iconsTwo
+view top Select style=TextButtonStyle
+view top symbol=pin style=IconButtonStyle tint=muted help=Pin and next (F) label=Pin this item
+view top symbol=archivebox style=IconButtonStyle tint=muted help=Move selected groups to Archive label=Archive
+view top symbol=trash style=IconButtonStyle tint=red help=Move selected items and companion files to Trash (⌫) label=Move to Trash 2
+view top menu symbol=ellipsis help=More actions label=More actions
+view more Export Exact Copy… help=Export (⇧⌘E) disabled
+view more Full Screen
+view more Open in Default App
+view more ---
+view more Hide Details
+# view.local.archive
+view top Select style=TextButtonStyle disabled
+# view.local.typing
+view top symbol=chevron.left style=IconButtonStyle tint=muted help=Previous file (← in viewer) label=Previous file
+view top symbol=chevron.right style=IconButtonStyle tint=muted help=Next file (→ in viewer) label=Next file
+view top symbol=pin style=IconButtonStyle tint=muted help=Pin and next (F) label=Pin this item
+view top symbol=archivebox style=IconButtonStyle tint=muted help=Move selected groups to Archive label=Archive
+view top symbol=trash style=IconButtonStyle tint=red help=Move selected items and companion files to Trash (⌫) label=Move to Trash
+view top menu symbol=ellipsis help=More actions label=More actions
+view more Export Exact Copy… help=Export (⇧⌘E)
+view more Full Screen
+view more Back disabled
+view more Forward disabled
+view more Open in Default App
+view more ---
+view more Hide Details
+# view.local.covered
+view top symbol=chevron.left style=IconButtonStyle tint=muted help=Previous file (← in viewer) label=Previous file
+view top symbol=chevron.right style=IconButtonStyle tint=muted help=Next file (→ in viewer) label=Next file
+view top symbol=pin style=IconButtonStyle tint=muted help=Pin and next (F) label=Pin this item
+view top symbol=archivebox style=IconButtonStyle tint=muted help=Move selected groups to Archive label=Archive
+view top symbol=trash style=IconButtonStyle tint=red help=Move selected items and companion files to Trash (⌫) label=Move to Trash
+view top menu symbol=ellipsis help=More actions label=More actions
+view more Export Exact Copy… help=Export (⇧⌘E)
+view more Full Screen
+view more Open in Default App
+view more ---
+view more Hide Details
+# view.local.busy
+view top symbol=chevron.left style=IconButtonStyle tint=muted help=Previous file (← in viewer) label=Previous file disabled
+view top symbol=chevron.right style=IconButtonStyle tint=muted help=Next file (→ in viewer) label=Next file disabled
+view top symbol=pin style=IconButtonStyle tint=muted help=Pin and next (F) label=Pin this item disabled
+view top symbol=archivebox style=IconButtonStyle tint=muted help=Move selected groups to Archive label=Archive disabled
+view top symbol=trash style=IconButtonStyle tint=red help=Move selected items and companion files to Trash (⌫) label=Move to Trash disabled
+view top menu symbol=ellipsis help=More actions label=More actions
+view more Export Exact Copy… help=Export (⇧⌘E) disabled
+view more Full Screen disabled
+view more Open in Default App disabled
+view more ---
+view more Hide Details
+# view.remote.folder
+view top symbol=chevron.left style=IconButtonStyle tint=muted help=Previous file (← in viewer) label=Previous file
+view top symbol=chevron.right style=IconButtonStyle tint=muted help=Next file (→ in viewer) label=Next file
+view top symbol=pin style=IconButtonStyle tint=muted help=Pin and next (F) label=Pin this item
+view top symbol=archivebox style=IconButtonStyle tint=muted help=Archive and delete are available for images, videos, Markdown and HTML. label=Archive disabled
+view top symbol=trash style=IconButtonStyle tint=red help=Archive and delete are available for images, videos, Markdown and HTML. label=Delete disabled
+view top menu symbol=ellipsis help=More actions label=More actions
+view more Export Exact Copy… help=Export (⇧⌘E)
+view more Full Screen
+view more Back disabled
+view more Forward disabled
+view more Open in Default App
+view more ---
+view more Show Details
+# view.remote.page
+view top symbol=chevron.left style=IconButtonStyle tint=muted help=Previous file (← in viewer) label=Previous file
+view top symbol=chevron.right style=IconButtonStyle tint=muted help=Next file (→ in viewer) label=Next file
+view top symbol=pin style=IconButtonStyle tint=muted help=Pin and next (F) label=Pin this item
+view top symbol=archivebox style=IconButtonStyle tint=muted help=Move selected groups to Archive label=Archive
+view top symbol=trash style=IconButtonStyle tint=red help=Delete selected items and companion files permanently (⌫) label=Delete
+view top menu symbol=ellipsis help=More actions label=More actions
+view more Export Exact Copy… help=Export (⇧⌘E)
+view more Full Screen
+view more Back disabled
+view more Forward disabled
+view more Open in Default App
+view more ---
+view more Hide Details
+# view.remote.other
+view top symbol=chevron.left style=IconButtonStyle tint=muted help=Previous file (← in viewer) label=Previous file
+view top symbol=chevron.right style=IconButtonStyle tint=muted help=Next file (→ in viewer) label=Next file
+view top symbol=pin style=IconButtonStyle tint=muted help=Pin and next (F) label=Pin this item
+view top symbol=archivebox style=IconButtonStyle tint=muted help=Archive and delete are available for images, videos, Markdown and HTML. label=Archive disabled
+view top symbol=trash style=IconButtonStyle tint=red help=Archive and delete are available for images, videos, Markdown and HTML. label=Delete disabled
+view top menu symbol=ellipsis help=More actions label=More actions
+view more Export Exact Copy… help=Export (⇧⌘E)
+view more Full Screen
+view more Back disabled
+view more Forward disabled
+view more Open in Default App
+view more ---
+view more Show Details
+# view.remote.selecting
+view top Done style=TextButtonStyle
+view top symbol=checkmark.circle.fill style=IconButtonStyle tint=muted help=Toggle selection (Space) label=Selected
+view top symbol=chevron.left style=IconButtonStyle tint=muted help=Previous file (← in viewer) label=Previous file
+view top symbol=chevron.right style=IconButtonStyle tint=muted help=Next file (→ in viewer) label=Next file
+view top symbol=pin style=IconButtonStyle tint=muted help=Pin and next (F) label=Pin this item
+view top symbol=archivebox style=IconButtonStyle tint=muted help=Move selected groups to Archive label=Archive
+view top symbol=trash style=IconButtonStyle tint=red help=Delete selected items and companion files permanently (⌫) label=Delete 1
+view top menu symbol=ellipsis help=More actions label=More actions
+view more Export Exact Copy… help=Export (⇧⌘E)
+view more Full Screen
+view more Back disabled
+view more Forward disabled
+view more Open in Default App
+view more ---
+view more Hide Details
+# view.remote.archive
+view top Select style=TextButtonStyle disabled
+# keyeq.local.image
+keyeq ⌘o -> Open Quickly…
+keyeq ⇧⌘o -> Open Folder…
+keyeq ⌘w -> responder Close
+keyeq ⌘z -> none
+keyeq ⇧⌘z -> none
+keyeq ⌘x -> responder Cut
+keyeq ⌘c -> responder Copy
+keyeq ⌘v -> responder Paste
+keyeq ⌥⇧⌘v -> responder Paste and Match Style
+keyeq ⌘a -> responder Select All
+keyeq ⌥⌘m -> none
+keyeq ⌘f -> Find…
+keyeq ⌘g -> none
+keyeq ⇧⌘g -> none
+keyeq ⇧⌘f -> Search Library…
+keyeq ⌘[ -> Back
+keyeq ⌘↑ -> none
+keyeq ⌘r -> Refresh Folder
+keyeq ⌃⌘f -> Full Screen Viewer
+keyeq ⇧⌘e -> Export Exact Copy…
+# keyeq.local.page
+keyeq ⌘o -> Open Quickly…
+keyeq ⇧⌘o -> Open Folder…
+keyeq ⌘w -> responder Close
+keyeq ⌘z -> none
+keyeq ⇧⌘z -> none
+keyeq ⌘x -> responder Cut
+keyeq ⌘c -> responder Copy
+keyeq ⌘v -> responder Paste
+keyeq ⌥⇧⌘v -> responder Paste and Match Style
+keyeq ⌘a -> responder Select All
+keyeq ⌥⌘m -> none
+keyeq ⌘f -> Find…
+keyeq ⌘g -> none
+keyeq ⇧⌘g -> none
+keyeq ⇧⌘f -> Search Library…
+keyeq ⌘[ -> Back
+keyeq ⌘↑ -> none
+keyeq ⌘r -> Refresh Folder
+keyeq ⌃⌘f -> Full Screen Viewer
+keyeq ⇧⌘e -> Export Exact Copy…
+# keyeq.local.selecting
+keyeq ⌘o -> Open Quickly…
+keyeq ⇧⌘o -> Open Folder…
+keyeq ⌘w -> responder Close
+keyeq ⌘z -> none
+keyeq ⇧⌘z -> none
+keyeq ⌘x -> responder Cut
+keyeq ⌘c -> responder Copy
+keyeq ⌘v -> responder Paste
+keyeq ⌥⇧⌘v -> responder Paste and Match Style
+keyeq ⌘a -> responder Select All
+keyeq ⌥⌘m -> none
+keyeq ⌘f -> Find…
+keyeq ⌘g -> none
+keyeq ⇧⌘g -> none
+keyeq ⇧⌘f -> Search Library…
+keyeq ⌘[ -> Back
+keyeq ⌘↑ -> none
+keyeq ⌘r -> Refresh Folder
+keyeq ⌃⌘f -> Full Screen Viewer
+keyeq ⇧⌘e -> Export Exact Copy…
+# keyeq.local.typing
+keyeq ⌘o -> Open Quickly…
+keyeq ⇧⌘o -> Open Folder…
+keyeq ⌘w -> responder Close
+keyeq ⌘z -> Undo Typing
+keyeq ⇧⌘z -> Redo Typing
+keyeq ⌘x -> responder Cut
+keyeq ⌘c -> responder Copy
+keyeq ⌘v -> responder Paste
+keyeq ⌥⇧⌘v -> responder Paste and Match Style
+keyeq ⌘a -> responder Select All
+keyeq ⌥⌘m -> none
+keyeq ⌘f -> Find…
+keyeq ⌘g -> none
+keyeq ⇧⌘g -> none
+keyeq ⇧⌘f -> Search Library…
+keyeq ⌘[ -> Back
+keyeq ⌘↑ -> none
+keyeq ⌘r -> Refresh Folder
+keyeq ⌃⌘f -> Full Screen Viewer
+keyeq ⇧⌘e -> Export Exact Copy…
+# keyeq.local.covered
+keyeq ⌘o -> Open Quickly…
+keyeq ⇧⌘o -> Open Folder…
+keyeq ⌘w -> responder Close
+keyeq ⌘z -> none
+keyeq ⇧⌘z -> none
+keyeq ⌘x -> responder Cut
+keyeq ⌘c -> responder Copy
+keyeq ⌘v -> responder Paste
+keyeq ⌥⇧⌘v -> responder Paste and Match Style
+keyeq ⌘a -> responder Select All
+keyeq ⌥⌘m -> none
+keyeq ⌘f -> none
+keyeq ⌘g -> none
+keyeq ⇧⌘g -> none
+keyeq ⇧⌘f -> none
+keyeq ⌘[ -> none
+keyeq ⌘↑ -> none
+keyeq ⌘r -> none
+keyeq ⌃⌘f -> none
+keyeq ⇧⌘e -> none
+# keyeq.local.busy
+keyeq ⌘o -> none
+keyeq ⇧⌘o -> none
+keyeq ⌘w -> responder Close
+keyeq ⌘z -> none
+keyeq ⇧⌘z -> none
+keyeq ⌘x -> responder Cut
+keyeq ⌘c -> responder Copy
+keyeq ⌘v -> responder Paste
+keyeq ⌥⇧⌘v -> responder Paste and Match Style
+keyeq ⌘a -> responder Select All
+keyeq ⌥⌘m -> none
+keyeq ⌘f -> Find…
+keyeq ⌘g -> none
+keyeq ⇧⌘g -> none
+keyeq ⇧⌘f -> Search Library…
+keyeq ⌘[ -> none
+keyeq ⌘↑ -> none
+keyeq ⌘r -> none
+keyeq ⌃⌘f -> none
+keyeq ⇧⌘e -> none
+# keyeq.remote.folder
+keyeq ⌘o -> Open Quickly…
+keyeq ⇧⌘o -> Open Folder…
+keyeq ⌘w -> responder Close
+keyeq ⌘z -> none
+keyeq ⇧⌘z -> none
+keyeq ⌘x -> responder Cut
+keyeq ⌘c -> responder Copy
+keyeq ⌘v -> responder Paste
+keyeq ⌥⇧⌘v -> responder Paste and Match Style
+keyeq ⌘a -> responder Select All
+keyeq ⌥⌘m -> none
+keyeq ⌘f -> Find…
+keyeq ⌘g -> none
+keyeq ⇧⌘g -> none
+keyeq ⇧⌘f -> Search Library…
+keyeq ⌘[ -> Back
+keyeq ⌘↑ -> Parent Folder
+keyeq ⌘r -> Refresh Folder
+keyeq ⌃⌘f -> Full Screen Viewer
+keyeq ⇧⌘e -> Export Exact Copy…
+# tree.local
+tree ⌘↓ on a.png -> no change
+tree ⌘↓ on data.bin -> no change
+tree ⌘↓ on sub -> expanded=true
+tree ⌫ on a.png -> shown=b.png row=b.png files 8->7
+tree ⌫ on data.bin -> no change
+tree ⌫ on sub -> no change
+tree ⌦ on a.png -> shown=b.png row=b.png files 8->7
+tree ⌦ on data.bin -> no change
+tree ⌦ on sub -> no change
+tree ⌘⌫ on a.png -> shown=b.png row=b.png files 8->7
+tree ⌘⌫ on data.bin -> no change
+tree ⌘⌫ on sub -> no change
+tree ⌘⌦ on a.png -> shown=b.png row=b.png files 8->7
+tree ⌘⌦ on data.bin -> no change
+tree ⌘⌦ on sub -> no change
+tree ⇧⌫ on a.png -> no change
+tree ⇧⌫ on data.bin -> no change
+tree ⇧⌫ on sub -> no change
+# doubleclick.local
+doubleclick a.png -> nothing shown=a.png
+doubleclick notes.md -> nothing shown=a.png
+doubleclick sub -> nothing shown=a.png
+# window keys
+window ⇧F on notes.md -> taken find=true
+window ⇧F on a.png -> passed no change
+window ⇧F on clip.mov -> passed no change
+window F on notes.md -> taken shown=clip.mov pins 0->1
+window F on a.png -> taken shown=doc.pdf pins 0->1
+window F on clip.mov -> taken shown=b.png pins 0->1
+window → on notes.md -> taken shown=clip.mov
+window → on a.png -> taken shown=doc.pdf
+window → on clip.mov -> taken shown=b.png
+window ← on notes.md -> taken shown=page.html
+window ← on a.png -> taken shown=b.png
+window ← on clip.mov -> taken shown=notes.md
+window Space on notes.md -> passed no change
+window Space on a.png -> passed no change
+window Space on clip.mov -> passed no change
+window ⌫ on notes.md -> taken shown=clip.mov files 8->7
+window ⌫ on a.png -> taken shown=b.png files 8->7
+window ⌫ on clip.mov -> taken shown=b.png files 8->7
+window G on notes.md -> passed no change
+window G on a.png -> passed no change
+window G on clip.mov -> passed no change
+window Escape on notes.md -> passed no change
+window Escape on a.png -> passed no change
+window Escape on clip.mov -> passed no change
+# tree.remote
+tree ⌘↓ on notes.md -> no change
+tree ⌘↓ on data.bin -> no change
+tree ⌫ on notes.md -> shown=data.bin row=data.bin pending deletion 1
+tree ⌫ on data.bin -> no change
+tree ⌦ on notes.md -> shown=data.bin row=data.bin pending deletion 1
+tree ⌦ on data.bin -> no change
+tree ⌘⌫ on notes.md -> shown=data.bin row=data.bin pending deletion 1
+tree ⌘⌫ on data.bin -> no change
+tree ⌘⌦ on notes.md -> shown=data.bin row=data.bin pending deletion 1
+tree ⌘⌦ on data.bin -> no change
+tree ⇧⌫ on notes.md -> no change
+tree ⇧⌫ on data.bin -> no change
+# doubleclick.remote
+doubleclick notes.md -> nothing shown=notes.md
+doubleclick data.bin -> asks file data.bin shown=data.bin
+doubleclick sub -> nothing shown=notes.md
