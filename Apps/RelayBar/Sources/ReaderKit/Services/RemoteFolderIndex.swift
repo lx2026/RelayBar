@@ -51,6 +51,9 @@ import Foundation
   /// Told when another tree of the same host removed files, after this tree's views have been told: its owner leaves
   /// them out of what it took from earlier loads, as the tree that removed them does.
   public var onRemoval: ((Set<PathKey>) -> Void)?
+  /// Every removal from this host, made by this tree or another, as it is made: what a running scan holds from earlier
+  /// loads leaves the files out at once.
+  public let removals = PassthroughSubject<Set<PathKey>, Never>()
 
   public init(source: HostSource, path: String, listings: RemoteListings = RemoteListings(), authorize: @escaping @MainActor () throws -> Void = {},
               rootLoader: Loader? = nil, loader: @escaping Loader) {
@@ -74,6 +77,15 @@ import Foundation
     if value { expanded.insert(path) } else { expanded.remove(path) }
   }
   public func files(at path: String) -> [PhotoItem] { cachedFiles(at: path) ?? [] }
+  /// `files`, however they were kept, without those a person removed after their listing was asked for: the one rule
+  /// every list of this host's files is read through.
+  public func leavingOutRemovals<Item>(_ items: [Item], file: (Item) -> PhotoItem) -> [Item] {
+    listings.leavingOutRemovals(items, source: source.id, file: file)
+  }
+  /// Paths the host named when asked at `asked`, without those removed since.
+  public func leavingOutRemovals<Item>(_ items: [Item], listedAt asked: Date, path: (Item) -> String) -> [Item] {
+    listings.leavingOutRemovals(items, source: source.id, listedAt: asked, path: path)
+  }
   /// The files of the listing cached for `path`: empty for an empty folder, nil when no listing is cached.
   public func cachedFiles(at path: String) -> [PhotoItem]? {
     nodes[path]?.isLoaded == true ? listings.shown(source: source.id, path: path, viewer: viewer)?.files : nil
@@ -117,12 +129,14 @@ import Foundation
     for path in Array(flights.keys) where folders.contains(path) { land(path) }
     listings.remove(paths, source: source.id, by: viewer)
     objectWillChange.send()
+    if !paths.isEmpty { removals.send(paths) }
   }
   /// Another tree of this host removed `paths`: what this tree shows already leaves them out; its owner is told.
   private func removedElsewhere(_ paths: Set<PathKey>) {
     guard !isStopped else { return }
     revision += 1
     objectWillChange.send()
+    removals.send(paths)
     onRemoval?(paths)
   }
   public func cancelAll() {

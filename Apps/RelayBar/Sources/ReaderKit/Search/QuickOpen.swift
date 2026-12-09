@@ -98,7 +98,13 @@ extension LibraryStore {
     let query = SearchMatching.Query(typed)
     let localRoot = rootURL
     let cache = searchState.hostNames.flatMap { $0.grant == remoteFolders?.reviewLibrary?.id ? $0 : nil }
-    let host = cache?.index
+    // The host's names, as every list of its files, are read through the folder index's rule: a file a person removed
+    // after the names were asked for is not offered.
+    let namesPrefix = files.root.isEmpty ? "" : files.root == "/" ? "/" : files.root + "/"
+    let hostFiles = cache.map { cache in
+      (folderIndex?.leavingOutRemovals(Array(zip(cache.files, cache.index.modified)), listedAt: cache.asked) { namesPrefix + $0.0.path })
+        ?? Array(zip(cache.files, cache.index.modified))
+    } ?? []
     let relisted = cache.flatMap { remoteFolders?.listed(since: $0.time) } ?? []
     let recent = recentLibraryKey.flatMap { previews.preferences.store.value.recentFiles[$0] } ?? []
     let history = Dictionary(recent.enumerated().map { ($1, $0) }, uniquingKeysWith: min)
@@ -174,8 +180,8 @@ extension LibraryStore {
                 time: ChangeTracking.modificationDate(of: photo)?.timeIntervalSince1970 ?? -.infinity)
           }
         }
-        if let host, let cache {
-          for (item, modified) in zip(cache.files, host.modified) {
+        if let cache {
+          for (item, modified) in hostFiles {
             try Task.checkCancellation()
             if !relisted.isEmpty && relisted.contains(((prefix + item.path) as NSString).deletingLastPathComponent) { continue }
             add(item.path, name: item.name, prepared: item.prepared, rank: query.flatMap(item.prepared.quickRank), folder: false, time: modified)

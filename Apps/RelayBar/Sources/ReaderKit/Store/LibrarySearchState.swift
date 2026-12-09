@@ -39,7 +39,9 @@ import RemoteHostContracts
 
   /// The library search behind the column's field. Core: every library has it, whatever plugins are on.
   public let search = LibrarySearch()
-  var hostNames: (grant: UUID, time: Date, index: HostNames, files: [QuickName], folders: [QuickName], paths: Set<String>)?
+  /// The names a host's index gave Quick Open, with when they were asked for (`asked`) and the time their freshness is
+  /// counted from (`time`).
+  var hostNames: (grant: UUID, time: Date, asked: Date, index: HostNames, files: [QuickName], folders: [QuickName], paths: Set<String>)?
   @Published public internal(set) var namesRevision = 0
   @Published public internal(set) var namesIssue: String?
   @Published public internal(set) var fetchingNames = false
@@ -93,7 +95,9 @@ import RemoteHostContracts
       }
       count = kinds[host.fileTypeFilter, default: 0]
     }
-    lists: for list in [progress.nameHits, progress.textHits] {
+    // Read through the folder index's one rule, as every list of the library's files is.
+    let index = host.folderIndex
+    lists: for list in [progress.nameHits, progress.textHits].map({ index?.leavingOutRemovals($0) { $0.photo } ?? $0 }) {
       for found in list {
         if !operations.deletionHidden.isEmpty, operations.isHiddenForDeletion(found.photo) { continue }
         let photo = host.displayed(found.photo)
@@ -297,11 +301,12 @@ import RemoteHostContracts
     fetchingNames = true
     namesIssue = nil
     defer { if namesRequest == token { fetchingNames = false } }
+    let asked = Date()
     do {
       let index = try await feature.names(grant)
       let names = try await FileListSearch.offMain { (index.files.map(QuickName.init), index.folders.map(QuickName.init), Set(index.files)) }
       guard !Task.isCancelled, namesRequest == token, host.remoteFolders?.reviewLibrary == grant else { return }
-      hostNames = (grant.id, now, index, names.0, names.1, names.2)
+      hostNames = (grant.id, now, asked, index, names.0, names.1, names.2)
       namesRevision += 1
     } catch {
       if !Task.isCancelled, namesRequest == token { namesIssue = error.localizedDescription }
@@ -333,6 +338,7 @@ import RemoteHostContracts
   var rootName: String { get }
   var rootUnavailable: Bool { get }
   var remoteFolders: RemoteFolderIndex? { get }
+  var folderIndex: (any FolderIndex)? { get }
   var showsOpenChooser: Bool { get }
   var photos: [PhotoItem] { get }
   var selectionID: PhotoItem.ID? { get }

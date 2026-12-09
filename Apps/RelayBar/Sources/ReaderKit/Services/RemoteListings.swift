@@ -67,6 +67,11 @@ public final class RemoteListings: @unchecked Sendable {
   private var asks: [Key: [UUID: Date]] = [:]
   /// A removal forgotten past `maximumRemovals`: no listing of the folder asked before this is shown.
   private var floors: [Key: Date] = [:]
+  /// When the host was asked for each listing kept or handed out, by the listing's id, so a file taken from it is read
+  /// through the same rule wherever it is held. The oldest are forgotten past `maximumListingDates`; a file from a listing
+  /// no longer known counts as listed before every removal.
+  private var listingAsked: [UUID: Date] = [:]
+  static let maximumListingDates = 8_192
   /// Each tree's word that a removal reached its host, by tree. Called on the main actor, where removals are made.
   private var observers: [UUID: (source: String, removed: @MainActor (Set<PathKey>) -> Void)] = [:]
 
@@ -215,7 +220,50 @@ public final class RemoteListings: @unchecked Sendable {
   /// `result`, listed for `source` when asked at `asked`, without the files a person removed after that: what a load
   /// hands its caller, read through the same rule as what a tree shows.
   func leavingOutRemovals(_ result: ScanResult, source: String, askedAt asked: Date) -> ScanResult {
-    lock.withLock { without(removals[source] ?? [:], Listing(result: result, asked: asked, made: asked)) }
+    lock.withLock {
+      noteAsked(result, at: asked)
+      return without(removals[source] ?? [:], Listing(result: result, asked: asked, made: asked))
+    }
+  }
+
+  /// `items` without the files a person removed after the listing each came from was asked for: the one rule every
+  /// list of a host's files is read through, whoever holds it (a window's files, a scan's snapshot, search results).
+  /// A file whose listing is not known counts as listed before every removal.
+  func leavingOutRemovals<Item>(_ items: [Item], source: String, file: (Item) -> PhotoItem) -> [Item] {
+    lock.withLock {
+      guard let removed = removals[source], !removed.isEmpty else { return items }
+      return items.filter { item in
+        let photo = file(item)
+        let asked = photo.remote.flatMap { listingAsked[$0.listingID] } ?? .distantPast
+        return Self.keeps(photo.relativePath, listedAt: asked, removed)
+      }
+    }
+  }
+
+  /// `items`, paths the host named when asked at `asked` (as Quick Open's names of a host), without those removed since.
+  func leavingOutRemovals<Item>(_ items: [Item], source: String, listedAt asked: Date, path: (Item) -> String) -> [Item] {
+    lock.withLock {
+      guard let removed = removals[source], !removed.isEmpty else { return items }
+      return items.filter { Self.keeps(path($0), listedAt: asked, removed) }
+    }
+  }
+
+  /// The rule: a file listed when the host was asked at `asked` stays unless a person removed it after that.
+  private static func keeps(_ path: String, listedAt asked: Date, _ removed: [PathKey: Removal]) -> Bool {
+    removed[path.pathKey].map { $0.date <= asked } ?? true
+  }
+
+  /// Remembers when the listing `result` came from was asked for.
+  private func noteAsked(_ result: ScanResult, at asked: Date) {
+    guard let id = result.files.first(where: { $0.remote != nil })?.remote?.listingID
+            ?? result.photos.first(where: { $0.remote != nil })?.remote?.listingID else { return }
+    if let known = listingAsked[id], known <= asked { return }
+    listingAsked[id] = asked
+    if listingAsked.count > Self.maximumListingDates {
+      for (old, _) in listingAsked.sorted(by: { $0.value < $1.value }).prefix(listingAsked.count - Self.maximumListingDates / 2) {
+        listingAsked.removeValue(forKey: old)
+      }
+    }
   }
 
   /// Forgets every listing. A removal goes too, unless a tree's load of its folder asked before it is still in flight,
@@ -235,6 +283,7 @@ public final class RemoteListings: @unchecked Sendable {
   /// Keeps `listing` as the folder's latest unless a later-asked one is kept, and lets the least recently used
   /// folders no tree shows go past the limits.
   private func keep(_ listing: Listing, key: Key) {
+    noteAsked(listing.result, at: listing.asked)
     if var folder = folders[key] {
       if listing.asked >= folder.newest.asked { folder.newest = listing }
       folder.used = listing.made
@@ -289,7 +338,7 @@ public final class RemoteListings: @unchecked Sendable {
   }
 
   private func without(_ removed: [PathKey: Removal], _ listing: Listing) -> ScanResult {
-    func kept(_ path: String) -> Bool { removed[path.pathKey].map { $0.date <= listing.asked } ?? true }
+    func kept(_ path: String) -> Bool { Self.keeps(path, listedAt: listing.asked, removed) }
     guard !removed.isEmpty else { return listing.result }
     let old = listing.result
     var result = ScanResult(photos: old.photos.filter { kept($0.relativePath) }, rootFolder: old.rootFolder,

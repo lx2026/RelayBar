@@ -56,6 +56,11 @@ public struct FolderIndexCapabilities: Equatable, Sendable {
   func reveal(_ folder: String)
   /// The files of the listing held for the folder: empty for an empty folder, nil when none is held.
   func cachedFiles(at folder: String) -> [PhotoItem]?
+  /// `items` without the files a person removed after the listing each came from was asked for: the one rule every
+  /// list of the library's files is read through. On this Mac nothing is removed behind a listing's back.
+  func leavingOutRemovals<Item>(_ items: [Item], file: (Item) -> PhotoItem) -> [Item]
+  /// Paths named when the library was asked at `asked`, without those removed since.
+  func leavingOutRemovals<Item>(_ items: [Item], listedAt asked: Date, path: (Item) -> String) -> [Item]
   /// Lists the folder, from what is held unless `force`.
   @discardableResult func list(_ folder: String, force: Bool) async throws -> ScanResult
   /// The host's search and comment access for this library, nil on this Mac.
@@ -66,7 +71,13 @@ public struct FolderIndexCapabilities: Equatable, Sendable {
   func shutdown() async
 }
 
+extension FolderIndex {
+  public func leavingOutRemovals(_ files: [PhotoItem]) -> [PhotoItem] { leavingOutRemovals(files) { $0 } }
+}
+
 extension LocalFolderIndex: FolderIndex {
+  public func leavingOutRemovals<Item>(_ items: [Item], file: (Item) -> PhotoItem) -> [Item] { items }
+  public func leavingOutRemovals<Item>(_ items: [Item], listedAt asked: Date, path: (Item) -> String) -> [Item] { items }
   public var place: LibraryPlace { .local(rootID: rootID, root: root) }
   public var capabilities: FolderIndexCapabilities { .local }
   public var rootFolder: String { "" }

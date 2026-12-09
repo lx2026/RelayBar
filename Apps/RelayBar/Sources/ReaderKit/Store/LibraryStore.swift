@@ -51,7 +51,14 @@ public struct RecentFolder: Identifiable, Sendable {
 @MainActor
 public final class LibraryStore: ObservableObject {
   public typealias Scanner = ReaderLibraryFeatures.Scanner
-  @Published public internal(set) var photos: [PhotoItem] = [] { didSet { photoIndexCache = nil; scopeChanged(); searchState.search.filesChanged() } }
+  /// The library's files the window holds. Whatever writes them, a file a person removed after its listing was asked
+  /// for never stays: they are read through the folder index's one rule as they are set.
+  @Published public internal(set) var photos: [PhotoItem] = [] {
+    didSet {
+      if let index = folderIndex { let kept = index.leavingOutRemovals(photos); if kept.count != photos.count { photos = kept } }
+      photoIndexCache = nil; scopeChanged(); searchState.search.filesChanged()
+    }
+  }
   @Published public internal(set) var rootFolder: FolderNode? { didSet { folderNodeCache = nil } }
   @Published public internal(set) var localFolders: LocalFolderIndex?
   @Published public internal(set) var documentRevision = 0

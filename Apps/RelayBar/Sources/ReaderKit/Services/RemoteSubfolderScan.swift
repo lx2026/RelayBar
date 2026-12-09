@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 import PreviewSupport
 
@@ -19,7 +20,15 @@ public enum RemoteSubfolderScan {
     maximumAssets: Int = RemoteFolderIndex.maximumAssets,
     publish: (RemoteScanSnapshot) -> Void) async throws {
     var queue: [(String, Int)] = [(path, 0)], cursor = 0, folders = 0
-    var photos: [PhotoItem] = [], files: [PhotoItem] = [], issues: [String] = [], skipped: [String] = []
+    let found = Found()
+    var issues: [String] = [], skipped: [String] = []
+    // A file a person removes while the scan runs leaves what it found at once: everything found so far came from a
+    // listing asked for before the removal, and a later listing already leaves the file out.
+    let watch = index.removals.sink { paths in
+      found.files.removeAll { paths.contains($0.relativePath.pathKey) }
+      found.photos.removeAll { paths.contains($0.relativePath.pathKey) }
+    }
+    defer { watch.cancel() }
     var lastPublish = ContinuousClock.now
     while cursor < queue.count {
       try Task.checkCancellation()
@@ -30,11 +39,11 @@ public enum RemoteSubfolderScan {
       do {
         let result = try await index.load(current)
         try Task.checkCancellation()
-        let remaining = max(0, maximumAssets - files.count)
+        let remaining = max(0, maximumAssets - found.files.count)
         let admitted = Array(result.files.prefix(remaining)), ids = Set(admitted.map(\.id))
-        files.append(contentsOf: admitted)
-        photos.append(contentsOf: result.photos.filter { ids.contains($0.id) })
-        if result.files.count > remaining || (files.count == maximumAssets && (!result.rootFolder.children.isEmpty || cursor < queue.count)) {
+        found.files.append(contentsOf: admitted)
+        found.photos.append(contentsOf: result.photos.filter { ids.contains($0.id) })
+        if result.files.count > remaining || (found.files.count == maximumAssets && (!result.rootFolder.children.isEmpty || cursor < queue.count)) {
           issues.append("Stopped at \(maximumAssets) files. Choose a smaller folder to continue."); break
         }
         if depth < RemoteFolderIndex.maximumDepth {
@@ -53,11 +62,19 @@ public enum RemoteSubfolderScan {
         if issues.count >= 3 { issues.append("Stopped after three folder errors. Refresh to retry."); break }
       }
       if folders == 1 || lastPublish.duration(to: .now) >= .milliseconds(150) {
-        publish(RemoteScanSnapshot(photos: photos, files: files, folders: folders, issues: issues, finished: false, skipped: skipped))
+        publish(RemoteScanSnapshot(photos: found.photos, files: found.files, folders: folders, issues: issues, finished: false,
+                                   skipped: skipped))
         lastPublish = .now
       }
     }
     try Task.checkCancellation()
-    publish(RemoteScanSnapshot(photos: photos, files: files, folders: folders, issues: issues, finished: true, skipped: skipped))
+    publish(RemoteScanSnapshot(photos: found.photos, files: found.files, folders: folders, issues: issues, finished: true,
+                               skipped: skipped))
+  }
+
+  /// What the scan has found so far, which a removal can shorten between its steps.
+  @MainActor private final class Found {
+    var photos: [PhotoItem] = []
+    var files: [PhotoItem] = []
   }
 }
