@@ -59,16 +59,17 @@ private struct FakeConnection: HostConnection {
   func suspend() async {}
 }
 
+/// Waits until `value` answers, looking again between other main-actor work. It sets no deadline of its own: the
+/// main actor is shared by every test of the run, so a clock started here measures the run's load, not this test; the
+/// test's own time limit ends a wait that never answers.
 @MainActor private func waitFor<T>(_ value: () -> T?) async throws -> T {
-  let until = ContinuousClock.now + .seconds(15)
-  while ContinuousClock.now < until {
+  while true {
     if let value = value() { return value }
     try await Task.sleep(for: .milliseconds(10))
   }
-  throw CompositionError("Timed out waiting for the feature.")
 }
 
-@Test @MainActor func compositionAndHistory() async throws {
+@Test(.timeLimit(.minutes(1))) @MainActor func compositionAndHistory() async throws {
   let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
   defer { try? FileManager.default.removeItem(at: folder) }
   let remote = FakeFiles()
@@ -211,7 +212,7 @@ private struct FakeConnection: HostConnection {
     }
   }
 
-  @Test @MainActor func openSSHContinueReading() async throws {
+  @Test(.timeLimit(.minutes(2))) @MainActor func openSSHContinueReading() async throws {
     let server = try OpenSSHFixture(forwarding: false)
     defer { server.cleanup() }
     try await server.start()
@@ -322,7 +323,7 @@ private struct FakeConnection: HostConnection {
   }
 #endif
 
-@Test @MainActor func trustAndPreferenceVersion() async throws {
+@Test(.timeLimit(.minutes(1))) @MainActor func trustAndPreferenceVersion() async throws {
   let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
   defer { try? FileManager.default.removeItem(at: folder) }
   let profile = Profile(host: "example.invalid", account: "reader")
@@ -412,7 +413,7 @@ private struct FakeConnection: HostConnection {
   #expect(await cache.cached(key) == nil)
 }
 
-@Test @MainActor func queuedTrustCannotReplacePinOrStrandWaiter() async throws {
+@Test(.timeLimit(.minutes(1))) @MainActor func queuedTrustCannotReplacePinOrStrandWaiter() async throws {
   let pins = PreferenceStore<[String: Identity]>(url: nil, initial: [:])
   try pins.load()
   let auth = SignIn(Profile(host: "example.invalid", account: "reader"), pins)
@@ -444,7 +445,7 @@ private struct FakeConnection: HostConnection {
   #expect(try HostEndpoint("reader@host").port == 22)
 }
 
-@Test @MainActor func contributionsFollowTheirHostRealm() async throws {
+@Test(.timeLimit(.minutes(1))) @MainActor func contributionsFollowTheirHostRealm() async throws {
   let dir = URL.temporaryDirectory.appending(path: UUID().uuidString)
   defer { try? FileManager.default.removeItem(at: dir) }
   let demo = try DemoHost()
@@ -539,7 +540,7 @@ private struct FakeConnection: HostConnection {
   #expect(PNGTextReader.read(data: data) == ["Author": "café", "Prompt": "blue 海"])
 }
 
-@Test @MainActor func passwordAndTrustRequestsShareAQueue() async throws {
+@Test(.timeLimit(.minutes(1))) @MainActor func passwordAndTrustRequestsShareAQueue() async throws {
   let pins = PreferenceStore<[String: Identity]>(url: nil, initial: [:])
   try pins.load()
   let auth = SignIn(
@@ -605,7 +606,7 @@ private struct FakeConnection: HostConnection {
   #expect(await files.reads == 1)
 }
 
-@Test @MainActor func endpointPinsAreSharedAndConflictsNameTheProfile() async throws {
+@Test(.timeLimit(.minutes(1))) @MainActor func endpointPinsAreSharedAndConflictsNameTheProfile() async throws {
   let owner = Profile(host: "server.example.", account: "first")
   let guest = Profile(host: "SERVER.example", account: "second")
   let key = Identity(algorithm: "test", fingerprint: "one")

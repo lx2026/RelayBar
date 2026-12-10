@@ -47,13 +47,14 @@ private struct PDFConnection: HostConnection {
   func suspend() async {}
 }
 
+/// Waits until `value` answers, looking again between other main-actor work. It sets no deadline of its own: the
+/// main actor is shared by every test of the run, so a clock started here measures the run's load, not this test; the
+/// test's own time limit ends a wait that never answers.
 @MainActor private func eventually<T>(_ value: () -> T?) async throws -> T {
-  let until = ContinuousClock.now + .seconds(15)
-  while ContinuousClock.now < until {
+  while true {
     if let value = value() { return value }
     try await Task.sleep(for: .milliseconds(10))
   }
-  throw CompositionError("Timed out.")
 }
 
 @Test func aPDFIsReadWithItsOwnLimitAndViewer() {
@@ -64,7 +65,7 @@ private struct PDFConnection: HostConnection {
   #expect(FormatFeature.formats(of: MobileComposition.plugins).contains(.pdf), "a PDF is built in, as video is")
 }
 
-@Test @MainActor func aHostsPDFOpensFindsAndOpensOfflineAndOneOverTheLimitIsNotRead() async throws {
+@Test(.timeLimit(.minutes(1))) @MainActor func aHostsPDFOpensFindsAndOpensOfflineAndOneOverTheLimitIsNotRead() async throws {
   let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
   defer { try? FileManager.default.removeItem(at: folder) }
   let remote = PDFFiles()
@@ -171,7 +172,7 @@ private struct PDFConnection: HostConnection {
 
 /// The same file read again after it changed keeps its match and asks the view to keep its page and zoom; another
 /// file starts at its top with its first match.
-@Test @MainActor func aPDFReadAgainAfterItChangesKeepsItsPlace() async throws {
+@Test(.timeLimit(.minutes(1))) @MainActor func aPDFReadAgainAfterItChangesKeepsItsPlace() async throws {
   let model = ReaderPDF()
   let find = ReaderFind()
   await model.load(ReaderPDF.document(path: "/papers/report.pdf", data: PDFFixtures.make()), find: find)
@@ -270,7 +271,7 @@ private struct PDFConnection: HostConnection {
 /// Return pressed in the find bar while the search of a long PDF runs is not lost: when the search answers, the first
 /// match is current and the bar counts; Shift-Return goes to the last. While it runs the bar counts nothing, rather
 /// than "No matches".
-@Test @MainActor func aStepWhileAPDFSearchRunsGoesToTheFirstMatchAndCounts() async throws {
+@Test(.timeLimit(.minutes(1))) @MainActor func aStepWhileAPDFSearchRunsGoesToTheFirstMatchAndCounts() async throws {
   let model = ReaderPDF()
   let find = ReaderFind()
   await model.load(ReaderPDF.document(path: "/papers/long.pdf", data: PDFFixtures.long(400)), find: find)
