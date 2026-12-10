@@ -40,4 +40,26 @@ final class FieldTypeAheadTests: XCTestCase {
     XCTAssertTrue(typeAhead.take(command) === command)
     XCTAssertFalse(typeAhead.isHolding)
   }
+
+  /// The field is drawn but the page took the focus back, as while the viewer leaves full screen, and the hold's time
+  /// ran out: the letters still go into the field, never to the page.
+  func testLettersReachTheFieldWhenThePageHoldsTheFocusAsTheHoldEnds() async throws {
+    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 300, height: 100), styleMask: [.titled],
+                          backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    let page = NSTextView(frame: NSRect(x: 0, y: 50, width: 100, height: 40))
+    let field = NSTextField(frame: NSRect(x: 20, y: 10, width: 200, height: 24))
+    field.identifier = TypingGuard.findFieldIdentifier
+    window.contentView?.addSubview(page)
+    window.contentView?.addSubview(field)
+    XCTAssertTrue(window.makeFirstResponder(page))
+    let typeAhead = FieldTypeAhead(field: TypingGuard.findFieldIdentifier)
+    typeAhead.limit = 0.05
+    typeAhead.begin(in: window)
+    for letter in "relay" { XCTAssertNil(typeAhead.take(key(String(letter), in: window)), "\(letter) is held") }
+    try await Task.sleep(for: .milliseconds(100))
+    typeAhead.tick()
+    XCTAssertFalse(typeAhead.isHolding)
+    XCTAssertEqual(field.currentEditor()?.string, "relay")
+  }
 }

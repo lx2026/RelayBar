@@ -3,7 +3,8 @@ import AppKit
 /// Letters typed after a command asked for a field and before that field has the focus. ⌘F in the full-screen
 /// viewer leaves full screen and shows the find bar; its field takes the focus only once it is drawn, and letters
 /// typed meanwhile would go to the document and be lost. While held, they are kept and put into the field the moment
-/// it has the focus. A command key or Escape ends the hold; letters still held after `limit` go on as typed.
+/// it has the focus. A command key or Escape ends the hold; letters still held after `limit` go into the field if it is
+/// drawn, focusing it, and otherwise on as typed.
 @MainActor
 public final class FieldTypeAhead {
   public let field: NSUserInterfaceItemIdentifier
@@ -61,6 +62,9 @@ public final class FieldTypeAhead {
 
   private func release() {
     guard let window else { return end() }
+    // A field already drawn takes the letters even when the page took the focus back, as it does while the viewer
+    // leaves full screen; posted on, they would go to the page and be lost.
+    if !fieldFocused(in: window), let drawn = drawnField(in: window.contentView) { window.makeFirstResponder(drawn) }
     let events = held
     held = []
     if fieldFocused(in: window), let editor = window.firstResponder as? NSTextView {
@@ -78,6 +82,12 @@ public final class FieldTypeAhead {
     timer?.invalidate()
     timer = nil
     window = nil
+  }
+
+  private func drawnField(in view: NSView?) -> NSView? {
+    guard let view, !view.isHidden else { return nil }
+    if view is NSTextField, view.identifier == field { return view }
+    return view.subviews.lazy.compactMap { self.drawnField(in: $0) }.first
   }
 
   private func fieldFocused(in window: NSWindow) -> Bool {
