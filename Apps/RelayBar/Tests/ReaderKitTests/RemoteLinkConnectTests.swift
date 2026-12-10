@@ -56,17 +56,10 @@ final class RemoteLinkConnectTests: XCTestCase {
   }
   private struct GatedOffer: Feature {
     @Constant var gate: ListingGate
-    @Offer(RemoteHostServices.Catalog.self) var catalog
-    @Offer(RemoteHostServices.Browsing.self) var browsing
-    @Offer(RemoteHostServices.MediaPreview.self) var previews
-    @Offer(RemoteHostServices.AssetMutation.self) var mutations
-    @Offer(RemoteHostServices.Transfer.self) var transfers
-    @Offer(RemoteHostServices.Review.self) var review
+    @Offer(RemoteHostServices.Host.self) var remote
     @MainActor func run(_ context: FeatureContext) async throws {
       await gate.wait()
-      let host = RemoteHost.doubles()
-      catalog.set(host.catalog); browsing.set(host.browsing); previews.set(host.previews)
-      mutations.set(host.mutations); transfers.set(host.transfers); review.set(host.review)
+      remote.set(HostDoubleSet())
     }
   }
 
@@ -74,17 +67,10 @@ final class RemoteLinkConnectTests: XCTestCase {
   /// step of the start would.
   private struct MinuteOffer: Feature {
     @Constant var clock: ManualClock
-    @Offer(RemoteHostServices.Catalog.self) var catalog
-    @Offer(RemoteHostServices.Browsing.self) var browsing
-    @Offer(RemoteHostServices.MediaPreview.self) var previews
-    @Offer(RemoteHostServices.AssetMutation.self) var mutations
-    @Offer(RemoteHostServices.Transfer.self) var transfers
-    @Offer(RemoteHostServices.Review.self) var review
+    @Offer(RemoteHostServices.Host.self) var remote
     @MainActor func run(_ context: FeatureContext) async throws {
       try await clock.sleep(for: .seconds(60))
-      let host = RemoteHost.doubles()
-      catalog.set(host.catalog); browsing.set(host.browsing); previews.set(host.previews)
-      mutations.set(host.mutations); transfers.set(host.transfers); review.set(host.review)
+      remote.set(HostDoubleSet())
     }
   }
 
@@ -191,7 +177,7 @@ final class RemoteLinkConnectTests: XCTestCase {
   func testASessionArrivingAfterTheUnavailableMessageLoadsTheFoldersWithoutRetry() async throws {
     let source = HostSource(id: String(repeating: "e", count: 64), name: "Late host")
     let location = HostLocation(id: UUID(), source: source, path: "/docs")
-    let offer = HostOffer(RemoteHost.doubles(catalog: CatalogDouble(catalog: { .fixture([source], locations: [location]) })))
+    let offer = HostOffer(HostDoubleSet(catalog: CatalogDouble(catalog: { .fixture([source], locations: [location]) })))
     let composition = ReaderComposition(offer: offer)
     offer.withdraw()
     let store = LibraryStore(defaults: UserDefaults(suiteName: "LateSession.\(UUID())")!, previews: composition)
@@ -212,7 +198,7 @@ final class RemoteLinkConnectTests: XCTestCase {
     let source = HostSource(id: String(repeating: "f", count: 64), name: "Late host")
     let location = HostLocation(id: UUID(), source: source, path: "/docs")
     let entry = HostEntry(name: "a.md", path: "/docs/a.md", directory: false, size: 3, modified: "1")
-    let offer = HostOffer(RemoteHost.doubles(catalog: CatalogDouble(catalog: { .fixture([source], locations: [location]) }),
+    let offer = HostOffer(HostDoubleSet(catalog: CatalogDouble(catalog: { .fixture([source], locations: [location]) }),
                                              browsing: .listing([entry])))
     let composition = ReaderComposition(offer: offer)
     let first = LibraryStore(defaults: UserDefaults(suiteName: "LateFirst.\(UUID())")!, previews: composition)

@@ -162,7 +162,7 @@ private actor ReviewPeer {
   }
 
   nonisolated var host: RemoteHost {
-    RemoteHost.doubles(catalog: CatalogDouble(catalog: {
+    HostDoubleSet(catalog: CatalogDouble(catalog: {
       .fixture([RemoteSearchTests.source], locations: [HostLocation(id: "docs", source: RemoteSearchTests.source, path: "/docs")])
     }), browsing: BrowsingDouble(list: { _, path, openLibrary, _ in await self.list(path, openLibrary) }, stats: { _, paths in await self.stats(paths) }), transfers: TransferDouble(fetch: { _, name, _, directory, _ in
       let file = directory.appendingPathComponent(name)

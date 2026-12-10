@@ -135,22 +135,16 @@ struct ReaderHostFeature: Feature {
 }
 
 /// The reader's session with the broker, present while the reader shows remote folders. Each load is a new session,
-/// so the helper is checked again and libraries start afresh, as when the reader opened one. It is offered as the six
-/// contracts and closed once the reader's features that used it have unloaded.
+/// so the helper is checked again and libraries start afresh, as when the reader opened one. It is offered as the
+/// contract and closed once the reader's features that used it have unloaded.
 struct ReaderHostSessionFeature: Feature {
     @Need(RelayServices.Broker.self) var broker
-    @Offer(RemoteHostServices.Catalog.self) var catalog
-    @Offer(RemoteHostServices.Browsing.self) var browsing
-    @Offer(RemoteHostServices.MediaPreview.self) var previews
-    @Offer(RemoteHostServices.AssetMutation.self) var mutations
-    @Offer(RemoteHostServices.Transfer.self) var transfers
-    @Offer(RemoteHostServices.Review.self) var review
+    @Offer(RemoteHostServices.Host.self) var host
 
     func run(_ context: FeatureContext) async throws {
         let session = broker.openSession()
         try context.effect("reader session") { session.close() }
-        catalog.set(session); browsing.set(session); previews.set(session)
-        mutations.set(session); transfers.set(session); review.set(session)
+        host.set(session)
     }
 }
 

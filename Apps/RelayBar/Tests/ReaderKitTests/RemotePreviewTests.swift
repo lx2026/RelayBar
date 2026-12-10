@@ -119,7 +119,7 @@ private actor PreviewFixture {
   init(failure: String? = nil) { self.failure = failure }
   func change() { version += 1 }
   nonisolated var host: RemoteHost {
-    RemoteHost.doubles(browsing: BrowsingDouble(list: { _, _, _, _ in await self.list() }), previews: PreviewDouble(preview: { _, _, _, fingerprint in try await self.preview(fingerprint) }))
+    HostDoubleSet(browsing: BrowsingDouble(list: { _, _, _, _ in await self.list() }), previews: PreviewDouble(preview: { _, _, _, fingerprint in try await self.preview(fingerprint) }))
   }
   private func list() -> HostListing {
     counts["list", default: 0] += 1

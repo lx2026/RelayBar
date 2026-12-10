@@ -27,7 +27,7 @@ extension RelayRemoteClient: RemoteReviewing {
   }
 
   func names(_ library: RemoteReviewLibrary) async throws -> HostNames {
-    let names = try await call { try await $0.review.names(libraryID: library.id) }
+    let names = try await call { try await $0.names(libraryID: library.id) }
     guard names.files.count <= 20_000, names.folders.count <= 3_000,
           names.files.count == names.modified.count else { throw HostError("Invalid host index.") }
     var seen = Set<String>()
@@ -40,7 +40,7 @@ extension RelayRemoteClient: RemoteReviewing {
   }
 
   func searchLibrary(_ library: RemoteReviewLibrary, query: String) async throws -> SearchProgress {
-    let result = try await call { try await $0.review.search(libraryID: library.id, query: query) }
+    let result = try await call { try await $0.search(libraryID: library.id, query: query) }
     guard result.hits.count <= 200, (0...20000).contains(result.files),
           (0...3000).contains(result.folders), result.matched >= result.hits.count, result.matched <= result.files
     else { throw HostError("Invalid remote search results.") }
@@ -79,7 +79,7 @@ extension RelayRemoteClient: RemoteReviewing {
   }
 
   func searchFiles(_ library: RemoteReviewLibrary) async throws -> HostSearchWalk {
-    let result = try await call { try await $0.review.searchFiles(libraryID: library.id) }
+    let result = try await call { try await $0.searchFiles(libraryID: library.id) }
     let count = result.folders.reduce(0) { $0 + $1.files.count }
     guard count <= 20_000, result.folders.count <= 3_000 else { throw HostError("Invalid remote search files.") }
     let rootID = Self.rootID(library.source.id)
@@ -112,7 +112,7 @@ extension RelayRemoteClient: RemoteReviewing {
   }
 
   func searchRead(_ library: RemoteReviewLibrary, _ reads: [HostSearchRead]) async throws -> [Data?] {
-    let replies = try await call { try await $0.review.searchRead(libraryID: library.id, reads: reads) }
+    let replies = try await call { try await $0.searchRead(libraryID: library.id, reads: reads) }
     guard replies.count == reads.count else { throw HostError("Invalid remote search read.") }
     return try zip(reads, replies).map { read, reply in
       guard let data = reply.data else { return nil }
@@ -123,6 +123,6 @@ extension RelayRemoteClient: RemoteReviewing {
 
   func comments(_ library: RemoteReviewLibrary, path: String, text: String?, expected: String?) async throws -> HostComments {
     let document = (library.path == "/" ? "" : library.path) + "/" + (try DocumentResources.normalized(path))
-    return try await call { try await $0.review.comments(libraryID: library.id, document: document, text: text, expected: expected) }
+    return try await call { try await $0.comments(libraryID: library.id, document: document, text: text, expected: expected) }
   }
 }

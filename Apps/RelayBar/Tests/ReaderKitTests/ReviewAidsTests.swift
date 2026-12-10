@@ -571,7 +571,7 @@ private actor MarkerFixture {
     }, originals: members.map(\.path)))
   }
   nonisolated var host: RemoteHost {
-    RemoteHost.doubles(browsing: BrowsingDouble(list: { _, path, _, _ in await self.listing(path) }), mutations: MutationDouble(archived: { _ in HostArchive(listingID: UUID(), records: await self.records) }))
+    HostDoubleSet(browsing: BrowsingDouble(list: { _, path, _, _ in await self.listing(path) }), mutations: MutationDouble(archived: { _ in HostArchive(listingID: UUID(), records: await self.records) }))
   }
   private func listing(_ path: String) -> HostListing {
     HostListing(id: UUID(), entries: (files[path] ?? [:]).sorted { $0.key < $1.key }.map {

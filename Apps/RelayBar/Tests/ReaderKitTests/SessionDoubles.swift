@@ -44,22 +44,14 @@ final class HostOffer {
 
 private struct HostOfferFeature: Feature {
     @Constant var offer: HostOffer
-    @Offer(RemoteHostServices.Catalog.self) var catalog
-    @Offer(RemoteHostServices.Browsing.self) var browsing
-    @Offer(RemoteHostServices.MediaPreview.self) var previews
-    @Offer(RemoteHostServices.AssetMutation.self) var mutations
-    @Offer(RemoteHostServices.Transfer.self) var transfers
-    @Offer(RemoteHostServices.Review.self) var review
+    @Offer(RemoteHostServices.Host.self) var remote
 
     func run(_ context: FeatureContext) async throws {
         let session = offer.session()
         try context.effect("fixture session") { session.close() }
-        let slots = (catalog, browsing, previews, mutations, transfers, review)
-        offer.withdrawals.append {
-            slots.0.clear(); slots.1.clear(); slots.2.clear(); slots.3.clear(); slots.4.clear(); slots.5.clear()
-        }
-        catalog.set(session.host.catalog); browsing.set(session.host.browsing); previews.set(session.host.previews)
-        mutations.set(session.host.mutations); transfers.set(session.host.transfers); review.set(session.host.review)
+        let remote = remote
+        offer.withdrawals.append { remote.clear() }
+        remote.set(session.host)
     }
 }
 

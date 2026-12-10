@@ -283,6 +283,6 @@ extension LibraryStore {
 
 extension RedrawCountTests {
   static func remoteHost(list: @escaping @Sendable (String, String, Bool, Bool) async throws -> HostListing) -> RemoteHost {
-    RemoteHost.doubles(browsing: BrowsingDouble(list: list))
+    HostDoubleSet(browsing: BrowsingDouble(list: list))
   }
 }

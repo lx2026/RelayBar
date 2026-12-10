@@ -6,7 +6,6 @@ import Composition
     func exportTitle(_ context: FileActionContext) -> String
     func offersExport(_ context: FileActionContext) -> Bool
     func canExport(_ context: FileActionContext) -> Bool
-    func isExporting(_ context: FileActionContext) -> Bool
     func exportHelp(_ context: FileActionContext) -> String?
     func export(_ context: FileActionContext)
 }

@@ -30,7 +30,7 @@ final class PartPictureTests: XCTestCase {
     // Windows other tests of this process left behind; this test must add none.
     let windowsBefore = Set((NSApp?.windows ?? []).map(ObjectIdentifier.init))
     let host = Host(), subfolder = ListingGate(), upload = ListingGate()
-    let client = RelayRemoteClient(kinds: BuiltInKinds.catalog, host: RemoteHost.doubles(browsing: BrowsingDouble(list: { _, path, _, _ in
+    let client = RelayRemoteClient(kinds: BuiltInKinds.catalog, host: HostDoubleSet(browsing: BrowsingDouble(list: { _, path, _, _ in
       if path == "/photos/sub" { await subfolder.wait() }
       return await host.list(path)
     })))

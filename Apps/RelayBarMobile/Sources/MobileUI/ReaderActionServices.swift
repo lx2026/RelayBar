@@ -33,7 +33,6 @@ import SwiftUI
   func exportTitle(_ context: FileActionContext) -> String { "Save to Files" }
   func offersExport(_ context: FileActionContext) -> Bool { true }
   func canExport(_ context: FileActionContext) -> Bool { true }
-  func isExporting(_ context: FileActionContext) -> Bool { false }
   func exportHelp(_ context: FileActionContext) -> String? { nil }
   func export(_ context: FileActionContext) { prepare(false) }
 

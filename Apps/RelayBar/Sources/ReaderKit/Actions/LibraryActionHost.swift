@@ -166,7 +166,6 @@ extension LibraryActionHost: ReaderCore.FileExporting {
     default: store.transfers.canExport
     }
   }
-  public func isExporting(_ context: FileActionContext) -> Bool { store.fileWork.isExporting }
   public func exportHelp(_ context: FileActionContext) -> String? {
     context.placement.role == .viewerMenu ? store.exportHelp : nil
   }

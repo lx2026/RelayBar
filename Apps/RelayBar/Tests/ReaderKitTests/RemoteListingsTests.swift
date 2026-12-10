@@ -202,7 +202,7 @@ extension RemoteListingsTests {
       if await calls.next() > 1 { await gate.wait() }
       return HostListing(id: UUID(), entries: Self.entries(["x.md", "y.md"]))
     })
-    let client = RelayRemoteClient(kinds: BuiltInKinds.catalog, host: RemoteHost.doubles(browsing: browsing, transfers: transfers),
+    let client = RelayRemoteClient(kinds: BuiltInKinds.catalog, host: HostDoubleSet(browsing: browsing, transfers: transfers),
                                    cacheRoot: cacheRoot)
     let tree = RemoteFolderIndex(source: Self.source, path: Self.folder, listings: client.listings) { source, path in
       try await client.list(source: source, path: path)
@@ -309,7 +309,7 @@ extension RemoteListingsTests {
   /// The tree no longer checks a path's spelling itself: a path outside it is still refused, and a path the rules
   /// refuse is still never listed, since the client checks every listing it asks for.
   func testATreeRefusesAPathOutsideItAndTheClientRefusesAnInvalidOne() async throws {
-    let client = RelayRemoteClient(kinds: BuiltInKinds.catalog, host: RemoteHost.doubles(browsing: BrowsingDouble(list: { _, _, _, _ in
+    let client = RelayRemoteClient(kinds: BuiltInKinds.catalog, host: HostDoubleSet(browsing: BrowsingDouble(list: { _, _, _, _ in
       XCTFail("An invalid path reached RelayBar"); return HostListing(id: UUID(), entries: [])
     })))
     let tree = RemoteFolderIndex(source: Self.source, path: "/a", listings: client.listings) { source, path in

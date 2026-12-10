@@ -35,7 +35,7 @@ final class RemoteCallGateTests: XCTestCase {
   }
 
   private func client(_ silent: Silent, clock: ManualClock, uploads: CallCounter = CallCounter()) -> RelayRemoteClient {
-    RelayRemoteClient(kinds: BuiltInKinds.catalog, host: .doubles(
+    RelayRemoteClient(kinds: BuiltInKinds.catalog, host: HostDoubleSet(
       browsing: BrowsingDouble(home: { _ in try await silent.hold("home") },
                                list: { _, path, _, _ in try await silent.hold(path) },
                                stats: { _, _ in try await silent.hold("stats") }),

@@ -23,7 +23,7 @@ private actor LinkFixture {
     func count(_ operation: String) -> Int { requests.filter { $0 == operation }.count }
     nonisolated var host: RemoteHost {
         let source = source
-        return RemoteHost.doubles(catalog: CatalogDouble(catalog: {
+        return HostDoubleSet(catalog: CatalogDouble(catalog: {
             try await self.answer("catalog")
             return .fixture([source])
         }), browsing: BrowsingDouble(list: { _, _, _, _ in
@@ -62,7 +62,7 @@ private final class SessionCalls {
     private(set) lazy var offer = HostOffer(open: { [unowned self] in
         let session = UUID(), source = source
         opened.append(session)
-        return (RemoteHost.doubles(catalog: CatalogDouble(catalog: { [weak self] in
+        return (HostDoubleSet(catalog: CatalogDouble(catalog: { [weak self] in
             await self?.record("catalog")
             return .fixture([source])
         })), { [weak self] in self?.closed.insert(session) })
@@ -78,7 +78,7 @@ final class RemoteCompositionTests: XCTestCase {
             let sourceVideo = Bundle.module.resourceURL!.appendingPathComponent("Fixtures/landscape.mp4")
             let bytes = try Data(contentsOf: sourceVideo)
             let source = HostSource(id: String(repeating: "a", count: 64), name: "Cached read fixture")
-            let offer = HostOffer(RemoteHost.doubles(catalog: CatalogDouble(catalog: { .fixture([source]) }), browsing: BrowsingDouble(list: { _, _, _, _ in
+            let offer = HostOffer(HostDoubleSet(catalog: CatalogDouble(catalog: { .fixture([source]) }), browsing: BrowsingDouble(list: { _, _, _, _ in
                 HostListing(id: UUID(), entries: [HostEntry(name: "video.mp4", path: "/media/video.mp4", directory: false,
                                                                 size: Int64(bytes.count), modified: "1")])
             }), transfers: TransferDouble(fetch: { _, name, _, directory, _ in
@@ -396,7 +396,7 @@ private actor LateReplyFixture {
     private var continuation: CheckedContinuation<Void, Never>?
     var isWaiting: Bool { continuation != nil }
     nonisolated var host: RemoteHost {
-        RemoteHost.doubles(browsing: BrowsingDouble(list: { _, path, _, _ in
+        HostDoubleSet(browsing: BrowsingDouble(list: { _, path, _, _ in
             await self.hold()
             return HostListing(id: UUID(), entries: [HostEntry(name: "late.png", path: path + "/late.png", directory: false, size: 1, modified: "1")])
         }))
@@ -426,7 +426,7 @@ extension RemoteCompositionTests {
     /// When RelayBar says the session is over, the reader says so in RelayBar's words, as the separate reader app did,
     /// not that remote folders are unavailable.
     func testASessionRelayBarEndsIsShownInRelayBarsWords() async throws {
-        let offer = HostOffer(.doubles(catalog: CatalogDouble(catalog: {
+        let offer = HostOffer(HostDoubleSet(catalog: CatalogDouble(catalog: {
             throw HostError("RelayBar is closing.", reason: .ended)
         })))
         let features = ReaderComposition(offer: offer), link = features.link

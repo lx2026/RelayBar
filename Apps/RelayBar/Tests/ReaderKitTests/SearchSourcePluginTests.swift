@@ -126,7 +126,7 @@ private actor SearchTreePeer {
   private let modified: Int64 = 1_700_000_000 * 1_000_000_000
 
   nonisolated var host: RemoteHost {
-    RemoteHost.doubles(
+    HostDoubleSet(
       catalog: CatalogDouble(catalog: { .fixture([RemoteSearchTests.source]) }),
       browsing: BrowsingDouble(list: { _, path, openLibrary, _ in await self.list(path, openLibrary) }),
       review: ReviewDouble(search: { _, _ in try await self.search() }, files: { _ in await self.files() },

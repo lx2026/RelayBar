@@ -24,7 +24,7 @@ final class StoreObservationTests: XCTestCase {
   private func store() async throws -> (LibraryStore, ModelContainer) {
     let host = Host()
     let client = RelayRemoteClient(kinds: BuiltInKinds.catalog,
-                                   host: RemoteHost.doubles(browsing: BrowsingDouble(list: { _, path, _, _ in await host.list(path) })))
+                                   host: HostDoubleSet(browsing: BrowsingDouble(list: { _, path, _, _ in await host.list(path) })))
     let container = try ModelContainer(for: LibraryRootRecord.self, FavoriteRecord.self,
                                        configurations: ModelConfiguration(isStoredInMemoryOnly: true))
     let transfers = FixtureRemoteTransfers(uploading: { _, _, _, _, _ in throw HostError("Fixture upload refused.") })

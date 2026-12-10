@@ -197,7 +197,7 @@ final class StoreBehaviourRecordTests: XCTestCase {
 
   private func hostStore() async throws -> (LibraryStore, BehaviourHost) {
     let host = BehaviourHost()
-    let client = RelayRemoteClient(kinds: BuiltInKinds.catalog, host: RemoteHost.doubles(browsing: BrowsingDouble(list: { _, path, _, _ in
+    let client = RelayRemoteClient(kinds: BuiltInKinds.catalog, host: HostDoubleSet(browsing: BrowsingDouble(list: { _, path, _, _ in
       await host.list(path)
     })))
     let model = try ModelContainer(for: LibraryRootRecord.self, FavoriteRecord.self,

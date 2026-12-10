@@ -206,8 +206,7 @@ final class RemoteFileBroker {
     // MARK: Session
 
     /// One opening of the reader. Its calls are refused once it closes or RelayBar stops.
-    final class Session: RemoteCatalogServing, RemoteBrowsingServing, RemoteMediaPreviewServing,
-                         RemoteAssetMutationServing, RemoteTransferServing, RemoteReviewServing {
+    final class Session: RemoteFilesServing {
         let id = UUID()
         private weak var broker: RemoteFileBroker?
         fileprivate let work = EffectScope()

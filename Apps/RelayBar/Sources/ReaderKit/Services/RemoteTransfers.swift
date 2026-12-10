@@ -39,7 +39,7 @@ extension RelayRemoteClient: RemoteTransferring, RemoteHostServing {
     guard file.isFileURL, RemoteFileRules.validName(file.lastPathComponent),
           RemoteFileRules.validPath(folder) else { throw HostError("Choose one local regular file to upload.") }
     try await transfer(source: source, listed: folder, stale: .staleUpload) { host in
-      try await host.transfers.upload(file, sourceID: source.id, folder: folder, replacing: replacing) {
+      try await host.upload(file, sourceID: source.id, folder: folder, replacing: replacing) {
         progress(RemoteTransferProgress(completed: $0, total: $1))
       }
     }
@@ -51,7 +51,7 @@ extension RelayRemoteClient: RemoteTransferring, RemoteHostServing {
     else { throw HostError("Choose a remote file or folder to download.") }
     let parent = (path as NSString).deletingLastPathComponent
     try await transfer(source: source, listed: directory ? path : (parent.isEmpty ? "/" : parent), stale: .staleDownload) { host in
-      try await host.transfers.download(sourceID: source.id, path: path, directory: directory, to: destination) {
+      try await host.download(sourceID: source.id, path: path, directory: directory, to: destination) {
         progress(RemoteTransferProgress(completed: $0, total: $1))
       }
     }
@@ -73,23 +73,23 @@ extension RelayRemoteClient: RemoteTransferring, RemoteHostServing {
 
   /// RelayBar names the saved host by a digest of how it reaches it, so the source is valid by construction.
   public func addHost(name: String, sshHost: String) async throws -> HostSource {
-    try await call { try await $0.catalog.addHost(name: name, sshHost: sshHost) }
+    try await call { try await $0.addHost(name: name, sshHost: sshHost) }
   }
 
   public func removeHost(_ source: HostSource) async throws {
-    try await call { try await $0.catalog.removeHost(sourceID: source.id) }
+    try await call { try await $0.removeHost(sourceID: source.id) }
   }
 
   public func recordOpen(source: HostSource, path: String) async {
     guard RemoteFileRules.validPath(path) else { return }
-    try? await call { try await $0.catalog.recordOpen(sourceID: source.id, path: path) }
+    try? await call { try await $0.recordOpen(sourceID: source.id, path: path) }
   }
 
   public func removeRecent(_ location: HostLocation) async throws {
-    try await call { try await $0.catalog.removeRecent(id: location.id) }
+    try await call { try await $0.removeRecent(id: location.id) }
   }
 
   public func clearRecents() async throws {
-    try await call { try await $0.catalog.clearRecents() }
+    try await call { try await $0.clearRecents() }
   }
 }

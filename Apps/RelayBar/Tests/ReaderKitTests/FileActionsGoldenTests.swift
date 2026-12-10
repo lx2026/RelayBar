@@ -183,7 +183,7 @@ final class FileActionsGoldenTests: XCTestCase {
 
   private func remoteStore(path: String = "/photos", count: Int = 2) async throws -> LibraryStore {
     let host = GoldenHost()
-    let client = RelayRemoteClient(kinds: BuiltInKinds.catalog, host: RemoteHost.doubles(browsing: BrowsingDouble(list: { _, path, _, _ in await host.list(path) })))
+    let client = RelayRemoteClient(kinds: BuiltInKinds.catalog, host: HostDoubleSet(browsing: BrowsingDouble(list: { _, path, _, _ in await host.list(path) })))
     let store = makeRemoteStore(defaults: UserDefaults(suiteName: "FileActionsGolden.\(UUID())")!,
                                 remoteFolderLoader: { try await client.list(source: $0, path: $1) })
     store.transfers.panels = Self.refusingPanels

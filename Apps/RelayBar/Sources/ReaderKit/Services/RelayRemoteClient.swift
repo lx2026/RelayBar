@@ -99,7 +99,7 @@ public actor RelayRemoteClient: RemoteLibraryServing, RemoteFileReading, RemoteP
   public func catalog() async throws -> HostCatalog {
     // Answered at once from RelayBar's own records, so, as before, it has no deadline.
     // RelayBar's own records: sources named by its digest, paths it checked when it loaded them.
-    try await call(bounded: false) { try await $0.catalog.catalog() }
+    try await call(bounded: false) { try await $0.catalog() }
   }
   public func list(source: HostSource, path: String) async throws -> ScanResult {
     try await list(source: source, path: path, openLibrary: false)
@@ -108,7 +108,7 @@ public actor RelayRemoteClient: RemoteLibraryServing, RemoteFileReading, RemoteP
   /// `source` is one RelayBar named in its catalog, and RelayBar refuses any other; the home folder it answers is the
   /// host's and is checked.
   public func home(_ source: HostSource) async throws -> String {
-    let path = try await call(deadline: listingDeadline) { try await $0.browsing.home(sourceID: source.id) }
+    let path = try await call(deadline: listingDeadline) { try await $0.home(sourceID: source.id) }
     guard RemoteFileRules.validPath(path) else { throw HostError("Invalid home folder response.") }
     return path
   }
@@ -160,7 +160,7 @@ public actor RelayRemoteClient: RemoteLibraryServing, RemoteFileReading, RemoteP
 
   private func listDirectory(source: HostSource, path: String, openLibrary: Bool = false) async throws -> ScanResult {
     let recheck = rechecks.remove(source.id) != nil
-    let listing = try await call(lane: .listings, deadline: listingDeadline) { try await $0.browsing.list(sourceID: source.id, path: path, openLibrary: openLibrary, recheck: recheck) }
+    let listing = try await call(lane: .listings, deadline: listingDeadline) { try await $0.list(sourceID: source.id, path: path, openLibrary: openLibrary, recheck: recheck) }
     let listingID = listing.id, entries = listing.entries
     guard entries.count <= PreviewLimits.entries else { throw HostError("Invalid remote folder response.") }
     let prefix = path == "/" ? "/" : path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
@@ -198,7 +198,7 @@ public actor RelayRemoteClient: RemoteLibraryServing, RemoteFileReading, RemoteP
     guard paths.count <= PreviewLimits.requests, paths.allSatisfy({ RemoteFileRules.validPath($0) && $0.isPath(inside: root) }) else {
       throw HostError("Document resource limit exceeded.")
     }
-    let entries = try await call { try await $0.browsing.documentStats(sourceID: source.id, root: root, paths: paths) }
+    let entries = try await call { try await $0.documentStats(sourceID: source.id, root: root, paths: paths) }
     // At most one entry for each path asked about; callers key the reply by path.
     let asked = Set(paths.map(\.pathKey))
     guard Set(entries.map(\.path.pathKey)).count == entries.count,
@@ -305,7 +305,7 @@ public actor RelayRemoteClient: RemoteLibraryServing, RemoteFileReading, RemoteP
       let report = progress, id = photo.id, total = entry.size
       defer { report(id, nil) }
       let fetched = try await listed(photo, entry: entry) { host, listingID in
-        try await host.transfers.fetch(listingID: listingID, name: entry.name, path: entry.path, into: directory) { done in
+        try await host.fetch(listingID: listingID, name: entry.name, path: entry.path, into: directory) { done in
           report(id, FileTransfer.describe(done, of: total))
         }
       }
@@ -378,7 +378,7 @@ public actor RelayRemoteClient: RemoteLibraryServing, RemoteFileReading, RemoteP
     let cached = await previews.read(key)
     let entry = remote.entry, fingerprint = cached?.fingerprint
     let value = try await listed(photo, entry: entry) { host, listingID in
-      try await host.previews.preview(listingID: listingID, name: entry.name, path: entry.path, pixels: pixels, fingerprint: fingerprint)
+      try await host.preview(listingID: listingID, name: entry.name, path: entry.path, pixels: pixels, fingerprint: fingerprint)
     }
     try Task.checkCancellation()
     let result: HostPreview
@@ -412,7 +412,7 @@ public actor RelayRemoteClient: RemoteLibraryServing, RemoteFileReading, RemoteP
     func send(_ listingID: UUID) async throws -> Result<UUID?, HostError> {
       let root = remote.archiveRoot ?? root
       return try await attempt(change: true) {
-        try await $0.mutations.change(change, sourceID: remote.source.id, root: root, listingID: listingID, name: remote.entry.name,
+        try await $0.change(change, sourceID: remote.source.id, root: root, listingID: listingID, name: remote.entry.name,
                             path: remote.entry.path, recordID: remote.recordID)
       }
     }
@@ -449,7 +449,7 @@ public actor RelayRemoteClient: RemoteLibraryServing, RemoteFileReading, RemoteP
         let batchRoot = chunk.first?.remote?.archiveRoot ?? root
         func send(_ photos: [PhotoItem]) async throws -> Result<[HostDeleteOutcome], HostError> {
           let targets = photos.compactMap { $0.remote.map { HostDeleteTarget(listingID: $0.listingID, path: $0.entry.path, recordID: $0.recordID) } }
-          return try await attempt(change: true) { try await $0.mutations.delete(sourceID: source.id, root: batchRoot, targets: targets) }
+          return try await attempt(change: true) { try await $0.delete(sourceID: source.id, root: batchRoot, targets: targets) }
         }
         let outcomes: [HostDeleteOutcome]
         switch try await send(chunk) {
@@ -489,7 +489,7 @@ public actor RelayRemoteClient: RemoteLibraryServing, RemoteFileReading, RemoteP
     return failures
   }
   public func archivedAssets(source: HostSource, root: String) async throws -> [PhotoItem] {
-    let archive = try await call { try await $0.mutations.archived(sourceID: source.id, root: root) }
+    let archive = try await call { try await $0.archived(sourceID: source.id, root: root) }
     let records = archive.records, listingID = archive.listingID
     guard records.count <= PreviewLimits.entries else { throw HostError("Invalid archive response.") }
     // A record's id is its item's id in the list, and Delete keys members by path: neither may repeat.

@@ -26,14 +26,14 @@ final class TypedRefusalTests: XCTestCase {
   /// RelayBar lets only its refusal across. A call it reports cancelled reaches the reader as the reader's own
   /// cancellation, which it never shows; any other refusal arrives as RelayBar gave it, reason and words.
   func testACancelledCallReachesTheReaderAsItsOwnCancellationAndARefusalKeepsItsReason() async throws {
-    let cancelled = RelayRemoteClient(kinds: BuiltInKinds.catalog, host: .doubles(browsing: BrowsingDouble(home: { _ in
+    let cancelled = RelayRemoteClient(kinds: BuiltInKinds.catalog, host: HostDoubleSet(browsing: BrowsingDouble(home: { _ in
       throw CancellationError()
     })), cacheRoot: scratch.appendingPathComponent("cancelled"))
     do { _ = try await cancelled.home(source); XCTFail("A cancelled call has no answer") }
     catch { XCTAssertTrue(error is CancellationError, "\(error)") }
     await cancelled.shutdown()
 
-    let busy = RelayRemoteClient(kinds: BuiltInKinds.catalog, host: .doubles(browsing: BrowsingDouble(home: { _ in
+    let busy = RelayRemoteClient(kinds: BuiltInKinds.catalog, host: HostDoubleSet(browsing: BrowsingDouble(home: { _ in
       throw HostError("Every lane is in use.", reason: .busy)
     })), cacheRoot: scratch.appendingPathComponent("busy"))
     do { _ = try await busy.home(source); XCTFail("A refused call has no answer") }
@@ -218,7 +218,7 @@ private actor RefusingHost {
   init(refusal: HostError, change: Change = .none) { self.refusal = refusal; self.change = change }
 
   nonisolated var fixture: RemoteHost {
-    RemoteHost.doubles(browsing: BrowsingDouble(list: { _, path, _, _ in await self.list(path) }), previews: PreviewDouble(preview: { _, _, _, _ in try await self.preview() }), mutations: MutationDouble(change: { _, _, _, _ in try await self.mutate() }, delete: { _, targets in try await self.delete(targets) }), transfers: TransferDouble(fetch: { _, name, _, directory, _ in try await self.fetch(name, into: directory) }, upload: { _, _, _ in try await self.transfer() }, download: { _, destination, _ in
+    HostDoubleSet(browsing: BrowsingDouble(list: { _, path, _, _ in await self.list(path) }), previews: PreviewDouble(preview: { _, _, _, _ in try await self.preview() }), mutations: MutationDouble(change: { _, _, _, _ in try await self.mutate() }, delete: { _, targets in try await self.delete(targets) }), transfers: TransferDouble(fetch: { _, name, _, directory, _ in try await self.fetch(name, into: directory) }, upload: { _, _, _ in try await self.transfer() }, download: { _, destination, _ in
         try await self.transfer()
         try Data("copy".utf8).write(to: destination)
       }))

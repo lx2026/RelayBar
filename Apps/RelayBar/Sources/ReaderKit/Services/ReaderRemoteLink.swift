@@ -77,7 +77,7 @@ public final class ReaderRemoteLink: ObservableObject {
         session = UUID()
         let wasConnected = state == .connected
         if hidden { state = .hidden }
-        else if !readerStopping, runtime?.service(RemoteHostServices.Catalog.self) == nil { state = .unavailable(HostError.closing) }
+        else if !readerStopping, runtime?.service(RemoteHostServices.Host.self) == nil { state = .unavailable(HostError.closing) }
         else { state = .idle }
         if wasConnected { didWithdraw?(message) }
     }
@@ -151,18 +151,13 @@ public final class ReaderRemoteLink: ObservableObject {
     public func settle() async { await runtime?.settled() }
 }
 
-/// The session with RelayBar's remote files: the reader's client over RelayBar's six contracts, present while they
+/// The session with RelayBar's remote files: the reader's client over RelayBar's contract, present while they
 /// are. The features that use the client unload before it is shut down.
 struct RemoteSessionFeature: Feature {
     @Constant var link: ReaderRemoteLink
     /// The catalog of the reader's plugins, which decides what each listed file is.
     @Constant var kinds: KindCatalog
-    @Need(RemoteHostServices.Catalog.self) var catalog
-    @Need(RemoteHostServices.Browsing.self) var browsing
-    @Need(RemoteHostServices.MediaPreview.self) var previews
-    @Need(RemoteHostServices.AssetMutation.self) var mutations
-    @Need(RemoteHostServices.Transfer.self) var transfers
-    @Need(RemoteHostServices.Review.self) var review
+    @Need(RemoteHostServices.Host.self) var host
     @Offer(ReaderServices.SessionLibrary.self) var library
     @Offer(ReaderServices.SessionFiles.self) var files
     @Offer(ReaderServices.SessionPreviews.self) var previewing
@@ -175,8 +170,7 @@ struct RemoteSessionFeature: Feature {
     func run(_ context: FeatureContext) async throws {
         let link = link
         let token = Token()
-        let client = RelayRemoteClient(kinds: kinds, host: RemoteHost(catalog: catalog, browsing: browsing, previews: previews,
-                                                         mutations: mutations, transfers: transfers, review: review),
+        let client = RelayRemoteClient(kinds: kinds, host: host,
                                        progress: link.progress,
                                        ended: { @MainActor [weak link] error in link?.sessionRefused(error, session: token.value) })
         try context.effect("relay session", cancel: { link.sessionEnded() }) { await client.shutdown() }

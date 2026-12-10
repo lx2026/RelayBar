@@ -588,7 +588,7 @@ private actor HandoverFixture {
   let files = ["page.html": Data("<h1>Second</h1>".utf8), "secret.txt": Data("second secret".utf8)]
   init(root: URL) { self.root = root }
   nonisolated var host: RemoteHost {
-    RemoteHost.doubles(browsing: BrowsingDouble(list: { _, _, _, _ in await self.listing() }, stats: { _, paths in await self.stats(paths) }), transfers: TransferDouble(fetch: { _, name, _, directory, _ in try await self.fetch(name, into: directory) }))
+    HostDoubleSet(browsing: BrowsingDouble(list: { _, _, _, _ in await self.listing() }, stats: { _, paths in await self.stats(paths) }), transfers: TransferDouble(fetch: { _, name, _, directory, _ in try await self.fetch(name, into: directory) }))
   }
   private func listing() -> HostListing {
     HostListing(id: UUID(), entries: files.keys.sorted().map {
@@ -640,7 +640,7 @@ actor DocumentBrokerFixture {
     HostEntry(name: name, path: "/project/" + name, directory: false, size: Int64(files[name]!.count), modified: "0", fingerprint: name + "-\(name == "data.json" ? version : versions[name, default: 0])")
   }
   nonisolated var host: RemoteHost {
-    RemoteHost.doubles(catalog: CatalogDouble(catalog: {
+    HostDoubleSet(catalog: CatalogDouble(catalog: {
       try await self.online()
       return .fixture([HostSource(id: String(repeating: "d", count: 64), name: "Documents")])
     }), browsing: BrowsingDouble(list: { _, _, _, _ in
