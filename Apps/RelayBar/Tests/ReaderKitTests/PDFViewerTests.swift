@@ -677,6 +677,9 @@ final class PDFViewerTests: XCTestCase {
     window.contentView = host
     window.orderInOffscreen()
     defer { window.orderOut(nil); window.contentView = nil }
+    // PDFKit before macOS 27 sets a wide page a little over a point from where macOS 27 does (17.2 and 19.0 measured
+    // on macOS 15), which nobody could tell apart.
+    let near: CGFloat = if #available(macOS 27, *) { 1 } else { 2 }
     for (name, size) in [("Report.pdf", NSSize(width: 1400, height: 760)), ("Other.pdf", NSSize(width: 1000, height: 700))] {
       window.setContentSize(size)
       store.showFile(try photo(name, in: store))
@@ -687,14 +690,14 @@ final class PDFViewerTests: XCTestCase {
       while ContinuousClock.now < settled {
         host.layoutSubtreeIfNeeded()
         if let view = pdfView(in: host), view.document?.page(at: 0) != nil, let frame = try? pageFrame(0, in: view),
-           abs(frame.minY - 16) <= 1, abs(frame.minX - 20) <= 1, abs(view.columnWidth - frame.maxX - 20) <= 1 { break }
+           abs(frame.minY - 16) <= near, abs(frame.minX - 20) <= near, abs(view.columnWidth - frame.maxX - 20) <= near { break }
         try await Task.sleep(for: .milliseconds(20))
       }
       let view = try XCTUnwrap(pdfView(in: host))
       let first = try pageFrame(0, in: view)
-      XCTAssertEqual(first.minY, 16, accuracy: 1, "\(name): the paper above page 1")
-      XCTAssertEqual(first.minX, 20, accuracy: 1, "\(name): the left side")
-      XCTAssertEqual(view.columnWidth - first.maxX, 20, accuracy: 1, "\(name): the right side")
+      XCTAssertEqual(first.minY, 16, accuracy: near, "\(name): the paper above page 1")
+      XCTAssertEqual(first.minX, 20, accuracy: near, "\(name): the left side")
+      XCTAssertEqual(view.columnWidth - first.maxX, 20, accuracy: near, "\(name): the right side")
     }
   }
 

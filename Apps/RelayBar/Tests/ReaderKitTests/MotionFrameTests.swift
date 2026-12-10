@@ -82,7 +82,12 @@ final class MotionFrameTests: XCTestCase {
     // The spinner's wait never ends here, so a slow decode or render cannot bring the spinner in: what is checked is
     // that the file before stays until the next is ready, however long that takes.
     let spinnerWait = Motion.spinnerWait
-    Motion.spinnerWait = { _ in try await Task.sleep(nanoseconds: .max) }
+    // A stream nothing is sent on ends only when the task is cancelled. Not a sleep of the longest length: the
+    // runtime of macOS 15 returns from one at once.
+    Motion.spinnerWait = { _ in
+      for await _ in AsyncStream<Void>(Void.self, { _ in }) {}
+      try Task.checkCancellation()
+    }
     addTeardownBlock { @MainActor in Motion.spinnerWait = spinnerWait }
     let (store, catalog) = try await openLibrary()
     let host = NSHostingView(rootView: ReaderRootView(store: store, modelContainer: catalog))
