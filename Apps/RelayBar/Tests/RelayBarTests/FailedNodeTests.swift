@@ -21,38 +21,46 @@ final class FailedNodeTests: XCTestCase {
         return fixture
     }
 
+    /// Every declaration with `needs` of every plugin in the list, built-in plugins included by id: its node failed,
+    /// the report says what the declarations state. Each node a plugin runs is failed too.
     func testEachNodeOfEveryPluginFailedIsReportedAsItsDeclarationsSay() async throws {
-        let whole = try await running(RelayBarComposition.plugins)
+        let plugins = RelayBarComposition.plugins
+        let whole = try await running(plugins)
         let composer = whole.app.makePluginComposer()
-        let checks = RelayBarComposition.plugins.compactMap { plugin in
-            plugin.descriptor.map { (plugin, $0, FailedNodeCheck.nodes(in: composer.report(of: $0))) }
-        }
+        let ran = Dictionary(uniqueKeysWithValues: plugins.map { plugin in
+            (plugin.id, plugin.descriptor.map { FailedNodeCheck.nodes(in: composer.report(of: $0)) } ?? [])
+        })
         await whole.close()
-        XCTAssertEqual(checks.count, RelayBarComposition.plugins.descriptors.count)
-        var checked = 0
-        for (plugin, descriptor, nodes) in checks {
-            for node in nodes {
-                let fixture = try await running(RelayBarComposition.plugins.failing(descriptor, node: node))
+        var checked = 0, needsChecked = 0
+        for plugin in plugins {
+            let needs = plugin.declarations.compactMap(\.needs)
+            guard let descriptor = plugin.descriptor else {
+                // A built-in plugin is placed without its declarations, so none of them may need a node.
+                XCTAssertEqual(needs, [], "\(plugin.id) is built in")
+                continue
+            }
+            for node in FailedNodeCheck.nodesToFail(ran: ran[plugin.id] ?? [], of: plugin) {
+                let fixture = try await running(plugins.failing(descriptor, node: node))
                 let report = fixture.app.makePluginComposer().report(of: descriptor)
                 XCTAssertEqual(FailedNodeCheck.differences(report, of: plugin, failedNode: node), [], "\(descriptor.id) \(node)")
                 await fixture.close()
                 checked += 1
+                needsChecked += plugin.declarations.filter { $0.needs == node }.count
             }
         }
-        XCTAssertGreaterThan(checked, checks.count / 2, "most plugins run a node")
+        XCTAssertEqual(needsChecked, plugins.flatMap(\.declarations).filter { $0.needs != nil }.count,
+                       "every declaration with needs is checked")
+        XCTAssertGreaterThan(checked, plugins.descriptors.count / 2, "most plugins run a node")
     }
 
-    /// Each plugin that declares something has its own test file, named by its id, with what the app does while its
-    /// node is down: the reader's in `ReaderKitTests/Plugins`, RelayBar's own in `RelayBarTests/Plugins`. A file for a
-    /// plugin that is not in the list, or that declares nothing, fails too.
-    func testEveryPluginThatDeclaresSomethingHasItsOwnTestFile() {
+    /// A plugin that states what the app does for a person without its node has its own test file, named by its id,
+    /// which names that declaration and asserts something: the reader's in `ReaderKitTests/Plugins`, RelayBar's own in
+    /// `RelayBarTests/Plugins`. A file for a plugin that is not in the list, or that asserts nothing, fails too.
+    func testEveryPluginThatStatesWhatHoldsWithoutItsNodeHasItsOwnTestFile() {
         let tests = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-        func declaring(_ plugins: [Plugin]) -> Set<String> {
-            Set(plugins.filter { !$0.declarations.isEmpty }.compactMap(\.descriptor?.id))
-        }
         let reader = ReaderPlugins.mounted
         let own = RelayBarComposition.plugins.filter { plugin in !reader.contains { $0.id == plugin.id } }
-        XCTAssertEqual(FailedNodeCheck.ownTestFiles(in: tests.appendingPathComponent("ReaderKitTests/Plugins")), declaring(reader))
-        XCTAssertEqual(FailedNodeCheck.ownTestFiles(in: tests.appendingPathComponent("RelayBarTests/Plugins")), declaring(own))
+        XCTAssertEqual(FailedNodeCheck.ownTestFileProblems(in: tests.appendingPathComponent("ReaderKitTests/Plugins"), plugins: reader), [])
+        XCTAssertEqual(FailedNodeCheck.ownTestFileProblems(in: tests.appendingPathComponent("RelayBarTests/Plugins"), plugins: own), [])
     }
 }

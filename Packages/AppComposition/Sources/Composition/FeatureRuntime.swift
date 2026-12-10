@@ -179,6 +179,10 @@ public final class FeatureRuntime: ObservableObject {
     /// Mounted subtrees by the full id of the node they hang from ("" for the root), with the handle that owns each.
     private var mounted: [String: (owner: SubtreeMount, nodes: [FeatureNode])] = [:]
     private var scheduled = false
+    /// The plugins the app's check refused at launch, by id, with the reason: refused wherever they are placed.
+    private var refusedPlugins: [String: String] = [:]
+    /// The refusals already written to `diagnostics`, so planning again does not repeat one.
+    private var noted: Set<String> = []
     private var waiters: [CheckedContinuation<Void, Never>] = []
     private var passWaiters: [CheckedContinuation<Void, Never>] = []
 
@@ -224,8 +228,14 @@ public final class FeatureRuntime: ObservableObject {
                 return node
             }
         }
-        let whole = graft(tree, parent: nil) + tagged(mounts[""]?.nodes ?? [], "")
-        let layout = PluginLayout(whole)
+        let grafted = graft(tree, parent: nil) + tagged(mounts[""]?.nodes ?? [], "")
+        // A plugin refused where it is placed: everywhere when the app's check found it faulty at launch
+        // (`refusePlugins`), or in one place where a need names a node it does not bring there. It is refused by
+        // itself: its nodes there give way to one node that fails with the reason, so its row on the Plugins screens
+        // reads Failed with it, and every other plugin, the tree and the change that planned it go on.
+        var refusedHere: [String: String] = [:]
+        var whole = Self.refusing(grafted, everywhere: refusedPlugins, here: refusedHere)
+        var layout = PluginLayout(whole)
 
         var nextPlans: [String: Plan] = [:], nextOrder: [String] = []
         // What each plugin brings and what its declarations need, per realm, whether it is on or off there: each node a
@@ -242,10 +252,12 @@ public final class FeatureRuntime: ObservableObject {
             for node in nodes {
                 if let (plugin, _) = node.pluginKind {
                     let key = PluginLayout.key(plugin.id, realm)
-                    var entry = brought[key] ?? (plugin, realm, [], [])
-                    entry.ids.formUnion(members(node.children.filter { $0.role == .member }))
-                    entry.needs += node.pluginDeclarations.filter { $0.needs != nil }
-                    brought[key] = entry
+                    if refusedPlugins[plugin.id] == nil, refusedHere[key] == nil {
+                        var entry = brought[key] ?? (plugin, realm, [], [])
+                        entry.ids.formUnion(members(node.children.filter { $0.role == .member }))
+                        entry.needs += node.pluginDeclarations.filter { $0.needs != nil }
+                        brought[key] = entry
+                    }
                     let active = layout.isActive(plugin, in: realm)
                     for child in node.children where (child.role == .member) == active {
                         let mark: (plugin: String?, fallbackOf: String?) =
@@ -272,13 +284,21 @@ public final class FeatureRuntime: ObservableObject {
                           stamp: stamp, mount: plan.mount, depth: depth + 1)
             }
         }
-        try visit(whole, parent: nil, isolation: [], realm: nil, stamp: (nil, nil), mount: nil, depth: 0)
-        for entry in brought.values.sorted(by: { ($0.realm ?? "", $0.plugin.id) < ($1.realm ?? "", $1.plugin.id) }) {
-            for declaration in entry.needs where !entry.ids.isEmpty && !entry.ids.contains(declaration.needs ?? "") {
-                throw CompositionError("Plugin “\(entry.plugin.title)” is refused: “\(declaration.text)” needs its node "
-                    + "“\(declaration.needs ?? "")”, which it does not bring "
-                    + (entry.realm.map { "in \($0)" } ?? "at the app's root") + ".")
+        while true {
+            try visit(whole, parent: nil, isolation: [], realm: nil, stamp: (nil, nil), mount: nil, depth: 0)
+            var found = false
+            for entry in brought.values.sorted(by: { ($0.realm ?? "", $0.plugin.id) < ($1.realm ?? "", $1.plugin.id) }) {
+                guard let declaration = entry.needs.first(where: { !entry.ids.isEmpty && !entry.ids.contains($0.needs ?? "") })
+                else { continue }
+                refusedHere[PluginLayout.key(entry.plugin.id, entry.realm)] = Self.unbrought(declaration, realm: entry.realm)
+                found = true
             }
+            guard found else { break }
+            // Plan again with each plugin found faulty refused where it was found; each pass refuses at least one more,
+            // so this ends.
+            whole = Self.refusing(grafted, everywhere: refusedPlugins, here: refusedHere)
+            layout = PluginLayout(whole)
+            nextPlans = [:]; nextOrder = []; brought = [:]
         }
 
         var nextProviders: [SlotID: String] = [:]
@@ -312,6 +332,9 @@ public final class FeatureRuntime: ObservableObject {
         }
 
         plans = nextPlans; order = nextOrder; providers = nextProviders
+        for (key, reason) in refusedHere.sorted(by: { $0.key < $1.key }) where !noted.contains(key + reason) {
+            noted.insert(key + reason); note("Plugin \(key) is refused: \(reason)")
+        }
         positions = Dictionary(uniqueKeysWithValues: order.enumerated().map { ($1, $0) })
         let nextPlacements = layout.placements
         if nextPlacements != placements { placements = nextPlacements }
@@ -321,6 +344,55 @@ public final class FeatureRuntime: ObservableObject {
     }
 
     public func set(@FeatureTreeBuilder _ tree: () -> [FeatureNode]) throws { try set(tree()) }
+
+    /// Refuses each plugin in `refusals` (an id with its reason, as `[Plugin].refusals(at:)` finds them) wherever a tree
+    /// places it, from the tree in force on: its nodes give way to one that fails with the reason, and nothing else
+    /// changes. Each app calls it once, at launch, before it sets its first tree.
+    public func refusePlugins(_ refusals: [String: String]) throws {
+        refusedPlugins = refusals
+        for (id, reason) in refusals.sorted(by: { $0.key < $1.key }) where !noted.contains(id + reason) {
+            noted.insert(id + reason); note("Plugin \(id) is refused: \(reason)")
+        }
+        try plan(ownerTree, mounted)
+    }
+
+    /// Why a plugin is refused in a place where `declaration` needs a node it does not bring there.
+    static func unbrought(_ declaration: PluginDeclaration, realm: String?) -> String {
+        "“\(declaration.text)” needs the plugin's node “\(declaration.needs ?? "")”, which it does not bring "
+            + (realm.map { "in \($0)" } ?? "at the app's root") + "."
+    }
+
+    /// `tree` with each plugin refused everywhere (`everywhere`, by id) or in one place (`here`, by plugin and realm)
+    /// placed as a failing node in its nodes' stead: one per parent, named for the plugin, so its row says why. Its
+    /// declarations stay placed, and what needs its nodes reads as not working. A plugin refused everywhere fails
+    /// wherever it is placed, also where it brings no node at the moment (a setting off), so its row says why from
+    /// launch; one refused in one place is refused only where it brings nodes.
+    static func refusing(_ tree: [FeatureNode], everywhere: [String: String], here: [String: String]) -> [FeatureNode] {
+        guard !everywhere.isEmpty || !here.isEmpty else { return tree }
+        func walk(_ nodes: [FeatureNode], parent: String?, realm: String?) -> [FeatureNode] {
+            var given = Set<String>()
+            return nodes.map { node in
+                var node = node
+                if let (plugin, _) = node.pluginKind {
+                    let reason = everywhere[plugin.id] ?? here[PluginLayout.key(plugin.id, realm)]
+                    if let reason, everywhere[plugin.id] != nil || node.children.contains(where: { $0.role == .member }) {
+                        let id = "refused." + plugin.id.replacingOccurrences(of: "/", with: ".")
+                        var failing = FeatureNode(id) { FailingFeature(reason: reason) }
+                        failing.role = .member
+                        node.children = (given.insert(id).inserted ? [failing] : [])
+                            + node.children.filter { $0.role == .fallback }
+                    } else {
+                        node.children = walk(node.children, parent: parent, realm: realm)
+                    }
+                    return node
+                }
+                let id = parent.map { "\($0)/\(node.id)" } ?? node.id
+                node.children = walk(node.children, parent: id, realm: node.isRealm ? id : realm)
+                return node
+            }
+        }
+        return walk(tree, parent: nil, realm: nil)
+    }
 
     /// Gives a failed feature another attempt without waiting for its inputs to change.
     public func retry(_ id: String) {
@@ -411,7 +483,17 @@ public final class FeatureRuntime: ObservableObject {
     /// `outsideReads`, counting only what code in a module other than `excluded` asked for: a check passes its own
     /// test module so that nothing a test or its helpers asked for on the app's behalf counts as the app reading it.
     public func outsideReads(byModulesOtherThan excluded: Set<String>) -> Set<OutsideRead> {
-        Set(outsideSlots.filter { !$0.value.modules.subtracting(excluded).isEmpty }.flatMap { slot, read -> [OutsideRead] in
+        reads { !$0.subtracting(excluded).isEmpty }
+    }
+
+    /// `outsideReads`, counting only what code in one of `modules` asked for: a check passes the modules its app ships,
+    /// so a read made by a gallery, a preview or a test, which the app does not ship, is not the app reading.
+    public func outsideReads(byModules modules: Set<String>) -> Set<OutsideRead> {
+        reads { !$0.isDisjoint(with: modules) }
+    }
+
+    private func reads(by counts: (Set<String>) -> Bool) -> Set<OutsideRead> {
+        Set(outsideSlots.filter { counts($0.value.modules) }.flatMap { slot, read -> [OutsideRead] in
             read.contribution
                 ? visible(slot, inherits: read.inherits).map { OutsideRead(provider: $0.owner, service: read.name) }
                 : table[slot].map { [OutsideRead(provider: $0.owner, service: read.name)] } ?? []

@@ -8,6 +8,9 @@
   import HouseStyle
   import ImageIO
   import MobileCore
+  // The gallery draws the app's own screens, so it reads MobileUI's internals; it is a debug tool, run with
+  // `swift run ScreenGallery`, and no app target links it.
+  @testable import MobileUI
   import SwiftUI
   import UniformTypeIdentifiers
 

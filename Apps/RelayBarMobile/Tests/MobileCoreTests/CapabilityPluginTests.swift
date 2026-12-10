@@ -1,8 +1,10 @@
+import AppKit
 import Composition
 import CompositionFixtures
 import CompositionUI
 import Foundation
 import ReaderCore
+import SwiftUI
 import Testing
 
 @testable import MobileCore
@@ -127,7 +129,7 @@ enum SampleCapabilityPlugin {
   // Behaviour reads the same catalog: the host saves data, the thumbnail limit on a costly network is nil.
   #expect(core.catalog(for: profile).savesData)
   #expect(core.runtime.declarations(in: profile.realm).plugins(declaring: MobileDeclarations.SavesData.self).map(\.id) == [SampleCapabilityPlugin.descriptor.id])
-  core.transferPolicy.costly = true
+  core.transferPolicy.receive(expensive: true, constrained: false, moved: true)
   #expect(workspace(core, profile).thumbnailLimit == 0)
   await core.runtime.shutdown()
 }
@@ -159,12 +161,12 @@ enum SampleCapabilityPlugin {
 @Test(.timeLimit(.minutes(1))) @MainActor func theThumbnailLimitFollowsDataSaverFromTheFirstPaint() async throws {
   let (core, profile, directory) = try await composition(adding: [])
   defer { try? FileManager.default.removeItem(at: directory) }
-  core.transferPolicy.costly = true
+  core.transferPolicy.receive(expensive: true, constrained: false, moved: true)
   #expect(core.runtime.service(ThumbnailLimit.self, realm: profile.realm) == nil, "Data Saver's node has not loaded")
   #expect(workspace(core, profile).thumbnailLimit == 0)
   try core.profiles.update { $0.set(dataSaverPlugin, for: profile.id, enabled: false) }
   #expect(workspace(core, profile).thumbnailLimit == DocumentCache.thumbnailSourceLimit)
-  core.transferPolicy.costly = false
+  core.transferPolicy.receive(expensive: false, constrained: false, moved: true)
   try core.profiles.update { $0.set(dataSaverPlugin, for: profile.id, enabled: true) }
   #expect(workspace(core, profile).thumbnailLimit == DocumentCache.thumbnailSourceLimit)
   await core.runtime.shutdown()
@@ -191,13 +193,19 @@ private func productionFilesNaming(_ names: [String]) throws -> [String] {
     for plugin in MobileComposition.plugins.descriptors { value.plugins.set(plugin, enabled: true) }
   }
   try await show(core, profile)
-  // The host's screens read what the plugins offer as a person opens them: the workspace, a folder, a document, and
-  // a website on another machine, which asks before it loads anything.
-  let workspace = workspace(core, profile)
-  _ = workspace.resolvers
-  _ = workspace.pins
-  _ = workspace.folder("/")
-  _ = workspace.reader("/notes.md")
+  // The host's screens read what the plugins offer as a person opens them, drawn off screen: the workspace's home, a
+  // folder, a document and the location field it opens; and a website on another machine, which asks before it loads
+  // anything. Only what the app's own modules read counts (`OfferReaders`): the gallery and the tests are not the app.
+  for route in [nil, Route.folder("/"), Route.document("/notes.md")] {
+    draw(
+      HostWorkspace(
+        core: core, profile: profile, profiles: core.profiles, initialRoute: route, choose: { _ in },
+        resume: { _, _ in }, add: { _ in }, settings: {}, hosts: {}, questions: ActionQuestions()))
+    await core.runtime.settled()
+  }
+  draw(
+    GoPage(
+      workspace: workspace(core, profile), fromHome: true, hosts: core.profiles.value.hosts, states: core.states.values))
   let browser = ServiceBrowser()
   let address = try #require(ServiceAddress.external("http://dashboard:6006/", profile: profile))
   await browser.start(
@@ -206,7 +214,35 @@ private func productionFilesNaming(_ names: [String]) throws -> [String] {
   browser.stop()
   let offers = OfferReaders.offers(core.composer)
   #expect(!offers.isEmpty)
-  let unread = OfferReaders.unread(offers, runtime: core.runtime)
+  let unread = OfferReaders.unread(offers, runtime: core.runtime, appModules: shippedModules)
   #expect(unread == [], "\(unread)")
   await core.runtime.shutdown()
+}
+
+/// Draws `screen` off screen at phone size, as a person would see it, and lets its first tasks start.
+@MainActor private func draw(_ screen: some View) {
+  let size = NSSize(width: 390, height: 844)
+  let host = NSHostingView(rootView: NavigationStack { screen })
+  let window = QuietWindow(size: size)
+  window.contentView = host
+  host.frame = NSRect(origin: .zero, size: size)
+  host.layoutSubtreeIfNeeded()
+  host.display()
+  window.contentView = nil
+}
+
+/// The modules the mobile app ships: the libraries its app target links. Only their reads count as the app's
+/// (`theShippedModulesLinkNoTestSupport` holds the list to the package).
+let shippedModules: Set<String> = ["MobileCore", "MobileUI"]
+
+/// What the app target links is MobileUI, which links MobileCore: those are the modules it ships, and neither links
+/// nor imports test support; the gallery that draws screens from fixtures is a target of its own.
+@Test func theShippedModulesLinkNoTestSupport() throws {
+  let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+  let manifest = try String(contentsOf: root.appendingPathComponent("Package.swift"), encoding: .utf8)
+  let project = try String(contentsOf: root.appendingPathComponent("RelayBarMobile.xcodeproj/project.pbxproj"), encoding: .utf8)
+  #expect(ShippedModules.linkedProducts(inProject: project) == ["MobileUI"])
+  #expect(ShippedModules.declaration(of: "MobileUI", inManifest: manifest)?.contains("\"MobileCore\"") == true)
+  #expect(ShippedModules.problems(shippedModules, manifest: manifest, sources: root.appendingPathComponent("Sources")) == [])
+  #expect(ShippedModules.declaration(of: "MobileGallery", inManifest: manifest)?.contains("CompositionFixtures") == true)
 }

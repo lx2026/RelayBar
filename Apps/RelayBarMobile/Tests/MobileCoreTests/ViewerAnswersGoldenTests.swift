@@ -7,6 +7,7 @@ import Testing
 
 @testable import MobileCore
 @testable import MobileUI
+@testable import MobileGallery
 
 /// Every answer the mobile reader gives about a file because of its kind, recorded once before the kinds became open
 /// identifiers a plugin declares (Task 120, item 5) and compared with the live answers on every run since. A file of

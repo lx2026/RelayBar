@@ -32,6 +32,10 @@ final class OfferReadersTests: XCTestCase {
         let composer = fixture.app.makePluginComposer()
         let offers = OfferReaders.offers(composer)
         XCTAssertFalse(offers.isEmpty)
-        XCTAssertEqual(OfferReaders.unread(offers, runtime: fixture.app.runtime), [])
+        XCTAssertEqual(OfferReaders.unread(offers, runtime: fixture.app.runtime, appModules: shippedModules), [])
     }
 }
+
+/// The modules RelayBar ships: its app target and the libraries it links. Only their reads count as the app's
+/// (`PackageTargetTests` holds the list to the package).
+let shippedModules: Set<String> = ["RelayBar", "ReaderKit", "ReaderViews", "RemoteHostContracts"]

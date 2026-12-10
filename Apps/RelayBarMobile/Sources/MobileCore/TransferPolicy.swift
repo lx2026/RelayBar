@@ -8,21 +8,26 @@ import Network
   private let monitor = NWPathMonitor()
   let changes = PassthroughSubject<Void, Never>()
   private var previous: NWPath?
-  /// Set by the path monitor; tests set it to stand for a costly network.
-  @Published package internal(set) var costly = false
+  /// Set only through `receive`, the monitor's input.
+  @Published package private(set) var costly = false
   init() {
     monitor.pathUpdateHandler = { [weak self] path in
-      let costly = Self.restrict(
-        enabled: true, expensive: path.isExpensive, constrained: path.isConstrained)
+      let expensive = path.isExpensive
+      let constrained = path.isConstrained
       Task { @MainActor in
         guard let self else { return }
-        self.costly = costly
         let old = self.previous
         self.previous = path
-        if let old, old != path { self.changes.send() }
+        self.receive(expensive: expensive, constrained: constrained, moved: old != nil && old != path)
       }
     }
     monitor.start(queue: DispatchQueue(label: "reader.path"))
+  }
+  /// The monitor's input: what one path update says. The system's monitor calls it on each update; tests call it to
+  /// stand for a network update.
+  package func receive(expensive: Bool, constrained: Bool, moved: Bool) {
+    costly = Self.restrict(enabled: true, expensive: expensive, constrained: constrained)
+    if moved { changes.send() }
   }
   deinit { monitor.cancel() }
   nonisolated static func restrict(enabled: Bool, expensive: Bool, constrained: Bool) -> Bool {

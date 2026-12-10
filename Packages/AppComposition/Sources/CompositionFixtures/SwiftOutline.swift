@@ -16,6 +16,8 @@ public struct SwiftOutline {
         public let parents: [String]
         /// The types it sits in, outermost first.
         public let holders: [String]
+        /// Its name with the types it sits in, as a scan's key names it (`FileView.place`).
+        public var place: String { (holders + [name]).joined(separator: ".") }
     }
 
     /// One string literal: its contents (interpolations included as written) and where it starts.
@@ -29,6 +31,9 @@ public struct SwiftOutline {
     public let code: String
     public let declarations: [Declaration]
     public let literals: [Literal]
+    /// The code interpolated into each string literal (`"\\(code)"`), with where it starts: code too, which a scan
+    /// reads with an outline of its own.
+    public let interpolations: [Literal]
     private let lineStarts: [Int]
 
     public init(_ text: String) {
@@ -36,6 +41,7 @@ public struct SwiftOutline {
         let units = Array(text.utf16)
         var code = units
         var literals: [Literal] = []
+        var interpolations: [Literal] = []
         // Blank comments and strings, keeping newlines, and collect each literal's text.
         var index = 0
         func blank(_ range: Range<Int>) { for i in range where code[i] != 10 { code[i] = 32 } }
@@ -60,12 +66,22 @@ public struct SwiftOutline {
                 let quote = multi ? 3 : 1
                 var i = open + quote
                 var parens = 0
+                var interpolationStart = 0
                 let closer = String(repeating: "\"", count: quote) + String(repeating: "#", count: hashes)
                 let escape = "\\" + String(repeating: "#", count: hashes)
                 while i < units.count {
                     if parens == 0, at(i, closer) { break }
-                    if at(i, escape + "(") { parens += 1; i += escape.utf16.count + 1; continue }
-                    if parens > 0, units[i] == 40 { parens += 1 } else if parens > 0, units[i] == 41 { parens -= 1 }
+                    if at(i, escape + "(") {
+                        if parens == 0 { interpolationStart = i + escape.utf16.count + 1 }
+                        parens += 1; i += escape.utf16.count + 1; continue
+                    }
+                    if parens > 0, units[i] == 40 { parens += 1 } else if parens > 0, units[i] == 41 {
+                        parens -= 1
+                        if parens == 0 {
+                            interpolations.append(Literal(text: String(utf16CodeUnits: Array(units[interpolationStart..<i]),
+                                                                       count: i - interpolationStart), offset: interpolationStart))
+                        }
+                    }
                     if parens == 0, at(i, escape), hashes == 0 { i += 2; continue }
                     i += 1
                 }
@@ -73,13 +89,15 @@ public struct SwiftOutline {
                 literals.append(Literal(text: String(utf16CodeUnits: Array(units[contentStart..<contentEnd]),
                                                      count: contentEnd - contentStart), offset: index))
                 let end = min(i + closer.utf16.count, units.count)
-                blank(index..<end); index = end
+                // Its closing quote stays, so a line ending in a string does not read as one continued.
+                blank(index..<end); if end > index { code[end - 1] = 34 }; index = end
             } else {
                 index += 1
             }
         }
         self.code = String(utf16CodeUnits: code, count: code.count)
         self.literals = literals
+        self.interpolations = interpolations
         var starts = [0]
         for (i, unit) in units.enumerated() where unit == 10 { starts.append(i + 1) }
         lineStarts = starts

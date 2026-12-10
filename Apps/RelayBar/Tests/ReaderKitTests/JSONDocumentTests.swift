@@ -83,6 +83,15 @@ final class JSONDocumentTests: XCTestCase {
     XCTAssertFalse(window.isKeyWindow)
   }
 
+  /// Whether a picture holds more than one colour: something drawn on the background.
+  static func hasInk(_ bitmap: NSBitmapImageRep) -> Bool {
+    let first = bitmap.colorAt(x: 0, y: 0)
+    for y in stride(from: 0, to: bitmap.pixelsHigh, by: 7) {
+      for x in stride(from: 0, to: bitmap.pixelsWide, by: 7) where bitmap.colorAt(x: x, y: y) != first { return true }
+    }
+    return false
+  }
+
   /// The JSON view, light and dark, when `READER_SNAPSHOT_DIR` is set.
   func testSnapshot() async throws {
     guard let path = ProcessInfo.processInfo.environment["READER_SNAPSHOT_DIR"], !path.isEmpty else {
@@ -99,14 +108,24 @@ final class JSONDocumentTests: XCTestCase {
       window.contentView = renderer.webView
       window.orderInOffscreen()
       renderer.show(path: "settings.json", location: .local(root))
-      for _ in 0..<400 {
-        let ready = try? await renderer.webView.evaluateJavaScript(
-          "document.readyState === 'complete' && document.querySelector('figure.code') !== null") as? Bool
-        if ready == true { break }
-        try await Task.sleep(for: .milliseconds(25))
+      // The page says it is shown, then the picture is taken once the page as WebKit paints it has settled: two
+      // pictures in a row the same, and more than the background in them. WebKit holds animation frames back for a
+      // window that is not on screen, so the paint itself is the signal. Each wait fails the test when its guard runs out.
+      try await waitUntil(seconds: 10, failing: "the JSON page is shown") {
+        renderer.isShowing(path: "settings.json", location: .local(root))
       }
-      try await Task.sleep(for: .milliseconds(400))
-      let image = try await renderer.webView.takeSnapshot(configuration: nil)
+      let hasCode = try await renderer.webView.evaluateJavaScript("document.querySelector('figure.code') !== null") as? Bool
+      XCTAssertEqual(hasCode, true, "the JSON is drawn as code")
+      var previous: Data?
+      var image = NSImage()
+      try await waitUntil(seconds: 10, every: .milliseconds(20), failing: "the JSON page is painted") {
+        image = try await renderer.webView.takeSnapshot(configuration: nil)
+        guard let tiff = image.tiffRepresentation, let bitmap = NSBitmapImageRep(data: tiff), Self.hasInk(bitmap) else {
+          return false
+        }
+        defer { previous = tiff }
+        return previous == tiff
+      }
       let bitmap = try XCTUnwrap(NSBitmapImageRep(data: try XCTUnwrap(image.tiffRepresentation)))
       try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
         .write(to: directory.appendingPathComponent("reader-100-json-\(label).png"))

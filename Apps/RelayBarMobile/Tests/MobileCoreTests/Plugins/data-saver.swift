@@ -19,7 +19,12 @@ import Testing
   expectFailedReport(core, dataSaverPlugin, node: "thumbnail-budget", profile: profile,
     still: "Still in effect: Saves data", notWorking: nil)
   #expect(core.catalog(for: profile).savesData)
-  core.transferPolicy.costly = true
+  // The network state comes through the path monitor's own input, as the system's monitor gives it.
+  core.transferPolicy.receive(expensive: false, constrained: false, moved: false)
+  #expect(failedHostWorkspace(core, profile).thumbnailLimit == DocumentCache.thumbnailSourceLimit)
+  core.transferPolicy.receive(expensive: true, constrained: false, moved: true)
   #expect(failedHostWorkspace(core, profile).thumbnailLimit == 0, "no thumbnails on a costly network, from the declaration")
+  core.transferPolicy.receive(expensive: false, constrained: true, moved: true)
+  #expect(failedHostWorkspace(core, profile).thumbnailLimit == 0, "nor in Low Data Mode")
   await core.runtime.shutdown()
 }

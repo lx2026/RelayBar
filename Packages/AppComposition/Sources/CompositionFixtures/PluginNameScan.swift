@@ -18,6 +18,11 @@ public enum PluginNameScan {
         public let place: String
         public let line: Int
         public let text: String
+        /// Whether it is a site that knows a particular kind (`KindSiteScan`): allowed by its exact key only.
+        public let isKind: Bool
+        public init(place: String, line: Int, text: String, isKind: Bool = false) {
+            self.place = place; self.line = line; self.text = text; self.isKind = isKind
+        }
         public var description: String { "\(place) (line \(line)): \(text)" }
     }
 
@@ -33,6 +38,8 @@ public enum PluginNameScan {
         public var members: Set<String> = []
         /// Each word another type declares, as a case or a member, with where (`Route.localhost`, `case localhost`).
         var otherDeclarations: [String: Set<String>] = [:]
+        /// What code that knows a particular kind is spelled with: empty for a scan given no reader parts.
+        public var kinds = PluginNameScan.KindVocabulary()
         /// Words another type declares too, as a case or a member that holds no plugin (`Route.localhost`): a
         /// leading-dot reference to one may be that type's, so the leading-dot spelling of a plugin by such a word is
         /// not looked for.
@@ -59,13 +66,29 @@ public enum PluginNameScan {
     /// files of `roots` that hold one.
     @MainActor
     public static func names(of plugins: [Plugin], sites: [PluginSiteEnvironment], in roots: [URL]) throws -> Names {
-        let sources = try roots.flatMap(swiftFiles).map { try String(contentsOf: $0, encoding: .utf8) }
-        return try names(of: plugins, sites: sites, sources: sources)
+        try names(of: plugins, words: words(of: plugins, at: sites), in: roots)
+    }
+
+    /// Whether a file is one of the kernel's contracts, whose type names are the words every kind shares: a file of
+    /// `Composition` or directly in `ReaderCore`.
+    static func isKernelContract(_ file: URL) -> Bool {
+        let parts = file.standardizedFileURL.pathComponents
+        guard parts.count >= 3, parts[parts.count - 3] == "Sources" else { return false }
+        return ["Composition", "ReaderCore"].contains(parts[parts.count - 2])
     }
 
     /// The same for `sources`, Swift text: for a sample.
     @MainActor
-    public static func names(of plugins: [Plugin], sites: [PluginSiteEnvironment], sources: [String]) throws -> Names {
+    public static func names(of plugins: [Plugin], sites: [PluginSiteEnvironment], sources: [String],
+                             kernel: [String] = []) throws -> Names {
+        try names(of: plugins, words: words(of: plugins, at: sites), sources: sources, kernel: kernel)
+    }
+
+    /// The words of every plugin in `plugins` that need its nodes built: its id, the ids of the nodes it builds at
+    /// `sites`, which must give every site a plugin of the list uses, and the ids its reader parts bring. Only this
+    /// half runs on the main actor; the sources are read by `names(of:words:in:)`, anywhere.
+    @MainActor
+    public static func words(of plugins: [Plugin], at sites: [PluginSiteEnvironment]) throws -> Set<String> {
         var unbuilt: [String] = []
         var words: Set<String> = []
         for plugin in plugins {
@@ -82,8 +105,21 @@ public enum PluginNameScan {
         guard unbuilt.isEmpty else {
             throw ScanError("The scan was not given every site its plugins use: " + unbuilt.joined(separator: ", "))
         }
+        return words
+    }
+
+    /// The names of `plugins` with the `words` their nodes gave, and the constants in the Swift files of `roots` that
+    /// hold one.
+    public static func names(of plugins: [Plugin], words: Set<String>, in roots: [URL]) throws -> Names {
+        let sources = try roots.flatMap(swiftFiles).map { try String(contentsOf: $0, encoding: .utf8) }
+        let kernel = try roots.flatMap(swiftFiles).filter(isKernelContract).map { try String(contentsOf: $0, encoding: .utf8) }
+        return try names(of: plugins, words: words, sources: sources, kernel: kernel)
+    }
+
+    static func names(of plugins: [Plugin], words: Set<String>, sources: [String], kernel: [String]) throws -> Names {
         var names = try Self.names(of: plugins.compactMap(\.descriptor), sources: sources)
         names.ids.formUnion(words)
+        names.kinds = try kindVocabulary(of: plugins.readerExtensions, sources: sources, kernel: kernel)
         let outlines = sources.map(SwiftOutline.init)
         try names.findConstants(in: outlines)
         return names
@@ -137,6 +173,7 @@ public enum PluginNameScan {
         var found: [Hit] = []
         for file in files(in: folder) {
             let relative = String(file.resolvingSymlinksInPath().path.dropFirst(root.count + 1))
+            guard !ownFiles.contains(relative) else { continue }
             let text = try String(contentsOf: file, encoding: .utf8)
             found += file.pathExtension == "swift" ? try Self.hits(swift: text, file: relative, names: names)
                 : Self.hits(resource: text, file: relative, names: names)
@@ -147,17 +184,33 @@ public enum PluginNameScan {
     /// The hits in one Swift source.
     public static func hits(swift text: String, file: String, names: Names) throws -> [Hit] {
         let outline = SwiftOutline(text)
+        return try hits(in: outline, at: 0, of: outline, file: file, names: names).sorted { $0.line < $1.line }
+    }
+
+    /// The hits in `code`, an outline of a file or of code interpolated into one of its strings, starting `base`
+    /// units into the file `outline` outlines, by which each hit is placed.
+    static func hits(in code: SwiftOutline, at base: Int, of outline: SwiftOutline, file: String, names: Names) throws -> [Hit] {
         var hits: [Hit] = []
-        func hit(_ offset: Int, suffix: String = "") {
+        func hit(_ offset: Int, suffix: String = "", isKind: Bool = false) {
+            let offset = base + offset
             hits.append(Hit(place: file + ":" + outline.place(offset) + suffix, line: outline.line(offset),
-                            text: outline.lineText(offset)))
+                            text: outline.lineText(offset), isKind: isKind))
         }
-        for match in try names.matches(in: outline) { hit(match.location) }
-        for match in try names.implicitMatches(in: outline) { hit(match.range.location, suffix: ":." + match.name) }
-        for literal in outline.literals where names.ids.contains(literal.text) || names.titles.contains(literal.text) {
+        for match in try names.matches(in: code) { hit(match.location) }
+        for match in try names.implicitMatches(in: code) { hit(match.range.location, suffix: ":." + match.name) }
+        for literal in code.literals where names.ids.contains(literal.text) || names.titles.contains(literal.text) {
             hit(literal.offset, suffix: ":\"" + literal.text + "\"")
         }
-        return hits.sorted { $0.line < $1.line }
+        // A kind's site; a string also found as a plugin's word is found once, as the kind's.
+        for site in try kindSites(in: code, vocabulary: names.kinds) { hit(site.offset, suffix: ":" + site.key, isKind: true) }
+        let kinds = Set(hits.filter(\.isKind).map { "\($0.place)#\($0.line)" })
+        hits = hits.filter { $0.isKind || !kinds.contains("\($0.place)#\($0.line)") }
+        // Code interpolated into a string is code.
+        for interpolation in code.interpolations {
+            hits += try Self.hits(in: SwiftOutline(interpolation.text), at: base + interpolation.offset, of: outline,
+                                  file: file, names: names)
+        }
+        return hits
     }
 
     /// The hits in a text resource or property list: each id or title standing as a whole value, quoted or between
@@ -174,6 +227,11 @@ public enum PluginNameScan {
         }
         return hits
     }
+
+    /// The scan's own files, which hold the words it looks for and its lists: not read.
+    public static let ownFiles: Set<String> = ["CompositionFixtures/PluginNameScan.swift",
+                                               "CompositionFixtures/KindSiteScan.swift",
+                                               "CompositionFixtures/SharedKindSites.swift"]
 
     /// The folders that hold plugins' own files, each by its full path below its sources folder (`Apps/RelayBar/Sources`,
     /// `Apps/RelayBarMobile/Sources` or `Packages/AppComposition/Sources`). A folder named `Plugins` anywhere else is not
@@ -243,25 +301,6 @@ public enum PluginNameScan {
         "HouseStyle/HousePalette.swift:HousePalette.paper:\"paper\"": "the paper colour's name",
     ]
 
-    /// Where the shared sources still name a particular plugin's kind or viewer, each with the stage of Task 120 that
-    /// removes it. Each app's scan reads these as it reads its own `later` list: a hit not listed fails, and an entry
-    /// that no longer matches a hit fails, so the list only shrinks. Task 120 ends with it empty; the builder of its
-    /// last stage deletes it, with each app's own.
-    public static let sharedLater: [String: String] = [
-        "ReaderCore/FileViewers.swift:ViewerID.page:\"page\"":
-            "viewer stage (item 6): the viewer ids of the closed `ReaderViewer` list",
-        "ReaderCore/FileViewers.swift:ViewerID.page:\"image\"":
-            "viewer stage (item 6): the viewer ids of the closed `ReaderViewer` list",
-        "ReaderCore/FileViewers.swift:ViewerID.page:\"video\"":
-            "viewer stage (item 6): the viewer ids of the closed `ReaderViewer` list",
-        "ReaderCore/FileViewers.swift:ViewerID.page:\"pdf\"":
-            "PDF stage (item 9): the PDF viewer's id in the closed `ReaderViewer` list",
-        "AssetGrouping/AssetCompanionNames.swift:AssetCompanionNames.originalArchivePrimaries:\"markdown\"":
-            "viewer stage (item 6): the closed list of documents that own companions",
-        "PreviewSupport/SearchTextMatch.swift:SearchTextMatch.extensions:\"text\"":
-            "viewer stage (item 6): the closed list of files whose text search reads",
-    ]
-
     /// The hits not allowed, as lines to report: a hit in a plugin's own file is allowed, and a leading-dot hit
     /// (`decl:.word`) is allowed by its word there or by its whole declaration.
     public static func unexplained(_ hits: [Hit], allowed: [String: String]) -> [String] {
@@ -278,6 +317,7 @@ public enum PluginNameScan {
 
     /// The keys that may allow a hit: its place, and for a leading-dot hit its declaration too.
     static func keys(of hit: Hit) -> [String] {
+        guard !hit.isKind else { return [hit.place] }
         guard let dot = hit.place.range(of: ":.", options: .backwards) else { return [hit.place] }
         return [hit.place, String(hit.place[..<dot.lowerBound])]
     }

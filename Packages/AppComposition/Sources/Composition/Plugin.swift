@@ -138,6 +138,20 @@ public struct Plugin: Sendable, Identifiable {
         return (ids, unbuilt)
     }
 
+    /// The ids of the nodes the plugin itself brings to `sites`, and the nodes below them; not its fallbacks'.
+    @MainActor
+    func memberIDs(at sites: [PluginSiteEnvironment]) -> Set<String> {
+        var ids: Set<String> = []
+        func collect(_ nodes: [FeatureNode]) {
+            for node in nodes {
+                if node.pluginKind == nil { ids.insert(node.id) }
+                collect(node.children)
+            }
+        }
+        for set in nodes { for site in sites where site.site == set.site { collect(set.build(site.environment)) } }
+        return ids
+    }
+
     /// The same plugin with its node `id`, wherever it goes, replaced by one that fails with `reason`: for checks that a
     /// Plugins screen says what the app does while that node is down. Not public: no app's production code can make a
     /// plugin fail; tests reach it through `CompositionFixtures`.
@@ -194,6 +208,26 @@ public extension Array where Element == Plugin {
             })
         }
         return placed
+    }
+
+    /// Each plugin with a declaration whose `needs` names no node the plugin can bring, by id with the reason: checked
+    /// once, when the app first plans its list, against the nodes each plugin brings at `sites`, every site its trees
+    /// have, each built as it is with every setting on, so a wrong name behind a setting that is off is found at launch
+    /// rather than when a person turns the setting on. The app hands the answer to `FeatureRuntime.refusePlugins`,
+    /// which refuses each such plugin by itself.
+    @MainActor
+    func refusals(at sites: [PluginSiteEnvironment]) -> [String: String] {
+        var refusals: [String: String] = [:]
+        for plugin in self {
+            let needs = plugin.declarations.filter { $0.needs != nil }
+            guard !needs.isEmpty else { continue }
+            let brought = plugin.memberIDs(at: sites)
+            if let declaration = needs.first(where: { !brought.contains($0.needs ?? "") }) {
+                refusals[plugin.id] = "“\(declaration.text)” needs the plugin's node “\(declaration.needs ?? "")”, "
+                    + "which it brings at none of its sites."
+            }
+        }
+        return refusals
     }
 
     /// The same list with `plugin`'s node `id` failing with `reason`, for checks; tests reach it through

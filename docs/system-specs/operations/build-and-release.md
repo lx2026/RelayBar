@@ -3,7 +3,11 @@
 ## Requirements
 
 - macOS 14 or newer (the current source; published builds up to 2.0.0 Beta 6 run on macOS 13)
-- Full Xcode with Swift 6.2 or newer and the macOS SDK
+- Full Xcode with Swift 6.2 or newer and the macOS SDK. `RelayBar.xcodeproj` is in project format 77: its
+  `objectVersion` went from 56 to 77 in Task 120 (commit `6025f6f`) so that `Sources/RelayBar/Plugins` is a folder
+  the target keeps in step with the disk, and format 77 with synchronised folders needs Xcode 16 or newer (built
+  here with Xcode 27.2). `XcodeProjectSourcesTests` exempts that one folder, by its path, from the check that every
+  other source file is listed in the project.
 - Developer ID Application certificate for packaged builds
 - Sparkle's EdDSA private key in the login Keychain under account
   `com.lx2026.RelayBar`
