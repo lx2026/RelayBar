@@ -299,7 +299,15 @@ struct ReaderFeature: Feature {
     .notebookPreview,
     .tablePreview,
     .pdf,
-    .fileActions,
+    SharedPlugins.open,
+    SharedPlugins.export,
+    SharedPlugins.find,
+    SharedPlugins.fileSteps,
+    SharedPlugins.comment,
+    .clearHighlights,
+    .share,
+    .focus,
+    .openCompanion,
     .htmlScripts,
     .deleteWithUndo,
     .logFollow,
@@ -472,7 +480,7 @@ struct ReaderFeature: Feature {
         searchDirectory: self.searchDirectory, kinds: self.kinds)
     }
     return [
-      .site(PluginSites.AppRoot.self), .site(MobileSites.AppFormats.self, place(nil)),
+      .site(PluginSites.AppRoot.self), .site(ReaderActionSite.self), .site(MobileSites.AppFormats.self, place(nil)),
       .site(PluginSites.EachHost.self, host.id), .site(MobileSites.HostFormats.self, place(host)),
       .site(MobileSites.HostLocations.self, place(host)), .site(MobileSites.HostFiles.self, place(host)),
       .site(MobileSites.Host.self, place(host)), .site(ReaderSite.self, .host(host.id)),
@@ -496,6 +504,7 @@ struct ReaderFeature: Feature {
     let app = MobilePluginPlace(
       host: nil, choices: choices, preferences: preferences, pins: pins, policy: policy, searchDirectory: searchDirectory,
       kinds: kinds)
+      mounted.actionNodes(enabled: choices.plugins.isEnabled)
       mounted.place(.site(PluginSites.AppRoot.self), enabled: choices.plugins.isEnabled)
       FeatureNode("preview-formats") { PreviewFormatsFeature() }
       FeatureNode("built-in-entries") { BuiltInEntries() }

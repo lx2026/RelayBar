@@ -199,9 +199,9 @@ public enum ActionNamingScan {
     /// The lists of a type that defines actions that a feature or a plugin list may name: where all of them are given.
     static let lists: Set<String> = ["all", "reader", "plugin"]
 
-    /// Each line under `folders`, as `path:line text`, outside `definitions` (paths from `root`) that holds a string
+    /// Each line under `folders`, as `path:line text`, outside `definitions` (paths or folders from `root`) that holds a string
     /// literal equal to one of `ids`, unless an allowance names that file and literal, or that names a member of one of
-    /// `types`, or of any type alias of one, other than one of its lists or where a feature gives it (`.add(`).
+    /// `types`, or of any type alias of one, other than one of its lists, where a feature gives it (`.add(`) or where a plugin declares it (`PluginActions(`).
     public static func namings(ids: Set<String>, types: Set<String>, definitions: Set<String>, folders: [String],
                                allowing allowances: [Allowance] = [], root: URL = SourceScans.root) throws -> [String] {
         var found: [String] = []
@@ -218,13 +218,13 @@ public enum ActionNamingScan {
         var used = Set<Allowance>()
         for (url, text) in zip(files, texts) {
             let path = SourceScans.relativePath(url, root: root)
-            guard !definitions.contains(path) else { continue }
+            guard !definitions.contains(where: { path.hasPrefix($0) }) else { continue }
             for (number, line) in lines(text).enumerated() {
                 let place = "\(path):\(number + 1) \(line.raw.trimmingCharacters(in: .whitespaces))"
                 let code = line.code
                 for match in member.matches(in: code, range: NSRange(code.startIndex..., in: code)) {
                     let name = (code as NSString).substring(with: match.range(at: 2))
-                    if !lists.contains(name), !code.contains(".add(") { found.append(place) }
+                    if !lists.contains(name), !code.contains(".add("), !code.contains("PluginActions(") { found.append(place) }
                 }
                 for literal in line.literals where ids.contains(literal) {
                     if let allowance = allowances.first(where: { $0.allows(path, literal, on: line.raw) }) {

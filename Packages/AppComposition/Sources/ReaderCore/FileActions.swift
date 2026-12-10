@@ -507,19 +507,17 @@ public struct FileActionContribution: Identifiable, Sendable, ClaimingEntry {
         describe(key, modifiers) + "\u{1F}" + cell.description
     }
 
-    /// The keys the apps keep from any other plugin, as one entry that claims them: each app gives it first, in the
-    /// feature that gives its own actions, less what those actions claim, so a plugin that claims one of them is refused
-    /// with the same reason as one that claims a key of the app's own action. Both apps reserve the same keys: the
-    /// table of keys answered outside any plugin (`AppKeys`) and every key a plugin either app ships declares
-    /// (`PluginKeys`), so a plugin gets the same answer in each.
-    public static func appKeys(besides actions: [FileActionContribution]) -> Self {
+    /// The keys an app keeps from any other plugin, as one entry that claims them (`[Plugin].reservedKeys`): each app
+    /// gives it ahead of every plugin, so a plugin that claims one of them is refused with the same reason as one that
+    /// claims a key of another plugin's action.
+    public static func appKeys(_ reserved: Set<String>) -> Self {
         var reservation = Self(id: "app-keys", placements: [], requires: [], title: { _ in "" }, isVisible: { _ in false },
                                isEnabled: { _ in false })
-        reservation.reserved = PluginKeys.reserved.subtracting(actions.flatMap(\.claims))
+        reservation.reserved = reserved
         return reservation
     }
 
-    /// The same action without its keys, for an app that gives an action whose keys `appKeys` already holds for it.
+    /// The same action without its keys, for a switchable plugin whose keys the app's reservation holds (`appKeys`).
     public func withoutKeys() -> Self {
         var copy = self
         copy.keys = []

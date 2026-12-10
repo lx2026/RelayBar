@@ -1,4 +1,5 @@
 import Composition
+import ReaderCore
 
 /// The names of the reader's own plugins on this Mac. Each is declared in its plugin's own file (`ReaderKit/Plugins`).
 public enum ReaderPlugins {}
@@ -17,6 +18,20 @@ extension ReaderPlugins {
         .tablePreview,
         .promptSearch,
         .comments,
-        .fileActions,
+        SharedPlugins.open,
+        SharedPlugins.delete,
+        SharedPlugins.export,
+        SharedPlugins.find,
+        SharedPlugins.fileSteps,
+        SharedPlugins.comment,
+        .archive,
+        .pinAndNext,
+        .upload,
+        .downloadFolder,
+        .original,
+        .openInDefaultApp,
+        .revealInFinder,
+        .playOriginal,
+        .windowCommands,
     ]
 }

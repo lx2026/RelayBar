@@ -23,8 +23,6 @@ public enum KeyProbe: String, CaseIterable, Sendable {
     case help
     /// ⌘⌫ at the window, Delete's in RelayBar, held for it in both.
     case deleteAtWindow
-    /// Escape nothing took, RelayBar's leaving the viewer.
-    case escapeUnhandled
     /// ⌃⌘J, which neither app answers.
     case freeShortcut
     /// ⌃⌥⌘J at the document, which neither app answers.
@@ -60,7 +58,6 @@ public enum KeyProbe: String, CaseIterable, Sendable {
         case .typingShortcut: shortcut(KeyShortcut("x", modifiers: .shift))
         case .help: shortcut(KeyShortcut("/", modifiers: [.command, .shift]))
         case .deleteAtWindow: key(ActionKey(.delete, modifiers: .command, at: .window))
-        case .escapeUnhandled: key(ActionKey(.escape, at: .unhandled))
         case .freeShortcut: shortcut(KeyShortcut("j", modifiers: [.control, .command]))
         case .freeDocumentKey: key(ActionKey("j", modifiers: [.control, .option, .command], at: .document))
         case .freeViewerKey: key(ActionKey("x", at: .viewer))
@@ -84,9 +81,11 @@ public enum KeyProbe: String, CaseIterable, Sendable {
         }
     }
 
-    /// Whether the keys both apps keep from another plugin claim it (the shared table and every shipped plugin's
-    /// declared keys), which a refusal by claim needs.
-    public var claimsAnAppKey: Bool { !action.claims.isDisjoint(with: PluginKeys.reserved) }
+    /// Whether the keys an app mounting `plugins` keeps from another plugin, or its built-in plugins' actions hold,
+    /// claim it, which a refusal by claim needs.
+    public func claimsAnAppKey(_ plugins: [Plugin]) -> Bool {
+        !action.claims.isDisjoint(with: plugins.reservedKeys.union(plugins.declaredActions.flatMap(\.claims)))
+    }
 }
 
 /// The roles an app's drawing code places actions at, read from its sources: each place it asks the registry for, by

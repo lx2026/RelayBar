@@ -15,28 +15,12 @@ public struct AppKey: Sendable {
         self.use = use; self.presses = presses; self.regions = regions; self.conditions = conditions
     }
 
-    /// Keys an action of the app takes at its places, as the action declares them.
-    public init(_ use: String, keys: [ActionKey]) {
-        self.use = use
-        presses = []
-        regions = []
-        conditions = []
-        self.keys = keys
-    }
-
-    private var keys: [ActionKey] = []
-
     /// Every press it answers, in each part of a screen and each state, as claims read (`FileActionContribution.claims`).
     public var claims: Set<String> {
         var claims = Set<String>()
         for press in presses {
             for cell in PressCell.cells(regions, conditions) {
                 claims.insert(FileActionContribution.claim(press.key, press.modifiers, cell))
-            }
-        }
-        for key in keys {
-            for cell in PressCell.cells(key.place.regions, key.conditions) {
-                claims.insert(FileActionContribution.claim(key.key, key.modifiers, cell))
             }
         }
         return claims
@@ -48,41 +32,10 @@ public struct AppKey: Sendable {
     }
 }
 
-/// The keys one plugin an app ships takes, written in the shared package where both apps read them, whichever app
-/// ships it (`PluginKeys.shipped`). A plugin's own file in an app gives its actions; this says their keys again, and each
-/// app's tests check that what every mounted plugin claims is what its declaration says.
-public struct PluginKeys: Sendable {
-    public enum App: Sendable, CaseIterable { case relayBar, mobile }
-    /// The plugin's id.
-    public let plugin: String
-    public let app: App
-    /// Every press its actions answer, as claims read (`FileActionContribution.claims`).
-    public let claims: Set<String>
-
-    /// The keys of `keys` and of `actions`, as the actions declare them.
-    public init(plugin: String, app: App, keys: [AppKey] = [], actions: [FileActionContribution] = []) {
-        self.plugin = plugin; self.app = app
-        claims = keys.reduce(into: Set(actions.flatMap(\.claims))) { $0.formUnion($1.claims) }
-    }
-
-    /// Every key a plugin either app ships takes.
-    public static var shippedClaims: Set<String> { shipped.reduce(into: Set<String>()) { $0.formUnion($1.claims) } }
-
-    /// The keys of the plugins `app` ships.
-    public static func shippedClaims(by app: App) -> Set<String> {
-        shipped.filter { $0.app == app }.reduce(into: Set<String>()) { $0.formUnion($1.claims) }
-    }
-
-    /// What either app keeps from any plugin other than its own: the table and every key a plugin either app ships
-    /// takes, the same in both apps, so a plugin gets the same answer in each.
-    public static var reserved: Set<String> { AppKeys.claims.union(shippedClaims) }
-}
-
 /// The keys either app answers outside any plugin, one table for both: its menu bar's own items, the text system's,
-/// its tree's, grid's and embedded views' keys. With the keys of every plugin either app ships (`PluginKeys`), they
-/// are what a plugin may not claim, in either app, so the two Plugins screens agree about any plugin. Each app gives
-/// them as a reservation (`FileActionContribution.appKeys`), less the claims of the actions it gives itself, which
-/// hold their own keys. Each app's tests enumerate the keys the app really answers (its menu bar's key equivalents,
+/// its tree's, grid's and embedded views' keys. With the keys the switchable plugins an app mounts declare, they are
+/// what a plugin may not claim (`[Plugin].reservedKeys`), less what the app's built-in plugins' actions hold
+/// themselves; each app gives them as a reservation (`FileActionContribution.appKeys`). Each app's tests enumerate the keys the app really answers (its menu bar's key equivalents,
 /// its views' key handlers, the text system's bindings) and fail on one this table and the app's actions do not claim.
 ///
 /// Not here, because no action can name them: Tab, Home, End, Page Up and Down, the function keys and the numeric
@@ -106,9 +59,6 @@ public enum AppKeys {
         // Cut, Copy, Paste and Select All, which the text system answers in both apps.
         AppKey("Cut, Copy, Paste and Select All", [KeyShortcut("x", modifiers: command), KeyShortcut("c", modifiers: command),
                                                   KeyShortcut("v", modifiers: command), KeyShortcut("a", modifiers: command)]),
-        // Open, which mobile gives outside any plugin, for the rows and tiles it has none of yet.
-        AppKey("Open", keys: [ActionKey(.down, modifiers: .command, at: .fileList), ActionKey(.return, at: .fileGrid),
-                              ActionKey("g", at: .fileGrid, when: .onFile)]),
         // Mobile's own keys on iPad.
         AppKey("Searching files by name", [KeyShortcut("o", modifiers: command)]),
         AppKey("Open location", [KeyShortcut("k", modifiers: command)]),

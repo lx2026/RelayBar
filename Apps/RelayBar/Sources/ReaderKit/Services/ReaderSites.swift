@@ -64,6 +64,6 @@ public extension MacReaderSites {
             .site(Formats.self, ReaderFormatsSite(place: place, kinds: kinds, document: nil, everySetting: true)),
             .site(Documents.self, ReaderDocumentsSite(place: place, commentStorage: storage, document: nil, everySetting: true)),
             .site(ReaderSite.self, place),
-        ] } + [.site(RemoteSession.self)]
+        ] } + [.site(RemoteSession.self), .site(ReaderActionSite.self)]
     }
 }

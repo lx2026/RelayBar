@@ -19,7 +19,7 @@ final class ActionNamingTests: XCTestCase {
     await composition.runtime.settled()
     let registered = [false, true].flatMap { composition.fileActions(remote: $0).entries.filter { !$0.isReservation }.map(\.id) }
     await composition.stop()
-    let ids = Set(registered).union(LibraryActions.reader.map(\.id))
+    let ids = Set(registered).union(ReaderPlugins.mounted.declaredActions.map(\.id))
     XCTAssertTrue(Set(registered).isSuperset(of: ["open", "delete", "export", "find", "pin-and-next", "escape", "select-mode"]))
     let found = try ActionNamingScan.namings(
       ids: ids, types: ["BuiltInActions", "LibraryActions", "MobileActions"], definitions: Self.definitions,
@@ -32,11 +32,9 @@ final class ActionNamingTests: XCTestCase {
     XCTAssertEqual(try ActionNamingScan.missedDodges(), [])
   }
 
-  /// The files that define actions, by path.
+  /// The folders whose files define actions, each an action's plugin, by path.
   static let definitions: Set<String> = [
-    "Packages/AppComposition/Sources/ReaderCore/BuiltInActions.swift", "Apps/RelayBar/Sources/ReaderKit/Actions/LibraryActions.swift",
-    // Each app's File Actions' keys, declared with the actions they belong to, where both apps read them.
-    "Packages/AppComposition/Sources/ReaderCore/Plugins/FileActionsKeys.swift",
+    "Packages/AppComposition/Sources/ReaderCore/Actions/", "Apps/RelayBar/Sources/ReaderKit/Actions/",
   ]
 
   /// Literals equal to an action's id that mean something else where they are, each in the declaration or call that

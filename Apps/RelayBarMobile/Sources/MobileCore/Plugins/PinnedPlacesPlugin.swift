@@ -1,4 +1,5 @@
 import Composition
+import ReaderCore
 
 package let favoritesPlugin = PluginDescriptor(
   id: "favorites", title: "Pinned Places", summary: "Pin folders and files to Places.", symbol: "pin",
@@ -22,6 +23,7 @@ extension Plugin {
       .declare(PluginEffect.self, "Pins from a file's menu and the reader's bar", needs: "saved-files"),
     ],
     settings: [PinnedPlacesSettings.self],
+    parts: [PluginActions([MobileActions.pinPlace, MobileActions.movePlaceUp, MobileActions.movePlaceDown])],
     nodes: [
       .at(MobileSites.HostLocations.self) { place in
         guard let host = place.host else { return [] }
