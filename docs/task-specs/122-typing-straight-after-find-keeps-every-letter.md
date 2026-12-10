@@ -1,10 +1,10 @@
 # Task 122 — Typing straight after Find keeps every letter
 
-Status: Proposed
+Status: Active — built and installed as build 49; the owner's own typing and the iPad result are open ([record](../verification/122-typing-straight-after-find-keeps-every-letter.md))
 
 ## Outcome
 
-In RelayBar's full-screen viewer, a person who presses ⌘F and types at once finds every letter in the find field.
+In RelayBar's full-screen viewer, a person who presses ⌘F and types at once finds every letter in the find field. The find bar shows above the page and the window stays full screen (the owner's choice of 2026-12-10).
 
 ## Evidence
 

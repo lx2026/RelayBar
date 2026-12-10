@@ -57,7 +57,7 @@ Completion does not authorize a commit, push, release, or deployment. Follow [`A
 
 - [Task 119 — What loads or changes on screen moves smoothly](119-what-loads-or-changes-moves-smoothly.md) — proposed; asked for by the owner on 2026-12-08: one set of timings in RelayBar and the mobile app, a file replaces another by a cross-fade with no spinner on a quick load, and parts of the window slide or fade instead of cutting. Built after Task 113.
 
-- [Task 122 — Typing straight after Find keeps every letter](122-typing-straight-after-find-keeps-every-letter.md) — proposed; a known issue of 2.0.0 Beta 7: in the full-screen viewer, letters typed at once after ⌘F are lost after the first
+- [Task 122 — Typing straight after Find keeps every letter](122-typing-straight-after-find-keeps-every-letter.md) — active; built and installed as build 49: ⌘F stays in the full-screen viewer and the interface check passes; the owner's own typing and the iPad result are open
 
 - [Task 120 — A new capability is a small plugin](120-a-new-capability-is-a-small-plugin.md) — active; the owner's goal of 2026-12-08: a plugin kernel both apps share, one Plugins screen, the reader's extension points, the seam and the store taken apart, and PDF rebuilt as a plugin as the proof.
 
