@@ -364,18 +364,24 @@ final class PluginNameScanTests: XCTestCase {
         "RelayBar/SFTPRemoteFileService.swift:SFTPRemoteFileService.uploadWithProgress:.file": "a host entry that is a file, not a folder (`RemoteFileEntry.Kind.file`)",
     ]
 
-    /// Every site RelayBar's plugins use, each with an environment that builds every node a plugin brings there: a
-    /// running reader's preference document with every Settings > Previews row on, comment storage, and RelayBar's
-    /// environment. A shared plugin's nodes for a host's realm, which the Mac has not, are read as well.
+    /// An environment RelayBar's root site builds its plugins' nodes from; nothing runs them.
     @MainActor
-    static func sites() throws -> [PluginSiteEnvironment] {
+    static func environment() throws -> RelayBarEnvironment {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: "PluginNameScan-\(UUID().uuidString)"))
-        let environment = RelayBarEnvironment(
+        return RelayBarEnvironment(
             defaults: defaults, catalog: RemoteServerCatalog(defaults: defaults, sshConfigURL: URL(fileURLWithPath: "/nonexistent")),
             makeTunnels: { TunnelStore(defaults: defaults, persistsRetryLimit: false) },
             makeUpdates: { _ in UnavailableUpdateService() }, loginService: LoginItemServiceSpy(status: .notRegistered),
             showsWindows: false, recoveryEvents: NoEvents(), recoveryDebounce: .milliseconds(50),
             serviceProbe: NoProbe())
+    }
+
+    /// Every site RelayBar's plugins use, each with an environment that builds every node a plugin brings there: a
+    /// running reader's preference document with every Settings > Previews row on, comment storage, and RelayBar's
+    /// environment. A shared plugin's nodes for a host's realm, which the Mac has not, are read as well.
+    @MainActor
+    static func sites() throws -> [PluginSiteEnvironment] {
+        let environment = try environment()
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }
         let document = ReaderPreferences(url: folder.appendingPathComponent("reader.json")).store.value
