@@ -17,7 +17,7 @@ final class SearchFileFilterTests: XCTestCase {
     // Prompt Search's source on this Mac declares the same filter as on a host (`PromptText.asks`).
     let sources: [(id: String, reads: (SearchFile) -> Bool, asks: SearchFileFilter)] = [
       ("documents", ReaderDocumentText.reads, ReaderDocumentText.asks),
-      ("pdf", ReaderPDFText.reads, ReaderPDFText.asks),
+      ("pdf", ReaderPDFText.reads, .every),
       ("prompt on this Mac", { PromptText.reads($0, kinds: catalog) }, host.asks),
       ("prompt on a host", host.reads, host.asks),
     ]

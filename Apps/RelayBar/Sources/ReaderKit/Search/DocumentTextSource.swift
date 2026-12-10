@@ -55,8 +55,6 @@ enum ReaderPDFText {
   static let maximumBytes = Int64(PreviewLimits.pdf)
   static let maximumCharacters = PreviewLimits.companionBytes
   static let maximumPages = 2_000
-  /// The files `reads` can accept: PDFs.
-  static let asks = SearchFileFilter.kinds(["pdf"])
 
   static func reads(_ file: SearchFile) -> Bool {
     !file.file.isOnHost && !file.isArchived && !file.isCompanion && file.file.kind == "pdf"
@@ -81,7 +79,7 @@ enum ReaderPDFText {
       try text(try await access.bytes(of: file.file, limit: Int(maximumBytes)))
     }
     return SearchTextSourceContribution(
-      id: "pdf", order: 1, reads: { reads($0) }, asks: asks,
+      id: "pdf", order: 1, reads: { reads($0) },
       read: { file, access in try await work.run(roots: []) { try await read(file, access) } },
       batch: { access in { files in try await work.readSearchBatch(files) { try await read($0, access) } } })
   }
