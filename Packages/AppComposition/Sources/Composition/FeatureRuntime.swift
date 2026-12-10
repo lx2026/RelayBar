@@ -470,7 +470,17 @@ public final class FeatureRuntime: ObservableObject {
     /// `outsideReads`, counting only what code in a module other than `excluded` asked for: a check passes its own
     /// test module so that nothing a test or its helpers asked for on the app's behalf counts as the app reading it.
     public func outsideReads(byModulesOtherThan excluded: Set<String>) -> Set<OutsideRead> {
-        Set(outsideSlots.filter { !$0.value.modules.subtracting(excluded).isEmpty }.flatMap { slot, read -> [OutsideRead] in
+        reads { !$0.subtracting(excluded).isEmpty }
+    }
+
+    /// `outsideReads`, counting only what code in one of `modules` asked for: a check passes the modules its app ships,
+    /// so a read made by a gallery, a preview or a test, which the app does not ship, is not the app reading.
+    public func outsideReads(byModules modules: Set<String>) -> Set<OutsideRead> {
+        reads { !$0.isDisjoint(with: modules) }
+    }
+
+    private func reads(by counts: (Set<String>) -> Bool) -> Set<OutsideRead> {
+        Set(outsideSlots.filter { counts($0.value.modules) }.flatMap { slot, read -> [OutsideRead] in
             read.contribution
                 ? visible(slot, inherits: read.inherits).map { OutsideRead(provider: $0.owner, service: read.name) }
                 : table[slot].map { [OutsideRead(provider: $0.owner, service: read.name)] } ?? []

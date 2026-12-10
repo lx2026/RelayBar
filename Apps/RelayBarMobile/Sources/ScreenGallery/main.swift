@@ -1,6 +1,6 @@
 #if os(macOS)
   import Foundation
-  import MobileUI
+  import MobileGallery
 
   do {
     try await MobileGallery.write(

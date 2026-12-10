@@ -47,14 +47,14 @@ private let allowed: [String: String] = [
   "MobileCore/Workspace/study.ipynb:\"markdown\"": "a sample notebook's cell type",
   "MobileCore/Workspace/study.ipynb:\"text\"": "a sample notebook's output field",
   "MobileUI/MarkdownView.swift:MarkdownView.Coordinator.webView:\"text\"": "a field of the page's heading message",
-  "MobileUI/MobileGallery.swift:MobileGallery.render:\"table\"": "an HTML element the gallery's picture waits for",
+  "MobileGallery/MobileGallery.swift:MobileGallery.render:\"table\"": "an HTML element the gallery's picture waits for",
   "MobileUI/VideoReader.swift:URL.replacingSchemeForPlayback:\"video\"": "the host name of the player's own address",
   // Tools that are not the app: the screen gallery draws each picture with chosen plugins, and the web view check
   // turns on what it checks. Each sets a saved choice and reads none back.
-  "MobileUI/MobileGallery.swift:MobileGallery.render":
+  "MobileGallery/MobileGallery.swift:MobileGallery.render":
     "the screen gallery sets Data Saver and The Host's Network for its pictures and draws a plugin's page",
   "WebViewCheck/main.swift:checkDestination": "the web view check turns on The Host's Network",
-  "MobileUI/MobileGallery.swift:MobileGallery.write": "the screen gallery mounts the app's reader plugins",
+  "MobileGallery/MobileGallery.swift:MobileGallery.write": "the screen gallery mounts the app's reader plugins",
   "WebViewCheck/TLSCheck.swift:checkTLS": "the TLS check mounts the app's reader plugins",
 ]
 
@@ -113,6 +113,9 @@ private let later: [PluginNameScan.Later] = [
   .init("MobileCore/Registries.swift:PromptSearchFeature.kept", 10, .filtersASearch, ["imagePrompt"]),
   .init("MobileCore/Registries.swift:PromptSearchFeature.recordsPrompt", 10, .filtersASearch, [".image", ".page", ".pdf", ".video", "recordsPrompt"]),
   .init("MobileCore/Registries.swift:PromptSearchFeature.run", 10, .filtersASearch, ["recordsPrompt"]),
+  .init("MobileGallery/MobileGallery.swift:MobileGallery.htmlSnapshot", 15, .drawsACheckOrBoard, ["HTMLPreview"]),
+  .init("MobileGallery/MobileGallery.swift:MobileGallery.render", 15, .drawsACheckOrBoard, ["\"HTML\"", "\"Image\"", "\"JSON\"", "\"Notebook\"", "\"PDF\"", "\"Table\"", "\"Text\"", "HTMLScripts", "PDFFixtures", "ReaderPDF", "imageFile", "imagePosition", "notebook", "pdf", "showsPicture", "video"]),
+  .init("MobileGallery/MobileGallery.swift:MobileGallery.showsPicture", 15, .drawsACheckOrBoard, [".image", ".page", ".pdf", ".video", "showsPicture"]),
   .init("MobileUI/FolderScreen.swift:FileKind", 12, .drawsATile, ["enum"]),
   .init("MobileUI/FolderScreen.swift:FileKind.glyph", 12, .drawsATile, [".html", ".image", ".pdf", ".video"]),
   .init("MobileUI/FolderScreen.swift:FileKind.init", 12, .drawsATile, [".html", ".image", ".pdf", ".video", "imageFile", "pdf", "video"]),
@@ -133,9 +136,6 @@ private let later: [PluginNameScan.Later] = [
   .init("MobileUI/MarkdownView.swift:MarkdownView", 11, .isAViewersOwnCode, ["MarkdownView"]),
   .init("MobileUI/MarkdownView.swift:MarkdownView.Coordinator.parent", 11, .isAViewersOwnCode, ["MarkdownView"]),
   .init("MobileUI/MarkdownView.swift:MarkdownView.Coordinator.web", 11, .isAViewersOwnCode, ["MarkdownView"]),
-  .init("MobileUI/MobileGallery.swift:MobileGallery.htmlSnapshot", 15, .drawsACheckOrBoard, ["HTMLPreview"]),
-  .init("MobileUI/MobileGallery.swift:MobileGallery.render", 15, .drawsACheckOrBoard, ["\"HTML\"", "\"Image\"", "\"JSON\"", "\"Notebook\"", "\"PDF\"", "\"Table\"", "\"Text\"", "HTMLScripts", "PDFFixtures", "ReaderPDF", "imageFile", "imagePosition", "notebook", "pdf", "showsPicture", "video"]),
-  .init("MobileUI/MobileGallery.swift:MobileGallery.showsPicture", 15, .drawsACheckOrBoard, [".image", ".page", ".pdf", ".video", "showsPicture"]),
   .init("MobileUI/PDFPane.swift:PDFPages", 15, .isAViewersOwnCode, ["PDFPages"]),
   .init("MobileUI/PDFPane.swift:PDFPages.Links.model", 15, .isAViewersOwnCode, ["ReaderPDF"]),
   .init("MobileUI/PDFPane.swift:PDFPages.Links.observe", 15, .isAViewersOwnCode, ["ReaderPDF"]),

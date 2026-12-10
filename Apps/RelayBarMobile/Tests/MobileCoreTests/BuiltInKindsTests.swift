@@ -7,6 +7,7 @@ import Testing
 
 @testable import MobileCore
 @testable import MobileUI
+@testable import MobileGallery
 
 /// The mobile reader's built-in kinds and viewers, declared as extensions declare them (Task 120, item 5): each
 /// declaration agrees with what the reader does today, every format name reads as its kind, and a kind a plugin
