@@ -4062,3 +4062,11 @@ round and were left as they are.
   - keys on a web page;
   - place-in-folder on an image.
 - **Not merged.** The `feat/viewer-step-0` tests need a renamed contracts module and six API ports, which is more than the half-hour box. They are left on their branch.
+
+## Actions written once (`feat/actions-written-once`)
+
+- **Fix.** A field inside a page counts as typing only while its web view has the keyboard (`ReaderKeyRoute`). Tested: Mac ⇧F through the window's key handler with the field still focused in the page and the list focused; mobile and shared by the rule.
+- **Actions.** Each action is a plugin in its own file. The six shared ones are mounted by one line in each app. Reserved keys come from the mounted plugins; `PluginKeys.shipped` is gone. `MadeUpAction` (test-only) is in RelayBar's Media menu and answers ⌃⌥⌘K there, and is in mobile's More with its shortcut.
+- **Changed for a hypothetical plugin only.** A key only the other app's own plugin takes, such as Escape when nothing took it, is no longer held in this app. The `escapeUnhandled` probe is removed.
+- **Tests.** Shared 176 (3 skipped); transport 48; RelayBar 471 + 645 (60 skipped); mobile 196 and WebViewCheck. 0 failures. The release and iOS Simulator builds compile. Both `file-actions.txt` and both `viewer-answers.jsonl` files are unchanged.
+- **Unproven.** No app was launched. These need a real event: typing in a page field, then clicking the list and pressing ⇧F; the same on iPad; ⌃⌥⌘K from iPad's More.
