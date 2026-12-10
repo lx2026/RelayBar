@@ -38,8 +38,7 @@ struct ReaderScreen: View {
   @Environment(\.galleryRows) var facts
   @State private var siblings: [String] = []
   @State private var position: String?
-  // Not private: Swift 6.2 then makes the screen's memberwise initializer private too.
-  @StateObject var questions = ActionQuestions()
+  @StateObject private var questions = ActionQuestions()
   @Environment(\.padReader) private var pad
   @Environment(\.readerControls) private var controls
   @Environment(\.readerFocused) var focused
@@ -85,7 +84,8 @@ struct ReaderScreen: View {
   @State private var noticeTimer: Task<Void, Never>?
   /// Bytes of a video downloaded so far, while it is being downloaded.
   @State private var fetched: Int64?
-  private var openLink = ScreenEffects.LinkOpener()
+  // Not private: it has no property wrapper, so Swift 6.2 counts it in the memberwise initializer and makes that private.
+  var openLink = ScreenEffects.LinkOpener()
   /// Told when the file is drawn, so the file before can give way to it (Task 119).
   @Environment(\.contentSwap) private var contentSwap
 
