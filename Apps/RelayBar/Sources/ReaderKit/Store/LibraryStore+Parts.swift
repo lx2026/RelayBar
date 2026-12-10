@@ -5,7 +5,7 @@ import RemoteHostContracts
 
 /// How the store holds its parts: each is told of the store through the narrow context it states, and reports there
 /// what happened to state the store owns; the store changes that state. The parts' links to one another run one way:
-/// `FileMutations` → `Transfers` (an export running) and `LibraryScans`; `Transfers` → `LibraryScans`;
+/// `FileMutations` → `LibraryScans`; `Transfers` → `LibraryScans`; an export running is in the shared `FileWork`;
 /// `LibrarySearchState` → `FileMutations` (what a Delete hides) and `LibraryScans`; all four hold `FileWork`.
 /// The store passes none of their change notices on: a view observes each part it reads (`observingParts`).
 extension LibraryStore {
