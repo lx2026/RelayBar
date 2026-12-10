@@ -11,7 +11,8 @@ import XCTest
     defer { try? FileManager.default.removeItem(at: directory) }
     let source = MobileDocumentText.source { try await $0() }
     let index = NameIndex(files: ChooseFixture(), directory: directory, profile: Profile(host: "test.invalid", account: "reader"),
-                          fingerprint: "pin", home: "/", pins: [], sources: [source], kinds: placeKinds(extended: true))
+                          fingerprint: "pin", home: "/", pins: [], sources: [source], kinds: placeKinds(extended: true),
+                          budgets: [MobileDocumentText.budget])
     await index.prepare(deferred: false)
     _ = await index.results("", visits: [], since: nil, waitForIndex: true)
     var samples: [Duration] = []

@@ -25,7 +25,7 @@ import XCTest
     defer { try? FileManager.default.removeItem(at: directory) }
     let index = NameIndex(files: ManyImagesFixture(), directory: directory, profile: Profile(host: "test.invalid", account: "reader"),
                           fingerprint: "pin", home: "/", pins: [], sources: sources, kinds: .all(BuiltInKinds.catalog),
-                          budgets: [PromptText.hostBudget])
+                          budgets: [MobileDocumentText.budget, PromptText.hostBudget])
     await index.prepare(deferred: false)
     let built = ProcessorWork.now()
     _ = await index.results("", visits: [], since: nil, waitForIndex: true)

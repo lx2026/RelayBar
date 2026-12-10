@@ -16,6 +16,15 @@ extension NameIndex {
     self.init(
       files: files, directory: directory, profile: profile, fingerprint: fingerprint, home: home, pins: pins,
       sources: [MobileDocumentText.source { try await $0() }], kinds: placeKinds(extended: true), fileLimit: fileLimit,
-      folderLimit: folderLimit, documentLimit: documentLimit, byteLimit: byteLimit, fold: fold)
+      folderLimit: folderLimit, budgets: [.documents(files: documentLimit, bytes: byteLimit)], fold: fold)
+  }
+}
+
+extension SearchReadBudget {
+  /// File Search's budget for documents, at `files` files and `bytes` bytes.
+  static func documents(files: Int, bytes: Int) -> SearchReadBudget {
+    let documents = MobileDocumentText.budget
+    return SearchReadBudget(source: documents.source, title: documents.title, noun: documents.noun, files: files,
+                            bytes: Int64(bytes), firstClaim: true)
   }
 }

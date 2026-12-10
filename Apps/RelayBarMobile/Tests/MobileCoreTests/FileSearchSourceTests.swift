@@ -159,8 +159,8 @@ private func companionIndex(_ files: CompanionFixture, _ directory: URL, sources
                             documentLimit: Int = 2_000, byteLimit: Int = 32 << 20,
                             budgets: [SearchReadBudget] = [PromptText.hostBudget], saving: Bool = false) -> NameIndex {
   NameIndex(files: files, directory: directory, profile: companionHost, fingerprint: "pin",
-            home: "/", pins: [], sources: sources, kinds: placeKinds(extended: true), documentLimit: documentLimit,
-            byteLimit: byteLimit, budgets: budgets, saving: saving)
+            home: "/", pins: [], sources: sources, kinds: placeKinds(extended: true),
+            budgets: [.documents(files: documentLimit, bytes: byteLimit)] + budgets, saving: saving)
 }
 
 @Test func anImagesCompanionsAreReadByTheirOwnBudgetAndReadAgainWhenACompanionChanges() async throws {

@@ -245,9 +245,10 @@ package actor NameIndex {
   private var textLimited = false
   /// The notices of the sources other than documents whose budget left files unread, each naming its plugin.
   private var otherLimits: [String] = []
-  /// What each source may read on the host, as its plugin declares it; documents' own is File Search's, at most
-  /// `documentLimit` files and `byteLimit` bytes. A source with none reads nothing.
+  /// What each source may read on the host, as its plugin declares it. A source with none reads nothing.
   private let budgets: [SearchReadBudget]
+  /// The source whose budget has first claim, File Search's documents: the status line counts its files.
+  private let documents: String?
   /// While Data Saver is on, every source's reads share one ceiling, documents first (`SearchReadPlan`).
   private let saving: Bool
   /// The text sources the realm's features give to `ReaderKeys.SearchTextSources`, in order: a file is read by the
@@ -290,8 +291,7 @@ package actor NameIndex {
   init(
     files: any RemoteFiles, directory: URL, profile: Profile, fingerprint: String, home: String,
     pins: [String], sources: [SearchTextSourceContribution], kinds: PlaceKinds, fileLimit: Int = 20_000,
-    folderLimit: Int = 3_000, documentLimit: Int = MobileDocumentText.budget.files,
-    byteLimit: Int = Int(MobileDocumentText.budget.bytes), budgets: [SearchReadBudget] = [], saving: Bool = false,
+    folderLimit: Int = 3_000, budgets: [SearchReadBudget] = [], saving: Bool = false,
     fold: @escaping @Sendable (ReadText) -> KeyedSearchTextCache<PathKey>.Entry = { $0.entry }
   ) {
     self.files = files
@@ -306,10 +306,8 @@ package actor NameIndex {
     roots = ([home] + pins).filter { seen.insert($0.pathKey).inserted && !ReaderReservedNames.isReserved(path: $0) }
     self.fileLimit = fileLimit
     self.folderLimit = folderLimit
-    let documents = MobileDocumentText.budget
-    self.budgets = [SearchReadBudget(source: documents.source, title: documents.title, noun: documents.noun,
-                                     files: documentLimit, bytes: Int64(byteLimit), firstClaim: true)]
-      + budgets.filter { $0.source != documents.source }
+    self.budgets = budgets
+    documents = budgets.first(where: \.firstClaim)?.source
     self.saving = saving
     self.fold = fold
   }
@@ -637,10 +635,8 @@ package actor NameIndex {
       }
     }
     for index in plan.limited.sorted() {
-      if sources[index].id == IndexedBody.source { result.textLimited = true; continue }
-      if let budget = budgets.first(where: { $0.source == sources[index].id }) {
-        result.otherLimits.append(budget.limitNotice(plan.chosen[index].count))
-      }
+      guard let budget = budgets.first(where: { $0.source == sources[index].id }) else { continue }
+      if budget.firstClaim { result.textLimited = true } else { result.otherLimits.append(budget.limitNotice(plan.chosen[index].count)) }
     }
     return result
   }
@@ -973,7 +969,7 @@ package actor NameIndex {
     guard revision != previous else { return nil }
     let count = trees.values.reduce(0) { $0 + $1.files + $1.directories }
     // Documents, as the status line counted them before any other source was read.
-    let documents = bodies.snapshot.lazy.filter { $0.entry.source == IndexedBody.source }.count
+    let documents = bodies.snapshot.lazy.filter { $0.entry.source == self.documents }.count
     let status =
       walking != nil
       ? Self.progress(count) + " · " + String(documents) + " documents"
