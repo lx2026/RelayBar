@@ -19,7 +19,7 @@ import Testing
   let (core, profile, directory) = try await failingHost(fileSearchPlugin, node: "search.files", readerLoads: false)
   defer { try? FileManager.default.removeItem(at: directory) }
   expectFailedReport(core, fileSearchPlugin, node: "search.files", profile: profile, still: nil,
-    notWorking: "Not working until fixed: Indexes files (Failed: \(failedNodeReason))")
+    notWorking: "Not working until fixed: Indexes files (Failed: \(failedNodeReason)), Reads the text of up to 2,000 documents per host for search (32 MB in all) (Failed: \(failedNodeReason))")
   #expect(failedHostWorkspace(core, profile).fileSearch.value as NameIndex? == nil, "the location field finds no indexed file")
   #expect(core.runtime.service(Files.self, realm: profile.realm) == nil, "the host's folders do not load")
   await core.runtime.shutdown()

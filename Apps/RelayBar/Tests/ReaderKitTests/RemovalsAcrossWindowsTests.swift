@@ -57,6 +57,8 @@ final class RemovalsAcrossWindowsTests: XCTestCase {
     }
     func names(_ library: RemoteReviewLibrary) async throws -> HostNames { names }
     func searchLibrary(_ library: RemoteReviewLibrary, query: String) async throws -> SearchProgress { throw CancellationError() }
+    func searchFiles(_ library: RemoteReviewLibrary) async throws -> HostSearchWalk { throw CancellationError() }
+    func searchRead(_ library: RemoteReviewLibrary, _ reads: [HostSearchRead]) async throws -> [Data?] { throw CancellationError() }
     func comments(_ library: RemoteReviewLibrary, path: String, text: String?, expected: String?) async throws -> HostComments {
       throw CancellationError()
     }

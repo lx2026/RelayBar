@@ -34,12 +34,12 @@ final class ContractAdapterTests: XCTestCase {
   /// from and read through the checks the features use today.
   final class ListingAccess: SearchTextAccess, @unchecked Sendable {
     let files: [String: PhotoItem]
-    let hostText: [String: [String?]]
-    init(_ files: [PhotoItem], hostText: [String: [String?]] = [:]) {
+    let hostBytes: [String: Data]
+    init(_ files: [PhotoItem], hostBytes: [String: Data] = [:]) {
       self.files = Dictionary(uniqueKeysWithValues: files.flatMap { photo in
         [(photo.id, photo)] + photo.companions.map { ($0.relativePath, Self.item($0, of: photo)) }
       })
-      self.hostText = hostText
+      self.hostBytes = hostBytes
     }
     static func item(_ file: AssetFile, of owner: PhotoItem) -> PhotoItem {
       PhotoItem(id: file.relativePath, rootID: owner.rootID, url: file.url, relativePath: file.relativePath,
@@ -59,7 +59,10 @@ final class ContractAdapterTests: XCTestCase {
     func text(of file: ViewerFile) async throws -> String? {
       try SidecarReader.searchableText(try photo(file).mediaFile)
     }
-    func hostCompanionText(of file: SearchFile) async -> [String?] { hostText[file.id] ?? [] }
+    func companionBytes(_ companion: ViewerFile, of file: SearchFile) async throws -> Data {
+      guard let data = hostBytes[companion.name] else { throw CancellationError() }
+      return data
+    }
   }
 
   static func viewerFile(_ photo: PhotoItem, kind: String) -> ViewerFile {
@@ -140,8 +143,11 @@ final class ContractAdapterTests: XCTestCase {
     var remote = Self.searchFile(photos[1], kind: "image")
     remote = SearchFile(file: ViewerFile(id: remote.file.id, name: remote.file.name, kind: "image",
                                          place: .host(source: "s", path: "/picture.jpg"), size: 1, modified: nil, stamp: "1"),
-                        companions: remote.companions)
-    let hostAccess = ListingAccess(photos, hostText: [remote.id: ["first", nil]])
+                        companions: remote.companions + remote.companions.map {
+                          ViewerFile(id: $0.id + ".txt", name: $0.name + ".txt", kind: $0.kind, place: $0.place, size: $0.size,
+                                     modified: nil, stamp: $0.stamp)
+                        })
+    let hostAccess = ListingAccess(photos, hostBytes: [remote.companions[0].name: Data("first".utf8)])
     let read = try await hostPrompts.read(remote, hostAccess)
     XCTAssertEqual(read, SearchTextResult(text: "first", isComplete: false))
     // An archived file is read by name only.

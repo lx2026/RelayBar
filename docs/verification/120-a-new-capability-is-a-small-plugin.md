@@ -4102,3 +4102,13 @@ round and were left as they are.
 ## Installed as build 45
 
 On 2026-12-09 build 45 (`52bc20c0`) was notarized, stapled and installed over build 44. Signature, ticket and Gatekeeper passed; `--check-remote-files` passed its eight steps from the installed copy; the owner's data was unchanged. The interface check had not run, so the viewer slot, the PDF plugin and the actions are unproven on screen.
+
+
+## Search sources as plugins (branch `feat/search-source-plugins`)
+
+- **What.** The earlier search sources work merged on the current base. Both apps read every source on `ReaderKeys.SearchTextSources`. Prompt Search is one shared plugin with one node and one source. A search's access now gives only a companion's bytes (`companionBytes`), so neither app's search names a source. Mobile's index finds its documents by the budget with first claim.
+- **Cost proof.** `SampleSearchSource` is one test-only file. Each app's tests mount it with one line, and it is found on this Mac and on a host in both apps.
+- **Not shared.** Document text is still two sources: RelayBar's (this Mac only; on a host RelayBar finds documents through the helper's search) and File Search's on mobile. PDF text is RelayBar's, on this Mac only, in its PDF plugin folder.
+- **Net production Swift.** About +1,256 lines, almost all from the merged branch: mobile's multi-source index and RelayBar's host search walk and reads.
+- **Tests.** Shared 300, RelayBar 1,101, mobile 224 and transport 48 tests passed. WebViewCheck and the script tests passed, parity has 0 rows to fix, and the golden answers are unchanged. The Mac Release build and the mobile simulator build succeeded.
+- **Unproven.** No app was launched. A real search on a host is still needed in both apps (`prompt` text, document text and the status line), plus Prompt Search off and on.
