@@ -15,11 +15,11 @@ extension BuiltInKinds {
     words: { "\($0) image" }, symbol: "photo", listGlyph: "photo", group: .images, pairing: .media, scanned: true,
     ownsCaptureDetails: "Capture")
   static let imageViewer = FileViewerDefinition(
-    id: .image, kinds: ["image"], capabilities: { _ in [.thumbnails] }, presentation: .stage, rail: .media,
+    id: .image, kinds: ["image"], capabilities: { _ in [.thumbnails, .placeInFolder] }, presentation: .stage, rail: .media,
     limits: ViewerLimits(maximumBytes: ["image": Int64(PreviewLimits.original)]),
     remote: RemoteLoadPolicy(fetch: .wholeOriginal, cacheVersion: .content),
     // A host's image up to the thumbnail source limit shows a small picture of itself.
     tiles: { _ in TilePolicy(local: .thumbnail, remote: .thumbnail, remoteThumbnailLimit: Int64(DocumentCache.thumbnailSourceLimit)) },
-    makeSession: { _ in throw ReaderCoreError("The image viewer is not on the stage yet.") })
-  package static let imageExtension = ReaderExtension(id: "image", kinds: [image])
+    makeSession: { _ in DocumentSession(.image) })
+  package static let imageExtension = ReaderExtension(id: "image", kinds: [image], viewers: [imageViewer])
 }

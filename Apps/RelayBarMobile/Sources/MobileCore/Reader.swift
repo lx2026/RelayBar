@@ -63,10 +63,13 @@ package struct DocumentPreview: Codable, Equatable, Sendable {
 package struct ReadDocument: Identifiable, Sendable {
   package let id = UUID()
   package let path: String
-  /// The format it was read as.
-  package let format: Format
+  /// The format it was read as; nil for a kind a plugin's own viewer shows.
+  package let format: Format?
   /// What it is, worked out once when it is read: its kind's facts, which decide its viewer.
   package let kind: KindFacts
+  /// The viewer that shows it, from the catalog of the mounted reader plugins: the reader screen asks it, and the
+  /// session it makes, what to draw.
+  package let viewerDefinition: FileViewerDefinition
   package var viewer: ReaderViewer { ReaderViewer(kind.viewer) ?? .page }
   package let file: CachedFile
   package var wordCount = 0
@@ -93,8 +96,13 @@ package struct ReadDocument: Identifiable, Sendable {
 
   /// `kinds` is the catalog of the mounted reader plugins, which says what the format's kind shows.
   package init(path: String, format: Format, file: CachedFile, title: String, kinds: KindCatalog) {
-    self.path = path; self.format = format; self.file = file; self.title = title
-    kind = kinds.facts(format.kind)
+    self.init(path: path, kind: kinds.facts(format.kind), format: format, file: file, title: title, kinds: kinds)
+  }
+
+  /// A file of a kind a plugin's own viewer shows, read as bytes for that viewer.
+  package init(path: String, kind: KindFacts, format: Format? = nil, file: CachedFile, title: String, kinds: KindCatalog) {
+    self.path = path; self.format = format; self.file = file; self.title = title; self.kind = kind
+    viewerDefinition = kinds.viewer(kind.viewer) ?? BuiltInKinds.pageViewer
   }
 }
 
@@ -108,7 +116,7 @@ package enum Format: String, CaseIterable, Sendable {
   package var kind: FileKindID { FileKindID(rawValue: rawValue) }
   package func definition(in kinds: KindCatalog) -> FileKindDefinition { kinds.definition(kind) }
   /// The viewer that shows a file of this format, as its kind declares; switched over wherever the reader differs by it.
-  package func viewer(in kinds: KindCatalog) -> ReaderViewer { ReaderViewer(definition(in: kinds).viewer) ?? .page }
+  package func viewer(in kinds: KindCatalog) -> ViewerID { definition(in: kinds).viewer }
   /// The most of this format kept in the offline cache, when less than what it may read.
   package func offlineLimit(in kinds: KindCatalog) -> Int? {
     BuiltInKinds.viewer(for: kind, in: kinds).remote.keepsOfflineAtMost
@@ -272,11 +280,22 @@ struct ReadRequest {
     try await context.perform("Read document") { try await load(path, holding: holding) }
   }
   private func load(_ path: String, holding: CachedFile?) async throws -> ReadDocument {
-    guard let descriptor = registry.descriptor(for: path) else {
-      throw CompositionError("No preview for this format.")
-    }
     let key = CacheIdentity(
       profile: profile.id, account: profile.account, fingerprint: identity.fingerprint, path: path)
+    guard let descriptor = registry.descriptor(for: path) else {
+      // A kind no format reads, which a plugin declares with a viewer, is read whole within that viewer's limit.
+      let kind = kind(of: path)
+      guard kind.id != .file, Format(rawValue: kind.id.rawValue) == nil, let viewer = placeKinds.catalog.viewer(kind.viewer)
+      else {
+        throw CompositionError("No preview for this format.")
+      }
+      let entry = try await cache.load(
+        key, files: files, limit: Int(viewer.limits.maximumBytes[kind.id] ?? Int64(PreviewLimits.document)),
+        keepsAtMost: viewer.remote.keepsOfflineAtMost, held: holding)
+      return try record(
+        ReadDocument(path: path, kind: kind, file: entry, title: (path as NSString).lastPathComponent, kinds: kinds),
+        entry: entry, format: nil)
+    }
     let entry: CachedFile
     if Self.readsForPlayer(descriptor.id) {
       entry = CachedFile(stamp: try await files.stat(path), data: Data(), date: Date())
@@ -327,6 +346,13 @@ struct ReadRequest {
       }
     case .page, .video, .pdf: break
     }
+    return try record(doc, entry: entry, format: descriptor.id)
+  }
+
+  /// Keeps the place read and records the document in the host's history.
+  private func record(_ document: ReadDocument, entry: CachedFile, format: String?) throws -> ReadDocument {
+    var doc = document
+    let path = doc.path
     try Task.checkCancellation()
     if let previous = prefs.value.history.first(where: {
       $0.profile == profile.id && $0.path == path
@@ -341,7 +367,7 @@ struct ReadRequest {
       $0.record(
         .init(
           profile: profile.id, path: path, title: doc.title,
-          plainTable: descriptor.id == "text"
+          plainTable: format == "text"
             && Format.table.descriptor(.all(placeKinds.catalog)).extensions.contains(
               (path as NSString).pathExtension.lowercased())
             ? true : nil, excerpt: doc.excerpt,

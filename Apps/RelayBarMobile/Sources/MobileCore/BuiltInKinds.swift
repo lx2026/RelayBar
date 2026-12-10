@@ -30,14 +30,11 @@ package enum BuiltInKinds {
     pageExtension, imageExtension, videoExtension, notebookExtension, tableExtension, pdfExtension,
     SharedPlugins.moreImagesExtension,
   ]
-  static let viewers: [FileViewerDefinition] = [pageViewer, imageViewer, videoViewer, pdfViewer]
-
   /// The most of an image a page's asset may read: the image viewer's own limit.
   static let imageLimit = imageViewer.limits.maximumBytes["image"] ?? Int64(PreviewLimits.original)
 
   /// The viewer that shows a kind in the catalog of the mounted reader plugins; the page for a kind no viewer names.
   static func viewer(for kind: FileKindID, in kinds: KindCatalog) -> FileViewerDefinition {
-    let id = kinds.definition(kind).viewer
-    return viewers.first { $0.id == id } ?? pageViewer
+    kinds.viewer(kinds.definition(kind).viewer) ?? pageViewer
   }
 }

@@ -560,9 +560,11 @@
           let large = ReaderPDF.document(path: DemoHost.folder + "/harbour-chart.pdf", data: Data(), kinds: core.kinds)
           for (name, doc) in [("PDF", report), ("PDFFind", report), ("PDFOutline", report), ("PDFLocked", locked),
                               ("PDFTooLarge", large)] {
-            let model = ReaderPDF()
+            let stage = ViewerStage()
             let find = ReaderFind()
-            if name != "PDFTooLarge" { await model.load(doc, find: find) }
+            if name != "PDFTooLarge", let session = stage.session(for: doc) as? PDFViewerSession {
+              await session.pdf.load(doc, find: find)
+            }
             if name == "PDFFind" {
               find.presented = true
               find.query = "harbour"
@@ -577,7 +579,7 @@
               path: doc.path, profile: profile, core: core, profiles: prefs, reader: workspace.readerPort,
               scriptPort: core.runtime.port(HTMLScripts.self, realm: profile.realm), files: workspace.files,
               galleryError: name == "PDFTooLarge" ? "File exceeds the reading limit." : nil,
-              document: name == "PDFTooLarge" ? nil : doc, find: find, pdf: model)
+              document: name == "PDFTooLarge" ? nil : doc, find: find, stage: stage)
             screen.galleryOutline = name == "PDFOutline"
             let page = AnyView(screen.environment(\.padReader, pad))
             if pad {

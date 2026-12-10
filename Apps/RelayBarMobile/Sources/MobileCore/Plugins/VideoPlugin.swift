@@ -20,6 +20,6 @@ extension BuiltInKinds {
     rail: .media, limits: ViewerLimits(maximumBytes: ["video": Int64(StructuredPreview.limit)]),
     remote: RemoteLoadPolicy(fetch: .playerFile, cacheVersion: .content),
     tiles: { _ in TilePolicy(local: .glyph, remote: .glyph) },
-    makeSession: { _ in throw ReaderCoreError("The video viewer is not on the stage yet.") })
-  package static let videoExtension = ReaderExtension(id: "video", kinds: [video])
+    makeSession: { _ in DocumentSession(.video) })
+  package static let videoExtension = ReaderExtension(id: "video", kinds: [video], viewers: [videoViewer])
 }

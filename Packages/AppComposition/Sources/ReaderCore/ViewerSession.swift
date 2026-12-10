@@ -42,26 +42,6 @@ public protocol ViewerFileAccess: Sendable {
     func stat(_ file: ViewerFile) async throws -> ViewerFile
 }
 
-public enum ViewerPhase: Equatable, Sendable {
-    /// Nothing of the wanted file on show yet.
-    case waiting
-    /// Drawn, or for a viewer ready when opened, opened.
-    case ready(fileID: String)
-    case failed(ViewerFailure)
-}
-
-public struct ViewerFailure: Equatable, Sendable {
-    public let title: String
-    public let message: String
-    /// False for a file that reading again cannot help, such as a locked PDF.
-    public let retries: Bool
-    /// Over the viewing limit: Export Exact Copy… is offered.
-    public let offersExport: Bool
-    public init(title: String, message: String, retries: Bool = true, offersExport: Bool = false) {
-        self.title = title; self.message = message; self.retries = retries; self.offersExport = offersExport
-    }
-}
-
 public struct OutlineEntry: Hashable, Sendable {
     public let title: String
     public let level: Int
@@ -92,36 +72,32 @@ public struct OutlineEntry: Hashable, Sendable {
     func goForward()
 }
 
-/// The find bar as a viewer sees it: the shared find controller sets the viewer it asks.
-@MainActor public protocol ViewerFindHost: AnyObject {
-    func show(viewer: (any FindableViewer)?)
-}
-
-/// One viewer while it is on stage. It shows one file at a time; the stage tells it which.
+/// One viewer while it is on stage, made from its definition by the reader screen of each app, which hands it the file
+/// on show in that app's own terms and asks it, never the file's type, what the screen draws around it.
 @MainActor public protocol ViewerSession: AnyObject {
     var viewer: ViewerID { get }
-    var phase: ViewerPhase { get }
-    /// Phase, outline, source toggle or find availability changed.
+    /// The outline, the source toggle or the history changed.
     var changes: AnyPublisher<Void, Never> { get }
-    var find: (any FindableViewer)? { get }
+    /// "On this page", offered only when non-nil.
     var outline: (any OutlineModel)? { get }
     /// Shown only when non-nil.
     var sourceToggle: (any SourceToggle)? { get }
     var history: (any PageHistory)? { get }
-    /// Where page tools attach.
-    var pageHost: (any PageToolHost)? { get }
-    /// The stage's aspect.
-    var contentSize: CGSize? { get }
-    /// Shows `file`; returns when it is ready, failed or replaced. `token` says whether it is still wanted.
-    func show(_ file: ViewerFile, token: ViewerToken) async
-    /// Reads the file on show again, keeping place where it can.
-    func reload(_ reason: ReloadReason) async
-    /// A viewer of another kind replaces this one. The picture is taken before this is called.
-    func leave()
-    /// The picture held over the stage while the next viewer gets ready, drawn as the person saw it; nil leaves the
-    /// window's own picture alone.
+    /// The page on show takes its own keys, as a file's own web page does.
+    var takesOwnKeys: Bool { get }
+    /// The picture held over the stage while the next viewer gets ready, drawn as the person saw it, in the window's
+    /// coordinates; nil leaves the window's own picture alone.
     func heldPicture() async -> HeldPicture?
-    func close() async
+    func close()
+}
+
+public extension ViewerSession {
+    var outline: (any OutlineModel)? { nil }
+    var sourceToggle: (any SourceToggle)? { nil }
+    var history: (any PageHistory)? { nil }
+    var takesOwnKeys: Bool { false }
+    func heldPicture() async -> HeldPicture? { nil }
+    func close() {}
 }
 
 /// A picture of a viewer and where it is, in the viewer's own coordinates.
@@ -131,39 +107,9 @@ public struct HeldPicture: @unchecked Sendable {
     public init(image: CGImage, frame: CGRect) { self.image = image; self.frame = frame }
 }
 
-public struct ViewerToken: Sendable {
-    public let isCurrent: @MainActor @Sendable () -> Bool
-    public init(isCurrent: @escaping @MainActor @Sendable () -> Bool) { self.isCurrent = isCurrent }
-}
-
-public enum ReloadReason: Sendable { case refresh, folderRead, fileChanged, retry, settingsChanged }
-
-/// A link a person followed in a viewer, handled as a host page's links are.
-public struct ViewerLink: Hashable, Sendable {
-    public let url: URL
-    public init(url: URL) { self.url = url }
-}
-
-/// What a viewer is given when its session is made.
+/// What a viewer is given when its session is made: the app's services it may ask for, each found by its type.
 @MainActor public struct ViewerContext {
-    public let access: any ViewerFileAccess
-    public let find: any ViewerFindHost
-    public let tools: [PageToolContribution]
-    /// Paper Appearance.
-    public let paper: @MainActor () -> HouseForm
-    public let links: @MainActor (ViewerLink) -> Void
-    /// A host fetch's progress line, by id.
-    public let progress: @MainActor (String, String?) -> Void
-    /// The current Settings limit of a kind.
-    public let limit: @MainActor (FileKindID) -> Int64
-    /// The session ends with the feature that made it.
-    public let scope: FeatureContext
-
-    public init(access: any ViewerFileAccess, find: any ViewerFindHost, tools: [PageToolContribution],
-                paper: @escaping @MainActor () -> HouseForm, links: @escaping @MainActor (ViewerLink) -> Void,
-                progress: @escaping @MainActor (String, String?) -> Void, limit: @escaping @MainActor (FileKindID) -> Int64,
-                scope: FeatureContext) {
-        self.access = access; self.find = find; self.tools = tools; self.paper = paper; self.links = links
-        self.progress = progress; self.limit = limit; self.scope = scope
-    }
+    public let services: [Any]
+    public init(services: [Any] = []) { self.services = services }
+    public func service<Service>(_ type: Service.Type) -> Service? { services.lazy.compactMap { $0 as? Service }.first }
 }

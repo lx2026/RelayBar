@@ -22,7 +22,7 @@ extension BuiltInKinds {
   static let pageViewer = FileViewerDefinition(
     id: .page, kinds: ["markdown", "text", "json", "html", "notebook", "table"],
     capabilities: { kind in
-      var capabilities: ViewerCapabilities = [.find, .comments]
+      var capabilities: ViewerCapabilities = [.find, .comments, .sourceToggle]
       if kind == "markdown" { capabilities.insert(.outline) }
       return capabilities
     },
@@ -38,6 +38,6 @@ extension BuiltInKinds {
       let picture: TilePolicy.Picture = kind == "markdown" || kind == "text" ? .page : .glyph
       return TilePolicy(local: picture, remote: picture)
     },
-    makeSession: { _ in throw ReaderCoreError("The page viewer is not on the stage yet.") })
-  package static let pageExtension = ReaderExtension(id: "page", kinds: [markdown, text, json, html])
+    makeSession: { _ in DocumentSession(.page) })
+  package static let pageExtension = ReaderExtension(id: "page", kinds: [markdown, text, json, html], viewers: [pageViewer])
 }

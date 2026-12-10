@@ -4,6 +4,7 @@ import PreviewSupport
 import ReaderCore
 
 @testable import MobileCore
+@testable import MobileUI
 
 // The catalog of the mobile reader's built-in extensions alone, for tests that ask what the app's own plugins answer.
 // Production reads the catalog of the reader plugins it mounts.
@@ -18,7 +19,7 @@ extension BuiltInKinds {
 
 extension Format {
   var definition: FileKindDefinition { definition(in: BuiltInKinds.catalog) }
-  var viewer: ReaderViewer { viewer(in: BuiltInKinds.catalog) }
+  var viewer: ViewerID { viewer(in: BuiltInKinds.catalog) }
   var offlineLimit: Int? { offlineLimit(in: BuiltInKinds.catalog) }
   var descriptor: PreviewDescriptor { descriptor(.all(BuiltInKinds.catalog)) }
 
@@ -41,5 +42,14 @@ func canFollow(_ path: String) -> Bool { canFollow(path, kinds: BuiltInKinds.cat
 extension ReaderPDF {
   nonisolated static func document(path: String, data: Data) -> ReadDocument {
     document(path: path, data: data, kinds: BuiltInKinds.catalog)
+  }
+}
+
+extension ReaderScreen {
+  /// The key route for `doc` in a session of its viewer, with Source on or off.
+  static func keyRoute(_ doc: ReadDocument, source: Bool, typing: Bool) -> ReaderKeyRoute {
+    let session = ViewerStage.session(for: doc)
+    (session as? DocumentSession)?.source = source
+    return keyRoute(doc, session: session, typing: typing)
   }
 }

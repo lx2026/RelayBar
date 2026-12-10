@@ -46,6 +46,8 @@ public struct ViewerCapabilities: OptionSet, Sendable, Hashable {
     public static let playback = Self(rawValue: 1 << 8)
     /// "Original" for a host's image.
     public static let originals = Self(rawValue: 1 << 9)
+    /// The file's place among its folder's media under its title, and its own actions, such as Pin, on the bar.
+    public static let placeInFolder = Self(rawValue: 1 << 10)
 }
 
 /// Its own column (a page, a PDF) or the media stage with the details rail.
@@ -108,15 +110,6 @@ public struct ViewerLimits: Sendable {
     }
 }
 
-public struct ThumbnailRequest: Sendable {
-    public let file: ViewerFile
-    public let access: any ViewerFileAccess
-    public let maxPixels: Int
-    public init(file: ViewerFile, access: any ViewerFileAccess, maxPixels: Int) {
-        self.file = file; self.access = access; self.maxPixels = maxPixels
-    }
-}
-
 /// A viewer as an extension declares it: the kinds it shows, what it can do with each, how it is presented and loaded,
 /// and how it opens a file into a session.
 public struct FileViewerDefinition: Identifiable, Sendable {
@@ -132,19 +125,16 @@ public struct FileViewerDefinition: Identifiable, Sendable {
     public let remote: RemoteLoadPolicy
     /// What a tile shows, by kind: on mobile a Markdown or text file shows its page and a JSON file its glyph.
     public let tiles: @Sendable (FileKindID) -> TilePolicy
-    public let makeSession: @MainActor @Sendable (ViewerContext) throws -> any ViewerSession
-    /// The first page, a poster frame or a downsampled image; nil for a viewer whose tiles are not pictures.
-    public let thumbnail: (@Sendable (ThumbnailRequest) async throws -> CGImage?)?
+    public let makeSession: @MainActor @Sendable (ViewerContext) -> any ViewerSession
 
     public init(id: ViewerID, kinds: [FileKindID], capabilities: @escaping @Sendable (FileKindID) -> ViewerCapabilities,
                 presentation: ViewerPresentation, readiness: ViewerReadiness = .afterDrawing,
                 heldDrawing: HeldDrawing = .hidden, rail: RailKind, limits: ViewerLimits, remote: RemoteLoadPolicy,
                 tiles: @escaping @Sendable (FileKindID) -> TilePolicy,
-                makeSession: @escaping @MainActor @Sendable (ViewerContext) throws -> any ViewerSession,
-                thumbnail: (@Sendable (ThumbnailRequest) async throws -> CGImage?)? = nil) {
+                makeSession: @escaping @MainActor @Sendable (ViewerContext) -> any ViewerSession) {
         self.id = id; self.kinds = kinds; self.capabilities = capabilities; self.presentation = presentation
         self.readiness = readiness; self.heldDrawing = heldDrawing; self.rail = rail; self.limits = limits
-        self.remote = remote; self.tiles = tiles; self.makeSession = makeSession; self.thumbnail = thumbnail
+        self.remote = remote; self.tiles = tiles; self.makeSession = makeSession
     }
 }
 

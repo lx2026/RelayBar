@@ -1,20 +1,11 @@
 import Composition
 import Foundation
 
-/// The kernel's contribution keys the reader's extensions give to while they run: their viewers and the views each
-/// app draws them with, tools on a page, file actions, search text sources, details sections and typing fields. A kind
-/// is not among them, nor are checks and gallery boards: those are static values of an extension (`ReaderExtension`),
+/// The kernel's contribution keys the reader's extensions give to while they run: tools on a page, file actions, search text sources, details sections and typing fields. A kind
+/// is not among them, nor is a viewer, nor are checks and gallery boards: those are static values of an extension (`ReaderExtension`),
 /// read before any feature loads, because a listing on any thread, Settings > Previews with the reader closed, the
 /// interface check and the gallery need them.
 public enum ReaderKeys {
-    public enum FileViewers: ContributionKey {
-        public typealias Entry = FileViewerDefinition
-        public static let plainName = "file viewer"
-    }
-    public enum ViewerViews: ContributionKey {
-        public typealias Entry = ViewerViewContribution
-        public static let plainName = "file viewer"
-    }
     public enum PageTools: ContributionKey {
         public typealias Entry = PageToolContribution
         public static let plainName = "tool on a page"
@@ -68,14 +59,17 @@ public struct ReaderExtension: PluginPart, Identifiable {
     public let id: String
     public let settings: [PreviewSetting]
     public let kinds: [FileKindDefinition]
+    /// The viewers that show its kinds, or another extension's.
+    public let viewers: [FileViewerDefinition]
     /// Extensions it adds to kinds other extensions declare, on while its plugin is on.
     public let additions: [KindAddition]
     public let checks: [ReaderCheckContribution]
     public let boards: [GalleryBoardContribution]
 
     public init(id: String, settings: [PreviewSetting] = [], kinds: [FileKindDefinition] = [],
-                additions: [KindAddition] = [], checks: [ReaderCheckContribution] = [], boards: [GalleryBoardContribution] = []) {
-        self.id = id; self.settings = settings; self.kinds = kinds; self.additions = additions
+                viewers: [FileViewerDefinition] = [], additions: [KindAddition] = [],
+                checks: [ReaderCheckContribution] = [], boards: [GalleryBoardContribution] = []) {
+        self.id = id; self.settings = settings; self.kinds = kinds; self.viewers = viewers; self.additions = additions
         self.checks = checks; self.boards = boards
     }
 

@@ -3,12 +3,20 @@ import Foundation
 import ReaderCore
 import Testing
 
+@testable import MobileCore
+
 /// A plugin defined only in this test target. It declares a file kind of its own through ReaderCore's contracts, as
 /// its extension's static kind (kinds are static: read before any feature loads). No production file may name it.
 enum SampleKindPlugin {
   static let ext = "smpl"
-  /// The plugin's own viewer, which the stage does not show yet (Task 120, stage step 2).
+  /// The plugin's own viewer, which shows its kind: the reader reads such a file whole and the reader screen makes its
+  /// session.
   static let viewer: ViewerID = "test-sample-viewer"
+  static let viewerDefinition = FileViewerDefinition(
+    id: viewer, kinds: ["test-sample-kind"], capabilities: { _ in [] }, presentation: .column, rail: .document,
+    limits: ViewerLimits(maximumBytes: ["test-sample-kind": 1 << 20]),
+    remote: RemoteLoadPolicy(fetch: .wholeOriginal, cacheVersion: .content),
+    tiles: { _ in TilePolicy(local: .glyph, remote: .glyph) }, makeSession: { _ in DocumentSession(viewer) })
   static let kind = FileKindDefinition(
     id: "test-sample-kind", extensions: [ext], viewer: viewer, title: "Sample", typeName: { _ in "Sample" },
     words: { "\($0) sample" }, chip: { _ in "SMPL" }, symbol: "testtube.2", listGlyph: "testtube.2", group: .documents)
@@ -25,7 +33,7 @@ enum SampleKindPlugin {
   static let addition = KindAddition(id: "test-sample-addition", kind: "image", extensions: [addedExt])
   /// The kind and its addition, and at the app's root the feature that gives the action: one entry in an app's plugins
   /// list mounts them.
-  static let plugin = Plugin(builtIn: "test-sample", parts: [ReaderExtension(id: "test-sample", kinds: [kind], additions: [addition])], nodes: [
+  static let plugin = Plugin(builtIn: "test-sample", parts: [ReaderExtension(id: "test-sample", kinds: [kind], viewers: [viewerDefinition], additions: [addition])], nodes: [
     .at(PluginSites.AppRoot.self) { _ in
       [FeatureNode("test-sample.action") { SampleActionFeature() }]
     }

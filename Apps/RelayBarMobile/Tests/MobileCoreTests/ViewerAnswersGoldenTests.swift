@@ -1,6 +1,7 @@
 import AssetGrouping
 import Composition
 import Foundation
+import PDFKit
 import PreviewSupport
 import ReaderCore
 import Testing
@@ -49,7 +50,7 @@ private func document(_ format: Format, _ path: String) -> ReadDocument {
 
 /// What a format answers on its own: its viewer, what is kept offline, its registration and the reader screen's
 /// questions of a document read as it.
-@MainActor private func formatAnswers(_ format: Format) -> [String: Any] {
+@MainActor private func formatAnswers(_ format: Format) async -> [String: Any] {
   let doc = document(format, "/golden/" + name("x"))
   var row: [String: Any] = [
     "section": "format", "format": format.rawValue,
@@ -66,14 +67,17 @@ private func document(_ format: Format, _ path: String) -> ReadDocument {
     "recordsPrompt": PromptSearchFeature.recordsPrompt(doc),
     "readsForPlayer": Reader.readsForPlayer(format.rawValue),
   ]
-  // The iPad's On this page button, for a document read with and without a page, an outline and the source on show.
+  // The iPad's On this page button, for a document read with and without a page, a PDF's outline and the source on
+  // show, as the session of the document's viewer offers it.
   for html in [false, true] {
     var page = doc
     page.html = html ? "<p>x</p>" : nil
     for entries in [0, 3] {
       for source in [false, true] {
-        row["offersOutline.html=\(html).entries=\(entries).source=\(source)"] =
-          ReaderScreen.offersOutline(page, outlineEntries: entries, source: source)
+        let session = ViewerStage.session(for: page)
+        (session as? DocumentSession)?.source = source
+        if entries > 0, let pdf = session as? PDFViewerSession { await pdf.pdf.load(outlinedPDF(entries), find: ReaderFind()) }
+        row["offersOutline.html=\(html).entries=\(entries).source=\(source)"] = ReaderScreen.offersOutline(session)
       }
     }
   }
@@ -85,6 +89,25 @@ private func document(_ format: Format, _ path: String) -> ReadDocument {
     ]
   }
   return row
+}
+
+/// A one-page PDF whose outline has `entries` rows.
+private func outlinedPDF(_ entries: Int) -> ReadDocument {
+  let pdf = PDFDocument()
+  pdf.insert(PDFPage(), at: 0)
+  let root = PDFOutline()
+  for i in 0..<entries {
+    let row = PDFOutline()
+    row.label = "Entry \(i)"
+    row.destination = PDFDestination(page: pdf.page(at: 0)!, at: .zero)
+    root.insertChild(row, at: i)
+  }
+  pdf.outlineRoot = root
+  return ReadDocument(
+    path: "/golden/outline.pdf", format: .pdf,
+    file: CachedFile(stamp: FileStamp(size: 0, directory: false), data: pdf.dataRepresentation() ?? Data(),
+                     date: Date(timeIntervalSince1970: 0)),
+    title: "outline.pdf")
 }
 
 /// What a file of `ext` is by its name alone.
@@ -150,7 +173,8 @@ private let configs: [Config] =
 }
 
 @MainActor private func currentAnswers() async throws -> [String] {
-  var lines = try Format.allCases.map { try line(formatAnswers($0)) }
+  var lines: [String] = []
+  for format in Format.allCases { lines.append(try line(await formatAnswers(format))) }
   lines += try extensions.map { try line(kindAnswers($0)) }
   let dir = URL.temporaryDirectory.appending(path: UUID().uuidString)
   defer { try? FileManager.default.removeItem(at: dir) }

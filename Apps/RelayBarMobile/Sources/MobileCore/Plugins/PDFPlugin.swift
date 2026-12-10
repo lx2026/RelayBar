@@ -1,3 +1,4 @@
+import Combine
 import Composition
 import PreviewSupport
 import ReaderCore
@@ -22,7 +23,23 @@ extension BuiltInKinds {
     rail: .outline, limits: ViewerLimits(maximumBytes: ["pdf": Int64(PreviewLimits.pdf)]),
     remote: RemoteLoadPolicy(fetch: .wholeOriginal, cacheVersion: .content, keepsOfflineAtMost: 64 << 20),
     tiles: { _ in TilePolicy(local: .glyph, remote: .glyph) },
-    makeSession: { _ in throw ReaderCoreError("The PDF viewer is not on the stage yet.") })
+    makeSession: { _ in PDFViewerSession() })
 
-  package static let pdfExtension = ReaderExtension(id: "pdf", kinds: [pdf])
+  package static let pdfExtension = ReaderExtension(id: "pdf", kinds: [pdf], viewers: [pdfViewer])
+}
+
+/// The PDF viewer's session: the shared reader of the PDF on show, its outline and the page being read.
+@MainActor package final class PDFViewerSession: ReaderViewerSession, OutlineModel {
+  package let viewer: ViewerID = .pdf
+  package let pdf = ReaderPDF()
+  package private(set) var document: ReadDocument?
+  package var changes: AnyPublisher<Void, Never> { pdf.objectWillChange.map { _ in }.eraseToAnyPublisher() }
+  package func show(_ doc: ReadDocument) { document = doc }
+  /// "On this page" while the PDF has an outline.
+  package var outline: (any OutlineModel)? { pdf.outline.isEmpty ? nil : self }
+  package var entries: [OutlineEntry] { pdf.outline.map { OutlineEntry(title: $0.title, level: $0.level) } }
+  package var active: Int? { pdf.activeEntry }
+  package var label: String? { pdf.pageLabel }
+  package func go(_ index: Int) { pdf.go(index) }
+  package func close() { pdf.close() }
 }

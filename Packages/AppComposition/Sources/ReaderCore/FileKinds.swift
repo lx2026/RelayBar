@@ -140,6 +140,8 @@ public final class KindFacts: Hashable, Sendable, CustomStringConvertible {
 /// applied when the file is shown (`resolve`). The catalog is immutable, so a listing on any thread may ask it.
 public final class KindCatalog: Sendable {
     public let definitions: [FileKindDefinition]
+    /// The viewers the mounted extensions declare, in mount order; the first with an id is the one used.
+    public let viewers: [FileViewerDefinition]
     public let additions: [KindAddition]
     /// The additions and kinds a plugin switches: each is on in a place only while a plugin placed there declares it
     /// (`PlaceKinds`). Every other one is built in and always on.
@@ -163,8 +165,9 @@ public final class KindCatalog: Sendable {
 
     /// The first kind to claim an extension keeps it; an addition claims only an extension no kind claims. A catalog
     /// always has a `file` kind; one is made if none is given.
-    public init(_ definitions: [FileKindDefinition], additions: [KindAddition] = [],
+    public init(_ definitions: [FileKindDefinition], viewers: [FileViewerDefinition] = [], additions: [KindAddition] = [],
                 switchableAdditions: Set<String> = [], switchableKinds: Set<FileKindID> = []) {
+        self.viewers = viewers
         let file = definitions.first { $0.id == .file } ?? KindCatalog.defaultFile
         let ordered = definitions.filter { $0.id != .file } + [file]
         self.definitions = ordered
@@ -191,7 +194,7 @@ public final class KindCatalog: Sendable {
     /// The catalog of every kind and addition of `extensions`, in order; those of `switched` are each on in a place only
     /// while a plugin placed there declares it.
     public convenience init(extensions: [ReaderExtension], switched: [ReaderExtension] = []) {
-        self.init(extensions.flatMap(\.kinds), additions: extensions.flatMap(\.additions),
+        self.init(extensions.flatMap(\.kinds), viewers: extensions.flatMap(\.viewers), additions: extensions.flatMap(\.additions),
                   switchableAdditions: Set(switched.flatMap(\.additions).map(\.id)),
                   switchableKinds: Set(switched.flatMap(\.kinds).map(\.id)))
     }
@@ -209,6 +212,9 @@ public final class KindCatalog: Sendable {
     public func facts(forName name: String) -> KindFacts { facts(forExtension: (name as NSString).pathExtension) }
     /// A kind's facts without an addition; `file`'s for a kind the catalog does not have.
     public func facts(_ id: FileKindID) -> KindFacts { facts[id] ?? fileFacts }
+
+    /// The viewer with this id, if a mounted extension declares one.
+    public func viewer(_ id: ViewerID) -> FileViewerDefinition? { viewers.first { $0.id == id } }
 
     /// The kind of a file with this extension, with every addition.
     public func kind(forExtension ext: String) -> FileKindID { facts(forExtension: ext).id }

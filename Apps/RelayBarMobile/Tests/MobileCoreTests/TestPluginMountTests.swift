@@ -12,8 +12,7 @@ import Testing
 
 /// The test-only plugin mounted through the mobile app's own reader plugins input, as the app mounts its list
 /// (`MobileComposition.plugins`): a host's file of its kind is listed with the plugin's icon, the way a folder
-/// row asks the reader. Opening it in the plugin's own viewer needs the stage to take viewers that plugins contribute
-/// (Task 120, design §3, stage step 2); until then that check is a known issue.
+/// row asks the reader, and it opens in the plugin's own viewer, whose session the reader screen makes.
 @Test(.timeLimit(.minutes(1))) @MainActor func aTestOnlyPluginMountedThroughThePluginsInputListsItsKind() async throws {
   let directory = URL.temporaryDirectory.appending(path: UUID().uuidString)
   defer { try? FileManager.default.removeItem(at: directory) }
@@ -38,11 +37,11 @@ import Testing
   #expect(kind.definition.words("SMPL") == "SMPL sample")
   #expect(reader.kind(of: "plain.md").id == "markdown", "the plugin takes nothing else")
 
-  await withKnownIssue("Task 120 stage step 2 (design §3): the stage opens a file in a viewer a plugin contributes") {
-    let document = try await reader.open(path)
-    #expect(document.kind.id == SampleKindPlugin.kind.id)
-    #expect(document.kind.viewer == SampleKindPlugin.viewer)
-  }
+  let document = try await reader.open(path)
+  #expect(document.kind.id == SampleKindPlugin.kind.id)
+  #expect(document.kind.viewer == SampleKindPlugin.viewer)
+  #expect(document.file.data == Data("sample".utf8))
+  #expect(ViewerStage.session(for: document).viewer == SampleKindPlugin.viewer)
   await core.runtime.shutdown()
 
   #expect(try SampleKindPlugin.productionFilesNamingIt(sources: sources) == [])
@@ -338,9 +337,8 @@ import Testing
   return screen.actionHost(document)
 }
 
-/// An action that needs the session of the viewer on show is not offered while the reader's host has none: not in
-/// More or the reader's bar. The viewer stage gives the host that session (Task 120, stage step 2); until then such an
-/// action is offered nowhere, which is the known issue here.
+/// An action that needs the session of the viewer on show is offered in the reader, whose host gives the session of the
+/// viewer on show, and not where a host has none.
 @Test(.timeLimit(.minutes(1))) @MainActor func anActionThatNeedsTheViewersSessionIsNotOfferedUntilTheStageGivesOne() async throws {
   let directory = URL.temporaryDirectory.appending(path: UUID().uuidString)
   defer { try? FileManager.default.removeItem(at: directory) }
@@ -354,17 +352,17 @@ import Testing
   await core.runtime.settled()
   let registry = FileActionRegistry(core.runtime.contributions(ReaderKeys.FileActions.self, realm: profile.realm).entries)
   #expect(registry.actions.contains { $0.id == SessionActionPlugin.action.id })
-  // The reader's host, as the reader screen makes it for the file on show.
-  let reader = readerHost(core, profile, DemoHost.report)
-  let more = MobileActionHost.shown(registry, at: .viewerMenu(order: 0, separatorBefore: false), .shown, host: reader)
-  #expect(!more.contains { $0.action.id == SessionActionPlugin.action.id }, "not offered without a session")
-  #expect(!MobileActionHost.shown(registry, at: .viewerBar(order: 0), .shown, host: reader)
-    .contains { $0.action.id == SessionActionPlugin.action.id })
-  let context = FileActionContext(scope: .shown, placement: .viewerMenu(order: 0, separatorBefore: false), host: reader)
+  // A host with no session, as a folder's.
+  let none = MobileActionHost(questions: ActionQuestions(), failure: { _ in })
+  let without = MobileActionHost.shown(registry, at: .viewerMenu(order: 0, separatorBefore: false), .shown, host: none)
+  #expect(!without.contains { $0.action.id == SessionActionPlugin.action.id }, "not offered without a session")
+  let context = FileActionContext(scope: .shown, placement: .viewerMenu(order: 0, separatorBefore: false), host: none)
   #expect(SessionActionPlugin.action.unmetNeeds(context) == ["the viewer's session"])
-  withKnownIssue("Task 120 stage step 2: the host's `session` gives the `ViewerSession` on show, which an action reads with `ViewerSessions.shown(in: context.host)`; an action keeps the session it started with if the file on show changes while it runs; this check and its twin in the other app then pass") {
-    #expect(more.contains { $0.action.id == SessionActionPlugin.action.id })
-  }
+  // The reader's host, as the reader screen makes it for the file on show, gives its viewer's session.
+  let reader = readerHost(core, profile, DemoHost.report)
+  #expect(reader.session?.viewer == .page)
+  let more = MobileActionHost.shown(registry, at: .viewerMenu(order: 0, separatorBefore: false), .shown, host: reader)
+  #expect(more.contains { $0.action.id == SessionActionPlugin.action.id })
   await core.runtime.shutdown()
 }
 

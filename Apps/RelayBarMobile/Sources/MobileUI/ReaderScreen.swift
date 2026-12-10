@@ -25,11 +25,6 @@ extension EnvironmentValues {
   @Entry var readerMarks: ReaderMarks?
 }
 
-struct OutlineHeading {
-  let text: String
-  let level: Int
-}
-
 private struct ReaderUpdate: Equatable {
   var generation: Int
   /// The plugins the running tree mounts for the host, so the page opens again when one comes or goes.
@@ -61,8 +56,6 @@ struct ReaderScreen: View {
   /// Opens a file a link in the page points to.
   var openDocument: (String) -> Void = { _ in }
   var orderedPaths: [String] = []
-  @State private var currentHeading: Int?
-  @State private var progress = 0.0
   @State private var width: CGFloat = 0
   var galleryOutline = false
   var galleryHeadings: [String] = []
@@ -72,7 +65,6 @@ struct ReaderScreen: View {
   var galleryFetched: Int64?
   /// The reader's message in place of a file, for the screen gallery.
   var galleryError: String?
-  @State private var preview: HTMLPreview?
   @State private var mountedPlugins: [String] = []
   @State private var local: URL?
   @State private var playbackURL: URL?
@@ -84,18 +76,15 @@ struct ReaderScreen: View {
   @Environment(\.scenePhase) private var phase
   @StateObject var comments = ReaderComments()
   @StateObject var find = ReaderFind()
-  /// The PDF on show, when the file is one (Task 118).
-  @StateObject var pdf = ReaderPDF()
+  /// The viewer on show, made from the definition of the file's viewer.
+  @StateObject var stage = ViewerStage()
   @FocusState private var findFocused: Bool
   /// Whether a field inside the page on show has the focus, and whether any other field of the app has: the reader's
   /// keys are never taken while text is typed (`ReaderKeyRoute`).
   @StateObject private var pageTyping = PageTyping()
   @StateObject private var textEntry = TextEntryWatch()
   @State private var clearedMarks: ReaderMarks?
-  @State private var source = false
   @State private var outline = false
-  @State private var headings: [OutlineHeading] = []
-  @State private var jump: Int?
   @State private var error = ""
   /// A short notice for a link the reader did not open; it goes after seven seconds, as in RelayBar.
   @State private var notice: String?
@@ -110,6 +99,7 @@ struct ReaderScreen: View {
     VStack(alignment: .leading, spacing: 0) {
       if let doc = document {
         let actions = core.runtime.contributions(ReaderKeys.FileActions.self, realm: profile.realm)
+        let session = stage.session(for: doc)
         let host = actionHost(doc)
         Group {
           HStack {
@@ -179,8 +169,8 @@ struct ReaderScreen: View {
                 }.card(22)
               }
             case .outline:
-              // The outline, as a Markdown file's; a PDF has no Source switch.
-              if !pad && !split && !pdf.outline.isEmpty {
+              // The outline, as a Markdown file's, for a viewer with no Source switch.
+              if !pad && !split && session.outline != nil {
                 Button {
                   outline = true
                 } label: {
@@ -189,12 +179,13 @@ struct ReaderScreen: View {
                 .accessibilityLabel("On this page").buttonStyle(.plain).card(22)
               }
             case .sourceSwitch:
-              if doc.html != nil {
+              if let toggle = session.sourceToggle {
+                let source = toggle.showsSource
                 if pad && !split && width >= 700 {
                   HStack(spacing: 0) {
                     ForEach([false, true], id: \.self) { value in
                       Button {
-                        source = value
+                        toggle.setShowsSource(value)
                       } label: {
                         Text(value ? "Source" : "Rendered").mobileFont(13, .semibold)
                           .padding(.horizontal, 12).frame(height: 30)
@@ -206,7 +197,7 @@ struct ReaderScreen: View {
                   }.padding(2).background(HouseColor.fill, in: RoundedRectangle(cornerRadius: 9))
                 } else if !split {
                   HStack(spacing: 0) {
-                    if !pad && !doc.isHTML {
+                    if !pad && session.outline != nil {
                       Button {
                         outline = true
                       } label: {
@@ -215,7 +206,7 @@ struct ReaderScreen: View {
                       .accessibilityLabel("On this page")
                     }
                     Button {
-                      source.toggle()
+                      toggle.setShowsSource(!source)
                     } label: {
                       Glyph(
                         source ? "doc.richtext" : "chevron.left.forwardslash.chevron.right"
@@ -225,9 +216,7 @@ struct ReaderScreen: View {
                 }
               }
             }
-            if pad, width < 1000 || focused,
-              Self.offersOutline(doc, outlineEntries: pdf.outline.count, source: source)
-            {
+            if pad, width < 1000 || focused, Self.offersOutline(session) {
               IconButton(label: "On this page", symbol: "list.bullet", circle: false) {
                 outline.toggle()
               }
@@ -277,7 +266,7 @@ struct ReaderScreen: View {
               }
             }
           }.background {
-            let route = Self.keyRoute(doc, source: source, typing: typing)
+            let route = Self.keyRoute(doc, session: session, typing: typing)
             ReaderShortcuts(registry: actions, host: host, route: route)
             ReaderKeyPresses(registry: actions, host: host, route: route)
           }.padding(.leading, pad ? 12 : 22).padding(.trailing, 14)
@@ -313,150 +302,10 @@ struct ReaderScreen: View {
         if doc.changed {
           Text("Changed since you read it").secondaryText().padding(.horizontal, 20)
         }
-        switch doc.viewer {
-        case .video:
-          #if os(iOS)
-            if let files = files.value,
-              let media = try? MediaSource(path: path, stamp: doc.file.stamp, files: files)
-            {
-              VideoReader(
-                loader: VideoLoader(media), local: playbackURL,
-                fetching: fetched.map { TransferProgress.describe($0, of: media.size) },
-                cancel: { preparing?.cancel() }
-              ) {
-                prepare(doc, share: nil)
-              }
-            } else {
-              Text("Waiting for video…")
-            }
-          #else
-            if let galleryFetched {
-              VStack {
-                HouseColor.stage
-                VideoFetchStrip(
-                  progress: TransferProgress.describe(galleryFetched, of: Int64(doc.file.stamp.size ?? 0)),
-                  cancel: {})
-              }
-            }
-          #endif
-        case .image:
-          ImagePage(doc: doc, image: galleryImage)
-        case .pdf:
-          GeometryReader { geo in
-            HStack(alignment: .top, spacing: 0) {
-              PDFPane(
-                model: pdf,
-                form: paperForm,
-                follow: follow, shown: { contentSwap.ready() })
-              if pad, !focused, geo.size.width >= 1000, !pdf.outline.isEmpty, !galleryOutline {
-                Divider()
-                outlineView(doc).frame(width: 288)
-              }
-            }.overlay(alignment: .topTrailing) {
-              if pad && galleryOutline {
-                outlineView(doc).frame(width: 310, height: 620).background(
-                  HouseColor.card, in: RoundedRectangle(cornerRadius: 14)
-                ).shadow(radius: 6).padding(12)
-              }
-            }
-          }.task(id: doc.id) { await pdf.load(doc, find: find) }
-        case .page:
-          if doc.isHTML && !source {
-            let allowed =
-              galleryInternet ?? profiles.value.hosts.first { $0.id == profile.id }?
-              .allowsInternetResources ?? false
-            let scripts = scriptPort.value == true
-            Button(
-              allowed
-                ? "Internet resources allowed · Turn off" : "Allow internet resources for this host"
-            ) {
-              do {
-                try profiles.update { value in
-                  if let i = value.hosts.firstIndex(where: { $0.id == profile.id }) {
-                    value.hosts[i].allowsInternetResources = !allowed
-                  }
-                }
-              } catch { self.error = error.localizedDescription }
-            }.secondaryText().padding(10)
-            if let galleryImage {
-              Image(decorative: galleryImage, scale: 1).resizable()
-            } else {
-              ZStack {
-                if let preview {
-                  ServiceWebView(web: preview.web).id(ObjectIdentifier(preview))
-                } else {
-                  ProgressView()
-                }
-              }.frame(maxWidth: .infinity, maxHeight: .infinity)
-                .id(files.generation).task(id: [allowed, scripts, files.value != nil]) {
-                  preview?.web.stopLoading()
-                  preview = nil
-                  do {
-                    let page = try await HTMLPreview(
-                      path: path, html: doc.source, files: files.value, scripts: scripts,
-                      internet: allowed, host: profile.host, comments: comments, typing: pageTyping)
-                    page.find = find
-                    page.onLink = follow
-                    page.onReady = { web in await comments.attach(web, document: doc, literal: false, files: files.value?.reviewFiles) }
-                    try await page.load()
-                    try Task.checkCancellation()
-                    preview = page
-                    contentSwap.ready()
-                  } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
-                }
-            }
-          } else if let html = doc.html, !source {
-            GeometryReader { geo in
-              HStack(alignment: .top, spacing: 0) {
-                #if os(iOS)
-                  MarkdownView(
-                    find: find, comments: comments, typing: pageTyping, onReady: { web in
-                      await comments.attach(web, document: doc, literal: false, files: files.value?.reviewFiles)
-                      if let marks, marks != clearedMarks, !(await find.mark(words: marks.words, line: marks.line, document: doc, in: web, literal: false)) {
-                        source = true
-                      }
-                    }, html: html, id: doc.id, path: path, files: files.value, position: doc.position,
-                    token: doc.token, blocks: doc.codeBlocks,
-                    headings: $headings, jump: $jump, onLink: follow,
-                    track: {
-                      currentHeading = $0
-                      progress = $1
-                    }, onShown: { contentSwap.ready() }, save: save).id(files.generation)
-                #else
-                  if let galleryImage {
-                    Image(decorative: galleryImage, scale: 1).resizable().frame(
-                      maxWidth: .infinity, maxHeight: .infinity)
-                  }
-                #endif
-                if pad, !focused, geo.size.width >= 1000, !entries.isEmpty, !galleryOutline {
-                  Divider()
-                  outlineView(doc).frame(width: 288)
-                }
-              }.overlay(alignment: .topTrailing) {
-                if pad && galleryOutline {
-                  outlineView(doc).frame(width: 310, height: 620).background(
-                    HouseColor.card, in: RoundedRectangle(cornerRadius: 14)
-                  ).shadow(radius: 6).padding(12)
-                }
-              }
-            }
-          } else {
-            #if os(iOS)
-              let form: HouseForm = paperForm
-              let html = plainTextPage(doc.source, form: form)
-              MarkdownView(
-                find: find, comments: comments, typing: pageTyping, literal: true, onReady: { web in
-                  await comments.attach(web, document: doc, literal: true, files: files.value?.reviewFiles)
-                  if let marks, marks != clearedMarks { _ = await find.mark(words: marks.words, line: marks.line, document: doc, in: web, literal: true) }
-                }, html: html, id: doc.id, path: path, files: nil, position: doc.position,
-                token: "", blocks: [], headings: .constant([]), jump: .constant(nil), onShown: { contentSwap.ready() }
-              ) { position, excerpt in
-                if doc.html == nil { save(position, excerpt) }
-              }.id(files.generation)
-            #else
-              Text(doc.source).font(.body.monospaced())
-            #endif
-          }
+        if let view = ReaderViewers.view(doc.viewerDefinition.id) {
+          view.make(session, ViewerChrome(showsRail: false, pad: pad, focused: focused, split: split, width: width,
+                                          ready: { contentSwap.ready() }))
+            .environment(\.readerViewerHost, viewerHost(doc))
         }
         if files.value == nil {
           Text("Saved copy from \(doc.file.date.formatted(.relative(presentation: .named)))")
@@ -521,9 +370,9 @@ struct ReaderScreen: View {
           {
             // On opening, a table or notebook with an open comment only its text holds shows as text, as the Mac
             // reader does; the switch stays to show it rendered.
-            if document == nil, !source, await opensAsText(result, files: files.value?.reviewFiles) {
+            if document == nil, await opensAsText(result, files: files.value?.reviewFiles) {
               try Task.checkCancellation()
-              source = true
+              stage.session(for: result).sourceToggle?.setShowsSource(true)
             }
             document = result
           }
@@ -569,7 +418,7 @@ struct ReaderScreen: View {
       .sharing($sharing, file: local)
       .modifier(ActionQuestionDialog(questions: questions))
       .onDisappear {
-        pdf.close()
+        stage.close()
         preparing?.cancel()
         noticeTimer?.cancel()
         if let local { try? FileManager.default.removeItem(at: local.deletingLastPathComponent()) }
@@ -584,31 +433,23 @@ struct ReaderScreen: View {
       if let doc = document { outlineView(doc) }
     }
   }
-  private var entries: [OutlineHeading] {
-    if document?.viewer == .pdf {
-      return pdf.outline.map { OutlineHeading(text: $0.title, level: $0.level) }
+  /// "On this page" of the viewer on show, or the screen gallery's headings.
+  private func entries(_ model: (any OutlineModel)?) -> [OutlineEntry] {
+    guard !galleryHeadings.isEmpty else { return model?.entries ?? [] }
+    return galleryHeadings.map { text in
+      let level = text.prefix { $0 == "#" }.count
+      return OutlineEntry(title: String(text.dropFirst(level)).trimmingCharacters(in: .whitespaces), level: max(1, level))
     }
-    return galleryHeadings.isEmpty
-      ? headings
-      : galleryHeadings.map { text in
-        let level = text.prefix { $0 == "#" }.count
-        return OutlineHeading(
-          text: String(text.dropFirst(level)).trimmingCharacters(in: .whitespaces),
-          level: max(1, level))
-      }
   }
   private func outlineView(_ doc: ReadDocument) -> some View {
-    let entries = self.entries
-    let isPDF = doc.viewer == .pdf
-    let selected = isPDF ? pdf.activeEntry ?? 0 : currentHeading ?? entries.firstIndex { $0.text == doc.position.heading } ?? 0
+    let model = stage.session(for: doc).outline
+    let entries = entries(model)
+    let selected = model?.active ?? entries.firstIndex { $0.title == doc.position.heading } ?? 0
     return VStack(alignment: .leading, spacing: 6) {
       HStack {
         Text("On this page").mobileFont(pad ? 14 : 20, .semibold)
         Spacer()
-        Text(
-          isPDF ? pdf.pageLabel
-            : "\(max(0, Int(ceil(Double(doc.wordCount) * (1 - min(1, max(0, progress))) / 220)))) min left"
-        ).secondaryText()
+        Text(model?.label ?? "").secondaryText()
         if !pad { Button("Done") { outline = false } }
       }.padding(.horizontal, 12)
       Hairline()
@@ -619,15 +460,10 @@ struct ReaderScreen: View {
               let entry = entries[i]
               let active = i == selected
               Button {
-                if isPDF {
-                  pdf.go(i)
-                } else {
-                  source = false
-                  jump = i
-                }
+                model?.go(i)
                 outline = false
               } label: {
-                Text(entry.text).mobileFont(15, active ? .semibold : .regular)
+                Text(entry.title).mobileFont(15, active ? .semibold : .regular)
                   .multilineTextAlignment(
                     .leading
                   )
@@ -675,8 +511,37 @@ struct ReaderScreen: View {
     ]
     services += Self.placeServices(path: path, paths: orderedPaths.contains(path) ? orderedPaths : siblings,
                                    controls: controls, split: split, focused: focused)
-    return MobileActionHost(shown: MobileActionHost.file(path, kinds: core.kinds, host: profile.id), questions: questions,
-                            services: services, failure: { self.error = $0 })
+    return MobileActionHost(shown: MobileActionHost.file(path, kinds: core.kinds, host: profile.id),
+                            session: stage.session(for: doc), questions: questions, services: services,
+                            failure: { self.error = $0 })
+  }
+
+  /// What the view of the viewer on show is given.
+  func viewerHost(_ doc: ReadDocument) -> ReaderViewerHost {
+    let allowed = galleryInternet ?? profiles.value.hosts.first { $0.id == profile.id }?.allowsInternetResources ?? false
+    return ReaderViewerHost(
+      path: path, files: files.value, filesGeneration: files.generation, host: profile.host, find: find,
+      comments: comments, typing: pageTyping, marks: marks == clearedMarks ? nil : marks, form: paperForm,
+      internet: allowed,
+      toggleInternet: {
+        do {
+          try profiles.update { value in
+            if let i = value.hosts.firstIndex(where: { $0.id == profile.id }) {
+              value.hosts[i].allowsInternetResources = !allowed
+            }
+          }
+        } catch { self.error = error.localizedDescription }
+      },
+      scripts: scriptPort.value == true, follow: follow, save: save, fail: { self.error = $0 },
+      outline: { AnyView(outlineView(doc)) }, hasOutline: !entries(stage.session(for: doc).outline).isEmpty,
+      playback: playbackURL, fetched: fetched,
+      play: {
+        #if os(iOS)
+          prepare(doc, share: nil)
+        #endif
+      },
+      cancel: { preparing?.cancel() }, galleryOutline: galleryOutline, galleryImage: galleryImage,
+      galleryFetched: galleryFetched)
   }
 
   /// What the reader beside a folder gives its actions: stepping through `paths` while it has the iPad's controls and
@@ -705,15 +570,11 @@ struct ReaderScreen: View {
       .disabled(!action.isEnabled(context))
   }
 
-  /// The reader as the one key rule of both apps reads it (`ReaderKeyRoute`): an image or a video, a document, or a web
-  /// page drawn from the file's own HTML, which takes its own keys; and whether text is typed.
-  static func keyRoute(_ doc: ReadDocument, source: Bool, typing: Bool) -> ReaderKeyRoute {
+  /// The reader as the one key rule of both apps reads it (`ReaderKeyRoute`): a viewer on the media stage, a document,
+  /// or a page that takes its own keys, such as a file's own web page; and whether text is typed.
+  static func keyRoute(_ doc: ReadDocument, session: any ViewerSession, typing: Bool) -> ReaderKeyRoute {
     let showing: ReaderKeyRoute.Showing =
-      switch doc.viewer {
-      case .image, .video: .media
-      case .page: doc.isHTML && !source ? .webPage : .document
-      case .pdf: .document
-      }
+      doc.viewerDefinition.presentation == .stage ? .media : session.takesOwnKeys ? .webPage : .document
     return ReaderKeyRoute(showing: showing, typing: typing)
   }
 
@@ -820,134 +681,33 @@ struct ReaderScreen: View {
   }
 }
 
-struct ImagePage: View {
-  let doc: ReadDocument
-  @State var image: CGImage?
-  @Environment(\.padReader) private var pad
-  @Environment(\.contentSwap) private var contentSwap
-  var body: some View {
-    VStack(spacing: 0) {
-      ZStack {
-        if let image {
-          // The picture fades in when it is decoded rather than appearing from nothing (Task 119).
-          Image(decorative: image, scale: 1).resizable().scaledToFit().padding(20)
-            .accessibilityLabel(doc.title)
-            .transition(Motion.appearing)
-        }
-      }.frame(maxWidth: .infinity, maxHeight: .infinity)
-      PageScroll {
-        VStack(alignment: .leading, spacing: 8) {
-          if !pad {
-            Capsule().fill(HouseColor.fill).frame(width: 36, height: 5).frame(maxWidth: .infinity)
-          }
-          if !pad {
-            Text(doc.title).mobileFont(17, .semibold)
-            Text(
-              [
-                doc.details["Dimensions"], (doc.path as NSString).pathExtension.uppercased(),
-                ByteCountFormatter.string(
-                  fromByteCount: Int64(doc.file.data.count), countStyle: .file),
-              ].compactMap { $0 }.joined(separator: " · ")
-            ).secondaryText()
-          }
-          let details = doc.imageDetails
-          ForEach(details.prompts) { row in
-            Text(row.label).secondaryText().padding(.top, 6)
-            Text(row.value).mobileFont(15).textSelection(.enabled)
-          }
-          let identity = pad ? [
-            MetadataRow(label: "Dimensions", value: doc.details["Dimensions"] ?? ""),
-            MetadataRow(label: "File size", value: ByteCountFormatter.string(fromByteCount: Int64(doc.file.data.count), countStyle: .file))
-          ] : []
-          LazyVGrid(
-            columns: pad
-              ? Array(repeating: GridItem(.flexible()), count: 2)
-              : [GridItem(.adaptive(minimum: 85), alignment: .topLeading)], alignment: .leading,
-            spacing: 8
-          ) {
-            ForEach(details.rows + details.capture + identity) { row in
-              if pad {
-                VStack(spacing: 5) {
-                  Hairline()
-                  HStack {
-                    Text(row.label).secondaryText()
-                    Spacer()
-                    Text(row.value).mobileFont(14)
-                  }
-                }
-              } else {
-                VStack(alignment: .leading, spacing: 2) {
-                  Text(row.label).secondaryText()
-                  Text(row.value).mobileFont(15).textSelection(.enabled)
-                }
-              }
-            }
-          }.padding(.top, 6)
-        }.frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 22).padding(
-          .vertical, 8)
-      }.frame(maxHeight: pad ? 218 : 207).background(
-        HouseColor.card,
-        in: UnevenRoundedRectangle(topLeadingRadius: pad ? 0 : 24, topTrailingRadius: pad ? 0 : 24))
-    }.background(HouseColor.stage).task(id: doc.id) {
-      let data = doc.file.data
-      let thumbnail = await Task.detached {
-        guard let source = CGImageSourceCreateWithData(data as CFData, nil) else {
-          return nil as CGImage?
-        }
-        return CGImageSourceCreateThumbnailAtIndex(
-          source, 0,
-          [
-            kCGImageSourceCreateThumbnailFromImageAlways: true,
-            kCGImageSourceCreateThumbnailWithTransform: true,
-            kCGImageSourceThumbnailMaxPixelSize: 3072,
-          ] as CFDictionary)
-      }.value
-      image = thumbnail
-      contentSwap.ready()
-    }
-    .onAppear { if image != nil { contentSwap.ready() } }
-  }
-}
-
 extension ReaderScreen {
-  /// The Comments button: a page takes comments.
-  static func takesComments(_ doc: ReadDocument) -> Bool {
-    switch doc.viewer { case .page: true; case .image, .video, .pdf: false }
-  }
-  /// The find bar: a page or a PDF.
-  static func findsText(_ doc: ReadDocument) -> Bool {
-    switch doc.viewer { case .page, .pdf: true; case .image, .video: false }
-  }
-  /// What needs no page drawn is ready once it is read: a video.
-  static func readyWhenOpened(_ doc: ReadDocument) -> Bool {
-    switch doc.viewer {
-    case .video: true
-    case .page, .image, .pdf: false
-    }
-  }
-  /// The caption under the title: an image's place among its folder's images, or else the folder.
-  static func captionsImage(_ doc: ReadDocument) -> Bool {
-    switch doc.viewer { case .image: true; case .page, .video, .pdf: false }
-  }
-  /// The control at the end of the top bar: Pin for an image, the outline for a PDF, the Source switch for a page.
+  /// What the file's viewer can do for its kind.
+  static func capabilities(_ doc: ReadDocument) -> ViewerCapabilities { doc.viewerDefinition.capabilities(doc.kind.id) }
+  /// The Comments button.
+  static func takesComments(_ doc: ReadDocument) -> Bool { capabilities(doc).contains(.comments) }
+  /// The find bar.
+  static func findsText(_ doc: ReadDocument) -> Bool { capabilities(doc).contains(.find) }
+  /// What needs no page drawn is ready once it is read, such as a video.
+  static func readyWhenOpened(_ doc: ReadDocument) -> Bool { doc.viewerDefinition.readiness == .whenOpened }
+  /// The caption under the title: the file's place among its folder's media, or else the folder.
+  static func captionsImage(_ doc: ReadDocument) -> Bool { capabilities(doc).contains(.placeInFolder) }
+  /// The control at the end of the top bar: the file's own actions, such as Pin, for a viewer that places the file in
+  /// its folder; the outline for a viewer with one and no Source switch; else the Source switch where the session
+  /// offers one.
   enum BarControl: String { case pin, outline, sourceSwitch }
   static func barControl(_ doc: ReadDocument) -> BarControl {
-    switch doc.viewer {
-    case .image: .pin
-    case .pdf: .outline
-    case .page, .video: .sourceSwitch
-    }
+    let capabilities = capabilities(doc)
+    if capabilities.contains(.placeInFolder) { return .pin }
+    return capabilities.contains(.outline) && !capabilities.contains(.sourceToggle) ? .outline : .sourceSwitch
   }
-  /// The iPad's On this page button: a PDF with an outline, or a rendered page that is not HTML, shown rendered.
-  static func offersOutline(_ doc: ReadDocument, outlineEntries: Int, source: Bool) -> Bool {
-    doc.viewer == .pdf ? outlineEntries > 0 : doc.html != nil && !doc.isHTML && !source
+  /// The iPad's On this page button: while the session offers an outline and does not show the source.
+  static func offersOutline(_ session: any ViewerSession) -> Bool {
+    session.outline != nil && session.sourceToggle?.showsSource != true
   }
-  /// What is shared, saved or played: a video is fetched for the player; every other file is the bytes on show.
+  /// What is shared, saved or played: what the viewer fetches for a player, or else the bytes on show.
   enum SharedFile: String { case playerFile, heldBytes }
   static func sharedFile(_ doc: ReadDocument) -> SharedFile {
-    switch doc.viewer {
-    case .video: .playerFile
-    case .page, .image, .pdf: .heldBytes
-    }
+    doc.viewerDefinition.remote.fetch == .playerFile ? .playerFile : .heldBytes
   }
 }
