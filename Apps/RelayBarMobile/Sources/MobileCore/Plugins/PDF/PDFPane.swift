@@ -1,7 +1,7 @@
 import DocumentReview
 import HouseStyle
-import MobileCore
 import PDFKit
+import ReaderCore
 import SwiftUI
 
 /// A PDF in the reader (Task 118): PDFKit's view of continuous vertical pages with pinch zoom, on the reader's paper,

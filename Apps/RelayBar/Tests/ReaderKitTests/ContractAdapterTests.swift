@@ -106,7 +106,7 @@ final class ContractAdapterTests: XCTestCase {
     let prompts = try SearchSourceProbe(composition.runtime, "prompt-search").source
     let hostPrompts = try SearchSourceProbe(composition.runtime, realm: "remote", "prompt-search").source
     XCTAssertEqual(composition.runtime.contributions(ReaderKeys.SearchTextSources.self).all.map(\.id).sorted(),
-                   ["documents", "pdf", "prompt-search"])
+                   ["documents"] + (mounts("pdf") ? ["pdf"] : []) + ["prompt-search"])
     XCTAssertEqual(composition.runtime.contributions(ReaderKeys.SearchTextSources.self, realm: "remote").all.map(\.id),
                    ["prompt-search"], "a host's place has only its own sources")
     for photo in photos {

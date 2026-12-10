@@ -230,6 +230,6 @@ private struct RailDisclosure<Content: View>: View {
 extension DetailsRail {
   /// The header over a file's capture rows: a video's are its own; any other file's are its capture.
   static func captureHeader(_ photo: PhotoItem) -> String {
-    switch photo.viewer { case .video: "Video"; case .image, .page, .pdf: "Capture" }
+    photo.isVideo ? "Video" : "Capture"
   }
 }

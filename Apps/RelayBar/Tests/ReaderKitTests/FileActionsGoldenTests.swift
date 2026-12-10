@@ -19,6 +19,7 @@ final class FileActionsGoldenTests: XCTestCase {
   private var catalogs: [ModelContainer] = []
 
   func testEveryPlaceOffersTheSameActionsAsRecorded() async throws {
+    try XCTSkipUnless(mounts("pdf"), "recorded with the PDF plugin mounted")
     var lines: [String] = [], findBar: [String] = []
     // Sections added after the first record, appended so no earlier line moves: see `GoldenSurfaces`.
     var views: [String] = [], keyEquivalents: [String] = [], added: [String] = []

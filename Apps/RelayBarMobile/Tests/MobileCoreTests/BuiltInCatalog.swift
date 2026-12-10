@@ -1,3 +1,4 @@
+import DocumentReview
 import Foundation
 import HouseStyle
 import PreviewSupport
@@ -39,17 +40,19 @@ extension ReadDocument {
 
 func canFollow(_ path: String) -> Bool { canFollow(path, kinds: BuiltInKinds.catalog) }
 
-extension ReaderPDF {
-  nonisolated static func document(path: String, data: Data) -> ReadDocument {
-    document(path: path, data: data, kinds: BuiltInKinds.catalog)
-  }
+extension ReadDocument {
+  init(path: String, bytes: Data) { self.init(path: path, bytes: bytes, kinds: BuiltInKinds.catalog) }
+}
+
+extension HostWorkspace {
+  static func drawsWhileHeld(_ route: Route) -> Bool { drawsWhileHeld(route, kinds: BuiltInKinds.catalog) }
 }
 
 extension ReaderScreen {
   /// The key route for `doc` in a session of its viewer, with Source on or off.
-  static func keyRoute(_ doc: ReadDocument, source: Bool, typing: Bool) -> ReaderKeyRoute {
+  static func keyRoute(_ doc: ReadDocument, source: Bool, typing: Bool, page: PageTyping? = nil) -> ReaderKeyRoute {
     let session = ViewerStage.session(for: doc)
     (session as? DocumentSession)?.source = source
-    return keyRoute(doc, session: session, typing: typing)
+    return keyRoute(doc, session: session, typing: typing, page: page)
   }
 }

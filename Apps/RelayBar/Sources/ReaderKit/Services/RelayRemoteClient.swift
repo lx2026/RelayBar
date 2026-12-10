@@ -205,13 +205,8 @@ public actor RelayRemoteClient: RemoteLibraryServing, RemoteFileReading, RemoteP
     return "\(photo.id)|\(version)|\(entry.path)"
   }
   /// Whether a cached original is keyed by its content, so it outlives a new listing, or by the listing it came from.
-  static func keysByContent(_ photo: PhotoItem) -> Bool {
-    switch photo.viewer {
-    // A PDF is keyed as a page is, as it was when it was another file, so its cached original outlives a refresh.
-    case .page, .pdf: true
-    case .image, .video: false
-    }
-  }
+  /// Any file but an image or a video is keyed by its content, as a page is, so its cached original outlives a refresh.
+  static func keysByContent(_ photo: PhotoItem) -> Bool { !photo.isMedia }
   public func cachedMedia(_ photo: PhotoItem) -> PhotoItem? {
     guard !stopped, let remote = photo.remote, let value = cache[key(photo, remote.entry)],
           (try? value.0.validate()) != nil else { return nil }

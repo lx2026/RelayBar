@@ -12,14 +12,6 @@ public struct ViewerID: RawRepresentable, Hashable, Codable, Sendable, Expressib
     public static let page: ViewerID = "page"
     public static let image: ViewerID = "image"
     public static let video: ViewerID = "video"
-    public static let pdf: ViewerID = "pdf"
-}
-
-/// The closed list both apps switch over today, read from the open identifier while the switches remain; it goes
-/// once every switch reads a definition instead.
-public extension ReaderViewer {
-    init?(_ id: ViewerID) { self.init(rawValue: id.rawValue) }
-    var id: ViewerID { ViewerID(rawValue: rawValue) }
 }
 
 /// What a viewer can do for a kind it shows.

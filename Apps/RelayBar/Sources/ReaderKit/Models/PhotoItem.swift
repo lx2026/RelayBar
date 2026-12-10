@@ -13,7 +13,6 @@ public enum PhotoFormat: String, Codable, CaseIterable, Sendable {
   case html = "HTML"
   case text = "Text"
   case file = "File"
-  case pdf = "PDF"
 
   /// The format a file of these facts was before kinds were open: a kind no built-in format names is a file.
   init(facts: KindFacts, name: String) {
@@ -33,7 +32,6 @@ public enum PhotoFormat: String, Codable, CaseIterable, Sendable {
     case .html: "html"
     case .text: "text"
     case .file: .file
-    case .pdf: "pdf"
     }
   }
   public static let textExtensions = BuiltInKinds.text.extensions
@@ -86,8 +84,8 @@ public struct PhotoItem: Identifiable, Hashable, Sendable {
     self.facts = facts
     format = PhotoFormat(facts: facts, name: name)
   }
-  /// The viewer that shows the file, while the places that switch over the closed list remain.
-  public var viewer: ReaderViewer { ReaderViewer(facts.viewer) ?? .page }
+  /// The details' Type row: what its kind calls a file of its extension, as "JPEG", "Markdown" or "PDF".
+  public var typeName: String { facts.definition.typeName((name as NSString).pathExtension.lowercased()) }
   public var isImage: Bool { facts.viewer == .image }
   public var isVideo: Bool { facts.viewer == .video }
   public var isMedia: Bool { isImage || isVideo }
@@ -148,6 +146,19 @@ public struct PhotoItem: Identifiable, Hashable, Sendable {
 }
 
 extension PhotoItem {
+  /// A file of the library on this Mac as its library root and its path below it, so every folder between them is
+  /// checked; its own folder and name when the two do not meet.
+  package var libraryPlace: (root: URL, path: String) {
+    let parts = (try? DocumentResources.components(relativePath)) ?? []
+    var root = url
+    for _ in parts { root = root.deletingLastPathComponent() }
+    let path = parts.joined(separator: "/")
+    if !parts.isEmpty, root.appendingPathComponent(path).standardizedFileURL.path == url.standardizedFileURL.path {
+      return (root, path)
+    }
+    return (url.deletingLastPathComponent(), url.lastPathComponent)
+  }
+
   static func native(_ value: String) -> String {
     var value = value
     value.makeContiguousUTF8()

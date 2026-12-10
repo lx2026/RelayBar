@@ -16,14 +16,6 @@ struct OriginalFile: Transferable {
   }
 }
 
-struct ReaderMarks: Hashable {
-  let words: [String]
-  let line: Int
-}
-
-extension EnvironmentValues {
-  @Entry var readerMarks: ReaderMarks?
-}
 
 private struct ReaderUpdate: Equatable {
   var generation: Int
@@ -253,7 +245,7 @@ struct ReaderScreen: View {
               }
             }
           }.background {
-            let route = Self.keyRoute(doc, session: session, typing: typing)
+            let route = Self.keyRoute(doc, session: session, typing: typing, page: pageTyping)
             ReaderShortcuts(registry: actions, host: host, route: route)
             ReaderKeyPresses(registry: actions, host: host, route: route)
           }.padding(.leading, pad ? 12 : 22).padding(.trailing, 14)
@@ -563,21 +555,23 @@ struct ReaderScreen: View {
 
   /// The reader as the one key rule of both apps reads it (`ReaderKeyRoute`): a viewer on the media stage, a document,
   /// or a page that takes its own keys, such as a file's own web page; and whether text is typed.
-  static func keyRoute(_ doc: ReadDocument, session: any ViewerSession, typing: Bool) -> ReaderKeyRoute {
+  /// The page's typing counts only while its web view has the keyboard.
+  static func keyRoute(_ doc: ReadDocument, session: any ViewerSession, typing: Bool, page: PageTyping? = nil)
+    -> ReaderKeyRoute {
     let showing: ReaderKeyRoute.Showing =
       doc.viewerDefinition.presentation == .stage ? .media : session.takesOwnKeys ? .webPage : .document
-    return ReaderKeyRoute(showing: showing, typing: typing)
+    return ReaderKeyRoute(showing: showing, typing: typing, pageTyping: page?.isTyping == true,
+                          pageFocused: page?.hasFocus == true)
   }
 
-  /// Whether text is typed in the reader: in the find field, in a tool on the page such as the comment editor, in any
-  /// other field of the app or in a field inside the page on show.
-  static func typing(findFocused: Bool, toolTyping: Bool, editingText: Bool, pageTyping: Bool) -> Bool {
-    findFocused || toolTyping || editingText || pageTyping
+  /// Whether text is typed in the reader's own fields: the find field, a tool on the page such as the comment editor, or
+  /// any other field of the app. A field inside the page is the key rule's to weigh (`keyRoute`).
+  static func typing(findFocused: Bool, toolTyping: Bool, editingText: Bool) -> Bool {
+    findFocused || toolTyping || editingText
   }
 
   private var typing: Bool {
-    Self.typing(findFocused: findFocused, toolTyping: pageTools.isTyping, editingText: textEntry.isEditing,
-                pageTyping: pageTyping.isTyping)
+    Self.typing(findFocused: findFocused, toolTyping: pageTools.isTyping, editingText: textEntry.isEditing)
   }
 
   /// The shortcut an item takes and draws: the action's own, where mobile draws shortcuts and it reaches, such as More

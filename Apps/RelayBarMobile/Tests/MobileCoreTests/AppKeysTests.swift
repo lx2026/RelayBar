@@ -188,8 +188,8 @@ private struct ProbeFeature: Feature {
   let page = ReadDocument(path: "a.md", format: .markdown, file: file, title: "a")
   let html = ReadDocument(path: "a.html", format: .html, file: file, title: "a")
   let id = KeyedActionPlugin.action.id
-  func keys(_ doc: ReadDocument, source: Bool = false, typing: Bool) -> [KeyPlace] {
-    let route = ReaderScreen.keyRoute(doc, source: source, typing: typing)
+  func keys(_ doc: ReadDocument, source: Bool = false, typing: Bool, pageTyping: PageTyping? = nil) -> [KeyPlace] {
+    let route = ReaderScreen.keyRoute(doc, source: source, typing: typing, page: pageTyping)
     return ReaderKeyPresses.taken(registry, route: route, host: reader).filter { $0.action.id == id }.map(\.key.place)
   }
   func shortcut(_ doc: ReadDocument, typing: Bool) -> Bool {
@@ -224,18 +224,23 @@ private struct ProbeFeature: Feature {
   for await typed in pageTyping.$isTyping.values where typed { break }
 
   let typing: [(String, Bool)] = [
-    ("the comment editor is up", ReaderScreen.typing(findFocused: false, toolTyping: true, editingText: false, pageTyping: false)),
-    ("the find field has the focus", ReaderScreen.typing(findFocused: true, toolTyping: false, editingText: false, pageTyping: false)),
-    ("a field of the app has the focus",
-     ReaderScreen.typing(findFocused: false, toolTyping: false, editingText: watch.isEditing, pageTyping: false)),
-    ("a field inside the page has the focus",
-     ReaderScreen.typing(findFocused: false, toolTyping: false, editingText: false, pageTyping: pageTyping.isTyping)),
+    ("the comment editor is up", ReaderScreen.typing(findFocused: false, toolTyping: true, editingText: false)),
+    ("the find field has the focus", ReaderScreen.typing(findFocused: true, toolTyping: false, editingText: false)),
+    ("a field of the app has the focus", ReaderScreen.typing(findFocused: false, toolTyping: false, editingText: watch.isEditing)),
   ]
   for (name, typed) in typing {
     #expect(typed, "\(name)")
     #expect(keys(page, typing: typed) == [], "\(name): no document key")
     #expect(!shortcut(page, typing: typed), "\(name): no shortcut")
   }
+  // The page's field keeps the page's focus; it is typing only while the web view has the keyboard. The test's window
+  // never takes the keyboard, so the web view's focus is given to the rule as it is told.
+  #expect(pageTyping.isTyping)
+  let inPage = ReaderKeyRoute(showing: .document, typing: false, pageTyping: pageTyping.isTyping, pageFocused: true)
+  #expect(!inPage.reaches(.document) && !inPage.shortcutsReach, "a field inside the page has the keyboard")
+  let inList = ReaderKeyRoute(showing: .document, typing: false, pageTyping: pageTyping.isTyping, pageFocused: false)
+  #expect(inList.reaches(.document) && inList.shortcutsReach, "the focus moved to the list: the keys work again")
+  #expect(keys(page, typing: false, pageTyping: pageTyping) == [.document], "the page's web view without the keyboard")
   NotificationCenter.default.post(name: NSControl.textDidEndEditingNotification, object: field)
   #expect(!watch.isEditing)
   await core.runtime.shutdown()

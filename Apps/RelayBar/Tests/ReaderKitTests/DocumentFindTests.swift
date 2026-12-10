@@ -85,6 +85,10 @@ final class DocumentFindTests: XCTestCase {
     }
     let typingInPage = try await opens("a.md", .pageField)
     XCTAssertFalse(typingInPage, "a field inside the page has the focus")
+    let backInList = try await opens("a.md", .window)
+    XCTAssertTrue(renderer.pageTyping.isTyping, "the page keeps its focused field")
+    XCTAssertTrue(backInList, "the focus back in the list, the keys are the list's again")
+    window.makeFirstResponder(renderer.webView)
     _ = try await renderer.webView.evaluateJavaScript("document.getElementById('typed').remove(); true", in: nil,
                                                       contentWorld: .defaultClient)
     try await waitUntil { !renderer.pageTyping.isTyping }

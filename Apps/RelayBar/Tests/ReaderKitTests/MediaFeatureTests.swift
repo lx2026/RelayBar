@@ -225,7 +225,7 @@ final class MediaFeatureTests: XCTestCase {
                            ["metadata-helper", "metadata"], round)
             XCTAssertEqual(runtime.contributions(ReaderServices.MetadataSources.self).all.map(\.id), ["metadata"], round)
             XCTAssertEqual(runtime.contributions(ReaderKeys.SearchTextSources.self).all.map(\.id),
-                           ["documents", "pdf", "prompt-search"], round)
+                           ["documents"] + (mounts("pdf") ? ["pdf"] : []) + ["prompt-search"], round)
         }
         check("as started")
         let sources = ["metadata", "remote/metadata", "remote/metadata-helper", "search.documents", "search.pdf", "prompt-search"]

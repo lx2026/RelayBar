@@ -1,4 +1,5 @@
 import HouseStyle
+import ReaderCore
 import XCTest
 
 /// A clock the test moves by hand: each wait is held until `pass()` lets the ones waiting go.

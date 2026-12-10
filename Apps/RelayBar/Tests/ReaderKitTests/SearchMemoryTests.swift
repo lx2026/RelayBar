@@ -40,6 +40,7 @@ final class SearchMemoryTests: XCTestCase {
     XCTAssertEqual(documentTexts, ["harbour one", "harbour two"])
     XCTAssertEqual(documents.lastScratchRegionCount, 0, "documents are read into bytes they own")
 
+    guard mounts("pdf") else { return }
     let pdfs = try SearchSourceProbe(store.previews.runtime, "pdf")
     let pdfTexts = try await pdfs.readBatch(named(".pdf")).map { $0?.text ?? "" }
     XCTAssertTrue(pdfTexts[0].contains("First report"))
@@ -97,6 +98,7 @@ final class SearchMemoryTests: XCTestCase {
   /// A PDF document made from search's bytes owns them: reading other files through a scratch region, again and
   /// again, while the document is alive leaves its text as it was.
   func testAPDFDocumentKeepsItsBytesWhileAScratchRegionIsReused() async throws {
+    try XCTSkipUnless(mounts("pdf"), "the PDF plugin is not mounted")
     let (store, catalog) = try await openSearchStore(self, try library())
     defer { withExtendedLifetime(catalog) {} }
     let files = store.files(in: "")

@@ -247,7 +247,7 @@ final class RelayBarComposition: ObservableObject {
            shell: shell, readerStorage: readerStorage, stopDeadline: stopDeadline)
         readerWindow = ReaderWindowController(shell: shell)
         preferences = PreferenceStore(url: preferencesURL, initial: RelayBarPreferences()) { try $0.validate() }
-        readerPreferences = ReaderPreferences(url: readerStorage.preferencesURL)
+        readerPreferences = ReaderPreferences(url: readerStorage.preferencesURL, kinds: plugins.catalog)
         self.additionalFeatures = additionalFeatures
         mountedPlugins = plugins
         tunnelsPort = runtime.port(RelayServices.Tunnels.self)

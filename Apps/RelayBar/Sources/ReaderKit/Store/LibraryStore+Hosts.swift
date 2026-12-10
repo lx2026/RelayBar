@@ -2,19 +2,22 @@ import AppKit
 import RemoteHostContracts
 import Foundation
 import PreviewSupport
+import ReaderCore
 
 extension LibraryStore {
 
   /// Where the reader stops showing a file at its limit, it offers Export Exact Copy… instead.
   public func exceedsViewingLimit(_ photo: PhotoItem) -> Bool {
     guard photo.remote != nil else { return false }
-    switch photo.viewer {
-    case .video: return photo.fileSize > Int64(PreviewLimits.video)
-    case .page: return photo.fileSize > Int64(documentRenderer.documentLimit)
-    case .pdf:
-      guard previews.showsPDF(photo) else { return photo.fileSize > Int64(documentRenderer.documentLimit) }
-      return photo.fileSize > (previews.maximumBytes("pdf") ?? Int64(PreviewLimits.pdf))
-    case .image: return false
+    // As the viewer that shows the file says: never for an image, a video's own limit, the page's limit now, or the
+    // limit in Settings of the kind it is shown as, as a PDF's.
+    let viewer = previews.viewer(for: photo), kind = previews.kind(for: photo)
+    switch viewer.limits.remoteViewing {
+    case .none: return false
+    case .fixed(let bytes): return photo.fileSize > bytes
+    case .viewer: return photo.fileSize > Int64(documentRenderer.documentLimit)
+    case .settings:
+      return photo.fileSize > (previews.maximumBytes(kind) ?? viewer.limits.maximumBytes[FileKindID(rawValue: kind)] ?? .max)
     }
   }
 

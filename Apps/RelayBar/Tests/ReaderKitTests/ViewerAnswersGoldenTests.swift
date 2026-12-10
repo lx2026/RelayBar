@@ -24,7 +24,7 @@ final class ViewerAnswersGoldenTests: XCTestCase {
   static var extensions: [String] {
     let known = PreviewFileTypes.markdown.union(PreviewFileTypes.html).union(PreviewFileTypes.json)
       .union(PreviewFileTypes.notebook).union(PreviewFileTypes.table).union(PreviewFileTypes.text)
-      .union(PreviewFileTypes.video).union(PreviewFileTypes.pdf).union(BuiltInKinds.catalog.extensions(of: "image", additionIsOn: { _ in true }))
+      .union(PreviewFileTypes.video).union(["pdf"]).union(BuiltInKinds.catalog.extensions(of: "image", additionIsOn: { _ in true }))
     return known.union(["", "ipynb", "csv", "tsv", "xyz", "out"]).sorted() + ["JPG", "Md", "PDF"]
   }
 
@@ -40,7 +40,7 @@ final class ViewerAnswersGoldenTests: XCTestCase {
     for kind in ReaderComposition.descriptors.map(\.id) {
       configs.append(Config(name: "\(kind) off") { try await $0.setEnabled(kind, false) })
     }
-    configs.append(Config(name: "pdf at 40 MiB") { try await $0.setMaximumBytes("pdf", 40 << 20) })
+    if mounts("pdf") { configs.append(Config(name: "pdf at 40 MiB") { try await $0.setMaximumBytes("pdf", 40 << 20) }) }
     configs.append(Config(name: "text at 1 MiB") { try await $0.setMaximumBytes("text", 1 << 20) })
     for plugin in [PreviewPlugins.moreImages, PreviewPlugins.notebook, PreviewPlugins.table, PreviewPlugins.promptSearch,
                    ReaderPlugins.comments] {
@@ -76,26 +76,26 @@ final class ViewerAnswersGoldenTests: XCTestCase {
 
   static func fixedAnswers(_ ext: String) -> [String: Any] {
     let local = photo(ext, place: .local)
-    let format = local.format
     var row: [String: Any] = [
       "section": "kind", "ext": ext,
       "scannedFormat": PhotoFormat(pathExtension: ext)?.rawValue ?? NSNull(),
-      "browsingFormat": format.rawValue,
-      "viewer": format.viewer.rawValue,
-      "isImage": format.isImage, "isVideo": format.isVideo, "isMedia": format.isMedia,
-      "symbol": format.symbol,
+      "browsingFormat": local.typeName,
+      "viewer": local.facts.viewer.rawValue,
+      "isImage": local.isImage, "isVideo": local.isVideo, "isMedia": local.isMedia,
+      "symbol": local.facts.symbol,
       "chip": local.kindChip,
       "words": local.kindDescription,
-      "typeRow": format.rawValue,
+      "typeRow": local.typeName,
       "filters": FileTypeFilter.allCases.filter { $0.includes(local) }.map(\.rawValue),
-      "thumbnailSource": ImageRepository.thumbnailSource(for: local).rawValue,
+      "thumbnailSource": { switch ImageRepository.thumbnailSource(for: local) {
+        case .poster: "poster"; case .image: "image"; case .drawn: "firstPage" } }(),
       "readsFileFactsOnly": ImageMetadataReader.readsFileFactsOnly(local),
       "captureHeader": DetailsRail.captureHeader(local),
       "showsSourceSwitch": BuiltInKinds.viewer(for: local.kind).capabilities(local.kind).contains(.sourceToggle),
       "firstTileChip": ReaderComposition.firstTileChip(local).map { String(describing: $0) } ?? NSNull(),
-      "tileIsFirstPage": ReaderComposition.tileIsFirstPage(local),
-      "findsText": LibraryStore.findsText(in: local),
-      "refreshReloadsPage": LibraryStore.refreshReloadsPage(local),
+      "tileIsFirstPage": local.facts.definition.drawsTile != nil,
+      "findsText": BuiltInKinds.viewer(for: local.kind).capabilities(local.kind).contains(.find),
+      "refreshReloadsPage": BuiltInKinds.viewer(for: local.kind).capabilities(local.kind).contains(.refreshReloads),
       "keysByContent": RelayRemoteClient.keysByContent(local),
       "hostTakesComments": PreviewFileTypes.commentDocuments.contains(ext.lowercased()),
       "pairsAsMedia": AssetCompanionNames.isMedia(name(ext), media: BuiltInKinds.catalog.mediaExtensions(additionIsOn: { _ in true })),
@@ -135,20 +135,20 @@ final class ViewerAnswersGoldenTests: XCTestCase {
     var row: [String: Any] = [
       "section": "answers", "ext": ext, "place": place.rawValue, "config": config,
       "kind": previews.kind(for: file),
-      "showsPDF": previews.showsPDF(file),
+      "showsPDF": shownBy.id == "pdf",
       "mayRenderStructured": previews.mayRenderStructured(file),
       "registryKind": descriptor?.id ?? NSNull(),
       "registryLimit": descriptor.map { NSNumber(value: $0.maximumBytes) } ?? NSNull(),
       "settingsLimit": previews.maximumBytes(previews.kind(for: file)).map { NSNumber(value: $0) } ?? NSNull(),
       "infoFlag": store.infoFlag(for: file).rawValue,
-      "fileViewPlace": shownBy.presentation == .stage ? "stage" : shownBy.id == .pdf ? "pdf" : "reader",
+      "fileViewPlace": shownBy.presentation == .stage ? "stage" : shownBy.id == "pdf" ? "pdf" : "reader",
       "showsReadingProgress": capabilities.contains(.readingProgress),
       "showsCommentsButton": capabilities.contains(.pageTools),
       "showsPageHistory": previews.showsPageHistory(file),
       "drawsPageTile": previews.drawsPageTile(file),
       "drawsGlyphTile": previews.drawsGlyphTile(file),
       "readiness": String(describing: shownBy.readiness),
-      "heldPicture": session is PageViewerSession ? "pageSnapshot" : session is PDFViewerSession ? "pdfPages" : "window"
+      "heldPicture": session is PageViewerSession ? "pageSnapshot" : session is StageSession ? "window" : "pdfPages"
     ]
     for size in sizes {
       let sized = listed(ext, place: place, size: size, store: store)
@@ -210,6 +210,13 @@ final class ViewerAnswersGoldenTests: XCTestCase {
       return
     }
     let recorded = try String(contentsOf: Self.record, encoding: .utf8).split(separator: "\n").map(String.init)
+    // The record is of the reader with all its own plugins; without one of them, as when a plugin is taken out to show
+    // that nothing else needs it, the record does not apply.
+    let settings = try XCTUnwrap(recorded.first { $0.contains(#""section":"settings""#) })
+    let rows = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(settings.utf8)) as? [String: Any])["descriptors"]
+    let missing = Set(((rows as? [[String: Any]]) ?? []).compactMap { $0["id"] as? String })
+      .subtracting(ReaderComposition.descriptors.map(\.id))
+    try XCTSkipUnless(missing.isEmpty, "recorded with Settings rows of plugins not mounted: \(missing.sorted())")
     XCTAssertEqual(lines.count, recorded.count, "the number of cases changed")
     var differences = 0
     for (live, old) in zip(lines, recorded) where live != old {

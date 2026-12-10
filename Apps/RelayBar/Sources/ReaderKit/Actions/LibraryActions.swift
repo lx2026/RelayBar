@@ -211,10 +211,7 @@ public enum LibraryActions {
       // Where a viewer cannot show a file, a page or a PDF offers it to its default app; an image or a video offers
       // its Finder location instead.
       guard context.placement.role == .unavailable else { return true }
-      switch library.store.selectedPhoto?.viewer {
-      case .page, .pdf: return true
-      case .image, .video, nil: return false
-      }
+      return library.store.selectedPhoto.map { !$0.isMedia } ?? false
     },
     isEnabled: { library, _ in library.store.canOpenSelectedInDefaultApp },
     perform: { library, _ in library.store.openSelectedInDefaultApp() })
@@ -224,7 +221,7 @@ public enum LibraryActions {
     "reveal-in-finder", [.unavailable(order: 2)], title: { _, _ in "Reveal in Finder" },
     isVisible: { library, _ in
       guard let photo = library.store.originalPreview ?? library.store.selectedPhoto, photo.remote == nil else { return false }
-      return photo.viewer == .image || photo.viewer == .video
+      return photo.isMedia
     },
     perform: { library, _ in
       if let photo = library.store.originalPreview ?? library.store.selectedPhoto {

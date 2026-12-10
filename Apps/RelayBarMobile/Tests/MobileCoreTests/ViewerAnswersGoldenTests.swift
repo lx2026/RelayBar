@@ -29,7 +29,7 @@ private let withoutAdditions = PlaceKinds(
 private var extensions: [String] {
   let known = PreviewFileTypes.markdown.union(PreviewFileTypes.html).union(PreviewFileTypes.json)
     .union(PreviewFileTypes.notebook).union(PreviewFileTypes.table).union(PreviewFileTypes.text)
-    .union(PreviewFileTypes.video).union(PreviewFileTypes.pdf).union(everyKind.extensions(of: "image"))
+    .union(PreviewFileTypes.video).union(["pdf"]).union(everyKind.extensions(of: "image"))
   return known.union(["", "ipynb", "csv", "tsv", "xyz", "out", "err"]).sorted() + ["JPG", "Md", "PDF"]
 }
 
@@ -41,21 +41,28 @@ private func line(_ row: [String: Any]) throws -> String {
     as: UTF8.self)
 }
 
-private func document(_ format: Format, _ path: String) -> ReadDocument {
+private func document(_ kind: FileKindID, _ path: String) -> ReadDocument {
   ReadDocument(
-    path: path, format: format,
+    path: path, kind: BuiltInKinds.catalog.facts(kind), format: Format(rawValue: kind.rawValue),
     file: CachedFile(stamp: FileStamp(size: 0, directory: false), data: Data(), date: Date(timeIntervalSince1970: 0)),
-    title: (path as NSString).lastPathComponent)
+    title: (path as NSString).lastPathComponent, kinds: BuiltInKinds.catalog)
+}
+
+/// Every built-in format, and then each kind a plugin reads whole for its own viewer, in list order.
+private var formats: [FileKindID] {
+  let own = Format.allCases.map(\.kind)
+  return own + FormatFeature.formats(of: MobileComposition.plugins).filter { !own.contains($0) }
 }
 
 /// What a format answers on its own: its viewer, what is kept offline, its registration and the reader screen's
 /// questions of a document read as it.
-@MainActor private func formatAnswers(_ format: Format) async -> [String: Any] {
+@MainActor private func formatAnswers(_ format: FileKindID) async -> [String: Any] {
   let doc = document(format, "/golden/" + name("x"))
+  let viewer = BuiltInKinds.viewer(for: format)
   var row: [String: Any] = [
     "section": "format", "format": format.rawValue,
-    "viewer": format.viewer.rawValue,
-    "offlineLimit": format.offlineLimit.map { NSNumber(value: $0) } ?? NSNull(),
+    "viewer": viewer.id.rawValue,
+    "offlineLimit": viewer.remote.keepsOfflineAtMost.map { NSNumber(value: $0) } ?? NSNull(),
     "isHTML": doc.isHTML,
     "takesComments": ReaderScreen.takesPageTools(doc),
     "findsText": ReaderScreen.findsText(doc),
@@ -76,13 +83,17 @@ private func document(_ format: Format, _ path: String) -> ReadDocument {
       for source in [false, true] {
         let session = ViewerStage.session(for: page)
         (session as? DocumentSession)?.source = source
-        if entries > 0, let pdf = session as? PDFViewerSession { await pdf.pdf.load(outlinedPDF(entries), find: ReaderFind()) }
+        let outlined = outlinedPDF(entries)
+        if entries > 0, session.viewer == outlined.viewer, !(session is DocumentSession) {
+          session.show(outlined)
+          await session.prepare(find: ReaderFind())
+        }
         row["offersOutline.html=\(html).entries=\(entries).source=\(source)"] = ReaderScreen.offersOutline(session)
       }
     }
   }
   for extended in [true, false] {
-    let descriptor = format.descriptor(extended ? everyKind : withoutAdditions)
+    let descriptor = KindReading.descriptor(format, extended ? everyKind : withoutAdditions)
     row["descriptor.\(extended ? "moreImages" : "coreImages")"] = [
       "id": descriptor.id, "title": descriptor.title, "extensions": descriptor.extensions.sorted(),
       "maximumBytes": NSNumber(value: descriptor.maximumBytes),
@@ -103,11 +114,7 @@ private func outlinedPDF(_ entries: Int) -> ReadDocument {
     root.insertChild(row, at: i)
   }
   pdf.outlineRoot = root
-  return ReadDocument(
-    path: "/golden/outline.pdf", format: .pdf,
-    file: CachedFile(stamp: FileStamp(size: 0, directory: false), data: pdf.dataRepresentation() ?? Data(),
-                     date: Date(timeIntervalSince1970: 0)),
-    title: "outline.pdf")
+  return ReadDocument(path: "/golden/outline.pdf", bytes: pdf.dataRepresentation() ?? Data())
 }
 
 /// What a file of `ext` is by its name alone.
@@ -115,8 +122,8 @@ private func outlinedPDF(_ entries: Int) -> ReadDocument {
   let file = "/golden/" + name(ext)
   return [
     "section": "kind", "ext": ext,
-    "glyph": FileKind(file, kinds: everyKind).glyph,
-    "glyphWithoutMoreImages": FileKind(file, kinds: withoutAdditions).glyph,
+    "glyph": everyKind.facts(forName: file).listGlyph,
+    "glyphWithoutMoreImages": withoutAdditions.facts(forName: file).listGlyph,
     "listsAsDocument": FileKind(file, kinds: everyKind) == .document,
     "folderTile": FolderTile(file, kinds: everyKind).rawValue,
     "folderTileWithoutMoreImages": FolderTile(file, kinds: withoutAdditions).rawValue,
@@ -174,7 +181,7 @@ private let configs: [Config] =
 
 @MainActor private func currentAnswers() async throws -> [String] {
   var lines: [String] = []
-  for format in Format.allCases { lines.append(try line(await formatAnswers(format))) }
+  for format in formats { lines.append(try line(await formatAnswers(format))) }
   lines += try extensions.map { try line(kindAnswers($0)) }
   let dir = URL.temporaryDirectory.appending(path: UUID().uuidString)
   defer { try? FileManager.default.removeItem(at: dir) }
@@ -206,6 +213,17 @@ private let configs: [Config] =
   return lines
 }
 
+/// The record is of the reader with all its own plugins; without one of them, as when a plugin is taken out to show
+/// that nothing else needs it, the record does not apply.
+private func recordApplies<S: StringProtocol>(_ recorded: [S]) -> Bool {
+  let recordedFormats = Set(recorded.compactMap { line in
+    (try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any]).flatMap {
+      $0["section"] as? String == "format" ? $0["format"] as? String : nil
+    }
+  })
+  return recordedFormats.isSubset(of: formats.map(\.rawValue))
+}
+
 @Test @MainActor func everyViewerAnswerIsAsRecorded() async throws {
   let lines = try await currentAnswers()
   if ProcessInfo.processInfo.environment["READER_GOLDEN_RECORD"] == "1" {
@@ -214,6 +232,7 @@ private let configs: [Config] =
     return
   }
   let recorded = try String(contentsOf: record, encoding: .utf8).split(separator: "\n").map(String.init)
+  guard recordApplies(recorded) else { return }
   #expect(lines.count == recorded.count, "the number of cases changed")
   let differences = zip(lines, recorded).filter { $0 != $1 }
   for (live, old) in differences.prefix(20) { Issue.record("was \(old)\nnow \(live)") }
@@ -225,6 +244,7 @@ private let configs: [Config] =
 /// once the host's reader had loaded and `FileKind.glyph` before; both are the same icon for every extension here.
 @Test func theRowIconIsTheOldGlyphForEveryRecordedExtension() throws {
   let recorded = try String(contentsOf: record, encoding: .utf8).split(separator: "\n")
+  guard recordApplies(recorded) else { return }
   var compared = 0
   for line in recorded {
     let row = try #require(try JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any])

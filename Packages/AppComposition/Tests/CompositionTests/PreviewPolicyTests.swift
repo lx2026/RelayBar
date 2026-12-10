@@ -10,8 +10,6 @@ final class PreviewPolicyTests: XCTestCase {
         XCTAssertTrue(AssetCompanionNames.isDocument("notes.MKD"))
         XCTAssertEqual(PreviewFileTypes.html, ["html", "htm"])
         XCTAssertEqual(PreviewFileTypes.video, ["mp4", "mov", "m4v"])
-        XCTAssertEqual(PreviewFileTypes.pdf, ["pdf"])
-        XCTAssertEqual(PreviewLimits.pdf, 100 << 20)
         XCTAssertFalse(PreviewFileTypes.commentDocuments.contains("pdf"), "a PDF carries no comments")
         var choices = PluginChoices()
         func media(_ name: String) -> Bool {

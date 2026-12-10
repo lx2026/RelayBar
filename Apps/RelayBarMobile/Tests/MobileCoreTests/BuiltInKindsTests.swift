@@ -47,7 +47,7 @@ private func document(_ format: Format) -> ReadDocument {
 @Test @MainActor func eachKindDeclaresItsFolderTile() {
   let extensions = PreviewFileTypes.markdown.union(PreviewFileTypes.html).union(PreviewFileTypes.json)
     .union(PreviewFileTypes.notebook).union(PreviewFileTypes.table).union(PreviewFileTypes.text)
-    .union(PreviewFileTypes.video).union(PreviewFileTypes.pdf).union(placeKinds(extended: true).extensions(of: "image"))
+    .union(PreviewFileTypes.video).union(["pdf"]).union(placeKinds(extended: true).extensions(of: "image"))
     .union(["", "xyz", "out", "JPG", "PDF"])
   for ext in extensions {
     let name = ext.isEmpty ? "sample" : "sample.\(ext)"
@@ -61,21 +61,6 @@ private func document(_ format: Format) -> ReadDocument {
       }
       // A kind no viewer of this app draws, such as another file, shows its glyph.
       #expect((kind == .file ? .glyph : declared) == live, "\(ext) \(extended)")
-    }
-  }
-}
-
-/// A folder row's glyph is the one its kind declares, with More Image Formats on and off.
-@Test @MainActor func eachKindDeclaresItsFolderGlyph() {
-  let extensions = PreviewFileTypes.markdown.union(PreviewFileTypes.html).union(PreviewFileTypes.json)
-    .union(PreviewFileTypes.notebook).union(PreviewFileTypes.table).union(PreviewFileTypes.text)
-    .union(PreviewFileTypes.video).union(PreviewFileTypes.pdf).union(placeKinds(extended: true).extensions(of: "image"))
-    .union(["", "xyz", "out", "JPG", "PDF"])
-  for ext in extensions {
-    let name = ext.isEmpty ? "sample" : "sample.\(ext)"
-    for extended in [true, false] {
-      let kind = BuiltInKinds.catalog.kind(forExtension: ext, additionIsOn: { _ in extended })
-      #expect(BuiltInKinds.catalog.definition(kind).listGlyph == FileKind(name, kinds: placeKinds(extended: extended)).glyph, "\(ext) \(extended)")
     }
   }
 }
@@ -123,7 +108,7 @@ private func document(_ format: Format) -> ReadDocument {
     #expect(FileKind(name, kinds: placeKinds(extended: true)) == .image && FileKind(name, kinds: placeKinds(extended: false)) == .other, "\(ext)")
     #expect(AssetCompanionNames.isMedia(name, media: placeKinds(extended: true).mediaExtensions), "\(ext)")
     #expect(!AssetCompanionNames.isMedia(name, media: placeKinds(extended: false).mediaExtensions), "\(ext)")
-    #expect(MobileComposition.savedFormat(name, place: placeKinds(extended: true, tables: true), formats: formats) == .image, "\(ext)")
+    #expect(MobileComposition.savedFormat(name, place: placeKinds(extended: true, tables: true), formats: formats) == "image", "\(ext)")
     #expect(MobileComposition.savedFormat(name, place: placeKinds(extended: false, tables: true), formats: formats) == nil, "\(ext)")
   }
 }
