@@ -92,12 +92,35 @@ final class SearchSourcePluginTests: XCTestCase {
     XCTAssertEqual(Set(reads), [SearchTreePeer.top + "/samples/heron.json", SearchTreePeer.top + "/notes/field." + SampleSearchSource.ext],
                    "only what a source reads, within its budget")
   }
+
+  /// A companion that is not valid JSON is searched by its own text, as on mobile, and read once while its stamp holds:
+  /// two searches read it once.
+  func testACompanionThatIsNotJSONIsSearchedByItsTextAndReadOnce() async throws {
+    let root = try makeSearchLibrary(self, [:])
+    let peer = SearchTreePeer(["samples/egret.png": Data([0x89, 0x50, 0x4E, 0x47]),
+                               "samples/egret.json": Data(#"{"prompt": "an egret on the sluice gate""#.utf8)])
+    let client = RelayRemoteClient(kinds: BuiltInKinds.catalog, host: peer.host, cacheRoot: root.appendingPathComponent("cache"))
+    let composition = ReaderComposition(plugins: ReaderTestHost.plugins, preferencesURL: root.appendingPathComponent("prefs.json"),
+                                        remoteSession: SessionDoubles(client))
+    let (store, catalog) = try await openSearchStore(self, root, composition: composition)
+    defer { withExtendedLifetime(catalog) {} }
+    await store.openRemote(RemoteSearchTests.source, path: SearchTreePeer.top)
+    try await waitUntil { store.remoteFolders?.reviewLibrary != nil && !store.isScanning }
+    for _ in 0..<2 {
+      try await searchAndSettle(store, "egret sluice")
+      XCTAssertEqual(store.searchResults.map(\.photo.relativePath), [SearchTreePeer.top + "/samples/egret.png"])
+    }
+    let reads = await peer.reads
+    XCTAssertEqual(reads, [SearchTreePeer.top + "/samples/egret.json"], "read once while its stamp holds")
+  }
 }
 
-/// A host holding `SearchSourceTree` at `top`: its listings, a search walk that finds no name, the walk's files and
-/// their reads, each read recorded.
+/// A host holding a tree of files at `top`, `SearchSourceTree` unless told otherwise: its listings, a search walk that
+/// finds no name, the walk's files and their reads, each read recorded.
 private actor SearchTreePeer {
   static let top = "/tree"
+  let tree: [String: Data]
+  init(_ tree: [String: Data] = SearchSourceTree.files) { self.tree = tree }
   let grant = UUID()
   private(set) var reads: [String] = []
   private let modified: Int64 = 1_700_000_000 * 1_000_000_000
@@ -111,11 +134,11 @@ private actor SearchTreePeer {
   }
 
   private var folders: [String: [String]] {
-    Dictionary(grouping: SearchSourceTree.files.keys) { ($0 as NSString).deletingLastPathComponent }
+    Dictionary(grouping: tree.keys) { ($0 as NSString).deletingLastPathComponent }
       .mapValues { $0.map { ($0 as NSString).lastPathComponent }.sorted() }
   }
   private func file(_ folder: String, _ name: String) -> HostSearchFile {
-    HostSearchFile(name: name, size: Int64(SearchSourceTree.files[folder + "/" + name]!.count), modified: modified,
+    HostSearchFile(name: name, size: Int64(tree[folder + "/" + name]!.count), modified: modified,
                    inode: UInt64(abs((folder + "/" + name).hashValue) % 1_000_000))
   }
   private func list(_ path: String, _ openLibrary: Bool) -> HostListing {
@@ -132,7 +155,7 @@ private actor SearchTreePeer {
     return HostListing(id: UUID(), entries: entries, libraryID: openLibrary && path == Self.top ? grant : nil)
   }
   private func search() throws -> HostSearchResult {
-    let response: [String: Any] = ["hits": [], "files": SearchSourceTree.files.count, "folders": folders.count, "matched": 0]
+    let response: [String: Any] = ["hits": [], "files": tree.count, "folders": folders.count, "matched": 0]
     return try JSONDecoder().decode(HostSearchResult.self, from: JSONSerialization.data(withJSONObject: response))
   }
   private func files() -> HostSearchFiles {
@@ -143,7 +166,7 @@ private actor SearchTreePeer {
   private func read(_ asked: [HostSearchRead]) -> [HostSearchReadReply] {
     asked.map { read in
       reads.append(read.path)
-      let data = SearchSourceTree.files[String(read.path.dropFirst(Self.top.count + 1))]
+      let data = tree[String(read.path.dropFirst(Self.top.count + 1))]
       return HostSearchReadReply(data: data, failed: data == nil ? "missing" : nil)
     }
   }
