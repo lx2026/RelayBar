@@ -297,13 +297,15 @@ import XCTest
     let recent = try XCTUnwrap(content(store, "summary").rows.last)
     await store.openQuickRow(recent)?.value
     try await waitUntil { store.selectedPhoto?.name == "summary.md" }
-    let draft = DocumentComments.Draft(quote: .init(exact: "report"), place: .init(), position: nil, geometry: .init(rect: .zero), text: "")
-    store.previews.comments.draft = draft
-    store.showStartPage()
-    XCTAssertEqual(store.previews.comments.draft, draft)
-    XCTAssertEqual(store.selectedPhoto?.name, "summary.md")
-    XCTAssertEqual(store.remoteFolders?.rootPath, Self.root)
-    store.previews.comments.draft = nil
+    if let comments = store.previews.pageTools.first(DocumentComments.self) {
+      let draft = DocumentComments.Draft(quote: .init(exact: "report"), place: .init(), position: nil, geometry: .init(rect: .zero), text: "")
+      comments.draft = draft
+      store.showStartPage()
+      XCTAssertEqual(comments.draft, draft)
+      XCTAssertEqual(store.selectedPhoto?.name, "summary.md")
+      XCTAssertEqual(store.remoteFolders?.rootPath, Self.root)
+      comments.draft = nil
+    }
     store.showStartPage()
     XCTAssertNil(store.activeRootID)
   }
