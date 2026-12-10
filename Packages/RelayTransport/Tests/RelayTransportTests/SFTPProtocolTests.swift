@@ -411,19 +411,22 @@ private func scriptedServer(_ options: PeerOptions = .init(), onProbe: @escaping
     defer { server.close(promise: nil) }
     let port = UInt16(try #require(server.localAddress?.port))
     var config = SessionConfiguration(host: "127.0.0.1", port: port, username: "test") { _ in true }
+    let time = TestClock()
     config.replyTimeout = .milliseconds(300)
+    config.clock = time.clock
     let session = SSHSession(config)
     _ = try await session.resume()
     let client = try await session.sftp()
     let missingReply = Task { try await client.stat("/") }
+    try await time.waitUntil("the unanswered request is sent") { _ in seen.withLock { $0 } }
+    // Two seconds pass while other replies keep arriving, each well inside the limit of the one before.
     for _ in 0..<10 {
         _ = try await client.stat("/other")
-        try await Task.sleep(for: .milliseconds(50))
+        #expect(time.advance(by: .milliseconds(200)) == 0)
     }
-    #expect(seen.withLock { $0 })
-    let start = ContinuousClock.now
+    #expect(time.advance(by: .milliseconds(99)) == 0)
+    #expect(time.advance(by: .milliseconds(1)) == 1)
     await #expect(throws: TransportError.disconnected) { try await missingReply.value }
-    #expect(start.duration(to: .now) >= .milliseconds(120))
     await session.suspend()
 }
 
@@ -476,9 +479,10 @@ private func scriptedServer(_ options: PeerOptions = .init(), onProbe: @escaping
 @Test func pathChangeDuringLargeReadPreservesSession() async throws {
     let seen = OSAllocatedUnfairLock<ContinuousClock.Instant?>(initialState: nil)
     let chunk = 32 * 1024
+    let time = TestClock()
     let server = try await scriptedServer(.init(readLimit: UInt32(chunk), deferProbeUntilClose: true,
                                                 shortReplies: false)) {
-        seen.withLock { $0 = .now }
+        seen.withLock { $0 = time.clock.now() }
     }
     defer { server.close(promise: nil) }
     let port = UInt16(try #require(server.localAddress?.port))
@@ -486,6 +490,7 @@ private func scriptedServer(_ options: PeerOptions = .init(), onProbe: @escaping
     let timeout = Duration.milliseconds(300)
     config.policy.probeTimeout = timeout
     config.reads.readAheadBytes = chunk
+    config.clock = time.clock
     let session = SSHSession(config)
     _ = try await session.resume()
     let client = try await session.sftp()
@@ -493,12 +498,13 @@ private func scriptedServer(_ options: PeerOptions = .init(), onProbe: @escaping
     let total = 2 * 1024 * 1024
     let received = OSAllocatedUnfairLock(initialState: 0)
     async let probe: Void = session.networkPathChanged()
+    // Time passes only as data is read, so the read outlasts the probe's limit without a silence as long as it.
     try await file.read(range: 0..<UInt64(total)) { data in
         received.withLock { $0 += data.count }
-        try await Task.sleep(for: .milliseconds(15))
+        time.advance(by: .milliseconds(20))
     }
     let start = try #require(seen.withLock { $0 })
-    #expect(start.duration(to: .now) > timeout * 2)
+    #expect(start.duration(to: time.clock.now()) > timeout * 2)
     try await file.close() // releases the queued stat reply
     await probe
     #expect(received.withLock { $0 } == total)

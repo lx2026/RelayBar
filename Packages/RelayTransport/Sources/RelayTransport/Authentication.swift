@@ -25,7 +25,7 @@ final class Authentication: ChannelInboundHandler, NIOSSHClientUserAuthenticatio
     private func startTimer() {
         let deadline = NIODeadline.now() + remaining
         self.deadline = deadline
-        timeout = ready.futureResult.eventLoop.scheduleTask(deadline: deadline) { [ready] in
+        timeout = config.clock.schedule(ready.futureResult.eventLoop, remaining) { [ready] in
             ready.fail(TransportError.unreachable)
         }
     }

@@ -97,6 +97,7 @@ public struct SessionConfiguration: Sendable {
     public var reads = ReadPolicy()
     var handshakeTimeout: TimeAmount = .seconds(120)
     var replyTimeout: TimeAmount = .seconds(30)
+    package var clock = TransportClock()
 
     public init(host: String, port: UInt16 = 22, username: String,
                 verify: @escaping @Sendable (HostKey) async -> Bool) {

@@ -309,7 +309,7 @@ struct FileView: View {
     let id = holds
     held = (picture, id)
     current = photo
-    try? await Task.sleep(for: .seconds(Motion.spinnerDelay))
+    try? await Motion.spinnerWait(Motion.spinnerDelay)
     release(id)
   }
 

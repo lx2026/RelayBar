@@ -10,6 +10,7 @@ public struct GateLimits: Sendable {
     // WebKit opens up to six connections per host at once, per data store, and two
     // profiles can share a port. A lower bound resets the app's own page loads.
     public var unvalidatedSockets = 16
+    package var clock = TransportClock()
     public init() {}
 }
 
@@ -55,7 +56,7 @@ public final class LocalhostGate: Sendable {
             let request: GateRequest
             let service: GateRegistry.Service
             do {
-                let timer = peer.timeout(limits.headTimeout)
+                let timer = peer.timeout(limits.headTimeout, clock: limits.clock)
                 defer { timer.cancel() }
                 request = try await GateRequest(bytes: peer.input.through([13, 10, 13, 10], limit: limits.headBytes), port: port)
                 service = try registry.authorize(request, port: port, listener: id, channel: peer.channel)

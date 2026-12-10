@@ -79,6 +79,11 @@ final class MotionFrameTests: XCTestCase {
     QuietWindow.prepareTestProcess()
     Motion.setting = .full
     addTeardownBlock { @MainActor in Motion.setting = .off }
+    // The spinner's wait never ends here, so a slow decode or render cannot bring the spinner in: what is checked is
+    // that the file before stays until the next is ready, however long that takes.
+    let spinnerWait = Motion.spinnerWait
+    Motion.spinnerWait = { _ in try await Task.sleep(nanoseconds: .max) }
+    addTeardownBlock { @MainActor in Motion.spinnerWait = spinnerWait }
     let (store, catalog) = try await openLibrary()
     let host = NSHostingView(rootView: ReaderRootView(store: store, modelContainer: catalog))
     let window = QuietWindow(size: NSSize(width: 1100, height: 680), styleMask: [.titled, .fullSizeContentView])
@@ -96,18 +101,15 @@ final class MotionFrameTests: XCTestCase {
     func isPaper(_ c: (Int, Int, Int)) -> Bool { min(c.0, c.1, c.2) > 200 }
 
     store.showFile(try photo("Harbour.png"))
-    for _ in 0..<200 where !isBlue(try colour(of: host, at: point)) { try await Task.sleep(for: .milliseconds(10)) }
-    let first = try colour(of: host, at: point)
-    XCTAssertTrue(isBlue(first), "the first image is drawn: \(first)")
+    try await waitUntil(seconds: 30, failing: "the first image is drawn") { isBlue(try colour(of: host, at: point)) }
     try await settle()
     store.showFile(try photo("Cliff.png"))
-    var sawGap = false, sawNext = false
-    for _ in 0..<40 where !sawNext {
+    var sawGap = false
+    try await waitUntil(seconds: 30, every: .milliseconds(10), failing: "the next image arrives") {
       let now = try colour(of: host, at: point)
-      if isOrange(now) { sawNext = true } else if isPaper(now) { sawGap = true }
-      try await Task.sleep(for: .milliseconds(10))
+      if isPaper(now) { sawGap = true }
+      return isOrange(now)
     }
-    XCTAssertTrue(sawNext, "the next image arrives")
     XCTAssertFalse(sawGap, "the image before stays until the next is over it")
     try await settle()
 

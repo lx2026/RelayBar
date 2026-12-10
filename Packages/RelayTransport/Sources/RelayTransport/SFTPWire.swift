@@ -15,9 +15,11 @@ final class SFTPWire: ChannelInboundHandler, @unchecked Sendable {
 
     private var silenceTimer: Scheduled<Void>?
     private let replyTimeout: TimeAmount
+    private let clock: TransportClock
 
-    init(_ channel: Channel, replyTimeout: TimeAmount = .seconds(30)) {
+    init(_ channel: Channel, replyTimeout: TimeAmount = .seconds(30), clock: TransportClock = .init()) {
         self.replyTimeout = replyTimeout
+        self.clock = clock
         self.channel = channel
         version = channel.eventLoop.makePromise()
     }
@@ -71,7 +73,7 @@ final class SFTPWire: ChannelInboundHandler, @unchecked Sendable {
 
     private func armSilenceTimer() {
         silenceTimer?.cancel()
-        silenceTimer = pending.isEmpty ? nil : channel.eventLoop.scheduleTask(in: replyTimeout) {
+        silenceTimer = pending.isEmpty ? nil : clock.schedule(channel.eventLoop, replyTimeout) {
             self.fail(TransportError.disconnected)
             self.channel.close(promise: nil)
         }

@@ -109,8 +109,8 @@ struct Peer: Sendable {
     let input: SocketReader
     let output: NIOAsyncChannelOutboundWriter<ByteBuffer>
     func send(_ bytes: Data) async throws { try await output.write(ByteBuffer(bytes: bytes)) }
-    func timeout(_ interval: TimeAmount) -> Scheduled<Void> {
-        channel.eventLoop.scheduleTask(in: interval) { channel.close(promise: nil) }
+    func timeout(_ interval: TimeAmount, clock: TransportClock = .init()) -> Scheduled<Void> {
+        clock.schedule(channel.eventLoop, interval) { channel.close(promise: nil) }
     }
 }
 
