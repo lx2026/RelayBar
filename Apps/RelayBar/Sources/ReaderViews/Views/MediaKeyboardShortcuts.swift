@@ -8,10 +8,10 @@ import WebKit
 struct MediaKeyboardShortcuts: NSViewRepresentable {
   /// The window's state as the reader's one key rule reads it (`ReaderKeyRoute`): the document its renderer has on
   /// show, if any, a web page for HTML; whether text is typed in a field of the app or inside the page; and whether a
-  /// web view has the focus.
-  static func route(editingText: Bool, webFocused: Bool, page: CommentPageKind?) -> ReaderKeyRoute {
+  /// web view has the focus, which the page's typing needs.
+  static func route(editingText: Bool, pageTyping: Bool, webFocused: Bool, page: CommentPageKind?) -> ReaderKeyRoute {
     ReaderKeyRoute(showing: page == nil ? .nothing : page == .html ? .webPage : .document, typing: editingText,
-                   webViewFocused: webFocused)
+                   pageTyping: pageTyping, pageFocused: webFocused, webViewFocused: webFocused)
   }
 
   let store: LibraryStore
@@ -58,8 +58,8 @@ struct MediaKeyboardShortcuts: NSViewRepresentable {
       let shortcut = actions.windowKey(keyCode: event.keyCode, modifiers: event.modifierFlags, editingText: false)
       let ownShortcut = actions.shortcutKey(event)
       let webFocused = DocumentFocus.ownsKeys(window.firstResponder)
-      let route = MediaKeyboardShortcuts.route(editingText: focused != nil || store.documentRenderer.pageTyping.isTyping,
-                                               webFocused: webFocused, page: store.documentRenderer.displayedDocument?.kind)
+      let route = MediaKeyboardShortcuts.route(editingText: focused != nil,
+                                               pageTyping: store.documentRenderer.pageTyping.isTyping, webFocused: webFocused, page: store.documentRenderer.displayedDocument?.kind)
       let documentKey = route.reaches(.document)
         ? actions.documentKey(event.charactersIgnoringModifiers, modifiers: event.modifierFlags) : nil
       if case .swallow(let refocusSearch) = typing.key(code: event.keyCode, focused: focused,
