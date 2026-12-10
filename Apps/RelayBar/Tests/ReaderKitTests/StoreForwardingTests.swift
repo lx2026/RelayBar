@@ -160,7 +160,7 @@ final class StoreForwardingTests: XCTestCase {
     let literal = #"(?:nil|true|false|-?\d+(?:\.\d+)?|"[^"]*"|\[\]|\[:\]|\.[A-Za-z_]\w*)"#
     let operation = #"(?:\?\?|==|!=|>=|<=|>|<|\|\||&&|\+|-|\*|/|%)"#
     let single = try! NSRegularExpression(pattern: #"^(?:return\s+)?(?:try\s+)?(?:await\s+)?!?\s*\(?\s*"# + call
-                                          + #"\s*\)?(?:\s*"# + operation + #"\s*"# + literal + ")*$")
+                                          + #"\s*\)?(?:\s*"# + operation + #"\s*"# + literal + #")*\s*\)?$"#)
     // A forward through a name: `let x = scans.a; return x`, with or without the `return`.
     let named = try! NSRegularExpression(pattern: #"^(?:let|var)\s+([A-Za-z_]\w*)(?:\s*:\s*[^=]+)?\s*=\s*(.+?)\s*;?\s*(?:return\s+)?\1$"#)
     let accessors = try! NSRegularExpression(pattern: #"^get\s*\{\s*(?:return\s+)?"# + chain + #"\s*\}\s*set\s*\{\s*"# + chain
@@ -169,8 +169,8 @@ final class StoreForwardingTests: XCTestCase {
     var names: [String] = []
     let ns = text as NSString
     for match in declaration.matches(in: text, range: NSRange(location: 0, length: ns.length)) {
-      let named = match.range(at: 1).location != NSNotFound ? match.range(at: 1) : match.range(at: 2)
-      let name = ns.substring(with: named)
+      let nameRange = match.range(at: 1).location != NSNotFound ? match.range(at: 1) : match.range(at: 2)
+      let name = ns.substring(with: nameRange)
       // The body: the first brace after the declaration outside its parentheses, unless a `=` (a stored property's
       // value) or the end of the line (a declaration without a body) comes first.
       var index = match.range.location + match.range.length, depth = 0, start: Int?
