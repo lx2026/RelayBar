@@ -270,10 +270,21 @@ private func response(_ peer: Peer) async throws -> (Int, String) {
     limits.headBytes = 512
     limits.headTimeout = .milliseconds(500)
     limits.unvalidatedSockets = 2
+    let time = TestClock()
+    limits.clock = time.clock
     let gate = try await LocalhostGate.start(port: 0, limits: limits)
     let closed = TestOpener(failure: .connectionRefused)
     let token = gate.registry.register(profile: UUID(), privateName: "one.localhost", ports: [gate.port], origins: [], opener: closed)
     let valid = request("localhost:\(gate.port)", ["User-Agent: " + token.userAgentComponent])
+    // A silent socket is closed once the head's time is up, and not before.
+    try await client(gate.port) { peer in
+        try await time.waitUntil("the head's time starts") { $0.pending == 1 }
+        #expect(time.advance(by: .milliseconds(499)) == 0)
+        #expect(time.advance(by: .milliseconds(1)) == 1)
+        let eof = try await peer.input.next()
+        #expect(eof == nil)
+    }
+    // No head times out below: time stands still, so the oldest silent socket goes only to make room.
     try await client(gate.port) { silent in
         try await Task.sleep(for: .milliseconds(100))
         try await client(gate.port) { newer in
@@ -287,14 +298,11 @@ private func response(_ peer: Peer) async throws -> (Int, String) {
             #expect(try await response(newer).0 == 502)
         }
         }
+    try await time.waitUntil("the sockets above are done with") { $0.pending == 0 }
+    // A head that comes just inside its time is answered.
     try await client(gate.port) { peer in
-        let start = ContinuousClock.now
-        let eof = try await peer.input.next()
-        #expect(eof == nil)
-        #expect(start.duration(to: .now) >= .milliseconds(380))
-    }
-    try await client(gate.port) { peer in
-        try await Task.sleep(for: .milliseconds(100))
+        try await time.waitUntil("the head's time starts") { $0.pending == 1 }
+        #expect(time.advance(by: .milliseconds(499)) == 0)
         try await peer.send(valid)
         let reply = try await response(peer)
         #expect(reply.0 == 502)
@@ -339,17 +347,20 @@ private func response(_ peer: Peer) async throws -> (Int, String) {
     var limits = ProxyLimits()
     limits.streams = 1
     limits.handshake = .milliseconds(400)
+    let time = TestClock()
+    limits.clock = time.clock
     let proxy = try await SOCKSProxy.start(privateName: "test.localhost", opener: TestOpener(), limits: limits)
     try await client(proxy.port) { first in
         try await first.send(Data([5, 1, 2]))
         #expect(try await first.input.read(2) == [5, 2])
-        let start = ContinuousClock.now
+        // Time stands still, so the second is closed for the stream limit alone.
         try await client(proxy.port) { second in
             let eof = try await second.input.next()
             #expect(eof == nil)
         }
+        #expect(time.advance(by: .milliseconds(399)) == 0)
+        #expect(time.advance(by: .milliseconds(1)) == 1)
         #expect(try await first.input.next() == nil)
-        #expect(start.duration(to: .now) >= .milliseconds(250))
     }
     await proxy.stop()
 }
@@ -359,32 +370,37 @@ private func response(_ peer: Peer) async throws -> (Int, String) {
     var limits = ProxyLimits()
     limits.pendingOpens = 1
     limits.reconnectHold = .milliseconds(800)
+    let time = TestClock()
+    limits.clock = time.clock
     let proxy = try await SOCKSProxy.start(privateName: "test.localhost", opener: opener, limits: limits)
     proxy.setDestinations([.init(host: "test.localhost", port: 80)])
     opener.state.withLock { $0.reconnect = true }
     try await client(proxy.port) { first in
         try await authenticate(first, proxy)
         async let held = connect(first, port: 80)
-        try await Task.sleep(for: .milliseconds(100))
+        try await time.waitUntil("the first is held for the reconnect") { $0.sleeping == 1 }
         #expect(opener.state.withLock { $0.enters } == 0)
         try await client(proxy.port) { second in
             try await authenticate(second, proxy)
             async let queued = connect(second, port: 80)
-            try await Task.sleep(for: .milliseconds(100))
+            try await time.waitUntil("the second is queued behind it") { $0.sleeping == 2 }
             opener.state.withLock { $0.reconnect = false }
+            time.advance(by: .milliseconds(25))
             let result = try await queued
             #expect(result == 0)
         }
-        opener.state.withLock { $0.reconnect = false }
         let result = try await held
         #expect(result == 0)
     }
     opener.state.withLock { $0.reconnect = true }
     try await client(proxy.port) { first in
         try await authenticate(first, proxy)
-        let start = ContinuousClock.now
-        #expect(try await connect(first, port: 80) == 4)
-        #expect(start.duration(to: .now) >= .milliseconds(700))
+        async let code = connect(first, port: 80)
+        try await time.waitUntil("the stream is held for the reconnect") { $0.sleeping == 1 }
+        time.advance(by: .milliseconds(775))
+        try await time.waitUntil("the hold goes on") { $0.sleeping == 1 }
+        time.advance(by: .milliseconds(25))
+        #expect(try await code == 4)
     }
     await proxy.stop()
 }

@@ -39,11 +39,12 @@ public actor SFTPClient {
         handleLimit = handles == 0 ? .max : handles
     }
 
-    static func connect(_ parent: Channel, policy: ReadPolicy, replyTimeout: TimeAmount) async throws -> SFTPClient {
+    static func connect(_ parent: Channel, policy: ReadPolicy, replyTimeout: TimeAmount,
+                        clock: TransportClock = .init()) async throws -> SFTPClient {
         let wire: SFTPWire
         do {
             wire = try await openChild(parent, type: .session) { child in
-                let wire = SFTPWire(child, replyTimeout: replyTimeout)
+                let wire = SFTPWire(child, replyTimeout: replyTimeout, clock: clock)
                 try child.pipeline.syncOperations.addHandler(wire)
                 return wire
             }

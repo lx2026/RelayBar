@@ -7,11 +7,16 @@ import os
 // A fresh observer per TCP connection keeps late reads from an old generation isolated.
 private final class InboundActivity: ChannelInboundHandler, Sendable {
     typealias InboundIn = ByteBuffer
-    let latest = OSAllocatedUnfairLock(initialState: ContinuousClock.now)
+    let latest: OSAllocatedUnfairLock<ContinuousClock.Instant>
+    private let clock: TransportClock
+    init(_ clock: TransportClock) {
+        self.clock = clock
+        latest = OSAllocatedUnfairLock(initialState: clock.now())
+    }
 
     func channelRead(context: ChannelHandlerContext, data: NIOAny) {
         if unwrapInboundIn(data).readableBytes > 0 {
-            latest.withLock { $0 = .now }
+            latest.withLock { $0 = clock.now() }
         }
         context.fireChannelRead(data)
     }
@@ -22,7 +27,7 @@ public actor SSHSession {
     private let events: AsyncStream<SessionState>.Continuation
     private var config: SessionConfiguration
     private var generation = UUID()
-    private var inbound = InboundActivity()
+    private var inbound: InboundActivity
     private var channel: Channel?
     private var method: SignInMethod?
     private var connection: Task<SignInMethod, Error>?
@@ -36,6 +41,7 @@ public actor SSHSession {
 
     public init(_ config: SessionConfiguration) {
         self.config = config
+        inbound = InboundActivity(config.clock)
         (states, events) = AsyncStream.makeStream(bufferingPolicy: .bufferingNewest(32))
     }
 
@@ -80,7 +86,7 @@ public actor SSHSession {
     private func establish(_ epoch: UUID) async throws -> SignInMethod {
         guard epoch == generation else { throw TransportError.cancelled }
         guard validHost(config.host), config.port > 0 else { throw TransportError.invalidEndpoint }
-        let activity = InboundActivity()
+        let activity = InboundActivity(config.clock)
         inbound = activity
         let settings = config
         let loop = NIOTSEventLoopGroup.singleton.next()
@@ -199,14 +205,15 @@ public actor SSHSession {
             let (results, sender) = AsyncStream<Bool>.makeStream()
             let timeout = max(.milliseconds(1), config.policy.probeTimeout)
             let activity = inbound.latest
-            let started = ContinuousClock.now
+            let clock = config.clock
+            let started = clock.now()
             let deadline = Task {
                 var expires = started + timeout
                 while !Task.isCancelled {
-                    do { try await Task.sleep(until: expires, clock: .continuous) }
+                    do { try await clock.sleep(expires) }
                     catch { return }
                     expires = max(started, activity.withLock { $0 }) + timeout
-                    if expires <= .now {
+                    if expires <= clock.now() {
                         sender.yield(false)
                         return
                     }
@@ -221,7 +228,7 @@ public actor SSHSession {
                     sender.yield(true)
                 } catch {
                     let last = activity.withLock { $0 }
-                    sender.yield(last > started && last + timeout > .now)
+                    sender.yield(last > started && last + timeout > clock.now())
                 }
             }
             var iterator = results.makeAsyncIterator()
@@ -275,9 +282,9 @@ public actor SSHSession {
         let parent = try connectedChannel()
         let epoch = generation
         let policy = config.reads
-        let timeout = config.replyTimeout
+        let timeout = config.replyTimeout, clock = config.clock
         let task = Task {
-            let client = try await SFTPClient.connect(parent, policy: policy, replyTimeout: timeout)
+            let client = try await SFTPClient.connect(parent, policy: policy, replyTimeout: timeout, clock: clock)
             guard generation == epoch else { throw TransportError.cancelled }
             activeWire = client.wire
             return client

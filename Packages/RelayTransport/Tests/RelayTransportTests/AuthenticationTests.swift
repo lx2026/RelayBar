@@ -225,18 +225,26 @@ private struct PromptDismissed: Error {}
     let server = try await sshServer(allowNone: false)
     defer { server.close(promise: nil) }
     let port = UInt16(try #require(server.localAddress?.port))
+    let time = TestClock()
+    // Time runs past the deadline while the person decides, which must not end the handshake; once trusted, the
+    // rest of the deadline runs out while the password is asked for, which must.
+    let ranDuringTrust = OSAllocatedUnfairLock<Int?>(initialState: nil)
     var config = SessionConfiguration(host: "127.0.0.1", port: port, username: "test") { _ in
-        try? await Task.sleep(for: .milliseconds(500))
+        let ran = time.advance(by: .milliseconds(500))
+        ranDuringTrust.withLock { $0 = ran }
         return true
     }
-    let requested = OSAllocatedUnfairLock(initialState: false)
+    let ranAfterTrust = OSAllocatedUnfairLock<Int?>(initialState: nil)
     config.handshakeTimeout = .milliseconds(300)
+    config.clock = time.clock
     config.password = {
-        requested.withLock { $0 = true }
-        try await Task.sleep(for: .seconds(1))
+        let ran = time.advance(by: .milliseconds(300))
+        ranAfterTrust.withLock { $0 = ran }
+        try await Task.sleep(for: .seconds(60))
         return "test secret"
     }
     let session = SSHSession(config)
     await #expect(throws: TransportError.unreachable) { try await session.resume() }
-    #expect(requested.withLock { $0 })
+    #expect(ranDuringTrust.withLock { $0 } == 0)
+    #expect(ranAfterTrust.withLock { $0 } == 1)
 }

@@ -21,6 +21,7 @@ public struct ProxyLimits: Sendable {
     public var approvalTimeout: Duration = .seconds(30)
     public var handshake: TimeAmount = .seconds(5)
     public var reconnectHold: Duration = .seconds(5)
+    package var clock = TransportClock()
     public init() {}
 }
 
@@ -144,7 +145,7 @@ public final class SOCKSProxy: Sendable {
     }
 
     private func serve(_ peer: Peer) async {
-        let timer = peer.timeout(limits.handshake)
+        let timer = peer.timeout(limits.handshake, clock: limits.clock)
         defer { timer.cancel() }
         do {
             try await authenticate(peer)
@@ -186,13 +187,13 @@ public final class SOCKSProxy: Sendable {
             let id = UUID()
             guard await admission.acquire(id) else { try await reply(1, to: peer); return }
             if await opener.isReconnecting {
-                let end = ContinuousClock.now + limits.reconnectHold
-                while await opener.isReconnecting && ContinuousClock.now < end && !Task.isCancelled {
-                    try? await Task.sleep(for: .milliseconds(25))
+                let clock = limits.clock, end = clock.now() + limits.reconnectHold
+                while await opener.isReconnecting && clock.now() < end && !Task.isCancelled {
+                    try? await clock.sleep(clock.now() + .milliseconds(25))
                 }
             }
             let opened = OSAllocatedUnfairLock(initialState: false)
-            let openTimer = peer.timeout(limits.handshake)
+            let openTimer = peer.timeout(limits.handshake, clock: limits.clock)
             defer { openTimer.cancel() }
             do {
                 guard !Task.isCancelled, !(await opener.isReconnecting) else { throw TransportError.unreachable }
