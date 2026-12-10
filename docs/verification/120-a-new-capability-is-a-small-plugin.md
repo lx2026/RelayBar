@@ -2753,3 +2753,146 @@ Not proven here: nothing was launched and no Plugins screen was seen with a fail
 fixed" wording above rests on the report tests; the mobile HTML Scripts status line (W10) on a device; the opt-in
 snapshot tests (`MainWindowSnapshotTests`, `MarkdownSnapshotTests`, the Plugins window) were skipped, as by default;
 mobile drew no pictures.
+
+## Item 5: join with the kernel line and fourth round of review fixes
+
+Branch `feat/file-actions-5`, from `fix/kernel-review-5` at `d96e5f1`; `fix/plugins-screen-review-2` merged first,
+then `feat/file-actions-4` joined, then `fix/kernel-review-5` merged again at `4001ad5`. No history rewritten. The
+fourth review's rulings L1 to L10, L7 being the join.
+
+### The join (L7)
+
+The kernel's structure was kept: one `Plugin` type, each plugin in its own file, one list per app. Both lines'
+behaviour and tests were kept; both lines' sections of this record were kept, in the order they were written.
+
+- `Contributions.swift`, `FeatureRuntime.swift`: both lines changed how a contributor gives entries. Kept the kernel's
+  refusal (the graph's facts with the plugin's plain name) and file actions' cross-realm claims (`words`,
+  `seenBeside`, `sharesClaim`); the first rival's refusal is written with the kernel's `refusal(_:_:by:entry:)`.
+- `ReaderExtension.swift`: each key keeps the kernel's `plainName`; `FileActions` keeps `claimsAcrossRealms`.
+- `PluginMapTests` (mobile): both lines' expectations kept.
+- `composition.md`, `ux-parity.md`: the kernel line's text, with file actions' sentences put in where they belong.
+- What did not survive unchanged, as L7 listed: every `ReaderPlugin(shared:appFeatures:)` of file actions is now a
+  `Plugin` in its plugin's own file (`ReaderKit/Plugins/FileActionsPlugin.swift`, `MobileCore/Plugins/FileActionsPlugin.swift`,
+  one line in each app's list); the app-keys reservation is given first by the feature that gives each app's own
+  actions (`LibraryActions` and `MobileActions`, `FileActionContribution.appKeys(besides:)`); Delete with Undo keeps
+  its own plugin file and gives `BuiltInActions.delete.withoutKeys()`; `ActionNamingTests` reads `ReaderPlugins.mounted`;
+  RelayBar's plugin list and composition take the kernel's form. The key probes (`KeyProbe`) keep one list in
+  `CompositionFixtures`, but their descriptors moved into each app's key tests, as constructing a `PluginDescriptor`
+  in shared code fails the kernel's construction scan; the scan has no new allowance.
+- Test adjustments the join needed: a cross-realm test entry that reuses an outer id says `replacesOuter: true`, as
+  the kernel requires; tests reach hosts through `RemoteHost.doubles` and give `HostWorkspace` its `questions`;
+  `PluginComposer` takes no `plugins:`; mobile's pinned places service expectation went with the kernel's removal of
+  that service; RelayBar's key-handler scan names the Plugins window sheet's Done (`.cancelAction`), which no reader
+  key reaches.
+- The shared key table named mobile's search key "File Search", which the kernel's plugin name scan refuses in shared
+  code; the table's description of that key's use is now "Searching files by name". No person sees it.
+- `.gitattributes` marks the golden `file-actions.txt` files as kept whitespace, as their lines end in spaces.
+
+Join checks, warnings as errors: RelayBar 575 tests, 17 skipped, 0 failures (2 expected failures, the known issues);
+mobile 200 tests in 4 suites passed with 2 known issues; shared and transport passed; `parity` 0 rows to fix.
+
+### L1: one rule of where the reader's keys go
+
+- Found: iPad's document keys stayed on while the comment editor, an HTML page or a field inside a page had the
+  focus; the Mac's rule was its own.
+- Changed: `ReaderCore.ReaderKeyRoute`, used by both apps. `DocumentReview.PageTyping` reports a field inside a page
+  in both apps (a script in the reader's isolated client world). RelayBar's window monitor asks the rule with typing
+  true for an app field or a page's field; mobile's reader screen asks it with the find field, the comment draft,
+  any app field (`TextEntryWatch`) and the page's field, for both `ReaderShortcuts` and `ReaderKeyPresses`.
+- Tests: RelayBar `DocumentFindTests.testShiftFFocusRouting` sends the real key through the window's monitor with
+  the focus in an app field, the find field, the comment field and a field put into the page, and sees no Find;
+  with the page focused and nothing typed, and again after the page's field has gone, ⇧F reaches the document.
+  Mobile `theReaderTakesNoKeyWhileTextIsTyped`: a document with nothing focused takes the keys and shortcut; an
+  HTML page takes none (its source view does); with the comment editor up, the find field focused, an app field
+  editing (posted by the text system's notification) and a field focused in a real web view with the reader's
+  scripts, none. `PageTypingTests` focuses an input, a text area and an editable element (typing) and a check box
+  and plain text (not). Safety rests on the app's own check of focus, not on the system's order.
+
+The routing rule, as written: no key of the reader is taken while text is typed, whatever has the focus (a field of
+the app, the find field, the comment editor, a field inside a page). A viewer's keys reach only an image or a video
+on show. A document's keys reach whatever is on show but a web page drawn from the file's own HTML, and never a web
+view other than a document's while it has the focus; the action then says whether it can act. A shortcut no menu
+item carries reaches the screen unless text is typed.
+
+### L2: each plugin's keys are declared beside it
+
+- Found: the shared table listed the built-in plugins' keys by hand, and the Mac checked only its own actions.
+- Changed: the table holds only the keys answered outside any plugin. `PluginKeys` (ReaderCore) declares each
+  shipped plugin's keys, one line each in `ReaderCore/Plugins/ShippedPluginKeys.swift`, both File Actions in
+  `ReaderCore/Plugins/FileActionsKeys.swift`. `PluginKeys.reserved` (table plus every shipped plugin's keys) is what
+  both apps keep from any other plugin.
+- Tests: RelayBar `testRelayBarGivesTheAppsKeysAndEveryPluginsKeysAreDeclared` and mobile
+  `everyKeyMobileAnswersIsAClaim` check each app's File Actions claims exactly its declaration and every action stays
+  within it; `PluginKeysTests.testASampleOfPluginsGetsTheSameAnswerInBothApps` gives a sample of declarations (the
+  probes and every seventh key of each shipped declaration) and gets the same answer for both apps;
+  `testNoTwoPluginsOneAppShipsDeclareTheSameKey`.
+
+### L3: what each system adds
+
+Established by probe, in tests that show nothing: RelayBar's installed menu bar key equivalents; the text system's
+`StandardKeyBinding.dict`; every key with every modifier sent to RelayBar's tree, grid, search results and comment
+editor in a quiet window; every key handler in either app's sources (`KeyHandlerScan`).
+
+Established by documentation, each with its source named beside it in `AppKeys`: what AppKit adds to a running app's
+menu bar (Emoji & Symbols ⌃⌘Space, Enter Full Screen ⌃⌘F, Show All Tabs ⇧⌘\); what UIKit's standard menus add on iPad
+(New Window ⌘N, Close ⌘W, Show Sidebar ⌃⌘S, Enter Full Screen ⌃⌘F, Minimize ⌘M, Emoji & Symbols); iPad's format keys
+while typing (⌘B, ⌘I, ⌘U, ⌘E); AVKit's player keys; WebKit's and PDFKit's scrolling keys. Why not probed: AppKit adds
+its items when an app finishes launching, which a test process does not do without becoming an app on screen; the
+mobile tests run on macOS, which has no UIKit menu builder; the embedded views cannot be asked which keys they take.
+
+### L4: the screen-effects seam is complete
+
+- Found: a library menu popped up outside the seam; a refusal outside a test's own task could fail nothing; a bundle
+  without the reporter passed.
+- Changed: `ScreenEffects.popUp` on the Mac, used by the library actions button; the scan catches `popUp`,
+  `popUpContextMenu`, `popUpStatusItemMenu`, `NSPopover`, `show(relativeTo:)`, `NSHelpManager`, `showContextHelp`,
+  `UIMenuController`, `UIEditMenuInteraction`, `presentEditMenu`, `UIPopoverPresentationController`,
+  `performClick` and `present(…, animated:)`. Every refusal is recorded; the reporter marks those it failed a test
+  for, and at its exit a test process with any other refusal ends with a failure naming each.
+- Tests: `ChildTestRun` starts one test of the running bundle again in a child process. RelayBar
+  `testARefusalFromADetachedTaskFailsTheRun` and mobile `aRefusalFromADetachedTaskFailsTheRun` (a Swift Testing
+  run, where a detached task has no current test) see the child's run fail, naming the refusal;
+  `UnreportedRefusalTests` in the shared package, which links no reporter, sees its child's run fail although its
+  test passed. `testTheLiveSeamRefusesInATestProcessAndSaysWhatWasAsked` includes the menu.
+
+### L5: only the app's own actions reach only a menu bar
+
+- Changed: a contribution key may refuse an entry from a switchable plugin that the app's own feature may give
+  (`ContributionKey.refusalFromAPlugin`); `FileActionContribution` refuses a shortcut that says `.appMenu`.
+- Tests: `KeyRefusalTests.testAnEntryOnlyTheAppMayGiveIsRefusedFromAPlugin`; each app's `ClashingActionPlugin`
+  `.menuBarOnly` case (⌃⌥⌘J) is refused with its reason on the Plugins screen.
+
+### L6: two scenes, as the app builds them
+
+- Changed: mobile's `SceneScreen` is the path the test takes; it says when its workspace shows, with the questions
+  it was given.
+- Test: `aQuestionBelongsToTheWindowThatAskedIt` hosts two `SceneScreen`s in quiet windows and sees two questions
+  objects, each answering only its own window.
+
+### L8: one sentence for a reserved key
+
+- Changed: `PluginReport.refusal` names the keys both entries claim when the key says so (`refusalNamesClaims`):
+  "The app keeps ⌘F for itself.", "<title> already has ⌘J.", "This plugin already has …".
+- Tests: `KeyRefusalTests.testARefusalOverKeysNamesTheKeysAndWhoHasThem`; each app's clashing plugins check the
+  sentence the Plugins screen shows.
+
+### L9 and L10
+
+- L9: both known-issue lines say what the viewer-stage builder needs: the host's `session` gives the
+  `ViewerSession` on show, read with `ViewerSessions.shown(in: context.host)`; an action keeps the session it
+  started with if the file on show changes; the test and its twin then pass.
+- L10: `removeTestStore` has no event to wait on: WebKit gives no notice when a data store it still holds is let
+  go, so removal is retried; the comment says so. The stray comment is back above `rowMenu`.
+
+### Also found
+
+- `PageTypingTests` first waited through expectations inside a nested async function; the test process then
+  aborted in the concurrency runtime as the test ended (`_swift_task_dealloc_specific` under XCTest's error
+  observation), every run. Rewritten to wait on the published value in the test's own body; the bundle then passed
+  three runs in three.
+- A focused field taken out of a page gives no focusout in WebKit, so the page stayed "typing" and the reader's keys
+  stayed off until another change of focus. `PageTyping` also looks again whenever the page's elements change;
+  `PageTypingTests` removes a focused field and sees typing end, and RelayBar's focus-routing test removes the field
+  it put in the page and sees ⇧F reach the document again.
+- `ActionNamingTests` in both apps count `ReaderCore/Plugins/FileActionsKeys.swift` among the files that define
+  actions: it is File Actions' own declaration of its actions' keys.
