@@ -681,7 +681,15 @@ final class PDFViewerTests: XCTestCase {
       window.setContentSize(size)
       store.showFile(try photo(name, in: store))
       try await waitUntil(seconds: 10, failing: "\(name) is shown") { self.pdfView(in: host)?.document?.pageCount ?? 0 > 0 }
-      for _ in 0..<10 { host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(40)) }
+      // The column settles its width and the pages are fitted again some turns after the file is shown; how many
+      // depends on the machine, so the page is read once it is in place, or after ten seconds as it then stands.
+      let settled = ContinuousClock.now + .seconds(10)
+      while ContinuousClock.now < settled {
+        host.layoutSubtreeIfNeeded()
+        if let view = pdfView(in: host), view.document?.page(at: 0) != nil, let frame = try? pageFrame(0, in: view),
+           abs(frame.minY - 16) <= 1, abs(frame.minX - 20) <= 1, abs(view.columnWidth - frame.maxX - 20) <= 1 { break }
+        try await Task.sleep(for: .milliseconds(20))
+      }
       let view = try XCTUnwrap(pdfView(in: host))
       let first = try pageFrame(0, in: view)
       XCTAssertEqual(first.minY, 16, accuracy: 1, "\(name): the paper above page 1")
