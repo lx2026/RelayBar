@@ -44,6 +44,23 @@ import Testing
     #expect(failures.all.first?.contains("the share sheet for notes.md") == true)
   }
 
+  /// A refusal from a detached task has no test to fail, as `Test.current` is not carried into it: the run fails at its
+  /// end, naming the refusal. Shown by a child run of this bundle that runs only the test below.
+  @Test func aRefusalFromADetachedTaskFailsTheRun() throws {
+    try #require(!ChildTestRun.isChild)
+    let run = try ChildTestRun.run("ScreenEffectsTests/aRefusalFromADetachedTaskInAChildRun")
+    #expect(run.status != 0)
+    #expect(run.output.contains("that no test was failed for: the share sheet for detached.md. The run fails."))
+    #expect(run.output.contains("aRefusalFromADetachedTaskInAChildRun() passed"))
+  }
+
+  /// Run only in the child run above: its own test passes, and the refusal fails the run.
+  @Test(.enabled(if: ChildTestRun.isChild, "runs only in the child run of aRefusalFromADetachedTaskFailsTheRun"))
+  func aRefusalFromADetachedTaskInAChildRun() async {
+    let shown = await Task.detached { ScreenEffects.presentsShareSheet(URL(fileURLWithPath: "/tmp/detached.md")) }.value
+    #expect(!shown)
+  }
+
   @MainActor @Test func theLiveSeamRefusesInATestProcessAndSaysWhatWasAsked() {
     #expect(TestProcess.isRunning)
     let seen = Seen()

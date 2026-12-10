@@ -61,13 +61,19 @@ final class ScreenEffectsTests: XCTestCase {
       ScreenEffects.showAboutPanel()
       ScreenEffects.quit()
       XCTAssertFalse(ScreenEffects.allowsInterfaceCheck())
+      let menu = NSMenu(title: "Library actions")
+      menu.addItem(withTitle: "Refresh", action: nil, keyEquivalent: "")
+      let button = NSButton(title: "", target: nil, action: nil)
+      button.toolTip = "Library actions"
+      ScreenEffects.popUp(menu, at: .zero, in: button)
     }
     XCTAssertEqual(witnessed.all, [
       "the alert “A question”", "the panel “Export”", "another app opening https://example.com", "Finder showing a.png",
       "the alert “Go on?”", "the panel “Choose a file to upload”", "the alert “Replace “a.png” on the remote server?”",
       "the panel “Choose where to download photos”", "the alert “Replace exported files?”",
       "the window “Plain” coming forward", "the window “Plain” going full screen", "RelayBar joining the Dock",
-      "RelayBar's windows unhidden", "the About panel", "RelayBar quitting", "the interface check"
+      "RelayBar's windows unhidden", "the About panel", "RelayBar quitting", "the interface check",
+      "the menu “Library actions” shown from code"
     ])
     XCTAssertTrue(ScreenEffectRefusals.refused.contains("Finder showing a.png"))
   }
@@ -101,6 +107,21 @@ final class ScreenEffectsTests: XCTestCase {
     XCTAssertTrue(after)
     XCTAssertEqual(failures.all.count, 1)
     XCTAssertTrue(failures.all.first?.contains("the About panel") == true)
+  }
+
+  /// A refusal from a detached task fails the run: XCTest takes the reporter's failure for the test that is running, and
+  /// a refusal no test was failed for fails the run at its end. Shown by a child run of this bundle.
+  func testARefusalFromADetachedTaskFailsTheRun() throws {
+    guard !ChildTestRun.isChild else { return }
+    let run = try ChildTestRun.run("ReaderKitTests.ScreenEffectsTests/testARefusalFromADetachedTaskInAChildRun")
+    XCTAssertNotEqual(run.status, 0, run.output)
+    XCTAssertTrue(run.output.contains("A test reached the About panel through the live screen effects"), run.output)
+  }
+
+  /// Run only in the child run above.
+  func testARefusalFromADetachedTaskInAChildRun() async throws {
+    try XCTSkipUnless(ChildTestRun.isChild, "runs only in the child run of testARefusalFromADetachedTaskFailsTheRun")
+    await Task.detached { await MainActor.run { ScreenEffects.showAboutPanel() } }.value
   }
 
   /// A store a test forgot to give its own panels still shows nothing: Open in Default App, Reveal in Finder and the

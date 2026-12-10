@@ -54,6 +54,8 @@ public enum ScreenEffectScan {
             "NSDocumentController", "NSRunningApplication", "NSWindowController", "UIActivityViewController",
             "UIDocumentPickerViewController", "UIDocumentInteractionController", "UIPrintInteractionController",
             "SFSafariViewController", "PHPickerViewController", "UIImagePickerController", "ShareLink", "OpenURLAction",
+            // Menus, popovers and help tags put on the screen from code.
+            "NSPopover", "NSHelpManager", "UIMenuController", "UIEditMenuInteraction", "UIPopoverPresentationController",
         ]
         let members = [
             // Panels, alerts and AppKit sheets.
@@ -67,6 +69,10 @@ public enum ScreenEffectScan {
             #"\bLink\s*\("#, #"requestSceneSessionActivation"#,
             // SwiftUI's system panels and Quick Look.
             #"\.(fileExporter|fileImporter|fileMover|fileDialog\w*|quickLookPreview)\s*\("#,
+            // Menus, popovers and help tags shown from code.
+            #"(?<!ScreenEffects\.)\bpopUp\s*\("#, #"popUpContextMenu"#, #"popUpStatusItemMenu"#, #"\.show\s*\(\s*relativeTo"#,
+            #"showContextHelp"#, #"presentEditMenu"#, #"showMenu\s*\(\s*from"#, #"\.performClick\s*\("#,
+            #"\.present\s*\([^)]*animated\s*:"#,
             // Windows.
             #"makeKeyAndOrderFront"#, #"orderFront\w*"#, #"orderBack\s*\("#, #"orderWindow"#, #"\.makeKey\s*\(\s*\)"#,
             #"\.makeMain\s*\(\s*\)"#, #"\.order\s*\(\s*\.(above|below)"#, #"setIsVisible"#, #"deminiaturize"#,
@@ -145,6 +151,12 @@ public enum ScreenEffectScan {
             "NSMenuItem(title: \"Hide\", action: #selector(NSApplication.hide(_:)), keyEquivalent: \"h\")",
             "windows.addItem(NSMenuItem(title: \"Minimize\", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: \"m\"))",
             "window.miniaturize(nil)", "NSApp.hideOtherApplications(nil)", "app.setActivationPolicy(.regular)",
+            "menu.popUp(positioning: nil, at: point, in: self)", "menu.popUp (positioning: item, at: .zero, in: view)",
+            "NSMenu.popUpContextMenu(menu, with: event, for: view)", "statusItem.popUpStatusItemMenu(menu)",
+            "let popover = NSPopover()", "popover.show(relativeTo: rect, of: view, preferredEdge: .maxY)",
+            "NSHelpManager.shared.showContextHelp(for: self, locationHint: point)", "button.performClick(nil)",
+            "UIMenuController.shared.showMenu(from: view, rect: rect)", "interaction.presentEditMenu(with: configuration)",
+            "controller.present(sheet, animated: true)", "let p = controller.popoverPresentationController as UIPopoverPresentationController?",
         ]
         let quiet = [
             "// NSAlert() in a comment", "/// shows NSWorkspace.shared.open(url)", "ScreenEffects.open(url, with: openURL)",
@@ -160,6 +172,8 @@ public enum ScreenEffectScan {
             "app.addItem(standard(.showAll, \"Show All\", \"\"))",
             "func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {",
             "ScreenEffects.setActivationPolicy(.regular)", "ScreenEffects.minimize(window)",
+            "ScreenEffects.popUp(menu, at: point, in: self)", "button.toolTip = \"Library actions\"", ".popoverCard()",
+            "func popoverIconMenu(style: PopoverIconButtonStyle = .row()) -> some View {",
         ]
         return effects.filter { !isCall($0) }.map { "missed \($0)" } + quiet.filter(isCall).map { "flagged \($0)" }
     }

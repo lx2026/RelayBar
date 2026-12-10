@@ -573,7 +573,7 @@ private final class LibraryActionsButton: NSButton {
   override func performKeyEquivalent(with event: NSEvent) -> Bool { false }
   @objc private func showMenu() {
     guard let menu else { return }
-    menu.popUp(positioning: nil, at: NSPoint(x: 0, y: bounds.height + 4), in: self)
+    ScreenEffects.popUp(menu, at: NSPoint(x: 0, y: bounds.height + 4), in: self)
   }
 }
 

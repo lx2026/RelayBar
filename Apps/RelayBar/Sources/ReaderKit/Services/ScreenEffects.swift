@@ -147,6 +147,13 @@ public enum ScreenEffects {
     NSApplication.shared.unhideWithoutActivation()
   }
 
+  /// A menu put on the screen from code, below `view` at `point`, as a pull-down button shows its menu.
+  @MainActor public static func popUp(_ menu: NSMenu, at point: NSPoint, in view: NSView) {
+    let name = (view as? NSControl)?.toolTip ?? view.accessibilityLabel() ?? menu.title
+    guard ScreenEffectRefusals.allows("the menu “\(name)” shown from code") else { return }
+    menu.popUp(positioning: nil, at: point, in: view)
+  }
+
   /// The standard About panel.
   @MainActor public static func showAboutPanel() {
     guard ScreenEffectRefusals.allows("the About panel") else { return }

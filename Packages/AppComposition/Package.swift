@@ -23,14 +23,14 @@ let package = Package(
     ],
     targets: [
         .target(name: "DocumentReview", dependencies: ["MarkdownRendering", "Composition"]),
-        .testTarget(name: "DocumentReviewTests", dependencies: ["DocumentReview", "MarkdownRendering", "CompositionFixtures"]),
+        .testTarget(name: "DocumentReviewTests", dependencies: ["DocumentReview", "MarkdownRendering", "CompositionFixtures", "ReaderCore"]),
         .target(name: "Composition"),
         .target(name: "CompositionUI", dependencies: ["Composition", "HouseStyle"]),
         .target(name: "HouseStyle", dependencies: ["Composition"]),
         .systemLibrary(name: "CZlib"),
         .target(name: "PreviewSupport", dependencies: ["Composition", "CZlib"]),
         .target(name: "CompositionFixtures", dependencies: ["Composition", "CompositionUI", "PreviewSupport", "HouseStyle", "ReaderCore"], resources: [.copy("PNG")]),
-        .target(name: "ScreenEffectReports"),
+        .target(name: "ScreenEffectReports", dependencies: ["PreviewSupport"]),
         .target(name: "AssetGrouping", dependencies: ["PreviewSupport", "ReaderCore"]),
         .target(name: "MarkdownRendering", dependencies: [
             .product(name: "cmark-gfm", package: "swift-cmark"),
