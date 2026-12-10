@@ -11,28 +11,6 @@ import Testing
 /// Mobile's comments and a file action written against ReaderCore's contracts, compiled and checked (Task 120, review
 /// of B1, contracts). Nothing here is mounted: the features stay where they are.
 
-/// Comments as a page tool on mobile: it asks for a sheet, the editor for the passage chosen or the list, and its
-/// contribution draws each sheet for the tool it made.
-@MainActor private final class MobileCommentsTool: PageTool {
-  let comments: ReaderComments
-  init(_ comments: ReaderComments) { self.comments = comments }
-  func attach(_ host: any PageToolHost) {}
-  func detach() {}
-  func receive(_ message: String, body: [String: Any]) {}
-  var contextMenu: [ToolMenuItem] { [] }
-  var toolbar: [ToolbarItemModel] { [] }
-  var leaveGuard: LeaveGuard? { nil }
-  var editing: EditingFocus? { nil }
-  var changes: AnyPublisher<Void, Never> { comments.objectWillChange.map { _ in }.eraseToAnyPublisher() }
-  var sheet: ToolSheet? {
-    if comments.draft != nil { return ToolSheet(id: "editor") }
-    return comments.listed ? ToolSheet(id: "list") : nil
-  }
-  func dismiss(_ sheet: ToolSheet) {
-    if sheet.id == "editor" { comments.draft = nil } else { comments.listed = false }
-  }
-}
-
 @MainActor private final class MobileActions: FileActionHost {
   var targets: [ViewerFile] = []
   var shownFile: ViewerFile?
@@ -46,24 +24,13 @@ import Testing
   func service<Service>(_ type: Service.Type) -> Service? { nil }
 }
 
-@Test @MainActor func mobileCommentsIsAPageToolThatPresentsItsOwnSheets() {
-  let comments = ReaderComments()
-  let contribution = PageToolContribution(
-    id: "comments", viewers: [.page],
-    make: { _ in MobileCommentsTool(comments) },
-    views: PageToolViews(sheet: { tool, sheet in
-      sheet.id == "editor"
-        ? AnyView(ReaderCommentEditor(quote: "", bodyText: "", comments: tool.comments, save: { _ in true }))
-        : AnyView(ReaderCommentList(comments: tool.comments))
-    }))
-  let made = contribution.make(PageToolContext(actions: MobileActions(), report: { _ in }))
-  #expect(made.tool.sheet == nil)
-  comments.listed = true
-  #expect(made.tool.sheet == ToolSheet(id: "list"))
-  #expect(made.sheet?(ToolSheet(id: "list")) != nil)
-  made.tool.dismiss(ToolSheet(id: "list"))
-  #expect(comments.listed == false)
-  #expect(made.overlay == nil && made.toolbar == nil)
+/// Comments is a tool on a page the app's plugins declare, with the reader's views for it, and it says Comment for a
+/// passage chosen on the page.
+@Test @MainActor func mobileCommentsIsAPageToolWithItsOwnViews() {
+  let tools = PageTools(MobileComposition.plugins.pageTools)
+  #expect(tools.made.map(\.definition.id) == [CommentsTool.id])
+  #expect(tools.views(ReaderPageTools.views).map(\.views.id) == [CommentsTool.id])
+  #expect(tools.contextMenu.isEmpty, "no passage is chosen")
 }
 
 @Test @MainActor func mobileRemoveHostAsksFirst() async throws {

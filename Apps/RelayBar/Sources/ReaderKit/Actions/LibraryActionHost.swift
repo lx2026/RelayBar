@@ -47,12 +47,7 @@ public final class LibraryActionHost: FileActionHost {
   public func service<Service>(_ type: Service.Type) -> Service? { self as? Service }
 
   /// A file as the actions see it.
-  func file(_ photo: PhotoItem) -> ViewerFile {
-    let place: ViewerFile.Place = photo.remote.map { .host(source: $0.source.id, path: $0.entry.path) }
-      ?? .local(rootID: photo.rootID, root: store.rootURL ?? photo.url.deletingLastPathComponent(), path: photo.relativePath)
-    return ViewerFile(id: photo.id, name: photo.name, kind: photo.kind, place: place, size: photo.fileSize,
-                      modified: photo.modifiedAt, stamp: photo.contentID)
-  }
+  func file(_ photo: PhotoItem) -> ViewerFile { store.viewerFile(photo) }
 
   /// The row's file when the action is for it.
   func rowFile(_ context: FileActionContext) -> PhotoItem? {
@@ -206,8 +201,10 @@ extension LibraryActionHost: FileStepping {
 
 extension LibraryActionHost: Commenting {
   public func offersComment(_ context: FileActionContext) -> Bool { store.previews.offersComments }
-  public func canComment(_ context: FileActionContext) -> Bool { store.previews.comments.canAdd }
-  public func comment(_ context: FileActionContext) { store.previews.comments.beginAdding() }
+  public func canComment(_ context: FileActionContext) -> Bool {
+    store.previews.pageTools.first(Commenting.self)?.canComment(context) ?? false
+  }
+  public func comment(_ context: FileActionContext) { store.previews.pageTools.first(Commenting.self)?.comment(context) }
 }
 
 public extension FileActionContext {

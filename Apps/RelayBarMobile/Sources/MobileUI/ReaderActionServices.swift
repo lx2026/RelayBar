@@ -12,9 +12,8 @@ import SwiftUI
   let openFind: () -> Void
   let canStepMatch: Bool
   let stepMatch: (Int) -> Void
-  /// Text is chosen in the document, to comment on.
-  let hasSelection: Bool
-  let beginComment: () -> Void
+  /// The tool on the page that comments on chosen text, while its plugin is mounted.
+  let commenting: (any Commenting)?
   /// A search's highlights are on the document and were not cleared.
   let hasMarks: Bool
   let clearMarks: () -> Void
@@ -27,9 +26,9 @@ import SwiftUI
   func canStepMatch(_ context: FileActionContext) -> Bool { canStepMatch }
   func stepMatch(_ context: FileActionContext, by offset: Int) { stepMatch(offset) }
 
-  func offersComment(_ context: FileActionContext) -> Bool { hasSelection }
-  func canComment(_ context: FileActionContext) -> Bool { true }
-  func comment(_ context: FileActionContext) { beginComment() }
+  func offersComment(_ context: FileActionContext) -> Bool { commenting?.offersComment(context) ?? false }
+  func canComment(_ context: FileActionContext) -> Bool { commenting?.canComment(context) ?? false }
+  func comment(_ context: FileActionContext) { commenting?.comment(context) }
 
   func exportTitle(_ context: FileActionContext) -> String { "Save to Files" }
   func offersExport(_ context: FileActionContext) -> Bool { true }

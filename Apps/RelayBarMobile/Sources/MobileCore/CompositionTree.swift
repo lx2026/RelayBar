@@ -301,6 +301,7 @@ struct ReaderFeature: Feature {
     .notebookPreview,
     .tablePreview,
     .pdf,
+    .comments,
     SharedPlugins.open,
     SharedPlugins.export,
     SharedPlugins.find,

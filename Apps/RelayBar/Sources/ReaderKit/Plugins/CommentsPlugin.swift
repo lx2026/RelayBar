@@ -15,20 +15,22 @@ extension ReaderPlugins {
 }
 
 extension Plugin {
-    /// Comments: Add Comment and the comment commands are offered from the declaration, as build 44 showed them
-    /// whenever the plugin was on; reading and keeping a document's comments needs the place's `comments` node, so while
-    /// it is down the commands stay and comments do not work, which the Plugins window says.
+    /// Comments: a tool on a page (`CommentsTool`), drawn by `CommentsViews`. Add Comment and the comment commands are
+    /// offered from the declaration, as build 44 showed them whenever the plugin was on; reading and keeping a
+    /// document's comments needs the place's `comments` node, so while it is down the commands stay and comments do not
+    /// work, which the Plugins window says.
     public static let comments = Plugin(
         describedBy: ReaderPlugins.comments,
         declares: [.declare(ReaderDeclarations.Comments.self, true, needs: "comments")],
+        parts: [CommentsTool.part { context in DocumentComments(context.service(ReaderComposition.self)!) }],
         nodes: [
             .at(MacReaderSites.Documents.self) { site in
                 switch site.place {
                 case .remoteRealm:
                     FeatureNode("comments") { RemoteCommentsFeature() }
                 default:
-                    if let storage = site.commentStorage {
-                        FeatureNode("comments") { CommentsFeature(makeStorage: storage) }
+                    if site.isRunning {
+                        FeatureNode("comments") { CommentsFeature(makeStorage: { LocalCommentStorage(root: $0) }) }
                     }
                 }
             }

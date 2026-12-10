@@ -231,7 +231,7 @@ final class PluginsScreenDrawTests: XCTestCase {
         await app.runtime.settled()
         var states = 0
         for change in [{ () async throws -> Void in },
-                       { try await app.setPlugin(ReaderPlugins.comments, enabled: false) },
+                       { if commentsMounted { try await app.setPlugin(ReaderPlugins.comments, enabled: false) } },
                        { try await app.setPlugin(ScreenTestPlugins.sample, enabled: false) },
                        { try await app.setPlugin(PreviewPlugins.table, enabled: false) },
                        { await app.openReaderNow() }] {

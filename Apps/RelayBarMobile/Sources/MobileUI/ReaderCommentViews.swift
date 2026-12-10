@@ -1,7 +1,52 @@
 import DocumentReview
 import HouseStyle
 import MobileCore
+import ReaderCore
 import SwiftUI
+
+/// The Comments plugin's views in the mobile reader: its button with the list and the editor, and its notice.
+enum CommentsViews {
+  static let contribution = PageToolViewContribution(
+    id: CommentsTool.id,
+    button: { AnyView(CommentsButton(comments: $0 as! ReaderComments)) },
+    notice: { AnyView(CommentsNotice(comments: $0 as! ReaderComments)) })
+}
+
+/// The Comments button, while the host's files can be reached: the open comments' count, the list it opens and the
+/// editor for a passage chosen on the page.
+private struct CommentsButton: View {
+  @ObservedObject var comments: ReaderComments
+  var body: some View {
+    if comments.connected != nil {
+      let open = comments.entries.filter { $0.status == .open }.count
+      Button {
+        comments.listed = true
+      } label: {
+        HStack(spacing: 4) {
+          Image(systemName: CommentsTool.symbol(unreadable: false))
+          Text(String(open)).monospacedDigit()
+        }.mobileFont(15, .medium).fixedSize().mobileControlTarget()
+      }.accessibilityLabel(CommentsTool.label(open: open, unreadable: false))
+      .popover(isPresented: $comments.listed) {
+        ReaderCommentList(comments: comments).frame(idealWidth: 420, idealHeight: 560).presentationCompactAdaptation(.sheet)
+      }
+      .popover(isPresented: Binding(get: { comments.draft != nil }, set: { if !$0 { comments.draft = nil } })) {
+        if let draft = comments.draft {
+          ReaderCommentEditor(quote: draft.quote.exact, bodyText: "", comments: comments, save: comments.add)
+            .commentEditorPresentation()
+        }
+      }
+    }
+  }
+}
+
+/// Why the last read or write of the comments failed.
+private struct CommentsNotice: View {
+  @ObservedObject var comments: ReaderComments
+  var body: some View {
+    if let issue = comments.issue { Text(issue).secondaryText().padding(.horizontal) }
+  }
+}
 
 struct CommentPassage: View {
   let text: String

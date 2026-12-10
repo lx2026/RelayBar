@@ -8,6 +8,7 @@
   import HouseStyle
   import ImageIO
   import MobileCore
+  import ReaderCore
   // The gallery draws the app's own screens, so it reads MobileUI's internals; it is a debug tool, run with
   // `swift run ScreenGallery`, and no app target links it.
   @testable import MobileUI
@@ -116,13 +117,15 @@
         review: ReaderComments = ReaderComments(), find: ReaderFind = ReaderFind(),
         notice: String? = nil, fetched: Int64? = nil
       ) -> ReaderScreen {
-        ReaderScreen(
+        review.connect(workspace.files.value?.reviewFiles)
+        return ReaderScreen(
           path: doc.path, profile: profile, core: core, profiles: prefs,
           reader: workspace.readerPort,
           scriptPort: core.runtime.port(HTMLScripts.self, realm: profile.realm),
           files: workspace.files, galleryHeadings: headings, galleryInternet: internet,
           galleryNotice: notice, galleryFetched: fetched,
-          galleryImage: MobileGallery.showsPicture(doc) ? image : page, document: doc, comments: review, find: find)
+          galleryImage: MobileGallery.showsPicture(doc) ? image : page, document: doc,
+          pageTools: PageTools(comments: review), find: find)
       }
       func chrome(_ view: some View, path: String, back: Bool = true, state: HostState = .connected)
         -> AnyView
@@ -766,7 +769,7 @@
         path: doc.path, html: "<!doctype html><meta charset=utf-8>" + html, files: files)
       let config = WKWebViewConfiguration()
       ReaderFind.install(in: config)
-      comments?.install(in: config)
+      if let comments { PageTools(comments: comments).install(in: config) }
       config.websiteDataStore = .nonPersistent()
       config.defaultWebpagePreferences.allowsContentJavaScript = false
       config.setURLSchemeHandler(handler, forURLScheme: "relay-document")

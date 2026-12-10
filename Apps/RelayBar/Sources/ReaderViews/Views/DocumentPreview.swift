@@ -1,5 +1,6 @@
 import AppKit
 import HouseStyle
+import ReaderCore
 import ReaderKit
 import PreviewSupport
 import SwiftUI
@@ -19,7 +20,9 @@ struct DocumentPreview: View {
   @EnvironmentObject private var searchState: LibrarySearchState
   @EnvironmentObject private var mutations: FileMutations
   @ObservedObject private var renderer: DocumentRenderer
-  @ObservedObject private var comments: DocumentComments
+  /// The tools on the page, with the views this window draws for them.
+  @ObservedObject private var pageTools: PageTools
+  private let tools: [(tool: any PageTool, views: PageToolViewContribution)]
   /// Keeps the page before on show while the next loads, as a picture of it over the web view (Task 119).
   @ObservedObject private var swap: ContentSwap<DocumentKey>
   @State private var outgoing: (image: NSImage, id: Int)?
@@ -27,7 +30,9 @@ struct DocumentPreview: View {
   /// Told when the page is drawn or has failed, for a picture of a viewer of the other kind held over it.
   @Environment(\.contentSwap) private var contentSwap
   init(photo: PhotoItem, store: LibraryStore, swap: ContentSwap<DocumentKey>) {
-    self.photo = photo; self.store = store; renderer = store.documentRenderer; comments = store.previews.comments
+    self.photo = photo; self.store = store; renderer = store.documentRenderer
+    pageTools = store.previews.pageTools
+    tools = store.previews.pageTools.views(PageToolViews.views)
     self.swap = swap
   }
   private var key: DocumentKey { DocumentKey(path: store.documentPath(photo), location: store.documentLocation) }
@@ -45,7 +50,7 @@ struct DocumentPreview: View {
           .background(ReaderPalette.panel)
           .transition(.move(edge: .top).combined(with: .opacity))
       }
-      CommentsUnreadableRow(comments: comments)
+      ForEach(tools.indices, id: \.self) { index in tools[index].views.notice?(tools[index].tool) }
       // A page brings its own layout and colours, so it is framed as a card; Markdown and text read on the paper.
       let card = photo.format == .html && !renderer.showsSource
       let current = swap.wanted == key
@@ -54,7 +59,10 @@ struct DocumentPreview: View {
       let holding = !showingSelection && swap.phase != .waiting && swap.shown != nil && swap.shown != key
       let waiting = current && swap.phase == .waiting
       DocumentWebView(renderer: renderer, card: card)
-        .modifier(CommentsOnPage(comments: comments, shown: showingSelection))
+        .overlay(alignment: .topLeading) {
+          ForEach(tools.indices, id: \.self) { index in tools[index].views.overlay?(tools[index].tool) }
+            .environment(\.pageShown, showingSelection)
+        }
         .overlay {
           if card {
             UnevenRoundedRectangle(topLeadingRadius: 10, topTrailingRadius: 10, style: .continuous)
@@ -94,7 +102,7 @@ struct DocumentPreview: View {
     // The find bar and the error strip take their room sliding down from the top row, and the page makes room with them.
     .animation(Motion.movement(Motion.space), value: renderer.find.isOpen)
     .animation(Motion.movement(Motion.space), value: renderer.error != nil)
-    .animation(Motion.movement(Motion.space), value: comments.isUnreadable)
+    .animation(Motion.movement(Motion.space), value: pageTools.hasNotice)
     .clipped()
     .onAppear { show() }
     .onChange(of: searchState.searchRevealRequest) { _, _ in markSearchResult() }
@@ -108,14 +116,14 @@ struct DocumentPreview: View {
     .onChange(of: store.documentRevision) { _, _ in
       Task {
         await renderer.refresh()
-        if !store.isRemote { await comments.checkForChanges() }
+        await store.previews.pageTools.refresh()
       }
     }
     .onChange(of: photo.contentID) { _, _ in Task { await renderer.refresh() } }
     .onChange(of: renderer.isShowing(path: key.path, location: key.location)) { _, drawn in if drawn { swap.ready(key) } }
     .onChange(of: renderer.error) { _, error in if error != nil { swap.abandon(); contentSwap.ready() } }
     .onChange(of: swap.phase) { _, phase in if phase == .shown { dropOutgoing(); contentSwap.ready() } }
-    .onDisappear { store.previews.stopDocument(); comments.setTarget(nil) }
+    .onDisappear { store.previews.stopDocument(); store.previews.pageTools.show(nil) }
   }
 
   /// Starts showing `key`: takes a picture of the page on show to keep in its place, unless the page wanted is drawn
@@ -157,52 +165,11 @@ struct DocumentPreview: View {
     beginSwap()
     markSearchResult()
     guard let location = store.documentLocation else { return }
-    // The host grants comment access for the opened library. Archives and companion files have no remote editor.
-    if case .local(let root) = location, photo.remote == nil, photo.archiveID == nil {
-      comments.setTarget(.init(root: root, rootID: photo.rootID, path: store.documentPath(photo)))
-    } else if let library = store.remoteFolders?.reviewLibrary,
-              photo.archiveID == nil, photo.companionOwnerID == nil, photo.remote != nil,
-              PreviewFileTypes.commentDocuments.contains((photo.name as NSString).pathExtension.lowercased()) {
-      comments.setTarget(.init(library: library, path: store.documentPath(photo), modified: photo.modifiedAt))
-    } else { comments.setTarget(nil) }
+    // The tools on the page follow the file first, so a table or notebook opens with their wishes.
+    store.previews.pageTools.show(store.previews.capabilities(for: photo).contains(.pageTools) ? store.viewerFile(photo) : nil)
     renderer.onNavigate = { store.openDocumentLink($0) }
     renderer.onRefusedLink = { store.refuseLink($0) }
     store.previews.showDocument(photo, path: store.documentPath(photo), location: location)
-  }
-}
-
-/// The Comment button by a selection, and the editor beside the passage: in the margin level with its first line, or
-/// below it in a page too narrow for a margin (`CommentPlacement`).
-private struct CommentsOnPage: ViewModifier {
-  @ObservedObject var comments: DocumentComments
-  let shown: Bool
-  @State private var editorSize = CGSize(width: CommentEditor.width, height: 120)
-  func body(content: Content) -> some View {
-    content
-      .overlay(alignment: .topLeading) {
-        GeometryReader { geometry in
-          if shown, comments.isAvailable, !comments.isUnreadable {
-            if let draft = comments.draft {
-              let spot = CommentPlacement.spot(for: editorSize, beside: draft.geometry, in: geometry.size, alignment: .topOfFirstLine)
-              CommentEditor(comments: comments)
-                .fixedSize(horizontal: false, vertical: true)
-                .background(GeometryReader { box in
-                  Color.clear.onAppear { editorSize = box.size }.onChange(of: box.size) { _, size in editorSize = size }
-                })
-                .offset(x: spot.origin.x, y: spot.origin.y)
-                // Its place follows the page, so it only fades (Task 119).
-                .transition(Motion.appearing)
-            } else if let selection = comments.selection {
-              let size = CGSize(width: selection.tooLong ? 210 : 104, height: 26)
-              let spot = CommentPlacement.spot(for: size, beside: selection.geometry, in: geometry.size, alignment: .centredOnFirstLine)
-              CommentSelectionButton(comments: comments).offset(x: spot.origin.x, y: spot.origin.y)
-                .transition(Motion.appearing)
-            }
-          }
-        }
-        .clipped()
-      }
-      .onChange(of: comments.draft == nil) { _, closed in if closed { comments.returnFocusToDocument() } }
   }
 }
 

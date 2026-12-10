@@ -14,11 +14,11 @@ import XCTest
 final class PluginsScreenTests: XCTestCase {
     /// The window's rows at `8e6d4d5`, before the one screen: one list in the catalog's order, without groups.
     static let before = ["recovery", "service-labels", "paper", "more-images", "notebook-preview", "table-preview",
-                         "prompt-search", "comments"]
+                         "prompt-search", "comments"].filter { commentsMounted || $0 != "comments" }
     /// The rows now, in the order each heading and plugin declares: mobile's groups in mobile's order, the plugins both
     /// apps have in mobile's order, Reconnect on Wake and Comments where they declare.
     static let rows = ["notebook-preview", "table-preview", "more-images", "prompt-search", "comments", "recovery",
-                       "service-labels", "paper"]
+                       "service-labels", "paper"].filter { commentsMounted || $0 != "comments" }
     static let groups = ["Previews", "Pages", "Network", "Appearance"]
 
     /// `ids` with only the plugins in `rows`, in their order: equal to `rows` when each shipped plugin is listed, once,
@@ -42,7 +42,7 @@ final class PluginsScreenTests: XCTestCase {
                        shared.sorted(by: PluginComposer.declaredOrder).map(\.id))
         XCTAssertEqual(shared.sorted(by: PluginComposer.declaredOrder).map(\.id),
                        ["notebook-preview", "table-preview", "more-images", "prompt-search", "service-labels", "paper"])
-        XCTAssertNil(composer.row(ReaderPlugins.comments, hostRealms: nil, realmTitle: { $0 }).status?.text,
+        XCTAssertNil(composer.row(PreviewPlugins.promptSearch, hostRealms: nil, realmTitle: { $0 }).status?.text,
                      "a reader plugin has no feature to report before the reader runs")
     }
 

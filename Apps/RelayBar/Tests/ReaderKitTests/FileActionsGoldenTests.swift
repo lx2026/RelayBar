@@ -19,7 +19,7 @@ final class FileActionsGoldenTests: XCTestCase {
   private var catalogs: [ModelContainer] = []
 
   func testEveryPlaceOffersTheSameActionsAsRecorded() async throws {
-    try XCTSkipUnless(mounts("pdf"), "recorded with the PDF plugin mounted")
+    try XCTSkipUnless(mounts("pdf") && mounts("comments"), "recorded with the PDF and Comments plugins mounted")
     var lines: [String] = [], findBar: [String] = []
     // Sections added after the first record, appended so no earlier line moves: see `GoldenSurfaces`.
     var views: [String] = [], keyEquivalents: [String] = [], added: [String] = []
@@ -114,7 +114,7 @@ final class FileActionsGoldenTests: XCTestCase {
         store.viewMode = .contactSheet
         store.updateGridSelection(Set(ids), currentID: ids.first)
       case .archive: store.viewMode = .contactSheet; store.filter = .archive
-      case .typing: try show("notes.md"); store.previews.comments.editorHasFocus = true
+      case .typing: try show("notes.md"); store.previews.pageTools.first(DocumentComments.self)?.editorHasFocus = true
       case .covered: try show("a.png"); store.startPageCoversLibrary = true
       case .busy: try show("a.png"); store.fileWork.isFileOperation = true
       }

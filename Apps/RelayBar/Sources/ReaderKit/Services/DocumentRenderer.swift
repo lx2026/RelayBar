@@ -8,6 +8,7 @@ import Composition
 import Foundation
 import HouseStyle
 import MarkdownRendering
+import ReaderCore
 import UniformTypeIdentifiers
 import WebKit
 
@@ -23,12 +24,14 @@ import WebKit
   @Published public private(set) var outline: [DocumentHeading] = []
   @Published public private(set) var activeHeading: Int?
   @Published public private(set) var hasPageOutline = false
-  /// The document WebKit committed and its bytes, for comments; nil while nothing is on show.
+  /// The document WebKit committed and its bytes, for the tools on the page; nil while nothing is on show.
   @Published public private(set) var displayedDocument: DisplayedDocument?
-  /// Counts the pages that finished loading, so comments are located once a page is complete.
+  /// Counts the pages that finished loading, so a tool on the page finds its marks once a page is complete.
   @Published public private(set) var finishedLoads = 0
-  /// Receives a report from the reader's comments script for the page on show. Never called for the page's own world.
-  public var commentsReport: (([String: Any]) -> Void)?
+  /// Receives a message from a page tool's script for the page on show, by the script's message name. Never called
+  /// for the page's own world.
+  public var toolMessage: ((String, [String: Any]) -> Void)?
+  private let toolMessages: Set<String>
   /// Items the reader adds to the top of the page's context menu.
   public var contextMenuItems: (() -> [NSMenuItem])? {
     get { (webView as? ReaderDocumentWebView)?.extraMenuItems }
@@ -64,14 +67,13 @@ import WebKit
   /// Serves the page and its folder's files to WebKit.
   private lazy var scheme = ReaderDocumentScheme(self)
   private var loadTask: Task<Void, Never>?
-  var remoteCommentPath: (() -> String?)?
-  /// Starts reading the comments of a file being opened, when comments are kept for it; nil otherwise. A table or
-  /// notebook that renders opens in Source when one of its open comments is found only in the file's text.
-  var openingComments: ((DocumentLocation, String) -> Task<[ReaderComment]?, Never>?)?
-  /// How long a table or notebook being opened waits for its comments once its bytes are read; without them by then
-  /// it opens rendered. The page before stays on show meanwhile, as while any page loads.
-  var commentsWait: Duration = .milliseconds(400)
-  var observeCommentStamp: ((String, String?) async -> Void)?
+  /// A file beside a host's document a tool on the page follows, such as its comments: polled with the document.
+  var watchedPath: (() -> String?)?
+  /// Told that file's stamp when the document itself did not change, while the window is shown and the app active.
+  var watchedStampChanged: ((String, String?) async -> Void)?
+  /// Asked as a table or notebook opens rendered: the tools' wish, answered once its bytes are read, that it opens in
+  /// Source instead. The page before stays on show meanwhile, as while any page loads.
+  var openingHint: (() -> (@MainActor @Sendable (Data, String, String) async -> Bool)?)?
   var appIsActive = { NSApp?.isActive == true }
   /// False while the reader's window is closed: nobody can see the page, so a remote document is not polled.
   private(set) var windowShown = true
@@ -120,8 +122,10 @@ import WebKit
   private var paperObservation: AnyCancellable?
   private var motionObservation: AnyCancellable?
 
-  public init(client: (any RemoteDocumentReading)? = nil) {
+  /// `scripts`: the scripts of the tools on a page, run in the reader's own world of every page.
+  public init(client: (any RemoteDocumentReading)? = nil, scripts: [PageScript] = []) {
     self.client = client
+    toolMessages = Set(scripts.map(\.message))
     super.init()
     let config = WKWebViewConfiguration()
     config.websiteDataStore = .nonPersistent()
@@ -146,10 +150,12 @@ import WebKit
       config.userContentController.addUserScript(WKUserScript(source: script, injectionTime: .atDocumentEnd,
                                                               forMainFrameOnly: true, in: .defaultClient))
     }
-    // Comments use the same isolated world: the page never sees a comment, the script or its handler.
-    config.userContentController.add(WeakDocumentMessage(self), contentWorld: .defaultClient, name: CommentsScript.message)
-    config.userContentController.addUserScript(WKUserScript(source: CommentsScript.source, injectionTime: .atDocumentEnd,
-                                                            forMainFrameOnly: true, in: .defaultClient))
+    // The tools on a page use the same isolated world: the page never sees a tool, its script or its handler.
+    for script in scripts {
+      config.userContentController.add(WeakDocumentMessage(self), contentWorld: .defaultClient, name: script.message)
+      config.userContentController.addUserScript(WKUserScript(source: script.source, injectionTime: .atDocumentEnd,
+                                                              forMainFrameOnly: true, in: .defaultClient))
+    }
     pageTyping.install(in: config)
     webView = ReaderDocumentWebView(frame: .zero, configuration: config)
     webView.navigationDelegate = self; webView.uiDelegate = self
@@ -222,14 +228,14 @@ import WebKit
     documentLimit = min(DocumentResources.documentLimit, max(1, maximumBytes))
     let settling = retirement
     loadTask?.cancel()
-    let comments = opening && structured ? openingComments?(location, path) : nil
+    let hint = opening && structured ? openingHint?() : nil
     guard self.path != path || self.location != location else {
       let needsLoad = changedLimit || loading || prepared?.path != path
       startPolling()
       loadTask = try? work.task {
         await settling?.value
         guard !Task.isCancelled else { return }
-        if needsLoad { await self.load(reset: true, comments: comments) } else { await self.refresh() }
+        if needsLoad { await self.load(reset: true, hint: hint) } else { await self.refresh() }
       }
       return
     }
@@ -253,7 +259,7 @@ import WebKit
       if temporarySource { showsSource = false; temporarySource = false }
       self.path = path
       updateHistory()
-      await load(reset: true, comments: comments)
+      await load(reset: true, hint: hint)
       startPolling()
     }
   }
@@ -323,8 +329,8 @@ import WebKit
     let token = generation
     refreshing = true; defer { refreshing = false }
     do {
-      let commentPath = remoteCommentPath?()
-      let update = try await source.refresh(commentPath: commentPath)
+      let watched = watchedPath?()
+      let update = try await source.refresh(watching: watched)
       guard active, generation == token, !Task.isCancelled else { return }
       if update.changed {
         guard active, generation == token, !Task.isCancelled else { return }
@@ -332,8 +338,8 @@ import WebKit
         guard active, generation == token, !Task.isCancelled else { return }
         if let position { pendingScroll = position }
         await load(reset: false)
-      } else if let commentPath, windowShown, appIsActive() {
-        await observeCommentStamp?(commentPath, update.commentStamp)
+      } else if let watched, windowShown, appIsActive() {
+        await watchedStampChanged?(watched, update.watchedStamp)
       }
     } catch { if active, generation == token, !Task.isCancelled { self.error = "Connection unavailable. Retry." } }
   }
@@ -362,8 +368,8 @@ import WebKit
       }
     }
   }
-  /// `comments`, for a table or notebook being opened: its comments being read, which may open it in Source.
-  private func load(reset: Bool, comments: Task<[ReaderComment]?, Never>? = nil) async {
+  /// `hint`, for a table or notebook being opened: the tools' wish, which may open it in Source.
+  private func load(reset: Bool, hint: (@MainActor @Sendable (Data, String, String) async -> Bool)? = nil) async {
     guard active, !Task.isCancelled, let source, let path, let location else { return }
     let token = UUID(); generation = token
     loading = true
@@ -375,8 +381,7 @@ import WebKit
       let data = try await scheme.read(try DocumentResources.normalized(path), limit: documentLimit, from: source)
       guard !data.isEmpty else { throw HostError("File is empty. Retry after saving.") }
       let ext = (path as NSString).pathExtension
-      if let comments, structured, !showsSource, let open = await Self.value(of: comments, within: commentsWait),
-         open.contains(where: { $0.status == .open }), await parser.opensAsText(data, extension: ext, comments: open) {
+      if let hint, structured, !showsSource, await hint(data, ext, String(decoding: data, as: UTF8.self)) {
         guard generation == token, !Task.isCancelled else { return }
         // Shown as text for this file only, as find's Source is: the next file opens in the view chosen before.
         showsSource = true
@@ -404,20 +409,6 @@ import WebKit
       if reset { pendingPage = nil; displayedPage = nil; shownPage = nil; displayedDocument = nil; hasPageOutline = false; webView.loadHTMLString("<style>\(DocumentHTML.theme)</style><article>No preview</article>", baseURL: nil) }
     }
   }
-  /// The task's value, or nil when it has none within `limit`.
-  private static func value(of task: Task<[ReaderComment]?, Never>, within limit: Duration) async -> [ReaderComment]? {
-    final class Once {
-      var continuation: CheckedContinuation<[ReaderComment]?, Never>?
-      func finish(_ value: [ReaderComment]?) { continuation?.resume(returning: value); continuation = nil }
-    }
-    let once = Once()
-    return await withCheckedContinuation { continuation in
-      once.continuation = continuation
-      Task { @MainActor in once.finish(await task.value) }
-      Task { @MainActor in try? await Task.sleep(for: limit); once.finish(nil) }
-    }
-  }
-
   /// The reader's scheme: a page served with its policy both as headers and as an early meta element, which policies
   /// the page wrote cannot relax, and its folder's files within the shared budget.
   nonisolated static let schemePolicy: SchemePolicy = {
@@ -540,7 +531,7 @@ import WebKit
       if message.frameInfo.isMainFrame, let path = message.body as? String, path == displayedPage.map({ "/" + $0.path }) { markShown() }
       return
     }
-    if message.name == CommentsScript.message { receiveComments(message); return }
+    if toolMessages.contains(message.name) { receiveToolMessage(message); return }
     guard message.name == "resourceBlocked", message.frameInfo.isMainFrame else { return }
     error = "Some page content is unavailable."
   }
@@ -559,16 +550,16 @@ import WebKit
     let next = index.flatMap { headings.indices.contains($0) ? $0 : nil }
     if next != activeHeading { activeHeading = next }
   }
-  /// Accepts a comments report only from the reader's isolated world, for the document on show.
-  private func receiveComments(_ message: WKScriptMessage) {
+  /// Accepts a tool's message only from the reader's isolated world, for the document on show.
+  private func receiveToolMessage(_ message: WKScriptMessage) {
     guard message.world == .defaultClient, message.frameInfo.isMainFrame, let document = displayedDocument, let host,
           message.frameInfo.request.url?.host == host, message.frameInfo.request.url?.path == "/" + document.path,
           let body = message.body as? [String: Any] else { return }
-    commentsReport?(body)
+    toolMessage?(message.name, body)
   }
-  /// Runs a call into the reader's comments script for the document on show. A reply for an earlier page, or one that
-  /// does not come within two seconds, is nil.
-  public func callComments(_ body: String, arguments: [String: Any] = [:]) async -> Any? {
+  /// Runs a call into the reader's own world of the document on show, where the tools' scripts are. A reply for an
+  /// earlier page, or one that does not come within two seconds, is nil.
+  public func callScript(_ body: String, arguments: [String: Any] = [:]) async -> Any? {
     guard let document = displayedDocument else { return nil }
     let sendable = SendableArguments(arguments)
     return await withCheckedContinuation { (continuation: CheckedContinuation<Any?, Never>) in

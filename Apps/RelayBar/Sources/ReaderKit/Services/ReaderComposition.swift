@@ -12,11 +12,13 @@ import SwiftData
 @MainActor
 final class DocumentRendererOwner {
     let client: any RemoteDocumentReading
+    /// The scripts of the tools on a page, installed in the page before it loads.
+    let scripts: [PageScript]
     private var current: DocumentRenderer?
-    init(client: any RemoteDocumentReading) { self.client = client }
+    init(client: any RemoteDocumentReading, scripts: [PageScript]) { self.client = client; self.scripts = scripts }
     var renderer: DocumentRenderer {
         if let current { return current }
-        let renderer = DocumentRenderer(client: client); current = renderer; return renderer
+        let renderer = DocumentRenderer(client: client, scripts: scripts); current = renderer; return renderer
     }
     func stop() { current?.stop() }
     func suspendRemote(_ message: String) { current?.suspendRemote(message) }
@@ -233,19 +235,27 @@ public final class ReaderComposition: ObservableObject {
     var remotePlaybackRegistry: Registry { registries.remotePlayback }
     private let documentOwner: DocumentRendererOwner
     public var documentRenderer: DocumentRenderer { documentOwner.renderer }
-    /// The comments on the document on show, while the Comments plugin is on.
-    public var comments: DocumentComments {
-        if let commentsController { return commentsController }
-        let controller = DocumentComments(renderer: documentRenderer) { [weak self] target in
-            guard let self else { return nil }
-            return self.runtime.contributions(ReaderServices.CommentStores.self, realm: target?.remote != nil ? self.remoteRealm : nil).entries.first
+    /// The tools on the page the window shows, one of each its plugins declare, made with the reader: each is given
+    /// this composition. The page's messages for a tool, its context menu and the opening of a table or notebook reach
+    /// them through the renderer.
+    public private(set) lazy var pageTools: PageTools = {
+        let tools = PageTools(plugins.pageTools, services: [self])
+        let renderer = documentRenderer
+        renderer.toolMessage = { [weak tools] in tools?.receive($0, body: $1) }
+        renderer.openingHint = { [weak tools] in tools?.opening() }
+        renderer.contextMenuItems = { [weak tools] in
+            (tools?.contextMenu ?? []).map { item in
+                let target = ToolMenuTarget(item.perform)
+                let menuItem = NSMenuItem(title: item.title, action: item.enabled ? #selector(ToolMenuTarget.run) : nil,
+                                          keyEquivalent: "")
+                menuItem.target = target; menuItem.representedObject = target; menuItem.isEnabled = item.enabled
+                return menuItem
+            }
         }
-        commentsController = controller
-        return controller
-    }
-    private var commentsController: DocumentComments?
-    /// Where comments are kept; replaceable so tests can watch every write.
-    var commentStorage: @Sendable (URL) -> any CommentStorage = { LocalCommentStorage(root: $0) }
+        return tools
+    }()
+    /// The library window's store, which a tool on a page asks about the file on show.
+    public internal(set) weak var libraryStore: LibraryStore?
     private let remoteAccess: ServicePort<ReaderRemoteAccess>
     /// Fixtures only: a node that offers the reader's session keys itself, mounted in place of the session made over
     /// RelayBar's contracts. Set before `start()`.
@@ -329,7 +339,7 @@ public final class ReaderComposition: ObservableObject {
         self.additionalFeatures = additionalFeatures
         remoteAccess = runtime.port(ReaderServices.RemoteAccess.self)
         playback = PlaybackController()
-        documentOwner = DocumentRendererOwner(client: link)
+        documentOwner = DocumentRendererOwner(client: link, scripts: plugins.pageTools.compactMap(\.script))
         files.attach(runtime); library.attach(runtime); media.attach(runtime, remoteRealm: mount.realm("remote"))
         remoteLibrary.attach(runtime)
         link.runtime = runtime
@@ -377,8 +387,6 @@ public final class ReaderComposition: ObservableObject {
                 errorHandler?(CompositionError("\(id): \(reason)"))
             }
         }
-        // The comments controller follows its feature as the plugin is switched or reloaded.
-        runtime.$statuses.receive(on: DispatchQueue.main).sink { [weak self] _ in self?.commentsController?.featureChanged() }.store(in: &observations)
     }
 
     /// What the plugins placed for files on this Mac or, with `remote`, for a host's declare: known from the moment
@@ -422,7 +430,6 @@ public final class ReaderComposition: ObservableObject {
         let registries: ReaderPreviewRegistries
         let player: PlaybackController
         let owner: DocumentRendererOwner
-        let storage: @Sendable (URL) -> any CommentStorage
         let link: ReaderRemoteLink
         let sessionFixture: FeatureNode?
         let additionalFeatures: [FeatureNode]
@@ -485,8 +492,7 @@ public final class ReaderComposition: ObservableObject {
             FeatureNode("documents") { DocumentsFeature(owner: owner) }
             FeatureNode("search.documents") { DocumentTextFeature() }
         }
-        plugins.place(.site(MacReaderSites.Documents.self, ReaderDocumentsSite(place: .localRoot, commentStorage: parts?.storage,
-                                                                               document: parts?.document)),
+        plugins.place(.site(MacReaderSites.Documents.self, ReaderDocumentsSite(place: .localRoot, document: parts?.document)),
                       enabled: choices.isEnabled)
         mediaNodes(choices, plugins: plugins, kinds: kinds, parts: parts, at: .localRoot)
 
@@ -510,8 +516,7 @@ public final class ReaderComposition: ObservableObject {
                 FeatureNode("originals") { OriginalsFeature() }
                 FeatureNode("library") { RemoteLibraryFeature() }
             }
-            plugins.place(.site(MacReaderSites.Documents.self, ReaderDocumentsSite(place: .remoteRealm, commentStorage: nil,
-                                                                                   document: parts?.document)),
+            plugins.place(.site(MacReaderSites.Documents.self, ReaderDocumentsSite(place: .remoteRealm, document: parts?.document)),
                           enabled: choices.isEnabled)
             if parts != nil {
                 FeatureNode("delete") { RemoteDeleteFeature() }
@@ -526,7 +531,7 @@ public final class ReaderComposition: ObservableObject {
     private func tree(_ document: ReaderPreferenceDocument) -> [FeatureNode] {
         Self.tree(pluginChoices, plugins: plugins, kinds: kinds, parts: TreeParts(
             document: document, library: library, files: files, operations: media.operations, registries: registries,
-            player: playback, owner: documentOwner, storage: commentStorage, link: link, sessionFixture: sessionFixture,
+            player: playback, owner: documentOwner, link: link, sessionFixture: sessionFixture,
             additionalFeatures: additionalFeatures))
     }
 
@@ -808,4 +813,11 @@ public final class ReaderComposition: ObservableObject {
         shutdownTask = task
         await task.value
     }
+}
+
+/// Runs a tool's context menu item.
+@MainActor private final class ToolMenuTarget: NSObject {
+    let action: @MainActor () -> Void
+    init(_ action: @escaping @MainActor () -> Void) { self.action = action }
+    @objc func run() { action() }
 }

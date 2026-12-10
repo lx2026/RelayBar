@@ -6,7 +6,7 @@ import ReaderCore
 import SwiftUI
 
 /// What the reader screen gives the view of the viewer on show beyond `ViewerChrome`: the file's place and services,
-/// the find bar and comments, links followed and the place read, and the screen gallery's stand-ins.
+/// the find bar and the tools on the page, links followed and the place read, and the screen gallery's stand-ins.
 package struct ReaderViewerHost {
   package let path: String
   package let files: (any RemoteFiles)?
@@ -14,7 +14,8 @@ package struct ReaderViewerHost {
   package let filesGeneration: Int
   package let host: String
   package let find: ReaderFind
-  package let comments: ReaderComments
+  /// The tools on the page, told each page as it is drawn.
+  package let tools: PageTools
   package let typing: PageTyping
   /// The search highlights to draw, while they are not cleared.
   package let marks: ReaderMarks?
@@ -43,7 +44,7 @@ package struct ReaderViewerHost {
     filesGeneration: Int,
     host: String,
     find: ReaderFind,
-    comments: ReaderComments,
+    tools: PageTools,
     typing: PageTyping,
     marks: ReaderMarks?,
     form: HouseForm,
@@ -68,7 +69,7 @@ package struct ReaderViewerHost {
     self.filesGeneration = filesGeneration
     self.host = host
     self.find = find
-    self.comments = comments
+    self.tools = tools
     self.typing = typing
     self.marks = marks
     self.form = form

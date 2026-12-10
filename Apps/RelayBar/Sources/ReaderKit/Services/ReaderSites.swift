@@ -40,12 +40,13 @@ public struct ReaderFormatsSite {
 /// What a node beside a place's documents is built from.
 public struct ReaderDocumentsSite {
     public let place: ReaderPlace
-    /// Where a document's comments are kept on this Mac; nil when the tree is only read for where it places plugins.
-    public let commentStorage: (@Sendable (URL) -> any CommentStorage)?
     /// The running reader's preference document; nil when the tree is only read for where it places plugins.
     let document: ReaderPreferenceDocument?
     /// Whether the site answers as with every Settings > Previews row on, for the check at launch.
     var everySetting = false
+
+    /// True while the site is the running reader's, or answers as it with every row on.
+    public var isRunning: Bool { everySetting || document != nil }
 
     /// Whether the running reader has the Settings > Previews row `id` on; false whenever the tree is only read for
     /// where it places plugins.
@@ -54,15 +55,13 @@ public struct ReaderDocumentsSite {
 }
 
 public extension MacReaderSites {
-    /// Each site of the reader's tree on this Mac, in each place, as it is with every Settings > Previews row on and
-    /// comments kept: what the check at launch builds each plugin's nodes from, so a `needs` naming a node a plugin
+    /// Each site of the reader's tree on this Mac, in each place, as it is with every Settings > Previews row on: what the check at launch builds each plugin's nodes from, so a `needs` naming a node a plugin
     /// brings only behind a row that is off is checked all the same (`[Plugin].refusals(at:)`).
     @MainActor
     static func everySetting(kinds: KindCatalog) -> [PluginSiteEnvironment] {
-        let storage: @Sendable (URL) -> any CommentStorage = { LocalCommentStorage(root: $0) }
-        return [ReaderPlace.localRoot, .remoteRealm].flatMap { place -> [PluginSiteEnvironment] in [
+        [ReaderPlace.localRoot, .remoteRealm].flatMap { place -> [PluginSiteEnvironment] in [
             .site(Formats.self, ReaderFormatsSite(place: place, kinds: kinds, document: nil, everySetting: true)),
-            .site(Documents.self, ReaderDocumentsSite(place: place, commentStorage: storage, document: nil, everySetting: true)),
+            .site(Documents.self, ReaderDocumentsSite(place: place, document: nil, everySetting: true)),
             .site(ReaderSite.self, place),
         ] } + [.site(RemoteSession.self), .site(ReaderActionSite.self)]
     }

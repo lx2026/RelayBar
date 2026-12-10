@@ -1,7 +1,51 @@
 import DocumentReview
 import AppKit
+import HouseStyle
+import ReaderCore
 import ReaderKit
 import SwiftUI
+
+/// The Comments plugin's views in the reader's window: its button with the list, the Comment button and the editor
+/// over the page, and the row that says the comments file cannot be read.
+enum CommentsViews {
+  static let contribution = PageToolViewContribution(
+    id: CommentsTool.id,
+    button: { AnyView(CommentsButton(comments: $0 as! DocumentComments)) },
+    overlay: { AnyView(CommentsOnPage(comments: $0 as! DocumentComments)) },
+    notice: { AnyView(CommentsUnreadableRow(comments: $0 as! DocumentComments)) })
+}
+
+/// The Comment button by a selection, and the editor beside the passage: in the margin level with its first line, or
+/// below it in a page too narrow for a margin (`CommentPlacement`). Drawn while the page is shown.
+private struct CommentsOnPage: View {
+  @ObservedObject var comments: DocumentComments
+  @Environment(\.pageShown) private var shown
+  @State private var editorSize = CGSize(width: CommentEditor.width, height: 120)
+  var body: some View {
+    GeometryReader { geometry in
+      if shown, comments.isAvailable, !comments.isUnreadable {
+        if let draft = comments.draft {
+          let spot = CommentPlacement.spot(for: editorSize, beside: draft.geometry, in: geometry.size, alignment: .topOfFirstLine)
+          CommentEditor(comments: comments)
+            .fixedSize(horizontal: false, vertical: true)
+            .background(GeometryReader { box in
+              Color.clear.onAppear { editorSize = box.size }.onChange(of: box.size) { _, size in editorSize = size }
+            })
+            .offset(x: spot.origin.x, y: spot.origin.y)
+            // Its place follows the page, so it only fades (Task 119).
+            .transition(Motion.appearing)
+        } else if let selection = comments.selection {
+          let size = CGSize(width: selection.tooLong ? 210 : 104, height: 26)
+          let spot = CommentPlacement.spot(for: size, beside: selection.geometry, in: geometry.size, alignment: .centredOnFirstLine)
+          CommentSelectionButton(comments: comments).offset(x: spot.origin.x, y: spot.origin.y)
+            .transition(Motion.appearing)
+        }
+      }
+    }
+    .clipped()
+    .onChange(of: comments.draft == nil) { _, closed in if closed { comments.returnFocusToDocument() } }
+  }
+}
 
 /// The multi-line field a comment is typed in.
 struct CommentField: NSViewRepresentable {
@@ -190,13 +234,13 @@ struct CommentSelectionButton: View {
 /// The reader's top-row button: the number of open comments, and the list behind it.
 struct CommentsButton: View {
   @ObservedObject var comments: DocumentComments
-  let documentPath: String
+  private var documentPath: String { comments.target?.path ?? "" }
   @State private var showsList = false
   var body: some View {
     if comments.isAvailable, comments.isUnreadable || !comments.entries.isEmpty {
       Button { showsList.toggle() } label: {
         HStack(spacing: 4) {
-          Image(systemName: comments.isUnreadable ? "exclamationmark.bubble" : "text.bubble")
+          Image(systemName: CommentsTool.symbol(unreadable: comments.isUnreadable))
           if !comments.isUnreadable, comments.openCount > 0 {
             Text("\(comments.openCount)").font(.system(size: 12, weight: .medium).monospacedDigit())
           }
@@ -208,8 +252,7 @@ struct CommentsButton: View {
       }
       .buttonStyle(.plain)
       .help(comments.isUnreadable ? CommentsFile.unreadableMessage : "Comments")
-      .accessibilityLabel(comments.isUnreadable ? CommentsFile.unreadableMessage
-                          : "Comments, \(comments.openCount) open")
+      .accessibilityLabel(CommentsTool.label(open: comments.openCount, unreadable: comments.isUnreadable))
       .popover(isPresented: $showsList, arrowEdge: .bottom) {
         CommentsList(comments: comments, documentPath: documentPath)
       }

@@ -64,7 +64,7 @@ private var formats: [FileKindID] {
     "viewer": viewer.id.rawValue,
     "offlineLimit": viewer.remote.keepsOfflineAtMost.map { NSNumber(value: $0) } ?? NSNull(),
     "isHTML": doc.isHTML,
-    "takesComments": ReaderScreen.takesComments(doc),
+    "takesComments": ReaderScreen.takesPageTools(doc),
     "findsText": ReaderScreen.findsText(doc),
     "readyWhenOpened": ReaderScreen.readyWhenOpened(doc),
     "captionsImage": ReaderScreen.captionsImage(doc),

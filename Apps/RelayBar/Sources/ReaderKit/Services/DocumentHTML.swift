@@ -18,13 +18,6 @@ actor DocumentParser {
   }
 }
 
-extension DocumentParser {
-  /// True when a table or notebook that renders opens in Source for one of `comments` (`StructuredPreview.opensAsText`).
-  func opensAsText(_ data: Data, extension ext: String, comments: [ReaderComment]) -> Bool {
-    StructuredPreview.opensAsText(data, extension: ext, text: String(decoding: data, as: UTF8.self), comments: comments)
-  }
-}
-
 public typealias DocumentPaper = HouseStyle.DocumentPaper
 
 public enum DocumentHTML {

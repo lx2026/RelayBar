@@ -143,7 +143,7 @@ final class ViewerAnswersGoldenTests: XCTestCase {
       "infoFlag": store.infoFlag(for: file).rawValue,
       "fileViewPlace": shownBy.presentation == .stage ? "stage" : shownBy.id == "pdf" ? "pdf" : "reader",
       "showsReadingProgress": capabilities.contains(.readingProgress),
-      "showsCommentsButton": capabilities.contains(.comments),
+      "showsCommentsButton": capabilities.contains(.pageTools),
       "showsPageHistory": previews.showsPageHistory(file),
       "drawsPageTile": previews.drawsPageTile(file),
       "drawsGlyphTile": previews.drawsGlyphTile(file),

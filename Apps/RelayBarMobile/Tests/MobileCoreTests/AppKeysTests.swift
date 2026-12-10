@@ -244,9 +244,9 @@ private struct ProbeFeature: Feature {
   for await typed in pageTyping.$isTyping.values where typed { break }
 
   let typing: [(String, Bool)] = [
-    ("the comment editor is up", ReaderScreen.typing(findFocused: false, commenting: true, editingText: false)),
-    ("the find field has the focus", ReaderScreen.typing(findFocused: true, commenting: false, editingText: false)),
-    ("a field of the app has the focus", ReaderScreen.typing(findFocused: false, commenting: false, editingText: watch.isEditing)),
+    ("the comment editor is up", ReaderScreen.typing(findFocused: false, toolTyping: true, editingText: false)),
+    ("the find field has the focus", ReaderScreen.typing(findFocused: true, toolTyping: false, editingText: false)),
+    ("a field of the app has the focus", ReaderScreen.typing(findFocused: false, toolTyping: false, editingText: watch.isEditing)),
   ]
   for (name, typed) in typing {
     #expect(typed, "\(name)")

@@ -34,3 +34,8 @@ final class CommentsPluginTests: XCTestCase {
     await reader.stop()
   }
 }
+
+extension ReaderComposition {
+  /// The Comments plugin's tool on the reader's pages.
+  var comments: DocumentComments { pageTools.first(DocumentComments.self)! }
+}

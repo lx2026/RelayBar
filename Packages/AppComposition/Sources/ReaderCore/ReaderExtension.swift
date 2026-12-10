@@ -1,15 +1,11 @@
 import Composition
 import Foundation
 
-/// The kernel's contribution keys the reader's extensions give to while they run: tools on a page, file actions, search text sources and typing fields. A kind
-/// is not among them, nor is a viewer, nor are settings rows: those are static values of an extension (`ReaderExtension`),
+/// The kernel's contribution keys the reader's extensions give to while they run: file actions, search text sources and
+/// typing fields. A kind is not among them, nor is a viewer, nor a tool on a page, nor are settings rows: those are static values of an extension (`ReaderExtension`),
 /// read before any feature loads, because a listing on any thread, Settings > Previews with the reader closed, the
 /// interface check and the gallery need them.
 public enum ReaderKeys {
-    public enum PageTools: ContributionKey {
-        public typealias Entry = PageToolContribution
-        public static let plainName = "tool on a page"
-    }
     /// A host's realm sees its own actions first, then the app's. A person meets both in one place, so an action's key
     /// presses are compared with those of every realm seen beside its own.
     public enum FileActions: ContributionKey {
@@ -49,7 +45,7 @@ public enum ReaderPlace: Hashable, Sendable { case localRoot, remoteRealm, host(
 public enum ReaderSite: PluginSite { public typealias Environment = ReaderPlace }
 
 /// What a plugin adds to the reader before any of its nodes loads: its kinds, the extensions it adds to other kinds,
-/// and its Settings > Previews rows. A part of a plugin (`Plugin.parts`), the same value in
+/// its tools on a page and its Settings > Previews rows. A part of a plugin (`Plugin.parts`), the same value in
 /// both apps; the viewers, tools, actions and sources it gives come from its nodes at `ReaderSite`.
 public struct ReaderExtension: PluginPart, Identifiable {
     public let id: String
@@ -59,10 +55,13 @@ public struct ReaderExtension: PluginPart, Identifiable {
     public let viewers: [FileViewerDefinition]
     /// Extensions it adds to kinds other extensions declare, on while its plugin is on.
     public let additions: [KindAddition]
+    /// Tools on the pages of viewers that take them, such as Comments; a page's script is installed before it loads.
+    public let pageTools: [PageToolDefinition]
 
     public init(id: String, settings: [PreviewSetting] = [], kinds: [FileKindDefinition] = [],
-                viewers: [FileViewerDefinition] = [], additions: [KindAddition] = []) {
+                viewers: [FileViewerDefinition] = [], additions: [KindAddition] = [], pageTools: [PageToolDefinition] = []) {
         self.id = id; self.settings = settings; self.kinds = kinds; self.viewers = viewers; self.additions = additions
+        self.pageTools = pageTools
     }
 
     /// Its kinds and kind additions as a plugin declares them where it is placed, each holding from the declaration
@@ -91,4 +90,7 @@ public extension Array where Element == Plugin {
 
     /// Every reader part of these plugins, in order.
     var readerExtensions: [ReaderExtension] { flatMap { $0.parts(ReaderExtension.self) } }
+
+    /// Every tool on a page these plugins declare, in order.
+    var pageTools: [PageToolDefinition] { readerExtensions.flatMap(\.pageTools) }
 }

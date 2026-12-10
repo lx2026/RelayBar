@@ -1,6 +1,7 @@
 #if os(macOS)
 import DocumentReview
 import Foundation
+import ReaderCore
 import Testing
 import WebKit
 @testable import MobileCore
@@ -21,7 +22,7 @@ import WebKit
   private func page(_ doc: ReadDocument, files: DemoHost) async throws -> (HTMLPreview, ReaderComments) {
     let model = ReaderComments()
     let preview = try await HTMLPreview(path: doc.path, html: try #require(doc.html), files: nil, scripts: false, internet: false,
-                                        comments: model)
+                                        tools: PageTools(comments: model))
     var ready = false
     preview.onReady = { web in await model.attach(web, document: doc, literal: false, files: files); ready = true }
     try await preview.load()
@@ -145,3 +146,14 @@ import WebKit
   }
 }
 #endif
+
+/// Whether `document` opens as text for its comments in `files`, as the reader screen asks the Comments tool.
+@MainActor private func opensAsText(_ document: ReadDocument, files: DemoHost) async -> Bool {
+  guard document.rendersStructured else { return false }
+  let comments = ReaderComments()
+  comments.connect(files)
+  comments.show(ViewerFile(id: document.path, name: "", kind: .file, place: .host(source: "", path: document.path), size: 0,
+                           modified: nil, stamp: ""))
+  guard let wish = comments.opening() else { return false }
+  return await wish(document.file.data, (document.path as NSString).pathExtension, document.source)
+}

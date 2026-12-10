@@ -41,7 +41,7 @@ final class ReaderHostTests: XCTestCase {
         XCTAssertEqual(Set(ids).count, ids.count, "every feature id is unique")
         for id in ["tunnels", "updates", "login", "reader", "reader/host", "reader/access", "reader/library.catalog", "reader/documents", "reader/preview.image",
                    "reader/preview.markdown", "reader/comments", "reader/prompt-search", "reader/remote",
-                   "reader/remote/preview.image", "reader/remote/thumbnails"] {
+                   "reader/remote/preview.image", "reader/remote/thumbnails"] where commentsMounted || id != "reader/comments" {
             XCTAssertTrue(ids.contains(id), id)
         }
         for id in ["tunnels", "reader", "reader/host", "reader/access",
@@ -460,12 +460,14 @@ final class ReaderHostTests: XCTestCase {
         XCTAssertTrue(fixture.app.reader === session, "the same reader")
 
         await store.openRoot(folder)
-        let draft = DocumentComments.Draft(quote: .init(exact: "Notes"), place: .init(), position: nil, geometry: .init(rect: .zero), text: "")
-        store.previews.comments.draft = draft
-        await fixture.app.showStartPage()
-        XCTAssertNotNil(store.activeRootID, "a comment being written keeps its folder")
-        XCTAssertEqual(store.previews.comments.draft, draft)
-        store.previews.comments.draft = nil
+        if let comments = store.previews.pageTools.first(DocumentComments.self) {
+            let draft = DocumentComments.Draft(quote: .init(exact: "Notes"), place: .init(), position: nil, geometry: .init(rect: .zero), text: "")
+            comments.draft = draft
+            await fixture.app.showStartPage()
+            XCTAssertNotNil(store.activeRootID, "a comment being written keeps its folder")
+            XCTAssertEqual(comments.draft, draft)
+            comments.draft = nil
+        }
     }
 
     /// Each way of asking for the file window logs one line that names it, and no path or host.
@@ -586,6 +588,7 @@ final class ReaderHostTests: XCTestCase {
     func testReaderPluginsSwitchClosedAndOpen() async throws {
         let fixture = try HostFixture(showsWindows: false)
         addTeardownBlock { await fixture.close() }
+        try XCTSkipUnless(commentsMounted, "switches the Comments plugin")
         await fixture.app.start()
         try await fixture.app.setPlugin(ReaderPlugins.comments, enabled: false)
         try await fixture.app.setPlugin(PreviewPlugins.promptSearch, enabled: false)

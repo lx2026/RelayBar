@@ -275,7 +275,7 @@ final class StructuredCommentTests: XCTestCase {
     try await open("notes.md")
     _ = try await commentInSource("notes.md", "**bold**", body: "Marks only Source shows.")
     try await open("plain.csv")
-    renderer.commentsWait = .seconds(30)
+    comments.openingWait = .seconds(30)
     let started = ContinuousClock.now
     let kinds = try await open("notes.md")
     XCTAssertFalse(kinds.contains(.text), "Markdown opens rendered as before")

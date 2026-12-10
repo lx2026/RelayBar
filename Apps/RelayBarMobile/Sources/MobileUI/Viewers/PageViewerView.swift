@@ -41,11 +41,11 @@ struct PageViewerView: View {
               do {
                 let page = try await HTMLPreview(
                   path: host.path, html: doc.source, files: host.files, scripts: scripts,
-                  internet: allowed, host: host.host, comments: host.comments, typing: host.typing)
+                  internet: allowed, host: host.host, tools: host.tools, typing: host.typing)
                 page.find = host.find
                 page.onLink = host.follow
                 page.onReady = { web in
-                  await host.comments.attach(web, document: doc, literal: false, files: host.files?.reviewFiles)
+                  await host.tools.pageReady(web, document: doc, literal: false)
                 }
                 try await page.load()
                 try Task.checkCancellation()
@@ -59,8 +59,8 @@ struct PageViewerView: View {
           HStack(alignment: .top, spacing: 0) {
             #if os(iOS)
               MarkdownView(
-                find: host.find, comments: host.comments, typing: host.typing, onReady: { web in
-                  await host.comments.attach(web, document: doc, literal: false, files: host.files?.reviewFiles)
+                find: host.find, tools: host.tools, typing: host.typing, onReady: { web in
+                  await host.tools.pageReady(web, document: doc, literal: false)
                   if let marks = host.marks,
                     !(await host.find.mark(words: marks.words, line: marks.line, document: doc, in: web, literal: false))
                   {
@@ -96,8 +96,8 @@ struct PageViewerView: View {
         #if os(iOS)
           let html = plainTextPage(doc.source, form: host.form)
           MarkdownView(
-            find: host.find, comments: host.comments, typing: host.typing, literal: true, onReady: { web in
-              await host.comments.attach(web, document: doc, literal: true, files: host.files?.reviewFiles)
+            find: host.find, tools: host.tools, typing: host.typing, literal: true, onReady: { web in
+              await host.tools.pageReady(web, document: doc, literal: true)
               if let marks = host.marks {
                 _ = await host.find.mark(words: marks.words, line: marks.line, document: doc, in: web, literal: true)
               }

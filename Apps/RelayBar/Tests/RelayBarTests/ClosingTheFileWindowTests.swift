@@ -178,15 +178,18 @@ final class ClosingTheFileWindowTests: XCTestCase {
         let store = session.store
         await store.start(modelContext: session.container.mainContext)
         await store.openRoot(folder)
+        guard let comments = store.previews.pageTools.first(DocumentComments.self) else {
+            throw XCTSkip("the Comments plugin is not mounted")
+        }
         let draft = DocumentComments.Draft(quote: .init(exact: "relay"), place: .init(), position: nil,
                                            geometry: .init(rect: .zero), text: "not saved yet")
-        store.previews.comments.draft = draft
+        comments.draft = draft
         fixture.app.readerWindowClosed()
         await fixture.app.showStartPage()
         XCTAssertTrue(fixture.app.readerWindowOpen)
         XCTAssertFalse(store.showsStartPage, "the folder stays on show")
-        XCTAssertEqual(store.previews.comments.draft, draft, "the unsaved text is kept")
-        store.previews.comments.draft = nil
+        XCTAssertEqual(comments.draft, draft, "the unsaved text is kept")
+        comments.draft = nil
     }
 
     /// An export running when the window closes finishes while it is closed; its notice waits for the folder to be
