@@ -171,11 +171,16 @@ private let configs: [Config] =
   ]
 }
 
+/// Waits until no feature is loading, unloading or waiting for another to offer what it needs: a loaded Mac can leave
+/// a dependent waiting past any fixed quiet moment. The limit only catches a hang.
 @MainActor private func settle(_ runtime: FeatureRuntime) async throws {
-  await runtime.settled()
-  for _ in 0..<5 {
-    try await Task.sleep(for: .milliseconds(20))
+  let until = ContinuousClock.now + .seconds(60)
+  while true {
     await runtime.settled()
+    let waiting = runtime.statuses.filter { if case .pending = $0.phase { true } else { false } }
+    if waiting.isEmpty { return }
+    guard ContinuousClock.now < until else { Issue.record("Still waiting: \(waiting.map(\.id))"); return }
+    try await Task.sleep(for: .milliseconds(10))
   }
 }
 
