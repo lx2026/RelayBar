@@ -153,23 +153,6 @@ final class ContractAdapterTests: XCTestCase {
 
   // MARK: Page tools
 
-  /// Comments as a page tool: its button in the top row carries the list in its own popover, and the comment being
-  /// written is drawn over the page. Each view is handed the tool it was made with.
-  final class CommentsTool: PageTool {
-    let comments: DocumentComments
-    let path: String
-    init(comments: DocumentComments, path: String) { self.comments = comments; self.path = path }
-    func attach(_ host: any PageToolHost) {}
-    func detach() {}
-    func receive(_ message: String, body: [String: Any]) {}
-    var contextMenu: [ToolMenuItem] { [] }
-    var toolbar: [ToolbarItemModel] { [] }
-    var showsOverlay: Bool { comments.draft != nil }
-    var leaveGuard: LeaveGuard? { nil }
-    var editing: EditingFocus? { nil }
-    var changes: AnyPublisher<Void, Never> { comments.objectWillChange.map { _ in }.eraseToAnyPublisher() }
-  }
-
   final class Actions: FileActionHost {
     var targets: [ViewerFile] = []
     var shownFile: ViewerFile?
@@ -183,19 +166,12 @@ final class ContractAdapterTests: XCTestCase {
     func service<Service>(_ type: Service.Type) -> Service? { nil }
   }
 
+  /// Comments is a tool on a page, made from its plugin's reader part, with the window's views for it.
   func testCommentsIsAPageToolWithItsOwnViews() throws {
-    let store = try store()
-    let comments = store.previews.comments
-    let contribution = PageToolContribution(
-      id: "comments", viewers: [.page, .pdf],
-      make: { _ in CommentsTool(comments: comments, path: "note.md") },
-      views: PageToolViews(overlay: { AnyView(CommentEditor(comments: $0.comments)) },
-                           toolbar: { AnyView(CommentsButton(comments: $0.comments, documentPath: $0.path)) }))
-    let made = contribution.make(PageToolContext(actions: Actions(), report: { _ in }))
-    XCTAssertNotNil(made.toolbar?())
-    XCTAssertNotNil(made.overlay?())
-    XCTAssertNil(made.sheet)
-    XCTAssertFalse(made.tool.showsOverlay)
+    let tools = try store().previews.pageTools
+    XCTAssertEqual(tools.made.map(\.definition.id), [CommentsTool.id])
+    XCTAssertEqual(tools.scripts.map(\.message), [CommentsScript.message])
+    XCTAssertEqual(tools.views(PageToolViews.views).map(\.views.id), [CommentsTool.id])
   }
 
   // MARK: File actions

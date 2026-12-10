@@ -28,7 +28,7 @@ private func document(_ format: Format) -> ReadDocument {
     let capabilities = viewer.capabilities(format.kind)
     #expect(viewer.id.rawValue == format.viewer.rawValue, "\(format)")
     #expect(capabilities.contains(.find) == ReaderScreen.findsText(doc), "\(format)")
-    #expect(capabilities.contains(.comments) == ReaderScreen.takesComments(doc), "\(format)")
+    #expect(capabilities.contains(.pageTools) == ReaderScreen.takesComments(doc), "\(format)")
     #expect((viewer.readiness == .whenOpened) == ReaderScreen.readyWhenOpened(doc), "\(format)")
     #expect((viewer.heldDrawing == .faint) == HostWorkspace.drawsWhileHeld(.document(doc.path)), "\(format)")
     #expect(viewer.remote.keepsOfflineAtMost == format.offlineLimit, "\(format)")

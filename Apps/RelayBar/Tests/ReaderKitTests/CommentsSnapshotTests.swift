@@ -117,7 +117,7 @@ final class CommentsSnapshotTests: XCTestCase {
     try await capture(editor, "editor")
     editorWindow.contentView = nil
     let (button, buttonWindow) = standalone(HStack(spacing: 12) {
-      CommentsButton(comments: comments, documentPath: "report.md")
+      CommentsButton(comments: comments)
       CommentSelectionButton(comments: comments)
     }.padding(12), size: NSSize(width: 220, height: 52))
     try await capture(button, "buttons")

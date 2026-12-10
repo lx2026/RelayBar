@@ -71,26 +71,26 @@ public enum LibraryActions {
   public static let undo = action(
     "undo", [.appMenu(.edit, group: 0, order: 0)], shortcut: KeyShortcut("z", modifiers: .command),
     title: { library, _ in
-      // While a comment is being typed, Command-Z undoes the typing and never the last Trash.
+      // While a tool on the page has text typed, such as a comment, Command-Z undoes the typing and never the last Trash.
       let store = library.store
-      if store.previews.comments.editorHasFocus { return "Undo Typing" }
+      if store.previews.pageTools.isTyping { return "Undo Typing" }
       if store.mutations.canUndoPendingDeletion { return store.mutations.undoPendingDeletionTitle }
       return store.mutations.undoTitle
     },
     isEnabled: { library, _ in
       let store = library.store
-      return store.previews.comments.editorHasFocus || store.mutations.canUndoPendingDeletion || store.mutations.canUndoTrash
+      return store.previews.pageTools.isTyping || store.mutations.canUndoPendingDeletion || store.mutations.canUndoTrash
     },
     perform: { library, _ in
       let store = library.store
-      if store.previews.comments.editorHasFocus { NSApp.sendAction(Selector(("undo:")), to: nil, from: nil) }
+      if store.previews.pageTools.isTyping { NSApp.sendAction(Selector(("undo:")), to: nil, from: nil) }
       else if store.mutations.canUndoPendingDeletion { store.mutations.undoPendingDeletion() }
       else { store.mutations.undoTrash() }
     })
   public static let redo = action(
     "redo", [.appMenu(.edit, group: 0, order: 1)], shortcut: KeyShortcut("z", modifiers: [.command, .shift]),
     requires: [], title: { _, _ in "Redo Typing" },
-    isVisible: { library, _ in library.store.previews.comments.editorHasFocus }, isEnabled: { library, _ in library.store.previews.comments.editorHasFocus },
+    isVisible: { library, _ in library.store.previews.pageTools.isTyping }, isEnabled: { library, _ in library.store.previews.pageTools.isTyping },
     perform: { _, _ in NSApp.sendAction(Selector(("redo:")), to: nil, from: nil) })
   public static let cut = standard("cut", .edit, group: 1, order: 0, "Cut", .cut, KeyShortcut("x", modifiers: .command))
   public static let copy = standard("copy", .edit, group: 1, order: 1, "Copy", .copy, KeyShortcut("c", modifiers: .command))

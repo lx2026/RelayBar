@@ -193,8 +193,10 @@ private struct FileRow: View {
         DocumentProgress(renderer: store.documentRenderer, path: store.documentPath(photo), location: store.documentLocation)
       }
       Spacer(minLength: 12)
-      if capabilities.contains(.comments) {
-        CommentsButton(comments: store.previews.comments, documentPath: store.documentPath(photo))
+      if capabilities.contains(.pageTools) {
+        ForEach(Array(store.previews.pageTools.views(PageToolViews.views).enumerated()), id: \.offset) { _, made in
+          made.views.button(made.tool)
+        }
       }
       // Select mode's Done and the file's own check, then Previous and Next either side of the file's position.
       PlacedActions(store: store, place: .choosing(order: 0))

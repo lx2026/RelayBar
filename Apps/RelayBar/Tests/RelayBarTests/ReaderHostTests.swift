@@ -461,11 +461,11 @@ final class ReaderHostTests: XCTestCase {
 
         await store.openRoot(folder)
         let draft = DocumentComments.Draft(quote: .init(exact: "Notes"), place: .init(), position: nil, geometry: .init(rect: .zero), text: "")
-        store.previews.comments.draft = draft
+        store.previews.pageTools.first(DocumentComments.self)?.draft = draft
         await fixture.app.showStartPage()
         XCTAssertNotNil(store.activeRootID, "a comment being written keeps its folder")
-        XCTAssertEqual(store.previews.comments.draft, draft)
-        store.previews.comments.draft = nil
+        XCTAssertEqual(store.previews.pageTools.first(DocumentComments.self)?.draft, draft)
+        store.previews.pageTools.first(DocumentComments.self)?.draft = nil
     }
 
     /// Each way of asking for the file window logs one line that names it, and no path or host.

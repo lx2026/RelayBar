@@ -7,6 +7,7 @@ import Combine
 import Composition
 import Foundation
 import MarkdownRendering
+import ReaderCore
 import SwiftData
 import UniformTypeIdentifiers
 
@@ -290,6 +291,7 @@ public final class LibraryStore: ObservableObject {
     thumbnailWidth = preferences.thumbnailWidth
     previews.remoteDidWithdraw = { [weak self] in self?.remoteWasWithdrawn($0) }
     previews.errorHandler = { [weak self] in self?.errorMessage = $0.localizedDescription }
+    previews.libraryStore = self
     previewObservation = previews.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
     // Each port publishes when its feature is replaced by a new instance; the view state it feeds reloads then.
     let runtime = previews.runtime
@@ -525,6 +527,16 @@ public final class LibraryStore: ObservableObject {
     photoIndexCache = (byID, byFolder)
     return (byID, byFolder)
   }
+  /// A file as the actions and the tools on a page see it.
+  public func viewerFile(_ photo: PhotoItem) -> ViewerFile {
+    let place: ViewerFile.Place = photo.remote.map { .host(source: $0.source.id, path: $0.entry.path) }
+      ?? .local(rootID: photo.rootID, root: rootURL ?? photo.url.deletingLastPathComponent(), path: photo.relativePath)
+    return ViewerFile(id: photo.id, name: photo.name, kind: photo.kind, place: place, size: photo.fileSize,
+                      modified: photo.modifiedAt, stamp: photo.contentID)
+  }
+
+  /// The file on show, or the library's file with this id.
+  func libraryPhoto(_ id: PhotoItem.ID) -> PhotoItem? { selectedPhoto?.id == id ? selectedPhoto : photo(withID: id) }
   private func photo(withID id: PhotoItem.ID) -> PhotoItem? { photoIndex.byID[id].map { photos[$0] } }
   public var hasAvailableSelection: Bool {
     !isClosing && selectedPhoto != nil && !selectionMissing && !rootUnavailable && !scans.isScanning && !fileWork.isFileOperation && !showsOpenChooser
@@ -778,8 +790,7 @@ public final class LibraryStore: ObservableObject {
   }
 
   var canLeaveForStartPage: Bool {
-    let comments = previews.comments
-    return !isClosing && !fileWork.isFileOperation && !fileWork.isExporting && comments.draft == nil && !comments.editorHasFocus && !comments.saving
+    !isClosing && !fileWork.isFileOperation && !fileWork.isExporting && previews.pageTools.mayLeave
   }
 
   /// Remote Files…: the start page, with the focus in its field. While a file operation runs or a comment is being

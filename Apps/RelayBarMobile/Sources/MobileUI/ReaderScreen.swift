@@ -684,7 +684,7 @@ extension ReaderScreen {
   /// What the file's viewer can do for its kind.
   static func capabilities(_ doc: ReadDocument) -> ViewerCapabilities { doc.viewerDefinition.capabilities(doc.kind.id) }
   /// The Comments button.
-  static func takesComments(_ doc: ReadDocument) -> Bool { capabilities(doc).contains(.comments) }
+  static func takesComments(_ doc: ReadDocument) -> Bool { capabilities(doc).contains(.pageTools) }
   /// The find bar.
   static func findsText(_ doc: ReadDocument) -> Bool { capabilities(doc).contains(.find) }
   /// What needs no page drawn is ready once it is read, such as a video.

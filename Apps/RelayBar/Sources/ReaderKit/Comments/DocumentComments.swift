@@ -3,11 +3,12 @@ import DocumentReview
 import AppKit
 import Combine
 import Foundation
+import ReaderCore
 
 /// The comments on the document on show: read from its comments file, located on the page, and changed one at a
-/// time. The page's script hears only quotes and line hints; bodies stay here.
+/// time. The page's script hears only quotes and line hints; bodies stay here. The Comments plugin's tool on a page.
 @MainActor
-public final class DocumentComments: ObservableObject {
+public final class DocumentComments: ObservableObject, PageTool, Commenting {
   /// The document comments may be shown for: a file in a local library, not in its Archive.
   public struct Target: Equatable, Sendable {
     public let location: DocumentLocation
@@ -81,21 +82,35 @@ public final class DocumentComments: ObservableObject {
   private var unsent: [String: String] = [:]
   /// How often the comments file is looked at for changes made by another program.
   var pollInterval: Duration = .seconds(1)
+  /// How long a table or notebook being opened waits for its comments once its bytes are read.
+  var openingWait = CommentsTool.openingWait
+  private weak var composition: ReaderComposition?
+
+  /// The tool of the reader `composition`: its comments are kept by the place's Comments node, this Mac's at the root
+  /// and a host's in the remote realm.
+  convenience init(_ composition: ReaderComposition) {
+    self.init(renderer: composition.documentRenderer) { [weak composition] target in
+      guard let composition else { return nil }
+      return composition.runtime.contributions(ReaderServices.CommentStores.self,
+                                               realm: target?.remote != nil ? composition.remoteRealm : nil).entries.first
+    }
+    self.composition = composition
+    // It follows its feature as the plugin is switched or reloaded.
+    composition.runtime.$statuses.receive(on: DispatchQueue.main).sink { [weak self] _ in self?.featureChanged() }
+      .store(in: &observations)
+  }
 
   init(renderer: DocumentRenderer, feature: @escaping (Target?) -> (any DocumentCommentServing)?) {
     self.renderer = renderer; self.service = feature
-    renderer.remoteCommentPath = { [weak self] in
+    renderer.watchedPath = { [weak self] in
       guard let self, let target, target.remote != nil, isAvailable else { return nil }
       return CommentsFile.path(for: target.path)
     }
-    renderer.observeCommentStamp = { [weak self] path, stamp in
+    renderer.watchedStampChanged = { [weak self] path, stamp in
       guard let self, let target, target.remote != nil, path == CommentsFile.path(for: target.path),
             self.stamp != stamp, !saving else { return }
       await checkForChanges()
     }
-    renderer.commentsReport = { [weak self] in self?.receive($0) }
-    renderer.openingComments = { [weak self] location, path in self?.openingComments(location: location, path: path) }
-    renderer.contextMenuItems = { [weak self] in self?.menuItems() ?? [] }
     renderer.$finishedLoads.dropFirst().sink { [weak self] _ in
       Task { @MainActor in self?.pageFinished() }
     }.store(in: &observations)
@@ -114,6 +129,34 @@ public final class DocumentComments: ObservableObject {
 
   // MARK: Following the document
 
+  /// The file on show, from the reader's page viewer: a file of a local library, not in its Archive, or a document a
+  /// host keeps comments for, not an archived or companion file, which the host's helper does not reach.
+  public func show(_ file: ViewerFile?) {
+    guard let file, let store = composition?.libraryStore, let photo = store.libraryPhoto(file.id),
+          let location = store.documentLocation else { return setTarget(nil) }
+    if case .local(let root) = location, photo.remote == nil, photo.archiveID == nil {
+      setTarget(.init(root: root, rootID: photo.rootID, path: store.documentPath(photo)))
+    } else if let library = store.remoteFolders?.reviewLibrary, photo.archiveID == nil, photo.companionOwnerID == nil,
+              photo.remote != nil, CommentsTool.takesComments(path: photo.name) {
+      setTarget(.init(library: library, path: store.documentPath(photo), modified: photo.modifiedAt))
+    } else { setTarget(nil) }
+  }
+
+  /// Comments another program wrote beside a document of this Mac are read again; a host's are followed by the page's
+  /// own polling.
+  public func refresh() async {
+    guard target?.remote == nil else { return }
+    await checkForChanges()
+  }
+
+  public func offersComment(_ context: FileActionContext) -> Bool { isEnabled }
+  public func canComment(_ context: FileActionContext) -> Bool { canAdd }
+  public func comment(_ context: FileActionContext) { beginAdding() }
+
+  public var mayLeave: Bool { draft == nil && !editorHasFocus && !saving }
+  public var isTyping: Bool { editorHasFocus }
+  public var hasNotice: Bool { isUnreadable }
+
   /// Called by the view whenever the document on show changes; nil for a document comments are not kept for.
   public func setTarget(_ target: Target?) {
     guard target != self.target else { return }
@@ -129,7 +172,7 @@ public final class DocumentComments: ObservableObject {
     guard next != currentFeature else { return }
     currentFeature = next
     reset()
-    if next != nil { pageFinished() } else { Task { _ = await renderer.callComments("return window.readerComments ? window.readerComments.clear() : false") } }
+    if next != nil { pageFinished() } else { Task { _ = await renderer.callScript("return window.readerComments ? window.readerComments.clear() : false") } }
   }
 
   private func reset() {
@@ -157,11 +200,11 @@ public final class DocumentComments: ObservableObject {
     return location == target.location
   }
 
-  /// The comments of the file the renderer is opening, read for its choice of Rendered or Source; nil when comments
-  /// are not kept for it. An unreadable comments file has none.
-  private func openingComments(location: DocumentLocation, path: String) -> Task<[ReaderComment]?, Never>? {
-    guard let target, matches(location: location, path: path), let feature = feature(), feature.isActive else { return nil }
-    return Task { (try? await feature.read(target, ifChangedSince: nil))?.state.comments }
+  /// For the file being opened, its comments read for its choice of Rendered or Source; nil when comments are not kept
+  /// for it. An unreadable comments file has none.
+  public func opening() -> (@MainActor (Data, String, String) async -> Bool)? {
+    guard let target, let feature = feature(), feature.isActive else { return nil }
+    return CommentsTool.opening(within: openingWait) { (try? await feature.read(target, ifChangedSince: nil))?.state.comments }
   }
 
   /// A page finished loading: the first load of a document or a reload after it changed. Comments are read
@@ -243,7 +286,7 @@ public final class DocumentComments: ObservableObject {
       entries = comments.map { comment in Entry(comment: comment, placement: entries.first { $0.id == comment.id }?.placement ?? .pending) }
     }
     let active = chosen.flatMap { id in keys.first { $0.value == id }?.key }
-    let reply = await renderer.callComments(
+    let reply = await renderer.callScript(
       "if (!window.readerComments) return null; return { canMark: window.readerComments.canMark, results: window.readerComments.locate(anchors, active === null ? undefined : active) };",
       arguments: ["anchors": anchors, "active": active.map { $0 as Any } ?? NSNull()])
     guard document?.id == id, state.comments == comments else { return }
@@ -272,7 +315,7 @@ public final class DocumentComments: ObservableObject {
                                         hint: nil, mark: true)
     } else { anchor = NSNull() }
     let id = draft?.id
-    let reply = await renderer.callComments("return window.readerComments ? window.readerComments.draft(anchor, restore) : null",
+    let reply = await renderer.callScript("return window.readerComments ? window.readerComments.draft(anchor, restore) : null",
                                             arguments: ["anchor": anchor, "restore": restoringSelection])
     if let id, draft?.id == id, let body = reply as? [String: Any], let geometry = CommentPageReport.geometry(body) {
       draft?.geometry = geometry
@@ -292,7 +335,7 @@ public final class DocumentComments: ObservableObject {
 
   // MARK: The page's reports
 
-  private func receive(_ body: [String: Any]) {
+  public func receive(_ body: [String: Any]) {
     guard isAvailable, let type = body["type"] as? String else { return }
     switch type {
     case "selection": selection = Self.selection(body)
@@ -353,7 +396,7 @@ public final class DocumentComments: ObservableObject {
       selection = nil
       await showDraft()
       if let k = keys.first(where: { $0.value == comment.id })?.key {
-        _ = await renderer.callComments("return window.readerComments ? window.readerComments.flash(k, 1200) : false", arguments: ["k": k])
+        _ = await renderer.callScript("return window.readerComments ? window.readerComments.flash(k, 1200) : false", arguments: ["k": k])
       }
       returnFocusToDocument()
     }
@@ -408,8 +451,8 @@ public final class DocumentComments: ObservableObject {
     chosen = id
     let k = id.flatMap { id in keys.first { $0.value == id }?.key }
     Task {
-      if reveal, let k { _ = await renderer.callComments("return window.readerComments ? window.readerComments.reveal(k) : false", arguments: ["k": k]) }
-      else { _ = await renderer.callComments("return window.readerComments ? window.readerComments.setActive(k === null ? undefined : k) : false",
+      if reveal, let k { _ = await renderer.callScript("return window.readerComments ? window.readerComments.reveal(k) : false", arguments: ["k": k]) }
+      else { _ = await renderer.callScript("return window.readerComments ? window.readerComments.setActive(k === null ? undefined : k) : false",
                                              arguments: ["k": k.map { $0 as Any } ?? NSNull()]) }
     }
   }
@@ -429,14 +472,10 @@ public final class DocumentComments: ObservableObject {
   /// The lines a comment was last found on, or those it was saved with.
   public func lines(of id: String) -> CommentLineRange? { located[id] ?? entries.first { $0.id == id }?.comment.lines }
 
-  private func menuItems() -> [NSMenuItem] {
+  public var contextMenu: [ToolMenuItem] {
     guard isAvailable, !isUnreadable, let selection else { return [] }
-    let item = NSMenuItem(title: selection.tooLong ? "Selection Too Long to Comment" : "Add Comment",
-                          action: selection.tooLong ? nil : #selector(MenuTarget.run), keyEquivalent: "")
-    let target = MenuTarget { [weak self] in self?.beginAdding() }
-    item.target = target; item.representedObject = target
-    item.isEnabled = !selection.tooLong
-    return [item]
+    return [ToolMenuItem(id: "add-comment", title: selection.tooLong ? "Selection Too Long to Comment" : "Add Comment",
+                         enabled: !selection.tooLong) { [weak self] in self?.beginAdding() }]
   }
 
   /// Gives the keyboard back to the page once an editor closes.
@@ -445,10 +484,4 @@ public final class DocumentComments: ObservableObject {
     guard let window = renderer.webView.window else { return }
     window.makeFirstResponder(renderer.webView)
   }
-}
-
-@MainActor private final class MenuTarget: NSObject {
-  let action: () -> Void
-  init(_ action: @escaping () -> Void) { self.action = action }
-  @objc func run() { action() }
 }

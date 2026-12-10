@@ -18,3 +18,13 @@ extension EnvironmentValues {
                                                 VideoViewerView.contribution, PDFViewerView.contribution]
   static func view(_ id: ViewerID) -> ViewerViewContribution? { views.first { $0.id == id } }
 }
+
+/// The views of each tool on a page the reader's window draws, by its id: each tool's own file gives them.
+@MainActor enum PageToolViews {
+  static let views: [PageToolViewContribution] = [CommentsViews.contribution]
+}
+
+extension EnvironmentValues {
+  /// Whether the page the tools draw over is on show, rather than held behind the page before it.
+  @Entry var pageShown = true
+}

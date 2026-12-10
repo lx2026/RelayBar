@@ -1,5 +1,6 @@
 import DocumentReview
 import AppKit
+import ReaderCore
 import WebKit
 import XCTest
 @testable import ReaderKit
@@ -420,7 +421,7 @@ final class CommentAccuracyTests: XCTestCase {
   // MARK: Session
 
   @MainActor private final class Session {
-    private(set) var renderer = DocumentRenderer()
+    private(set) var renderer = DocumentRenderer(scripts: [CommentsTool.script])
     private var window: QuietWindow?
     let root: URL
     var edits = 0
@@ -435,7 +436,7 @@ final class CommentAccuracyTests: XCTestCase {
 
     func close() { renderer.stop(); window?.contentView = nil; window = nil }
 
-    func rebuild() { close(); renderer = DocumentRenderer(); attach() }
+    func rebuild() { close(); renderer = DocumentRenderer(scripts: [CommentsTool.script]); attach() }
 
     func js(_ body: String, _ arguments: [String: Any] = [:]) async throws -> Any? {
       try await renderer.webView.callAsyncJavaScript(body, arguments: arguments, in: nil, contentWorld: .defaultClient)

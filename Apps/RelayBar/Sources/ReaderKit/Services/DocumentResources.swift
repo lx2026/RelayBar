@@ -112,11 +112,11 @@ public actor DocumentResources: DocumentResourceSource {
   }
   /// One batch stat for remote resources, not one download per refresh.
   public func refresh() async throws -> Bool {
-    try await refresh(commentPath: nil).changed
+    try await refresh(watching: nil).changed
   }
 
-  /// The native comments observer may stat a sibling sidecar. Only page resources enter the byte cache.
-  func refresh(commentPath: String?) async throws -> (changed: Bool, commentStamp: String?) {
+  /// A tool on the page may follow a sibling file, such as a comments sidecar. Only page resources enter the byte cache.
+  func refresh(watching watched: String?) async throws -> (changed: Bool, watchedStamp: String?) {
     let paths = loaded.sorted(), token = generation
     guard !paths.isEmpty else { return (false, nil) }
     var stamps: [String: String] = [:]
@@ -127,7 +127,7 @@ public actor DocumentResources: DocumentResourceSource {
       guard let client else { throw HostError("Remote document access is unavailable.") }
       let prefix = (root == "/" ? "" : root) + "/"
       var requested = paths.map { prefix + $0 }
-      if let commentPath { requested.append(prefix + commentPath) }
+      if let watched { requested.append(prefix + watched) }
       var entries: [HostEntry] = []
       for start in stride(from: 0, to: requested.count, by: PreviewLimits.requests) {
         let batch = Array(requested[start..<min(start + PreviewLimits.requests, requested.count)])
@@ -142,7 +142,7 @@ public actor DocumentResources: DocumentResourceSource {
       cache.removeValue(forKey: path); changed = true
     }
     if changed { listedSince = Date() }
-    return (changed, commentPath.flatMap { stamps[$0] })
+    return (changed, watched.flatMap { stamps[$0] })
   }
   /// Opens `path` below `root` for reading, each component with O_NOFOLLOW and the last with O_NONBLOCK, so a symbolic
   /// link anywhere is refused and a FIFO never blocks; `stamp` then refuses anything but a regular file. Every local

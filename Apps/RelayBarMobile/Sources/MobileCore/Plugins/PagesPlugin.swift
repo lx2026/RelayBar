@@ -22,7 +22,7 @@ extension BuiltInKinds {
   static let pageViewer = FileViewerDefinition(
     id: .page, kinds: ["markdown", "text", "json", "html", "notebook", "table"],
     capabilities: { kind in
-      var capabilities: ViewerCapabilities = [.find, .comments, .sourceToggle]
+      var capabilities: ViewerCapabilities = [.find, .pageTools, .sourceToggle]
       if kind == "markdown" { capabilities.insert(.outline) }
       return capabilities
     },
