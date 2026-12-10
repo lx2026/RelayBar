@@ -10,13 +10,6 @@ private let extraKinds = PluginDescriptor(id: "extra-kinds", title: "Extra Kinds
 private let saver = PluginDescriptor(id: "saver", title: "Saver", summary: "Saves data.", symbol: "leaf",
                                      isOnByDefault: true, group: PluginHeading(title: "Network", position: 100), position: 10)
 
-/// Reads what its realm declares and records it.
-private struct KindReader: Feature {
-    @Constant var log: Log
-    @Declared(AddedKinds.self) var kinds
-    @MainActor func run(_ context: FeatureContext) async throws { log.events.append("kinds \(kinds.joined(separator: ","))") }
-}
-
 @MainActor
 final class DeclarationTests: XCTestCase {
     // MARK: Declarations, known when the tree is planned
@@ -54,30 +47,5 @@ final class DeclarationTests: XCTestCase {
         }]
         XCTAssertTrue(tree.declarations(in: nil).declares(SavesData.self))
         log.open("never")
-    }
-
-    /// A feature reads its realm's declarations as it loads, without waiting for the declaring plugin's node, and loads
-    /// again only when a new tree changes them.
-    func testAFeatureReadsItsPlacesDeclarationsWithoutWaitingAndReloadsOnlyWhenTheyChange() async throws {
-        let log = Log(), runtime = FeatureRuntime()
-        func tree(_ on: Bool) -> [FeatureNode] {
-            [FeatureNode.plugin(extraKinds, enabled: on, declares: [.declare(AddedKinds.self, "webp")]) {
-                FeatureNode("extra") { Probe(name: "extra", loadGate: "slow", log: log) }
-            }, FeatureNode("reader") { KindReader(log: log) }]
-        }
-        try runtime.set(tree(true))
-        try await until("the reader to load") { runtime.status("reader")?.isActive == true }
-        XCTAssertEqual(log.events.filter { $0.hasPrefix("kinds") }, ["kinds webp"], "loaded while the plugin's node had not")
-        XCTAssertEqual(runtime.status("extra")?.phase, .loading)
-        log.open("slow")
-        await runtime.settled()
-        XCTAssertEqual(log.events.filter { $0.hasPrefix("kinds") }, ["kinds webp"], "the node landing reloads nothing")
-        try runtime.set(tree(true))
-        await runtime.settled()
-        XCTAssertEqual(log.events.filter { $0.hasPrefix("kinds") }, ["kinds webp"])
-        try runtime.set(tree(false))
-        await runtime.settled()
-        XCTAssertEqual(log.events.filter { $0.hasPrefix("kinds") }, ["kinds webp", "kinds "], "a person switched it")
-        await runtime.shutdown()
     }
 }

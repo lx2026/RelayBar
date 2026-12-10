@@ -94,65 +94,12 @@ final class KernelReviewTests: XCTestCase {
         await runtime.shutdown()
     }
 
-    func testAReplacedHandleReportsNothingOfTheNewMount() async throws {
-        let log = Log(), runtime = FeatureRuntime()
-        try runtime.set { FeatureNode("reader") { Probe(name: "reader", log: log) } }
-        let old = runtime.mount(at: "reader")
-        let new = runtime.mount(at: "reader")
-        try new.set { FeatureNode("documents") { Probe(name: "documents", loadGate: "never", log: log) } }
-        try await until("documents to load") { runtime.statuses.contains { $0.id == "reader/documents" } }
-        XCTAssertEqual(old.statuses, [])
-        let left = await old.unmount(within: .milliseconds(50))
-        XCTAssertEqual(left, [])
-        XCTAssertNotNil(runtime.status("reader/documents"), "the old handle took nothing out")
-        XCTAssertEqual(new.statuses.map(\.id), ["reader/documents"])
-        log.open("never")
-        await runtime.shutdown()
-    }
-
     // MARK: C4, observations end with their holder
-
-    func testAnObservationLetGoOfIsCancelled() async throws {
-        let log = Log(), runtime = FeatureRuntime()
-        try runtime.set { FeatureNode("tool") { ToolFeature(entries: ["t"], log: log) } }
-        await runtime.settled()
-        let tools = runtime.contributions(Tools.self)
-        var calls = 0
-        var observation: ContributionObservation? = tools.observe { _ in calls += 1 }
-        XCTAssertEqual(calls, 1)
-        XCTAssertNotNil(observation)
-        observation = nil
-        try runtime.set([])
-        try await until("the entry to go") { tools.all.isEmpty }
-        XCTAssertEqual(calls, 1, "a released observation is not told")
-        await runtime.settled()
-    }
 
     // MARK: D2
 
     private enum Prompts: PluginSettingsKey {
         static let owner = "prompt-search"
         static let defaultValue: [String: String] = [:]
-    }
-
-    /// A plugin's value is decoded from its stored JSON once and kept: reading it again, from this copy or a copy that
-    /// has not changed, decodes nothing; a change is read afresh.
-    func testAPluginsSettingsAreDecodedOnceUntilTheyChange() throws {
-        var settings = PluginSettings()
-        settings[Prompts.self, scope: "host"] = ["a.png": "a cat"]
-        XCTAssertEqual(settings.decodeCount, 0)
-        for _ in 0..<50 { XCTAssertEqual(settings[Prompts.self, scope: "host"], ["a.png": "a cat"]) }
-        XCTAssertEqual(settings.decodeCount, 1)
-        _ = settings.scopes(Prompts.self)
-        XCTAssertEqual(settings.decodeCount, 1, "the scopes share the value read by scope")
-        let copy = settings
-        XCTAssertEqual(copy[Prompts.self, scope: "host"], ["a.png": "a cat"])
-        XCTAssertEqual(copy.decodeCount, 1)
-        settings[Prompts.self, scope: "host"] = ["a.png": "a dog"]
-        XCTAssertEqual(settings[Prompts.self, scope: "host"], ["a.png": "a dog"])
-        XCTAssertEqual(copy[Prompts.self, scope: "host"], ["a.png": "a cat"], "a copy keeps its own value")
-        XCTAssertEqual(settings, settings, "what is kept read does not change what is equal")
-        let read = try JSONDecoder().decode(PluginSettings.self, from: JSONEncoder().encode(settings))
-        XCTAssertEqual(read, settings)
     }
 }

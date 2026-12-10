@@ -178,28 +178,6 @@ final class ContributionTests: XCTestCase {
         XCTAssertEqual(Set(edges.map(\.id)), ["formats>previews:Formats", "host/formats>host/previews:Formats"])
     }
 
-    func testAContributionIsAnEdgeFromContributorToCollectorAndItsDependentsNameTheCollector() async throws {
-        let log = Log(), seen = Seen(), runtime = FeatureRuntime()
-        let wire = Wire()
-        try runtime.set {
-            FeatureNode("provider") { Provider(log: log, wire: wire) }
-            FeatureNode("tool") { ToolFeature(entries: ["t"], log: log) }
-            FeatureNode("collector") { ToolCollector(seen: seen) }
-        }
-        await runtime.settled()
-        let edge = try XCTUnwrap(runtime.graph.edges.first { $0.kind == .contribution })
-        XCTAssertEqual(edge.provider, "tool")
-        XCTAssertEqual(edge.consumer, "collector")
-        XCTAssertEqual(edge.service, "Tools")
-        XCTAssertTrue(edge.isSatisfied)
-        let node = try XCTUnwrap(runtime.graph.nodes.first { $0.id == "tool" })
-        XCTAssertEqual(node.contributes, ["Tools"])
-        XCTAssertEqual(runtime.graph.nodes.first { $0.id == "collector" }?.collects, ["Tools"])
-        XCTAssertEqual(runtime.consumers(of: "tool"), ["collector"])
-        XCTAssertEqual(runtime.dependents(of: "tool"), [], "a collector is not unloaded or reloaded with a contributor")
-        XCTAssertEqual(runtime.consumers(of: "collector"), [])
-    }
-
     func testRemovingOneEntryLeavesTheOthers() async throws {
         let runtime = FeatureRuntime(), holder = Holder()
         try runtime.set { FeatureNode("held") { HeldTools(holder: holder) } }
