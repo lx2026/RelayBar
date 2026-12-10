@@ -39,25 +39,4 @@ enum MobileScreenTestPlugins {
   }
 }
 
-/// Draws one layout of the Plugins screen off screen as Settings hosts it, and returns what it drew.
-@MainActor func drawPlugins(
-  _ core: MobileComposition, layout: PluginsLayout, size: NSSize, realmTitle: @escaping (String) -> String,
-  selection: String? = nil
-) -> PluginsDrawing {
-  let drawing = PluginsDrawing()
-  core.composer.selection = selection
-  let host = NSHostingView(
-    rootView: NavigationStack {
-      PluginsWorkspace(composer: core.composer, layout: layout, realmTitle: realmTitle)
-    }
-    .environment(\.pluginHostRealms, core.profiles.value.hosts.map(\.realm))
-    .environment(\.pluginsDrawing, drawing))
-  let window = QuietWindow(size: size)
-  window.contentView = host
-  host.frame = NSRect(origin: .zero, size: size)
-  host.layoutSubtreeIfNeeded()
-  host.display()
-  window.contentView = nil
-  return drawing
-}
 #endif

@@ -292,14 +292,12 @@ public final class PluginComposer: ObservableObject {
     }
 }
 
-/// The states a person is shown, each with its own mark: the runtime's five, and Refused, which the legend still lists
-/// though no feature is refused any more.
-enum PhaseKind: CaseIterable {
+/// The states a person is shown, each with its own mark: the runtime's five.
+public enum PhaseKind: String, CaseIterable, Sendable {
     case running
     case waiting
     case changing
     case failed
-    case refused
     case stuck
 
     var word: String {
@@ -308,7 +306,6 @@ enum PhaseKind: CaseIterable {
         case .waiting: return "Waiting"
         case .changing: return "Changing"
         case .failed: return "Failed"
-        case .refused: return "Refused"
         case .stuck: return "Stuck"
         }
     }

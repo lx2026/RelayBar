@@ -176,8 +176,7 @@ private struct FeatureMapNode: View {
     }
 }
 
-/// The states a feature can be in, each with its mark, as the map and the rows draw them: the runtime's five and
-/// Refused. The caller lays the entries out; `extra` follows them.
+/// The states a feature can be in, each with its mark, as the map and the rows draw them: the runtime's five. The caller lays the entries out; `extra` follows them.
 struct PhaseLegend<Extra: View>: View {
     var markSpacing: CGFloat
     var font: Font

@@ -5,35 +5,6 @@ import SwiftUI
 public extension EnvironmentValues {
     /// Saved hosts include profiles whose runtime realm is currently offline.
     @Entry var pluginHostRealms: [String]? = nil
-    /// Collects what the Plugins screen draws, read at the last step before drawing; set by a test only.
-    @Entry var pluginsDrawing: PluginsDrawing? = nil
-}
-
-/// What the Plugins screen drew: the groups and rows of its list, each recorded as the list draws that row, and, for
-/// each plugin page or inspector, the offers it listed. A test sets one in the environment and compares it with what
-/// the runtime reports.
-@MainActor
-public final class PluginsDrawing {
-    private var drawn: [Int: (title: String, rows: [Int: PluginRow])] = [:]
-    /// The offers listed under Offers, by the ids of the features they were listed for.
-    public private(set) var offers: [[String]: [PluginReport.Offer]] = [:]
-
-    public init() {}
-
-    /// The groups as drawn, in the order the list drew them, each with the rows it drew.
-    public var groups: [PluginRowGroup] {
-        drawn.keys.sorted().compactMap { index in
-            drawn[index].map { group in
-                PluginRowGroup(title: group.title, rows: group.rows.keys.sorted().compactMap { group.rows[$0] })
-            }
-        }
-    }
-
-    func begin() { drawn = [:] }
-    func record(_ row: PluginRow, at index: Int, inGroup group: Int, titled title: String) {
-        drawn[group, default: (title, [:])].rows[index] = row
-    }
-    func record(offers: [PluginReport.Offer], of nodes: [String]) { self.offers[nodes] = offers }
 }
 
 /// The plugins under their groups, one row each: the plugin's tile, title, summary, the hosts whose choice differs, its
@@ -51,11 +22,9 @@ struct PluginsList: View {
     var show: ((PluginDescriptor) -> Void)?
     /// Beside a map: whether the plugin has a feature on the map as shown, so "Show on Map" can show it.
     var isShown: ((PluginDescriptor) -> Bool)?
-    @Environment(\.pluginsDrawing) private var drawing
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        let _ = drawing?.begin()
         if style.isWindow {
             // The Mac window: the heading stays put above the list, and a storage error below it, in sight wherever
             // the list is scrolled.
@@ -102,13 +71,11 @@ struct PluginsList: View {
 
     private var rows: some View {
         VStack(alignment: .leading, spacing: style.groupSpacing) {
-            ForEach(Array(groups.enumerated()), id: \.element.id) { groupIndex, group in
+            ForEach(groups) { group in
                 VStack(alignment: .leading, spacing: style.isWindow ? 2 : 5) {
                     PluginSectionTitle(title: group.title, inset: style.isWindow ? 8 : 14)
                     VStack(spacing: 0) {
                         ForEach(Array(group.rows.enumerated()), id: \.element.id) { index, row in
-                            // Recorded as it is drawn: what a test reads is what the list iterates.
-                            let _ = drawing?.record(row, at: index, inGroup: groupIndex, titled: group.title)
                             if style.cards, index > 0 {
                                 HouseDivider().padding(.leading, 62)
                             }
@@ -296,13 +263,9 @@ struct PluginStatusMark: View {
     let kind: PluginRowStatus.Kind
 
     var body: some View {
-        switch kind {
-        case .running: StatusMark(kind: .running)
-        case .waiting: StatusMark(kind: .waiting)
-        case .changing: StatusMark(kind: .changing)
-        case .failed: StatusMark(kind: .failed)
-        case .stuck: StatusMark(kind: .stuck)
-        case .off:
+        if let phase = kind.phase {
+            StatusMark(kind: phase)
+        } else {
             Capsule().fill(HouseColor.muted).frame(width: 8, height: 1.5)
                 .frame(width: 12, height: 12)
                 .accessibilityHidden(true)

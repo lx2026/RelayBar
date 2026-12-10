@@ -27,6 +27,8 @@ public struct PluginRowStatus: Equatable, Sendable {
     /// Every state a row can show, each drawn with its own mark and word.
     public enum Kind: String, CaseIterable, Sendable {
         case running, waiting, changing, failed, stuck, off
+        /// The state's mark in the legend; nil for Off.
+        var phase: PhaseKind? { PhaseKind(rawValue: rawValue) }
     }
     public let kind: Kind
     /// The word, the host it is on where the app has hosts, and the reason: "Failed on studio · reason".
@@ -53,18 +55,6 @@ public struct PluginRowGroup: Identifiable, Equatable, Sendable {
     public var id: String { title }
     public let title: String
     public let rows: [PluginRow]
-}
-
-extension PluginReport.NodeState.State {
-    var rowKind: PluginRowStatus.Kind {
-        switch self {
-        case .running: .running
-        case .waiting: .waiting
-        case .changing: .changing
-        case .failed: .failed
-        case .stuck: .stuck
-        }
-    }
 }
 
 extension PluginComposer {
@@ -117,7 +107,7 @@ extension PluginComposer {
         } else {
             place = node.container == nil && differ ? " app-wide" : ""
         }
-        return PluginRowStatus(kind: state.state.rowKind,
+        return PluginRowStatus(kind: PluginRowStatus.Kind(rawValue: state.state.rawValue) ?? .failed,
                                text: [state.word + place, state.reason].compactMap { $0 }.joined(separator: " · "),
                                retry: state.canRetry ? node.id : nil,
                                stillInEffect: state.isFailing ? report.stillInEffect : nil,

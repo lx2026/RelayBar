@@ -113,14 +113,10 @@ struct FeatureRelations: View {
     var inspector = false
     var style = InspectorStyle.touch
     var displayID: (String) -> String = { $0 }
-    @Environment(\.pluginsDrawing) private var drawing
 
     var body: some View {
         let needs = composer.needs(of: nodes)
         let offers = composer.offers(of: nodes)
-        let _ = drawing?.record(offers: offers.map { PluginReport.Offer(provider: $0.provider, service: $0.service,
-                                                                        readers: $0.consumers) },
-                                of: nodes.map(\.id))
         if style.isWindow {
             WindowSection(title: "Needs", lines: needs.map { need in
                 WindowLine(name: need.service, detail: need.provider.map { "from \($0)" } ?? "nothing offers this")

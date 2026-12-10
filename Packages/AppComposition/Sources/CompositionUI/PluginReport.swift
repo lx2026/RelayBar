@@ -33,10 +33,9 @@ public struct PluginReport: Equatable, Sendable {
 
     /// One of the plugin's nodes, with the word and reason a person is shown.
     public struct NodeState: Equatable, Sendable {
-        public enum State: String, Sendable { case running, waiting, changing, failed, stuck }
         /// The node's full id.
         public let id: String
-        public let state: State
+        public let state: PhaseKind
         /// "Running", "Waiting", "Changing", "Failed" or "Stuck".
         public let word: String
         /// The phase's own reason.
@@ -150,13 +149,7 @@ extension PluginReport.NodeState {
     init(_ node: FeatureGraph.Node) {
         id = node.id
         word = node.kind.word
-        switch node.kind {
-        case .running: state = .running
-        case .waiting: state = .waiting
-        case .changing: state = .changing
-        case .failed, .refused: state = .failed
-        case .stuck: state = .stuck
-        }
+        state = node.kind
         reason = node.phase.reason
     }
 }

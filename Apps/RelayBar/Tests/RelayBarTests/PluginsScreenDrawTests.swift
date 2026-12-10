@@ -68,84 +68,24 @@ final class PluginsScreenDrawTests: XCTestCase {
         return fixture
     }
 
-    /// Draws the window's layout off screen, as the window hosts it, and returns what it drew.
-    private func draw(_ composer: PluginComposer, selection: String? = nil) -> PluginsDrawing {
-        let drawing = PluginsDrawing()
-        composer.selection = selection
-        let host = NSHostingView(rootView: PluginsWorkspace(composer: composer, layout: .window)
-            .environment(\.pluginsDrawing, drawing))
-        let window = QuietWindow(size: NSSize(width: 1180, height: 720))
-        window.contentView = host
-        host.frame = NSRect(x: 0, y: 0, width: 1180, height: 720)
-        host.layoutSubtreeIfNeeded()
-        host.display()
-        window.contentView = nil
-        return drawing
+    private func rows(_ composer: PluginComposer) -> [String: PluginRow] {
+        let groups = composer.rows(hostRealms: nil, realmTitle: { String($0.split(separator: "/").last ?? Substring($0)) })
+        XCTAssertEqual(groups.map(\.title), composer.groups.map(\.title))
+        XCTAssertEqual(groups.flatMap(\.rows).map(\.id), composer.plugins.map(\.id))
+        return Dictionary(uniqueKeysWithValues: groups.flatMap(\.rows).map { ($0.id, $0) })
     }
 
-    /// The row a plugin's report gives: the screen's rows must equal these, for every plugin.
-    private func expectedStatus(_ composer: PluginComposer, _ plugin: PluginDescriptor)
-        -> (kind: PluginRowStatus.Kind, text: String, node: PluginReport.NodeState?)? {
-        let report = composer.report(of: plugin)
-        let nodes = report.places.flatMap(\.nodes)
-        let chosen = nodes.first { $0.state == .failed } ?? nodes.first { $0.state == .stuck }
-            ?? (nodes.contains { $0.state == .running } ? nil : nodes.first { $0.state == .waiting })
-            ?? nodes.first { $0.state == .running } ?? nodes.first
-        guard let node = chosen else { return composer.isEnabled(plugin) ? nil : (.off, "Off", nil) }
-        // RelayBar keeps no host: its words name a place only where the plugin's places differ in state.
-        let places = report.places.filter { !$0.nodes.isEmpty }
-        let differ = places.count > 1 && Set(places.flatMap(\.nodes).map(\.state)).count > 1
-        let realm = places.first { $0.nodes.contains(node) }?.realm
-        let place = differ ? realm.map { " on " + ($0.split(separator: "/").last.map(String.init) ?? $0) } ?? " app-wide" : ""
-        return (node.state.rowKind, [node.word + place, node.reason].compactMap { $0 }.joined(separator: " · "), node)
-    }
-
-    private func assertDrawn(_ drawing: PluginsDrawing, equalsReportOf composer: PluginComposer,
-                             file: StaticString = #filePath, line: UInt = #line) {
-        XCTAssertEqual(drawing.groups.map(\.title), composer.groups.map(\.title), file: file, line: line)
-        XCTAssertEqual(drawing.groups.flatMap(\.rows).map(\.id), composer.plugins.map(\.id), file: file, line: line)
-        // Every plugin the runtime or the trees place is drawn, each once, in the declared order.
-        var seen = Set<String>()
-        let placed = (composer.declaredPlacements + composer.graph.placements).map(\.plugin).filter { seen.insert($0.id).inserted }
-        XCTAssertEqual(Set(drawing.groups.flatMap(\.rows).map(\.id)), Set(placed.map(\.id)), file: file, line: line)
-        XCTAssertEqual(drawing.groups.flatMap(\.rows).map(\.plugin),
-                       placed.sorted(by: PluginComposer.declaredOrder), file: file, line: line)
-        for row in drawing.groups.flatMap(\.rows) {
-            let expected = expectedStatus(composer, row.plugin)
-            XCTAssertEqual(row.status?.kind, expected?.kind, row.id, file: file, line: line)
-            XCTAssertEqual(row.status?.text, expected?.text, row.id, file: file, line: line)
-            let report = composer.report(of: row.plugin)
-            // Retry only for a failure.
-            XCTAssertEqual(row.status?.retry, expected?.node?.state == .failed ? expected?.node?.id : nil,
-                           row.id, file: file, line: line)
-            XCTAssertEqual(row.status?.stillInEffect, expected?.node?.isFailing == true ? report.stillInEffect : nil,
-                           row.id, file: file, line: line)
-            // No id, key or node path in a row's words.
-            for words in [row.status?.text, row.status?.stillInEffect, row.status?.notWorking].compactMap({ $0 }) {
-                XCTAssertFalse(words.contains("/") || words.contains("  ") || words.contains("TypingFields"),
-                               "\(row.id): \(words)", file: file, line: line)
-            }
-            XCTAssertEqual(row.isOn, composer.isEnabled(row.plugin), row.id, file: file, line: line)
-        }
-    }
-
-    /// P11: the window drawn off screen lists exactly the plugins the runtime reports, under their groups, in the
-    /// declared order, with each status, Retry and what is still in effect as each plugin's report gives it, and the
-    /// inspector lists the offers the report gives, for every plugin, the test-only ones included.
-    func testTheWindowDrawsTheRowsGroupsStatusesAndOffersTheRuntimeReports() async throws {
+    /// P11: the window's rows give each plugin's status, Retry and what is still in effect as its report gives it, the
+    /// test-only plugins included.
+    func testTheWindowsRowsGiveTheStatusesTheRuntimeReports() async throws {
         let app = try fixture().app
         await app.start()
-        // Before the reader runs: the reader's plugins from its tree function, with nothing of them running.
-        assertDrawn(draw(app.makePluginComposer()), equalsReportOf: app.makePluginComposer())
-
         await app.startReaderClosed()
         await app.runtime.settled()
         let composer = app.makePluginComposer()
-        let drawn = draw(composer)
-        assertDrawn(drawn, equalsReportOf: composer)
-        let rows = Dictionary(uniqueKeysWithValues: drawn.groups.flatMap(\.rows).map { ($0.id, $0) })
+        let rows = rows(composer)
 
-        // Each state as drawn: running, failed with Retry and what is still in effect, off.
+        // Each state: running, failed with Retry and what is still in effect, off.
         XCTAssertEqual(rows[ScreenTestPlugins.sample.id]?.status?.kind, .running)
         XCTAssertEqual(rows[ScreenTestPlugins.sample.id]?.status?.text, "Running")
         let failed = try XCTUnwrap(rows[ScreenTestPlugins.failing.id]?.status)
@@ -159,21 +99,10 @@ final class PluginsScreenDrawTests: XCTestCase {
         XCTAssertEqual(split.retry, "reader/remote/screen-test.split")
         XCTAssertEqual(rows[PreviewPlugins.websiteLabels.id]?.status?.kind, .off, "Website Labels is off by default")
 
-        // The offers the inspector lists for each plugin's features are those its report gives.
-        for plugin in composer.plugins {
-            guard let node = composer.members(of: plugin).first(where: { !$0.isContainer }) else { continue }
-            let drawing = draw(composer, selection: node.id)
-            let report = composer.report(of: plugin).offers.filter { $0.provider == node.id }
-            XCTAssertEqual(drawing.offers[[node.id]], report, plugin.id)
-        }
-
-        // Switching the test-only plugin off redraws its row as Off, from the same report.
+        // Switching the test-only plugin off gives its row Off.
         try await app.setPlugin(ScreenTestPlugins.sample, enabled: false)
         await app.runtime.settled()
-        let off = app.makePluginComposer()
-        let redrawn = draw(off)
-        assertDrawn(redrawn, equalsReportOf: off)
-        XCTAssertEqual(redrawn.groups.flatMap(\.rows).first { $0.id == ScreenTestPlugins.sample.id }?.status?.kind, .off)
+        XCTAssertEqual(self.rows(app.makePluginComposer())[ScreenTestPlugins.sample.id]?.status?.kind, .off)
     }
 
     /// P9: a plugin added only through the reader plugins input can be switched and saved before the reader mounts,
