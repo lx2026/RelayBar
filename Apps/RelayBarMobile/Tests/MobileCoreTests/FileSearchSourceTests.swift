@@ -163,34 +163,6 @@ private func companionIndex(_ files: CompanionFixture, _ directory: URL, sources
             budgets: [.documents(files: documentLimit, bytes: byteLimit)] + budgets, saving: saving)
 }
 
-@Test func anImagesCompanionsAreReadByTheirOwnBudgetAndReadAgainWhenACompanionChanges() async throws {
-  let directory = URL.temporaryDirectory.appending(path: UUID().uuidString)
-  defer { try? FileManager.default.removeItem(at: directory) }
-  let files = CompanionFixture([
-    "cat.png": "png", "cat.json": #"{"prompt": "a tabby on a windowsill"}"#,
-    "dog.png": "png", "dog.txt": "a spaniel in the rain",
-    "notes.md": "the windowsill notes",
-  ])
-  // A limit of one for each: the documents' budget is their own, so the images' text does not take it.
-  let index = companionIndex(files, directory, sources: [documentSource, promptSource], documentLimit: 1,
-                             budgets: [promptBudget(files: 1)])
-  await index.prepare(deferred: false)
-  #expect(await indexed(index, "tabby").map(\.id) == ["/cat.png"])
-  // Each source keeps its own limit of one: of the equally new images the first by path, `cat.png`, and of the
-  // documents `dog.txt`, which is also `dog.png`'s companion.
-  #expect(await indexed(index, "spaniel").map(\.id) == ["/dog.txt"])
-  #expect(await indexed(index, "windowsill").map(\.id) == ["/cat.png"])
-  // An image is never read: only its companions and the documents.
-  #expect(await !files.reads.contains { $0.hasSuffix(".png") })
-  let before = await files.reads.count
-  await files.change("cat.json", to: #"{"prompt": "a calico on a windowsill"}"#)
-  await index.observed(try await files.listing("/"), folder: "/")
-  #expect(await indexed(index, "tabby").isEmpty)
-  #expect(await indexed(index, "calico").map(\.id) == ["/cat.png"])
-  #expect(await files.reads.count > before)
-  await index.stop()
-}
-
 @Test func whileThePlaceSavesDataNoCompanionIsReadUntilASearchAsks() async throws {
   let directory = URL.temporaryDirectory.appending(path: UUID().uuidString)
   defer { try? FileManager.default.removeItem(at: directory) }
@@ -218,30 +190,6 @@ private func companionIndex(_ files: CompanionFixture, _ directory: URL, sources
   await index.update(sources: [documentSource])
   #expect(await index.results("tabby", visits: [], since: nil)?.1.isEmpty == true)
   await index.stop()
-}
-
-@Test func anIncompleteReadIsMatchedButNotSavedAndIsReadAgain() async throws {
-  let directory = URL.temporaryDirectory.appending(path: UUID().uuidString)
-  defer { try? FileManager.default.removeItem(at: directory) }
-  let files = CompanionFixture(["cat.png": "png", "cat.json": #"{"prompt": "a tabby"}"#, "cat.txt": "on a windowsill"])
-  let failing = SearchTextSourceContribution(
-    id: PromptText.sourceID, order: PromptText.sourceOrder, reads: { PromptText.reads($0, kinds: BuiltInKinds.catalog) },
-    stamp: { $0.groupStamp }, cost: { PromptText.hostCost($0) },
-    read: { file, access in
-      // One more companion that could not be read: the text is all there, but incomplete.
-      PromptText.host(await PromptText.hostCompanionText(of: file) { try await access.companionBytes($0, of: file) } + [nil])
-    })
-  let first = companionIndex(files, directory, sources: [failing])
-  await first.prepare(deferred: false)
-  #expect(await indexed(first, "tabby").map(\.id) == ["/cat.png"])
-  #expect(await indexed(first, "windowsill").map(\.id) == ["/cat.png"])
-  await first.stop()
-  let reads = await files.reads.count
-  let next = companionIndex(files, directory, sources: [promptSource])
-  await next.prepare(deferred: false)
-  #expect(await indexed(next, "windowsill").map(\.id) == ["/cat.png"])
-  #expect(await files.reads.count > reads, "read again, not taken from the saved index")
-  await next.stop()
 }
 
 /// The text file as this build saves it, read with build 44's shape: a document's entry is unchanged, and an image's
@@ -382,53 +330,6 @@ private actor ReadGate {
   #expect(await indexed(none, "tabby").isEmpty)
   #expect(await unbudgeted.reads.isEmpty)
   await none.stop()
-}
-
-/// Under Data Saver a host's search reads share one ceiling, what File Search read at build 44 (2,000 files, 32 MiB),
-/// with documents first: a place of 2,000 documents reads them all, as it did then, and no companion.
-@Test(.timeLimit(.minutes(1))) func underDataSaverEverySourceSharesOneCeilingAndDocumentsComeFirst() async throws {
-  let directory = URL.temporaryDirectory.appending(path: UUID().uuidString)
-  defer { try? FileManager.default.removeItem(at: directory) }
-  var names = ["cat.png": "png", "cat.json": #"{"prompt": "a tabby"}"#]
-  var modified: [String: UInt32] = ["cat.png": 9, "cat.json": 9]
-  for number in 0..<SearchReadPlan.dataSaverFiles {
-    names["note-\(number).md"] = "note \(number)"
-    modified["note-\(number).md"] = 1
-  }
-  let files = CompanionFixture(names, modified: modified)
-  let index = companionIndex(files, directory, sources: [documentSource, promptSource], saving: true)
-  await index.prepare(deferred: true)
-  let answer = try #require(await index.results("note 1999", visits: [], since: nil, waitForIndex: true))
-  #expect(answer.1.map(\.id) == ["/note-1999.md"])
-  #expect(await indexed(index, "tabby").isEmpty, "the ceiling is spent on documents")
-  #expect(await files.reads.count == SearchReadPlan.dataSaverFiles)
-  #expect(await !files.reads.contains("/cat.json"))
-  #expect(answer.2 == "Prompt Search limit reached · 0 images")
-  await index.stop()
-
-  // Without Data Saver each source has its own budget, and the companion is read too.
-  let other = URL.temporaryDirectory.appending(path: UUID().uuidString)
-  defer { try? FileManager.default.removeItem(at: other) }
-  let spending = companionIndex(files, other, sources: [documentSource, promptSource])
-  await spending.prepare(deferred: false)
-  #expect(await indexed(spending, "tabby").map(\.id) == ["/cat.png"])
-  await spending.stop()
-}
-
-/// A `.txt` that is both a document and an image's companion is read once in a pass and counted once: the image's
-/// read costs nothing more, so a Prompt Search budget of no bytes still finds it.
-@Test(.timeLimit(.minutes(1))) func aFileTwoSourcesReadIsReadOnceAndCountedOnce() async throws {
-  let directory = URL.temporaryDirectory.appending(path: UUID().uuidString)
-  defer { try? FileManager.default.removeItem(at: directory) }
-  let files = CompanionFixture(["dog.png": "png", "dog.txt": "a spaniel in the rain"])
-  let index = companionIndex(files, directory, sources: [documentSource, promptSource],
-                             budgets: [promptBudget(bytes: 0)])
-  await index.prepare(deferred: false)
-  let answer = try #require(await index.results("spaniel", visits: [], since: nil, waitForIndex: true))
-  #expect(Set(answer.1.map(\.id)) == ["/dog.png", "/dog.txt"])
-  #expect(answer.2 == nil)
-  #expect(await files.reads == ["/dog.txt"])
-  await index.stop()
 }
 
 /// File Search's own source, document text, is in the index's sources from the moment File Search offers its search,

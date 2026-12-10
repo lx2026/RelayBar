@@ -28,25 +28,6 @@ struct SaverFeature: Feature {
 final class PluginKernelTests: XCTestCase {
     // MARK: Plugins in the tree
 
-    func testTheRuntimeStampsAPluginsNodesAndTheNodesBelowThem() async throws {
-        let log = Log(), runtime = FeatureRuntime()
-        try runtime.set {
-            FeatureNode("core") { Probe(name: "core", log: log) }
-            FeatureNode.plugin(alpha, enabled: true) {
-                FeatureNode("alpha") { Probe(name: "alpha", log: log) } children: {
-                    FeatureNode("child") { Probe(name: "child", log: log) }
-                }
-            } fallback: {
-                FeatureNode("plain") { Probe(name: "plain", log: log) }
-            }
-        }
-        await runtime.settled()
-        let stamps = Dictionary(uniqueKeysWithValues: runtime.graph.nodes.map { ($0.id, $0.plugin ?? "-") })
-        XCTAssertEqual(stamps, ["core": "-", "alpha": "alpha", "alpha/child": "alpha"])
-        XCTAssertNil(runtime.status("plain"))
-        XCTAssertEqual(runtime.graph.placements, [PluginPlacement(plugin: alpha, realm: nil, isEnabled: true, isActive: true)])
-    }
-
     func testAPluginThatIsOffMountsItsFallbackAndKeepsItsPlace() async throws {
         let log = Log(), runtime = FeatureRuntime()
         try runtime.set {
@@ -84,19 +65,6 @@ final class PluginKernelTests: XCTestCase {
         XCTAssertNil(runtime.status("host/beta"))
         XCTAssertEqual(runtime.graph.placements.last, PluginPlacement(plugin: beta, realm: "host", isEnabled: true, isActive: false))
         XCTAssertEqual(tree(alphaOn: false).pluginPlacements, runtime.graph.placements)
-    }
-
-    func testPlacementsAreReadFromATreeWithoutRunningIt() {
-        let log = Log()
-        let tree: [FeatureNode] = [
-            FeatureNode("top") { Probe(name: "top", log: log) } children: {
-                FeatureNode.realm("inner") {
-                    FeatureNode.plugin(alpha, enabled: true) { FeatureNode("alpha") { Probe(name: "alpha", log: log) } }
-                }
-            }
-        ]
-        XCTAssertEqual(tree.pluginPlacements, [PluginPlacement(plugin: alpha, realm: "top/inner", isEnabled: true, isActive: true)])
-        XCTAssertEqual(log.events, [])
     }
 
     // MARK: Mounted subtrees

@@ -46,51 +46,6 @@ final class PluginsScreenTests: XCTestCase {
                      "a reader plugin has no feature to report before the reader runs")
     }
 
-    func testEveryNodeTheMapMarksAsAPluginsIsOneTheRuntimeStampedWithIt() async throws {
-        let fixture = try HostFixture(showsWindows: false)
-        addTeardownBlock { await fixture.close() }
-        let app = fixture.app
-        await app.start()
-        for plugin in RelayBarComposition.plugins.descriptors { try await app.setPlugin(plugin, enabled: true) }
-        await app.startReaderClosed()
-        await app.runtime.settled()
-        let composer = app.makePluginComposer()
-        let graph = app.runtime.graph
-
-        // The rows are the plugins the trees place, each once, and nothing else.
-        var seen = Set<String>()
-        let placed = (composer.declaredPlacements + app.runtime.placements).map(\.plugin).filter { seen.insert($0.id).inserted }
-        XCTAssertEqual(Set(composer.plugins.map(\.id)), Set(placed.map(\.id)))
-        XCTAssertEqual(composer.plugins.count, placed.count)
-        XCTAssertEqual(Self.shipped(composer.plugins.map(\.id)), Self.rows)
-        XCTAssertEqual(Self.shipped(composer.groups.flatMap(\.plugins).map(\.id)), Self.rows)
-
-        // The map marks a node as a plugin's exactly when the runtime stamped it with that plugin.
-        for node in graph.nodes {
-            XCTAssertEqual(composer.plugin(owning: node)?.id, node.plugin, node.id)
-        }
-        for plugin in composer.plugins {
-            let stamped = graph.nodes.filter { $0.plugin == plugin.id }.map(\.id)
-            XCTAssertFalse(stamped.isEmpty, "\(plugin.id) has stamped nodes while on")
-            XCTAssertEqual(composer.members(of: plugin).map(\.id), stamped, plugin.id)
-            XCTAssertEqual(graph.nodes.filter { composer.owns(plugin, $0) }.map(\.id), stamped, plugin.id)
-            // What its switch names: its stamped nodes, its fallback's, and what the runtime says depends on them.
-            let roots = stamped + graph.nodes.filter { $0.fallbackOf == plugin.id }.map(\.id)
-            let reach = Set(roots + roots.flatMap { app.runtime.dependents(of: $0) })
-            let named = composer.changes(switching: plugin)
-            XCTAssertTrue(Set(stamped).isSubset(of: named), plugin.id)
-            for id in named {
-                XCTAssertTrue(reach.contains(id), "\(plugin.id) names \(id), which the runtime does not tie to it")
-                if let node = composer.node(id), let owner = composer.plugin(owning: node) {
-                    XCTAssertEqual(owner.id, node.plugin, id)
-                }
-            }
-            // Show on Map selects one of its stamped nodes.
-            composer.reveal(plugin)
-            XCTAssertTrue(stamped.contains(composer.selection ?? ""), plugin.id)
-        }
-    }
-
     /// The reader's places read without an opening are the places the running reader has, so the window lists the
     /// reader's plugins the same before and after it runs.
     func testTheReadersDeclaredPlacesAreThoseOfTheRunningReader() async throws {

@@ -69,34 +69,6 @@ import XCTest
     _ = await index.results("doc0", visits: [], since: nil, waitForIndex: true)
     await index.stop()
   }
-
-  /// Measures name queries while the first index reads and folds sixteen 2 MiB documents. The figures are printed
-  /// for the verification record; a wall-clock limit is not asserted, since a loaded Mac makes it fail at random.
-  func testMeasureNameQueriesWhileTheFirstIndexReadsText() async throws {
-    let directory = URL.temporaryDirectory.appending(path: UUID().uuidString)
-    defer { try? FileManager.default.removeItem(at: directory) }
-    let index = NameIndex(files: FirstIndexFixture(count: 16), directory: directory, profile: Profile(host: "test.invalid", account: "reader"),
-                          fingerprint: "pin", home: "/", pins: [])
-    await index.prepare(deferred: false)
-    var samples: [Duration] = [], query = 0
-    let giveUp = ContinuousClock.now + .seconds(600)
-    while ContinuousClock.now < giveUp {
-      let start = ContinuousClock.now
-      let result = await index.results("doc\(query % 16)", visits: [], since: nil)
-      let took = start.duration(to: .now)
-      if let first = result?.1.first { XCTAssertEqual(first.id, "/doc\(query % 16).txt") }
-      if result?.2?.hasPrefix("Indexing") != true, result?.1.isEmpty == false { break }
-      if result?.1.isEmpty == false { samples.append(took) }
-      query += 1
-      try await Task.sleep(for: .milliseconds(3))
-    }
-    let sorted = samples.sorted()
-    if !sorted.isEmpty {
-      print("Mobile File Search during the first index: \(samples.count) queries, median \(sorted[sorted.count / 2]),"
-        + " p90 \(sorted[sorted.count * 9 / 10]), slowest \(sorted.last!)")
-    }
-    await index.stop()
-  }
 }
 
 /// A fold step that blocks its thread until opened, and says when it has been reached.

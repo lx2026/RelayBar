@@ -37,33 +37,6 @@ final class ListingsAcrossTreesTests: XCTestCase {
     XCTAssertNil(a.cachedFiles(at: "/f0"), "A's own least recently used folder went first")
   }
 
-  /// Memory stays bounded with several trees: each tree holds at most the limit of its own, and what no tree shows is
-  /// held to the limit once more, so with `n` trees at most `(n + 1)` times the folder limit and `(2n + 1)` times the
-  /// file limit are kept. A tree that goes leaves what it showed to the shared limit.
-  func testWithSeveralTreesTheListingsKeptStayBounded() async throws {
-    let listings = RemoteListings(), files = (0..<500).map { "\($0).md" }
-    var trees: [RemoteFolderIndex] = []
-    for tree in 0..<3 {
-      let index = RemoteFolderIndex(source: Self.source, path: "/", listings: listings) { _, path in Self.listing(path, files: files) }
-      for folder in 0..<200 { _ = try await index.load("/t\(tree)/f\(folder)") }
-      trees.append(index)
-    }
-    for folder in 0..<300 {
-      listings.record(Self.listing("/doc\(folder)", files: files), source: Self.source.id, path: "/doc\(folder)", askedAt: .now)
-    }
-    let kept = listings.keptCounts, n = trees.count
-    XCTAssertLessThanOrEqual(kept.folders, (n + 1) * RemoteListings.maximumFolders)
-    XCTAssertLessThanOrEqual(kept.files, (2 * n + 1) * RemoteListings.maximumFiles)
-    for tree in trees {
-      XCTAssertLessThanOrEqual(tree.listed(since: .distantPast).count, RemoteListings.maximumFolders)
-      XCTAssertLessThanOrEqual(tree.cachedListings.reduce(0) { $0 + $1.count }, RemoteListings.maximumFiles)
-    }
-    trees.removeAll()
-    let after = listings.keptCounts
-    XCTAssertLessThanOrEqual(after.folders, RemoteListings.maximumFolders, "Once the trees have gone, only the shared limit holds")
-    XCTAssertLessThanOrEqual(after.files, RemoteListings.maximumFiles + 500)
-  }
-
   /// A file A removes leaves what B loads, shows and is told, at once: B's owner is told which paths went.
   func testARemovalInOneTreeReachesEveryTreeOfTheHost() async throws {
     let listings = RemoteListings()

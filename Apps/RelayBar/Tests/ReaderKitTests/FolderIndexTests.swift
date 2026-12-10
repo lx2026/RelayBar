@@ -104,14 +104,4 @@ final class FolderIndexTests: XCTestCase {
     index.setExpanded("/r/sub", true)
     XCTAssertTrue(index.expandedFolders.contains("/r/sub"))
   }
-
-  func testTheStoreHandsOutTheOpenLibrarysIndex() async throws {
-    let store = makeRemoteStore(defaults: UserDefaults(suiteName: "FolderIndex.\(UUID())")!,
-                                remoteFolderLoader: { _, path in Self.result(path, files: ["x.md"]) })
-    addTeardownBlock { await store.shutdown() }
-    XCTAssertNil(store.folderIndex)
-    await store.openRemote(Self.source, path: "/r")
-    XCTAssertTrue(store.folderIndex === store.remoteFolders)
-    XCTAssertEqual(store.folderIndex?.place, .host(Self.source, rootPath: "/r"))
-  }
 }

@@ -67,7 +67,7 @@ final class DocumentFindTests: XCTestCase {
           in: nil, contentWorld: .defaultClient)
         try await waitUntil { renderer.pageTyping.isTyping }
       }
-      let event = try XCTUnwrap(GoldenSurfaces.keyEvent(3, .shift))
+      let event = try XCTUnwrap(TreeKeys.keyEvent(3, .shift))
       _ = keys.handle(event, in: window)
       defer { renderer.find.close() }
       return renderer.find.isOpen

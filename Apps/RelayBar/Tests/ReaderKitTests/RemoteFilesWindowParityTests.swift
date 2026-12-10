@@ -342,14 +342,14 @@ extension RemoteFilesWindowParityTests {
     window.orderInOffscreen()
     defer { window.orderOut(nil); window.contentView = nil }
     view.layoutSubtreeIfNeeded()
-    let outline = try XCTUnwrap(GoldenSurfaces.outline(in: view))
+    let outline = try XCTUnwrap(TreeKeys.outline(in: view))
     let tree = try XCTUnwrap(outline.dataSource as? FileTree.Coordinator)
     tree.update(store)
     func press(_ code: UInt16, _ modifiers: NSEvent.ModifierFlags, on name: String) async throws {
-      let row = try XCTUnwrap(GoldenSurfaces.rowIndex(name, in: outline), name)
+      let row = try XCTUnwrap(TreeKeys.rowIndex(name, in: outline), name)
       outline.selectRowIndexes([row], byExtendingSelection: false)
-      outline.keyDown(with: try XCTUnwrap(GoldenSurfaces.keyEvent(code, modifiers)))
-      try await GoldenSurfaces.settle(store)
+      outline.keyDown(with: try XCTUnwrap(TreeKeys.keyEvent(code, modifiers)))
+      try await TreeKeys.settle(store)
     }
     let binary = try XCTUnwrap(store.visiblePhotos.first { $0.name == "data.bin" })
     XCTAssertTrue(store.hasNoPreview(binary))
@@ -363,14 +363,14 @@ extension RemoteFilesWindowParityTests {
     try await waitUntil { store.remoteFolders?.expanded.contains("/photos/sub") == true }
     try await press(125, [], on: "sub")
     XCTAssertEqual(asked, [], "↓ alone moves, as before")
-    XCTAssertEqual(outline.selectedRow, try XCTUnwrap(GoldenSurfaces.rowIndex("sub", in: outline)) + 1)
+    XCTAssertEqual(outline.selectedRow, try XCTUnwrap(TreeKeys.rowIndex("sub", in: outline)) + 1)
     // A double click, as the tree's own handler takes it.
     let clicked = ClickedOutline()
     let row = FileTree.Coordinator.Node(path: binary.relativePath, name: binary.name)
     row.file = binary
     clicked.node = row
     tree.doubleClicked(clicked)
-    try await GoldenSurfaces.settle(store)
+    try await TreeKeys.settle(store)
     XCTAssertEqual(asked, ["data.bin"], "a file with nothing to show offers Export Exact Copy…")
   }
 

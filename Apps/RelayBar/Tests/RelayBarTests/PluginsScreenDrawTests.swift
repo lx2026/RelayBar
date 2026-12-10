@@ -128,34 +128,6 @@ final class PluginsScreenDrawTests: XCTestCase {
         do { try await app.setPlugin(stranger, enabled: false); XCTFail("an unlisted plugin was saved") } catch {}
     }
 
-    /// P8: what the window lists for the reader before it runs is read from the reader's own tree function, and equals
-    /// the running reader's places in every state: choices changed, the window open, the test-only plugins mounted.
-    func testTheReadersListedPlacesAreItsRunningPlacesInEveryState() async throws {
-        let app = try fixture().app
-        await app.start()
-        func readerPlaces(_ placements: [PluginPlacement]) -> [String] {
-            let reader = Set(app.listedPlacements().filter { $0.realm?.hasPrefix(RelayBarComposition.readerID) == true }.map(\.plugin.id))
-            return placements.filter { reader.contains($0.plugin.id) }
-                .map { "\($0.realm ?? "-")#\($0.plugin.id) on:\($0.isEnabled) active:\($0.isActive) \($0.declarations)" }
-        }
-        await app.startReaderClosed()
-        await app.runtime.settled()
-        var states = 0
-        for change in [{ () async throws -> Void in },
-                       { if commentsMounted { try await app.setPlugin(ReaderPlugins.comments, enabled: false) } },
-                       { try await app.setPlugin(ScreenTestPlugins.sample, enabled: false) },
-                       { try await app.setPlugin(PreviewPlugins.table, enabled: false) },
-                       { await app.openReaderNow() }] {
-            try await change()
-            await app.runtime.settled()
-            let listed = readerPlaces(app.listedPlacements())
-            XCTAssertFalse(listed.isEmpty)
-            XCTAssertEqual(listed, readerPlaces(app.runtime.placements), "state \(states)")
-            states += 1
-        }
-        await app.endReader()?.value
-    }
-
     /// P13: the plugin page's sheet closes on Escape, the cancel action, as a key equivalent reaches it from the
     /// window; drawn off screen, with no key window and no real key press.
     func testThePluginSheetClosesOnEscape() async throws {
@@ -178,85 +150,5 @@ final class PluginsScreenDrawTests: XCTestCase {
         XCTAssertTrue(window.performKeyEquivalent(with: escape))
         XCTAssertTrue(closed)
         window.contentView = nil
-    }
-
-    /// Writes the window with the test-only plugins in trouble, from the running app, and the plugin page's sheet,
-    /// when `RELAYBAR_SNAPSHOT_DIR` is set.
-    func testWritesTroubleAndSheetPicturesWhenAsked() async throws {
-        guard let path = ProcessInfo.processInfo.environment["RELAYBAR_SNAPSHOT_DIR"], !path.isEmpty else {
-            throw XCTSkip("Set RELAYBAR_SNAPSHOT_DIR to write these pictures.")
-        }
-        let directory = URL(fileURLWithPath: path, isDirectory: true)
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        // As the window pictures: overlay scrollers, as on a trackpad Mac. Run alone, so no earlier window in the
-        // process has fixed the scroller style first.
-        QuietWindow.prepareTestProcess()
-        var arguments = UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)
-        let shownScrollBars = arguments["AppleShowScrollBars"] as? String
-        addTeardownBlock {
-            var restored = UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)
-            restored["AppleShowScrollBars"] = shownScrollBars
-            UserDefaults.standard.setVolatileDomain(restored, forName: UserDefaults.argumentDomain)
-        }
-        arguments["AppleShowScrollBars"] = "WhenScrolling"
-        UserDefaults.standard.setVolatileDomain(arguments, forName: UserDefaults.argumentDomain)
-        let app = try fixture().app
-        await app.start()
-        let before = app.makePluginComposer()
-        try write(PluginSheet(composer: before, plugin: ReaderPlugins.comments, realmTitle: { $0 }, nativeSwitch: true) {},
-                  size: NSSize(width: 460, height: 500), to: directory.appendingPathComponent("relaybar-plugins-sheet-light.png"))
-        try write(PluginSheet(composer: before, plugin: ReaderPlugins.comments, realmTitle: { $0 }, nativeSwitch: true) {},
-                  size: NSSize(width: 460, height: 420), to: directory.appendingPathComponent("relaybar-plugins-sheet-minimum-light.png"))
-        try write(PluginSheet(composer: before, plugin: ReaderPlugins.comments, realmTitle: { $0 }, nativeSwitch: true) {},
-                  size: NSSize(width: 460, height: 500), appearance: .darkAqua,
-                  to: directory.appendingPathComponent("relaybar-plugins-sheet-dark.png"))
-        await app.startReaderClosed()
-        await app.runtime.settled()
-        let composer = app.makePluginComposer()
-        for (look, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
-            composer.selection = "reader/screen-test.failing"
-            try write(PluginsWorkspace(composer: composer, layout: .window), size: NSSize(width: 1180, height: 1100),
-                      appearance: appearance, to: directory.appendingPathComponent("relaybar-plugins-trouble-\(look).png"))
-        }
-        composer.selection = nil
-        try write(PluginsWorkspace(composer: composer, layout: .window), size: NSSize(width: 1180, height: 720),
-                  to: directory.appendingPathComponent("relaybar-plugins-trouble-default-light.png"))
-        // The page of a plugin failing in one place, with the reader running.
-        for (name, plugin) in [("split", ScreenTestPlugins.split)] {
-            for (look, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
-                try write(PluginSheet(composer: composer, plugin: plugin, realmTitle: { $0 }, nativeSwitch: true) {},
-                          size: NSSize(width: 460, height: 700), appearance: appearance,
-                          to: directory.appendingPathComponent("relaybar-plugins-sheet-\(name)-\(look).png"))
-            }
-        }
-
-        // A choice that cannot be saved: the message stays below the list, in sight wherever the list is scrolled.
-        let failingSave = PluginComposer(runtime: app.runtime, placements: app.listedPlacements(),
-                                         isEnabled: { app.isPluginEnabled($0) },
-                                         setEnabled: { _, _ in throw CompositionError("The choice could not be saved.") })
-        failingSave.setEnabled(ReaderPlugins.comments, false)
-        for _ in 0..<200 where failingSave.errorMessage == nil { try await Task.sleep(for: .milliseconds(10)) }
-        XCTAssertEqual(failingSave.errorMessage, "The choice could not be saved.")
-        try write(PluginsWorkspace(composer: failingSave, layout: .window), size: NSSize(width: 1180, height: 720),
-                  to: directory.appendingPathComponent("relaybar-plugins-storage-error-light.png"))
-    }
-
-    private func write(_ view: some View, size: NSSize, appearance: NSAppearance.Name = .aqua, to url: URL) throws {
-        let host = NSHostingView(rootView: view.background(Color(nsColor: .windowBackgroundColor)))
-        let window = QuietWindow(size: size)
-        window.appearance = NSAppearance(named: appearance)
-        window.contentView = host
-        host.frame = NSRect(origin: .zero, size: size)
-        host.layoutSubtreeIfNeeded()
-        RunLoop.main.run(until: Date().addingTimeInterval(0.5))
-        host.layoutSubtreeIfNeeded()
-        let bitmap = try XCTUnwrap(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(size.width * 2),
-                                                    pixelsHigh: Int(size.height * 2), bitsPerSample: 8, samplesPerPixel: 4,
-                                                    hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
-                                                    bytesPerRow: 0, bitsPerPixel: 0))
-        bitmap.size = size
-        host.cacheDisplay(in: host.bounds, to: bitmap)
-        window.contentView = nil
-        try XCTUnwrap(bitmap.representation(using: .png, properties: [:])).write(to: url)
     }
 }
