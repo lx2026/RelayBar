@@ -136,10 +136,14 @@ struct RemoveHostConfirmation: View {
   }
 }
 
-private struct SceneScreen: View {
+/// One window of the app: each has its own workspace and its own questions, whichever host it shows.
+struct SceneScreen: View {
   let core: MobileComposition
   @ObservedObject var profiles: PreferenceStore<Preferences>
   @ObservedObject var states: HostStates
+  /// Told the questions of each workspace the window shows, as it appears: for a check that two windows never share
+  /// them. Nil in the app.
+  var showsWorkspace: ((ActionQuestions) -> Void)? = nil
   @Environment(\.scenePhase) var phase
   @State private var scene = UUID()
   /// The questions this window's workspace asks, its own whichever host it shows.
@@ -161,7 +165,7 @@ private struct SceneScreen: View {
     VStack(spacing: 0) {
       if !message.isEmpty { Text(message).mobileFont(13).foregroundStyle(HouseColor.failure) }
       if let selected {
-        HostWorkspace(
+        let workspace = HostWorkspace(
           core: core, profile: selected, profiles: profiles, initialRoute: initialRoute,
           switchService: { host, route in
             select(host)
@@ -178,7 +182,7 @@ private struct SceneScreen: View {
             prepare()
           }, settings: { show(.settings) }, hosts: { self.selected = nil }, questions: questions
         )
-        .id(selected.id)
+        workspace.id(selected.id).onAppear { showsWorkspace?(workspace.placeQuestions) }
       } else {
         HostsPage(
           hosts: profiles.value.hosts, history: profiles.value.history, states: states.values,

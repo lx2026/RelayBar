@@ -42,18 +42,22 @@ final class AppKeysTests: XCTestCase {
     }
   }
 
-  /// RelayBar gives the shared table, less what its actions hold, ahead of every plugin; every action it gives claims
-  /// only keys the table holds, so mobile reserves them too.
-  func testRelayBarGivesTheAppsKeysAndItsActionsKeysAreInTheTable() async throws {
+  /// RelayBar gives the keys both apps keep (`PluginKeys.reserved`), less what its actions hold, ahead of every plugin;
+  /// its File Actions claims exactly what its declaration in the shared package says, so mobile reserves them too; and
+  /// every action a mounted plugin gives claims only keys the table or a plugin RelayBar ships declares.
+  func testRelayBarGivesTheAppsKeysAndEveryPluginsKeysAreDeclared() async throws {
     let store = try await openLibrary(plugins: ReaderTestHost.plugins, files: ["plain.txt": Data("text".utf8)])
     await store.previews.runtime.settled()
     let entries = store.previews.fileActions(remote: false).entries
     let reservation = try XCTUnwrap(entries.first { $0.isReservation }, "the app gives its keys")
     let actions = entries.filter { !$0.isReservation }
-    XCTAssertEqual(reservation.claims, AppKeys.claims.subtracting(actions.flatMap { $0.claims }))
-    for action in LibraryActions.reader {
-      let outside = action.claims.subtracting(AppKeys.claims)
-      XCTAssertTrue(outside.isEmpty, "\(action.id) claims \(outside.sorted().prefix(2)), which the shared table does not hold")
+    XCTAssertEqual(reservation.claims, PluginKeys.reserved.subtracting(actions.flatMap { $0.claims }))
+    XCTAssertEqual(Set(LibraryActions.reader.flatMap(\.claims)), PluginKeys.relayBarFileActions.claims,
+                   "File Actions claims what its declaration says")
+    let declared = AppKeys.claims.union(PluginKeys.shippedClaims(by: .relayBar))
+    for action in actions + store.previews.fileActions(remote: true).entries.filter({ !$0.isReservation }) {
+      let outside = action.claims.subtracting(declared)
+      XCTAssertTrue(outside.isEmpty, "\(action.id) claims \(outside.sorted().prefix(2)), which no declaration holds")
     }
     XCTAssertEqual(entries.filter { $0.isReservation }.count, 1)
     XCTAssertFalse(FileActionRegistry(entries).actions.contains { $0.isReservation }, "never drawn, never run")

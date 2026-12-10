@@ -84,8 +84,9 @@ public enum KeyProbe: String, CaseIterable, Sendable {
         }
     }
 
-    /// Whether the shared table of the apps' keys claims it, which a refusal by claim needs.
-    public var claimsAnAppKey: Bool { !action.claims.isDisjoint(with: AppKeys.claims) }
+    /// Whether the keys both apps keep from another plugin claim it (the shared table and every shipped plugin's
+    /// declared keys), which a refusal by claim needs.
+    public var claimsAnAppKey: Bool { !action.claims.isDisjoint(with: PluginKeys.reserved) }
 }
 
 /// The roles an app's drawing code places actions at, read from its sources: each place it asks the registry for, by

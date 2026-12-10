@@ -6,10 +6,12 @@ import WebKit
 
 /// Window-scoped keys remain available after clicking viewer controls or metadata.
 struct MediaKeyboardShortcuts: NSViewRepresentable {
-  /// Whether a document's key, such as ⇧F for Find, reaches the document on show: never while text is typed, never in a
-  /// web page, which takes its own keys, and never while a plain web view other than a document has the focus.
-  static func routesDocumentKey(editingText: Bool, webFocused: Bool, page: CommentPageKind?) -> Bool {
-    !editingText && page != .html && !(webFocused && page == nil)
+  /// The window's state as the reader's one key rule reads it (`ReaderKeyRoute`): the document its renderer has on
+  /// show, if any, a web page for HTML; whether text is typed in a field of the app or inside the page; and whether a
+  /// web view has the focus.
+  static func route(editingText: Bool, webFocused: Bool, page: CommentPageKind?) -> ReaderKeyRoute {
+    ReaderKeyRoute(showing: page == nil ? .nothing : page == .html ? .webPage : .document, typing: editingText,
+                   webViewFocused: webFocused)
   }
 
   let store: LibraryStore
@@ -56,8 +58,9 @@ struct MediaKeyboardShortcuts: NSViewRepresentable {
       let shortcut = actions.windowKey(keyCode: event.keyCode, modifiers: event.modifierFlags, editingText: false)
       let ownShortcut = actions.shortcutKey(event)
       let webFocused = DocumentFocus.ownsKeys(window.firstResponder)
-      let documentKey = MediaKeyboardShortcuts.routesDocumentKey(editingText: focused != nil, webFocused: webFocused,
-                                                                 page: store.documentRenderer.displayedDocument?.kind)
+      let route = MediaKeyboardShortcuts.route(editingText: focused != nil || store.documentRenderer.pageTyping.isTyping,
+                                               webFocused: webFocused, page: store.documentRenderer.displayedDocument?.kind)
+      let documentKey = route.reaches(.document)
         ? actions.documentKey(event.charactersIgnoringModifiers, modifiers: event.modifierFlags) : nil
       if case .swallow(let refocusSearch) = typing.key(code: event.keyCode, focused: focused,
                                                        wouldAct: shortcut != nil || documentKey != nil || ownShortcut != nil) {
@@ -69,7 +72,7 @@ struct MediaKeyboardShortcuts: NSViewRepresentable {
       let editing = focused != nil
       if let documentKey { documentKey.action.press(documentKey.context); return nil }
       // A plugin's shortcut no menu bar item carries, wherever the focus is.
-      if !editing, let ownShortcut { ownShortcut.action.press(ownShortcut.context); return nil }
+      if route.shortcutsReach, let ownShortcut { ownShortcut.action.press(ownShortcut.context); return nil }
       if webFocused { return event }
       var responder = window.firstResponder as? NSView
       while let current = responder {

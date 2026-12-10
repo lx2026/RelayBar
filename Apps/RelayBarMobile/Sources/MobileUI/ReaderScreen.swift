@@ -1,5 +1,6 @@
 import PreviewSupport
 import Composition
+import DocumentReview
 import HouseStyle
 import ImageIO
 import MarkdownRendering
@@ -86,6 +87,10 @@ struct ReaderScreen: View {
   /// The PDF on show, when the file is one (Task 118).
   @StateObject var pdf = ReaderPDF()
   @FocusState private var findFocused: Bool
+  /// Whether a field inside the page on show has the focus, and whether any other field of the app has: the reader's
+  /// keys are never taken while text is typed (`ReaderKeyRoute`).
+  @StateObject private var pageTyping = PageTyping()
+  @StateObject private var textEntry = TextEntryWatch()
   @State private var clearedMarks: ReaderMarks?
   @State private var source = false
   @State private var outline = false
@@ -272,8 +277,9 @@ struct ReaderScreen: View {
               }
             }
           }.background {
-            ReaderShortcuts(registry: actions, host: host)
-            ReaderKeyPresses(registry: actions, host: host, place: findFocused ? nil : Self.keyPlace(doc))
+            let route = Self.keyRoute(doc, source: source, typing: typing)
+            ReaderShortcuts(registry: actions, host: host, route: route)
+            ReaderKeyPresses(registry: actions, host: host, route: route)
           }.padding(.leading, pad ? 12 : 22).padding(.trailing, 14)
         }
         if find.presented && Self.findsText(doc) {
@@ -388,7 +394,7 @@ struct ReaderScreen: View {
                   do {
                     let page = try await HTMLPreview(
                       path: path, html: doc.source, files: files.value, scripts: scripts,
-                      internet: allowed, host: profile.host, comments: comments)
+                      internet: allowed, host: profile.host, comments: comments, typing: pageTyping)
                     page.find = find
                     page.onLink = follow
                     page.onReady = { web in await comments.attach(web, document: doc, literal: false, files: files.value?.reviewFiles) }
@@ -404,7 +410,7 @@ struct ReaderScreen: View {
               HStack(alignment: .top, spacing: 0) {
                 #if os(iOS)
                   MarkdownView(
-                    find: find, comments: comments, onReady: { web in
+                    find: find, comments: comments, typing: pageTyping, onReady: { web in
                       await comments.attach(web, document: doc, literal: false, files: files.value?.reviewFiles)
                       if let marks, marks != clearedMarks, !(await find.mark(words: marks.words, line: marks.line, document: doc, in: web, literal: false)) {
                         source = true
@@ -439,7 +445,7 @@ struct ReaderScreen: View {
               let form: HouseForm = paperForm
               let html = plainTextPage(doc.source, form: form)
               MarkdownView(
-                find: find, comments: comments, literal: true, onReady: { web in
+                find: find, comments: comments, typing: pageTyping, literal: true, onReady: { web in
                   await comments.attach(web, document: doc, literal: true, files: files.value?.reviewFiles)
                   if let marks, marks != clearedMarks { _ = await find.mark(words: marks.words, line: marks.line, document: doc, in: web, literal: true) }
                 }, html: html, id: doc.id, path: path, files: nil, position: doc.position,
@@ -703,6 +709,29 @@ struct ReaderScreen: View {
   /// page or a PDF.
   static func keyPlace(_ doc: ReadDocument) -> KeyPlace {
     switch doc.viewer { case .image, .video: .viewer; case .page, .pdf: .document }
+  }
+
+  /// The reader as the one key rule of both apps reads it (`ReaderKeyRoute`): an image or a video, a document, or a web
+  /// page drawn from the file's own HTML, which takes its own keys; and whether text is typed.
+  static func keyRoute(_ doc: ReadDocument, source: Bool, typing: Bool) -> ReaderKeyRoute {
+    let showing: ReaderKeyRoute.Showing =
+      switch doc.viewer {
+      case .image, .video: .media
+      case .page: doc.isHTML && !source ? .webPage : .document
+      case .pdf: .document
+      }
+    return ReaderKeyRoute(showing: showing, typing: typing)
+  }
+
+  /// Whether text is typed in the reader: in the find field, in the comment editor, in any other field of the app or
+  /// in a field inside the page on show.
+  static func typing(findFocused: Bool, commenting: Bool, editingText: Bool, pageTyping: Bool) -> Bool {
+    findFocused || commenting || editingText || pageTyping
+  }
+
+  private var typing: Bool {
+    Self.typing(findFocused: findFocused, commenting: comments.draft != nil, editingText: textEntry.isEditing,
+                pageTyping: pageTyping.isTyping)
   }
 
   /// The shortcut an item takes and draws: the action's own, where mobile draws shortcuts and it reaches, such as More

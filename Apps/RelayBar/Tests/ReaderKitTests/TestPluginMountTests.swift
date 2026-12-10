@@ -211,6 +211,10 @@ final class TestPluginMountTests: XCTestCase {
       let trouble = try XCTUnwrap(composer.trouble(of: clash.descriptor), "\(clash): the Plugins screen shows trouble")
       guard case .failed(let reason) = trouble.phase else { return XCTFail("\(clash): \(trouble.phase)") }
       XCTAssertTrue(reason.contains(clash.reason), "\(clash): \(reason)")
+      if let sentence = clash.sentence {
+        let node = try XCTUnwrap(runtime.graph.nodes.first { $0.plugin == clash.descriptor.id && $0.refusal != nil })
+        XCTAssertEqual(composer.state(of: node).reason, sentence, "\(clash)")
+      }
       XCTAssertFalse(store.previews.fileActions(remote: clash == .remoteRealm).entries.contains { $0.id == clash.action.id })
 
       let plain = try XCTUnwrap(store.photos.first { $0.name == "plain.txt" })
@@ -223,7 +227,7 @@ final class TestPluginMountTests: XCTestCase {
       case .viewerKey, .windowAgainstViewer:
         store.viewMode = .contactSheet
         XCTAssertEqual(LibraryActionHost(store: store).viewerKey("g")?.action.id, "contact-sheet", "the contact sheet keeps G")
-      case .noSymbol:
+      case .noSymbol, .menuBarOnly:
         break
       }
     }
@@ -247,7 +251,7 @@ final class TestPluginMountTests: XCTestCase {
     XCTAssertNil(host.viewerKey("k"))
     XCTAssertEqual(SessionActionPlugin.action.unmetNeeds(host.context(.viewerMenu(order: 0, separatorBefore: false))),
                    ["the viewer's session"])
-    XCTExpectFailure("Task 120 stage step 2 (design §3): the stage gives the host the session of the viewer on show") {
+    XCTExpectFailure("Task 120 stage step 2: the host's `session` gives the `ViewerSession` on show, which an action reads with `ViewerSessions.shown(in: context.host)`; an action keeps the session it started with if the file on show changes while it runs; this check and its twin in the other app then pass") {
       XCTAssertTrue(more.contains { $0.action.id == SessionActionPlugin.action.id })
     }
   }
@@ -337,7 +341,7 @@ final class TestPluginMountTests: XCTestCase {
 /// A test-only plugin whose action takes a key one of the app's own actions holds, or is placed where it is drawn by a
 /// symbol and gives none.
 enum ClashingActionPlugin: CaseIterable {
-  case menuKeyEquivalent, viewerKey, windowAgainstViewer, windowAgainstMenu, remoteRealm, noSymbol
+  case menuKeyEquivalent, viewerKey, windowAgainstViewer, windowAgainstMenu, remoteRealm, noSymbol, menuBarOnly
 
   var descriptor: PluginDescriptor {
     PluginDescriptor(id: "test-clash-\(self)", title: "Clash", summary: "Takes a key the app holds.", symbol: "testtube.2",
@@ -349,6 +353,15 @@ enum ClashingActionPlugin: CaseIterable {
     case .menuKeyEquivalent, .windowAgainstMenu, .remoteRealm: "(claiming ⌘F) is already given by"
     case .viewerKey, .windowAgainstViewer: "(claiming G) is already given by"
     case .noSymbol: "is refused: it is placed at viewerBar, where an action is drawn by its symbol, and gives none."
+    case .menuBarOnly: "is refused: its shortcut ⌃⌥⌘J reaches only a menu bar, which only the app's own actions may."
+    }
+  }
+  /// The one sentence the Plugins screen shows for a refusal over a key, the same in both apps; nil for the others.
+  var sentence: String? {
+    switch self {
+    case .menuKeyEquivalent, .windowAgainstMenu, .remoteRealm: "The app keeps ⌘F for itself."
+    case .viewerKey, .windowAgainstViewer: "The app keeps G for itself."
+    case .noSymbol, .menuBarOnly: nil
     }
   }
   var action: FileActionContribution {
@@ -371,6 +384,10 @@ enum ClashingActionPlugin: CaseIterable {
                              shortcut: KeyShortcut("f", modifiers: [.command]), title: { _ in "Clash" }, act: { _ in })
     case .noSymbol:
       FileActionContribution(id: "test-no-symbol", placements: [.viewerBar(order: 9)], title: { _ in "Clash" }, act: { _ in })
+    case .menuBarOnly:
+      FileActionContribution(id: "test-menu-bar-only", placements: [.appMenu(.media, group: 9, order: 0)],
+                             shortcut: KeyShortcut("j", modifiers: [.control, .option, .command], reach: .appMenu),
+                             title: { _ in "Clash" }, act: { _ in })
     }
   }
   var plugin: Plugin {

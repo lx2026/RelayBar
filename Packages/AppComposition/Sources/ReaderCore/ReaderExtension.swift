@@ -25,6 +25,8 @@ public enum ReaderKeys {
         public typealias Entry = FileActionContribution
         public static let plainName = "file action"
         public static var claimsAcrossRealms: Bool { true }
+        /// A refusal over keys names them, as a person presses them (⌘Q).
+        public static var refusalNamesClaims: Bool { true }
     }
     /// Each place reads its own: this Mac's sources are not a host's, and a host's are not another's.
     public enum SearchTextSources: ContributionKey {

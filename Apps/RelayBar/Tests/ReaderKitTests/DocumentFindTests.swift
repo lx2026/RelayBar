@@ -10,7 +10,8 @@ import XCTest
 final class DocumentFindTests: XCTestCase {
   /// ⇧F pressed in the window, through the window's own key handler, opens Find in a rendered document whether or not
   /// its page has the focus, but never in a page shown as a web page, which takes its own keys, never while text is
-  /// typed and never for a file that is not a document.
+  /// typed (in a field of the app, the find field, the comment editor or a field inside the page) and never for a file
+  /// that is not a document. One rule says so for both apps (`ReaderKeyRoute`).
   func testShiftFFocusRouting() async throws {
     let root = try makeSearchLibrary(self, [
       "a.md": "Café noir", "page.html": "<p>Café noir</p>", "notes.txt": "café noir", "notes.json": "{\"a\":1}",
@@ -29,13 +30,19 @@ final class DocumentFindTests: XCTestCase {
     let window = QuietWindow(size: NSSize(width: 600, height: 400), styleMask: [.titled])
     let content = NSView(frame: NSRect(x: 0, y: 0, width: 600, height: 400))
     let field = NSTextView(frame: NSRect(x: 0, y: 0, width: 100, height: 20))
+    let findField = NSTextField(frame: NSRect(x: 0, y: 30, width: 100, height: 20))
+    findField.identifier = TypingGuard.findFieldIdentifier
+    let commentField = NSTextField(frame: NSRect(x: 0, y: 60, width: 100, height: 20))
+    commentField.identifier = TypingGuard.commentFieldIdentifier
     renderer.webView.frame = content.bounds
     content.addSubview(renderer.webView)
     content.addSubview(field)
+    content.addSubview(findField)
+    content.addSubview(commentField)
     window.contentView = content
     defer { renderer.stop(); window.contentView = nil; _ = model }
     let keys = MediaKeyboardShortcuts.Coordinator(store: store)
-    enum Focus { case window, page, field }
+    enum Focus { case window, page, field, findField, commentField, pageField }
     func opens(_ name: String, _ focus: Focus) async throws -> Bool {
       let file = try XCTUnwrap(store.visiblePhotos.first { $0.name == name })
       store.showFile(file)
@@ -46,8 +53,20 @@ final class DocumentFindTests: XCTestCase {
       }
       // Closing Find gives the page the focus, so it closes before the focus is set.
       renderer.find.close()
-      window.makeFirstResponder(focus == .page ? renderer.webView : focus == .field ? field : nil)
-      XCTAssertEqual(DocumentFocus.ownsKeys(window.firstResponder), focus == .page)
+      switch focus {
+      case .window: window.makeFirstResponder(nil)
+      case .page, .pageField: window.makeFirstResponder(renderer.webView)
+      case .field: window.makeFirstResponder(field)
+      case .findField: window.makeFirstResponder(findField)
+      case .commentField: window.makeFirstResponder(commentField)
+      }
+      XCTAssertEqual(DocumentFocus.ownsKeys(window.firstResponder), focus == .page || focus == .pageField)
+      if focus == .pageField {
+        _ = try await renderer.webView.evaluateJavaScript(
+          "const f = document.createElement('input'); f.id = 'typed'; document.body.append(f); f.focus(); true",
+          in: nil, contentWorld: .defaultClient)
+        try await waitUntil { renderer.pageTyping.isTyping }
+      }
       let event = try XCTUnwrap(GoldenSurfaces.keyEvent(3, .shift))
       _ = keys.handle(event, in: window)
       defer { renderer.find.close() }
@@ -64,8 +83,18 @@ final class DocumentFindTests: XCTestCase {
       XCTAssertFalse(opened, name)
       XCTAssertFalse(fromPage, name)
     }
-    let typing = try await opens("notes.txt", .field)
-    XCTAssertFalse(typing)
+    let typingInPage = try await opens("a.md", .pageField)
+    XCTAssertFalse(typingInPage, "a field inside the page has the focus")
+    _ = try await renderer.webView.evaluateJavaScript("document.getElementById('typed').remove(); true", in: nil,
+                                                      contentWorld: .defaultClient)
+    try await waitUntil { !renderer.pageTyping.isTyping }
+    let afterwards = try await opens("a.md", .page)
+    XCTAssertTrue(afterwards, "once the field has gone, the page's keys are the document's again")
+    // Last, as a key typed in a field of the window keeps the keys after it the field's until the pointer is pressed.
+    for focus in [Focus.field, .findField, .commentField] {
+      let typing = try await opens("notes.txt", focus)
+      XCTAssertFalse(typing, "\(focus)")
+    }
     let image = try await opens("b.png", .window)
     XCTAssertFalse(image)
   }

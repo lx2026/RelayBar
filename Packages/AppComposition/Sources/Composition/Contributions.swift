@@ -20,6 +20,13 @@ public protocol ContributionKey: CompositionKey {
     /// Why an entry cannot be given at all, whatever else is given, such as a button with no picture; nil to take it.
     /// The feature that gives it fails with the reason. Nothing is refused by default.
     static func refusal(of entry: Entry) -> String?
+    /// Why an entry cannot be given by a switchable plugin, though the app itself may give it, such as a shortcut only
+    /// the app's own menu bar carries; nil to take it. The plugin's feature fails with the reason, which its Plugins
+    /// screen shows. Nothing is refused by default.
+    static func refusalFromAPlugin(of entry: Entry) -> String?
+    /// Whether a refusal over shared claims is said by the claims themselves, such as a key a person presses (⌘Q),
+    /// rather than by the kind of entry (`plainName`). False unless the key says otherwise.
+    static var refusalNamesClaims: Bool { get }
 }
 
 public extension ContributionKey {
@@ -27,6 +34,8 @@ public extension ContributionKey {
     static var claimsAcrossRealms: Bool { false }
     static func claims(of entry: Entry) -> Set<String> { [] }
     static func refusal(of entry: Entry) -> String? { nil }
+    static func refusalFromAPlugin(of entry: Entry) -> String? { nil }
+    static var refusalNamesClaims: Bool { false }
 }
 
 /// An entry that says what it claims, so every key of it refuses a second entry with the same claim.
@@ -34,15 +43,19 @@ public protocol ClaimingEntry {
     var claims: Set<String> { get }
     /// Why the entry cannot be given at all; nil by default.
     var refusal: String? { get }
+    /// Why a switchable plugin cannot give the entry, though the app itself may; nil by default.
+    var refusalFromAPlugin: String? { get }
 }
 
 public extension ClaimingEntry {
     var refusal: String? { nil }
+    var refusalFromAPlugin: String? { nil }
 }
 
 public extension ContributionKey where Entry: ClaimingEntry {
     static func claims(of entry: Entry) -> Set<String> { entry.claims }
     static func refusal(of entry: Entry) -> String? { entry.refusal }
+    static func refusalFromAPlugin(of entry: Entry) -> String? { entry.refusalFromAPlugin }
 }
 
 /// One entry as a collector sees it.
@@ -120,12 +133,16 @@ public final class Contributor<Entry> {
     let plainName: String
     let claims: (Entry) -> Set<String>
     let refusal: (Entry) -> String?
+    let refusalFromAPlugin: (Entry) -> String?
+    let namesClaims: Bool
     weak var runtime: FeatureRuntime?
     var owner: String?
     var generation: UInt64 = 0
     init(key: ObjectIdentifier, name: String, plainName: String, claims: @escaping (Entry) -> Set<String>,
-         refusal: @escaping (Entry) -> String? = { _ in nil }) {
+         refusal: @escaping (Entry) -> String? = { _ in nil }, refusalFromAPlugin: @escaping (Entry) -> String? = { _ in nil },
+         namesClaims: Bool = false) {
         self.key = key; self.name = name; self.plainName = plainName; self.claims = claims; self.refusal = refusal
+        self.refusalFromAPlugin = refusalFromAPlugin; self.namesClaims = namesClaims
     }
 
     /// Gives an entry. A collector lists entries by `order`, then by id. Throws when the feature is not running, or
@@ -143,7 +160,8 @@ public final class Contributor<Entry> {
         try runtime.contribute(owner: owner, generation: generation, key: key, name: name, plainName: plainName,
                                id: id, order: order,
                                claims: claims(value), value: value,
-                               replacing: .init(replacesOuter: replacesOuter, replaceableBy: replaceableBy))
+                               replacing: .init(replacesOuter: replacesOuter, replaceableBy: replaceableBy),
+                               refusedFromAPlugin: refusalFromAPlugin(value), namesClaims: namesClaims)
     }
 
     /// Takes an entry back at once.
@@ -174,7 +192,8 @@ public struct Contribute<K: ContributionKey>: Equatable, AnyContribute {
     private let contributor: Contributor<K.Entry>
     public init(_ key: K.Type) {
         contributor = Contributor(key: ObjectIdentifier(K.self), name: K.name, plainName: K.plainName,
-                                  claims: { K.claims(of: $0) }, refusal: { K.refusal(of: $0) })
+                                  claims: { K.claims(of: $0) }, refusal: { K.refusal(of: $0) },
+                                  refusalFromAPlugin: { K.refusalFromAPlugin(of: $0) }, namesClaims: K.refusalNamesClaims)
     }
     public var wrappedValue: Contributor<K.Entry> { contributor }
     public static func == (lhs: Contribute, rhs: Contribute) -> Bool { true }

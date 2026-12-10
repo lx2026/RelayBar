@@ -35,6 +35,8 @@ final class ActionNamingTests: XCTestCase {
   /// The files that define actions, by path.
   static let definitions: Set<String> = [
     "Packages/AppComposition/Sources/ReaderCore/BuiltInActions.swift", "Apps/RelayBar/Sources/ReaderKit/Actions/LibraryActions.swift",
+    // Each app's File Actions' keys, declared with the actions they belong to, where both apps read them.
+    "Packages/AppComposition/Sources/ReaderCore/Plugins/FileActionsKeys.swift",
   ]
 
   /// Literals equal to an action's id that mean something else where they are, each in the declaration or call that

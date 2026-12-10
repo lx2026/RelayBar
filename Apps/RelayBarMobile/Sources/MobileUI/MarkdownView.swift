@@ -8,6 +8,7 @@ enum HeadingTracking {
 }
 
 #if os(iOS)
+  import DocumentReview
   import HouseStyle
   import MarkdownRendering
   import MobileCore
@@ -18,6 +19,8 @@ enum HeadingTracking {
   struct MarkdownView: UIViewRepresentable {
     var find: ReaderFind? = nil
     var comments: ReaderComments?
+    /// Learns whether a field inside the page has the focus, for the reader's keys.
+    var typing: PageTyping? = nil
     var literal = false
     var onReady: (WKWebView) async -> Void = { _ in }
     let html: String
@@ -40,7 +43,7 @@ enum HeadingTracking {
     func makeCoordinator() -> Coordinator { Coordinator(self) }
     func makeUIView(context: Context) -> WKWebView {
       let config = WKWebViewConfiguration()
-      ReaderFind.install(in: config)
+      ReaderFind.install(in: config, typing: typing)
       config.websiteDataStore = .nonPersistent()
       config.defaultWebpagePreferences.allowsContentJavaScript = false
       config.setURLSchemeHandler(context.coordinator.handler, forURLScheme: "relay-document")

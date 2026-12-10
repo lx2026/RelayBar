@@ -46,6 +46,8 @@ import WebKit
   }()
   private var pendingDocument: DisplayedDocument?
   public private(set) var webView: WKWebView!
+  /// Whether a field inside the page on show has the focus, for the reader's key rule (`ReaderKeyRoute`).
+  public let pageTyping = PageTyping()
   public var onNavigate: ((String) -> Void)?
   /// Told the notice for a link the reader will not open, such as a wiki link or a tag (Task 109).
   public var onRefusedLink: ((String) -> Void)?
@@ -148,6 +150,7 @@ import WebKit
     config.userContentController.add(WeakDocumentMessage(self), contentWorld: .defaultClient, name: CommentsScript.message)
     config.userContentController.addUserScript(WKUserScript(source: CommentsScript.source, injectionTime: .atDocumentEnd,
                                                             forMainFrameOnly: true, in: .defaultClient))
+    pageTyping.install(in: config)
     webView = ReaderDocumentWebView(frame: .zero, configuration: config)
     webView.navigationDelegate = self; webView.uiDelegate = self
     webView.setValue(false, forKey: "drawsBackground")

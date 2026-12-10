@@ -1,3 +1,4 @@
+import Combine
 import Composition
 import MobileCore
 import ReaderCore
@@ -89,12 +90,18 @@ struct PlacedFileActions<Content: View>: View {
 struct ReaderShortcuts: View {
   let registry: Contributions<FileActionContribution>
   let host: MobileActionHost
+  /// The reader's key rule: none of these shortcuts is taken while text is typed.
+  let route: ReaderKeyRoute
   static func taken(_ registry: FileActionRegistry, host: MobileActionHost) -> [PlacedAction] {
     registry.screenShortcuts(in: .mobile) { FileActionContext(scope: .shown, placement: $0, host: host) }
   }
+  /// The shortcuts the reader takes now, as the rule says.
+  static func taken(_ registry: FileActionRegistry, route: ReaderKeyRoute, host: MobileActionHost) -> [PlacedAction] {
+    route.shortcutsReach ? taken(registry, host: host) : []
+  }
   var body: some View {
     Entries(registry: registry) { entries in
-      ForEach(Self.taken(FileActionRegistry(entries), host: host)) { item in
+      ForEach(Self.taken(FileActionRegistry(entries), route: route, host: host)) { item in
         Button(item.action.title(item.context)) { item.action.start(item.context) }
           .actionShortcut(item.action.shortcut).opacity(0).accessibilityHidden(true).frame(width: 0, height: 0)
       }
@@ -102,15 +109,16 @@ struct ReaderShortcuts: View {
   }
 }
 
-/// The actions' keys at the reader's place, on iPad with a keyboard (`KeyPlace`): the viewer's unmodified keys while
-/// the reader shows an image or a video, and the document's modified keys while it shows a page or a PDF, unless text
-/// is being typed. Each press goes to the first action that owns it and shows for the file on show; a key an action
-/// owns is its own even when it cannot act now, and runs only as `press` allows.
+/// The actions' keys at the reader's places, on iPad with a keyboard (`KeyPlace`), where the one key rule of both apps
+/// says they reach (`ReaderKeyRoute`): the viewer's unmodified keys while the reader shows an image or a video, the
+/// document's modified keys but in a web page drawn from the file's own HTML, and none while text is typed. Each press
+/// goes to the first action that owns it and shows for the file on show; a key an action owns is its own even when it
+/// cannot act now, and runs only as `press` allows.
 struct ReaderKeyPresses: View {
   let registry: Contributions<FileActionContribution>
   let host: MobileActionHost
-  /// The reader's place now; nil while text is typed or nothing is on show.
-  let place: KeyPlace?
+  /// The reader's key rule, for what it shows now.
+  let route: ReaderKeyRoute
   /// What holds in the reader: a file is on show, and mobile chooses no files.
   static let held: KeyConditions = [.viewing, .notSelecting, .onFile]
   static func taken(_ registry: FileActionRegistry, at place: KeyPlace, host: MobileActionHost)
@@ -123,16 +131,50 @@ struct ReaderKeyPresses: View {
       return (id: press, action: action, key: key, context: context)
     }
   }
+  /// The keys the reader takes now: those at each place the rule says they reach.
+  static func taken(_ registry: FileActionRegistry, route: ReaderKeyRoute, host: MobileActionHost)
+    -> [(id: String, action: FileActionContribution, key: ActionKey, context: FileActionContext)] {
+    var pressed = Set<String>()
+    return [KeyPlace.viewer, .document].filter(route.reaches).flatMap { taken(registry, at: $0, host: host) }
+      .filter { pressed.insert($0.id).inserted }
+  }
   var body: some View {
-    if let place {
-      Entries(registry: registry) { entries in
-        ForEach(Self.taken(FileActionRegistry(entries), at: place, host: host), id: \.id) { item in
-          Button(item.action.title(item.context)) { item.action.press(item.context) }
-            .actionShortcut(KeyShortcut(item.key.key, modifiers: item.key.modifiers))
-            .opacity(0).accessibilityHidden(true).frame(width: 0, height: 0)
-        }
+    Entries(registry: registry) { entries in
+      ForEach(Self.taken(FileActionRegistry(entries), route: route, host: host), id: \.id) { item in
+        Button(item.action.title(item.context)) { item.action.press(item.context) }
+          .actionShortcut(KeyShortcut(item.key.key, modifiers: item.key.modifiers))
+          .opacity(0).accessibilityHidden(true).frame(width: 0, height: 0)
       }
     }
+  }
+}
+
+/// Whether a field of the app has the focus, from the text system's own notices: the find field, the comment editor,
+/// or any other. The reader's keys are never taken while it has (`ReaderKeyRoute`).
+@MainActor final class TextEntryWatch: ObservableObject {
+  @Published private(set) var isEditing = false
+  private var editing = Set<ObjectIdentifier>()
+  private var watches: [AnyCancellable] = []
+  init(center: NotificationCenter = .default) {
+    #if os(iOS)
+      let began = [UITextField.textDidBeginEditingNotification, UITextView.textDidBeginEditingNotification]
+      let ended = [UITextField.textDidEndEditingNotification, UITextView.textDidEndEditingNotification]
+    #else
+      let began = [NSControl.textDidBeginEditingNotification, NSText.didBeginEditingNotification]
+      let ended = [NSControl.textDidEndEditingNotification, NSText.didEndEditingNotification]
+    #endif
+    for (names, began) in [(began, true), (ended, false)] {
+      for name in names {
+        watches.append(center.publisher(for: name).sink { [weak self] notice in
+          MainActor.assumeIsolated { self?.note(notice.object.map { ObjectIdentifier($0 as AnyObject) }, began: began) }
+        })
+      }
+    }
+  }
+  private func note(_ field: ObjectIdentifier?, began: Bool) {
+    guard let field else { return }
+    if began { editing.insert(field) } else { editing.remove(field) }
+    if isEditing != !editing.isEmpty { isEditing = !editing.isEmpty }
   }
 }
 

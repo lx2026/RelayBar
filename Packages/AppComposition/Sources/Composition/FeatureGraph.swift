@@ -74,9 +74,13 @@ public struct FeatureGraph: Equatable, Sendable {
         public let plainName: String
         /// The refused entry's id.
         public let entry: String
+        /// The claims both entries made, as a person reads them, such as ⌘Q, when the key says its refusals name them
+        /// (`ContributionKey.refusalNamesClaims`); empty otherwise.
+        public let shared: [String]
 
-        public init(by: String, byPlugin: String?, key: String, plainName: String, entry: String) {
+        public init(by: String, byPlugin: String?, key: String, plainName: String, entry: String, shared: [String] = []) {
             self.by = by; self.byPlugin = byPlugin; self.key = key; self.plainName = plainName; self.entry = entry
+            self.shared = shared
         }
     }
 
@@ -130,7 +134,7 @@ extension FeatureGraph {
     static func refusal(_ fiber: FeatureRuntime.Fiber, plans: [String: FeatureRuntime.Plan]) -> Refusal? {
         guard case .failed = fiber.phase, let rival = fiber.failure?.rival else { return nil }
         return Refusal(by: rival.rival, byPlugin: plans[rival.rival]?.plugin, key: rival.key, plainName: rival.plainName,
-                       entry: rival.entry)
+                       entry: rival.entry, shared: rival.shared)
     }
 
     /// Reads the runtime's own bookkeeping; nothing here is tracked separately.

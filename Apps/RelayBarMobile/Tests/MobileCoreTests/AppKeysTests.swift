@@ -1,10 +1,13 @@
+import AppKit
 import Composition
 import CompositionFixtures
 import CompositionUI
+import DocumentReview
 import Foundation
 import PreviewSupport
 import ReaderCore
 import Testing
+import WebKit
 
 @testable import MobileCore
 @testable import MobileUI
@@ -66,9 +69,10 @@ private struct ProbeFeature: Feature {
 }
 
 /// Every key the mobile app answers is a claim: each place in its sources and the shared package's that answers a key
-/// is named here with what it answers, and each answer is the shared table's or the app's actions'; every action the
-/// app gives claims only keys the table holds, so RelayBar reserves them too; and the app gives the table, less what
-/// its actions hold, ahead of every plugin.
+/// is named here with what it answers, and each answer is the shared table's or the app's actions'; the app's File
+/// Actions claims exactly what its declaration in the shared package says, and every action given claims only keys
+/// the table or a plugin the app ships declares, so RelayBar reserves them too; and the app gives the keys both apps
+/// keep, less what its actions hold, ahead of every plugin.
 @Test(.timeLimit(.minutes(1))) @MainActor func everyKeyMobileAnswersIsAClaim() async throws {
   let directory = URL.temporaryDirectory.appending(path: UUID().uuidString)
   defer { try? FileManager.default.removeItem(at: directory) }
@@ -78,9 +82,11 @@ private struct ProbeFeature: Feature {
   let actions = entries.filter { !$0.isReservation }
   let reservation = try #require(entries.first { $0.isReservation }, "the app gives its keys")
   let claimed = Set(entries.flatMap(\.claims))
-  #expect(reservation.claims == AppKeys.claims.subtracting(actions.flatMap(\.claims)))
+  #expect(reservation.claims == PluginKeys.reserved.subtracting(actions.flatMap(\.claims)))
+  #expect(Set(MobileActions.reader.flatMap(\.claims)) == PluginKeys.mobileFileActions.claims, "File Actions claims what its declaration says")
+  let declared = AppKeys.claims.union(PluginKeys.shippedClaims(by: .mobile))
   for action in actions {
-    #expect(action.claims.isSubset(of: AppKeys.claims), "\(action.id) claims a key the shared table does not hold")
+    #expect(action.claims.isSubset(of: declared), "\(action.id) claims a key no declaration holds")
   }
   let typing = AppKey("a text field", AppKey.every(Key.all, with: KeyModifiers.every.filter { !$0.contains(.command) }), in: [.typing])
   let ui = "Apps/RelayBarMobile/Sources/MobileUI/"
@@ -160,6 +166,80 @@ private struct ProbeFeature: Feature {
     #expect(AppSurfaces.mobile.drawnShortcut(action, at: .viewerMenu(order: 0, separatorBefore: false)) == nil)
   }
   await core.runtime.shutdown()
+}
+
+/// No key of the reader is taken on iPad while text is typed, by the rule both apps follow (`ReaderKeyRoute`): with the
+/// comment editor up, with the find field focused, with another field of the app focused (as the text system says),
+/// or with a text field focused inside a page (a real page, made with the reader's own scripts); nor are a document's
+/// keys in a web page drawn from the file's own HTML. With a document on show and nothing focused they are.
+@Test(.timeLimit(.minutes(1))) @MainActor func theReaderTakesNoKeyWhileTextIsTyped() async throws {
+  let directory = URL.temporaryDirectory.appending(path: UUID().uuidString)
+  defer { try? FileManager.default.removeItem(at: directory) }
+  let (core, profile) = try await composition(directory, plugins: [KeyedActionPlugin.plugin])
+  let registry = FileActionRegistry(core.runtime.contributions(ReaderKeys.FileActions.self, realm: profile.realm).entries)
+  let reader = readerHost(core, profile, DemoHost.report)
+  KeyedActionPlugin.enabled = true
+  let file = CachedFile(stamp: FileStamp(size: 1, directory: false), data: Data("x".utf8), date: Date(timeIntervalSince1970: 0))
+  let page = ReadDocument(path: "a.md", format: .markdown, file: file, title: "a")
+  let html = ReadDocument(path: "a.html", format: .html, file: file, title: "a")
+  let id = KeyedActionPlugin.action.id
+  func keys(_ doc: ReadDocument, source: Bool = false, typing: Bool) -> [KeyPlace] {
+    let route = ReaderScreen.keyRoute(doc, source: source, typing: typing)
+    return ReaderKeyPresses.taken(registry, route: route, host: reader).filter { $0.action.id == id }.map(\.key.place)
+  }
+  func shortcut(_ doc: ReadDocument, typing: Bool) -> Bool {
+    let route = ReaderScreen.keyRoute(doc, source: false, typing: typing)
+    return ReaderShortcuts.taken(registry, route: route, host: reader).contains { $0.action.id == id }
+  }
+  #expect(keys(page, typing: false) == [.document], "a document on show, nothing focused")
+  #expect(shortcut(page, typing: false))
+  #expect(keys(html, typing: false) == [], "an HTML page takes its own keys")
+  #expect(keys(html, source: true, typing: false) == [.document], "its source is a document")
+
+  // A field of the app, as the text system announces it.
+  let watch = TextEntryWatch()
+  let field = NSTextField()
+  NotificationCenter.default.post(name: NSControl.textDidBeginEditingNotification, object: field)
+  #expect(watch.isEditing)
+  // A field inside a page: a real web view with the reader's scripts, its field focused.
+  let pageTyping = PageTyping()
+  let configuration = WKWebViewConfiguration()
+  ReaderFind.install(in: configuration, typing: pageTyping)
+  let window = QuietWindow(size: NSSize(width: 400, height: 300))
+  let web = WKWebView(frame: NSRect(x: 0, y: 0, width: 400, height: 300), configuration: configuration)
+  window.contentView = web
+  defer { window.contentView = nil }
+  let loaded = PageLoaded()
+  web.navigationDelegate = loaded
+  await withCheckedContinuation { done in
+    loaded.done = done
+    web.loadHTMLString("<p>A page.</p><input id=field>", baseURL: nil)
+  }
+  _ = try await web.evaluateJavaScript("document.getElementById('field').focus(); true")
+  for await typed in pageTyping.$isTyping.values where typed { break }
+
+  let typing: [(String, Bool)] = [
+    ("the comment editor is up", ReaderScreen.typing(findFocused: false, commenting: true, editingText: false, pageTyping: false)),
+    ("the find field has the focus", ReaderScreen.typing(findFocused: true, commenting: false, editingText: false, pageTyping: false)),
+    ("a field of the app has the focus",
+     ReaderScreen.typing(findFocused: false, commenting: false, editingText: watch.isEditing, pageTyping: false)),
+    ("a field inside the page has the focus",
+     ReaderScreen.typing(findFocused: false, commenting: false, editingText: false, pageTyping: pageTyping.isTyping)),
+  ]
+  for (name, typed) in typing {
+    #expect(typed, "\(name)")
+    #expect(keys(page, typing: typed) == [], "\(name): no document key")
+    #expect(!shortcut(page, typing: typed), "\(name): no shortcut")
+  }
+  NotificationCenter.default.post(name: NSControl.textDidEndEditingNotification, object: field)
+  #expect(!watch.isEditing)
+  await core.runtime.shutdown()
+}
+
+/// Says once a page has loaded.
+private final class PageLoaded: NSObject, WKNavigationDelegate {
+  var done: CheckedContinuation<Void, Never>?
+  func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { done?.resume(); done = nil }
 }
 
 /// A test-only plugin with a key at the viewer, at the document and at the window, and a shortcut, on a row's menu only.

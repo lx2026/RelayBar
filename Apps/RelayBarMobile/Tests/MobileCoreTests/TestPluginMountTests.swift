@@ -1,7 +1,10 @@
+import AppKit
 import Composition
+import CompositionFixtures
 import CompositionUI
 import Foundation
 import ReaderCore
+import SwiftUI
 import Testing
 
 @testable import MobileCore
@@ -185,6 +188,10 @@ import Testing
   let trouble = try #require(composer.trouble(of: clash.descriptor), "the Plugins screen shows trouble")
   guard case .failed(let reason) = trouble.phase else { Issue.record("\(trouble.phase)"); return }
   #expect(reason.contains(clash.reason), "\(reason)")
+  if let sentence = clash.sentence {
+    let node = try #require(core.runtime.graph.nodes.first { $0.plugin == clash.descriptor.id && $0.refusal != nil })
+    #expect(composer.state(of: node).reason == sentence)
+  }
   let registry = FileActionRegistry(core.runtime.contributions(ReaderKeys.FileActions.self, realm: profile.realm).entries)
   #expect(!registry.actions.contains { $0.id == clash.action.id })
   switch clash {
@@ -194,7 +201,7 @@ import Testing
   case .viewerKey:
     let owners = registry.actions.filter { $0.keys.contains(ActionKey("f", modifiers: .shift, at: .document)) }
     #expect(owners.map(\.id) == ["find"], "Find keeps ⇧F")
-  case .noSymbol:
+  case .noSymbol, .menuBarOnly:
     break
   }
   await core.runtime.shutdown()
@@ -255,10 +262,10 @@ import Testing
   await core.runtime.shutdown()
 }
 
-/// A row's menu as the folder screen makes it: its host, with its row actions, as the screen draws the menu.
-/// A question belongs to the window that asked it: two windows show one host, each with its own workspace, and a
-/// pinned place's action asked in one is shown only there; the other window going away leaves it open, and only the
-/// window that asked answers it. It answers no, so the action's count stays the other tests' to read.
+/// A question belongs to the window that asked it: two windows of the app, each made as the app makes one
+/// (`SceneScreen`, in windows that never appear), show one host, each workspace with its own questions; a pinned
+/// place's action asked in one is shown only there; the other window going away leaves it open, and only the window
+/// that asked answers it. It answers no, so the action's count stays the other tests' to read.
 @Test(.timeLimit(.minutes(1))) @MainActor func aQuestionBelongsToTheWindowThatAskedIt() async throws {
   let directory = URL.temporaryDirectory.appending(path: UUID().uuidString)
   defer { try? FileManager.default.removeItem(at: directory) }
@@ -271,12 +278,24 @@ import Testing
   core.demand.show(profile.id, in: UUID())
   await core.runtime.settled()
   let registry = FileActionRegistry(core.runtime.contributions(ReaderKeys.FileActions.self, realm: profile.realm).entries)
+  try core.profiles.update { $0.lastHost = profile.id }
+  var shown: [ActionQuestions] = []
+  let windows = (0..<2).map { _ in QuietWindow(size: NSSize(width: 900, height: 700)) }
+  defer { for window in windows { window.contentView = nil } }
+  for window in windows {
+    window.contentView = NSHostingView(rootView: SceneScreen(
+      core: core, profiles: core.profiles, states: core.states, showsWorkspace: { shown.append($0) }))
+    window.contentView?.layoutSubtreeIfNeeded()
+  }
+  for _ in 0..<1_000 where shown.count < 2 { await Task.yield() }
+  try #require(shown.count == 2, "each window shows the host's workspace")
+  let (first, second) = (shown[0], shown[1])
+  #expect(first !== second, "each window's workspace has its own questions")
   let window = { (questions: ActionQuestions) in
     HostWorkspace(
       core: core, profile: profile, profiles: core.profiles, initialRoute: nil,
       choose: { _ in }, resume: { _, _ in }, add: { _ in }, settings: {}, hosts: {}, questions: questions)
   }
-  let first = ActionQuestions(), second = ActionQuestions()
   let (one, two) = (window(first), window(second))
   let folder = Place(path: DemoHost.folder, directory: true)
   let item = try #require(one.placeActions(registry, folder, at: .placeMenu(order: 0))
@@ -294,6 +313,7 @@ import Testing
   await core.runtime.shutdown()
 }
 
+/// A row's menu as the folder screen makes it: its host, with its row actions, as the screen draws the menu.
 @MainActor func rowMenu(_ core: MobileComposition, _ profile: Profile, _ registry: FileActionRegistry,
                                 _ file: String) -> [PlacedAction] {
   let (scope, host) = FolderScreen.rowActions(
@@ -342,7 +362,7 @@ import Testing
     .contains { $0.action.id == SessionActionPlugin.action.id })
   let context = FileActionContext(scope: .shown, placement: .viewerMenu(order: 0, separatorBefore: false), host: reader)
   #expect(SessionActionPlugin.action.unmetNeeds(context) == ["the viewer's session"])
-  withKnownIssue("Task 120 stage step 2 (design §3): the stage gives the host the session of the viewer on show") {
+  withKnownIssue("Task 120 stage step 2: the host's `session` gives the `ViewerSession` on show, which an action reads with `ViewerSessions.shown(in: context.host)`; an action keeps the session it started with if the file on show changes while it runs; this check and its twin in the other app then pass") {
     #expect(more.contains { $0.action.id == SessionActionPlugin.action.id })
   }
   await core.runtime.shutdown()
@@ -369,7 +389,7 @@ struct SessionActionFeature: Feature {
 /// A test-only plugin whose action takes a key one of the app's own actions holds, or is placed where it is drawn by a
 /// symbol and gives none.
 enum ClashingActionPlugin: CaseIterable, Sendable {
-  case menuKeyEquivalent, viewerKey, hostRealm, noSymbol
+  case menuKeyEquivalent, viewerKey, hostRealm, noSymbol, menuBarOnly
 
   var descriptor: PluginDescriptor {
     PluginDescriptor(id: "test-clash-\(self)", title: "Clash", summary: "Takes a key the app holds.", symbol: "testtube.2",
@@ -381,6 +401,15 @@ enum ClashingActionPlugin: CaseIterable, Sendable {
     case .menuKeyEquivalent, .hostRealm: "(claiming ⌘F) is already given by"
     case .viewerKey: "(claiming ⇧F) is already given by"
     case .noSymbol: "is refused: it is placed at rowBar, where an action is drawn by its symbol, and gives none."
+    case .menuBarOnly: "is refused: its shortcut ⌃⌥⌘J reaches only a menu bar, which only the app's own actions may."
+    }
+  }
+  /// The one sentence the Plugins screen shows for a refusal over a key, the same in both apps; nil for the others.
+  var sentence: String? {
+    switch self {
+    case .menuKeyEquivalent, .hostRealm: "The app keeps ⌘F for itself."
+    case .viewerKey: "The app keeps ⇧F for itself."
+    case .noSymbol, .menuBarOnly: nil
     }
   }
   var action: FileActionContribution {
@@ -394,6 +423,10 @@ enum ClashingActionPlugin: CaseIterable, Sendable {
                              symbol: { _ in "testtube.2" }, act: { _ in })
     case .noSymbol:
       FileActionContribution(id: "test-no-symbol", placements: [.rowBar(order: 9)], title: { _ in "Clash" }, act: { _ in })
+    case .menuBarOnly:
+      FileActionContribution(id: "test-menu-bar-only", placements: [.viewerMenu(order: 20, separatorBefore: false)],
+                             shortcut: KeyShortcut("j", modifiers: [.control, .option, .command], reach: .appMenu),
+                             title: { _ in "Clash" }, act: { _ in })
     }
   }
   var plugin: Plugin {

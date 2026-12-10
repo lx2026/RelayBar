@@ -163,8 +163,10 @@ public extension KeyModifiers {
 public enum ShortcutReach: Hashable, Sendable {
     /// Wherever the app has a keyboard and a file in focus: the plain rule, and every plugin's.
     case everywhere
-    /// Only a menu bar item takes it and draws it: an app without a menu bar neither takes nor draws it. Declared only
-    /// by the app's own actions whose shortcut never reached further, as Export's ⇧⌘E and Add Comment's ⌥⌘M on iPad.
+    /// Only a menu bar item takes it and draws it: an app without a menu bar neither takes nor draws it. A property of
+    /// the app's own actions alone, whose shortcut never reached further, as Export's ⇧⌘E and Add Comment's ⌥⌘M on
+    /// iPad: a switchable plugin that declares it is refused (`FileActionContribution.refusalFromAPlugin`), as its
+    /// shortcut would claim a key and never act where there is no menu bar.
     case appMenu
 }
 
@@ -505,14 +507,15 @@ public struct FileActionContribution: Identifiable, Sendable, ClaimingEntry {
         describe(key, modifiers) + "\u{1F}" + cell.description
     }
 
-    /// The keys the app answers itself, as one entry that claims them: each app gives it first, in the feature that
-    /// gives its own actions, less what those actions claim, so a plugin that claims one of them is refused with the
-    /// same reason as one that claims a key of the app's own action. Both apps reserve the same keys (`AppKeys`), so a
-    /// plugin gets the same answer in each.
+    /// The keys the apps keep from any other plugin, as one entry that claims them: each app gives it first, in the
+    /// feature that gives its own actions, less what those actions claim, so a plugin that claims one of them is refused
+    /// with the same reason as one that claims a key of the app's own action. Both apps reserve the same keys: the
+    /// table of keys answered outside any plugin (`AppKeys`) and every key a plugin either app ships declares
+    /// (`PluginKeys`), so a plugin gets the same answer in each.
     public static func appKeys(besides actions: [FileActionContribution]) -> Self {
         var reservation = Self(id: "app-keys", placements: [], requires: [], title: { _ in "" }, isVisible: { _ in false },
                                isEnabled: { _ in false })
-        reservation.reserved = AppKeys.claims.subtracting(actions.flatMap(\.claims))
+        reservation.reserved = PluginKeys.reserved.subtracting(actions.flatMap(\.claims))
         return reservation
     }
 
@@ -547,6 +550,13 @@ public struct FileActionContribution: Identifiable, Sendable, ClaimingEntry {
             }
         }
         return nil
+    }
+
+    /// Why a switchable plugin cannot give it, though the app's own actions may: a shortcut that reaches only a menu bar
+    /// (`ShortcutReach.appMenu`), which would claim its key in both apps and act in neither without a menu bar.
+    public var refusalFromAPlugin: String? {
+        guard let shortcut, shortcut.reach == .appMenu else { return nil }
+        return "its shortcut \(Self.describe(shortcut.key, shortcut.modifiers)) reaches only a menu bar, which only the app's own actions may."
     }
 
     /// A key with its modifiers as a person reads it, such as ⇧⌘F.

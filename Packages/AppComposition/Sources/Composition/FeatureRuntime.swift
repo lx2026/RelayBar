@@ -120,6 +120,8 @@ public final class FeatureRuntime: ObservableObject {
     /// screen words in plain language (the key's name and plain name, and the refused entry's id).
     struct Refusal {
         let reason: String, slot: SlotID, rival: String, key: String, plainName: String, entry: String
+        /// The claims both entries made, as a person reads them, when the key says its refusals name them.
+        let shared: [String]
     }
 
     final class Fiber {
@@ -577,13 +579,17 @@ public final class FeatureRuntime: ObservableObject {
 
     func contribute(owner: String?, generation: UInt64, key: ObjectIdentifier, name: String, plainName: String,
                     id: String, order: Int,
-                    claims: Set<String>, value: Any, replacing: Replacing) throws {
+                    claims: Set<String>, value: Any, replacing: Replacing, refusedFromAPlugin: String? = nil,
+                    namesClaims: Bool = false) throws {
         guard let owner, let fiber = fibers[owner], fiber.generation == generation, !fiber.cancelled,
               let plan = fiber.loaded, let context = fiber.context, context.isActive,
               let declared = plan.contributes.first(where: { $0.key == key }) else {
             throw CompositionError("\(name) can only be given entries by a running feature that contributes to it.")
         }
         if let refusal = fiber.refusal { throw CompositionError(refusal.reason) }
+        if plan.plugin != nil, let refusedFromAPlugin {
+            throw CompositionError("\(name) entry \(id) is refused: \(refusedFromAPlugin)")
+        }
         let entry = Entry(slot: declared.slot, id: id, order: order, owner: owner, claims: claims, value: value)
         entry.plugin = plan.plugin; entry.replacing = replacing
         // One rule, whenever each entry was given: of two entries of a realm that share an id or a claim, the one whose
@@ -591,22 +597,23 @@ public final class FeatureRuntime: ObservableObject {
         if let own = fiber.contributed.first(where: { $0.slot == declared.slot && !$0.claims.isDisjoint(with: entry.claims) }) {
             throw CompositionError(Self.words("\(name) entry \(id)", Self.overlap(own, entry), "is given twice by \(owner)."))
         }
-        func refusal(_ reason: String, _ slot: SlotID, by rival: String, entry: String) -> Refusal {
-            Refusal(reason: reason, slot: slot, rival: rival, key: name, plainName: plainName, entry: entry)
+        func refusal(_ reason: String, _ slot: SlotID, by rival: String, entry: String, shared: [String] = []) -> Refusal {
+            Refusal(reason: reason, slot: slot, rival: rival, key: name, plainName: plainName, entry: entry,
+                    shared: namesClaims ? shared : [])
         }
         let rivals = standing(declared.slot).filter { $0.owner != owner && !$0.claims.isDisjoint(with: entry.claims) }
             + seenBeside(declared).filter { $0.owner != owner && $0.id != id && Self.sharesClaim($0, entry) }
         let place = positions[owner] ?? .max
         if let first = rivals.first(where: { (positions[$0.owner] ?? .max) < place }) {
             let reason = Self.words("\(name) entry \(id)", Self.overlap(first, entry), "is already given by \(first.owner).")
-            refuse(fiber, refusal(reason, first.slot, by: first.owner, entry: id))
+            refuse(fiber, refusal(reason, first.slot, by: first.owner, entry: id, shared: Self.sharedClaims(first, entry)))
             throw CompositionError(reason)
         }
         for rival in rivals {
             guard let other = fibers[rival.owner], other.refusal == nil else { continue }
             refuse(other, refusal(Self.words("\(name) entry \(rival.id)", Self.overlap(rival, entry),
                                              "is also given by \(owner), which comes first."),
-                                  declared.slot, by: owner, entry: rival.id))
+                                  declared.slot, by: owner, entry: rival.id, shared: Self.sharedClaims(rival, entry)))
         }
         // Across realms, for a key whose collectors see enclosing realms: a nearer entry with an enclosing one's id
         // hides it only where it says it replaces it and may; otherwise the nearer entry's feature fails.
@@ -703,10 +710,15 @@ public final class FeatureRuntime: ObservableObject {
     /// The claims two entries share, as a reason says them: a claim may end in what it says more finely after a unit
     /// separator (U+001F), which the reason leaves out, naming each shared claim once.
     private static func overlap(_ held: Entry, _ given: Entry) -> String {
+        let named = sharedClaims(held, given)
+        return named.isEmpty ? "" : "(claiming \(named.joined(separator: ", ")))"
+    }
+
+    /// The claims two entries share, each once, without what it says more finely after a unit separator.
+    private static func sharedClaims(_ held: Entry, _ given: Entry) -> [String] {
         let shared = held.claims.intersection(given.claims).filter { $0.hasPrefix("claim:") }
             .map { String($0.dropFirst(6).split(separator: "\u{1F}", omittingEmptySubsequences: false).first ?? "") }
-        let named = Array(Set(shared)).sorted()
-        return named.isEmpty ? "" : "(claiming \(named.joined(separator: ", ")))"
+        return Array(Set(shared)).sorted()
     }
 
     /// Fails a feature whose entry gave way to an earlier feature's: a loading one when it lands, a running one now.

@@ -261,7 +261,10 @@ package enum ServiceChoice {
 #if os(macOS)
   // The network process can retain a disposed fixture view for a while, longer on a loaded machine. With `attempts`,
   // it gives up after that many; without, it tries until the store is removed or the calling test is cancelled by its
-  // time limit, so a test does not fail on how long the network process took.
+  // time limit, so a test does not fail on how long the network process took. It asks again rather than waiting on an
+  // event because WebKit gives none: nothing announces that the network process has let go of the last view of a data
+  // store, and the only sign is that `remove(forIdentifier:)` no longer fails. The pause between asks only spares the
+  // network process; no outcome depends on its length.
   @MainActor package func removeTestStore(_ id: UUID, attempts: Int? = 30) async throws {
     var attempt = 0
     while true {

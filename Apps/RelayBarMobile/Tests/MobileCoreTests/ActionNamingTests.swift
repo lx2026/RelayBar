@@ -35,6 +35,8 @@ import Testing
     definitions: [
       "Packages/AppComposition/Sources/ReaderCore/BuiltInActions.swift",
       "Apps/RelayBarMobile/Sources/MobileCore/MobileActions.swift",
+      // Each app's File Actions' keys, declared with the actions they belong to, where both apps read them.
+      "Packages/AppComposition/Sources/ReaderCore/Plugins/FileActionsKeys.swift",
     ],
     folders: ["Apps/RelayBarMobile/Sources", "Packages/AppComposition/Sources"],
     allowing: [

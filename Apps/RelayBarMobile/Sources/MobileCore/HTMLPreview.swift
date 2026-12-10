@@ -1,4 +1,5 @@
 import Composition
+import DocumentReview
 import Foundation
 import Network
 import RelayWebRoutes
@@ -15,7 +16,8 @@ import WebKit
   private let demoProxy: SOCKSProxy?
   private let host: String?
   private let internet: Bool
-  package init(path: String, html: String, files: (any RemoteFiles)?, scripts: Bool, internet: Bool, host: String? = nil, comments: ReaderComments? = nil) async throws
+  package init(path: String, html: String, files: (any RemoteFiles)?, scripts: Bool, internet: Bool, host: String? = nil, comments: ReaderComments? = nil,
+                    typing: PageTyping? = nil) async throws
   {
     self.host = host
     self.internet = internet
@@ -23,7 +25,7 @@ import WebKit
       // As on the Mac: a leading doctype keeps the page out of quirks mode once the policy precedes it.
       path: path, html: MobileScheme.htmlPolicy(internet: internet).page(html), files: files, folderOnly: true)
     let config = WKWebViewConfiguration()
-    ReaderFind.install(in: config)
+    ReaderFind.install(in: config, typing: typing)
     config.websiteDataStore = .nonPersistent()
     if let demo = files as? DemoHost {
       let server = try await SOCKSProxy.start(privateName: DemoHost.referenceHost, opener: demo)

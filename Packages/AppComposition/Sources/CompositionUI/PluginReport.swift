@@ -154,10 +154,20 @@ extension PluginComposer {
 extension PluginReport {
     /// The one sentence a refusal is shown with: which other plugin, by its title, already gives the same kind of
     /// thing, in the key's own plain words (`CompositionKey.plainName`). `title` is the title of the plugin whose entry
-    /// stands; nil for the app's own feature. `own` is the title of the refused node's plugin.
+    /// stands; nil for the app's own feature. `own` is the title of the refused node's plugin. A refusal over claims the
+    /// key names (`FeatureGraph.Refusal.shared`), such as keys a person presses, names them instead: "The app keeps ⌘Q
+    /// for itself." or "Keyed Action already has ⌘J."
     public static func refusal(_ refusal: FeatureGraph.Refusal, by title: String?, own: String?) -> String {
-        let giver = title.map { $0 == own ? "This plugin" : $0 } ?? "The app"
-        return "\(giver) already gives the same \(refusal.plainName)."
+        let giver = title.map { $0 == own ? "This plugin" : $0 }
+        guard !refusal.shared.isEmpty else { return "\(giver ?? "The app") already gives the same \(refusal.plainName)." }
+        let named = list(refusal.shared)
+        return giver.map { "\($0) already has \(named)." } ?? "The app keeps \(named) for itself."
+    }
+
+    /// Names joined as a sentence says them: "⌘Q", "⌘Q and ⌘W", "⌘Q, ⌘W and ⌘E".
+    static func list(_ names: [String]) -> String {
+        guard let last = names.last else { return "" }
+        return names.count == 1 ? last : names.dropLast().joined(separator: ", ") + " and " + last
     }
 }
 
