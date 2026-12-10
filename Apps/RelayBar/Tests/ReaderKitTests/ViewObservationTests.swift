@@ -20,6 +20,30 @@ final class ViewObservationTests: XCTestCase {
   private static var sources: URL {
     URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../Sources").standardizedFileURL
   }
+  /// Every Swift file of the app's sources, in every folder.
+  static func allFiles() -> [URL] {
+    let found = FileManager.default.enumerator(at: sources, includingPropertiesForKeys: nil)?.compactMap { $0 as? URL } ?? []
+    return found.filter { $0.pathExtension == "swift" }.sorted { $0.path < $1.path }
+  }
+
+  /// The types the check reads in a file: every type of the reader's views and of the app, and anywhere else every type
+  /// that draws (a SwiftUI view or an AppKit-backed one), so a view kept beside the store's code is read too.
+  static func checkedTypes(in source: String, file: URL) -> [(String, String)] {
+    let found = types(in: source)
+    let folder = file.path.components(separatedBy: "/Sources/").last?.components(separatedBy: "/").first ?? ""
+    if ["ReaderViews", "RelayBar"].contains(folder) { return found }
+    let drawing = drawingTypes(in: source)
+    return found.filter { drawing.contains($0.0) }
+  }
+
+  /// The names of the types in `source` declared as a SwiftUI view or an AppKit view representable.
+  static func drawingTypes(in source: String) -> Set<String> {
+    let text = withoutComments(source), ns = text as NSString
+    let pattern = try! NSRegularExpression(
+      pattern: #"\b(?:struct|class|extension)\s+([A-Z]\w*)[^{]*?:\s*[^{]*?\b(?:View|NSViewRepresentable|NSViewControllerRepresentable)\b[^{]*\{"#)
+    return Set(pattern.matches(in: text, range: NSRange(location: 0, length: ns.length)).map { ns.substring(with: $0.range(at: 1)) })
+  }
+
   private static func files(in folder: String) -> [URL] {
     let root = sources.appendingPathComponent(folder)
     let found = FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil)?.compactMap { $0 as? URL } ?? []
@@ -29,9 +53,9 @@ final class ViewObservationTests: XCTestCase {
   func testEveryViewObservesThePartsItReads() throws {
     let model = try Self.model()
     var missing: [String] = [], views = 0
-    for file in Self.files(in: "ReaderViews") + Self.files(in: "RelayBar") {
+    for file in Self.allFiles() {
       let text = try String(contentsOf: file, encoding: .utf8)
-      for (name, block) in Self.types(in: text) where !Self.readOnDemand.contains(name) {
+      for (name, block) in Self.checkedTypes(in: text, file: file) where !Self.readOnDemand.contains(name) {
         let needed = Self.partsRead(by: block, model: model)
         guard !needed.isEmpty else { continue }
         views += 1
@@ -48,9 +72,9 @@ final class ViewObservationTests: XCTestCase {
   func testNoViewObservesAPartItDoesNotRead() throws {
     let model = try Self.model()
     var extra: [String] = []
-    for file in Self.files(in: "ReaderViews") + Self.files(in: "RelayBar") {
+    for file in Self.allFiles() {
       let text = try String(contentsOf: file, encoding: .utf8)
-      for (name, block) in Self.types(in: text) where !Self.readOnDemand.contains(name) {
+      for (name, block) in Self.checkedTypes(in: text, file: file) where !Self.readOnDemand.contains(name) {
         let unread = Self.observedParts(in: block).subtracting(Self.partsRead(by: block, model: model))
         if !unread.isEmpty { extra.append("\(file.lastPathComponent) \(name): \(unread.sorted().joined(separator: ", "))") }
       }
@@ -72,6 +96,38 @@ final class ViewObservationTests: XCTestCase {
   }
 
   // MARK: The check checks itself
+
+  /// The ways round the check found in review, each caught: a store or a part under a name with no type written, a
+  /// store handed in as a function's or a closure's parameter, and a view kept outside the views' folders.
+  func testItFindsAStoreUnderAnotherNameAndAViewElsewhere() {
+    let model: [String: Set<String>] = ["scans.isScanning": ["scans"], "store.busy": ["store", "fileWork"]]
+    XCTAssertEqual(Self.partsRead(by: """
+        @ObservedObject var store: LibraryStore
+        var body: some View { let s = store; Text(s.scans.isScanning ? "a" : "b") }
+      """, model: model), ["scans"])
+    XCTAssertEqual(Self.partsRead(by: """
+        @ObservedObject var store: LibraryStore
+        var body: some View { let scans = store.scans; let again = scans; Text(again.isScanning ? "a" : "b") }
+      """, model: model), ["scans"])
+    XCTAssertEqual(Self.partsRead(by: """
+        var body: some View { label(of: model) }
+        func label(of s: LibraryStore) -> some View { Text(s.busy ? "a" : "b") }
+      """, model: model), ["fileWork"])
+    XCTAssertEqual(Self.partsRead(by: """
+        var body: some View { Row(make: { (s: LibraryStore) in s.scans.isScanning }) }
+      """, model: model), ["scans"])
+    let elsewhere = """
+      struct Helper: View {
+        @ObservedObject var store: LibraryStore
+        var body: some View { Text(store.scans.isScanning ? "a" : "b") }
+      }
+      final class Worker { let store: LibraryStore; func run() { _ = store.scans.isScanning } }
+      """
+    let file = URL(fileURLWithPath: "/x/Sources/ReaderKit/Helpers/Helper.swift")
+    XCTAssertEqual(Self.checkedTypes(in: elsewhere, file: file).map(\.0), ["Helper"])
+    XCTAssertEqual(Set(Self.checkedTypes(in: elsewhere, file: URL(fileURLWithPath: "/x/Sources/ReaderViews/Helper.swift")).map(\.0)),
+                   ["Helper", "Worker"])
+  }
 
   /// A part's member reads its own part only through a published property; reading it through a member that does, or
   /// handing on `self`, counts too.
@@ -248,12 +304,30 @@ final class ViewObservationTests: XCTestCase {
   static func partsRead(by block: String, model: [String: Set<String>]) -> Set<String> {
     let text = withoutComments(block)
     var stores: Set<String> = [], held: [String: String] = [:]
-    let property = try! NSRegularExpression(pattern: #"\b(?:var|let)\s+(\w+)\s*:\s*(\w+)\??"#)
+    // A property, a function's or a closure's parameter: `store: LibraryStore`, `(_ s: LibraryStore)`, `w: inout FileWork`.
+    let typed = try! NSRegularExpression(pattern: #"\b(\w+)\s*:\s*(?:inout\s+)?(?:@\w+\s+)*(\w+)[?!]?"#)
     let ns = text as NSString
-    for match in property.matches(in: text, range: NSRange(location: 0, length: ns.length)) {
+    for match in typed.matches(in: text, range: NSRange(location: 0, length: ns.length)) {
       let name = ns.substring(with: match.range(at: 1)), type = ns.substring(with: match.range(at: 2))
       if type == "LibraryStore" { stores.insert(name) }
       if let part = parts.first(where: { $0.value == type })?.key { held[name] = part }
+    }
+    // A name given to a store or a part without its type written: `let s = store`, `let work = store.fileWork`.
+    let alias = try! NSRegularExpression(pattern: #"\b(?:let|var)\s+(\w+)\s*=\s*(?:self\.)?(\w+)(?:\.(\w+))?(?![\w.(\[])"#)
+    var grew = true
+    while grew {
+      grew = false
+      for match in alias.matches(in: text, range: NSRange(location: 0, length: ns.length)) {
+        let name = ns.substring(with: match.range(at: 1)), root = ns.substring(with: match.range(at: 2))
+        let member = match.range(at: 3).location != NSNotFound ? ns.substring(with: match.range(at: 3)) : nil
+        if let member {
+          if stores.contains(root), parts[member] != nil, held[name] == nil { held[name] = member; grew = true }
+        } else if stores.contains(root), !stores.contains(name) {
+          stores.insert(name); grew = true
+        } else if let part = held[root], held[name] == nil {
+          held[name] = part; grew = true
+        }
+      }
     }
     var needed: Set<String> = []
     if !stores.isEmpty {

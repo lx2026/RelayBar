@@ -65,6 +65,41 @@ final class StoreForwardingTests: XCTestCase {
 
   // MARK: The check checks itself
 
+  /// The ways round the check found in review, each caught.
+  func testItFindsAForwardDressedUpToLookLikeMore() {
+    XCTAssertEqual(Self.forwards(in: "  var a: Int { let x = scans.a; return x }", parts: Self.parts), ["a"])
+    XCTAssertEqual(Self.forwards(in: "  var a: Int {\n    let x = scans.a\n    return x\n  }", parts: Self.parts), ["a"])
+    XCTAssertEqual(Self.forwards(in: "  var b: Bool { let y: Bool = !mutations.b\n y }", parts: Self.parts), ["b"])
+    XCTAssertEqual(Self.forwards(in: "  var n: Bool { scans.n > 0 }", parts: Self.parts), ["n"])
+    XCTAssertEqual(Self.forwards(in: "  var n: Bool { scans.n >= 1 }", parts: Self.parts), ["n"])
+    XCTAssertEqual(Self.forwards(in: "  var a: Bool { scans.a || false }", parts: Self.parts), ["a"])
+    XCTAssertEqual(Self.forwards(in: "  var a: Bool { (scans.a && true) }", parts: Self.parts), ["a"])
+    XCTAssertEqual(Self.forwards(in: "  var n: Int { scans.n + 0 }", parts: Self.parts), ["n"])
+    XCTAssertEqual(Self.forwards(in: "  var n: Int { scans.n ?? 0 + 0 }", parts: Self.parts), ["n"])
+    XCTAssertEqual(Self.copies(in: """
+        @Published var a = 0
+        func attach() { scans.$a.sink { [weak self] in self?.a = $0 }.store(in: &bag) }
+      """, parts: Self.parts), ["a"])
+    XCTAssertEqual(Self.copies(in: "  @Published var b = false\n  init() { mutations.$b.assign(to: &$b) }", parts: Self.parts), ["b"])
+    XCTAssertEqual(Self.copies(in: """
+        @Published var c = 0
+        func attach() { scans.$a.sink { [weak self] value in self?.c = value * 2 }.store(in: &bag) }
+      """, parts: Self.parts), ["c"], "a copy worked out from a part's value is a copy all the same")
+    XCTAssertEqual(Self.copies(in: "  func attach() { scans.$a.sink { [weak self] _ in self?.reload() } }", parts: Self.parts), [])
+  }
+
+  /// No store property is a copy of a part's state kept in step by a subscription.
+  func testTheStoreKeepsNoCopyOfAPartsState() throws {
+    var found: [String] = []
+    for file in Self.sourceFiles {
+      let text = try String(contentsOf: file, encoding: .utf8)
+      for block in Self.storeDeclarations(in: text) {
+        found += Self.copies(in: block, parts: Self.parts).map { "\(file.lastPathComponent): \($0)" }
+      }
+    }
+    XCTAssertEqual(found, [], "Store properties kept in step with a part by a subscription")
+  }
+
   func testItFindsAForwardingComputedProperty() {
     XCTAssertEqual(Self.forwards(in: "  public var isScanning: Bool { scans.isScanning }", parts: Self.parts), ["isScanning"])
     XCTAssertEqual(Self.forwards(in: "  var transfer: FileTransfer? {\n    return self.transfers.transfer\n  }", parts: Self.parts),
@@ -120,10 +155,14 @@ final class StoreForwardingTests: XCTestCase {
     // A chain with its calls and subscripts, then any further members: `scans.files[id]`, `mutations.undoTitle?.uppercased()`.
     let arguments = #"(?:\((?:[^()]|\([^()]*\))*\)|\[(?:[^\[\]]|\[[^\[\]]*\])*\])"#
     let call = chain + "(?:" + arguments + #"|\??\.[A-Za-z_]\w*)*"#
-    // A forward changed only trivially: negated, defaulted or compared with a literal.
+    // A forward changed only trivially: negated, defaulted, compared with a literal, or joined to one by an operator
+    // (`scans.n > 0`, `scans.a || false`, `scans.n + 0`), any number of times.
     let literal = #"(?:nil|true|false|-?\d+(?:\.\d+)?|"[^"]*"|\[\]|\[:\]|\.[A-Za-z_]\w*)"#
-    let single = try! NSRegularExpression(pattern: #"^(?:return\s+)?(?:try\s+)?(?:await\s+)?!?\s*"# + call
-                                          + #"(?:\s*(?:\?\?|==|!=)\s*"# + literal + ")?$")
+    let operation = #"(?:\?\?|==|!=|>=|<=|>|<|\|\||&&|\+|-|\*|/|%)"#
+    let single = try! NSRegularExpression(pattern: #"^(?:return\s+)?(?:try\s+)?(?:await\s+)?!?\s*\(?\s*"# + call
+                                          + #"\s*\)?(?:\s*"# + operation + #"\s*"# + literal + ")*$")
+    // A forward through a name: `let x = scans.a; return x`, with or without the `return`.
+    let named = try! NSRegularExpression(pattern: #"^(?:let|var)\s+([A-Za-z_]\w*)(?:\s*:\s*[^=]+)?\s*=\s*(.+?)\s*;?\s*(?:return\s+)?\1$"#)
     let accessors = try! NSRegularExpression(pattern: #"^get\s*\{\s*(?:return\s+)?"# + chain + #"\s*\}\s*set\s*\{\s*"# + chain
                                              + #"\s*=\s*newValue\s*\}$"#)
     let declaration = try! NSRegularExpression(pattern: #"\b(?:(?:var|func)\s+([A-Za-z_]\w*)|(subscript)\s*(?=[(<]))"#)
@@ -150,12 +189,42 @@ final class StoreForwardingTests: XCTestCase {
         end += 1
       }
       guard end < ns.length else { continue }
-      let flat = ns.substring(with: NSRange(location: open + 1, length: end - open - 1))
+      var flat = ns.substring(with: NSRange(location: open + 1, length: end - open - 1))
         .replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
         .trimmingCharacters(in: .whitespaces)
+      if let through = named.firstMatch(in: flat, range: NSRange(location: 0, length: (flat as NSString).length)) {
+        flat = (flat as NSString).substring(with: through.range(at: 2))
+      }
       let range = NSRange(location: 0, length: (flat as NSString).length)
       if single.firstMatch(in: flat, range: range) != nil || accessors.firstMatch(in: flat, range: range) != nil {
         names.append(name)
+      }
+    }
+    return names
+  }
+
+  /// The store's own properties a subscription to a part's publisher writes: `scans.$a.sink { self?.b = … }` or
+  /// `mutations.$a.assign(to: &$b)`. The store holding them would be a copy of the part's state.
+  static func copies(in source: String, parts: [String]) -> [String] {
+    let text = withoutComments(source), ns = text as NSString
+    let partPattern = parts.map(NSRegularExpression.escapedPattern(for:)).joined(separator: "|")
+    let subscription = try! NSRegularExpression(pattern: #"(?:self\.)?(?:"# + partPattern + #")\.\$\w+"#)
+    let assign = try! NSRegularExpression(pattern: #"\.assign\s*\(\s*to:\s*&(?:self\.)?\$(\w+)"#)
+    let write = try! NSRegularExpression(pattern: #"\bself\??\.(\w+)\s*=(?!=)"#)
+    var names: [String] = []
+    for match in subscription.matches(in: text, range: NSRange(location: 0, length: ns.length)) {
+      // The rest of the statement: up to the end of its line, or of the closure that follows on later lines.
+      var index = match.range.location + match.range.length, level = 0
+      while index < ns.length {
+        let c = ns.character(at: index)
+        if c == 123 || c == 40 { level += 1 } else if c == 125 || c == 41 { level -= 1; if level < 0 { break } }
+        else if c == 10, level == 0 { break }
+        index += 1
+      }
+      let statement = ns.substring(with: NSRange(location: match.range.location, length: index - match.range.location))
+      let range = NSRange(location: 0, length: (statement as NSString).length)
+      for found in assign.matches(in: statement, range: range) + write.matches(in: statement, range: range) {
+        names.append((statement as NSString).substring(with: found.range(at: 1)))
       }
     }
     return names
