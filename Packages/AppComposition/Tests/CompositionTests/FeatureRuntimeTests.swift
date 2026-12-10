@@ -61,7 +61,8 @@ final class FeatureRuntimeTests: XCTestCase {
 
         let start = ContinuousClock.now
         let unfinished = await runtime.shutdown(deadline: .milliseconds(500))
-        XCTAssertLessThan(start.duration(to: .now), .seconds(2))
+        // Half the default deadline of 20 seconds: the half-second given here was used, not the default.
+        XCTAssertLessThan(start.duration(to: .now), .seconds(10))
         XCTAssertEqual(unfinished.map(\.id), ["hung"])
         XCTAssertNil(runtime.status("other"))
 

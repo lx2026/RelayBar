@@ -137,14 +137,15 @@ public actor SSHSession {
     }
 
     private func startMonitor(_ epoch: UUID, policy: SessionPolicy) {
+        let clock = config.clock
         monitor = Task { [weak self] in
             let idle = max(.milliseconds(1), policy.idle)
             let timeout = max(.milliseconds(1), policy.probeTimeout)
-            var lastActivity = ContinuousClock.now
+            var lastActivity = clock.now()
             var deadline = lastActivity + idle
             var misses = 0
             while !Task.isCancelled {
-                do { try await Task.sleep(until: deadline, clock: .continuous) }
+                do { try await clock.sleep(deadline) }
                 catch { return }
                 guard let self, await self.generation == epoch else { return }
                 if let reply = await self.lastReply(), reply > lastActivity {
@@ -152,7 +153,7 @@ public actor SSHSession {
                     misses = 0
                 }
                 guard await self.generation == epoch else { return }
-                if lastActivity + idle > .now {
+                if lastActivity + idle > clock.now() {
                     deadline = lastActivity + idle
                 } else if misses >= max(1, policy.missedProbes) {
                     await self.lost(epoch)
@@ -163,7 +164,7 @@ public actor SSHSession {
                         _ = try? await client.stat("/")
                     }
                     misses += 1
-                    deadline = .now + timeout
+                    deadline = clock.now() + timeout
                 }
             }
         }
@@ -295,7 +296,7 @@ public actor SSHSession {
             if generation == epoch {
                 files = nil
                 // A peer refusing the subsystem has answered the idle probe.
-                if error as? TransportError == .sftpUnavailable { subsystemRefusal = .now }
+                if error as? TransportError == .sftpUnavailable { subsystemRefusal = config.clock.now() }
             }
             throw error
         }

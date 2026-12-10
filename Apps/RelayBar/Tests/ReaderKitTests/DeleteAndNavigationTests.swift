@@ -428,11 +428,11 @@ private actor ManualDeletionClock {
     for continuation in waiting.values { continuation.resume() }
   }
   func waitForSleepers(_ count: Int) async throws {
-    for _ in 0..<500 where sleepers.count < count { try await Task.sleep(for: .milliseconds(5)) }
+    for _ in 0..<6_000 where sleepers.count < count { try await Task.sleep(for: .milliseconds(5)) }  // only catches a hang
     XCTAssertEqual(sleepers.count, count)
   }
   func waitForCancelled(_ count: Int) async throws {
-    for _ in 0..<500 where cancelled < count { try await Task.sleep(for: .milliseconds(5)) }
+    for _ in 0..<6_000 where cancelled < count { try await Task.sleep(for: .milliseconds(5)) }  // only catches a hang
     XCTAssertEqual(cancelled, count)
   }
 }

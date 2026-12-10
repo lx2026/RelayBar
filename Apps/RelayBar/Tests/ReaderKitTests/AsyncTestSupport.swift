@@ -30,7 +30,7 @@ actor KeyedGate {
         for key in Array(waiting.keys) { release(key) }
     }
     func waitFor(_ key: String = KeyedGate.defaultKey) async throws {
-        for _ in 0..<500 {
+        for _ in 0..<3_000 {  // 30 seconds or more, which only catch a hang
             if entered.contains(key) { return }
             try await Task.sleep(for: .milliseconds(10))
         }

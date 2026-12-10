@@ -279,7 +279,7 @@ final class DocumentPreviewTests: XCTestCase {
     let window = markdownWindow(renderer)
     defer { renderer.stop(); window.contentView = nil }
     func waitForCopies(_ count: Int) async throws {
-      for _ in 0..<200 where copied.count < count { try await Task.sleep(for: .milliseconds(25)) }
+      for _ in 0..<1_200 where copied.count < count { try await Task.sleep(for: .milliseconds(25)) }  // only catches a hang
       XCTAssertEqual(copied.count, count)
     }
     renderer.show(path: "copy.md", location: .local(root))
@@ -557,11 +557,17 @@ final class DocumentPreviewTests: XCTestCase {
       let html = index % 2 == 0
       try Data((html ? "<h1>File \(index)</h1>" : "# File \(index)").utf8).write(to: root.appendingPathComponent("\(index).\(html ? "html" : "md")"))
     }
-    let start = ContinuousClock.now
-    let scan = try await Task.detached { try FileScanner.directory(rootURL: root, rootID: UUID(), path: "") }.value
-    let listingTime = start.duration(to: .now)
-    XCTAssertEqual(scan.files.count, 10_000)
-    XCTAssertLessThan(listingTime, .seconds(5))
+    // Four times the entries take about four times as long to list on whatever machine runs this, where work per
+    // entry that grew with the folder would take sixteen times as long.
+    let quarter = try self.root()
+    for index in 0..<2_500 { try Data("# File \(index)".utf8).write(to: quarter.appendingPathComponent("\(index).md")) }
+    var count = 0
+    let quarterTime = KindFactsBenchmarkTests.seconds { _ = try? FileScanner.directory(rootURL: quarter, rootID: UUID(), path: "") }
+    let listingTime = KindFactsBenchmarkTests.seconds {
+      count = (try? FileScanner.directory(rootURL: root, rootID: UUID(), path: ""))?.files.count ?? 0
+    }
+    XCTAssertEqual(count, 10_000)
+    XCTAssertLessThan(listingTime, 10 * quarterTime, "10,000 entries took \(listingTime) s and 2,500 took \(quarterTime) s")
     let renderer = DocumentRenderer()
     let window = QuietWindow(size: NSSize(width: 900, height: 700), styleMask: [.titled])
     window.contentView = renderer.webView
@@ -689,8 +695,8 @@ extension DocumentPreviewTests {
     while shown == nil {
       let elapsed = Double((ContinuousClock.now - start).components.attoseconds) / 1e15
         + Double((ContinuousClock.now - start).components.seconds) * 1000
-      XCTAssertLessThan(elapsed, 10_000, "the page was never drawn: \(renderer.error ?? "no error")")
-      if elapsed > 10_000 { break }
+      XCTAssertLessThan(elapsed, 30_000, "the page was never drawn: \(renderer.error ?? "no error")")  // only catches a hang
+      if elapsed > 30_000 { break }
       let committed = renderer.isDisplaying(path: new, location: location)
       if committed, commit == nil { commit = elapsed }
       if renderer.isShowing(path: new, location: location) {

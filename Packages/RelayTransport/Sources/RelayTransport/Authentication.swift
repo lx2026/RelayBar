@@ -11,7 +11,7 @@ final class Authentication: ChannelInboundHandler, NIOSSHClientUserAuthenticatio
     var method: SignInMethod?
     private var accepted: HostKey?
     private var remaining: TimeAmount
-    private var deadline: NIODeadline?
+    private var deadline: ContinuousClock.Instant?
     private var timeout: Scheduled<Void>?
 
     init(_ config: SessionConfiguration, ready: EventLoopPromise<(SignInMethod, HostKey)>,
@@ -23,7 +23,7 @@ final class Authentication: ChannelInboundHandler, NIOSSHClientUserAuthenticatio
     }
 
     private func startTimer() {
-        let deadline = NIODeadline.now() + remaining
+        let deadline = config.clock.now() + .nanoseconds(remaining.nanoseconds)
         self.deadline = deadline
         timeout = config.clock.schedule(ready.futureResult.eventLoop, remaining) { [ready] in
             ready.fail(TransportError.unreachable)
@@ -52,7 +52,7 @@ final class Authentication: ChannelInboundHandler, NIOSSHClientUserAuthenticatio
                 return
             }
             publish(.verifying(key))
-            if let deadline { remaining = deadline - .now() }
+            if let deadline { remaining = .nanoseconds(Int64((deadline - config.clock.now()) / .nanoseconds(1))) }
             timeout?.cancel()
             let bound = NIOLoopBound(self, eventLoop: promise.futureResult.eventLoop)
             let decision = promise.futureResult.eventLoop.makePromise(of: Bool.self)

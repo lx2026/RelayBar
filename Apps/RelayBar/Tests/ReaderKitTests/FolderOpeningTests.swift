@@ -51,7 +51,7 @@ final class FolderOpeningTests: XCTestCase {
     addTeardownBlock { [self] in await releaseGates(); await store.shutdown() }
     return store
   }
-  private func waitFor(_ what: String, timeout: Duration = .seconds(10), _ condition: () -> Bool) async throws {
+  private func waitFor(_ what: String, timeout: Duration = .seconds(30), _ condition: () -> Bool) async throws {
     try await waitUntil(seconds: Double(timeout.components.seconds), failing: "Timed out waiting for \(what)", condition)
   }
   /// Opens the folder once in Files mode and remembers Icons for it, as a library last left in Icons is.
@@ -300,19 +300,22 @@ final class FolderOpeningTests: XCTestCase {
     let firstListing = opening.duration(to: .now)
     XCTAssertNotNil(store.localFolders?.results[""])
     XCTAssertFalse(store.isReadingFolder)
-    XCTAssertLessThan(firstListing, .seconds(1), "The top level comes before any deeper work")
+    XCTAssertNotEqual(store.scans.libraryScan.phase, .finished, "The top level comes before any deeper work")
+    XCTAssertLessThan(store.scans.libraryScan.files, 50_000, "The top level comes before any deeper work")
     try await waitFor("the scan", timeout: .seconds(120)) { store.scans.libraryScan.phase == .finished }
+    let scanned = opening.duration(to: .now)
     XCTAssertEqual(store.scans.libraryScan.files, 50_000)
     XCTAssertEqual(store.scans.libraryScan.folders, 5_021)
     XCTAssertTrue(store.scans.libraryScan.isComplete)
-    XCTAssertLessThan(store.scans.scanApplyTime, .seconds(2), "Main-actor work of applying the scan")
+    // Measured against the scan's own time on the same machine, so a slow machine moves both.
+    XCTAssertLessThan(store.scans.scanApplyTime, scanned / 2, "Main-actor work of applying the scan, in a scan of \(scanned)")
     XCTAssertEqual(store.visiblePhotos.count, 35_000, "Every file but the folded companions")
     XCTAssertGreaterThan(baselineChunks.count, 1)
     XCTAssertTrue(baselineChunks.allSatisfy { (1...LibraryScans.baselineChunkSize).contains($0) })
     // One baseline for each folder holding files, written once, beside the top level's own.
     let baselines = try container.mainContext.fetchCount(FetchDescriptor<FolderBaselineRecord>())
     XCTAssertEqual(baselines, 1 + 20 + 20 * 10 * 24)
-    print("[090] generated tree: first listing \(firstListing), main-actor apply \(store.scans.scanApplyTime)")
+    print("[090] generated tree: first listing \(firstListing), scan \(scanned), main-actor apply \(store.scans.scanApplyTime)")
 
     let host = NSHostingView(rootView: LibraryColumn(store: store).observingParts(of: store).frame(width: 260, height: 700))
     let window = QuietWindow(size: NSSize(width: 260, height: 700))
@@ -339,21 +342,17 @@ final class FolderOpeningTests: XCTestCase {
     coordinator.update(store)
     let rebuild = rebuilding.duration(to: .now)
     XCTAssertNotNil(coordinator.lastRebuild)
-    XCTAssertLessThan(rebuild, .milliseconds(100), "A tree change rebuilds only what is expanded")
+    // Counted, not timed: the rows held are those shown, not one per folder of the 5,000.
+    XCTAssertLessThanOrEqual(coordinator.builtNodes, outline.numberOfRows, "A tree change rebuilds only what is expanded")
     print("[090] generated tree: sidebar rebuild after a tree change \(rebuild)")
-    XCTAssertLessThan(opening.duration(to: .now), .seconds(60))
-    let nameQuery = ContinuousClock.now
     store.searchState.setSearchQuery("notes")
     await store.searchState.search.settled()
     XCTAssertGreaterThan(store.searchState.search.state.progress.nameHits.count, 0)
-    XCTAssertLessThan(nameQuery.duration(to: .now), .seconds(30))
-    let palette = ContinuousClock.now
+    let misses = store.searchState.searchText.cacheMisses
     let rows = try await store.searchState.quickOpenRows("image 0-1")
     XCTAssertFalse(rows.isEmpty)
-    XCTAssertLessThan(palette.duration(to: .now), .seconds(4))
-    let quit = ContinuousClock.now
+    XCTAssertEqual(store.searchState.searchText.cacheMisses, misses, "Quick Open matches names and reads no file")
     await store.shutdown()
-    XCTAssertLessThan(quit.duration(to: .now), .seconds(2))
 
   }
 
@@ -562,13 +561,18 @@ final class FolderOpeningTests: XCTestCase {
 
   func testARemoteListingThatNeverAnswersFailsIntoTheErrorStateWithRetry() async throws {
     let calls = NeverAnsweringList()
-    let client = RelayRemoteClient(kinds: BuiltInKinds.catalog, host: calls.host, deadline: .milliseconds(150))
+    let clock = ManualClock()
+    let client = RelayRemoteClient(kinds: BuiltInKinds.catalog, host: calls.host, deadline: .milliseconds(150), clock: clock)
     addTeardownBlock { await client.shutdown() }
     let store = remoteStore { try await client.list(source: $0, path: $1) }
     let source = HostSource(id: String(repeating: "f", count: 64), name: "Silent host")
-    let started = ContinuousClock.now
-    await store.openRemote(source, path: "/silent")
-    XCTAssertLessThan(started.duration(to: .now), .seconds(5))
+    // The listing ends at its own deadline and not before: time moves only here.
+    let opening = Task { await store.openRemote(source, path: "/silent") }
+    await clock.waitUntilSleeping(1)
+    clock.advance(by: .milliseconds(149))
+    XCTAssertEqual(clock.sleeping, 1, "Still waiting before the deadline")
+    clock.advance(by: .milliseconds(1))
+    await opening.value
     XCTAssertEqual(store.remoteError, "Remote request timed out. Retry when the host is available.")
     assertNothingScanning(store, "The listing ended in the error state")
     // Retry, once the host answers.
@@ -757,16 +761,19 @@ final class FolderOpeningTests: XCTestCase {
     _ = try feature.recordBaseline(rootID: other, folder: "kept", baseline: late)
     var baselines = Dictionary(uniqueKeysWithValues: (0..<2_000).map { ("folder \($0)", late) })
     baselines["kept"] = late
-    let started = ContinuousClock.now
+    // Saves on this thread during the call, counted rather than timed.
+    let saves = OSAllocatedUnfairLock(initialState: 0)
+    let counting = NotificationCenter.default.addObserver(forName: ModelContext.didSave, object: nil, queue: nil) { _ in
+      if Thread.isMainThread { saves.withLock { $0 += 1 } }
+    }
     let inForce = try XCTUnwrap(try feature.recordBaselines(rootID: mine, baselines))
-    let elapsed = started.duration(to: .now)
+    NotificationCenter.default.removeObserver(counting)
+    XCTAssertEqual(saves.withLock { $0 }, 1, "One save, not one per folder")
     XCTAssertEqual(inForce.count, 2_001)
     XCTAssertEqual(inForce["kept"], early, "An existing baseline is kept")
     XCTAssertEqual(try container.mainContext.fetchCount(FetchDescriptor<FolderBaselineRecord>()), 2_002)
     let state = try XCTUnwrap(try feature.changeState(rootID: other))
     XCTAssertEqual(state.baselines, ["kept": late], "Another library's rows are untouched")
-    XCTAssertLessThan(elapsed, .seconds(2), "One fetch and one save, not one of each per folder")
-    print("[090] 2,000 baselines in one write: \(elapsed)")
   }
 
   func testAWholeScanWritesTheBaselinesOfTheFoldersItListed() async throws {

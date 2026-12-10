@@ -203,10 +203,11 @@ final class HousePaletteTests: XCTestCase {
         window.contentView = container
         window.orderInOffscreen()
         defer { window.orderOut(nil); window.contentView = nil }
-        settle()
-        model.taps = 3
-        settle()
         let dark = NSAppearance(named: .darkAqua)!
+        settle { model.appearances > 0 }
+        model.taps = 3
+        settle { pixel(host, x: 20) == rendered(HousePalette.paper, .paper, dark)
+            && pixel(host, x: 80) == rendered(HousePalette.card, .paper, dark) }
         let appeared = model.appearances
         XCTAssertGreaterThan(appeared, 0)
 
@@ -216,7 +217,9 @@ final class HousePaletteTests: XCTestCase {
         let draws = drawn.draws
 
         HousePalette.apply(.standard)
-        settle()
+        settle { drawn.draws > draws && pixel(host, x: 20) == rendered(HousePalette.paper, .standard, dark)
+            && pixel(host, x: 80) == rendered(HousePalette.card, .standard, dark)
+            && pixel(drawn, x: 20) == rendered(HousePalette.stage, .standard, dark) }
         XCTAssertGreaterThan(drawn.draws, draws, "an AppKit view draws again by itself")
         XCTAssertNotEqual(rendered(HousePalette.paper, .paper, dark), rendered(HousePalette.paper, .standard, dark))
         XCTAssertEqual(pixel(host, x: 20), rendered(HousePalette.paper, .standard, dark), "inside a geometry reader")
@@ -304,8 +307,11 @@ final class HousePaletteTests: XCTestCase {
         return Array(components(color.usingColorSpace(.sRGB)!).prefix(3))
     }
 
-    private func settle() {
+    /// Turns the run loop at least six times, then on until `done` holds; the 30 seconds only catch a hang.
+    private func settle(until done: () -> Bool = { true }) {
+        let end = Date().addingTimeInterval(30)
         for _ in 0..<6 { RunLoop.main.run(until: Date().addingTimeInterval(0.03)) }
+        while !done(), Date() < end { RunLoop.main.run(until: Date().addingTimeInterval(0.03)) }
     }
 }
 

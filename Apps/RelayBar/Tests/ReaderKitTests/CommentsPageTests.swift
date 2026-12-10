@@ -148,7 +148,8 @@ final class CommentsPageTests: XCTestCase {
       }
       panel.orderInOffscreen()
       panel.contentView?.layoutSubtreeIfNeeded()
-      let delegate = ReaderShutdown(store: store)
+      // A deadline that never comes in the test: a reply can only mean the cleanup finished.
+      let delegate = ReaderShutdown(store: store, deadline: .seconds(3_600))
       // A standalone invocation can measure process exit using the real AppKit termination reply.
       if surface == "editor", ProcessInfo.processInfo.environment["READER_QUIT_PROCESS_PROBE"] == "1" {
         // Only the explicit standalone invocation enters the process-termination path.
@@ -166,11 +167,9 @@ final class CommentsPageTests: XCTestCase {
         XCTFail("Process remained alive after quit")
       }
       var replies = 0
-      let start = ContinuousClock.now
       delegate.request { replies += 1 }
       delegate.request { replies += 1 }
       try await waitFor("a single quit reply with " + surface) { replies == 1 }
-      XCTAssertLessThan(start.duration(to: .now), .seconds(10), surface)
       panel.close()
       page.window.contentView = nil
     }

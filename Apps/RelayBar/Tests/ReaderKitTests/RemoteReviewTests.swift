@@ -35,10 +35,9 @@ import WebKit
     await store.searchState.prepareQuickOpen()
     let third = await peer.namesCount
     XCTAssertEqual(third, 3)
-    let start = ContinuousClock.now
     let rows = try await store.searchState.quickOpenRows("plmd")
-    print("096 host palette", start.duration(to: .now))
-    XCTAssertLessThan(start.duration(to: .now), .milliseconds(100))
+    let asked = await peer.namesCount
+    XCTAssertEqual(asked, 3, "Quick Open answers from the names it holds without asking the host again")
     let file = try XCTUnwrap(rows.first)
     XCTAssertEqual(file.title, "plan.md")
     XCTAssertNil(store.remoteFolders?.cachedFiles(at: "/docs/one/two/three"))

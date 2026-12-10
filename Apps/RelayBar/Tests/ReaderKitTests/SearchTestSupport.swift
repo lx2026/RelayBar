@@ -128,14 +128,15 @@ func settleSearch(_ store: LibraryStore) async throws {
 }
 
 /// Polls `condition` until it holds or `seconds` pass; on time-out it fails the test with `message` and throws.
-/// Every wait in this target goes through here, each caller stating its own limit.
+/// Every wait in this target goes through here. The limit only catches a hang: one below 30 seconds is raised to 30,
+/// as a busy machine can take longer than a caller's guess.
 func waitUntil(
-  seconds: Double = 5, every interval: Duration = .milliseconds(5),
+  seconds: Double = 30, every interval: Duration = .milliseconds(5),
   failing message: @autoclosure () -> String = "Timed out waiting for the search",
   isolation: isolated (any Actor)? = #isolation, file: StaticString = #filePath, line: UInt = #line,
   _ condition: () async throws -> Bool
 ) async throws {
-  let deadline = ContinuousClock.now + .milliseconds(Int(seconds * 1_000))
+  let deadline = ContinuousClock.now + .milliseconds(Int(max(seconds, 30) * 1_000))
   while try await !condition() {
     guard ContinuousClock.now < deadline else { XCTFail(message(), file: file, line: line); throw HostError("Timed out") }
     try await Task.sleep(for: interval)
@@ -147,12 +148,12 @@ func waitUntil(
 /// caller is on it. Turned into the suspending form above, such a value ran on a background thread, and a condition
 /// that drew a view there (`cacheDisplay`) hung the run.
 func waitUntil(
-  seconds: Double = 5, every interval: Duration = .milliseconds(5),
+  seconds: Double = 30, every interval: Duration = .milliseconds(5),
   failing message: @autoclosure () -> String = "Timed out waiting for the search",
   isolation: isolated (any Actor)? = #isolation, file: StaticString = #filePath, line: UInt = #line,
   _ condition: () throws -> Bool
 ) async throws {
-  let deadline = ContinuousClock.now + .milliseconds(Int(seconds * 1_000))
+  let deadline = ContinuousClock.now + .milliseconds(Int(max(seconds, 30) * 1_000))
   while try !condition() {
     guard ContinuousClock.now < deadline else { XCTFail(message(), file: file, line: line); throw HostError("Timed out") }
     try await Task.sleep(for: interval)

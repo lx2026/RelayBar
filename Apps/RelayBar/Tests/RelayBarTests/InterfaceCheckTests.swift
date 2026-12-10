@@ -221,7 +221,7 @@ final class InterfaceCheckTests: XCTestCase {
 
     @MainActor
     private func eventually<T>(_ value: () -> T?) async -> T? {
-        for _ in 0..<500 {
+        for _ in 0..<3_000 {  // 30 seconds or more, which only catch a hang
             if let found = value() { return found }
             try? await Task.sleep(for: .milliseconds(10))
         }

@@ -120,7 +120,7 @@ public final class OpenSSHFixture {
         try process.run()
         daemon = process
         daemonExit = exit
-        for _ in 0..<200 {
+        for _ in 0..<3_000 {  // 30 seconds, which only catches a hang
             guard process.isRunning else { throw FixtureError.setup("sshd exited with status \(process.terminationStatus)") }
             if FileManager.default.fileExists(atPath: pidFile.path) { return }
             try await Task.sleep(for: .milliseconds(10))

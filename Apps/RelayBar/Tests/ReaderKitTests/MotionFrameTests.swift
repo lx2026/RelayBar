@@ -240,7 +240,7 @@ final class MotionFrameTests: XCTestCase {
 
     func waitForPage(_ name: String) async throws {
       let renderer = store.documentRenderer
-      for _ in 0..<400 {
+      for _ in 0..<3_000 {  // 30 seconds or more, which only catch a hang
         if renderer.isShowing(path: store.documentPath(try photo(name)), location: store.documentLocation) { break }
         try await Task.sleep(for: .milliseconds(10))
       }

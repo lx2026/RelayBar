@@ -98,16 +98,20 @@ final class RemoteFilesWindowParityTests: XCTestCase {
     let host = HostDoubleSet(browsing: BrowsingDouble(list: { _, _, _, _ in
       try await Task.sleep(for: .seconds(60)); return HostListing(id: UUID(), entries: [])
     }))
-    let client = RelayRemoteClient(kinds: BuiltInKinds.catalog, host: host, deadline: .seconds(30), listingDeadline: .milliseconds(150))
+    let clock = ManualClock()
+    let client = RelayRemoteClient(kinds: BuiltInKinds.catalog, host: host, deadline: .seconds(30),
+                                   listingDeadline: .milliseconds(150), clock: clock)
     addTeardownBlock { await client.shutdown() }
-    let started = ContinuousClock.now
+    let listing = Task { try await client.list(source: source, path: "/silent") }
+    // Time moves only here: the listing's limit passes, the client's own 30 seconds do not.
+    await clock.waitUntilSleeping(1)
+    clock.advance(by: .milliseconds(150))
     do {
-      _ = try await client.list(source: source, path: "/silent")
+      _ = try await listing.value
       XCTFail("A silent host's listing should time out")
     } catch {
       XCTAssertEqual(error.localizedDescription, "Remote request timed out. Retry when the host is available.")
     }
-    XCTAssertLessThan(started.duration(to: .now), .seconds(5))
   }
 
   func testARefusedLinkSaysWhyInTheRemoteFilesWindowsWords() throws {
@@ -361,6 +365,8 @@ extension RemoteFilesWindowParityTests {
     XCTAssertEqual(asked, [], "⌘↓ on a file shows it and asks nothing, as before")
     try await press(125, .command, on: "sub")
     try await waitUntil { store.remoteFolders?.expanded.contains("/photos/sub") == true }
+    // The outline itself must show the folder open before the next key, or its redraw takes the selection away.
+    try await waitUntil { TreeKeys.rowIndex("sub", in: outline).map { outline.isItemExpanded(outline.item(atRow: $0)) } == true }
     try await press(125, [], on: "sub")
     XCTAssertEqual(asked, [], "↓ alone moves, as before")
     XCTAssertEqual(outline.selectedRow, try XCTUnwrap(TreeKeys.rowIndex("sub", in: outline)) + 1)
