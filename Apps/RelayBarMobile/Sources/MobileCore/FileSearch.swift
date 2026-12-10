@@ -209,9 +209,13 @@ package actor NameIndex {
   private let bodies = KeyedSearchTextCache<PathKey>(limit: .max)
   private var textPending = true
   private var textLimited = false
-  /// Per source: at most this many files' text, and this many bytes read.
-  private let documentLimit: Int
-  private let byteLimit: Int
+  /// The notices of the sources other than documents whose budget left files unread, each naming its plugin.
+  private var otherLimits: [String] = []
+  /// What each source may read on the host, as its plugin declares it; documents' own is File Search's, at most
+  /// `documentLimit` files and `byteLimit` bytes. A source with none reads nothing.
+  private let budgets: [SearchReadBudget]
+  /// While Data Saver is on, every source's reads share one ceiling, documents first (`SearchReadPlan`).
+  private let saving: Bool
   /// The text sources the realm's features give to `ReaderKeys.SearchTextSources`, in order: a file is read by the
   /// first that reads it, as RelayBar's library search reads. The index names none of them.
   private var sources: [SearchTextSourceContribution]
@@ -252,7 +256,8 @@ package actor NameIndex {
   init(
     files: any RemoteFiles, directory: URL, profile: Profile, fingerprint: String, home: String,
     pins: [String], sources: [SearchTextSourceContribution], kinds: PlaceKinds, fileLimit: Int = 20_000,
-    folderLimit: Int = 3_000, documentLimit: Int = 2_000, byteLimit: Int = 32 << 20,
+    folderLimit: Int = 3_000, documentLimit: Int = MobileDocumentText.budget.files,
+    byteLimit: Int = Int(MobileDocumentText.budget.bytes), budgets: [SearchReadBudget] = [], saving: Bool = false,
     fold: @escaping @Sendable (ReadText) -> KeyedSearchTextCache<PathKey>.Entry = { $0.entry }
   ) {
     self.files = files
@@ -267,8 +272,11 @@ package actor NameIndex {
     roots = ([home] + pins).filter { seen.insert($0.pathKey).inserted && !ReaderReservedNames.isReserved(path: $0) }
     self.fileLimit = fileLimit
     self.folderLimit = folderLimit
-    self.documentLimit = documentLimit
-    self.byteLimit = byteLimit
+    let documents = MobileDocumentText.budget
+    self.budgets = [SearchReadBudget(source: documents.source, title: documents.title, noun: documents.noun,
+                                     files: documentLimit, bytes: Int64(byteLimit), firstClaim: true)]
+      + budgets.filter { $0.source != documents.source }
+    self.saving = saving
     self.fold = fold
   }
 
@@ -496,8 +504,9 @@ package actor NameIndex {
     textGeneration += 1
     expected.removeAll(keepingCapacity: true)
     textLimited = false
+    otherLimits = []
     guard !sources.isEmpty else { return [] }
-    typealias Candidate = (key: PathKey, file: SearchFile, cost: Int64, modified: UInt32)
+    typealias Candidate = (key: PathKey, file: SearchFile, plan: SearchReadPlan.Candidate, modified: UInt32)
     var bySource = [[Candidate]](repeating: [], count: sources.count)
     var seen = Set<PathKey>()
     let media = kinds.mediaExtensions
@@ -533,26 +542,35 @@ package actor NameIndex {
           guard let index = sources.firstIndex(where: { $0.reads(searched) }), sources[index].givesText(searched) else {
             continue
           }
-          bySource[index].append((key, searched, sources[index].cost(searched), modified))
+          // A file whose stamp cannot be kept is not read, and takes no part of a budget.
+          guard FileStamp(searchStamp: file.stamp) != nil else { continue }
+          bySource[index].append((key, searched, SearchReadPlan.Candidate(searched, source: sources[index]), modified))
         }
       }
     }
-    var chosen: [(key: PathKey, source: Int, file: SearchFile)] = []
-    for (index, candidates) in bySource.enumerated() {
-      let source = sources[index]
-      let ordered = candidates.sorted {
+    for index in bySource.indices {
+      bySource[index].sort {
         $0.modified == $1.modified ? $0.key.bytes.lexicographicallyPrecedes($1.key.bytes) : $0.modified > $1.modified
       }
-      var remaining = Int64(byteLimit), count = 0
-      for candidate in ordered {
-        guard candidate.cost <= remaining, count < documentLimit,
-              let stamp = FileStamp(searchStamp: candidate.file.file.stamp) else { continue }
-        count += 1
-        remaining -= candidate.cost
+    }
+    // Within each source the newest first, up to its declared budget; under Data Saver all within one ceiling.
+    let plan = SearchReadPlan.choose(bySource.map { $0.map(\.plan) },
+                                     sources: sources.map(\.id), budgets: budgets, saving: saving)
+    var chosen: [(key: PathKey, source: Int, file: SearchFile)] = []
+    for (index, positions) in plan.chosen.enumerated() {
+      let source = sources[index]
+      for position in positions {
+        let candidate = bySource[index][position]
+        guard let stamp = FileStamp(searchStamp: candidate.file.file.stamp) else { continue }
         expected[candidate.key] = Expected(source: source.id, stamp: source.stamp(candidate.file), file: stamp)
         chosen.append((candidate.key, index, candidate.file))
       }
-      if count < candidates.count, source.id == IndexedBody.source { textLimited = true }
+    }
+    for index in plan.limited.sorted() {
+      if sources[index].id == IndexedBody.source { textLimited = true; continue }
+      if let budget = budgets.first(where: { $0.source == sources[index].id }) {
+        otherLimits.append(budget.limitNotice(plan.chosen[index].count))
+      }
     }
     return chosen
   }
@@ -590,7 +608,12 @@ package actor NameIndex {
         try? PropertyListEncoder().encode(groups[root.pathKey] ?? []).write(to: url(root).appendingPathExtension("text"), options: .atomic)
       }
     }
-    let access = access
+    // A file more than one pending read fetches is read once in this pass.
+    var uses: [String: Int] = [:]
+    for item in pending {
+      for file in sources[item.source].fetches(item.file) { uses[SharedReads.key(file), default: 0] += 1 }
+    }
+    let access = HostSearchAccess(files: access.files, shared: SharedReads(uses))
     for start in stride(from: 0, to: pending.count, by: 4) {
       guard !Task.isCancelled, !textPending else { return }
       // Each file's text is folded in its own task, as it is read, so the index keeps answering queries.
@@ -786,7 +809,8 @@ package actor NameIndex {
       walking != nil
       ? Self.progress(count) + " · " + String(documents) + " documents"
       : textLimited ? Self.textLimitNotice(documents)
-        : trees.values.contains(where: \.limited) ? Self.limitNotice : nil
+        : trees.values.contains(where: \.limited) ? Self.limitNotice
+        : otherLimits.isEmpty ? nil : otherLimits.joined(separator: " · ")
     let current = revision
     let hits = await Self.match(query, visits: visits.filter { $0.profile == profileID }, groups: roots.flatMap { candidates[$0.pathKey]?.values.map { $0 } ?? [] },
       bodies: searchableBodies())
@@ -842,8 +866,11 @@ struct SearchFilesFeature: Feature {
   /// The host's pinned folders, kept only while Pinned Places' node runs in the realm.
   let places: [String]
   @Declared(MobileDeclarations.PinsPlaces.self) var pinned
-  /// While a plugin placed in the realm saves data, the index is not built until a search asks for it.
+  /// While a plugin placed in the realm saves data, the index is not built until a search asks for it, and every
+  /// source's reads share one ceiling.
   @Declared(MobileDeclarations.SavesData.self) var saving
+  /// What each source may read per host, as the realm's plugins declare it.
+  @Declared(ReaderDeclarations.SearchReads.self) var budgets
   @Need(SessionFiles.self) var source
   @Constant var pins: PreferenceStore<[String: Identity]>
   /// The kinds of the mounted plugins, with the additions and kinds the realm's plugins declare on.
@@ -879,7 +906,8 @@ struct SearchFilesFeature: Feature {
       files: source, directory: directory, profile: profile,
       fingerprint: fingerprint, home: base, pins: pinned.isEmpty ? [] : places,
       sources: Self.withDocuments(sources.entries, documentText),
-      kinds: PlaceKinds(kinds, additionsOn: Set(additions), kindsOn: Set(placedKinds)))
+      kinds: PlaceKinds(kinds, additionsOn: Set(additions), kindsOn: Set(placedKinds)), budgets: budgets,
+      saving: !saving.isEmpty)
     try context.checkActive()
     try context.effect("File name index") { await index.stop() }
     await index.prepare(deferred: !saving.isEmpty)

@@ -8,33 +8,6 @@ import Testing
 
 @testable import MobileCore
 
-/// A search text source defined only in this test target, mounted through the app's plugins input as the app mounts
-/// its list: File Search finds a file by the text it gives, and no line of the app's search code names it. RelayBar's
-/// tests mount the same kind of plugin and find the same file through library search.
-enum SampleSearchSource {
-  static let ext = "smps"
-  static let sourceID = "test-sample-search"
-  static let descriptor = PluginDescriptor(
-    id: "test-sample-search", title: "Sample Search", summary: "A search source only the tests define.",
-    symbol: "testtube.2", isOnByDefault: true, group: PluginHeading(title: "Tests", position: 100), position: 20)
-  static let plugin = Plugin(describedBy: descriptor, nodes: [
-    .at(MobileSites.HostLocations.self) { place in
-      place.host == nil ? [] : [FeatureNode("test-sample-search.text") { SampleSearchSourceFeature() }]
-    }
-  ])
-}
-
-/// The plugin's feature: a source that reads files of its extension as text, through the search's own access.
-struct SampleSearchSourceFeature: Feature {
-  @Contribute(ReaderKeys.SearchTextSources.self) var sources
-  @MainActor func run(_ context: FeatureContext) async throws {
-    try sources.add(SearchTextSourceContribution(
-      id: SampleSearchSource.sourceID, order: 5,
-      reads: { ($0.file.name as NSString).pathExtension == SampleSearchSource.ext },
-      read: { file, access in try await access.text(of: file.file).map { SearchTextResult(text: $0) } }))
-  }
-}
-
 /// A demo host with these files added, mounted with `plugins`, its realm shown and its reader ready.
 @MainActor private func demoCore(plugins: [Plugin], extra: [String: Data])
   async throws -> (MobileComposition, Profile, URL)
@@ -99,6 +72,21 @@ private let prompt = Data(#"{"prompt": "an umber lighthouse at dusk", "steps": 3
   await core.runtime.shutdown()
 }
 
+/// The tree RelayBar's host search is given (`SearchSourceTree`), on a host: File Search finds the same files by the
+/// sources' text, the sample source's file and the image whose companion holds the prompt, and nothing else; RelayBar's
+/// test of the same tree finds the same paths.
+@Test(.timeLimit(.minutes(1))) @MainActor func theSharedTreeOnAHostFindsTheSameFilesAsRelayBar() async throws {
+  let extra = Dictionary(uniqueKeysWithValues: SearchSourceTree.files.map { (DemoHost.folder + "/" + $0.key, $0.value) })
+  let (core, profile, directory) = try await demoCore(plugins: MobileComposition.plugins + [SampleSearchSource.plugin], extra: extra)
+  defer { try? FileManager.default.removeItem(at: directory) }
+  let index = try #require(core.runtime.service(FileSearch.self, realm: profile.realm))
+  for (query, paths) in SearchSourceTree.found {
+    let hits = await indexed(index, query).map(\.id).filter { $0.hasPrefix(DemoHost.folder + "/") }
+    #expect(hits.map { String($0.dropFirst(DemoHost.folder.count + 1)) } == paths, "\(query)")
+  }
+  await core.runtime.shutdown()
+}
+
 @Test(.timeLimit(.minutes(1))) @MainActor func aTestOnlySearchSourceMountedThroughThePluginsInputIsReadByFileSearch()
   async throws
 {
@@ -159,14 +147,20 @@ private actor CompanionFixture: RemoteFiles {
 private let promptSource = PromptText.hostSource(kinds: BuiltInKinds.catalog) { try await $0() }
 private let documentSource = MobileDocumentText.source { try await $0() }
 
+/// Prompt Search's budget on a host with other limits, as a plugin would declare it.
+private func promptBudget(files: Int = 2_000, bytes: Int64 = 16 << 20) -> SearchReadBudget {
+  SearchReadBudget(source: PromptText.sourceID, title: "Prompt Search", noun: "images", files: files, bytes: bytes)
+}
+
 /// One host for every index of a test: an index's cache is kept per host.
 private let companionHost = Profile(host: "test.invalid", account: "reader")
 
 private func companionIndex(_ files: CompanionFixture, _ directory: URL, sources: [SearchTextSourceContribution],
-                            documentLimit: Int = 2_000, byteLimit: Int = 32 << 20) -> NameIndex {
+                            documentLimit: Int = 2_000, byteLimit: Int = 32 << 20,
+                            budgets: [SearchReadBudget] = [PromptText.hostBudget], saving: Bool = false) -> NameIndex {
   NameIndex(files: files, directory: directory, profile: companionHost, fingerprint: "pin",
             home: "/", pins: [], sources: sources, kinds: placeKinds(extended: true), documentLimit: documentLimit,
-            byteLimit: byteLimit)
+            byteLimit: byteLimit, budgets: budgets, saving: saving)
 }
 
 @Test func anImagesCompanionsAreReadByTheirOwnBudgetAndReadAgainWhenACompanionChanges() async throws {
@@ -177,8 +171,9 @@ private func companionIndex(_ files: CompanionFixture, _ directory: URL, sources
     "dog.png": "png", "dog.txt": "a spaniel in the rain",
     "notes.md": "the windowsill notes",
   ])
-  // A document limit of one: the documents' budget is their own, so the images' text does not take it.
-  let index = companionIndex(files, directory, sources: [documentSource, promptSource], documentLimit: 1)
+  // A limit of one for each: the documents' budget is their own, so the images' text does not take it.
+  let index = companionIndex(files, directory, sources: [documentSource, promptSource], documentLimit: 1,
+                             budgets: [promptBudget(files: 1)])
   await index.prepare(deferred: false)
   #expect(await indexed(index, "tabby").map(\.id) == ["/cat.png"])
   // Each source keeps its own limit of one: of the equally new images the first by path, `cat.png`, and of the
@@ -357,5 +352,81 @@ private actor ReadGate {
   #expect(answer.2 == nil)
   // A bare PNG on a host is never asked about, so none is read.
   #expect(await files.reads.sorted() == ["/notes.md", "/old.json"])
+  await index.stop()
+}
+
+/// Each source reads within the budget its plugin declares, and says so when the budget left files unread: the notice
+/// names the plugin by its title, and documents keep their own line.
+@Test(.timeLimit(.minutes(1))) func aSourceReadsWithinItsDeclaredBudgetAndItsNoticeNamesItsPlugin() async throws {
+  let directory = URL.temporaryDirectory.appending(path: UUID().uuidString)
+  defer { try? FileManager.default.removeItem(at: directory) }
+  let files = CompanionFixture([
+    "new.png": "png", "new.json": #"{"prompt": "a saffron lantern"}"#,
+    "old.png": "png", "old.json": #"{"prompt": "a saffron kite"}"#, "notes.md": "saffron notes",
+  ], modified: ["new.png": 3, "new.json": 3, "old.png": 1, "old.json": 1, "notes.md": 1])
+  let index = companionIndex(files, directory, sources: [documentSource, promptSource], budgets: [promptBudget(files: 1)])
+  await index.prepare(deferred: false)
+  let answer = try #require(await index.results("saffron", visits: [], since: nil, waitForIndex: true))
+  // The newest image within the budget of one, and the document, which Prompt Search's budget does not touch.
+  #expect(Set(answer.1.map(\.id)) == ["/new.png", "/notes.md"])
+  #expect(answer.2 == "Prompt Search limit reached · 1 images")
+  #expect(await files.reads.sorted() == ["/new.json", "/notes.md"])
+  await index.stop()
+
+  // A source whose plugin declares no budget reads nothing on a host.
+  let unbudgeted = CompanionFixture(["cat.png": "png", "cat.json": #"{"prompt": "a tabby"}"#])
+  let other = URL.temporaryDirectory.appending(path: UUID().uuidString)
+  defer { try? FileManager.default.removeItem(at: other) }
+  let none = companionIndex(unbudgeted, other, sources: [documentSource, promptSource], budgets: [])
+  await none.prepare(deferred: false)
+  #expect(await indexed(none, "tabby").isEmpty)
+  #expect(await unbudgeted.reads.isEmpty)
+  await none.stop()
+}
+
+/// Under Data Saver a host's search reads share one ceiling, what File Search read at build 44 (2,000 files, 32 MiB),
+/// with documents first: a place of 2,000 documents reads them all, as it did then, and no companion.
+@Test(.timeLimit(.minutes(1))) func underDataSaverEverySourceSharesOneCeilingAndDocumentsComeFirst() async throws {
+  let directory = URL.temporaryDirectory.appending(path: UUID().uuidString)
+  defer { try? FileManager.default.removeItem(at: directory) }
+  var names = ["cat.png": "png", "cat.json": #"{"prompt": "a tabby"}"#]
+  var modified: [String: UInt32] = ["cat.png": 9, "cat.json": 9]
+  for number in 0..<SearchReadPlan.dataSaverFiles {
+    names["note-\(number).md"] = "note \(number)"
+    modified["note-\(number).md"] = 1
+  }
+  let files = CompanionFixture(names, modified: modified)
+  let index = companionIndex(files, directory, sources: [documentSource, promptSource], saving: true)
+  await index.prepare(deferred: true)
+  let answer = try #require(await index.results("note 1999", visits: [], since: nil, waitForIndex: true))
+  #expect(answer.1.map(\.id) == ["/note-1999.md"])
+  #expect(await indexed(index, "tabby").isEmpty, "the ceiling is spent on documents")
+  #expect(await files.reads.count == SearchReadPlan.dataSaverFiles)
+  #expect(await !files.reads.contains("/cat.json"))
+  #expect(answer.2 == "Prompt Search limit reached · 0 images")
+  await index.stop()
+
+  // Without Data Saver each source has its own budget, and the companion is read too.
+  let other = URL.temporaryDirectory.appending(path: UUID().uuidString)
+  defer { try? FileManager.default.removeItem(at: other) }
+  let spending = companionIndex(files, other, sources: [documentSource, promptSource])
+  await spending.prepare(deferred: false)
+  #expect(await indexed(spending, "tabby").map(\.id) == ["/cat.png"])
+  await spending.stop()
+}
+
+/// A `.txt` that is both a document and an image's companion is read once in a pass and counted once: the image's
+/// read costs nothing more, so a Prompt Search budget of no bytes still finds it.
+@Test(.timeLimit(.minutes(1))) func aFileTwoSourcesReadIsReadOnceAndCountedOnce() async throws {
+  let directory = URL.temporaryDirectory.appending(path: UUID().uuidString)
+  defer { try? FileManager.default.removeItem(at: directory) }
+  let files = CompanionFixture(["dog.png": "png", "dog.txt": "a spaniel in the rain"])
+  let index = companionIndex(files, directory, sources: [documentSource, promptSource],
+                             budgets: [promptBudget(bytes: 0)])
+  await index.prepare(deferred: false)
+  let answer = try #require(await index.results("spaniel", visits: [], since: nil, waitForIndex: true))
+  #expect(Set(answer.1.map(\.id)) == ["/dog.png", "/dog.txt"])
+  #expect(answer.2 == nil)
+  #expect(await files.reads == ["/dog.txt"])
   await index.stop()
 }

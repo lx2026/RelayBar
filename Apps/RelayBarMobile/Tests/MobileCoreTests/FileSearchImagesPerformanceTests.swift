@@ -24,7 +24,8 @@ import XCTest
     let directory = URL.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: directory) }
     let index = NameIndex(files: ManyImagesFixture(), directory: directory, profile: Profile(host: "test.invalid", account: "reader"),
-                          fingerprint: "pin", home: "/", pins: [], sources: sources, kinds: .all(BuiltInKinds.catalog))
+                          fingerprint: "pin", home: "/", pins: [], sources: sources, kinds: .all(BuiltInKinds.catalog),
+                          budgets: [PromptText.hostBudget])
     await index.prepare(deferred: false)
     let built = processorTime()
     _ = await index.results("", visits: [], since: nil, waitForIndex: true)

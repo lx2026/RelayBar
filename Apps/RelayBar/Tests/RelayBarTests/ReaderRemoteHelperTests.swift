@@ -205,6 +205,60 @@ final class ReaderRemoteHelperTests: XCTestCase {
         }
     }
 
+    /// The search walk's files: every regular file in each folder the walk enters, with what the Mac's sources need to
+    /// decide (size, time, inode); nothing hidden, private, skipped or reached through a link. Each read gives a file's
+    /// bytes only while it is the file the walk saw, and nothing outside the library.
+    func testHostSearchFilesAndReadsOverTheSharedTree() throws {
+        let root = try fixture()
+        for (path, data) in SearchSourceTree.files {
+            let url = root.appendingPathComponent(path)
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try data.write(to: url)
+        }
+        for path in [".relaybar/private.txt", "build/skip.txt", "samples/.hidden.json", ".dot/inside.md"] {
+            let url = root.appendingPathComponent(path)
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data("hidden".utf8).write(to: url)
+        }
+        try FileManager.default.createSymbolicLink(at: root.appendingPathComponent("samples/link.json"),
+                                                   withDestinationURL: root.appendingPathComponent("a.jpg.json"))
+        let walk = try XCTUnwrap(try call(HostAssetInput(action: "searchFiles", root: root.path)).files)
+        XCTAssertNil(walk.notice)
+        var listed: [String: HostSearchFile] = [:]
+        for folder in walk.folders {
+            for file in folder.files { listed[folder.folder.isEmpty ? file.name : folder.folder + "/" + file.name] = file }
+        }
+        XCTAssertEqual(Set(listed.keys), Set(SearchSourceTree.files.keys).union(["a.jpg", "a.jpg.json"]))
+        for (path, file) in listed {
+            var facts = stat()
+            XCTAssertEqual(lstat(root.appendingPathComponent(path).path, &facts), 0)
+            XCTAssertEqual(file.size, Int64(facts.st_size), path)
+            XCTAssertEqual(file.inode, UInt64(facts.st_ino), path)
+            XCTAssertEqual(file.modified, Int64(facts.st_mtimespec.tv_sec) * 1_000_000_000 + Int64(facts.st_mtimespec.tv_nsec), path)
+        }
+
+        func read(_ paths: [String]) throws -> [HostSearchReadReply] {
+            var input = HostAssetInput(action: "searchRead", root: root.path)
+            input.reads = paths.map { path in
+                let file = listed[path]!
+                return HostSearchRead(path: root.path + "/" + path, size: file.size, modified: file.modified, inode: file.inode)
+            }
+            return try XCTUnwrap(try call(input).reads)
+        }
+        let replies = try read(["samples/heron.json", "notes/field." + SampleSearchSource.ext])
+        XCTAssertEqual(replies.map(\.data), [SearchSourceTree.files["samples/heron.json"], SearchSourceTree.files["notes/field." + SampleSearchSource.ext]])
+        // Changed since the walk: no bytes.
+        try Data(#"{"prompt": "another bird"}"#.utf8).write(to: root.appendingPathComponent("samples/heron.json"))
+        XCTAssertEqual(try read(["samples/heron.json"]), [HostSearchReadReply(failed: "changed")])
+        // Outside the library, or in its private folder: refused.
+        var outside = HostAssetInput(action: "searchRead", root: root.appendingPathComponent("samples").path)
+        outside.reads = [HostSearchRead(path: root.path + "/a.jpg.json", size: 1, modified: 1, inode: 1)]
+        XCTAssertNil(try call(outside).reads)
+        var hidden = HostAssetInput(action: "searchRead", root: root.path)
+        hidden.reads = [HostSearchRead(path: root.path + "/.relaybar/private.txt", size: 6, modified: 1, inode: 1)]
+        XCTAssertNil(try call(hidden).reads)
+    }
+
     func testCommentSavePreservesModeAndSyncsPublishedDirectoryEntry() throws {
         let root = try fixture(), doc = root.appendingPathComponent("review.md")
         try Data().write(to: doc)

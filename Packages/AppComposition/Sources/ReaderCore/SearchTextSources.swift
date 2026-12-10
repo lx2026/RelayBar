@@ -69,6 +69,9 @@ public struct SearchTextSourceContribution: Identifiable, Sendable {
     /// reads cross the network): the file's size unless the source reads other files instead, as Prompt Search on a
     /// host reads an image's companions and not the image.
     public let cost: @Sendable (SearchFile) -> Int64
+    /// The files a read of this file fetches, whose sizes make up its cost: the file itself unless the source reads
+    /// other files instead. A file two sources fetch in one pass is read once and counted once in the budgets.
+    public let fetches: @Sendable (SearchFile) -> [ViewerFile]
     /// One file's text; nil when there is nothing to search, such as a locked file.
     public let read: @Sendable (SearchFile, any SearchTextAccess) async throws -> SearchTextResult?
     /// A batch reader for one search, where the source reads several files at once; nil reads one at a time.
@@ -78,9 +81,10 @@ public struct SearchTextSourceContribution: Identifiable, Sendable {
                 givesText: @escaping @Sendable (SearchFile) -> Bool = { _ in true },
                 stamp: @escaping @Sendable (SearchFile) -> String = { $0.file.stamp },
                 cost: @escaping @Sendable (SearchFile) -> Int64 = { $0.file.size },
+                fetches: @escaping @Sendable (SearchFile) -> [ViewerFile] = { [$0.file] },
                 read: @escaping @Sendable (SearchFile, any SearchTextAccess) async throws -> SearchTextResult?,
                 batch: (@Sendable (any SearchTextAccess) -> SearchTextBatch)? = nil) {
         self.id = id; self.order = order; self.reads = reads; self.givesText = givesText; self.stamp = stamp; self.cost = cost
-        self.read = read; self.batch = batch
+        self.fetches = fetches; self.read = read; self.batch = batch
     }
 }

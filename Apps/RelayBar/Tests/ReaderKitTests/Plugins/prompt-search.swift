@@ -28,7 +28,8 @@ final class PromptSearchPluginTests: XCTestCase {
     let report = composer.report(of: PreviewPlugins.promptSearch)
     XCTAssertEqual(report.failing.map(\.id), ["prompt-search", "remote/prompt-search"])
     XCTAssertNil(report.stillInEffect)
-    XCTAssertEqual(report.notWorking, "Not working until fixed: Finds images by their prompts (Failed: \(reason))")
+    XCTAssertEqual(report.notWorking, "Not working until fixed: Finds images by their prompts (Failed: \(reason)), "
+                   + "Reads the text of up to 2,000 images per host for search (16 MB in all) (Failed: \(reason))")
     for realm in [nil, "remote"] {
       XCTAssertFalse(reader.runtime.contributions(ReaderKeys.SearchTextSources.self, realm: realm).all.contains { $0.id == "prompt-search" })
     }

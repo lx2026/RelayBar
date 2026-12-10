@@ -536,7 +536,13 @@ public final class ReaderComposition: ObservableObject {
             FeatureNode("thumbnails") { ThumbnailsFeature(operations: operations) }
             FeatureNode("metadata") { MetadataFeature(operations: operations) }
             FeatureNode("previews") { PreviewHostFeature(registries: registries) }
-            FeatureNode("search") { LibrarySearchFeature(kinds: kinds) }
+            // On a host each source reads within the budget its plugin declares; this Mac reads its own files with none,
+            // so a plugin switched here reloads only the sources it gives.
+            if place == .localRoot {
+                FeatureNode("search") { LibrarySearchFeature(kinds: kinds) }
+            } else {
+                FeatureNode("search") { HostLibrarySearchFeature(kinds: kinds) }
+            }
         }
         plugins.place(.site(MacReaderSites.Formats.self, ReaderFormatsSite(place: place, kinds: kinds, document: parts?.document)),
                       .site(ReaderSite.self, place), enabled: choices.isEnabled)

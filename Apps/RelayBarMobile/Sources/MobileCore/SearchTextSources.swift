@@ -39,6 +39,9 @@ struct HostSearchReadPlace: SearchReadPlace {
 /// checked each document before it read sources; a read through it yields to pages a person opens.
 struct HostSearchAccess: SearchTextAccess {
   let files: any RemoteFiles
+  /// The files more than one read of this pass fetches, read once (S7: a `.txt` that is a document and an image's
+  /// companion); nil outside a pass.
+  var shared: SharedReads?
 
   private static func path(_ file: ViewerFile) throws -> String {
     guard case .host(_, let path) = file.place else { throw CompositionError("Search location changed.") }
@@ -46,6 +49,13 @@ struct HostSearchAccess: SearchTextAccess {
   }
 
   func bytes(of file: ViewerFile, limit: Int) async throws -> Data {
+    guard let shared else { return try await read(file, limit: limit) }
+    let data = try await shared.bytes(SharedReads.key(file)) { try await read(file, limit: limit) }
+    guard data.count <= limit else { throw CompositionError("File exceeds the reading limit.") }
+    return data
+  }
+
+  private func read(_ file: ViewerFile, limit: Int) async throws -> Data {
     let path = try Self.path(file)
     guard let stamp = FileStamp(searchStamp: file.stamp), let size = stamp.size, size <= UInt64(limit) else {
       throw CompositionError("File exceeds the reading limit.")
@@ -68,5 +78,31 @@ struct HostSearchAccess: SearchTextAccess {
   /// checked as any file is.
   func hostCompanionText(of file: SearchFile) async -> [String?] {
     await PromptText.hostCompanionText(of: file) { try await bytes(of: $0, limit: PreviewLimits.companionBytes) }
+  }
+}
+
+/// The files more than one read of one pass fetches: the first read's bytes are given to the others, so the file is
+/// read once, and let go after its last use.
+final class SharedReads: @unchecked Sendable {
+  private let lock = NSLock()
+  private var waiting: [String: (uses: Int, read: Task<Data, any Error>?)]
+
+  /// `uses`: how many reads of the pass fetch each file, by `key`; a file fetched once is read as any file is.
+  init(_ uses: [String: Int]) { waiting = uses.filter { $0.value > 1 }.mapValues { ($0, nil) } }
+
+  /// A file as a pass fetches it: its path and the stamp it was listed with.
+  static func key(_ file: ViewerFile) -> String { file.id + "\u{0}" + file.stamp }
+
+  func bytes(_ key: String, read: @escaping @Sendable () async throws -> Data) async throws -> Data {
+    let task: Task<Data, any Error>? = lock.withLock {
+      guard var entry = waiting[key] else { return nil }
+      let task = entry.read ?? Task { try await read() }
+      entry.uses -= 1
+      entry.read = task
+      waiting[key] = entry.uses > 0 ? entry : nil
+      return task
+    }
+    guard let task else { return try await read() }
+    return try await task.value
   }
 }

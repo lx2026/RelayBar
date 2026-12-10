@@ -180,6 +180,8 @@ public enum PluginNameScan {
     /// one: a new plugin folder is added here, where a review sees it.
     public static let pluginFolders: Set<String> = [
         "ReaderKit/Plugins", "RelayBar/Plugins", "MobileCore/Plugins", "HouseStyle/Plugins", "ReaderCore/Plugins",
+        // The plugins only the tests of both apps define.
+        "CompositionFixtures/Plugins",
     ]
 
     /// Whether a file, relative to a sources folder, is a plugin's own file: one directly in a known plugin folder

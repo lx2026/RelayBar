@@ -108,9 +108,31 @@ struct LibrarySearchFeature: Feature {
   @Offer(ReaderKeys.SearchReads.self) var reads
 
   func run(_ context: FeatureContext) async throws {
+    Self.offer(context, kinds: kinds, source: source, sources: sources, budgets: [], search: search, reads: reads)
+  }
+
+  @MainActor static func offer(_ context: FeatureContext, kinds: KindCatalog, source: ReaderMediaSource,
+                               sources: Contributions<SearchTextSourceContribution>, budgets: [SearchReadBudget],
+                               search: Slot<ReaderSearchPlace>, reads: Slot<any SearchReadPlace>) {
     reads.set(ReaderSearchReadPlace(kinds: kinds, isOnHost: source.isRemote, access: source.access))
-    search.set(ReaderSearchPlace(sources: sources, local: source.isRemote ? nil : source.access,
+    search.set(ReaderSearchPlace(sources: sources, budgets: budgets, local: source.isRemote ? nil : source.access,
                                  remote: source.session.map { MediaRemoteAccess(context, session: $0) }))
+  }
+}
+
+/// Library search in the remote realm: the same, with what each source may read on a host as the plugins placed there
+/// declare it, so a plugin switched for the host reloads it with the budgets that are on.
+struct HostLibrarySearchFeature: Feature {
+  @Constant var kinds: KindCatalog
+  @Need(ReaderServices.MediaSource.self) var source
+  @Collect(ReaderKeys.SearchTextSources.self) var sources
+  @Offer(ReaderServices.Search.self) var search
+  @Offer(ReaderKeys.SearchReads.self) var reads
+  @Declared(ReaderDeclarations.SearchReads.self) var budgets
+
+  func run(_ context: FeatureContext) async throws {
+    LibrarySearchFeature.offer(context, kinds: kinds, source: source, sources: sources, budgets: budgets,
+                               search: search, reads: reads)
   }
 }
 
@@ -129,8 +151,18 @@ struct ReaderSearchReadPlace: SearchReadPlace {
       guard await work.isActive else { throw CancellationError() }
       return text
     }
-    // A host reads each file's companions in one request, so only this Mac reads in batches.
-    guard !isOnHost else { return SearchReads(run: run) }
+    // On a host a batch's files are read together, so the host search gathers their reads into few requests.
+    guard !isOnHost else {
+      return SearchReads(run: run, batch: { files, read in
+        try await withThrowingTaskGroup(of: (Int, SearchTextResult?).self) { group in
+          for (index, file) in files.enumerated() { group.addTask { (index, try? await run { try await read(file) }) } }
+          var values = [SearchTextResult?](repeating: nil, count: files.count)
+          for try await (index, value) in group { values[index] = value }
+          guard await work.isActive else { throw CancellationError() }
+          return values
+        }
+      })
+    }
     return SearchReads(run: run, batch: { files, read in try await work.readSearchBatch(files, read: read) })
   }
 }

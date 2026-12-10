@@ -2,6 +2,7 @@ import Foundation
 import ReaderCore
 import DocumentReview
 import PreviewSupport
+import RemoteHostContracts
 
 /// A local file list or a host walk supplies the library column's search results.
 @MainActor public protocol LibrarySearchProvider: AnyObject {
@@ -292,8 +293,11 @@ import PreviewSupport
   /// Files matched in one job off the main actor.
   nonisolated static let chunk = 8_000
   private let readPriority: SearchReadPriority?
-  private let files: @MainActor () -> Files
+  /// The files as the store has them now.
+  let files: @MainActor () -> Files
   private let sources: @MainActor () -> SearchSources
+  /// A host search's reads of the files its walk listed; nil for a search of listed files only.
+  private let hostReads: @MainActor () -> HostSearchReads?
   let cache: SearchTextCache
 
   private var kept: Kept?
@@ -305,10 +309,19 @@ import PreviewSupport
   private var token = UUID()
 
   init(cache: SearchTextCache, readPriority: SearchReadPriority? = nil, files: @escaping @MainActor () -> Files,
-       sources: @escaping @MainActor () -> SearchSources) {
+       sources: @escaping @MainActor () -> SearchSources, hostReads: @escaping @MainActor () -> HostSearchReads? = { nil }) {
     self.readPriority = readPriority
-    self.cache = cache; self.files = files; self.sources = sources
+    self.cache = cache; self.files = files; self.sources = sources; self.hostReads = hostReads
   }
+
+  /// A search of other files with the same sources, cache and read priority, reading a host's files through `hostReads`.
+  func searching(_ files: @escaping @MainActor () -> Files, hostReads: @escaping @MainActor () -> HostSearchReads?)
+    -> FileListSearch {
+    FileListSearch(cache: cache, readPriority: readPriority, files: files, sources: sources, hostReads: hostReads)
+  }
+
+  /// The sources as they are now.
+  var currentSources: SearchSources { sources() }
 
   private var entries: (files: Files, values: [Entry], stamps: [PhotoItem.ID: String])?
   private var revision = 0
@@ -340,7 +353,7 @@ import PreviewSupport
     let current = sources()
     let sources = current.entries, lend = current.lend
     // One access per search: the sources reach only the files it admits, below the folder lent for their batch.
-    let access = LibrarySearchAccess(remote: current.remote)
+    let access = LibrarySearchAccess(remote: current.remote, hostReads: hostReads())
     let readers: [SearchTextBatch?] = sources.map { $0.batch?(access) }
     let cache = cache
     // The folder lent to each batch in flight, given back when its read ends or the search stops.
@@ -703,20 +716,34 @@ import PreviewSupport
   }
 }
 
-/// A host walk runs once per query. Already listed images can contribute extra hits as their companion text arrives.
+/// Library search on a host. The host's helper walks the library for names and document text, once per query. Every
+/// text source of the place then reads the files the store has listed, and the files a walk of the whole library
+/// reached (once per search), within the budget each source's plugin declares for a host: what a search shows is
+/// what the sources' answers give, whatever kind of file they read.
 @MainActor final class HostLibrarySearch: LibrarySearchProvider {
   private let library: RemoteReviewLibrary
   private let feature: ReaderRemoteLibraryFeature
   private let listed: FileListSearch
   private var cached: (query: String, progress: SearchProgress)?
+  /// The library's files as the walk found them, until the search is reset; nil before the walk or when it failed.
+  private var walk: HostSearchWalk?
+  private var reads: HostSearchReads?
+  /// The walked files each source reads within its budget, and the notices of the sources it left files out of, for
+  /// the sources and listings they were chosen under.
+  private var chosen: (key: [String], listed: Int, files: [PhotoItem], notices: [String])?
+  private lazy var everything = listed.searching({ [weak self] in self?.files() ?? .init(lists: []) },
+                                                 hostReads: { [weak self] in self?.reads })
 
   init(library: RemoteReviewLibrary, feature: ReaderRemoteLibraryFeature, listed: FileListSearch) {
     self.library = library
     self.feature = feature
     self.listed = listed
   }
-  func reset() { cached = nil; listed.reset() }
-  func filesChanged() { listed.filesChanged() }
+  func reset() {
+    cached = nil; walk = nil; reads = nil; chosen = nil
+    listed.reset(); everything.reset()
+  }
+  func filesChanged() { listed.filesChanged(); everything.filesChanged() }
 
   func search(_ query: SearchMatching.Query, publish: @escaping @MainActor (SearchProgress) -> Void) async {
     if query.isSingleASCIIAlphanumeric {
@@ -743,12 +770,131 @@ import PreviewSupport
       cached = (query.text, host)
     }
     publish(host)
+    if walk == nil { await walkLibrary() }
+    guard !Task.isCancelled else { return }
     let ids = Set((host.nameHits + host.textHits).map(\.id))
-    await listed.search(query) { listed in
+    let notices = chosen?.notices ?? []
+    await everything.search(query) { found in
       var combined = host
-      combined.textHits += listed.textHits.filter { $0.photo.isMedia && !ids.contains($0.id) }
+      combined.textHits += found.textHits.filter { !ids.contains($0.id) }
       combined.textHits.sort(by: SearchHit.textOrder)
+      let words = [host.notice].compactMap { $0 } + notices
+      combined.notice = words.isEmpty ? nil : words.joined(separator: " · ")
       publish(combined)
+    }
+  }
+
+  /// Walks the library once for every file it holds. A walk that fails leaves the listed files to search, as before
+  /// the walk listed files.
+  private func walkLibrary() async {
+    guard let found = try? await feature.searchFiles(library), !Task.isCancelled else { return }
+    let queue = HostReadQueue { [feature, library] reads in try await feature.searchRead(library, reads) }
+    walk = found
+    reads = HostSearchReads(walk: found, read: { try await queue.read($0) })
+    chosen = nil
+    everything.filesChanged()
+  }
+
+  /// The listed files, then the walked files each source reads within its budget; a file in both is searched once, as
+  /// listed. A listed file's text costs no budget: the host gave its companions with its folder's listing.
+  private func files() -> FileListSearch.Files {
+    var files = listed.files()
+    guard let walk else { return files }
+    let current = everything.currentSources
+    let key = current.entries.map(\.id) + current.budgets.map { "\($0)" }
+    let count = files.lists.reduce(0) { $0 + $1.count }
+    if chosen?.key != key || chosen?.listed != count {
+      var seen = Set<PhotoItem.ID>()
+      for list in files.lists { for photo in list { seen.insert(photo.id) } }
+      let made = Self.choose(walk.files.filter { !seen.contains($0.id) }, sources: current.entries, budgets: current.budgets)
+      chosen = (key, count, made.files, made.notices)
+    }
+    files.lists.append(chosen!.files)
+    return files
+  }
+
+  /// Within each source, the newest of the files it reads that can give text, up to its budget; a source with no
+  /// declared budget reads no walked file. The rule both apps share (`SearchReadPlan`).
+  nonisolated static func choose(_ files: [PhotoItem], sources: [SearchTextSourceContribution], budgets: [SearchReadBudget])
+    -> (files: [PhotoItem], notices: [String]) {
+    var bySource = [[(photo: PhotoItem, candidate: SearchReadPlan.Candidate, time: Double)]](repeating: [], count: sources.count)
+    for photo in files where photo.archiveID == nil && photo.companionOwnerID == nil && !photo.name.hasPrefix(".") {
+      let file = photo.searchFile(root: URL(fileURLWithPath: "/"))
+      guard let index = sources.firstIndex(where: { $0.reads(file) }), sources[index].givesText(file) else { continue }
+      let time = ChangeTracking.modificationDate(of: photo)?.timeIntervalSince1970 ?? -.infinity
+      bySource[index].append((photo, SearchReadPlan.Candidate(file, source: sources[index]), time))
+    }
+    for index in bySource.indices {
+      bySource[index].sort { $0.time == $1.time ? $0.photo.id < $1.photo.id : $0.time > $1.time }
+    }
+    let plan = SearchReadPlan.choose(bySource.map { $0.map(\.candidate) },
+                                     sources: sources.map(\.id), budgets: budgets, saving: false)
+    let chosen = plan.chosen.enumerated().flatMap { index, positions in positions.map { bySource[index][$0].photo } }
+    let notices = plan.limited.sorted().compactMap { index in
+      budgets.first { $0.source == sources[index].id }?.limitNotice(plan.chosen[index].count)
+    }
+    return (chosen, notices)
+  }
+}
+
+/// Gathers the host reads asked for at about the same moment into one request to the host's helper, at most
+/// `reads` files and `bytes` bytes each, the most the helper gives in one reply.
+actor HostReadQueue {
+  typealias Send = @Sendable ([HostSearchRead]) async throws -> [Data?]
+  static let reads = 64
+  static let bytes: Int64 = 4 << 20
+  /// The largest file the helper reads for search.
+  static let fileBytes: Int64 = 2 << 20
+  private let send: Send
+  private var pending: [(read: HostSearchRead, reply: CheckedContinuation<Data, any Error>)] = []
+  private var flushing = false
+  /// Reads under way, so two sources that fetch the same file at once read it once.
+  private var running: [HostSearchRead: Task<Data, any Error>] = [:]
+
+  init(send: @escaping Send) { self.send = send }
+
+  /// One file's bytes, read with the others asked for meanwhile; throws when the host gave none for it.
+  func read(_ read: HostSearchRead) async throws -> Data {
+    guard read.size <= Self.fileBytes else { throw HostError("This file exceeds the search limit.") }
+    try Task.checkCancellation()
+    if let task = running[read] { return try await task.value }
+    let task = Task { try await self.enqueue(read) }
+    running[read] = task
+    defer { running[read] = nil }
+    return try await task.value
+  }
+
+  private func enqueue(_ read: HostSearchRead) async throws -> Data {
+    try await withCheckedThrowingContinuation { reply in
+      pending.append((read, reply))
+      if !flushing {
+        flushing = true
+        Task { await self.flush() }
+      }
+    }
+  }
+
+  /// Sends what is waiting once the reads asked for in the same turn have joined it, in requests within the limits.
+  private func flush() async {
+    await Task.yield()
+    flushing = false
+    while !pending.isEmpty {
+      var batch: [(read: HostSearchRead, reply: CheckedContinuation<Data, any Error>)] = [], bytes: Int64 = 0
+      while let next = pending.first, batch.count < Self.reads, batch.isEmpty || bytes + next.read.size <= Self.bytes {
+        batch.append(pending.removeFirst()); bytes += next.read.size
+      }
+      let send = send
+      Task {
+        do {
+          let values = try await send(batch.map(\.read))
+          for (index, item) in batch.enumerated() {
+            if index < values.count, let data = values[index] { item.reply.resume(returning: data) }
+            else { item.reply.resume(throwing: HostError("File is changing. Retry shortly.")) }
+          }
+        } catch {
+          for item in batch { item.reply.resume(throwing: error) }
+        }
+      }
     }
   }
 }

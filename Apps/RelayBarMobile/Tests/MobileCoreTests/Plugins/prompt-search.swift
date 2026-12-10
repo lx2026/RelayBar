@@ -19,7 +19,7 @@ import Testing
   defer { try? FileManager.default.removeItem(at: directory) }
   expectFailedReport(core, PreviewPlugins.promptSearch, node: "prompt-search", profile: profile,
     still: "Still in effect: Finds opened images with prompt: in Go to",
-    notWorking: "Not working until fixed: Finds images by their prompts (Failed: \(failedNodeReason))")
+    notWorking: "Not working until fixed: Finds images by their prompts (Failed: \(failedNodeReason)), Reads the text of up to 2,000 images per host for search (16 MB in all) (Failed: \(failedNodeReason))")
   #expect(!core.runtime.contributions(ReaderKeys.SearchTextSources.self, realm: profile.realm).all
     .contains { $0.id == PromptText.sourceID }, "File Search reads no companion")
   #expect(core.runtime.contributions(Locations.self, realm: profile.realm).entries.contains { $0.id == "prompt" },
@@ -32,7 +32,7 @@ import Testing
   let (core, profile, directory) = try await failingHost(PreviewPlugins.promptSearch, node: "prompt-search.places")
   defer { try? FileManager.default.removeItem(at: directory) }
   expectFailedReport(core, PreviewPlugins.promptSearch, node: "prompt-search.places", profile: profile,
-    still: "Still in effect: Finds images by their prompts",
+    still: "Still in effect: Finds images by their prompts, Reads the text of up to 2,000 images per host for search (16 MB in all)",
     notWorking: "Not working until fixed: Finds opened images with prompt: in Go to (Failed: \(failedNodeReason))")
   #expect(!core.runtime.contributions(Locations.self, realm: profile.realm).entries.contains { $0.id == "prompt" },
           "Go to finds no prompt:")

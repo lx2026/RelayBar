@@ -42,16 +42,18 @@ extension PhotoItem {
 /// way to its files, the library's folder on this Mac or the session with a host.
 @MainActor final class ReaderSearchPlace {
   let sources: Contributions<SearchTextSourceContribution>
+  let budgets: [SearchReadBudget]
   let local: ReaderLocalAccessFeature?
   let remote: (any RemoteFileReading)?
-  init(sources: Contributions<SearchTextSourceContribution>, local: ReaderLocalAccessFeature?, remote: (any RemoteFileReading)?) {
-    self.sources = sources; self.local = local; self.remote = remote
+  init(sources: Contributions<SearchTextSourceContribution>, budgets: [SearchReadBudget] = [], local: ReaderLocalAccessFeature?,
+       remote: (any RemoteFileReading)?) {
+    self.sources = sources; self.budgets = budgets; self.local = local; self.remote = remote
   }
 
   /// The sources as they are now, in order, with this place's access.
   var current: SearchSources {
     SearchSources(entries: sources.entries.sorted { $0.order < $1.order },
-                  lend: local.map { local in { try local.borrowSearchRoot($0) } }, remote: remote)
+                  lend: local.map { local in { try local.borrowSearchRoot($0) } }, remote: remote, budgets: budgets)
   }
 }
 
@@ -62,6 +64,8 @@ struct SearchSources {
   var lend: (@MainActor (UUID) throws -> (path: String, lease: ReaderLocalAccessLease))?
   /// The session with the host whose library is searched.
   var remote: (any RemoteFileReading)?
+  /// What each source may read on a host beyond the folders already listed, as its plugin declares it.
+  var budgets: [SearchReadBudget] = []
 }
 
 /// ReaderCore's `SearchTextAccess` on the Mac, one per search. Library search admits the files it is about to read and

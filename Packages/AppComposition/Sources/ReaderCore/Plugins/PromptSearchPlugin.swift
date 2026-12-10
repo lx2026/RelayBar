@@ -16,6 +16,7 @@ extension SharedPlugins {
     /// `prompt:` places beside it in its own file.
     public static let promptSearch = Plugin(describedBy: PreviewPlugins.promptSearch, declares: [
         .declare(PluginEffect.self, "Finds images by their prompts", needs: "prompt-search"),
+        .declare(ReaderDeclarations.SearchReads.self, PromptText.hostBudget, needs: "prompt-search"),
     ], nodes: [
         .at(ReaderSite.self) { _ in FeatureNode("prompt-search") { PromptSearchSourceFeature() } }
     ])
@@ -43,7 +44,7 @@ extension PromptText {
             guard let text = try await reads.run({ try await read() }) else { throw CancellationError() }
             return text
         }
-        if place.isOnHost { return hostSource(kinds: kinds, own: own) }
+        if place.isOnHost { return hostSource(kinds: kinds, own: own, batch: reads.batch) }
         let read: @Sendable (SearchFile, any SearchTextAccess) async throws -> SearchTextResult = { file, access in
             guard !file.file.isOnHost else { throw CompositionError("Search location changed.") }
             return await localText(file, access)
@@ -94,18 +95,33 @@ extension PromptText {
     /// text as the search's access gives it (`SearchTextAccess.hostCompanionText`), read again when the file or any of
     /// its companions changes. A host's image itself is not read, so a read costs its companions' bytes. `own` runs each
     /// read as owned work of the feature that gave the source, so it is joined before that feature finishes unloading.
+    ///
+    /// `batch`, where the place reads several files at once (RelayBar's host search, whose reads go to the host in
+    /// one request), runs each file's read as `read` gives it; without it files are read one at a time.
     public static func hostSource(
         kinds: KindCatalog,
-        own: @escaping @Sendable (@escaping @Sendable () async throws -> SearchTextResult) async throws -> SearchTextResult
+        own: @escaping @Sendable (@escaping @Sendable () async throws -> SearchTextResult) async throws -> SearchTextResult,
+        batch: (@Sendable ([SearchFile], @escaping @Sendable (SearchFile) async throws -> SearchTextResult?) async throws
+            -> [SearchTextResult?])? = nil
     ) -> SearchTextSourceContribution {
-        SearchTextSourceContribution(
+        let read: @Sendable (SearchFile, any SearchTextAccess) async throws -> SearchTextResult = { file, access in
+            guard file.file.isOnHost else { throw CompositionError("Search location changed.") }
+            return try await own { host(await access.hostCompanionText(of: file)) }
+        }
+        return SearchTextSourceContribution(
             id: sourceID, order: sourceOrder, reads: { reads($0, kinds: kinds) }, givesText: { givesHostText($0) },
-            stamp: { $0.groupStamp }, cost: { hostCost($0) },
-            read: { file, access in
-                guard file.file.isOnHost else { throw CompositionError("Search location changed.") }
-                return try await own { host(await access.hostCompanionText(of: file)) }
+            stamp: { $0.groupStamp }, cost: { hostCost($0) }, fetches: { hostFetches($0) },
+            read: read,
+            batch: batch.map { batch -> @Sendable (any SearchTextAccess) -> SearchTextBatch in
+                { @Sendable access in { @Sendable files in try await batch(files) { file in try await read(file, access) } } }
             })
     }
+
+    /// What Prompt Search may read on a host for search, per host: the companions of the 2,000 newest images that have
+    /// any, 16 MiB in all. A companion is small (a prompt saved as text is a few kilobytes, a workflow saved as JSON
+    /// tens), so 2,000 images with companions of about 8 KB fit; this Mac reads its own files with no budget.
+    public static let hostBudget = SearchReadBudget(
+        source: sourceID, title: PreviewPlugins.promptSearch.title, noun: "images", files: 2_000, bytes: 16 << 20)
 
     /// The id the search cache keeps Prompt Search's text under, and its place among a search's sources.
     public static let sourceID = PreviewPlugins.promptSearch.id
@@ -113,8 +129,12 @@ extension PromptText {
 
     /// The bytes a host read of `file` fetches: the companions read for it, each no larger than a companion may be.
     public static func hostCost(_ file: SearchFile) -> Int64 {
-        file.companions.prefix(PreviewLimits.companions).lazy.map(\.size)
-            .filter { $0 <= Int64(PreviewLimits.companionBytes) }.reduce(0, +)
+        hostFetches(file).lazy.map(\.size).reduce(0, +)
+    }
+
+    /// The companions a host read of `file` fetches: those within the companion budget's count and size.
+    public static func hostFetches(_ file: SearchFile) -> [ViewerFile] {
+        file.companions.prefix(PreviewLimits.companions).filter { $0.size <= Int64(PreviewLimits.companionBytes) }
     }
 }
 

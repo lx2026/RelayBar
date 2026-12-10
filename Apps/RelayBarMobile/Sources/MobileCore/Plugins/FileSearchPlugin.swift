@@ -12,7 +12,10 @@ extension Plugin {
   /// (`ReaderKeys.SearchTextSources`), by its `search.files` node, which gives its own source, document text, before
   /// the index starts. While it is off, plain browsing.
   package static let fileSearch = Plugin(
-    describedBy: fileSearchPlugin, declares: [.declare(MobileDeclarations.IndexesFiles.self, true, needs: "search.files")],
+    describedBy: fileSearchPlugin, declares: [
+      .declare(MobileDeclarations.IndexesFiles.self, true, needs: "search.files"),
+      .declare(ReaderDeclarations.SearchReads.self, MobileDocumentText.budget, needs: "search.files"),
+    ],
     nodes: [
       .at(MobileSites.HostFiles.self) { place in
         guard let host = place.host else { return [] }
@@ -38,6 +41,10 @@ enum MobileDocumentText {
   /// build saved before is found without reading the document again.
   static let id = IndexedBody.source
   static let maximumBytes = Int64(PreviewLimits.companionBytes)
+  /// What File Search reads of documents' text per host, as it read at build 44: the 2,000 newest documents, 32 MiB in
+  /// all. It has first claim, so under Data Saver's one ceiling documents are read before any other source's files.
+  static let budget = SearchReadBudget(
+    source: id, title: fileSearchPlugin.title, noun: "documents", files: 2_000, bytes: 32 << 20, firstClaim: true)
 
   static func reads(_ file: SearchFile) -> Bool {
     file.file.isOnHost && !file.isArchived && file.file.size <= maximumBytes
