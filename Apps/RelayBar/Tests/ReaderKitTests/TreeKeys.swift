@@ -15,7 +15,6 @@ enum TreeKeys {
     try await Task.sleep(for: .milliseconds(20))
   }
 
-
   /// A key as the keyboard sends it: its characters come from the key code, the modifiers and the keyboard layout.
   static func keyEvent(_ code: UInt16, _ modifiers: NSEvent.ModifierFlags) -> NSEvent? {
     guard let event = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: true) else { return nil }
@@ -38,8 +37,6 @@ enum TreeKeys {
     for child in view.subviews { if let found = outline(in: child) { return found } }
     return nil
   }
-}
-
 }
 
 /// An outline whose clicked row is the one a test names, for the tree's double click.
