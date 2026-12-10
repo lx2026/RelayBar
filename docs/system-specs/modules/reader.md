@@ -204,17 +204,7 @@ The library sidebar collapses in the existing split view, keeping the active rea
 a read or a call to a part. The store passes none of its parts' change notices on: a view observes the store and
 each part it reads, directly or through a member of the store or of another part that reads it. The reader's root view
 holds the parts it reads and hands all of them to the views below (`observingParts(of:)`, as environment objects), again
-on each split column and sheet. `ViewObservationTests` works out from the sources which parts every member reads and
-fails for a view that reads a part it does not observe, and for a view that observes a part it does not read; a part
-counts as read only through what it publishes, and a command that returns nothing draws nothing. It also finds
-the ways round it: the store or a part under an untyped name or handed in as a parameter, and a view kept outside the
-views' folders. It reads text, not types, so a store reached through a key path, dynamic member
-lookup, an untyped closure parameter, a helper function or a generic is not seen. `StoreObservationTests` checks which
-of the store and its parts notify for each of thirteen actions. `RedrawCountTests` counts how often each of the main
-views redraws for a selection change, a search keystroke, a scan batch, a Delete and an upload's progress tick and
-fails if any count rises above `Tests/Golden/redraw-counts.txt`, recorded with the reader before the parts were split;
-a progress tick redraws only the operation strip. It also changes each part's own state directly and checks that
-exactly the main views on show that observe it redraw. `PartPictureTests` pictures the window's content before and
+on each split column and sheet. `PartPictureTests` pictures the window's content before and
 after an action in each part, drawn without a window, and checks that the search picture draws the result's row.
 
 - `FileWork`: whether a file operation or a copy is running (`isFileOperation`), whether an export is running

@@ -125,7 +125,7 @@ final class TestPluginMountTests: XCTestCase {
     defer { window.contentView = nil }
     window.makeFirstResponder(content)
     let monitor = MediaKeyboardShortcuts.Coordinator(store: store)
-    let press = try XCTUnwrap(GoldenSurfaces.keyEvent(1, [.control, .option, .command]))
+    let press = try XCTUnwrap(TreeKeys.keyEvent(1, [.control, .option, .command]))
     store.showFile(sample)
     XCTAssertNil(monitor.handle(press, in: window), "the window takes it")
     XCTAssertEqual(SampleKindPlugin.runs, before + 2)
