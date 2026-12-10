@@ -4040,3 +4040,25 @@ round and were left as they are.
   - WebViewCheck passed.
 - **Parity and builds.** Parity has 0 rows to fix. The Release build of the Mac app and the mobile simulator build both succeeded.
 - **Not run.** No app was launched or installed.
+
+## Viewers behind one slot
+
+- **What moved.** Both reader screens now ask the kind catalog for the file's viewer definition and show the view that viewer's plugin contributes. They no longer switch over the viewer. Each plugin declares its viewer, and `makeSession` returns a real session:
+  - mobile: `DocumentSession` for pages, images and video, and `PDFViewerSession` for PDF;
+  - Mac: `StageSession`, `PageViewerSession` and `PDFViewerSession`.
+- **Chrome and keys.** The bar, outline, source switch, find, comments, keys, readiness and held picture come from the definition's capabilities or from the session on show. Actions receive that session.
+- **Contracts.** Added `KindCatalog.viewer(_:)`, `ReaderExtension(viewers:)`, the `.placeInFolder` capability and `ViewerContext`. Removed the unused session members and types, `ThumbnailRequest`, `ViewerChrome.split` and `width`, and the two viewer keys. The viewer code itself moved unchanged.
+- **Tests.**
+  - shared: 176 tests, 3 skipped;
+  - mobile: 195 tests;
+  - RelayBar: 644 tests, 19 skipped;
+  - 0 failures in all three.
+  - The test-plugin expected failures now pass without their marks. Both `viewer-answers.jsonl` files are unchanged.
+- **Unproven.** No app was launched. These need a real click, key or tap:
+  - switching between viewers;
+  - the held picture during the swap;
+  - outline and source toggles;
+  - PDF outline jumps;
+  - keys on a web page;
+  - place-in-folder on an image.
+- **Not merged.** The `feat/viewer-step-0` tests need a renamed contracts module and six API ports, which is more than the half-hour box. They are left on their branch.
