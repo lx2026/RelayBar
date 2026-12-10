@@ -27,22 +27,26 @@ import XCTest
                           fingerprint: "pin", home: "/", pins: [], sources: sources, kinds: .all(BuiltInKinds.catalog),
                           budgets: [PromptText.hostBudget])
     await index.prepare(deferred: false)
-    let built = processorTime()
+    let built = ProcessorWork.now()
     _ = await index.results("", visits: [], since: nil, waitForIndex: true)
-    print("Mobile File Search images \(label): index built in \(processorTime() - built) processor time")
+    print("Mobile File Search images \(label): index built in \((ProcessorWork.now() - built).time) processor time")
 
     func check(_ kind: String, _ queries: [(String, String)], limit: Duration) async {
-      var samples: [Duration] = []
+      var samples: [ProcessorWork] = []
       for (query, expectedPath) in queries {
-        let used = processorTime()
+        let used = ProcessorWork.now()
         let result = await index.results(query, visits: [], since: nil)
-        samples.append(processorTime() - used)
+        samples.append(ProcessorWork.now() - used)
         XCTAssertEqual(result?.1.first?.id, expectedPath, query)
       }
-      let median = samples.sorted()[samples.count / 2]
+      // Held to instructions retired, as `FileSearchPerformanceTests` is, against the same target in milliseconds.
+      let median = samples.map(\.instructions).sorted()[samples.count / 2]
+      let budget = ProcessorWork.instructions(within: limit)
       let name = label + ", " + kind
-      print("Mobile File Search images \(name): target \(limit), processor time \(samples), median \(median)")
-      XCTAssertLessThan(median, limit, "Processor time per query: \(samples)")
+      print("Mobile File Search images \(name): target \(limit) (\(budget) instructions), instructions"
+        + " \(samples.map(\.instructions)), median \(median), processor time \(samples.map(\.time))")
+      XCTAssertGreaterThan(median, 0, "instructions are counted")
+      XCTAssertLessThan(median, budget, "Instructions per query: \(samples.map(\.instructions))")
     }
     await check("names", (8995...8999).map { ("img\($0)", "/img\($0).png") }, limit: .milliseconds(100))
     await check("document text", (0..<5).map { ("bodyneedle\($0)", "/item0.txt") }, limit: .milliseconds(300))
@@ -52,14 +56,6 @@ import XCTest
     }
     await index.stop()
   }
-}
-
-/// The processor time, user and system, this process has used.
-private func processorTime() -> Duration {
-  var usage = rusage()
-  getrusage(RUSAGE_SELF, &usage)
-  func duration(_ time: timeval) -> Duration { .seconds(time.tv_sec) + .microseconds(time.tv_usec) }
-  return duration(usage.ru_utime) + duration(usage.ru_stime)
 }
 
 /// 9,000 PNGs, each with a JSON companion holding its prompt, and 2,000 documents that fill the 32 MiB text budget, the

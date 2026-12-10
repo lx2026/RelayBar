@@ -430,3 +430,40 @@ private actor ReadGate {
   #expect(await files.reads == ["/dog.txt"])
   await index.stop()
 }
+
+/// File Search's own source, document text, is in the index's sources from the moment File Search offers its search,
+/// before the realm's collection of sources has taken it in: the first search finds a document by its text.
+@Test(.timeLimit(.minutes(1))) @MainActor func theDocumentSourceIsInPlaceBeforeFileSearchFirstRuns() async throws {
+  let note = DemoHost.folder + "/notes/quayside.md"
+  let (core, profile, directory) = try await demoCore(
+    plugins: MobileComposition.plugins, extra: [note: Data("# Ledger\n\nA quayside ledger of herons.\n".utf8)])
+  defer { try? FileManager.default.removeItem(at: directory) }
+  let index = try await whenServed(core.runtime, FileSearch.self, realm: profile.realm)
+  #expect(await index.sourceIDs.contains(IndexedBody.source), "document text is among the first sources")
+  #expect(await indexed(index, "quayside ledger").map(\.id) == [note])
+  await core.runtime.shutdown()
+}
+
+/// With File Search off for a host and Prompt Search on, Prompt Search's node still runs there and gives its source,
+/// which nothing reads: what the Plugins screen says of it.
+@Test(.timeLimit(.minutes(1))) @MainActor func thePluginsScreenOnPromptSearchsSourceWhileFileSearchIsOff() async throws {
+  let (core, profile, directory) = try await demoCore(plugins: MobileComposition.plugins, extra: [:])
+  defer { try? FileManager.default.removeItem(at: directory) }
+  try core.profiles.update { $0.set(fileSearchPlugin, for: profile.id, enabled: false) }
+  await core.runtime.settled()
+  #expect(core.runtime.service(FileSearch.self, realm: profile.realm) == nil, "File Search is off for the host")
+  let report = core.composer.report(of: PreviewPlugins.promptSearch)
+  // Its row reads as running, with every effect it declares counted as in effect: the screen does not say that no
+  // search reads its source here.
+  let row = core.composer.rows(hostRealms: nil, realmTitle: { $0 }).flatMap(\.rows).first { $0.plugin.id == PreviewPlugins.promptSearch.id }
+  #expect(row?.status?.kind == .running)
+  #expect(report.failing.isEmpty && report.notWorking == nil && report.stillInEffect == nil)
+  #expect(report.inEffect.map(\.text) == [
+    "Finds images by their prompts", "Reads the text of up to 2,000 images per host for search (16 MB in all)",
+    "Finds opened images with prompt: in Go to",
+  ])
+  // Its map, the one place that tells: the source it gives in the host's realm has no reader.
+  let source = report.offers.first { $0.provider == profile.realm + "/prompt-search" && $0.service == "SearchTextSources" }
+  #expect(source?.readers == 0)
+  await core.runtime.shutdown()
+}

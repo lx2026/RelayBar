@@ -434,6 +434,9 @@ package actor NameIndex {
   /// How many listings are waiting for a page a person asked for: what a test waits on to know the walk has given way.
   private(set) var yielding = 0
 
+  /// The ids of the sources the index reads now, in order: for a test or log line on what search reads.
+  package var sourceIDs: [String] { sources.map(\.id) }
+
   private var lastFailure: String?
   /// What the walk is waiting on, for a test or log line when indexing does not finish.
   package var diagnostics: String {

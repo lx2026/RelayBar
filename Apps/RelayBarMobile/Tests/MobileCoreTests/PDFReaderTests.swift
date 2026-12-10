@@ -47,15 +47,6 @@ private struct PDFConnection: HostConnection {
   func suspend() async {}
 }
 
-@MainActor private func eventually<T>(_ value: () -> T?) async throws -> T {
-  let until = ContinuousClock.now + .seconds(15)
-  while ContinuousClock.now < until {
-    if let value = value() { return value }
-    try await Task.sleep(for: .milliseconds(10))
-  }
-  throw CompositionError("Timed out.")
-}
-
 @Test func aPDFIsReadWithItsOwnLimitAndViewer() {
   #expect(Format.pdf.viewer == .pdf)
   #expect(Format.pdf.descriptor.title == "PDF")
@@ -89,7 +80,7 @@ private struct PDFConnection: HostConnection {
     await core.runtime.settled()
     events.yield(.ready)
     let port = core.runtime.port(Readers.self, realm: profile.realm)
-    let reader = try await eventually { port.value }
+    let reader = try await whenChanged([port.objectWillChange]) { port.value }
 
     let doc = try await reader.open(PDFFiles.report)
     #expect(doc.viewer == .pdf && doc.file.data == remote.files[PDFFiles.report])
@@ -103,12 +94,12 @@ private struct PDFConnection: HostConnection {
     var marked: Int?
     model.marks = { _, matches, _ in marked = matches.count }
     find.query = "HARBOUR"
-    _ = try await eventually { find.count == 5 && find.position == 1 ? true : nil }
+    _ = try await whenChanged([find.objectWillChange]) { find.count == 5 && find.position == 1 ? true : nil }
     #expect(marked == 5)
     find.step(-1)
-    _ = try await eventually { find.position == 5 ? true : nil }
+    _ = try await whenChanged([find.objectWillChange]) { find.position == 5 ? true : nil }
     find.step(1)
-    _ = try await eventually { find.position == 1 ? true : nil }
+    _ = try await whenChanged([find.objectWillChange]) { find.position == 1 ? true : nil }
     var jumped: Int?
     model.jump = { jumped = $0.page }
     model.go(2)
@@ -132,7 +123,7 @@ private struct PDFConnection: HostConnection {
     let generation = port.generation
     events.yield(.lost)
     events.yield(.ready)
-    let again = try await eventually { port.generation >= generation + 2 ? port.value : nil }
+    let again = try await whenChanged([port.objectWillChange]) { port.generation >= generation + 2 ? port.value : nil }
     let reopened = try await again.open(PDFFiles.big, holding: big.file)
     #expect(reopened.file.data == big.file.data && reopened.viewer == .pdf)
     #expect(await remote.reads.filter { $0 == PDFFiles.big }.count == 1, "the bytes on show are used again")
@@ -177,21 +168,21 @@ private struct PDFConnection: HostConnection {
   await model.load(ReaderPDF.document(path: "/papers/report.pdf", data: PDFFixtures.make()), find: find)
   #expect(!model.keepsPlace)
   find.query = "harbour"
-  _ = try await eventually { find.count == 5 ? true : nil }
+  _ = try await whenChanged([find.objectWillChange]) { find.count == 5 ? true : nil }
   find.step(1); find.step(1); find.step(1)
-  _ = try await eventually { find.position == 4 ? true : nil }
+  _ = try await whenChanged([find.objectWillChange]) { find.position == 4 ? true : nil }
   var reveals: [Bool] = []
   model.marks = { _, _, reveal in reveals.append(reveal) }
   var pages = PDFFixtures.report
   pages.append(PDFFixtures.Page(["Appendix", "", "One more harbour."]))
   await model.load(ReaderPDF.document(path: "/papers/report.pdf", data: PDFFixtures.make(pages)), find: find)
   #expect(model.keepsPlace && model.pageCount == 4)
-  _ = try await eventually { find.count == 6 ? true : nil }
+  _ = try await whenChanged([find.objectWillChange]) { find.count == 6 ? true : nil }
   #expect(find.position == 4, "the match is kept")
   #expect(reveals == [false], "the marks are drawn without moving the page")
   await model.load(ReaderPDF.document(path: "/papers/other.pdf", data: PDFFixtures.make()), find: find)
   #expect(!model.keepsPlace)
-  _ = try await eventually { find.count == 5 ? true : nil }
+  _ = try await whenChanged([find.objectWillChange]) { find.count == 5 ? true : nil }
   #expect(find.position == 1)
 }
 
@@ -279,7 +270,7 @@ private struct PDFConnection: HostConnection {
     find.query = "page 1"
     #expect(find.searching, "nothing is counted while the search runs")
     find.step(delta)
-    _ = try await eventually { find.searching ? nil : true }
+    _ = try await whenChanged([find.objectWillChange]) { find.searching ? nil : true }
     #expect(find.count == 111)
     #expect(find.position == position)
   }

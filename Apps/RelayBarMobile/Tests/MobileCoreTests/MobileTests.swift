@@ -59,15 +59,6 @@ private struct FakeConnection: HostConnection {
   func suspend() async {}
 }
 
-@MainActor private func waitFor<T>(_ value: () -> T?) async throws -> T {
-  let until = ContinuousClock.now + .seconds(15)
-  while ContinuousClock.now < until {
-    if let value = value() { return value }
-    try await Task.sleep(for: .milliseconds(10))
-  }
-  throw CompositionError("Timed out waiting for the feature.")
-}
-
 @Test @MainActor func compositionAndHistory() async throws {
   let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
   defer { try? FileManager.default.removeItem(at: folder) }
@@ -98,17 +89,17 @@ private struct FakeConnection: HostConnection {
     await core.runtime.settled()
     events.yield(.ready)
     let port = core.runtime.port(Readers.self, realm: profile.realm)
-    let reader = try await waitFor { port.value }
+    let reader = try await whenChanged([port.objectWillChange]) { port.value }
     let featureIDs = core.runtime.statuses.map(\.id)
     let doc = try await reader.open("/notes/report.md")
     #expect(doc.title == "Original")
     let position = ReadingPosition(heading: "Original", offset: 18, absoluteOffset: 50)
     try reader.save(position: position, path: doc.path)
     events.yield(.lost)
-    _ = try await waitFor { port.value == nil ? true : nil }
+    _ = try await whenChanged([port.objectWillChange]) { port.value == nil ? true : nil }
     #expect(core.runtime.service(Files.self, realm: profile.realm) == nil)
     events.yield(.ready)
-    let recovered = try await waitFor { port.value }
+    let recovered = try await whenChanged([port.objectWillChange]) { port.value }
     let reopened = try await recovered.open(doc.path)
     #expect(reopened.position == position)
     #expect(await remote.reads == 1)
@@ -233,19 +224,17 @@ private struct FakeConnection: HostConnection {
         $0.lastHost = profile.id
       }
       core.demand.show(profile.id, in: scene)
-      let auth = try await waitFor {
-        core.runtime.service(AuthenticationPort.self, realm: profile.realm)
-      }
-      _ = try await waitFor { auth.prompt }
+      let auth = try await whenServed(core.runtime, AuthenticationPort.self, realm: profile.realm)
+      _ = try await whenChanged([auth.objectWillChange]) { auth.prompt }
       try auth.trust()
-      let failure = try await waitFor {
+      let failure = try await whenChanged([core.states.objectWillChange]) {
         if case .failed(let reason) = core.states.values[profile.id] { return reason }
         return nil
       }
       #expect(failure == KeychainReadError.locked.localizedDescription)
       await keys.unlock()
       try core.retry(profile.id)
-      let reader = try await waitFor { core.runtime.service(Readers.self, realm: profile.realm) }
+      let reader = try await whenServed(core.runtime, Readers.self, realm: profile.realm)
       let files = try #require(core.runtime.service(Files.self, realm: profile.realm))
       try await verifyReviewFiles(files, url: url)
       #expect(
@@ -312,7 +301,7 @@ private struct FakeConnection: HostConnection {
       #expect(restored.lastHost == profile.id)
       let visit = try #require(restored.history.first)
       restart.demand.show(restored.lastHost, in: scene)
-      let next = try await waitFor { restart.runtime.service(Readers.self, realm: profile.realm) }
+      let next = try await whenServed(restart.runtime, Readers.self, realm: profile.realm)
       #expect(try await next.open(visit.path).title == visit.title)
     } catch {
       await restart.runtime.shutdown()
@@ -332,13 +321,13 @@ private struct FakeConnection: HostConnection {
   let key = Identity(algorithm: "test", fingerprint: "first")
   let auth = SignIn(profile, pins)
   let first = Task { await auth.verify(key) }
-  _ = try await waitFor { auth.prompt }
+  _ = try await whenChanged([auth.objectWillChange]) { auth.prompt }
   #expect(pins.value.isEmpty)
   auth.cancel()
   #expect(await first.value == false)
   let next = SignIn(profile, pins)
   let second = Task { await next.verify(key) }
-  _ = try await waitFor { next.prompt }
+  _ = try await whenChanged([next.objectWillChange]) { next.prompt }
   try next.trust()
   #expect(await second.value)
   #expect(await next.verify(key))
@@ -418,7 +407,7 @@ private struct FakeConnection: HostConnection {
   let auth = SignIn(Profile(host: "example.invalid", account: "reader"), pins)
   let key = Identity(algorithm: "test", fingerprint: "one")
   let a = Task { await auth.verify(key) }
-  _ = try await waitFor { auth.prompt }
+  _ = try await whenChanged([auth.objectWillChange]) { auth.prompt }
   let b = Task { await auth.verify(.init(algorithm: "test", fingerprint: "two")) }
   await Task.yield()
   try auth.trust()
@@ -454,7 +443,7 @@ private struct FakeConnection: HostConnection {
   do {
     let profile = try await demo.install(in: core)
     core.demand.show(profile.id, in: UUID())
-    let reader = try await waitFor { core.runtime.service(Readers.self, realm: profile.realm) }
+    let reader = try await whenServed(core.runtime, Readers.self, realm: profile.realm)
     let prefs = core.profiles
     let doc = try await reader.open(DemoHost.image)
     #expect(doc.details["Prompt"]?.contains("poster") == true)
@@ -545,14 +534,14 @@ private struct FakeConnection: HostConnection {
   let auth = SignIn(
     Profile(host: "example.invalid", account: "reader"), pins, savedPassword: { _ in nil })
   let password = Task { try await auth.password() }
-  _ = try await waitFor { auth.prompt }
+  _ = try await whenChanged([auth.objectWillChange]) { auth.prompt }
   let identity = Identity(algorithm: "test", fingerprint: "key")
   let trust = Task { await auth.verify(identity) }
   await Task.yield()
   #expect(auth.prompt == .password)
   try auth.submit("fixture", remember: false)
   #expect(try await password.value == "fixture")
-  _ = try await waitFor { auth.prompt == .trust(identity) ? true : nil }
+  _ = try await whenChanged([auth.objectWillChange]) { auth.prompt == .trust(identity) ? true : nil }
   let second = Task { try await auth.password() }
   await Task.yield()
   auth.cancel()
@@ -614,7 +603,7 @@ private struct FakeConnection: HostConnection {
   try pins.load()
   let auth = SignIn(guest, pins, profiles: { [owner, guest] })
   let pending = Task { await auth.verify(changed) }
-  _ = try await waitFor { auth.prompt }
+  _ = try await whenChanged([auth.objectWillChange]) { auth.prompt }
   try pins.update { $0[owner.id.uuidString] = key }
   try auth.trust()
   #expect(await pending.value == false)
