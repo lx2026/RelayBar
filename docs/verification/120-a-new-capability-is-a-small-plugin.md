@@ -2898,3 +2898,34 @@ mobile tests run on macOS, which has no UIKit menu builder; the embedded views c
   actions: it is File Actions' own declaration of its actions' keys.
 - Mobile's `ReaderScreen.keyPlace` was left unused by the key rule and made one viewer switch too many for
   `ViewerChoiceTests`; it is gone, and the roles test reads the places the rule reaches for each viewer.
+- In 30 mobile runs, 9 failed: 15-second clock deadlines in `MobileTests.waitFor` and `PDFReaderTests.eventually`
+  ran out while the whole suite waited on one shared main actor (every test there ends at about 25 seconds) and the
+  machine's load average stood between 14 and 24 from other work; no sleep was logged. Those helpers now wait with no
+  clock of their own, under each test's time limit (one minute; two for the OpenSSH reading test). One run of the
+  nine, at the start, also stalled other tests past their one-minute limits under the same load. The same 15-second
+  pattern remains in `ViewerAnswersGoldenTests`, `PluginMapTests` and `FileActionsGoldenTests`, which did not fail.
+- The iPhone and iPad build found `DocumentSchemeHandler` ambiguous in `MarkdownView`, which now imports
+  `DocumentReview` for `PageTyping`; the view names mobile's own handler.
+
+### Checks
+
+- Four full runs of `./scripts/test.sh all` after the last change, warnings as errors. Three exited 0. The third
+  failed one shared-package test, `testWholeJSONFileMatchesTheHighlighterInOnePass`, which holds highlighting a whole
+  JSON file to 10 seconds of the clock; it took 13.4 seconds with the load average near 30 on ten cores and no sleep
+  logged. This round did not touch it; it is a budget measured by the clock, left as it is. The passing runs each: ReaderKitTests
+  577 tests, 18 skipped, 0 unexpected failures (2 expected: the two known issues); RelayBarTests 466, 40 skipped;
+  CompositionTests 183, 3 skipped; DocumentReviewTests 55; MarkdownRenderingTests 59, 2 skipped; ReaderCoreTests 11;
+  mobile 203 tests in 4 suites passed with 2 known issues, plus 8 XCTest cases and the WebKit check; transport 48
+  passed. `parity`: 64 ledger rows, 0 to fix.
+- Each app's known issues are exactly two: the test-only plugin's viewer and the viewer-session gap.
+- The mobile suite, run 30 times off screen after the helpers' change: 29 passed with the 2 known issues; 1 failed,
+  `leavingServiceAndBackgroundingReleaseTheGrant` past its one-minute limit while the load average was 57.7 on ten
+  cores, waiting for WebKit's network process to let go of a data store (the wait L10 explains has no event). The
+  last change after it compiles only for iPhone and iPad.
+- RelayBar's Release build and the mobile app's iOS Simulator build succeed.
+- `viewer-answers.jsonl` in both apps unchanged from `8e6d4d5`; both `file-actions.txt` keep every line of
+  `feat/file-actions-4`'s. The plugin name, construction and `later` scans are unchanged from the kernel line.
+
+Not exercised in a running app (unproven): nothing was launched or installed. No real key press on an iPad, in a
+page's form or in the comment popover; no click on the library actions button to show its menu; no Plugins screen
+seen with a menu-bar-only or key refusal; the system menu items AppKit and UIKit add are taken from documentation.
