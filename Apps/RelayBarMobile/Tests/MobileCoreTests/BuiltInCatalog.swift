@@ -1,3 +1,4 @@
+import DocumentReview
 import Foundation
 import HouseStyle
 import PreviewSupport
@@ -49,9 +50,9 @@ extension HostWorkspace {
 
 extension ReaderScreen {
   /// The key route for `doc` in a session of its viewer, with Source on or off.
-  static func keyRoute(_ doc: ReadDocument, source: Bool, typing: Bool) -> ReaderKeyRoute {
+  static func keyRoute(_ doc: ReadDocument, source: Bool, typing: Bool, page: PageTyping? = nil) -> ReaderKeyRoute {
     let session = ViewerStage.session(for: doc)
     (session as? DocumentSession)?.source = source
-    return keyRoute(doc, session: session, typing: typing)
+    return keyRoute(doc, session: session, typing: typing, page: page)
   }
 }
