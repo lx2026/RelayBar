@@ -25,7 +25,7 @@ final class ViewerFindTests: XCTestCase {
     }
     let web = WKWebView(frame: NSRect(x: 0, y: 0, width: 600, height: 400), configuration: configuration)
     web.loadHTMLString("<article><p>One needle.</p><p>Two needle, three Needle.</p></article>", baseURL: nil)
-    for _ in 0..<400 {
+    for _ in 0..<3_000 {  // 30 seconds, which only catch a hang
       if (try? await web.evaluateJavaScript("document.readyState === 'complete' && !!window.readerFind", in: nil,
                                             contentWorld: .defaultClient)) as? Bool == true { break }
       try await Task.sleep(for: .milliseconds(10))

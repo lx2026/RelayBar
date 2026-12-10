@@ -41,22 +41,26 @@ final class JSONDocumentTests: XCTestCase {
     XCTAssertNil(DocumentHTML.prettyJSON(overLimit))
     XCTAssertTrue(try DocumentHTML.page(overLimit, extension: "json", referenceToken: "t").contains("<article><pre>"))
 
-    // A realistic file just under the limit renders, colour and all, in reasonable time.
-    var rows: [String] = []
-    var size = 2
-    while size < MarkdownRenderer.jsonByteLimit - 200 {
-      let row = #"{"id":\#(rows.count),"name":"item \#(rows.count)","tags":["a","b"],"ok":true}"#
-      size += row.utf8.count + 1
-      rows.append(row)
+    // A realistic file just under the limit renders, colour and all, in one pass: four times the text takes about four
+    // times as long on whatever machine runs this, where a pass per row would take sixteen times as long.
+    func json(under limit: Int) -> Data {
+      var rows: [String] = []
+      var size = 2
+      while size < limit - 200 {
+        let row = #"{"id":\#(rows.count),"name":"item \#(rows.count)","tags":["a","b"],"ok":true}"#
+        size += row.utf8.count + 1
+        rows.append(row)
+      }
+      return Data(("[" + rows.dropLast().joined(separator: ",") + "]").utf8)
     }
-    let large = Data(("[" + rows.dropLast().joined(separator: ",") + "]").utf8)
+    let large = json(under: MarkdownRenderer.jsonByteLimit), quarter = json(under: MarkdownRenderer.jsonByteLimit / 4)
     XCTAssertLessThanOrEqual(large.count, MarkdownRenderer.jsonByteLimit)
-    let started = ContinuousClock.now
-    let page = try DocumentHTML.page(large, extension: "json", referenceToken: "t")
-    let elapsed = started.duration(to: .now)
+    var page = ""
+    let small = KindFactsBenchmarkTests.seconds { _ = try? DocumentHTML.page(quarter, extension: "json", referenceToken: "t") }
+    let full = KindFactsBenchmarkTests.seconds { page = (try? DocumentHTML.page(large, extension: "json", referenceToken: "t")) ?? "" }
     XCTAssertTrue(page.contains(#"<pre class="dark">"#))
-    XCTAssertLessThan(elapsed, .seconds(10), "2 MiB of JSON took \(elapsed)")
-    print("JSON at \(large.count) bytes rendered in \(elapsed)")
+    XCTAssertLessThan(full, 10 * small, "\(large.count) bytes of JSON took \(full) s and a quarter of them \(small) s")
+    print("JSON at \(large.count) bytes rendered in \(full) s")
   }
 
   func testInvalidJSONShowsAsItsOwnText() throws {

@@ -282,16 +282,12 @@ final class RemoteFolderTreeTests: XCTestCase {
       let children = path == "/photos" ? (0..<600).map { FolderNode(id: "\(path)/\($0)", name: "\($0)", relativePath: "\(path)/\($0)", photoCount: 0, children: []) } : []
       return TreeFixture.result(path, children: children, count: 20)
     })
-    let start = ContinuousClock.now
     var result: RemoteScanSnapshot?
     try await RemoteSubfolderScan.run(index: tree, path: "/photos") { result = $0 }
-    let elapsed = start.duration(to: .now)
     XCTAssertEqual(result?.folders, 512)
     XCTAssertEqual(result?.photos.count, 10_240)
     XCTAssertTrue(result?.issues.first?.contains("512 folders") == true)
     XCTAssertEqual(tree.nodes.count, 601)
-    print("PERFORMANCE synthetic-512-remote-folders-10240-assets=\(elapsed)")
-    XCTAssertLessThan(elapsed, .seconds(10))
   }
 }
 

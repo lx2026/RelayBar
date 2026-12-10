@@ -275,13 +275,14 @@ final class StructuredCommentTests: XCTestCase {
     try await open("notes.md")
     _ = try await commentInSource("notes.md", "**bold**", body: "Marks only Source shows.")
     try await open("plain.csv")
-    comments.openingWait = .seconds(30)
+    comments.openingWait = .seconds(120)
     let started = ContinuousClock.now
     let kinds = try await open("notes.md")
     XCTAssertFalse(kinds.contains(.text), "Markdown opens rendered as before")
     XCTAssertEqual(comments.entries.map(\.placement), [.changed])
     try await open("plain.csv")
-    XCTAssertLessThan(ContinuousClock.now - started, .seconds(10), "no wait for a file with no comments file")
+    // Half the wait it must not sit out: the bound tells the two apart, however slow the machine.
+    XCTAssertLessThan(ContinuousClock.now - started, .seconds(60), "no wait for a file with no comments file")
   }
 
   // MARK: Through the host fixture

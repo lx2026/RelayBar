@@ -7,17 +7,16 @@ import XCTest
 final class EffectScopeTests: XCTestCase {
     func testDisposalCancelsAllTasksBeforeWaitingForADependentTask() async throws {
         let scope = EffectScope()
-        var finished = 0
+        var finished = 0, cancelled = false
         let first = try scope.task {
-            do { try await Task.sleep(for: .seconds(60)) } catch {}
+            do { try await Task.sleep(for: .seconds(60)) } catch { cancelled = true }
             finished += 1
         }
         _ = try scope.task { await first.value; finished += 1 }
         await Task.yield()
-        let start = ContinuousClock.now
         await scope.dispose()
         XCTAssertEqual(finished, 2)
-        XCTAssertLessThan(start.duration(to: .now), .seconds(1))
+        XCTAssertTrue(cancelled, "the long wait was cancelled, not waited out")
         XCTAssertEqual(scope.count, 0)
     }
 

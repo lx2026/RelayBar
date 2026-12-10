@@ -193,6 +193,8 @@ struct FileTree: NSViewRepresentable {
     init(_ store: LibraryStore) { self.store = store }
     /// How long the last rebuild of the rows took, for the tests.
     private(set) var lastRebuild: Duration?
+    /// How many folder and file rows the coordinator holds, for the tests.
+    var builtNodes: Int { nodes.count }
     func update(_ store: LibraryStore) {
       self.store = store
       guard let outline else { return }

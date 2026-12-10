@@ -31,13 +31,19 @@ final class BatchSelectionTests: XCTestCase {
     XCTAssertEqual(selection.currentID, "a")
   }
   func testLargeSelectionDoesNotNeedMediaDecoding() {
-    let ids = (0..<10_000).map { "file-\($0)" }
-    var selection = MediaSelection()
-    let start = ContinuousClock.now
-    selection.update(ids: Set(ids), currentID: ids[3])
-    selection.reconcile(with: ids)
-    XCTAssertEqual(selection.ids.count, 10_000)
-    XCTAssertLessThan(start.duration(to: .now), .milliseconds(100))
+    // Four times the files take about four times as long on whatever machine runs this; work per file that grew with
+    // the selection would take sixteen times as long.
+    func seconds(_ count: Int) -> Double {
+      let ids = (0..<count).map { "file-\($0)" }
+      return KindFactsBenchmarkTests.seconds {
+        var selection = MediaSelection()
+        selection.update(ids: Set(ids), currentID: ids[3])
+        selection.reconcile(with: ids)
+        XCTAssertEqual(selection.ids.count, count)
+      }
+    }
+    let small = seconds(10_000), large = seconds(40_000)
+    XCTAssertLessThan(large, 10 * small, "40,000 files took \(large) s and 10,000 took \(small) s")
   }
   func testPartialTrashFailureAndGroupedRestore() async throws {
     let (root, photos) = try fixtures(3)

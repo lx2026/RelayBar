@@ -33,7 +33,7 @@ final class RedesignTests: XCTestCase {
     return LibraryStore(defaults: defaults)
   }
   @MainActor private func eventually(_ predicate: () -> Bool) async -> Bool {
-    for _ in 0..<200 {
+    for _ in 0..<3_000 {  // 30 seconds or more, which only catch a hang
       if predicate() { return true }
       try? await Task.sleep(for: .milliseconds(10))
     }

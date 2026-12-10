@@ -6,11 +6,9 @@ import XCTest
 @testable import ReaderCore
 import MarkdownRendering
 
-/// How long the main actor went between ticks while a test ran.
+/// How many other jobs the main actor ran while a test ran.
 @MainActor private final class MainTicks {
-  var ticking = true
   var ticks = 0
-  var longest: Duration = .zero
 }
 
 /// Polls `condition` on the main actor until it holds or `seconds` pass.
@@ -66,45 +64,28 @@ final class PDFReadingTests: XCTestCase {
     find.show = { _, matches, _ in shown.append(matches.count) }
     var replies: [FindReply] = []
     find.find("tides", literal: false) { replies.append($0) }
-    let deadline = ContinuousClock.now + .seconds(10)
+    let deadline = ContinuousClock.now + .seconds(30)  // only catches a hang
     while replies.isEmpty, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(5)) }
     find.step(1) { replies.append($0) }
     XCTAssertEqual(replies, [.tally(FindTally(count: 2, position: 1)), .tally(FindTally(count: 2, position: 2))])
     XCTAssertEqual(shown, [2, 2])
   }
 
-  /// Find on a long PDF runs off the main thread: the main actor keeps ticking while a one-letter query is answered,
-  /// a query overtaken by the next keystroke never answers, the count stops at the find's limit, and leaving the file
-  /// cancels the search.
+  /// Find on a long PDF: a query overtaken by the next keystroke never answers, the count stops at the find's limit,
+  /// and leaving the file cancels the search. How much of the main actor a find takes is counted in the test after.
   @MainActor func testFindOnALongPDFLeavesTheMainThreadFreeAndAnswersOnlyTheLatestQuery() async throws {
     let reading = try PDFReading(data: PDFFixtures.long(400))
     let find = PDFFind(reading: reading)
     var replies: [FindReply] = []
-    let clock = MainTicks()
-    let ticker = Task { @MainActor in
-      var last = ContinuousClock.now
-      while clock.ticking {
-        try? await Task.sleep(for: .milliseconds(2))
-        let now = ContinuousClock.now
-        clock.longest = max(clock.longest, now - last)
-        last = now
-      }
-    }
-    try await Task.sleep(for: .milliseconds(20))
     find.find("t", literal: false) { replies.append($0) }
     find.find("e", literal: false) { replies.append($0) }
     let deadline = ContinuousClock.now + .seconds(60)
     while replies.isEmpty, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(5)) }
     try await Task.sleep(for: .milliseconds(200))
-    clock.ticking = false
-    await ticker.value
-    let longest = clock.longest
-    print("PDF-FIND longest main-actor gap during a one-letter find on 400 pages: \(longest)")
     XCTAssertEqual(replies, [.tally(FindTally(count: FindTally.limit, position: 1))],
                    "only the latest query answers, and its count stops at the limit")
     XCTAssertEqual(reading.matches.count, FindTally.limit)
     XCTAssertEqual(reading.current?.string?.lowercased(), "e")
-    XCTAssertLessThan(longest, .milliseconds(250), "the main actor was blocked for \(longest)")
     // Leaving the file cancels a search under way: it never answers.
     replies = []
     find.find("a", literal: false) { replies.append($0) }
@@ -211,7 +192,7 @@ final class PDFReadingTests: XCTestCase {
     window.orderInOffscreen()
     defer { window.orderOut(nil); window.contentView = nil }
     view.document = reading.document
-    let drawn = await reading.waitUntilDrawn(first, timeout: .seconds(5))
+    let drawn = await reading.waitUntilDrawn(first, timeout: .seconds(30))  // ends when drawn; only catches a hang
     XCTAssertTrue(drawn, "the first page is drawn in the view")
 
     // A page drawn and on screen ends the wait at once, as build 44's wait did. Off screen, a draw nobody sees does

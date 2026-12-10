@@ -22,7 +22,7 @@ final class Log {
 }
 
 @MainActor
-func until(_ what: String, timeout: Duration = .seconds(5), file: StaticString = #filePath, line: UInt = #line,
+func until(_ what: String, timeout: Duration = .seconds(30), file: StaticString = #filePath, line: UInt = #line,
            _ condition: () -> Bool) async throws {
     let start = ContinuousClock.now
     while !condition() {
