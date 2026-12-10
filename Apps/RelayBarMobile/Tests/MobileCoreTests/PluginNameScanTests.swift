@@ -260,13 +260,23 @@ private let handKept: [PluginNameScan.HandKept] = [
   ]
 }
 
-@Test @MainActor func outsideItsOwnDeclarationsTheListAndThePluginsScreensNoMobileCodeNamesAPlugin() throws {
-  let names = try PluginNameScan.names(of: MobileComposition.plugins, sites: sites(), in: [sources, shared])
+@Test @MainActor func outsideItsOwnDeclarationsTheListAndThePluginsScreensNoMobileCodeNamesAPlugin() async throws {
+  // Only the plugins' nodes are built on the main actor; the files are read off it, so the tests running beside this one
+  // keep it.
+  let words = try PluginNameScan.words(of: MobileComposition.plugins, at: sites())
+  let (sources, app, shared) = (sources, app, shared)
+  let (names, hits, sharedHits, treeExists) = try await Task.detached {
+    let names = try PluginNameScan.names(of: MobileComposition.plugins, words: words, in: [sources, shared])
+    return (names, try PluginNameScan.hits(in: sources, names: names) + PluginNameScan.hits(in: app, names: names),
+     try PluginNameScan.hits(in: shared, names: names),
+     try PluginNameScan.swiftFiles(in: sources).contains { file in
+       SwiftOutline(try String(contentsOf: file, encoding: .utf8)).declarations.contains { $0.place == treeBuilder }
+     })
+  }.value
   #expect(names.ids.count > 15 && names.constants.count + names.members.count > 20)
   for word in ["pdf", "image", "video", "page", "markdown", "json", "notebook", "preview.notebook"] {
     #expect(names.ids.contains(word), "\(word)")
   }
-  let hits = try PluginNameScan.hits(in: sources, names: names) + PluginNameScan.hits(in: app, names: names)
   PluginNameScan.dumpIfAsked(hits, scope: "mobile")
   let allowedHere = allowed.merging(notKind) { a, _ in a }
   let all = allowedHere.merging(PluginNameScan.keys(of: later)) { a, _ in a }
@@ -282,7 +292,6 @@ private let handKept: [PluginNameScan.HandKept] = [
   #expect(staleKept.isEmpty, "Kept by hand but no longer declared: \(staleKept)")
 
   // The shared sources, read with the mobile app's own plugins' names and kinds.
-  let sharedHits = try PluginNameScan.hits(in: shared, names: names)
   PluginNameScan.dumpIfAsked(sharedHits, scope: "shared-mobile")
   let sharedAllowed = PluginNameScan.sharedAllowed.merging(inShared) { a, _ in a }
     .merging(PluginNameScan.sharedNotKind) { a, _ in a }
@@ -298,8 +307,6 @@ private let handKept: [PluginNameScan.HandKept] = [
   #expect(unusedShared.isEmpty, "Listed for later but no longer found: \(unusedShared)")
 
   // The tree names no plugin: what it still names is a kind, listed for later.
-  let outlines = try PluginNameScan.swiftFiles(in: sources).map { SwiftOutline(try String(contentsOf: $0, encoding: .utf8)) }
-  let treeExists = outlines.contains { $0.declarations.contains { $0.place == treeBuilder } }
   #expect(treeExists, "\(treeBuilder) is a declaration the scan reads")
   let inTree = hits.filter { $0.place.contains(":" + treeBuilder + ":") || $0.place.hasSuffix(":" + treeBuilder) }
   let pluginsInTree = inTree.filter { !$0.isKind }.map(\.description)

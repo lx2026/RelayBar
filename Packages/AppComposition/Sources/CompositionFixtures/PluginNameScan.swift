@@ -66,9 +66,7 @@ public enum PluginNameScan {
     /// files of `roots` that hold one.
     @MainActor
     public static func names(of plugins: [Plugin], sites: [PluginSiteEnvironment], in roots: [URL]) throws -> Names {
-        let sources = try roots.flatMap(swiftFiles).map { try String(contentsOf: $0, encoding: .utf8) }
-        let kernel = try roots.flatMap(swiftFiles).filter(isKernelContract).map { try String(contentsOf: $0, encoding: .utf8) }
-        return try names(of: plugins, sites: sites, sources: sources, kernel: kernel)
+        try names(of: plugins, words: words(of: plugins, at: sites), in: roots)
     }
 
     /// Whether a file is one of the kernel's contracts, whose type names are the words every kind shares: a file of
@@ -83,6 +81,14 @@ public enum PluginNameScan {
     @MainActor
     public static func names(of plugins: [Plugin], sites: [PluginSiteEnvironment], sources: [String],
                              kernel: [String] = []) throws -> Names {
+        try names(of: plugins, words: words(of: plugins, at: sites), sources: sources, kernel: kernel)
+    }
+
+    /// The words of every plugin in `plugins` that need its nodes built: its id, the ids of the nodes it builds at
+    /// `sites`, which must give every site a plugin of the list uses, and the ids its reader parts bring. Only this
+    /// half runs on the main actor; the sources are read by `names(of:words:in:)`, anywhere.
+    @MainActor
+    public static func words(of plugins: [Plugin], at sites: [PluginSiteEnvironment]) throws -> Set<String> {
         var unbuilt: [String] = []
         var words: Set<String> = []
         for plugin in plugins {
@@ -99,6 +105,18 @@ public enum PluginNameScan {
         guard unbuilt.isEmpty else {
             throw ScanError("The scan was not given every site its plugins use: " + unbuilt.joined(separator: ", "))
         }
+        return words
+    }
+
+    /// The names of `plugins` with the `words` their nodes gave, and the constants in the Swift files of `roots` that
+    /// hold one.
+    public static func names(of plugins: [Plugin], words: Set<String>, in roots: [URL]) throws -> Names {
+        let sources = try roots.flatMap(swiftFiles).map { try String(contentsOf: $0, encoding: .utf8) }
+        let kernel = try roots.flatMap(swiftFiles).filter(isKernelContract).map { try String(contentsOf: $0, encoding: .utf8) }
+        return try names(of: plugins, words: words, sources: sources, kernel: kernel)
+    }
+
+    static func names(of plugins: [Plugin], words: Set<String>, sources: [String], kernel: [String]) throws -> Names {
         var names = try Self.names(of: plugins.compactMap(\.descriptor), sources: sources)
         names.ids.formUnion(words)
         names.kinds = try kindVocabulary(of: plugins.readerExtensions, sources: sources, kernel: kernel)
