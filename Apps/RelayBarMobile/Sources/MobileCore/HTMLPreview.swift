@@ -1,4 +1,5 @@
 import Composition
+import ReaderCore
 import DocumentReview
 import Foundation
 import Network
@@ -16,7 +17,7 @@ import WebKit
   private let demoProxy: SOCKSProxy?
   private let host: String?
   private let internet: Bool
-  package init(path: String, html: String, files: (any RemoteFiles)?, scripts: Bool, internet: Bool, host: String? = nil, comments: ReaderComments? = nil,
+  package init(path: String, html: String, files: (any RemoteFiles)?, scripts: Bool, internet: Bool, host: String? = nil, tools: PageTools? = nil,
                     typing: PageTyping? = nil) async throws
   {
     self.host = host
@@ -46,10 +47,10 @@ import WebKit
       source: Self.disableRTC, injectionTime: .atDocumentStart, forMainFrameOnly: false, in: .page))
     config.defaultWebpagePreferences.allowsContentJavaScript = scripts
     config.setURLSchemeHandler(handler, forURLScheme: MobileScheme.policy.scheme)
-    comments?.install(in: config)
+    tools?.install(in: config)
     #if os(iOS)
       let reader = ReviewWebView(frame: .zero, configuration: config)
-      reader.comments = comments
+      reader.tools = tools
       web = reader
     #else
       web = WKWebView(frame: .zero, configuration: config)

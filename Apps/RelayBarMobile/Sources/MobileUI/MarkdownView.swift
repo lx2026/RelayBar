@@ -12,13 +12,14 @@ enum HeadingTracking {
   import HouseStyle
   import MarkdownRendering
   import MobileCore
+  import ReaderCore
   import SwiftUI
   import UniformTypeIdentifiers
   import WebKit
 
   struct MarkdownView: UIViewRepresentable {
     var find: ReaderFind? = nil
-    var comments: ReaderComments?
+    var tools: PageTools?
     /// Learns whether a field inside the page has the focus, for the reader's keys.
     var typing: PageTyping? = nil
     var literal = false
@@ -47,9 +48,9 @@ enum HeadingTracking {
       config.websiteDataStore = .nonPersistent()
       config.defaultWebpagePreferences.allowsContentJavaScript = false
       config.setURLSchemeHandler(context.coordinator.handler, forURLScheme: "relay-document")
-      comments?.install(in: config)
+      tools?.install(in: config)
       let view = ReviewWebView(frame: .zero, configuration: config)
-      view.comments = comments
+      view.tools = tools
       view.navigationDelegate = context.coordinator
       view.scrollView.delegate = context.coordinator
       view.isOpaque = false

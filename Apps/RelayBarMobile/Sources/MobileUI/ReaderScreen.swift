@@ -74,7 +74,8 @@ struct ReaderScreen: View {
   var galleryImage: CGImage? = nil
   @State var document: ReadDocument?
   @Environment(\.scenePhase) private var phase
-  @StateObject var comments = ReaderComments()
+  /// The tools on the page, one of each the app's plugins declare.
+  @StateObject var pageTools = PageTools(MobileComposition.plugins.pageTools)
   @StateObject var find = ReaderFind()
   /// The viewer on show, made from the definition of the file's viewer.
   @StateObject var stage = ViewerStage()
@@ -230,23 +231,9 @@ struct ReaderScreen: View {
                 label: "Open beside reader", symbol: "rectangle.split.2x1", circle: false,
                 action: controls.split)
             }
-            if Self.takesComments(doc) && files.value?.reviewFiles != nil {
-              Button {
-                comments.listed = true
-              } label: {
-                HStack(spacing: 4) {
-                  Image(systemName: "text.bubble")
-                  Text(String(comments.entries.filter { $0.status == .open }.count)).monospacedDigit()
-                }.mobileFont(15, .medium).fixedSize().mobileControlTarget()
-              }.accessibilityLabel("Comments, " + String(comments.entries.filter { $0.status == .open }.count) + " open")
-              .popover(isPresented: $comments.listed) {
-                ReaderCommentList(comments: comments).frame(idealWidth: 420, idealHeight: 560).presentationCompactAdaptation(.sheet)
-              }
-              .popover(isPresented: Binding(get: { comments.draft != nil }, set: { if !$0 { comments.draft = nil } })) {
-                if let draft = comments.draft {
-                  ReaderCommentEditor(quote: draft.quote.exact, bodyText: "", comments: comments, save: comments.add)
-                    .commentEditorPresentation()
-                }
+            if Self.takesPageTools(doc) {
+              ForEach(Array(pageTools.views(ReaderPageTools.views).enumerated()), id: \.offset) { _, made in
+                made.views.button(made.tool)
               }
             }
             #if os(iOS)
@@ -298,7 +285,9 @@ struct ReaderScreen: View {
             .transition(.move(edge: .top).combined(with: .opacity))
         }
         if pad { Hairline() }
-        if let issue = comments.issue { Text(issue).secondaryText().padding(.horizontal) }
+        ForEach(Array(pageTools.views(ReaderPageTools.views).enumerated()), id: \.offset) { _, made in
+          made.views.notice?(made.tool)
+        }
         if doc.changed {
           Text("Changed since you read it").secondaryText().padding(.horizontal, 20)
         }
@@ -334,7 +323,8 @@ struct ReaderScreen: View {
           .transition(Motion.floating())
       }
     }
-    .onChange(of: files.generation) { comments.disconnect() }
+    .onAppear { pageTools.connect(files.value?.reviewFiles) }
+    .onChange(of: files.generation) { pageTools.connect(files.value?.reviewFiles, changed: true) }
     // What needs no page drawn is ready once it is read: a video, a failure, and the screen gallery's pictures.
     .onChange(of: document?.id) {
       guard let document else { return }
@@ -350,7 +340,7 @@ struct ReaderScreen: View {
     .task(id: phase) {
       guard !snapshot, phase == .active else { return }
       repeat {
-        await comments.refresh()
+        await pageTools.refresh()
         do { try await Task.sleep(for: .seconds(15)) } catch { return }
       } while !Task.isCancelled
     }
@@ -362,6 +352,7 @@ struct ReaderScreen: View {
         if snapshot { return }
         if let live = reader.value {
           // The bytes on show are handed back, so a file too large to keep offline is not fetched whole again.
+          pageTools.show(MobileActionHost.file(path, kinds: core.kinds, host: profile.id))
           let result = try await live.open(path, holding: document?.file)
           try Task.checkCancellation()
           if document?.file.stamp != result.file.stamp
@@ -369,7 +360,8 @@ struct ReaderScreen: View {
           {
             // On opening, a table or notebook with an open comment only its text holds shows as text, as the Mac
             // reader does; the switch stays to show it rendered.
-            if document == nil, await opensAsText(result, files: files.value?.reviewFiles) {
+            if document == nil, result.rendersStructured, let wish = pageTools.opening(),
+               await wish(result.file.data, (result.path as NSString).pathExtension, result.source) {
               try Task.checkCancellation()
               stage.session(for: result).sourceToggle?.setShowsSource(true)
             }
@@ -496,7 +488,7 @@ struct ReaderScreen: View {
           findFocused = true
         },
         canStepMatch: find.canStep, stepMatch: { find.step($0) },
-        hasSelection: comments.selection != nil, beginComment: { comments.begin() },
+        commenting: pageTools.first(Commenting.self),
         hasMarks: marks.map { clearedMarks != $0 } ?? false,
         clearMarks: {
           clearedMarks = marks
@@ -520,7 +512,7 @@ struct ReaderScreen: View {
     let allowed = galleryInternet ?? profiles.value.hosts.first { $0.id == profile.id }?.allowsInternetResources ?? false
     return ReaderViewerHost(
       path: path, files: files.value, filesGeneration: files.generation, host: profile.host, find: find,
-      comments: comments, typing: pageTyping, marks: marks == clearedMarks ? nil : marks, form: paperForm,
+      tools: pageTools, typing: pageTyping, marks: marks == clearedMarks ? nil : marks, form: paperForm,
       internet: allowed,
       toggleInternet: {
         do {
@@ -577,14 +569,14 @@ struct ReaderScreen: View {
     return ReaderKeyRoute(showing: showing, typing: typing)
   }
 
-  /// Whether text is typed in the reader: in the find field, in the comment editor, in any other field of the app or
-  /// in a field inside the page on show.
-  static func typing(findFocused: Bool, commenting: Bool, editingText: Bool, pageTyping: Bool) -> Bool {
-    findFocused || commenting || editingText || pageTyping
+  /// Whether text is typed in the reader: in the find field, in a tool on the page such as the comment editor, in any
+  /// other field of the app or in a field inside the page on show.
+  static func typing(findFocused: Bool, toolTyping: Bool, editingText: Bool, pageTyping: Bool) -> Bool {
+    findFocused || toolTyping || editingText || pageTyping
   }
 
   private var typing: Bool {
-    Self.typing(findFocused: findFocused, commenting: comments.draft != nil, editingText: textEntry.isEditing,
+    Self.typing(findFocused: findFocused, toolTyping: pageTools.isTyping, editingText: textEntry.isEditing,
                 pageTyping: pageTyping.isTyping)
   }
 
@@ -683,8 +675,8 @@ struct ReaderScreen: View {
 extension ReaderScreen {
   /// What the file's viewer can do for its kind.
   static func capabilities(_ doc: ReadDocument) -> ViewerCapabilities { doc.viewerDefinition.capabilities(doc.kind.id) }
-  /// The Comments button.
-  static func takesComments(_ doc: ReadDocument) -> Bool { capabilities(doc).contains(.pageTools) }
+  /// The tools on the page, such as Comments.
+  static func takesPageTools(_ doc: ReadDocument) -> Bool { capabilities(doc).contains(.pageTools) }
   /// The find bar.
   static func findsText(_ doc: ReadDocument) -> Bool { capabilities(doc).contains(.find) }
   /// What needs no page drawn is ready once it is read, such as a video.

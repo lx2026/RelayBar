@@ -73,7 +73,7 @@ import WebKit
   var watchedStampChanged: ((String, String?) async -> Void)?
   /// Asked as a table or notebook opens rendered: the tools' wish, answered once its bytes are read, that it opens in
   /// Source instead. The page before stays on show meanwhile, as while any page loads.
-  var openingHint: (() -> (@MainActor (Data, String, String) async -> Bool)?)?
+  var openingHint: (() -> (@MainActor @Sendable (Data, String, String) async -> Bool)?)?
   var appIsActive = { NSApp?.isActive == true }
   /// False while the reader's window is closed: nobody can see the page, so a remote document is not polled.
   private(set) var windowShown = true
@@ -369,7 +369,7 @@ import WebKit
     }
   }
   /// `hint`, for a table or notebook being opened: the tools' wish, which may open it in Source.
-  private func load(reset: Bool, hint: (@MainActor (Data, String, String) async -> Bool)? = nil) async {
+  private func load(reset: Bool, hint: (@MainActor @Sendable (Data, String, String) async -> Bool)? = nil) async {
     guard active, !Task.isCancelled, let source, let path, let location else { return }
     let token = UUID(); generation = token
     loading = true

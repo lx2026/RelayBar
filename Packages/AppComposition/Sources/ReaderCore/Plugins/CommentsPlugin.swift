@@ -33,8 +33,8 @@ public enum CommentsTool {
     /// on the rendered page (`StructuredPreview.opensAsText`). Its comments are read from now, and waited for at most
     /// `limit` once the bytes are in.
     @MainActor public static func opening(within limit: Duration = openingWait,
-                                          _ read: @escaping @MainActor () async -> [ReaderComment]?)
-        -> @MainActor (Data, String, String) async -> Bool {
+                                          _ read: @escaping @MainActor @Sendable () async -> [ReaderComment]?)
+        -> @MainActor @Sendable (Data, String, String) async -> Bool {
         let comments = Task { @MainActor in await read() }
         return { data, ext, text in
             guard let open = await value(of: comments, within: limit), open.contains(where: { $0.status == .open }) else {

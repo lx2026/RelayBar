@@ -113,7 +113,7 @@ import Testing
               extra: [Any] = []) -> MobileActionHost {
       let services = ReaderActionServices(
         findsText: viewer == "page" || viewer == "pdf", openFind: {}, canStepMatch: canStep, stepMatch: { _ in },
-        hasSelection: selection, beginComment: {}, hasMarks: marks, clearMarks: {}, prepare: { _ in })
+        commenting: ChosenText(chosen: selection), hasMarks: marks, clearMarks: {}, prepare: { _ in })
       return MobileActionHost(shown: MobileActionHost.file(DemoHost.report, kinds: core.kinds, host: profile.id),
                               questions: ActionQuestions(), services: [services] + extra, failure: { _ in })
     }
@@ -175,4 +175,12 @@ import Testing
     }
     return lines
   }
+}
+
+/// Comments on the page with text chosen or not, as the reader screen's tool answers.
+@MainActor private struct ChosenText: Commenting {
+  let chosen: Bool
+  func offersComment(_ context: FileActionContext) -> Bool { chosen }
+  func canComment(_ context: FileActionContext) -> Bool { true }
+  func comment(_ context: FileActionContext) {}
 }

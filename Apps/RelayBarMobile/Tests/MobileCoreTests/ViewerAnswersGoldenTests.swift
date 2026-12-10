@@ -57,7 +57,7 @@ private func document(_ format: Format, _ path: String) -> ReadDocument {
     "viewer": format.viewer.rawValue,
     "offlineLimit": format.offlineLimit.map { NSNumber(value: $0) } ?? NSNull(),
     "isHTML": doc.isHTML,
-    "takesComments": ReaderScreen.takesComments(doc),
+    "takesComments": ReaderScreen.takesPageTools(doc),
     "findsText": ReaderScreen.findsText(doc),
     "readyWhenOpened": ReaderScreen.readyWhenOpened(doc),
     "captionsImage": ReaderScreen.captionsImage(doc),

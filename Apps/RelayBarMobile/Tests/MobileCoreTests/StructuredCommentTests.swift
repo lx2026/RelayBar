@@ -1,6 +1,7 @@
 #if os(macOS)
 import DocumentReview
 import Foundation
+import ReaderCore
 import Testing
 import WebKit
 @testable import MobileCore
@@ -21,7 +22,7 @@ import WebKit
   private func page(_ doc: ReadDocument, files: DemoHost) async throws -> (HTMLPreview, ReaderComments) {
     let model = ReaderComments()
     let preview = try await HTMLPreview(path: doc.path, html: try #require(doc.html), files: nil, scripts: false, internet: false,
-                                        comments: model)
+                                        tools: PageTools(comments: model))
     var ready = false
     preview.onReady = { web in await model.attach(web, document: doc, literal: false, files: files); ready = true }
     try await preview.load()

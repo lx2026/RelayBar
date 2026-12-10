@@ -202,7 +202,7 @@ public final class DocumentComments: ObservableObject, PageTool, Commenting {
 
   /// For the file being opened, its comments read for its choice of Rendered or Source; nil when comments are not kept
   /// for it. An unreadable comments file has none.
-  public func opening() -> (@MainActor (Data, String, String) async -> Bool)? {
+  public func opening() -> (@MainActor @Sendable (Data, String, String) async -> Bool)? {
     guard let target, let feature = feature(), feature.isActive else { return nil }
     return CommentsTool.opening(within: openingWait) { (try? await feature.read(target, ifChangedSince: nil))?.state.comments }
   }

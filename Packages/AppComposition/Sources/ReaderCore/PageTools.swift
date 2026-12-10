@@ -40,7 +40,7 @@ public struct PageToolDefinition: Identifiable, Sendable {
     func refresh() async
     /// Asked as a table or notebook opens rendered: started then, it answers, once the file's bytes are read, whether
     /// the file opens as its text instead. nil: the tool has no wish.
-    func opening() -> (@MainActor (_ data: Data, _ extension: String, _ text: String) async -> Bool)?
+    func opening() -> (@MainActor @Sendable (_ data: Data, _ extension: String, _ text: String) async -> Bool)?
     /// Added to the top of the page's context menu.
     var contextMenu: [ToolMenuItem] { get }
     /// False while leaving the file on show would lose what the tool is doing, such as a comment being written.
@@ -55,7 +55,7 @@ public struct PageToolDefinition: Identifiable, Sendable {
 
 public extension PageTool {
     func refresh() async {}
-    func opening() -> (@MainActor (_ data: Data, _ extension: String, _ text: String) async -> Bool)? { nil }
+    func opening() -> (@MainActor @Sendable (_ data: Data, _ extension: String, _ text: String) async -> Bool)? { nil }
     var contextMenu: [ToolMenuItem] { [] }
     var mayLeave: Bool { true }
     var isTyping: Bool { false }
@@ -121,7 +121,7 @@ public struct PageToolViewContribution: Identifiable, Sendable {
     public var isTyping: Bool { made.contains { $0.tool.isTyping } }
     public var hasNotice: Bool { made.contains { $0.tool.hasNotice } }
     /// The tools' wishes for a table or notebook being opened: it opens as text when any tool wishes so.
-    public func opening() -> (@MainActor (Data, String, String) async -> Bool)? {
+    public func opening() -> (@MainActor @Sendable (Data, String, String) async -> Bool)? {
         let wishes = made.compactMap { $0.tool.opening() }
         guard !wishes.isEmpty else { return nil }
         return { data, ext, text in
