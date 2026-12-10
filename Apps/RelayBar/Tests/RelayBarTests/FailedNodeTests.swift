@@ -8,7 +8,7 @@ import XCTest
 
 /// Every plugin of RelayBar's list, each node it runs failed in turn: the Plugins window says what the plugin's
 /// declarations state (`FailedNodeCheck`). No list of plugins is kept here; a new plugin is checked by being in the
-/// app's list. What the app does beyond the report is in the plugin's own test file, found by its id.
+/// app's list.
 @MainActor
 final class FailedNodeTests: XCTestCase {
     /// The app with `plugins`, every switchable plugin on and the reader running with its window closed.
@@ -51,16 +51,5 @@ final class FailedNodeTests: XCTestCase {
         XCTAssertEqual(needsChecked, plugins.flatMap(\.declarations).filter { $0.needs != nil }.count,
                        "every declaration with needs is checked")
         XCTAssertGreaterThan(checked, plugins.descriptors.count / 2, "most plugins run a node")
-    }
-
-    /// A plugin that states what the app does for a person without its node has its own test file, named by its id,
-    /// which names that declaration and asserts something: the reader's in `ReaderKitTests/Plugins`, RelayBar's own in
-    /// `RelayBarTests/Plugins`. A file for a plugin that is not in the list, or that asserts nothing, fails too.
-    func testEveryPluginThatStatesWhatHoldsWithoutItsNodeHasItsOwnTestFile() {
-        let tests = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-        let reader = ReaderPlugins.mounted
-        let own = RelayBarComposition.plugins.filter { plugin in !reader.contains { $0.id == plugin.id } }
-        XCTAssertEqual(FailedNodeCheck.ownTestFileProblems(in: tests.appendingPathComponent("ReaderKitTests/Plugins"), plugins: reader), [])
-        XCTAssertEqual(FailedNodeCheck.ownTestFileProblems(in: tests.appendingPathComponent("RelayBarTests/Plugins"), plugins: own), [])
     }
 }

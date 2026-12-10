@@ -201,16 +201,14 @@ The library sidebar collapses in the existing split view, keeping the active rea
 `LibraryStore` holds what one reader window shows and is made of parts, each an `ObservableObject` of its own under
 `ReaderKit/Store/`. The views, menus, features and tests use the part that owns the state (`store.transfers`,
 `store.mutations`, `store.searchState`, `store.scans`, `store.fileWork`); the store declares no member that only hands
-a read or a call to a part, and `StoreForwardingTests`, which reads every declaration of the store in every source
-file, fails if one comes back. The store passes none of its parts' change notices on: a view observes the store and
+a read or a call to a part. The store passes none of its parts' change notices on: a view observes the store and
 each part it reads, directly or through a member of the store or of another part that reads it. The reader's root view
 holds the parts it reads and hands all of them to the views below (`observingParts(of:)`, as environment objects), again
 on each split column and sheet. `ViewObservationTests` works out from the sources which parts every member reads and
 fails for a view that reads a part it does not observe, and for a view that observes a part it does not read; a part
-counts as read only through what it publishes, and a command that returns nothing draws nothing. Both scans also find
-the ways round them: a forward through a local name, compared with or joined to a literal; a copy of a part's state
-kept in the store by a subscription; the store or a part under an untyped name or handed in as a parameter; and a view
-kept outside the views' folders. They read text, not types, so a store reached through a key path, dynamic member
+counts as read only through what it publishes, and a command that returns nothing draws nothing. It also finds
+the ways round it: the store or a part under an untyped name or handed in as a parameter, and a view kept outside the
+views' folders. It reads text, not types, so a store reached through a key path, dynamic member
 lookup, an untyped closure parameter, a helper function or a generic is not seen. `StoreObservationTests` checks which
 of the store and its parts notify for each of thirteen actions. `RedrawCountTests` counts how often each of the main
 views redraws for a selection change, a search keystroke, a scan batch, a Delete and an upload's progress tick and
@@ -258,8 +256,7 @@ the library and folder walks and reading for search; a service the place lacks i
 unavailable), its folders, their listings and errors, and the host's search and
 comment access, whether a folder is inside the library, its subfolders, the names it has listed for Quick Open and a
 removal to record. `store.folderIndex` is the open library's tree, and the parts know the library only through it and
-its services, never by asking which side it is on (`PartBoundaryTests` fails on `isRemote`, either tree's name or
-type, or a kind's name in a part).
+its services, never by asking which side it is on.
 
 ## Host behavior
 
