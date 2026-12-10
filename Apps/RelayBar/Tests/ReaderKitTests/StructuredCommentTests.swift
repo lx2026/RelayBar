@@ -297,7 +297,7 @@ final class StructuredCommentTests: XCTestCase {
     let composition = ReaderComposition(preferencesURL: folder.appendingPathComponent("prefs.json"), remoteSession: SessionDoubles(client))
     let (store, _) = try await openSearchStore(self, folder, composition: composition)
     await store.openRemote(RemoteSearchTests.source, path: "/docs")
-    try await waitUntil(seconds: 10, failing: "the host folder opens") { store.remoteFolders?.reviewLibrary != nil && !store.isScanning }
+    try await waitUntil(seconds: 10, failing: "the host folder opens") { store.remoteFolders?.reviewLibrary != nil && !store.scans.isScanning }
     let library = try XCTUnwrap(store.remoteFolders?.reviewLibrary)
     let renderer = store.documentRenderer, comments = composition.comments
     let window = QuietWindow(size: NSSize(width: 900, height: 700), styleMask: [.titled])

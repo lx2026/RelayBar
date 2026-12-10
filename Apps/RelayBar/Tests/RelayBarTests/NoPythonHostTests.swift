@@ -232,6 +232,30 @@ final class NoPythonHostTests: XCTestCase {
         XCTAssertEqual(single.filter { $0.hasPrefix("stat") }, ["stat /docs/notes.md"])
     }
 
+    /// With every SSH connection held, a delete on a host with no Python 3 is refused before anything is sent, in the
+    /// words a person read at `8e6d4d5`, where the ninth host was refused before the delete ran: not as a file that
+    /// was not deleted.
+    func testADeleteWithNoConnectionToSpareIsRefusedAsBusyBeforeAnythingIsSent() async throws {
+        let fixture = try fixture()
+        let listed = try await fixture.client.list(source: fixture.source, path: "/docs")
+        let listingID = try XCTUnwrap(listed.photos.first { $0.name == "notes.md" }?.remote?.listingID)
+        await fixture.host.setDeleteBusy(true)
+        _ = await fixture.host.takeActions()
+        do {
+            let outcomes = try await fixture.session.delete(sourceID: fixture.source.id, root: "/docs", targets: [
+                HostDeleteTarget(listingID: listingID, path: "/docs/notes.md")])
+            XCTFail("A delete with no connection to spare reported \(outcomes.map { $0.error ?? "deleted" })")
+        } catch {
+            XCTAssertEqual(error.message, "Remote viewer is busy. Retry shortly.")
+            XCTAssertEqual(error.reason, .busy)
+        }
+        let failures = await fixture.client.delete(listed.photos.filter { $0.name == "notes.md" }, root: "/docs")
+        XCTAssertEqual(failures.map(\.reason), ["Remote viewer is busy. Retry shortly."])
+        XCTAssertTrue(FileManager.default.fileExists(atPath: fixture.folder.appendingPathComponent("docs/notes.md").path))
+        let actions = await fixture.host.takeActions()
+        XCTAssertFalse(actions.contains { $0.hasPrefix("rm") }, "\(actions)")
+    }
+
     func testAHelperFailureThatIsNotMissingPythonStaysAnError() async throws {
         let fixture = try fixture()
         await fixture.host.setHelper(.failing)
@@ -303,6 +327,7 @@ actor NoPythonHost: RemoteFileServing {
     let folder: URL
     private var helper = Helper.missing
     private var sftpWorks = true
+    private var deleteBusy = false
     /// What a stat of a missing path throws.
     private var missingStat = RemoteFileError.notFound
     private var actions: [String] = []
@@ -320,6 +345,8 @@ actor NoPythonHost: RemoteFileServing {
 
     func setHelper(_ value: Helper) { helper = value }
     func setSFTPWorks(_ value: Bool) { sftpWorks = value }
+    /// Every SSH connection is held: a delete is refused as the SSH session refuses one.
+    func setDeleteBusy(_ value: Bool) { deleteBusy = value }
     func setMissingStat(_ error: RemoteFileError) { missingStat = error }
     func takeActions() -> [String] { defer { actions = [] }; return actions }
 
@@ -389,6 +416,7 @@ actor NoPythonHost: RemoteFileServing {
     /// As the window's delete: one listed regular file, checked again just before `rm`.
     func delete(server: RemoteServer, entry: RemoteFileEntry) async throws {
         guard entry.kind == .file else { throw RemoteFileError.deleteNotSubmitted("Only one listed regular file can be deleted.") }
+        if deleteBusy { throw RemoteFileError.connectionsInUse }
         guard let current = try await statFile(server: server, path: entry.path),
               current.size == entry.size, current.modificationText == entry.modificationText else {
             throw RemoteFileError.deleteTargetChanged
@@ -482,8 +510,8 @@ final class NoPythonReaderTests: XCTestCase {
         XCTAssertEqual(store.filter, .all)
         let image = try XCTUnwrap(store.photos.first { $0.name == "a.png" })
         store.select(image)
-        XCTAssertFalse(store.canArchive)
-        XCTAssertTrue(store.canDelete, "Delete works over SFTP")
+        XCTAssertFalse(store.mutations.canArchive)
+        XCTAssertTrue(store.mutations.canDelete, "Delete works over SFTP")
         XCTAssertTrue(store.canRefresh)
 
         // Once per host in this reader session: not again for another folder, nor after Refresh.
@@ -501,7 +529,7 @@ final class NoPythonReaderTests: XCTestCase {
         // The image on show is fetched from its original meanwhile; the listing asks the helper first.
         XCTAssertEqual(actions.filter { $0.hasPrefix("helper") || $0.hasPrefix("ls") }.prefix(2), ["helper list", "ls /docs"],
                        "Refresh asks the host's helper again")
-        let settled = await waitUntil(seconds: 5) { !store.isScanning }
+        let settled = await waitUntil(seconds: 5) { !store.scans.isScanning }
         XCTAssertTrue(settled)
         XCTAssertTrue(store.isLimitedHost)
         XCTAssertNil(store.notice, "the notice is not shown twice for one host")
@@ -513,20 +541,20 @@ final class NoPythonReaderTests: XCTestCase {
         _ = await host.takeActions()
         let notes = try XCTUnwrap(store.photos.first { $0.name == "notes.md" })
         store.select(notes)
-        store.remoteDeletionDelay = .seconds(60)
-        store.deleteSelected()
-        XCTAssertEqual(store.pendingDeletionItems.map(\.name), ["notes.md"])
+        store.mutations.remoteDeletionDelay = .seconds(60)
+        store.mutations.deleteSelected()
+        XCTAssertEqual(store.mutations.pendingDeletionItems.map(\.name), ["notes.md"])
         XCTAssertEqual(store.notice?.message, "Deleting notes.md…")
         XCTAssertEqual(store.notice?.actionTitle, "Undo")
-        store.undoPendingDeletion()
-        XCTAssertTrue(store.pendingDeletionItems.isEmpty)
+        store.mutations.undoPendingDeletion()
+        XCTAssertTrue(store.mutations.pendingDeletionItems.isEmpty)
         XCTAssertTrue(store.photos.contains { $0.name == "notes.md" })
         let none = await host.takeActions()
         XCTAssertFalse(none.contains { $0.hasPrefix("rm") }, "Undo sends nothing")
 
-        store.deletionClock = { _ in }
+        store.mutations.deletionClock = { _ in }
         store.select(notes)
-        store.deleteSelected()
+        store.mutations.deleteSelected()
         var actions: [String] = []
         for _ in 0..<500 where !actions.contains("rm /docs/notes.md") {
             actions += await host.takeActions()
@@ -552,7 +580,7 @@ final class NoPythonReaderTests: XCTestCase {
         try Data("Taken at the harbour.".utf8).write(to: host.folder.appendingPathComponent("docs/b.txt"))
         try Data([0, 0, 0, 24]).write(to: host.folder.appendingPathComponent("docs/take.mov"))
         store.refresh()
-        let listed = await waitUntil(seconds: 5) { store.photos.contains { $0.name == "take.mov" } && !store.isScanning }
+        let listed = await waitUntil(seconds: 5) { store.photos.contains { $0.name == "take.mov" } && !store.scans.isScanning }
         XCTAssertTrue(listed)
         let window = try XCTUnwrap(fixture.app.readerWindow.window)
         let content = try XCTUnwrap(window.contentView)

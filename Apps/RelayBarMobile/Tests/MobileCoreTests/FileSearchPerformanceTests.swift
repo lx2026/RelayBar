@@ -52,20 +52,16 @@ import XCTest
       await index.stop()
       return XCTFail("the document was never folded")
     }
-    let answer = await withTaskGroup(of: (String?, String?)?.self) { group in
-      group.addTask { await index.results("doc0", visits: [], since: nil).map { ($0.1.first?.id, $0.2) } ?? (nil, nil) }
-      group.addTask {
-        try? await Task.sleep(for: .seconds(120))
-        return nil
-      }
-      let first = await group.next() ?? nil
-      group.cancelAll()
-      return first
-    }
+    // The query runs on its own; the test waits for its answer or the guard, whichever comes first, and never for the
+    // query itself. With the fold on the index, the query is still waiting when the guard passes, and the test fails
+    // there rather than hang: the gate opens only after.
+    let query = Task { await index.results("doc0", visits: [], since: nil).map { ($0.1.first?.id, $0.2) } ?? (nil, nil) }
+    let answer = await FirstOf<(String?, String?)>.answer(query, within: .seconds(120))
     gate.open()
     let (hit, status) = try XCTUnwrap(answer, "the query was not answered while a document was folded")
     XCTAssertEqual(hit, "/doc0.txt")
     XCTAssertEqual(status?.hasPrefix("Indexing"), true, "the text was still being indexed when the query was answered")
+    _ = await query.value
     _ = await index.results("doc0", visits: [], since: nil, waitForIndex: true)
     await index.stop()
   }
@@ -181,5 +177,43 @@ private struct SearchLimitFixture: RemoteFiles {
   func read(_ path: String, limit: Int) async throws -> Data {
     let word = path.hasSuffix("/item0.txt") ? "bodyneedle0 bodyneedle1 bodyneedle2 bodyneedle3 bodyneedle4" : ""
     return Data((word + String(repeating: " ", count: size(path) - word.utf8.count)).utf8)
+  }
+}
+
+/// A task's answer or a guard's end, whichever comes first, without waiting for the other: a query stuck behind work
+/// it should not wait for fails at the guard instead of holding the test.
+private final class FirstOf<Value: Sendable>: @unchecked Sendable {
+  private let lock = NSLock()
+  private var outcome: Value??
+  private var waiter: CheckedContinuation<Value?, Never>?
+
+  static func answer(_ work: Task<Value, Never>, within limit: Duration) async -> Value? {
+    let first = FirstOf()
+    let timer = Task { try? await Task.sleep(for: limit); first.finish(nil) }
+    Task { first.finish(await work.value) }
+    let value = await first.value()
+    timer.cancel()
+    return value
+  }
+
+  private func finish(_ value: Value?) {
+    let waiter: CheckedContinuation<Value?, Never>? = lock.withLock {
+      guard outcome == nil else { return nil }
+      outcome = .some(value)
+      defer { self.waiter = nil }
+      return self.waiter
+    }
+    waiter?.resume(returning: value)
+  }
+
+  private func value() async -> Value? {
+    await withCheckedContinuation { continuation in
+      let ready: Value?? = lock.withLock {
+        if let outcome { return outcome }
+        waiter = continuation
+        return nil
+      }
+      if let ready { continuation.resume(returning: ready) }
+    }
   }
 }

@@ -735,6 +735,10 @@ final class SFTPRemoteFileService: RemoteFileServing, @unchecked Sendable {
             }
         } catch let error as RemoteFileError where error == .deleteTargetChanged {
             throw error
+        } catch let error as RemoteFileError where error == .connectionsInUse {
+            // No connection to spare: nothing was sent, and the broker refuses the whole call as busy, as it did
+            // before the session kept a master per host.
+            throw error
         } catch {
             throw RemoteFileError.deleteNotSubmitted(error.localizedDescription)
         }

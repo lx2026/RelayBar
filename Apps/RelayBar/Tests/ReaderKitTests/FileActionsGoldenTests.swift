@@ -115,7 +115,7 @@ final class FileActionsGoldenTests: XCTestCase {
       case .archive: store.viewMode = .contactSheet; store.filter = .archive
       case .typing: try show("notes.md"); store.previews.comments.editorHasFocus = true
       case .covered: try show("a.png"); store.startPageCoversLibrary = true
-      case .busy: try show("a.png"); store.isFileOperation = true
+      case .busy: try show("a.png"); store.fileWork.isFileOperation = true
       }
     }
   }
@@ -172,11 +172,11 @@ final class FileActionsGoldenTests: XCTestCase {
     }
     let store = LibraryStore(defaults: defaults, previews: ReaderComposition(
       preferencesURL: preferences, fileFeatures: ReaderFileFeatures(operations: operations)).startingWith(subfolders: false))
-    store.panels = Self.refusingPanels
+    store.transfers.panels = Self.refusingPanels
     await store.start(modelContext: model.mainContext)
     guard opening else { return store }
     await store.openRoot(root)
-    try await waitUntil(seconds: 10) { store.localFolders?.results[""] != nil && !store.isScanning && store.visiblePhotos.count == 7 }
+    try await waitUntil(seconds: 10) { store.localFolders?.results[""] != nil && !store.scans.isScanning && store.visiblePhotos.count == 7 }
     return store
   }
 
@@ -185,7 +185,7 @@ final class FileActionsGoldenTests: XCTestCase {
     let client = RelayRemoteClient(kinds: BuiltInKinds.catalog, host: RemoteHost.doubles(browsing: BrowsingDouble(list: { _, path, _, _ in await host.list(path) })))
     let store = makeRemoteStore(defaults: UserDefaults(suiteName: "FileActionsGolden.\(UUID())")!,
                                 remoteFolderLoader: { try await client.list(source: $0, path: $1) })
-    store.panels = Self.refusingPanels
+    store.transfers.panels = Self.refusingPanels
     let model = try ModelContainer(for: LibraryRootRecord.self, FavoriteRecord.self,
       configurations: ModelConfiguration(isStoredInMemoryOnly: true))
     catalogs.append(model)

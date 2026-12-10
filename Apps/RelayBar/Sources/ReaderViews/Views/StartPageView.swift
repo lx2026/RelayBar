@@ -9,6 +9,10 @@ import SwiftUI
 /// Open Folder… and the key hints. Rows use the palette's row; the field is the palette's kind.
 struct StartPageView: View {
   @ObservedObject var store: LibraryStore
+  @EnvironmentObject private var fileWork: FileWork
+  @EnvironmentObject private var scans: LibraryScans
+  @EnvironmentObject private var searchState: LibrarySearchState
+  @EnvironmentObject private var mutations: FileMutations
   @State private var query = ""
   @State private var libraries: [StartLibrary] = []
   @State private var expanded = false
@@ -163,13 +167,13 @@ struct StartPageView: View {
         Button("Clear Recent Locations…", role: .destructive) { clearingRecents = true }
       }
       if case .host(let source) = row.destination {
-        Button("Add Path…") { store.presentAddPath(host: source) }.disabled(store.isFileOperation)
+        Button("Add Path…") { store.presentAddPath(host: source) }.disabled(fileWork.isFileOperation)
         if !store.remoteLocations.isEmpty {
           Button("Clear Recent Locations…", role: .destructive) { clearingRecents = true }
         }
         if store.removableHosts.contains(source.id) {
           Divider()
-          Button("Remove Saved Host…", role: .destructive) { removal = source }.disabled(store.isFileOperation)
+          Button("Remove Saved Host…", role: .destructive) { removal = source }.disabled(fileWork.isFileOperation)
         }
       }
     }
@@ -209,7 +213,7 @@ struct StartPageView: View {
   private func enabled(_ row: QuickOpenRow) -> Bool {
     switch row.destination {
     case .recent, .recentFile(.local, _): store.canOpenLocalFolder
-    default: !store.isFileOperation
+    default: !fileWork.isFileOperation
     }
   }
   private func selectFirst() { selection = content.firstSelection }
@@ -293,6 +297,10 @@ extension View {
 /// and what Open opens follow `StartPage`'s rules; the sheet only asks the host and shows the answers.
 struct AddPathSheet: View {
   @ObservedObject var store: LibraryStore
+  @EnvironmentObject private var fileWork: FileWork
+  @EnvironmentObject private var scans: LibraryScans
+  @EnvironmentObject private var searchState: LibrarySearchState
+  @EnvironmentObject private var mutations: FileMutations
   let hosts: [HostSource]
   @State var host: String?
   @State private var path = ""
@@ -336,7 +344,7 @@ struct AddPathSheet: View {
   private var selection: String? { list.flatMap { StartPage.pathSelection($0, chosen: chosen) } }
   private var target: String { StartPage.pathToOpen(path, selected: selection) }
   /// Open is enabled only for a host and an absolute path.
-  var canOpen: Bool { StartPage.canAddPath(source, target) && !store.isFileOperation && opening == nil }
+  var canOpen: Bool { StartPage.canAddPath(source, target) && !fileWork.isFileOperation && opening == nil }
 
   var body: some View {
     VStack(alignment: .leading, spacing: 17) {
@@ -357,7 +365,7 @@ struct AddPathSheet: View {
                 if !sources.contains(where: { $0.id == host }) { host = sources.first?.id }
               }
           }
-          Button("Add Host…") { addingHost = true }.disabled(store.isFileOperation)
+          Button("Add Host…") { addingHost = true }.disabled(fileWork.isFileOperation)
         }
       }
       VStack(alignment: .leading, spacing: 6) {

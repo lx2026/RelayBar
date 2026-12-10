@@ -13,6 +13,10 @@ import SwiftUI
 /// own is shown: no toolbar and no thumbnails.
 struct PDFReader: View {
   @ObservedObject var store: LibraryStore
+  @EnvironmentObject private var fileWork: FileWork
+  @EnvironmentObject private var scans: LibraryScans
+  @EnvironmentObject private var searchState: LibrarySearchState
+  @EnvironmentObject private var mutations: FileMutations
   let photo: PhotoItem
   let showsRail: Bool
   @StateObject private var model = PDFReaderModel()

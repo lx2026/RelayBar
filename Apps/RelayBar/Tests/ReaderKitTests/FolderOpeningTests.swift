@@ -77,10 +77,10 @@ final class FolderOpeningTests: XCTestCase {
     }
   }
   private func assertNothingScanning(_ store: LibraryStore, _ message: String, file: StaticString = #filePath, line: UInt = #line) {
-    XCTAssertFalse(store.isScanning, message, file: file, line: line)
-    XCTAssertFalse(store.isScanningSubfolders, message, file: file, line: line)
+    XCTAssertFalse(store.scans.isScanning, message, file: file, line: line)
+    XCTAssertFalse(store.scans.isScanningSubfolders, message, file: file, line: line)
     XCTAssertFalse(store.isReadingFolder, message, file: file, line: line)
-    XCTAssertFalse(store.libraryScan.isScanning, message, file: file, line: line)
+    XCTAssertFalse(store.scans.libraryScan.isScanning, message, file: file, line: line)
   }
 
   // MARK: Top level first
@@ -96,14 +96,14 @@ final class FolderOpeningTests: XCTestCase {
     XCTAssertEqual(store.viewMode, .contactSheet)
     XCTAssertNotNil(store.localFolders?.results[""])
     XCTAssertFalse(store.isReadingFolder)
-    XCTAssertFalse(store.isScanning)
-    XCTAssertTrue(store.isScanningSubfolders, "The Subfolders control shows the scan")
-    XCTAssertEqual(store.libraryScan.phase, .scanning)
+    XCTAssertFalse(store.scans.isScanning)
+    XCTAssertTrue(store.scans.isScanningSubfolders, "The Subfolders control shows the scan")
+    XCTAssertEqual(store.scans.libraryScan.phase, .scanning)
     XCTAssertEqual(store.folderListing(in: "").shown.map(\.name), ["Child"])
     XCTAssertEqual(store.visiblePhotos.map(\.name), ["top.md"])
     XCTAssertTrue(store.hasAvailableSelection, "The window works while the scan runs")
     await gate.release(root.lastPathComponent)
-    try await waitFor("the scan") { store.libraryScan.phase == .finished }
+    try await waitFor("the scan") { store.scans.libraryScan.phase == .finished }
     XCTAssertEqual(Set(store.visiblePhotos.map(\.name)), ["top.md", "inside.png", "deep.md"])
     assertNothingScanning(store, "A finished scan leaves nothing scanning")
   }
@@ -163,7 +163,7 @@ final class FolderOpeningTests: XCTestCase {
     let first = start.duration(to: .now)
     ReaderStage.openingCheckpoint?("paint")
     print("096 top " + openingStages.joined(separator: " ") + " disk=\(ms(diskTime.withLock { $0 }))")
-    try await waitFor("scan completion", timeout: .seconds(90)) { store.libraryScan.phase == .finished }
+    try await waitFor("scan completion", timeout: .seconds(90)) { store.scans.libraryScan.phase == .finished }
     let complete = start.duration(to: .now)
     try await Task.sleep(for: .seconds(1))
     await meter.stop()
@@ -179,7 +179,7 @@ final class FolderOpeningTests: XCTestCase {
       XCTAssertEqual(status, KERN_SUCCESS)
       return Int(info.phys_footprint / 1_048_576)
     }
-    print("096 scan files=\(store.libraryScan.files) folders=\(store.libraryScan.folders) top=\(ms(first)) finish=\(ms(complete)) hold=\(ms(meter.longest)) stages=[\(meter.stages)] maxFlush=\(ms(meter.longestFlush)) apply=\(ms(store.scanApplyTime)) mib=\(try footprint())")
+    print("096 scan files=\(store.scans.libraryScan.files) folders=\(store.scans.libraryScan.folders) top=\(ms(first)) finish=\(ms(complete)) hold=\(ms(meter.longest)) stages=[\(meter.stages)] maxFlush=\(ms(meter.longestFlush)) apply=\(ms(store.scans.scanApplyTime)) mib=\(try footprint())")
     func grid(in view: NSView) -> NSCollectionView? {
       (view as? NSCollectionView) ?? view.subviews.lazy.compactMap { grid(in: $0) }.first
     }
@@ -196,15 +196,15 @@ final class FolderOpeningTests: XCTestCase {
       await Task.yield()
       let start = ContinuousClock.now
       // A query enters searching once before publishing its first progress.
-      let before = store.searchText.cacheMisses
-      let previous = store.search.onChange
+      let before = store.searchState.searchText.cacheMisses
+      let previous = store.searchState.search.onChange
       var sawWaiting = false, publications = 0, first: Int?
-      store.search.onChange = {
+      store.searchState.search.onChange = {
         previous?()
-        if store.search.state.phase == .waiting { sawWaiting = true }
-        if sawWaiting && (store.search.state.phase == .searching || store.search.state.phase == .finished) {
+        if store.searchState.search.state.phase == .waiting { sawWaiting = true }
+        if sawWaiting && (store.searchState.search.state.phase == .searching || store.searchState.search.state.phase == .finished) {
           publications += 1
-          if publications > 1 && store.search.state.progress.count > 0 && first == nil { first = ms(start.duration(to: .now)) }
+          if publications > 1 && store.searchState.search.state.progress.count > 0 && first == nil { first = ms(start.duration(to: .now)) }
         }
       }
       let work = OSAllocatedUnfairLock(initialState: (Duration.zero, Duration.zero))
@@ -216,12 +216,12 @@ final class FolderOpeningTests: XCTestCase {
         SearchReadTiming.$observeRead.withValue({ read, matching in
           lastRead.withLock { $0 = .now }
           work.withLock { $0.0 += read; $0.1 += matching }
-        }) { store.setSearchQuery(term) }
+        }) { store.searchState.setSearchQuery(term) }
       }
-      await store.search.settled()
+      await store.searchState.search.settled()
       let times = work.withLock { $0 }
       let elapsed = ms(start.duration(to: .now))
-      store.search.onChange = previous
+      store.searchState.search.onChange = previous
       await meter.stop()
       if meter.longest > worstSearch.gap { worstSearch = (meter.longest, index, meter.stages) }
       if index == 0 {
@@ -232,17 +232,17 @@ final class FolderOpeningTests: XCTestCase {
       if index == 10 || index == 20 {
         var heap = malloc_statistics_t()
         malloc_zone_statistics(nil, &heap)
-        print("096 retained index=\(index) heapLive=\(heap.size_in_use) heapReserved=\(heap.size_allocated) images=\(ImageRepository.residentBytes) text=\(store.searchText.cost) hits=\(store.search.state.progress.count)")
+        print("096 retained index=\(index) heapLive=\(heap.size_in_use) heapReserved=\(heap.size_allocated) images=\(ImageRepository.residentBytes) text=\(store.searchState.searchText.cost) hits=\(store.searchState.search.state.progress.count)")
       }
-      print("096 search index=\(index) first=\(first ?? elapsed) finish=\(elapsed) hold=\(ms(meter.longest)) stages=[\(meter.stages)] mib=\(try footprint()) misses=\(store.searchText.cacheMisses - before) cached=\(store.searchText.count) bytes=\(store.searchText.cost) readerMs=\(ms(times.0)) prepareMs=\(ms(times.1))")
+      print("096 search index=\(index) first=\(first ?? elapsed) finish=\(elapsed) hold=\(ms(meter.longest)) stages=[\(meter.stages)] mib=\(try footprint()) misses=\(store.searchState.searchText.cacheMisses - before) cached=\(store.searchState.searchText.count) bytes=\(store.searchState.searchText.cost) readerMs=\(ms(times.0)) prepareMs=\(ms(times.1))")
     }
     print("096 search-worst index=\(worstSearch.index) hold=\(ms(worstSearch.gap)) stages=[\(worstSearch.stages)]")
-    await store.prepareQuickOpen()
+    await store.searchState.prepareQuickOpen()
     for typed in ["readme", "project"] {
       let start = ContinuousClock.now, meter = StallMeter()
       meter.start(trace: true)
       await Task.yield()
-      _ = try await store.quickOpenRows(typed)
+      _ = try await store.searchState.quickOpenRows(typed)
       let elapsed = ms(start.duration(to: .now))
       await meter.stop()
       print("096 palette ms=\(elapsed) hold=\(ms(meter.longest)) stages=[\(meter.stages)]")
@@ -293,27 +293,27 @@ final class FolderOpeningTests: XCTestCase {
     let id = try await rememberIcons(store, root: root)
 
     var baselineChunks: [Int] = []
-    store.observedBaselineChunk = { baselineChunks.append($0) }
+    store.scans.observedBaselineChunk = { baselineChunks.append($0) }
     let opening = ContinuousClock.now
     await store.openRecent(id)
     let firstListing = opening.duration(to: .now)
     XCTAssertNotNil(store.localFolders?.results[""])
     XCTAssertFalse(store.isReadingFolder)
     XCTAssertLessThan(firstListing, .seconds(1), "The top level comes before any deeper work")
-    try await waitFor("the scan", timeout: .seconds(120)) { store.libraryScan.phase == .finished }
-    XCTAssertEqual(store.libraryScan.files, 50_000)
-    XCTAssertEqual(store.libraryScan.folders, 5_021)
-    XCTAssertTrue(store.libraryScan.isComplete)
-    XCTAssertLessThan(store.scanApplyTime, .seconds(2), "Main-actor work of applying the scan")
+    try await waitFor("the scan", timeout: .seconds(120)) { store.scans.libraryScan.phase == .finished }
+    XCTAssertEqual(store.scans.libraryScan.files, 50_000)
+    XCTAssertEqual(store.scans.libraryScan.folders, 5_021)
+    XCTAssertTrue(store.scans.libraryScan.isComplete)
+    XCTAssertLessThan(store.scans.scanApplyTime, .seconds(2), "Main-actor work of applying the scan")
     XCTAssertEqual(store.visiblePhotos.count, 35_000, "Every file but the folded companions")
     XCTAssertGreaterThan(baselineChunks.count, 1)
-    XCTAssertTrue(baselineChunks.allSatisfy { (1...LibraryStore.baselineChunkSize).contains($0) })
+    XCTAssertTrue(baselineChunks.allSatisfy { (1...LibraryScans.baselineChunkSize).contains($0) })
     // One baseline for each folder holding files, written once, beside the top level's own.
     let baselines = try container.mainContext.fetchCount(FetchDescriptor<FolderBaselineRecord>())
     XCTAssertEqual(baselines, 1 + 20 + 20 * 10 * 24)
-    print("[090] generated tree: first listing \(firstListing), main-actor apply \(store.scanApplyTime)")
+    print("[090] generated tree: first listing \(firstListing), main-actor apply \(store.scans.scanApplyTime)")
 
-    let host = NSHostingView(rootView: LibraryColumn(store: store).frame(width: 260, height: 700))
+    let host = NSHostingView(rootView: LibraryColumn(store: store).observingParts(of: store).frame(width: 260, height: 700))
     let window = QuietWindow(size: NSSize(width: 260, height: 700))
     window.contentView = host
     window.orderInOffscreen()
@@ -342,12 +342,12 @@ final class FolderOpeningTests: XCTestCase {
     print("[090] generated tree: sidebar rebuild after a tree change \(rebuild)")
     XCTAssertLessThan(opening.duration(to: .now), .seconds(60))
     let nameQuery = ContinuousClock.now
-    store.setSearchQuery("notes")
-    await store.search.settled()
-    XCTAssertGreaterThan(store.search.state.progress.nameHits.count, 0)
+    store.searchState.setSearchQuery("notes")
+    await store.searchState.search.settled()
+    XCTAssertGreaterThan(store.searchState.search.state.progress.nameHits.count, 0)
     XCTAssertLessThan(nameQuery.duration(to: .now), .seconds(30))
     let palette = ContinuousClock.now
-    let rows = try await store.quickOpenRows("image 0-1")
+    let rows = try await store.searchState.quickOpenRows("image 0-1")
     XCTAssertFalse(rows.isEmpty)
     XCTAssertLessThan(palette.duration(to: .now), .seconds(4))
     let quit = ContinuousClock.now
@@ -370,20 +370,20 @@ final class FolderOpeningTests: XCTestCase {
     let store = await store(try catalog())
     let id = try await rememberIcons(store, root: root)
     await store.openRecent(id)
-    try await waitFor("the scan") { store.libraryScan.phase == .finished }
+    try await waitFor("the scan") { store.scans.libraryScan.phase == .finished }
     XCTAssertEqual(Set(store.folderListing(in: "").shown.map(\.name)), ["src", "node_modules", "build"],
                    "A skipped folder is still listed")
     XCTAssertEqual(Set(store.visiblePhotos.map(\.relativePath)), ["top.md", "src/code.md"])
-    XCTAssertEqual(store.libraryScan.skipped.sorted(), ["build", "node_modules"])
-    XCTAssertEqual(store.subfolderScanIssue, "Skipped 2 folders (build, node_modules). Choose one to include its files.")
-    XCTAssertTrue(store.libraryScan.isComplete, "Skipping by name is not an incomplete scan")
+    XCTAssertEqual(store.scans.libraryScan.skipped.sorted(), ["build", "node_modules"])
+    XCTAssertEqual(store.scans.subfolderScanIssue, "Skipped 2 folders (build, node_modules). Choose one to include its files.")
+    XCTAssertTrue(store.scans.libraryScan.isComplete, "Skipping by name is not an incomplete scan")
 
     // Choosing it opens it, and with Subfolders on scans it; a nested folder of that name is skipped again.
     store.selectFolder("node_modules")
-    try await waitFor("node_modules") { store.scanIndex.hasListed("node_modules/pkg") && !store.isScanningSubfolders }
+    try await waitFor("node_modules") { store.scans.scanIndex.hasListed("node_modules/pkg") && !store.scans.isScanningSubfolders }
     try await waitFor("the selected folder listing") { store.localFolders?.results["node_modules"] != nil }
     XCTAssertEqual(store.visiblePhotos.map(\.relativePath), ["node_modules/pkg/readme.md"])
-    XCTAssertTrue(store.libraryScan.skipped.contains("node_modules/pkg/node_modules"))
+    XCTAssertTrue(store.scans.libraryScan.skipped.contains("node_modules/pkg/node_modules"))
     // Back at the root it still contributes nothing, though its files are now known.
     store.selectFolder("")
     XCTAssertEqual(Set(store.visiblePhotos.map(\.relativePath)), ["top.md", "src/code.md"])
@@ -397,22 +397,22 @@ final class FolderOpeningTests: XCTestCase {
   func testTheScanStopsAtItsLimitsWithTheIncompleteScanNotice() async throws {
     let root = try folder((0..<6).flatMap { folder in (0..<4).map { "F\(folder)/file \($0).md" } } + ["top.md"])
     let store = await store(try catalog())
-    store.scanLimits = LibraryScanLimits(folders: 3, files: 1_000)
+    store.scans.scanLimits = LibraryScanLimits(folders: 3, files: 1_000)
     let id = try await rememberIcons(store, root: root)
     await store.openRecent(id)
-    try await waitFor("the folder limit") { store.libraryScan.phase == .finished }
-    XCTAssertEqual(store.libraryScan.limit, .folders(3))
-    XCTAssertEqual(store.libraryScan.folders, 3)
-    XCTAssertFalse(store.libraryScan.isComplete)
-    XCTAssertEqual(store.subfolderScanIssue, "Stopped at 3 folders. Choose a smaller folder to continue.")
+    try await waitFor("the folder limit") { store.scans.libraryScan.phase == .finished }
+    XCTAssertEqual(store.scans.libraryScan.limit, .folders(3))
+    XCTAssertEqual(store.scans.libraryScan.folders, 3)
+    XCTAssertFalse(store.scans.libraryScan.isComplete)
+    XCTAssertEqual(store.scans.subfolderScanIssue, "Stopped at 3 folders. Choose a smaller folder to continue.")
     assertNothingScanning(store, "A limit ends the scan")
 
-    store.scanLimits = LibraryScanLimits(folders: 100, files: 9)
+    store.scans.scanLimits = LibraryScanLimits(folders: 100, files: 9)
     store.refresh()
-    try await waitFor("the file limit") { store.libraryScan.phase == .finished && store.libraryScan.limit != nil }
-    XCTAssertEqual(store.libraryScan.limit, .files(9))
-    XCTAssertEqual(store.libraryScan.files, 9)
-    XCTAssertEqual(store.subfolderScanIssue, "Stopped at 9 files. Choose a smaller folder to continue.")
+    try await waitFor("the file limit") { store.scans.libraryScan.phase == .finished && store.scans.libraryScan.limit != nil }
+    XCTAssertEqual(store.scans.libraryScan.limit, .files(9))
+    XCTAssertEqual(store.scans.libraryScan.files, 9)
+    XCTAssertEqual(store.scans.subfolderScanIssue, "Stopped at 9 files. Choose a smaller folder to continue.")
   }
 
   func testTheRemoteSubfoldersScanSkipsTheSameNamesBelowWhereItStarts() async throws {
@@ -430,7 +430,7 @@ final class FolderOpeningTests: XCTestCase {
     let paths = await listed.paths
     XCTAssertEqual(paths, ["/repo", "/repo/src"])
     XCTAssertEqual(result?.skipped.sorted(), ["/repo/build", "/repo/node_modules", "/repo/src/dist"])
-    XCTAssertEqual(LibraryStore.skippedNotice(result?.skipped ?? []),
+    XCTAssertEqual(LibraryScans.skippedNotice(result?.skipped ?? []),
                    "Skipped 3 folders (build, dist, node_modules). Choose one to include its files.")
     // Started from a skipped folder, the scan enters it.
     try await RemoteSubfolderScan.run(index: tree, path: "/repo/node_modules") { result = $0 }
@@ -444,19 +444,19 @@ final class FolderOpeningTests: XCTestCase {
     let store = await store(try catalog())
     await store.openRoot(root)
     XCTAssertEqual(store.viewMode, .inspect)
-    XCTAssertEqual(store.libraryScan.phase, .idle, "Files mode needs no scan")
+    XCTAssertEqual(store.scans.libraryScan.phase, .idle, "Files mode needs no scan")
     var changes = 0
-    let watching = store.scanIndex.changes.sink { _ in changes += 1 }
+    let watching = store.scans.scanIndex.changes.sink { _ in changes += 1 }
     defer { watching.cancel() }
-    store.requestLibraryScan()
-    XCTAssertTrue(store.isScanningSubfolders)
-    try await waitFor("the scan") { store.libraryScan.phase == .finished }
-    XCTAssertEqual(Set(store.scanIndex.allFiles.map(\.relativePath)), ["top.md", "A/a.md", "A/B/b.md"])
-    XCTAssertEqual(store.scanIndex.files(in: "A/B")?.map(\.name), ["b.md"])
-    XCTAssertTrue(store.libraryScan.isComplete)
+    store.scans.requestLibraryScan()
+    XCTAssertTrue(store.scans.isScanningSubfolders)
+    try await waitFor("the scan") { store.scans.libraryScan.phase == .finished }
+    XCTAssertEqual(Set(store.scans.scanIndex.allFiles.map(\.relativePath)), ["top.md", "A/a.md", "A/B/b.md"])
+    XCTAssertEqual(store.scans.scanIndex.files(in: "A/B")?.map(\.name), ["b.md"])
+    XCTAssertTrue(store.scans.libraryScan.isComplete)
     XCTAssertGreaterThanOrEqual(changes, 2, "A reset, then at least one batch")
-    store.requestLibraryScan()
-    XCTAssertFalse(store.isScanningSubfolders, "A library already scanned is not scanned again on request")
+    store.scans.requestLibraryScan()
+    XCTAssertFalse(store.scans.isScanningSubfolders, "A library already scanned is not scanned again on request")
   }
 
   // MARK: Every abandoned scan leaves its state clear
@@ -468,14 +468,14 @@ final class FolderOpeningTests: XCTestCase {
     let firstID = try await rememberIcons(store, root: first)
     await store.openRecent(firstID)
     try await gate.waitFor(first.lastPathComponent)
-    XCTAssertTrue(store.isScanningSubfolders)
+    XCTAssertTrue(store.scans.isScanningSubfolders)
     await store.openRoot(second)
     assertNothingScanning(store, "The new library is in Files mode and needs no scan")
     await gate.release(first.lastPathComponent)
     try await Task.sleep(for: .milliseconds(100))
     assertNothingScanning(store, "The superseded scan's late result changes nothing")
     XCTAssertEqual(store.photos.map(\.name), ["b.md"])
-    XCTAssertNil(store.scanIndex.files(in: "A"))
+    XCTAssertNil(store.scans.scanIndex.files(in: "A"))
   }
 
   func testAnOpenThatFailsAfterEndingTheScanLeavesItsStateClear() async throws {
@@ -511,7 +511,7 @@ final class FolderOpeningTests: XCTestCase {
     try await gate.waitFor(root.lastPathComponent)
     let opening = Task { await store.openRemote(source, path: "/held") }
     try await listings.waitFor("/held")
-    XCTAssertFalse(store.isScanningSubfolders, "Opening the remote folder ended the local scan")
+    XCTAssertFalse(store.scans.isScanningSubfolders, "Opening the remote folder ended the local scan")
     XCTAssertTrue(store.isReadingFolder)
     // A newer open supersedes the held one; neither leaves anything behind.
     await listings.release("/next")
@@ -535,26 +535,26 @@ final class FolderOpeningTests: XCTestCase {
     try await gate.waitFor(root.lastPathComponent)
     store.escape()
     assertNothingScanning(store, "Escape stops the scan")
-    XCTAssertEqual(store.libraryScan.phase, .stopped)
-    XCTAssertEqual(store.subfolderScanIssue, "Stopped. Showing folders loaded so far.")
+    XCTAssertEqual(store.scans.libraryScan.phase, .stopped)
+    XCTAssertEqual(store.scans.subfolderScanIssue, "Stopped. Showing folders loaded so far.")
 
     store.refresh()
-    XCTAssertTrue(store.isScanningSubfolders, "Refresh scans again")
-    await store.setIncludesSubfolders(false)
-    try await waitFor("Subfolders off") { !store.includesSubfolders }
+    XCTAssertTrue(store.scans.isScanningSubfolders, "Refresh scans again")
+    await store.scans.setIncludesSubfolders(false)
+    try await waitFor("Subfolders off") { !store.scans.includesSubfolders }
     assertNothingScanning(store, "Turning Subfolders off ends the scan")
-    XCTAssertNil(store.subfolderScanIssue)
+    XCTAssertNil(store.scans.subfolderScanIssue)
 
-    await store.setIncludesSubfolders(true)
-    try await waitFor("Subfolders on") { store.isScanningSubfolders }
+    await store.scans.setIncludesSubfolders(true)
+    try await waitFor("Subfolders on") { store.scans.isScanningSubfolders }
     let file = try XCTUnwrap(store.visiblePhotos.first { $0.name == "a.md" })
     store.updateGridSelection([file.id], currentID: file.id)
-    await store.archiveSelection()
+    await store.mutations.archiveSelection()
     XCTAssertFalse(FileManager.default.fileExists(atPath: root.appendingPathComponent("a.md").path))
     XCTAssertFalse(store.visiblePhotos.contains { $0.name == "a.md" })
-    XCTAssertTrue(store.isScanningSubfolders, "The interrupted scan starts again after the operation")
+    XCTAssertTrue(store.scans.isScanningSubfolders, "The interrupted scan starts again after the operation")
     await gate.releaseAll()
-    try await waitFor("the scan") { store.libraryScan.phase == .finished }
+    try await waitFor("the scan") { store.scans.libraryScan.phase == .finished }
     XCTAssertFalse(store.visiblePhotos.contains { $0.name == "a.md" }, "No batch read before the change puts it back")
     assertNothingScanning(store, "Finished")
   }
@@ -626,7 +626,7 @@ final class FolderOpeningTests: XCTestCase {
     let previous = ReadingFolderView.cancelDelay
     ReadingFolderView.cancelDelay = .milliseconds(200)
     defer { ReadingFolderView.cancelDelay = previous }
-    let host = NSHostingView(rootView: ReadingFolderView(store: store).frame(width: 400, height: 300))
+    let host = NSHostingView(rootView: ReadingFolderView(store: store).observingParts(of: store).frame(width: 400, height: 300))
     let window = QuietWindow(size: NSSize(width: 400, height: 300))
     window.contentView = host
     window.orderInOffscreen()
@@ -660,7 +660,7 @@ final class FolderOpeningTests: XCTestCase {
     let store = await store(try catalog(tracking: true))
     let id = try await rememberIcons(store, root: root)
     await store.openRecent(id)
-    try await waitFor("the scan") { store.libraryScan.phase == .finished }
+    try await waitFor("the scan") { store.scans.libraryScan.phase == .finished }
     let log = try OSLogStore(scope: .currentProcessIdentifier)
     let entries = try log.getEntries(at: log.position(date: started),
                                      matching: NSPredicate(format: "subsystem == %@",
@@ -711,7 +711,7 @@ final class FolderOpeningTests: XCTestCase {
     let id = try await rememberIcons(scanning, root: root)
     await scanning.openRecent(id)
     try await gate.waitFor(root.lastPathComponent)
-    XCTAssertTrue(scanning.isScanningSubfolders)
+    XCTAssertTrue(scanning.scans.isScanningSubfolders)
     try await record(scanning, container: container, "scanning")
     await gate.release(root.lastPathComponent)
     await scanning.shutdown()
@@ -720,8 +720,8 @@ final class FolderOpeningTests: XCTestCase {
     let walked = await store(container)
     try await walked.previews.updatePreferences { $0.layouts[id.uuidString] = .contactSheet }
     await walked.openRecent(id)
-    try await waitFor("the scan") { walked.libraryScan.phase == .finished }
-    XCTAssertNotNil(walked.subfolderScanIssue)
+    try await waitFor("the scan") { walked.scans.libraryScan.phase == .finished }
+    XCTAssertNotNil(walked.scans.subfolderScanIssue)
     try await record(walked, container: container, "skipped-notice")
     await walked.shutdown()
 
@@ -771,8 +771,8 @@ final class FolderOpeningTests: XCTestCase {
     let store = await store(container)
     let id = try await rememberIcons(store, root: root)
     await store.openRecent(id)
-    try await waitFor("the scan") { store.libraryScan.phase == .finished }
-    XCTAssertEqual(Set(store.folderBaselines.keys), ["", "A", "A/B", "Empty"])
+    try await waitFor("the scan") { store.scans.libraryScan.phase == .finished }
+    XCTAssertEqual(Set(store.scans.folderBaselines.keys), ["", "A", "A/B", "Empty"])
     let stored = try container.mainContext.fetch(FetchDescriptor<FolderBaselineRecord>()).filter { $0.rootID == id }
     XCTAssertEqual(Set(stored.map(\.folderPath)), ["", "A", "A/B", "Empty"])
   }

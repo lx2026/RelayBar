@@ -25,7 +25,8 @@ extension BuiltInKinds {
     /// another file, as it was before it had a viewer, and stays among the other files.
     public static let pdf = FileKindDefinition(
         id: "pdf", extensions: PreviewFileTypes.pdf, viewer: .pdf, fallback: .file, title: "PDF",
-        typeName: { _ in "PDF" }, words: { "\($0) file" }, symbol: "doc.richtext", listGlyph: "doc.richtext", group: .other)
+        typeName: { _ in "PDF" }, words: { "\($0) file" }, symbol: "doc.richtext", listGlyph: "doc.richtext", group: .other,
+        archivedWithCompanions: false)
     /// A PDF's pages in PDFKit: its outline and its own find. A host's PDF shows the glyph on its tile, since its
     /// first page would need the whole file (Task 118).
     public static let pdfViewer = FileViewerDefinition(

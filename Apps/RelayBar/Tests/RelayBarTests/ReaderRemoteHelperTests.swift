@@ -129,6 +129,37 @@ final class ReaderRemoteHelperTests: XCTestCase {
         XCTAssertNil(try move(root, action: "delete", members: [current]).error)
         for name in ["a.md", "a.css", "a.js", "a.jpg"] { XCTAssertTrue(FileManager.default.fileExists(atPath: root.appendingPathComponent(name).path)) }
     }
+    /// The helper's list of files Archive and Delete act on is the catalog's: the shipped one names what it named
+    /// before, and a kind declared only in this test is archived, restored and deleted by the helper built from a
+    /// catalog with it, standing alone as a document does, while the helper of the shipped catalog will not restore it.
+    func testTheHelperArchivesWhatTheKindsDeclare() throws {
+        func line(_ extensions: Set<String>) -> String {
+            "PRIMARIES = {" + extensions.sorted().map { "'.\($0)'" }.joined(separator: ", ") + "}"
+        }
+        let earlier = PreviewFileTypes.coreImages.union(PreviewFileTypes.video).union(KindAddition.shipped.flatMap(\.extensions))
+            .union(PreviewFileTypes.markdown).union(PreviewFileTypes.html)
+        XCTAssertTrue(ReaderRemoteHelper.script.contains(line(earlier)))
+        let kinds = KindCatalog(RelayBarComposition.plugins.catalog.definitions + [SampleArchivedKind.definition],
+                                additions: RelayBarComposition.plugins.catalog.additions)
+        let script = ReaderRemoteHelper.script(kinds: kinds)
+        XCTAssertTrue(script.contains(line(earlier.union([SampleArchivedKind.ext]))))
+
+        let root = try fixture(), name = "a." + SampleArchivedKind.ext
+        for file in [name, name + ".json"] { try Data("fixture".utf8).write(to: root.appendingPathComponent(file)) }
+        let members = try entries(root).filter { $0.name == name }
+        var archive = HostAssetInput(action: "archive", root: root.path); archive.members = members
+        let archived = try call(archive, script: script)
+        XCTAssertNil(archived.error)
+        XCTAssertEqual(members.count, 1)
+        var restore = HostAssetInput(action: "restore", root: root.path); restore.recordID = archived.recordID
+        XCTAssertNotNil(try call(restore).error, "the shipped helper does not take the kind as its own")
+        XCTAssertNil(try call(restore, script: script).error)
+        let back = try entries(root).filter { $0.name == name }
+        var delete = HostAssetInput(action: "delete", root: root.path); delete.members = back
+        XCTAssertNil(try call(delete, script: script).error)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: root.appendingPathComponent(name).path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: root.appendingPathComponent(name + ".json").path))
+    }
     func testRemoteSearchUsesSharedRankingFixtures() throws {
         for sample in SearchRuleFixture.allCases {
             let root = try fixture()

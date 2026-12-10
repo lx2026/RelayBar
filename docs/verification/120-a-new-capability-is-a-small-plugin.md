@@ -1831,6 +1831,724 @@ mobile app for the iOS Simulator: succeeded. Both `Tests/Golden/viewer-answers.j
 Not exercised in a running app: nothing was launched or installed. Remote folders appearing and going as Show remote
 folders is switched, "RelayBar is closing." on quit, and the Plugins window's wording are unproven on screen.
 
+## Item 8: the store in parts (steps 1 to 5)
+
+Branch `feat/store-parts`, from `merge/kernel-seam` (`abf0cea`).
+
+### The third seam review's findings (T1 to T6)
+
+- **T1, a shared listing limit emptied another window's folder** (`cca1507`). Each tree's shown listings are now held
+  for that tree (`RemoteListings.Folder.shown` by viewer, each with its own last use), and trimming evicts only what no
+  tree shows, or a tree's own least recently used folders past its limit; with n trees at most (n+1)×512 folders and
+  (2n+1)×20,000 files are kept. Covered by `ListingsAcrossTreesTests.testAnotherTreesWorkNeverEmptiesAFolderATreeShows`
+  and `testWithSeveralTreesTheListingsKeptStayBounded`; against the old `RemoteListings` the first failed (the other
+  window's `/a` was gone after 200 loads).
+- **T2, a file removed in one window stayed in another window's search, counts and Previous and Next** (`cca1507`).
+  A removal goes to every tree of the host (`RemoteListings.observe`, `RemoteFolderIndex.onRemoval`); the store takes
+  the files out of `photos` and the search results and moves the selection on, as after its own delete. A load asked
+  for before a removal hands its listing back without the file (`leavingOutRemovals`). Covered by
+  `testARemovalInOneTreeReachesEveryTreeOfTheHost`, `testALoadAskedBeforeARemovalHandsBackTheListingWithoutTheFile` and
+  `testAFileDeletedInOneWindowIsLeftOutOfAnotherWindowsGridSearchAndNavigation` (two stores over one host); against the
+  old code the second window's grid, counts, Next, Previous and search still had the file.
+- **T3, the fold test hung instead of failing** (`9b008ae`). The query runs in its own task and the test takes its
+  answer or nothing at a 120-second guard. With the fault put back (the fold on the index's actor) the test failed at
+  the guard ("the query was not answered while a document was folded") instead of hanging; without it, it passes in
+  0.16 s.
+- **T4, the queued-lane test could pass under its fault** (`9b008ae`). It now waits for the gate's own word that the
+  call is queued (`RemoteCallGate.waitUntilQueued`) before moving the clock, and fails rather than waits when the
+  timer count is wrong. With the fault put back (the timer started before queuing) it failed with "The queued
+  listing's time was counted: 3 timers".
+- **T5, a delete refused because every connection was in use read as "not deleted"** (`08000f9`). The refusal before
+  anything is sent is passed through as `connectionsInUse`, and the broker turns it into "Remote viewer is busy. Retry
+  shortly.", the words read at `8e6d4d5` before the session kept a master per host. Covered by
+  `NoPythonHostTests.testADeleteWithNoConnectionToSpareIsRefusedAsBusyBeforeAnythingIsSent` and the both-masters-held
+  case of `RemoteFilesTests`.
+- **T6, could "Connecting…" stay forever?** Yes, traced: `ensureStarted` waits on `runtime.settled()`, and a feature
+  whose load never returns while it is wanted keeps the runtime busy, as a wanted load is never made stuck. `625b60b`
+  bounds the wait at 20 seconds; past it the state is the unavailable message and the call fails. Covered by
+  `RemoteLinkConnectTests` (a start that never returns, a feature that never lands, a start that fails).
+
+### The parts
+
+Each part is an `ObservableObject` under `Apps/RelayBar/Sources/ReaderKit/Store/`, attached by the store at the end of
+its `init` (`LibraryStore+Parts.swift`), its change notice sent on as the store's. It reaches the window through a
+protocol the store conforms to and other parts through protocols they conform to, all held weakly; work it runs on
+the window's scope holds the store while it runs, as before.
+
+| Part (lines) | Owns | Needs of the window | Needs of other parts |
+|---|---|---|---|
+| `Transfers` (484) | `transfer`, `transferID`, `transferTask`, `transferRetry`, `panels`, `revealInFinder`, `isExporting`; `canExport`, `canExport(_:)`, `transferFolder`, `canUpload`, `canDownloadFolder`, `canDownloadFolder(at:)`, `uploadFile`, `upload`, `downloadFolder`, `exportRemote`, `exportFile`, `exportSelected`, `export(_:to:)`, `cancelTransfer`, `retryTransfer`, `dismissTransfer`, `stop`; the types `FileTransfer` and `ReaderPanels` | whether it may act, where the library is and what is selected, to list a folder again and select the uploaded file, notices and errors (`TransfersContext`) | the shared busy state, held while a copy runs (`FileMutations` as `FileOperationState`); whether the folder on show is being read (`LibraryScans` as `ScanActivity`) |
+| `FileMutations` (409) | `isFileOperation`, `operationProgress`, `operationTotal`, `operationTitle`, `fileActionFailures`, `fileActionSummary`, `pendingDeletion`, `deletionHidden`, `remoteDeletionDelay`, `deletionClock`, `announce`; `canDelete`, `canDelete(_:)`, `canArchive`, `deleteTitle`, `deleteHelp`, `groupedActionHelp`, `canUndoTrash`, `undoTitle`, `undoCount`, `deleteSelected`, `deleteSelection`, `deleteFile`, `archiveSelected`, `archiveSelection`, `remoteAction` (both), the remote Delete's wait and Undo, `undoTrash`, `restoreLastTrash`, `cancelFileOperation` | the selection and library, to take removed files out of `photos` and move the selection on, the folder tree, notices (`FileMutationsContext`) | an export to wait for and a failed strip to clear (`Transfers` as `TransferActivity`); removed files out of the results (`LibrarySearchState` as `SearchRemoval`); the read on show, ending and restarting the Subfolders scan, opened times (`LibraryScans` as `ScanControl`) |
+| `LibrarySearchState` (358) | `search`, `searchText`, `searchProvider`, `searchResultsCache`, `shownResultRevision`, `searchTextSources`, `resultToken`, `openedSearchResult`, `searchFocusRequests`, `searchResultsFocusRequests`, `hostNames`, `namesRevision`, `namesIssue`, `fetchingNames`, `namesRefresh`, `namesRequest`; `searchQuery`, `isSearching`, `isSearchAvailable`, `searchResults`, `searchResultCount`, `searchRevealRequest`, `searchSummary`, `searchRootLabel`, `searchMarks`, `setSearchQuery`, `clearSearch`, `focusSearch`, `focusSearchResults`, `openSearchResult`, `searchFiles`, `searchSourcesChanged`, `endSearchForNewLibrary`, `dropFromSearch`, `invalidateQuickNames`, `prepareQuickOpen`, `maintainQuickIndex` | the library and its files, the filters and pins the results pass through, to open a result's file (`LibrarySearchContext`) | the busy state and what a remote Delete hides (`FileMutations` as `DeletionVisibility`); the whole-library scan, its index and progress (`LibraryScans` as `SearchScans`) |
+| `LibraryScans` (662) | `localIncludesSubfolders`, `remoteIncludesSubfolders`, `isScanningSubfolders`, `scannedFolderCount`, `subfolderScanIssue`, `libraryScan`, `scanIndex`, `isScanning`, `scanGeneration`, `remoteTask`, the local scan's task, token, inbox, stale and loose folders, limits and timings, the remote scan's task and generation, `scanAttempts`, `wholeScanRootID`, `pendingScanRefresh`, `scanRefreshTask`, `folderBaselines`, `openedTimes`, `tracksChanges`; `includesSubfolders`, `endScan`, `requestLibraryScan`, `scanIfNeeded`, `setIncludesSubfolders`, `stopSubfolderScan`, `cancelRemoteScan`, `startRemoteScan`, `endLocalScan`, `endScanForFileChange`, `scanFoldersChanged`, `isChanged`, `loadChangeState`, `recordListing`, `recordRemoteBaselines`, `holdOpened`, `forgetOpened` | the library and folder on show, its trees, to add a batch to `photos` and keep the selection valid, to mark a library unavailable (`LibraryScansContext`) | the busy state (`FileMutations` as `FileOperationState`); whether a search is active, and to tell it the files changed (`LibrarySearchState` as `ScanSearch`) |
+
+Where the code and §7.2's table differ:
+
+- **Added beyond the table.** `Transfers`: both `canExport`s, `exportFile`, `exportSelected` and the two types.
+  `FileMutations`: the remote Delete's wait (`deletionHidden`, `remoteDeletionDelay`, `deletionClock`), `announce`,
+  and the enabled states and titles of the commands. `LibrarySearchState`: `searchTextSources`, `shownResultRevision`,
+  `isSearchAvailable`, `searchRevealRequest`, `searchSummary`, `searchRootLabel`, `searchMarks`. `LibraryScans`:
+  `scanAttempts`, `wholeScanRootID`, the scan-refresh state and the change tracking (`loadChangeState` to
+  `forgetOpened`).
+- **Kept in the store, against the table, as the window's own work.** `reconcileRemoval` and `removedElsewhere`
+  (they move the selection); `openSearchFile` (it opens any file in its folder for Quick Open, the start page, links
+  and results; the part gives it `beginOpening` and `isOpening`); `quickOpenStatus` and `quickOpenRows` (the palette's
+  rows, which read the part); `localTreeSubscription` and `remoteTreeSubscription` (they pass a tree's changes to the
+  views; §7.3 step 7 replaces them with `folderIndex`); `refresh`, `refreshLocal`, `reloadAfterFileChange`,
+  `reloadArchive` and `loadRemoteArchive` (they open the location again through its tree); `appendScanFiles` (the
+  store's list caches); the hosts' methods that were in `LibraryStore+Transfers.swift` (now `LibraryStore+Hosts.swift`).
+- **Renamed.** The search's state value, which had the name the table gives the part, is `LibrarySearchStatus`.
+- **What the store asks a part to do.** It calls named methods rather than setting a part's state: `transfers.stop`,
+  `searchState.invalidateResults`, `beginOpening`, `isOpening`, `finishPreparation`, and on `scans`
+  `forgetLibraryScan`, `forgetLocalScanForHost`, `clearSubfolderProgress`, `forgetChangeState`, `markOpened`,
+  `resetRemoteIncludesSubfolders`, `setReading`, `trackRemoteRead`, `noteLooseFolder`, `folderListed`,
+  `applyLocalIncludesSubfolders`, `cancelReads`, `joinRemoteRead`, `joinRemoteScan`.
+
+`FolderIndex` (step 1, `13800d2`, `Services/FolderIndex.swift`, 98 lines): both trees conform; `place`
+(`LibraryPlace`), `capabilities` (`FolderIndexCapabilities`: Trash or Delete after a delay, copies through the host,
+scanning on this Mac, watching for changes), `rootFolder`, `revision`, `changes`, `expandedFolders`, `loadingFolders`,
+`error(at:)`, `setExpanded`, `reveal`, `cachedFiles(at:)`, `list(_:force:)`, `reviewLibrary`, `limitedHost`, `stop`,
+`shutdown`. `store.folderIndex` is the open library's tree, so each `isRemote` branch can ask it instead (step 7).
+Covered by `FolderIndexTests`.
+
+### No forwarding
+
+The views, menus, `InterfaceCheckDriver`, the Settings window and the tests use the parts directly; no member of
+`LibraryStore` only forwards to a part. `StoreForwardingTests.testTheStoreDeclaresNoMemberThatOnlyForwardsToAPart`
+reads every `LibraryStore*.swift` file and fails on a computed property, a get-and-set pair or a method whose whole
+body reads, sets or calls one part's member; its own tests check that it finds each shape and leaves a member that does
+more. With `public var isExporting: Bool { transfers.isExporting }` and `public func deleteSelected() {
+mutations.deleteSelected() }` put back in the store, it failed and named both.
+
+### Lines
+
+`LibraryStore*.swift`, counted with `wc -l` from the files at `abf0cea` and now:
+
+| | Before | After |
+|---|---|---|
+| `LibraryStore.swift` | 2,071 | 1,699 |
+| `+Back` | 231 | 173 |
+| `+RowActions` | 419 | 133 |
+| `+Scans` | 430 | 93 |
+| `+Search` | 119 | 47 |
+| `+Transfers` / `+Hosts` | 399 | 74 |
+| `+Window` | 45 | 45 |
+| `+Parts` | | 25 |
+| Total | 3,714 | 2,289 |
+
+The four parts add 1,913 lines and `FolderIndex.swift` 98: 488 more than before in all, the context protocols, their
+comments and the named methods above.
+
+### What stays in the store, for the viewer-stage builder
+
+- **Viewer stage:** `showsDocumentInfo`, `showsDocumentOutline`, `showsMediaInfo`, `infoFlag`, `showsInfo`,
+  `toggleInfo`, `documentRevision`, `selectionMissing`, `missingPreview`, `originalPreview`, `isLoadingOriginal`,
+  `originalTask`, `metadata`, `metadataTask`, `metadataGeneration`, `metadataReaderChanged`, `playback`,
+  `playbackReady`, `preview(_:)`, `prepareSelection`, `loadMetadata`, `noteDisplayed`, `loadOriginal`,
+  `togglePlayback`, `cancelVideoFetch`, `exceedsViewingLimit`, `hasNoPreview`, `hasNoPreviewOnceShown`,
+  `decidedOnceShown`, `exportIfNoPreview`, `documentRenderer`, `documentLocation`, `documentPath`,
+  `setShowsDocumentSource`, `openDocumentLink`, `refuseLink`, `findsText`, `revealFind`, `showsSearchableDocument`,
+  `canOpenSelectedInDefaultApp`, `openSelectedInDefaultApp`, `showMissingFile`.
+- **Workspace:** the library and its place (`photos`, `rootFolder`, `rootURL`, `rootName`, `activeRootID`,
+  `rootUnavailable`, `localFolders`, `remoteFolders`, `folderIndex`, `remoteSource`, `remotePath`, `remoteError`,
+  `isRemote`, `isLimitedHost`, `hasRemoteAuthority`), opening and closing (`openRoot`, `openRecent`, `activate`,
+  `openRemote`, `openRemotePath`, `addPath`, `openPrepared`, `closeLibrary`, `makeUnavailable`,
+  `resetRemoteSession`, `remoteWasWithdrawn`, `refresh`, `refreshLocal`, `reloadAfterFileChange`, `reloadArchive`,
+  `loadRemoteArchive`, `installDirectory`, `installLocalTree`, `appendScanFiles`, `removedElsewhere`), selection and
+  navigation (`selectionID`, `batchSelection`, `isSelecting`, `selectedFolderPath`, `revealedFolder`,
+  `folderIsSelected`, `select`, `selectFile`, `selectFolder`, `showFile`, `navigate`, `updateGridSelection`,
+  `ensureValidSelection`, `clearSelection`, `reconcileRemoval`, `openSearchFile`, `openCompanion`, `inspect`,
+  `openViewer`, `escape`), the lists and filters (`visiblePhotos`, `folderPhotos`, `listed`, `filter`,
+  `fileTypeFilter`, `showsSidecarFiles`, `favorites`, `kindCounts`, `folderFileCount` and their caches, `scopeChanged`,
+  `displayed`, `activeAdditions`), modes and layout (`viewMode`, `isFocusMode`, `thumbnailWidth`,
+  `showsFolderOutline`, `gridScrollPositions`, full screen and focus), the start page, Quick Open and Add Path
+  (`showsOpenChooser`, `startPageCoversLibrary`, `remoteLocations`, `remoteHosts`, `removableHosts`,
+  `recentFolders`, `quickOpenRows`, `quickOpenStatus`, the hosts' methods), Back (`+Back.swift`), the window
+  (`+Window.swift`, `isWindowShown`, `shutdown`), notices (`notice`, `showNotice`, `performNoticeAction`,
+  `dismissNotice`), preferences and the feature observations, and the four parts.
+
+How the next two would be cut: `ViewerStage` takes the viewer list above with §3 step 2 and reaches the workspace for
+the selection (`selectedPhoto`, `selectionID`, `viewMode`) through a context as the four parts do; `selectionMissing`
+and `missingPreview` are written by `installDirectory` and `validateSourceAvailability`, which then call named methods
+on it. `LibraryWorkspace` is what remains, with the parts held by a store that only builds and wires them; the open
+paths (`activate`, `openRemote`) are its largest methods and step 7's `folderIndex` replaces their `isRemote`
+branches.
+
+### Observation
+
+`StoreObservationTests` counts the change notices a view of the store receives for thirteen actions (select, the kind
+filter, clearing filters, select mode, search, focusing the search, clearing it, Subfolders on and off on a host,
+Delete, Undo, an upload that fails, Dismiss). The counts were recorded by the same test against the store before the
+split (at `625b60b`, three runs, identical) and are equal after it.
+
+### Checks
+
+- `./scripts/test.sh all` exits 0 with warnings as errors: ReaderKit 561 tests (17 skipped), RelayBar 449 (38
+  skipped), the mobile app's Swift Testing run 154 tests with its one known issue (`TestPluginMountTests`), every other
+  package and the 22 script tests with no failure.
+- `./scripts/test.sh parity` exits 0: 2 definitions, 36/36 fixture cases, 0 rows to fix.
+- Both golden `viewer-answers.jsonl` files are byte-identical to `8e6d4d5`.
+- The RelayBar Release build (`generic/platform=macOS`, no signing) and the mobile app's iOS Simulator build succeed.
+- `git diff --check abf0cea` is clean.
+- Nothing was launched: the parts were not exercised in a running app on screen.
+
+## Item 8: review fixes
+
+Branch `feat/store-parts-2`, from `feat/store-parts` (`c4e7597`). The store review's rulings H1 to H9, in the order
+it set: H1 and H2 with their failing tests first, then H9, H8, H3, H4, H7, H5 and H6.
+
+### H1 to H9
+
+- **H1, a file removed in another window came back through a running Subfolders scan** (`487eb13`). The scan kept
+  its own list and each snapshot replaced the window's files. Every list of a host's files a person can see or pick
+  from is now read through one rule, `RemoteListings.leavingOutRemovals`, which leaves out a file removed after the
+  listing it came from was asked for: the window's files, a scan's snapshots, search results and Quick Open's names.
+  `RemovalsAcrossWindowsTests.testAFileRemovedInAnotherWindowDoesNotComeBackThroughARunningSubfoldersScan`, written
+  first, failed against the old code (B's grid held `x.md`, its count was 4, search, Quick Open and Previous and Next
+  had it) and passes; `testAFileCreatedAgainAtARemovedPathShowsOnceAListingAfterTheRemovalBringsIt`,
+  `testAScanDropsARemovedFileItHeldEvenAfterTheRemovalIsForgotten` and
+  `testTheRuleComparesWhenEachListingWasAskedForWithWhenTheFileWasRemoved` cover the other readers.
+- **H2, and through Quick Open** (`487eb13`). The cached host names are read through the same rule, by when the host
+  named them. `testQuickOpenInAnotherWindowNoLongerOffersAFileRemovedThere`, written first, failed against the old
+  code and passes.
+- **H3, the parts were one object in five files** (`647f954`). One busy state, `FileWork`, held by all four parts;
+  parts report what happened (`filesRemoved`, `selectAfterChange`, `scanListed`, `subfoldersTurnedOff`, `scanFound`,
+  `scanSkippedFolders`, `scanBuiltTree`, `showError`) and the store changes its own state; LibraryScans has no link to
+  search (the search tells it when a search starts or ends, and it publishes `finishedLibraryScans`); named
+  operations replace the store's reach into internals (`offersUndo(on:)`, `cancelRemoteRead`, `endScanForClosing`,
+  `isSearchActive`, `filesChanged`, `searchAgain`, `restartSearch`, `endSearch`, `foundFiles`, `prepareForSearch`);
+  Quick Open's rows are in LibrarySearchState; no `context!`. Kept in the store, one reason each: `reconcileRemoval`
+  moves the window's selection; `removedElsewhere` takes files out of the window's own list and selection;
+  `openSearchFile` opens any file of the library, for Quick Open, the start page, links and results alike;
+  `appendScanFiles` keeps the window's list caches; the hosts' methods serve the start page and Add Path, not a part.
+  A fault was fixed that this piece's own first round had brought in, not one found in `8e6d4d5` (it was not there):
+  a remote Delete or Archive of one file dropped every other file's
+  opened time (`trackingKeys` read the window's files instead of the files it was given); covered by
+  `ReviewAidsTests.testDeletingOrArchivingOneFileLeavesTheOtherFilesOpenedTimes`. `PartsAloneTests` (`f061608`)
+  builds each part alone against a fake context and fakes of its links: what it answers with nothing selected, that
+  it tells its links (the search tells the scans, an operation beginning dismisses a failed transfer, a file
+  operation holds the search back), that no panel or Finder is asked for, and that a call after the window is gone
+  does nothing.
+- **H4, `FolderIndex` hid nothing** (`88cfe3c`, `76794d7`, `9ac43d0`, `780b9cd`). The index gained what a caller
+  asks of a place (`contains`, `isTopOfDisk`, `childFolders(at:)`, `rootLabel`, `searchListings`, `listedFolderNames`,
+  `foldersListed(since:)`, `filesRemoved`; capabilities `changesThroughHost` and `readsThroughHost`), and each part
+  was moved onto it, one commit per part with the full suite run. `PartBoundaryTests` fails on `isRemote`,
+  `remoteFolders`, `localFolders` or either tree's type in a part or in Quick Open's part extension, with self-tests.
+- **H5, views observed only the store** (`3dabda5`). See Observation below.
+- **H6, the forwarding check read only `Store/LibraryStore*.swift`** (`db26401`). It now reads the class and every
+  `extension LibraryStore` in every source file, and catches subscripts, calls and subscripts inside a chain, and a
+  forward changed only by `!`, `?? literal`, `== literal` or `!= literal`; its self-tests check each shape and that a
+  member doing more is left alone. It finds no forward in the sources.
+- **H7, per-kind code in a part** (`5cfb5d3`). `FileKindDefinition.assetNoun` (in the shared catalog) says which
+  kinds Archive and Delete act on and what to call them; RelayBar's image, video, Markdown and HTML kinds declare
+  it. FileMutations asks the catalog instead of `AssetCompanionNames.isPrimary`, and builds both help sentences from
+  it. `AssetNounTests` checks, over every extension of both catalogs, that the catalog answers as `isPrimary` did,
+  and that the nouns are "image or video" and "images, videos, Markdown and HTML"; `FolderBrowsingTests` checks the
+  sentence word for word. `PartBoundaryTests` fails on a kind's name in a part, with self-tests.
+- **H8, "Connecting…" was cut off at 20 seconds** (`466f45f`). The wait ends when the start has ended and the
+  runtime has settled, or when the session arrives; only a start that stops moving (no feature status change for 20
+  seconds) or fails ends it early. A session that arrives after "Remote folders are unavailable." loads what was
+  waiting for it with no Retry (`LibraryStore.sessionArrived`). `RemoteLinkConnectTests`, on a hand-moved clock:
+  `testASlowStartKeepsConnectingUntilTheSessionArrives`, `testAnotherFeatureStillLoadingNeverFailsASessionThatArrived`,
+  `testASessionArrivingAfterTheUnavailableMessageLoadsTheFoldersWithoutRetry`, and the three earlier faults.
+- **H9, past 20,000 removals other trees' listings were dropped** (`703e2df`). A forgotten removal is written into
+  every listing of its folder kept from before it, and a load asked before it and still on its way leaves the file
+  out when it lands; no tree's folder is let go. While fixing it, a load was found that kept a removed file because
+  its exclusions were released before it read them; the listing is now read first.
+  `ListingsAcrossTreesTests.testForgettingTheOldestRemovalNeverLetsGoOfWhatAnotherTreeShows` failed against the old
+  code (four failures) and passes.
+
+A flaky test was root-caused on the way: `RemoteCallGateTests.testATransferHasNoDeadline` read the host double's
+record in the moment between its counter going up and the record being written; it now waits for the record
+(`374e8bf`).
+
+### Dependency graph
+
+```
+LibraryStore ──> Transfers, FileMutations, LibrarySearchState, LibraryScans, FileWork
+FileMutations ──> Transfers (ExportActivity), LibraryScans (ScanControl), FileWork
+Transfers ──> LibraryScans (ScanActivity), FileWork
+LibrarySearchState ──> FileMutations (DeletionVisibility), LibraryScans (SearchScans), FileWork
+LibraryScans ──> FileWork
+each part ──> its context protocol, which LibraryStore conforms to
+```
+
+No cycle among the parts; a part reaches the store only through its context, weakly, and writes neither the store's
+state nor another part's.
+
+### Context sizes
+
+Members of each context protocol, counted from the source:
+
+| Context | Before H3 (`466f45f`) | After |
+|---|---|---|
+| `TransfersContext` | 27 | 25 |
+| `FileMutationsContext` | 34 | 30 |
+| `LibraryScansContext` | 22 | 23 |
+| `LibrarySearchContext` | 20 | 19 |
+
+The side-specific members (`isRemote`, `remoteFolders`, `localFolders`, `remoteSource`, `remotePath`,
+`hasRemoteAuthority`, `isLimitedHost`) left every context for `folderIndex`, `libraryIsReachable` and
+`folderOnShow`; the reports added under H3 (`filesRemoved`, `scanFound` and the others) took their place. The
+scans' context grew by one for that reason. The review counted 28 for `TransfersContext`; this count, by `var`, `func`
+and `subscript` lines, finds 27.
+
+### H4 reference counts
+
+`isRemote`, `remoteFolders` and `localFolders`, comments left out:
+
+| | Before (`466f45f`) | After |
+|---|---|---|
+| `Transfers` | 12 | 0 |
+| `FileMutations` | 19 | 0 |
+| `LibraryScans` | 16 | 0 |
+| `LibrarySearchState` | 18 | 0 |
+| Quick Open's part extension | 8 | 0 |
+
+The store's own files keep 112 (87 in `LibraryStore.swift`), for the workspace and viewer stage still to be cut.
+Two worked examples:
+
+- `Transfers.canExport` read `(!host.isRemote || (host.hasRemoteAuthority && host.previews.files.canRemoteTransfer))`;
+  it reads `(!throughHost || (host.libraryIsReachable && host.previews.files.canRemoteTransfer))`, where `throughHost`
+  is `folderIndex?.capabilities.transfersThroughHost`.
+- `FileMutations.canDelete` read `host.isRemote ? host.previews.files.canRemoteDelete : host.previews.files.canTrash`
+  and `deleteTitle` `context?.isRemote == true ? "Delete" : "Move to Trash"`; both now ask `deletesAfterDelay`,
+  `capabilities.deletion == .permanentAfterDelay`.
+
+A remote library whose tree could not be made has no index, and the parts then treat it as a library on this Mac.
+The store does not open a remote library without its tree, so no path reaches that state; it is recorded, not
+exercised.
+
+### Kind questions still in the store
+
+`infoFlag(for:)` (`LibraryStore.swift`, Markdown, page, PDF, image and video), `findsText(in:)` and
+`refreshReloadsPage` (page and PDF against image and video), `exceedsViewingLimit` (`+Hosts`, video, page, PDF,
+image) and `hasNoPreview` (`+RowActions`, PDF). All belong to the viewer stage (§7.3 step 6), not to a part.
+
+### Observation
+
+Each view that reads a part observes it (`3dabda5`). The root view holds the parts it reads and hands all five to the
+views below as environment objects (`observingParts(of:)`), again on each split column, on the Add Path sheet and on
+Quick Open; 35 view types declare the parts they read, and Settings' busy row observes `FileWork` itself. Then the
+forwarding of the parts' notices to the store was removed.
+
+- `ViewObservationTests` works out from the sources what every member of the store and of each part reads, through
+  the members it calls, and fails for a view (a representable's coordinator counted with it) that reads a part it does
+  not observe; the menus, the key monitor, the interface check and the shutdown read on demand and are exempt. Its
+  self-tests check a direct read, a read through a member, handing a part on (not a read), nested types and
+  extensions. Most library views need four or five parts, because members such as `selectedPhoto` and
+  `visiblePhotos` read the search's results and Delete's wait.
+- `StoreObservationTests` now records which of the store and the parts notify for each of the thirteen actions:
+  the part that owns the changed state must, and each part whose state the action leaves alone must not; Dismiss on a
+  failed transfer notifies `Transfers` and not the store. It waits for the scans' own word that a scan ended, so the
+  timing-dependent count (`subfolders: 20`) is gone.
+- `PartPictureTests` pictures the window (1180 × 640, off screen, light) before and after a Subfolders scan under way,
+  a search's results, a Delete's notice and an upload part way, waiting with a 30-second guard for the picture to
+  change after the part's state did. The same test, with the store-level names, ran at `abf0cea`. All eight pairs are
+  identical pixel for pixel. What they show: the scan pair, the tree's root row gaining its spinner; the search pair,
+  the field reading "notes" and "1 result" over an empty list (the same at `abf0cea`: the results table is not drawn
+  into the picture), the counter "– of 1"; the delete pair, `b.md` gone from the tree, `c.md` selected, "2 of 4" and
+  the notice "Deleting b.md… Undo"; the transfer pair, the strip "Uploading report.pdf 43% · 1.4 MB of 3.2 MB" with
+  Cancel, the commands greyed while it runs.
+
+### Lines
+
+Production Swift, lines that are neither blank nor only a comment:
+
+| | `8e6d4d5` | `c4e7597` (before) | After |
+|---|---|---|---|
+| `Apps/RelayBar/Sources` | 31,093 | 32,073 | 32,481 |
+| of which `ReaderKit/Store` | 3,214 | 3,556 | 3,685 |
+| of which `ReaderViews` | 5,613 | 5,613 | 5,766 |
+| `Packages/AppComposition/Sources` | 12,047 | 13,542 | 13,549 |
+
+The review fixes add 408 lines to RelayBar: the reports and named operations (H3), the index's answers (H4), the
+removal rule (H1, H2, H9), the connect wait (H8) and the views' part declarations (H5).
+
+### What remains in `LibraryStore`
+
+Unchanged from the list above (viewer stage and workspace), without `quickOpenRows` and `quickOpenStatus`, which are
+the search part's now. §7.3 steps 6 to 8 are not part of this item.
+
+### Public operations changed
+
+`store.mutations.isFileOperation` is `store.fileWork.isFileOperation`; `store.quickOpenRows` and
+`store.quickOpenStatus` are `store.searchState.quickOpenRows` and `quickOpenStatus`; `ReaderRemoteLink.connectWait` is
+`connectSleep`; `FolderIndex` and `FolderIndexCapabilities` gained the members listed under H4 and `QuickName` is
+public; `ReaderRemoteLibrary.scan` takes `any FolderIndex`; `FileKindDefinition` gained `assetNoun`; the views gained
+`observingParts(of:)`.
+
+### Checks
+
+- `./scripts/test.sh all`, three runs with warnings as errors, each exit 0: ReaderKit 588 tests (17 skipped), RelayBar
+  449 (38 skipped), the mobile app's Swift Testing run 154 tests, every other package and the 48 script tests with no
+  failure. Each app has its one expected failure, the test-only plugin's viewer (`TestPluginMountTests`).
+- `./scripts/test.sh parity` exits 0: 2 definitions, 36/36 fixture cases, 62 ledger rows, 0 to fix.
+- Both golden `viewer-answers.jsonl` files are byte-identical to `8e6d4d5`.
+- The plugin-name scans (shared and Mac) and the plugin-choice scan pass; no allowance was added.
+- No saved format changed (no Codable type, defaults key or model); the tests that read files as build 44 wrote them
+  (`BuiltInKindsTests`, `RemotePreviewTests`, the mobile app's) pass in every run.
+- The RelayBar Release build (`generic/platform=macOS`, no signing) and the mobile app's iOS Simulator build succeed.
+- `git diff --check c4e7597` is clean.
+- No test waits on the clock except a long guard; the picture tests ran off screen (`QuietWindow` at x < −50,000,
+  never key). Nothing was launched: no change was exercised in a running app on screen, so what a person sees is shown
+  only by the off-screen pictures.
+
+## Item 8: second round of review fixes for the store
+
+Branch `feat/store-parts-3`, from `feat/store-parts-2` (`b5a30cb`). The second store review's rulings N1 to N11.
+"Before" data comes from `8e6d4d5`'s own code, run in a separate checkout with only test instrumentation added.
+
+### N1 to N11
+
+- **N10, live panels in a test process** (`d9a3a3c`). Found: `ReaderPanels.live`, `revealInFinder`, the store's
+  folder panel and opening in another app called AppKit directly. Changed: each now asks `ScreenEffectRefusals.allows`
+  first, which refuses in a test process. The file defining it, `TestProcess.swift`, is a byte-identical copy of the
+  one on `feat/file-actions-4`, so the two branches join to one seam rather than two. Exporting a file on this Mac now
+  asks through the copies' panels (`chooseExportFile`, `chooseExportFolder`, `confirmExportReplacement`). Test:
+  `StorePanelsRefusalTests`.
+- **N11, selection and row order after an action** (`0dc1409`). Found: neither had been recorded from `8e6d4d5`.
+  Changed: `StoreBehaviourRecordTests` records what a person sees after Move to Trash, Delete, Archive, Restore and
+  Undo Trash. It covers this Mac and a host; the first, a middle and the last row; Subfolders off and on; and a second
+  window. It records the notice, the rows in order, the selection and the second window's rows. The golden file
+  `Tests/Golden/store-behaviour.txt` was written by the same test run against `8e6d4d5`, and the branch is held to it.
+- **N1, capabilities that meant "local or host"** (`9cedf61`). `FolderIndexCapabilities` is deleted. A folder index
+  now hands out `LibraryServices`: removal, archiving, copying in and out, export, the library walk, the folder walk
+  and reading. A part asks for the service and uses what it gets. Where a service is absent, the command is
+  unavailable. With no index, a part does nothing, and no default stands for this Mac. Each part's Trash path and host
+  path became one call on the service. Four facts remain, each listed in `PartBoundaryTests.facts` with the reason it
+  stands on its own:
+  - `isFinal`: a library on this Mac whose Trash is off could have it.
+  - `showsTransfer`: a network volume could have it.
+  - `readsAcrossConnection`
+  - `marksUnavailableWhenUnreadable`
+
+  The scan now also fails a part that reads another part's service or an unlisted fact, and it has self-tests for
+  each form.
+- **N2, parts that could not run alone** (`9cedf61`). No context hands over `previews` (the reader's runtime) or a
+  store command any more. Parts report what happened (`filesRemoved`, `foldersChanged`, `folderRelisted`,
+  `libraryUnreadable` and the others), and the store applies it. `PartsAloneTests` runs each part with a fake index and
+  no store or runtime:
+  - a final Delete of two files that waits with Undo, then removes both and reports their ids, with "2 deleted" and
+    `FileWork` busy then idle
+  - a removal that can be put back
+  - an archive
+  - upload and download through the strip with faked panels, progress and Cancel
+  - a Subfolders walk whose listing is reported and which a removal ends
+  - search and Quick Open leaving out a removed file
+- **N8, `$photos` publishing a removed file** (`9cedf61`). The list is now read through the removal rule before it is
+  assigned, not in `didSet`, so no subscriber sees a removed file. Test:
+  `DeleteAndNavigationTests.testAListIsReadThroughTheRemovalRuleBeforeItIsPublished`.
+- **N3, a slow start cut off by a clock** (`75e0561`). The 20-second stall count is gone. "Connecting…" ends in only
+  three ways:
+  - the session has arrived and every feature that uses it has landed
+  - the start fails, with its error
+  - the start has ended with no session and nothing loading
+
+  A feature that begins loading more than three times in one wait (`connectRestarts`) fails the start. What bounds
+  each start load:
+  - Every feature of the reader's start sets up synchronously, waiting on nothing outside the Mac.
+    `RemoteSessionFeature` makes its client from the contracts it is given.
+  - An optional need is waited for at most the runtime's `optionalWait`, 2 seconds.
+  - RelayBar's side opens no SSH connection to offer the session. The first SSH connection, a key that needs a touch
+    or a passphrase, and the helper's first answer all come with the first call after the session arrives. Each call
+    runs under `RemoteCallGate`: 75 seconds for a listing or the home folder, 180 seconds for any other call that
+    reaches a host. Each ends in its result or in "Remote request timed out. Retry when the host is available."
+  - The runtime's 20-second deadline applies only to cancellation.
+
+  Tests in `RemoteLinkConnectTests`, with a hand-moved clock:
+  - one load of 60 seconds with nothing else changing stays "Connecting…" and then loads
+  - a feature that keeps loading again ends after bounded tries
+  - an unrelated feature still loading does not hold back a session that arrived
+  - a session arriving after "Remote folders are unavailable." loads the folders without Retry
+  - a late session opens what each of two windows asked for, through `awaitingSession` and `openRemote`
+
+  Not done: a test of the late-arrival path through `refresh()`. `LibraryStore.sessionArrived` reaches `refresh()`
+  only when an open host library shows "Remote folders are unavailable." and nothing is awaiting the session.
+  `openRemote` sets `awaitingSession` whenever it leaves that error (`LibraryStore.swift:876`), and no test could
+  reach the branch another way. This is a reading of the code, not a proof that the branch is unreachable. The branch
+  is left as at `8e6d4d5`.
+- **N5, two sources for Archive and Delete** (`28c6ea0`). `FileKindDefinition` gains `archivedWithCompanions`, a
+  separate fact from the word shown (`assetNoun`). Images, videos, Markdown and HTML declare it, and three places read
+  it:
+  - the reader, through `KindCatalog.archivedWithCompanions(name:)`
+  - the broker, which is given the catalog of the mounted plugins (`RelayBarComposition.readerKinds`) and keeps no
+    list of its own
+  - the host helper, whose Python `PRIMARIES` is generated from `archivedExtensions`
+
+  `RelayRemoteClient` counts extra files by whether a kind scans them. Tests, each with a kind declared only in the
+  test:
+  - `AssetNounTests`: the reader offers the command for it.
+  - `RemoteFileBrokerTests.testTheBrokerActsOnTheFilesTheKindsDeclare`: the broker archives and deletes its file and
+    refuses one without the declaration.
+  - `ReaderRemoteHelperTests.testTheHelperArchivesWhatTheKindsDeclare`: runs the real script.
+
+  The allowance in the plugin-name scan moved from `ReaderRemoteHelper.script` to `RelayBarComposition.readerKinds`,
+  with the same count. Limits:
+  - The broker's grouping of companions (`companionGroups`) still finds owners by `AssetCompanionNames.isMedia`.
+  - The helper's `MEDIA` comes from the image kind and `PreviewFileTypes.video`.
+
+  So a plugin kind is archived and deleted on its own, without companions.
+- **N4, redraws** (`195ab8a`, `b3ae00f`, `b7c4260`). Views now observe only the parts whose published state they
+  draw:
+  - The root observes `searchState` and `mutations`.
+  - Thirteen views lost environment objects they did not read.
+  - Whether an export runs and whether the transfer strip is on show moved into `FileWork` (`isExporting`,
+    `showsTransfer`, published only on a change), so the reader column no longer observes `Transfers` and a progress
+    tick reaches only the strip. This is the chosen way for views to hear of a derived member.
+
+  `ViewObservationTests` counts a part as read only through what it publishes. A command that returns nothing draws
+  nothing, and a `didSet` body is not read. The test now also fails a view that observes a part it does not read.
+
+  Eleven main views each note their evaluations through `ViewEvaluations`. `RedrawCountTests` holds the counts to
+  `Tests/Golden/redraw-counts.txt`, recorded three times with `8e6d4d5`'s code (identical each time). It also changes
+  each part's state directly, with no store action, and checks that exactly the views on show that observe it redraw:
+  - `fileWork` or `scans`: FileTree, FileView, LibraryColumn, ReaderColumn
+  - `searchState`: those four and ReaderRootView
+  - `mutations`: those four, ReaderRootView and OperationStrip
+  - `transfers`: OperationStrip
+
+  `PartPictureTests` now draws an `NSHostingView` with no window, asserts that no visible window exists, and checks
+  that the search picture's results table has one row per result and that the row has ink.
+
+  "1 result" over an empty list is not something a person can meet. At `8e6d4d5` and now, the results table holds
+  the one row (`notes.md`, in `photos`), and a windowless picture at either commit draws it. The empty list came only
+  from picturing a window ordered in off screen before its own display pass. This is unproven in a running app. The
+  repository's other picture tests (about 105 sites) still order a `QuietWindow` in off screen.
+- **N9, ways round the scans** (`6e66463`, `177c122`). The scan's test file did not compile at `6e66463`; `177c122`
+  makes it compile and catches a forward joined to a literal inside brackets. Closed, each with a self-test:
+  - `let x = scans.a; return x`
+  - comparisons and joins with a literal (`> < >= <= || && + - * / %`, with brackets)
+  - a store property kept in step by a part's `sink` or `assign(to:)`
+  - an untyped alias of the store or a part (`let s = store`, followed until nothing new is found)
+  - a store or part handed in as a typed parameter
+  - a view outside the views' folders: every ReaderKit type that conforms to `View` or a representable is now read
+
+  Left as limits, forbidden in the reader specification:
+  - an untyped closure parameter given a store
+  - key paths and dynamic member lookup
+  - a forward through a helper function or a generic
+
+  The scans read text, not types.
+- **N6** (record only). The opened-times fault in Item 8's first round was brought in by that round
+  (`LibraryScans.trackingKeys` reading the window's files). It was not in `8e6d4d5`. The sentence above now says so.
+- **N7**: the list below.
+
+### Dependency graph
+
+```
+LibraryStore ──> Transfers, FileMutations, LibrarySearchState, LibraryScans, FileWork
+FileMutations ──> LibraryScans (ScanControl), FileWork
+Transfers ──> LibraryScans (ScanActivity), FileWork
+LibrarySearchState ──> FileMutations (DeletionVisibility), LibraryScans (SearchScans), FileWork
+LibraryScans ──> FileWork
+each part ──> its context protocol, which LibraryStore conforms to, and the services of the folder index it is given
+```
+
+`ExportActivity` is gone. FileMutations learns of a running export from `FileWork`.
+
+### Context members
+
+| Context | Before (`b5a30cb`) | After |
+|---|---|---|
+| `TransfersContext` | 25 | 23 |
+| `FileMutationsContext` | 30 | 29 |
+| `LibraryScansContext` | 23 | 22 |
+| `LibrarySearchContext` | 19 | 20 |
+
+Each context lost `previews`.
+
+- `TransfersContext` lost `rootURL` and `installDirectory`, and gained `folderRelisted`.
+- `FileMutationsContext` lost `rootURL`, `activeRootID`, `isSelecting`, `preview`, `updateGridSelection`,
+  `reconcileRemoval` and `reloadAfterFileChange`. It gained `kinds`, `trashUndo`, `removalShown`, `foldersChanged`,
+  `trashRestored`, `deletionUndone` and `playbackMustStop`.
+- `LibraryScansContext` lost `rootURL`, `record` and `makeUnavailable`, and gained `changeRecords`,
+  `saveIncludesSubfolders` and `libraryUnreadable`.
+- `LibrarySearchContext` lost `documentRenderer`, and gained `kinds`, `searchReadPriority` and `libraryMarksEnded`.
+
+Why each remaining member stays:
+
+- **`isClosing`, `presentation`** (all four): a part does nothing once the window is closing, and runs its work on
+  the window's scope.
+- **`folderIndex`, `libraryIsReachable`, `folderOnShow`, `activeRootID`, `rootUnavailable`, `rootName`**: where the
+  library is, whether it can be reached, and which folder is on show. A part acts on these.
+- **Selection and what is shown**: `selectedFolderPath`, `selectedPhoto`, `visibleSelectedPhoto`,
+  `hasAvailableSelection`, `selectionID`, `batchSelection`, `actionPhotos`, `visiblePhotos`, `photos`, `files`,
+  `filter`, `fileTypeFilter`, `favorites`, `activeAdditions`, `viewMode`, `canActOnRow`, `selectionMissing`,
+  `showsOpenChooser`, `notice`. These are the window's state, which the store owns. A part reads them to choose what
+  to act on and whether a command is available.
+- **Reports**: `folderRelisted`, `scopeChanged`, `filesRemoved`, `removalShown`, `selectAfterChange`,
+  `foldersChanged`, `trashRestored`, `deletionUndone`, `playbackMustStop`, `scanListed`, `subfoldersTurnedOff`,
+  `scanFound`, `scanSkippedFolders`, `scanBuiltTree`, `libraryUnreadable`, `searchResultsChanged`,
+  `libraryMarksEnded`. Each is how a part tells the store what happened without writing the store's state.
+- **Asking the store to show or open something**: `selectFile`, `showFile`, `showNotice`, `dismissNotice`,
+  `showError`, `ensureValidSelection`, `openSearchFile`, `validateSourceAvailability`, `displayed`. The window shows
+  and selects; the part asks it to.
+- **Reader-wide facts that are not the library's**: `kinds` (the plugin catalog), `trashUndo` (this Mac's Trash Undo,
+  shared by every window), `changeRecords` and `saveIncludesSubfolders` (the saved settings), `searchReadPriority`,
+  `quickOpenPlaces`.
+
+### N7: what still asks which side in `LibraryStore`, for the viewer stage
+
+Every site, comments left out, at this branch's head. Step 6 is the viewer stage (kind sites), step 7 replaces a
+branch on `isRemote`, `remoteFolders` or `localFolders` with a call on `folderIndex`, and step 8 deletes what nothing
+reads any more (§7.3).
+
+Kind sites a PDF plugin would force an edit to (step 6):
+
+- [ ] `LibraryStore+Hosts.swift:14-16`, `case .pdf:` and the PDF size limit
+- [ ] `LibraryStore+RowActions.swift:21`, `if photo.format == .pdf { return !previews.showsPDF(photo) }`
+- [ ] `LibraryStore.swift:81`, `case .pdf: return previews.showsPDF(photo) ? .documentOutline : .documentInfo`
+- [ ] `LibraryStore.swift:1480`, `case .page, .pdf: true`
+- [ ] `LibraryStore.swift:1488`, `case .page, .pdf: true`
+- [ ] `ReaderComposition.swift:667`, `showsPDF(_:)`
+- [ ] outside the store, the same question in views: `ContactSheetWorkspace.swift:1056`, `MainWorkspace.swift:325`,
+  `978`, `987`, `996`
+
+Side sites:
+
+Each needs step 7.
+
+- [ ] `LibraryStore+Back.swift:43` `if case .local(let id, let folder)? = target, !isRemote, activeRootID == id, localFolde...`
+- [ ] `LibraryStore+Back.swift:47` `remoteFolders?.cancelAll()`
+- [ ] `LibraryStore+Back.swift:52` `if !folder.isEmpty, activeRootID == id, !isRemote { selectFolder(folder) }`
+- [ ] `LibraryStore+Back.swift:65` `localFolders?.stop(); localFolders = nil; localTreeSubscription = nil`
+- [ ] `LibraryStore+Back.swift:116` `localFolders?.stop(); localFolders = nil; localTreeSubscription = nil`
+- [ ] `LibraryStore+RowActions.swift:13` `&& (!isRemote \|\| hasRemoteAuthority)`
+- [ ] `LibraryStore+RowActions.swift:72` `localFolders?.stop()`
+- [ ] `LibraryStore+RowActions.swift:83` `defer { if localFolders !== tree { tree.stop() } }`
+- [ ] `LibraryStore+RowActions.swift:116` `guard localFolders === tree, scans.scanGeneration == token else { return }`
+- [ ] `LibraryStore+RowActions.swift:130` `if !isClosing, localFolders === tree, !tree.isStopped { errorMessage = error.localizedD...`
+- [ ] `LibraryStore+Scans.swift:34` `includeCompanions: showsSidecarFiles, onThisMac: !isRemote).count`
+- [ ] `LibraryStore+Scans.swift:38` `favorites: favorites, includeSubfolders: scans.includesSubfolders, includeCompanions: s...`
+- [ ] `LibraryStore+Scans.swift:70` `let root = RemoteFolderIndex.normalize(remoteFolders?.rootPath ?? remotePath)`
+- [ ] `LibraryStore+Search.swift:15` `guard !isClosing, !isRemote, !rootUnavailable, let rootURL, let activeRootID,`
+- [ ] `LibraryStore+Search.swift:21` `localFolders?.stop(); installLocalTree(tree); tree.reveal(path)`
+- [ ] `LibraryStore+Search.swift:25` `catch { if !isClosing, localFolders === tree, !tree.isStopped { errorMessage = error.lo...`
+- [ ] `LibraryStore+Search.swift:33` `localFolders = tree`
+- [ ] `LibraryStore+Search.swift:36` `guard let self, !isClosing, self.localFolders === tree else { return }`
+- [ ] `LibraryStore+Search.swift:40` `guard let self, !isClosing, self.localFolders === tree else { return }`
+- [ ] `LibraryStore+Search.swift:44` `guard let self, !isClosing, self.localFolders === tree else { return }`
+- [ ] `LibraryStore+Window.swift:41` `case .local(let id): return !isRemote && id.uuidString == key`
+- [ ] `LibraryStore+Window.swift:42` `case .remote(let location): return isRemote && Self.remoteRecentKey(location) == key`
+- [ ] `LibraryStore.swift:149` `var folderIndex: (any FolderIndex)? { isRemote ? remoteFolders : localFolders }`
+- [ ] `LibraryStore.swift:151` `var libraryIsReachable: Bool { !isRemote \|\| hasRemoteAuthority }`
+- [ ] `LibraryStore.swift:153` `var folderOnShow: String { isRemote ? remotePath : selectedFolderPath }`
+- [ ] `LibraryStore.swift:156` `public var isLimitedHost: Bool { isRemote && remoteFolders?.limitedHost == true }`
+- [ ] `LibraryStore.swift:161` `public var canShowArchive: Bool { isRemote ? previews.files.canRemoteArchive && !isLimi...`
+- [ ] `LibraryStore.swift:315` `if session == nil, self?.isRemote == true { self?.searchState.endSearchForNewLibrary() }`
+- [ ] `LibraryStore.swift:368` `if isRemote {`
+- [ ] `LibraryStore.swift:398` `let local = localFolders`
+- [ ] `LibraryStore.swift:399` `local?.stop(); remoteFolders?.stop()`
+- [ ] `LibraryStore.swift:454` `let recursive = scans.includesSubfolders, local = !isRemote`
+- [ ] `LibraryStore.swift:492` `guard !isRemote, scans.localIncludesSubfolders, scans.scanIndex.rootID == activeRootID ...`
+- [ ] `LibraryStore.swift:508` `fileType: fileTypeFilter, includeCompanions: showsSidecarFiles, onThisMac: !isRemote)`
+- [ ] `LibraryStore.swift:541` `public var canRefresh: Bool { !isClosing && (rootURL != nil \|\| isRemote) && !scans.is...`
+- [ ] `LibraryStore.swift:572` `hasAvailableSelection && (!isRemote \|\| (hasRemoteAuthority && previews.media.canResol...`
+- [ ] `LibraryStore.swift:642` `if let remoteFolders {`
+- [ ] `LibraryStore.swift:643` `folders = (remoteFolders.nodes[path]?.children ?? [])`
+- [ ] `LibraryStore.swift:646` `folders = (localFolders?.results[path]?.rootFolder.children ?? rootFolderChildren(path))`
+- [ ] `LibraryStore.swift:670` `favorites: favorites, includeSubfolders: scans.includesSubfolders, includeCompanions: s...`
+- [ ] `LibraryStore.swift:686` `if isRemote { return selectedFolderPath.isEmpty ? remotePath : selectedFolderPath }`
+- [ ] `LibraryStore.swift:701` `if isRemote {`
+- [ ] `LibraryStore.swift:702` `let root = remoteFolders?.rootPath ?? remotePath`
+- [ ] `LibraryStore.swift:857` `if remoteFolders !== tree { tree.stop() }`
+- [ ] `LibraryStore.swift:888` `localFolders?.stop()`
+- [ ] `LibraryStore.swift:892` `localFolders = nil; localTreeSubscription = nil`
+- [ ] `LibraryStore.swift:898` `if (newRoot && remoteFolders?.rootPath != path) \|\| remoteFolders?.source != source \|...`
+- [ ] `LibraryStore.swift:900` `remoteFolders?.stop()`
+- [ ] `LibraryStore.swift:909` `remoteFolders = tree`
+- [ ] `LibraryStore.swift:918` `guard let self, let tree, remoteFolders === tree else { return }`
+- [ ] `LibraryStore.swift:923` `guard let tree = remoteFolders else { return }`
+- [ ] `LibraryStore.swift:985` `guard !isClosing, !fileWork.isFileOperation, let tree = remoteFolders else { return }`
+- [ ] `LibraryStore.swift:1000` `} else if isRemote, remoteError == unavailable { refresh() }`
+- [ ] `LibraryStore.swift:1006` `guard isRemote else { return }`
+- [ ] `LibraryStore.swift:1008` `scans.endScan(); remoteFolders?.cancelAll()`
+- [ ] `LibraryStore.swift:1016` `scans.cancelRemoteScan(); scans.cancelRemoteRead(); remoteFolders?.stop()`
+- [ ] `LibraryStore.swift:1017` `remoteTreeSubscription = nil; remoteFolders = nil`
+- [ ] `LibraryStore.swift:1089` `if let localFolders {`
+- [ ] `LibraryStore.swift:1090` `if localFolders.results[relativePath] != nil, let id = activeRootID { shownLocation = ....`
+- [ ] `LibraryStore.swift:1092` `guard let result = try? await localFolders.load(relativePath) else { return }`
+- [ ] `LibraryStore.swift:1093` `guard let self, !isClosing, self.localFolders === localFolders,`
+- [ ] `LibraryStore.swift:1104` `if let remoteFolders {`
+- [ ] `LibraryStore.swift:1105` `let files = remoteFolders.files(at: path)`
+- [ ] `LibraryStore.swift:1108` `if let listed = localFolders?.results[path]?.files { return displayed(listed) }`
+- [ ] `LibraryStore.swift:1120` `if isRemote { remotePath = photo.folderRelativePath }`
+- [ ] `LibraryStore.swift:1124` `if !isRemote, localFolders?.results[photo.folderRelativePath] == nil { scans.noteLooseF...`
+- [ ] `LibraryStore.swift:1136` `if let tree = remoteFolders {`
+- [ ] `LibraryStore.swift:1141` `} else if let tree = localFolders {`
+- [ ] `LibraryStore.swift:1158` `if let source = remoteSource { return .remote(source, remoteFolders?.rootPath ?? remote...`
+- [ ] `LibraryStore.swift:1163` `guard isRemote else { return photo.relativePath }`
+- [ ] `LibraryStore.swift:1164` `return Self.documentPath(remote: photo.relativePath, root: remoteFolders?.rootPath ?? r...`
+- [ ] `LibraryStore.swift:1201` `if isRemote {`
+- [ ] `LibraryStore.swift:1214` `if newFilter == .archive, !isRemote, let rootURL, let activeRootID, let feature = previ...`
+- [ ] `LibraryStore.swift:1237` `includeCompanions: showsSidecarFiles, onThisMac: !isRemote).count`
+- [ ] `LibraryStore.swift:1245` `if let remoteFolders { return remoteFolders.loading.contains(selectedFolderPath) }`
+- [ ] `LibraryStore.swift:1246` `guard let localFolders else { return false }`
+- [ ] `LibraryStore.swift:1247` `return localFolders.loading.contains(selectedFolderPath) && localFolders.results[select...`
+- [ ] `LibraryStore.swift:1251` `return remoteError ?? remoteFolders?.nodes[selectedFolderPath]?.error ?? localFolders?....`
+- [ ] `LibraryStore.swift:1255` `if isRemote { refresh(); return }`
+- [ ] `LibraryStore.swift:1256` `guard let tree = localFolders else { return }`
+- [ ] `LibraryStore.swift:1260` `!isClosing, localFolders === tree, selectedFolderPath == path else { return }`
+- [ ] `LibraryStore.swift:1268` `if let remoteFolders { return !(remoteFolders.nodes[selectedFolderPath]?.children.isEmp...`
+- [ ] `LibraryStore.swift:1269` `return !(localFolders?.results[selectedFolderPath]?.rootFolder.children.isEmpty ?? true)`
+- [ ] `LibraryStore.swift:1288` `if let tree = localFolders, tree.results[folder] != nil {`
+- [ ] `LibraryStore.swift:1297` `if let tree = remoteFolders {`
+- [ ] `LibraryStore.swift:1310` `} else if let tree = localFolders {`
+- [ ] `LibraryStore.swift:1630` `if isRemote && searchState.isSearchActive { searchState.restartSearch() }`
+- [ ] `LibraryStore.swift:1638` `let remote = remoteFolders, local = localFolders`
+- [ ] `LibraryStore.swift:1674` `guard !isClosing, !isRemote, canRefresh, let rootURL, let rootID = activeRootID else { ...`
+- [ ] `LibraryStore.swift:1679` `let path = selectedFolderPath, tree = localFolders, archived = filter == .archive`
+- [ ] `LibraryStore.swift:1686` `else if let tree, localFolders === tree { _ = try? await tree.load(path, force: true) }`
+- [ ] `LibraryStore.swift:1697` `if let tree = localFolders {`
+- [ ] `LibraryStore.swift:1700` `guard !isClosing, activeRootID == rootID, localFolders === tree else { return }`
+
+Declarations, deleted once nothing above reads them (step 8): `LibraryStore.swift:66` (`localFolders`), `:129`
+(`remoteFolders`) and `:147` (`isRemote`). `:149`, `:151` and `:153` (`folderIndex`, `libraryIsReachable` and
+`folderOnShow`) are where the parts already ask, and they stay as the one question until the trees become one.
+
+### Redraws
+
+Evaluations of each main view for one action, from `RedrawCountTests` (selection change, search keystroke, scan
+batch and Delete are the same at `8e6d4d5` and now):
+
+| Action | ReaderRootView | LibraryColumn | FileTree | ReaderColumn | FileView | SearchResultsColumn | SearchResultsList | OperationStrip |
+|---|---|---|---|---|---|---|---|---|
+| Selection change | 3 | 3 | 3 | 3 | 3 | 0 | 0 | 0 |
+| Search keystroke | 4 | 4 | 0 | 4 | 4 | 4 | 4 | 0 |
+| Scan batch | 1 | 1 | 1 | 1 | 1 | 0 | 0 | 0 |
+| Delete | 3 | 3 | 3 | 3 | 3 | 0 | 0 | 0 |
+| Upload progress tick, `8e6d4d5` | 1 | 1 | 1 | 1 | 1 | 0 | 0 | 1 |
+| Upload progress tick, now | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 1 |
+
+IconsWorkspace, NativeContactSheet and DetailsRail are 0 for every action at both commits: they are not on show in
+the standard window the test builds. That is a limit of the test, not a measured saving. The base counts were the
+same in three runs.
+
+### Checks
+
+- `./scripts/test.sh all`, three runs after the last change (`8f5d2e2`), with warnings as errors, each exit 0:
+  - ReaderKit: 611 tests, 17 skipped
+  - RelayBar: 451 tests, 38 skipped
+  - the mobile app's Swift Testing run: 154 tests
+  - AppComposition: 161 tests, 2 skipped
+  - every other package
+  - the 48 script tests and the 22 Python tests
+
+  Each app has its one expected failure, the test-only plugin's viewer (`TestPluginMountTests`). Three earlier runs
+  on `4779703` passed the same way; the record's format change came after them, so they were repeated.
+- The timing tests that had failed in earlier full runs of this piece (`FolderOpeningTests` with 50,000 files,
+  `JSONDocumentTests` at 2 MiB, `KindFactsBenchmark`, `RemoteReviewTests`) passed in all six runs. They were not
+  compared against `8e6d4d5` under the same load.
+- `./scripts/test.sh parity` exits 0: 2 definitions, 36/36 fixture cases, 62 ledger rows, 0 to fix.
+- Both golden `viewer-answers.jsonl` files are byte-identical to `8e6d4d5`.
+- The plugin-name scans and the plugin-choice scan pass. One allowance moved (N5); none was added.
+- The RelayBar Release build (`generic/platform=macOS`, no signing) and the mobile app's iOS Simulator build succeed.
+- `git diff --check b5a30cb` is clean.
+- No test waits on the clock except a long guard. The store parts' pictures are drawn with no window. The other
+  picture tests still order a `QuietWindow` in far off screen, never key.
+- Unproven: nothing was launched. No change was exercised in a running app on screen, so a person's view of the
+  window, "Connecting…" during a slow start, and the strip's redraws are shown only by tests and windowless pictures.
 ## Items 1 to 3: fourth round
 
 Branch `fix/kernel-review-4`, from `merge/kernel-seam`, with `fix/plugins-screen-review` brought in by one merge

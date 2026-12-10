@@ -8,8 +8,13 @@ import SwiftUI
 /// the results) and the filters.
 struct LibraryColumn: View {
   @ObservedObject var store: LibraryStore
+  @EnvironmentObject private var fileWork: FileWork
+  @EnvironmentObject private var scans: LibraryScans
+  @EnvironmentObject private var searchState: LibrarySearchState
+  @EnvironmentObject private var mutations: FileMutations
   private var hasLibrary: Bool { store.activeRootID != nil && !store.rootUnavailable }
   var body: some View {
+    let _ = ViewEvaluations.note("LibraryColumn")
     VStack(spacing: 0) {
       HStack(spacing: 0) {
         Color.clear.frame(width: ReaderMetrics.windowControlsWidth - ReaderMetrics.inset + 6)
@@ -23,10 +28,10 @@ struct LibraryColumn: View {
       .background(WindowDragArea())
       if hasLibrary {
         SearchBar(store: store).padding(.horizontal, 8).padding(.bottom, 6)
-        if store.isSearching {
-          SearchResultsColumn(store: store).disabled(store.isFileOperation)
+        if searchState.isSearching {
+          SearchResultsColumn(store: store).disabled(fileWork.isFileOperation)
         } else {
-          FileTree(store: store).disabled(store.isFileOperation)
+          FileTree(store: store).disabled(fileWork.isFileOperation)
         }
         LibraryFooter(store: store)
       } else {
@@ -39,6 +44,7 @@ struct LibraryColumn: View {
 
 private struct SearchBar: View {
   @ObservedObject var store: LibraryStore
+  @EnvironmentObject private var fileWork: FileWork
   var body: some View {
     HStack(spacing: 4) {
       LibrarySearchField(store: store)
@@ -46,13 +52,17 @@ private struct SearchBar: View {
     .padding(.leading, 3).padding(.trailing, 2)
     .frame(height: 28)
     .background(ReaderPalette.fill, in: RoundedRectangle(cornerRadius: ReaderMetrics.radius, style: .continuous))
-    .disabled(store.isFileOperation)
+    .disabled(fileWork.isFileOperation)
   }
 }
 
 /// The kind filter, favourites only and Archive.
 private struct LibraryFooter: View {
   @ObservedObject var store: LibraryStore
+  @EnvironmentObject private var fileWork: FileWork
+  @EnvironmentObject private var scans: LibraryScans
+  @EnvironmentObject private var searchState: LibrarySearchState
+  @EnvironmentObject private var mutations: FileMutations
   var body: some View {
     let favoritesOnly = store.filter == .favorites
     let archive = store.filter == .archive
@@ -80,13 +90,14 @@ private struct LibraryFooter: View {
     .padding(.horizontal, 8)
     .frame(height: ReaderMetrics.footerHeight)
     .overlay(alignment: .top) { Hairline() }
-    .disabled(store.isFileOperation)
+    .disabled(fileWork.isFileOperation)
   }
 }
 
 /// Every filter on the files a folder shows, apart from search and Archive.
 struct KindFilterMenu: View {
   @ObservedObject var store: LibraryStore
+  @EnvironmentObject private var fileWork: FileWork
   var body: some View {
     Menu {
       Picker("Kind", selection: Binding(get: { store.fileTypeFilter }, set: store.setFileTypeFilter)) {
@@ -113,7 +124,7 @@ struct KindFilterMenu: View {
     .padding(.leading, 8).padding(.trailing, 6).frame(height: 24)
     .accessibilityLabel("File filter: \(store.fileFilterLabel)")
     .help("Filter by file type and pins")
-    .disabled(store.isFileOperation)
+    .disabled(fileWork.isFileOperation)
   }
 }
 
@@ -121,6 +132,10 @@ struct KindFilterMenu: View {
 /// store keeps by folder, so a tree change costs what is on show rather than everything a scan found.
 struct FileTree: NSViewRepresentable {
   @ObservedObject var store: LibraryStore
+  @EnvironmentObject private var fileWork: FileWork
+  @EnvironmentObject private var scans: LibraryScans
+  @EnvironmentObject private var searchState: LibrarySearchState
+  @EnvironmentObject private var mutations: FileMutations
   func makeCoordinator() -> Coordinator { Coordinator(store) }
   func makeNSView(context: Context) -> NSScrollView {
     let scroll = OverlayScrollView(), outline = FileOutline()
@@ -153,7 +168,7 @@ struct FileTree: NSViewRepresentable {
     context.coordinator.outline = outline; context.coordinator.update(store)
     return scroll
   }
-  func updateNSView(_ view: NSScrollView, context: Context) { context.coordinator.update(store) }
+  func updateNSView(_ view: NSScrollView, context: Context) { ViewEvaluations.note("FileTree"); context.coordinator.update(store) }
 
   @MainActor final class Coordinator: NSObject, NSOutlineViewDataSource, NSOutlineViewDelegate, NSMenuDelegate {
     final class Node {
@@ -182,7 +197,7 @@ struct FileTree: NSViewRepresentable {
       self.store = store
       guard let outline else { return }
       let expanded = store.remoteFolders?.expanded ?? store.localFolders?.expanded ?? [""]
-      let key = "\(store.activeRootID?.uuidString ?? "")|\(store.remoteFolders?.rootPath ?? "")|\(store.localFolders?.revision ?? store.remoteFolders?.revision ?? 0)|\(store.showsSidecarFiles)|\(String(describing: store.revealedFolder))|\(expanded.hashValue)|\(expanded.count)|\(store.deletionHidden.hashValue)"
+      let key = "\(store.activeRootID?.uuidString ?? "")|\(store.remoteFolders?.rootPath ?? "")|\(store.localFolders?.revision ?? store.remoteFolders?.revision ?? 0)|\(store.showsSidecarFiles)|\(String(describing: store.revealedFolder))|\(expanded.hashValue)|\(expanded.count)|\(store.mutations.deletionHidden.hashValue)"
       updating = true
       defer { updating = false }
       if key != signature {
@@ -227,7 +242,7 @@ struct FileTree: NSViewRepresentable {
         expansion = expanded
       }
       // Pins, the root row's actions and its progress are drawn by the cells; refresh them in place.
-      let state = "\(store.favorites.hashValue)|\(store.openedTimes.hashValue)|\(store.folderBaselines.hashValue)|\(store.isScanning || store.isScanningSubfolders)|\(store.isFileOperation)|\(store.canRefresh)|\(store.canUpload)|\(store.remotePath)"
+      let state = "\(store.favorites.hashValue)|\(store.scans.openedTimes.hashValue)|\(store.scans.folderBaselines.hashValue)|\(store.scans.isScanning || store.scans.isScanningSubfolders)|\(store.fileWork.isFileOperation)|\(store.canRefresh)|\(store.transfers.canUpload)|\(store.remotePath)"
       if state != decoration {
         decoration = state
         let rows = outline.rows(in: outline.visibleRect)
@@ -270,10 +285,10 @@ struct FileTree: NSViewRepresentable {
       let symbol = error != nil ? "exclamationmark.circle" : node.file?.facts.symbol ?? "folder"
       cell.configure(name: node.name, symbol: symbol, symbolDescription: error != nil ? "Retry" : node.file?.format.rawValue ?? "Folder",
                      isRoot: node.isRoot, favorite: node.file.map(store.isFavorite) ?? false,
-                     changed: node.file.map(store.isChanged) ?? false,
+                     changed: node.file.map(store.scans.isChanged) ?? false,
                      detail: node.file.map(LibraryStore.treeDetail))
       if node.isRoot {
-        cell.showActions(menu: libraryMenu(), scanning: store.isScanning || store.isScanningSubfolders)
+        cell.showActions(menu: libraryMenu(), scanning: store.scans.isScanning || store.scans.isScanningSubfolders)
       }
       let companion = node.file.flatMap(store.companionDescription)
       cell.toolTip = error ?? (node.path + (companion.map { "\n" + $0 } ?? ""))

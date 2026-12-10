@@ -51,8 +51,12 @@ public final class ReaderRemoteLink: ObservableObject {
     /// Names the session that is running, so a late word from an earlier one is ignored.
     private var session = UUID()
 
-    fileprivate func sessionStarted() -> UUID {
+    /// The feature that runs the session, whose users a wait for the session waits for.
+    private(set) var sessionFeature: String?
+
+    fileprivate func sessionStarted(by feature: String) -> UUID {
         session = UUID()
+        sessionFeature = feature
         state = .connected
         return session
     }
@@ -79,20 +83,69 @@ public final class ReaderRemoteLink: ObservableObject {
     }
 
     /// Returns once the session is there, starting the reader first if it has not started. Until then the views say
-    /// "Connecting…"; when RelayBar offers no session they say so, as they did when the reader could open none.
+    /// "Connecting…", however long the start takes while it goes on. It ends in one of three ways, and no clock of the
+    /// reader's ends it: the session has arrived and every feature that uses it has landed (whatever else is still
+    /// loading); the start fails, with its error; or the start has ended and nothing is loading any more with no
+    /// session, when RelayBar offers none and the views say so.
+    ///
+    /// Each load the start runs is bounded by itself, not by this wait: every feature of the reader's start sets up
+    /// without waiting on anything outside the Mac, an optional need is waited for at most the runtime's
+    /// `optionalWait`, and the calls to a host the session carries (a first SSH connection, the helper's first answer)
+    /// come after the session has arrived, each under its own deadline (`RemoteCallGate`). The one fault this wait
+    /// ends itself is a start that never comes to rest because a feature keeps loading again: once a feature has begun
+    /// loading more than `connectRestarts` times during one wait, the start counts as failed. Should the session
+    /// arrive after the views said it was unavailable, what was waiting for it loads then (`LibraryStore`).
     public func connect() async throws {
         guard !hidden else { throw HostError(message) }
+        // Already connected, the wait still lasts until what uses the session has landed.
         if !isConnected { state = .connecting }
-        do { try await ensureStarted?() } catch {
+        let started = ensureStarted, runtime = runtime, restarts = connectRestarts
+        let outcome = ConnectOutcome()
+        let starting = Task { @MainActor in
+            do { try await started?() } catch { outcome.finish(.failed(error)); return }
+            await runtime?.settled()
+            outcome.finish(.settled)
+        }
+        var watches: [AnyCancellable] = []
+        // The session arriving ends the wait once what uses it has landed, whatever else of the start still loads.
+        func sessionLanded() {
+            guard isConnected, let runtime, let feature = sessionFeature else { return }
+            let users = runtime.dependents(of: feature)
+            let waiting = users.contains { id in
+                switch runtime.status(id)?.phase { case .loading?, .pending?: true; default: false }
+            }
+            if !waiting { outcome.finish(.settled) }
+        }
+        watches.append($state.sink { _ in Task { @MainActor in sessionLanded() } })
+        if let runtime { watches.append(runtime.$statuses.sink { _ in Task { @MainActor in sessionLanded() } }) }
+        // A feature that keeps loading again never lets the start come to rest: after a bounded number of tries the
+        // start has failed. Each load is counted once, by the generation it began with.
+        if let runtime {
+            var loads: [String: Set<UInt64>] = [:]
+            watches.append(runtime.$statuses.sink { statuses in
+                for status in statuses where status.phase == .loading {
+                    loads[status.id, default: []].insert(status.generation)
+                    if loads[status.id]!.count > restarts { outcome.finish(.restarting) }
+                }
+            })
+        }
+
+        let result = await withTaskCancellationHandler { await outcome.value() } onCancel: { starting.cancel() }
+        watches.removeAll()
+        switch result {
+        case .failed(let error):
             if state == .connecting { state = .idle }
             throw error
-        }
-        await runtime?.settled()
-        guard isConnected else {
-            if state == .connecting { state = .unavailable(Self.noSessionMessage) }
-            throw HostError(message)
+        case .settled, .restarting:
+            guard isConnected else {
+                if state == .connecting { state = .unavailable(Self.noSessionMessage) }
+                throw HostError(message)
+            }
         }
     }
+
+    /// How many times one feature may begin loading during one wait for the session before the start counts as failed.
+    var connectRestarts = 3
 
     /// Returns once remote features have finished loading or unloading.
     public func settle() async { await runtime?.settled() }
@@ -130,7 +183,7 @@ struct RemoteSessionFeature: Feature {
         library.set(client); files.set(client); previewing.set(client); actions.set(client)
         copying.set(client); hosts.set(client); reviewing.set(client)
         access.set(ReaderRemoteAccess(context, library: client, files: client))
-        token.value = link.sessionStarted()
+        token.value = link.sessionStarted(by: context.id)
     }
 }
 
@@ -173,5 +226,22 @@ extension ReaderRemoteLink: RemoteDocumentReading {
     }
     public func documentStats(source: HostSource, root: String, paths: [String]) async throws -> [HostEntry] {
         try await use { try await $0.files.documentStats(source: source, root: root, paths: paths) }
+    }
+}
+
+/// How a wait for the session ended: the first answer counts, later ones are ignored.
+@MainActor
+private final class ConnectOutcome {
+    enum Value { case settled, restarting, failed(Error) }
+    private var outcome: Value?
+    private var waiter: CheckedContinuation<Value, Never>?
+    func finish(_ value: Value) {
+        guard outcome == nil else { return }
+        outcome = value
+        waiter?.resume(returning: value); waiter = nil
+    }
+    func value() async -> Value {
+        if let outcome { return outcome }
+        return await withCheckedContinuation { waiter = $0 }
     }
 }

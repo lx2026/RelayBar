@@ -86,7 +86,7 @@ final class LibrarySearchEngineTests: XCTestCase {
     XCTAssertFalse(harness.published.contains { $0.state.query == "al" && $0.state.progress.count > 0 },
                    "The superseded query never produced a result")
     harness.type("")
-    XCTAssertEqual(harness.search.state, LibrarySearchState(), "An empty query ends the search at once")
+    XCTAssertEqual(harness.search.state, LibrarySearchStatus(), "An empty query ends the search at once")
   }
 
   func testAtMostSixFilesAreReadAtOnceAndASupersededQueryCancelsItsReads() async throws {
@@ -260,7 +260,7 @@ final class LibrarySearchEngineTests: XCTestCase {
     let quickMeter = StallMeter()
     quickMeter.start()
     let quickStart = ContinuousClock.now
-    let quick = try await store.quickOpenRows("fl9999", files: .init(lists: [files], rootID: rootID))
+    let quick = try await store.searchState.quickOpenRows("fl9999", files: .init(lists: [files], rootID: rootID))
     await quickMeter.stop()
     XCTAssertLessThan(quickStart.duration(to: .now), .seconds(4))
     XCTAssertLessThan(elapsed, .seconds(5))

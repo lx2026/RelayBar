@@ -3,6 +3,7 @@ import PreviewSupport
 import RemoteHostContracts
 import AssetGrouping
 import Foundation
+import ReaderCore
 import Composition
 
 /// Remote-file authority for the reader. RelayBar keeps the hosts and the SSH work; the reader calls one session for
@@ -41,13 +42,17 @@ final class RemoteFileBroker {
     /// How many times a listing's companions were worked out; a listing's grouping is made once.
     private(set) var groupingsMade = 0
 
+    /// The reader's kinds, whose declarations say which files Archive and Delete act on.
+    private let kinds: KindCatalog
+
     init(catalog: RemoteServerCatalog = .appDefault(),
+         kinds: KindCatalog = RelayBarComposition.readerKinds,
          tunnels: @escaping () -> [Tunnel] = { [] },
          available: @escaping () -> Bool = { true },
          makeService: @escaping () -> any RemoteFileServing = {
              SFTPRemoteFileService(standardOutputLimit: 8 * 1_024 * 1_024)
          }) {
-        self.catalog = catalog; self.tunnels = tunnels; self.makeService = makeService
+        self.catalog = catalog; self.kinds = kinds; self.tunnels = tunnels; self.makeService = makeService
         self.available = available
     }
 
@@ -170,7 +175,7 @@ final class RemoteFileBroker {
     private func members(_ listingID: UUID, name: String, path: String) throws -> [HostEntry] {
         guard let listing = listings[listingID],
               let entry = listing.entries.first(where: { !$0.directory && $0.name.isSamePath(name) && $0.path.isSamePath(path) }),
-              AssetCompanionNames.isPrimary(entry.name) else { throw HostError(Self.staleDownload, reason: .staleDownload) }
+              kinds.archivedWithCompanions(name: entry.name) else { throw HostError(Self.staleDownload, reason: .staleDownload) }
         return [entry] + (groups(listingID)?[entry.path] ?? [])
     }
 
@@ -401,7 +406,7 @@ final class RemoteFileBroker {
                 for target in targets {
                     guard let listing = broker.listings[target.listingID], listing.sourceID == sourceID,
                           let entry = listing.entries.first(where: { $0.path.isSamePath(target.path) && !$0.directory }),
-                          AssetCompanionNames.isPrimary(entry.name), entry.path.isPath(inside: root) else {
+                          broker.kinds.archivedWithCompanions(name: entry.name), entry.path.isPath(inside: root) else {
                         throw HostError(RemoteFileBroker.staleDelete, reason: .staleDelete)
                     }
                     var asset = HostAssetInput(action: "delete", root: root)
@@ -596,6 +601,10 @@ final class RemoteFileBroker {
                         deleted.append(member.path)
                     }
                     outcomes.append(HostDeleteOutcome(path: item.path))
+                } catch RemoteFileError.connectionsInUse {
+                    // The connection is held for the whole call once had, so this comes before anything is deleted:
+                    // the call is refused as busy, as a host beyond the eighth was.
+                    throw RemoteFileError.connectionsInUse
                 } catch {
                     let already = deleted.isEmpty ? "" : "; already deleted: " + deleted.joined(separator: ", ")
                     outcomes.append(HostDeleteOutcome(path: item.path, error: error.localizedDescription + already))

@@ -77,11 +77,18 @@ final class RemoteCallGateTests: XCTestCase {
     await clock.waitUntilSleeping(1)
     await silent.waitUntilAsked(1)
     let second = Task { try await client.list(source: source, path: "/two") }
-    // The second is queued: the first's is the only timer, and the second never reached the host.
+    // The second is queued, as the gate itself says: the first's is the only timer, and the second never reached the
+    // host. Counting queued time would start the second's timer now and show two sleepers below.
+    await client.gate.waitUntilQueued(1, in: .listings)
     clock.advance(by: .seconds(74))
     var asked = await silent.asked
     XCTAssertEqual(asked, ["/one"])
-    XCTAssertEqual(clock.sleeping, 1)
+    // Two timers here means the queued second is being timed. Stop rather than wait below for a timer it never starts.
+    guard clock.sleeping == 1 else {
+      XCTFail("The queued listing's time was counted: \(clock.sleeping) timers")
+      first.cancel(); second.cancel(); await client.shutdown()
+      return
+    }
     clock.advance(by: .seconds(1))
     do { _ = try await first.value; XCTFail("The first outlived its deadline") }
     catch { XCTAssertEqual(error.localizedDescription, Self.timedOut) }
@@ -105,6 +112,8 @@ final class RemoteCallGateTests: XCTestCase {
     let local = FileManager.default.temporaryDirectory.appendingPathComponent("ReaderUpload-\(UUID()).txt")
     let upload = Task { try await client.upload(local, source: source, folder: "/photos", replacing: false) { _ in } }
     await uploads.wait(1)
+    // The counter goes up before the double records the call; wait for the record itself.
+    await silent.waitUntilAsked(1)
     clock.advance(by: .seconds(86_400))
     XCTAssertEqual(clock.sleeping, 0, "Nothing times the transfer")
     let asked = await silent.asked

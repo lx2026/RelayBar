@@ -8,6 +8,10 @@ import SwiftUI
 struct DetailsRail: View {
   let photo: PhotoItem
   @ObservedObject var store: LibraryStore
+  @EnvironmentObject private var fileWork: FileWork
+  @EnvironmentObject private var scans: LibraryScans
+  @EnvironmentObject private var searchState: LibrarySearchState
+  @EnvironmentObject private var mutations: FileMutations
   @State private var fileExpanded = false
   @State private var embeddedExpanded = false
   private var sidecar: SidecarSummary { SidecarSummary(text: store.metadata.sidecarText) }
@@ -17,6 +21,7 @@ struct DetailsRail: View {
   /// Under another rail's rows, as a PDF's details under its outline: the details alone, without a scroll view of their own.
   var embedded = false
   var body: some View {
+    let _ = ViewEvaluations.note("DetailsRail")
     if embedded {
       rows
     } else {

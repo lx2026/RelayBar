@@ -33,6 +33,8 @@ import Foundation
   public private(set) var reviewLibrary: RemoteReviewLibrary?
   /// The host has no Python 3, as its latest listing said.
   public private(set) var limitedHost = false
+  /// What the library can do, set by the window that opened it from the features it has (`FolderIndex`).
+  var services = LibraryServices()
   private let rootLoader: Loader?
   private let loader: Loader
   private struct Flight { let id: UUID; let asked: Date; let ask: RemoteListings.Ask; let task: Task<ScanResult, Error>; var consumers: Set<UUID> }
@@ -48,6 +50,12 @@ import Foundation
   private var retirement: Task<Void, Never>?
   public private(set) var isStopped = false
   var didShutdown: (() -> Void)?
+  /// Told when another tree of the same host removed files, after this tree's views have been told: its owner leaves
+  /// them out of what it took from earlier loads, as the tree that removed them does.
+  public var onRemoval: ((Set<PathKey>) -> Void)?
+  /// Every removal from this host, made by this tree or another, as it is made: what a running scan holds from earlier
+  /// loads leaves the files out at once.
+  public let removals = PassthroughSubject<Set<PathKey>, Never>()
 
   public init(source: HostSource, path: String, listings: RemoteListings = RemoteListings(), authorize: @escaping @MainActor () throws -> Void = {},
               rootLoader: Loader? = nil, loader: @escaping Loader) {
@@ -56,6 +64,7 @@ import Foundation
     self.rootLoader = rootLoader
     nodes[rootPath] = Node(path: rootPath)
     expanded = [rootPath]
+    listings.observe(viewer: viewer, source: source.id) { [weak self] paths in self?.removedElsewhere(paths) }
   }
   deinit {
     for flight in flights.values { flight.task.cancel(); listings.settled(flight.ask) }
@@ -70,6 +79,15 @@ import Foundation
     if value { expanded.insert(path) } else { expanded.remove(path) }
   }
   public func files(at path: String) -> [PhotoItem] { cachedFiles(at: path) ?? [] }
+  /// `files`, however they were kept, without those a person removed after their listing was asked for: the one rule
+  /// every list of this host's files is read through.
+  public func leavingOutRemovals<Item>(_ items: [Item], file: (Item) -> PhotoItem) -> [Item] {
+    listings.leavingOutRemovals(items, source: source.id, file: file)
+  }
+  /// Paths the host named when asked at `asked`, without those removed since.
+  public func leavingOutRemovals<Item>(_ items: [Item], listedAt asked: Date, path: (Item) -> String) -> [Item] {
+    listings.leavingOutRemovals(items, source: source.id, listedAt: asked, path: path)
+  }
   /// The files of the listing cached for `path`: empty for an empty folder, nil when no listing is cached.
   public func cachedFiles(at path: String) -> [PhotoItem]? {
     nodes[path]?.isLoaded == true ? listings.shown(source: source.id, path: path, viewer: viewer)?.files : nil
@@ -111,8 +129,17 @@ import Foundation
     revision += 1
     let folders = Set(items.map(\.folderRelativePath.pathKey))
     for path in Array(flights.keys) where folders.contains(path) { land(path) }
-    listings.remove(paths, source: source.id)
+    listings.remove(paths, source: source.id, by: viewer)
     objectWillChange.send()
+    if !paths.isEmpty { removals.send(paths) }
+  }
+  /// Another tree of this host removed `paths`: what this tree shows already leaves them out; its owner is told.
+  private func removedElsewhere(_ paths: Set<PathKey>) {
+    guard !isStopped else { return }
+    revision += 1
+    objectWillChange.send()
+    removals.send(paths)
+    onRemoval?(paths)
   }
   public func cancelAll() {
     for key in Array(flights.keys) { land(key) }
@@ -126,7 +153,7 @@ import Foundation
   }
   public func stop() {
     guard !isStopped else { return }
-    isStopped = true
+    isStopped = true; onRemoval = nil
     let pending = Array(flights.values)
     cancelAll(); work.invalidate()
     retirement = Task { [self] in
@@ -149,6 +176,7 @@ import Foundation
     let key = path.pathKey
     // A folder this tree loaded within the last minute is shown again from what it loaded. The tree keeps what its
     // own load installed, such as the library opened at its root.
+    // Whatever comes back leaves out what a person removed since it was asked for, as what the tree shows does.
     if nodes[path]?.isLoaded == true,
        let cached = listings.shown(source: source.id, path: path, viewer: viewer, notBefore: Date(timeIntervalSinceNow: -60)) {
       return cached
@@ -172,8 +200,10 @@ import Foundation
         try authorize()
         // A cancelled/old request must never overwrite a replacement load.
         try install(result, path: path, asked: flight.asked)
+        // Read before the load is let go, while what it must leave out is still kept for it.
+        let handed = listings.leavingOutRemovals(result, source: source.id, path: path, askedAt: flight.asked)
         release(path, id: flight.id, consumer: consumer)
-        return result
+        return handed
       } catch {
         if !(error is CancellationError), flights[key]?.id == flight.id {
           revision += 1
