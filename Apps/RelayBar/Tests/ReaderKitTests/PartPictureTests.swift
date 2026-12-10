@@ -27,6 +27,8 @@ final class PartPictureTests: XCTestCase {
   }
 
   func testEachPartsChangeReachesTheWindow() async throws {
+    // Windows other tests of this process left behind; this test must add none.
+    let windowsBefore = Set((NSApp?.windows ?? []).map(ObjectIdentifier.init))
     let host = Host(), subfolder = ListingGate(), upload = ListingGate()
     let client = RelayRemoteClient(kinds: BuiltInKinds.catalog, host: RemoteHost.doubles(browsing: BrowsingDouble(list: { _, path, _, _ in
       if path == "/photos/sub" { await subfolder.wait() }
@@ -89,7 +91,8 @@ final class PartPictureTests: XCTestCase {
     try await pair("transfer", view, action: { store.transfers.uploadFile() },
                    changed: { store.transfers.transfer?.progress.completed == 1_400_000 })
     // The system's text input may make its own window, which it never shows; the reader makes none and shows none.
-    XCTAssertEqual(NSApp.windows.filter(\.isVisible).map { "\(type(of: $0))" }, [], "no window is on show")
+    XCTAssertEqual(NSApp.windows.filter { $0.isVisible && !windowsBefore.contains(ObjectIdentifier($0)) }
+                     .map { "\(type(of: $0))" }, [], "this test put no window on show")
     XCTAssertNil(view.window)
   }
 
