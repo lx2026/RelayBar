@@ -4,12 +4,14 @@ import Foundation
 
 /// Waits until `value` gives something, looking again only when one of `changes` announces a change: the objects' own
 /// signal, not a poll. The limit is time the Mac is awake (`SuspendingClock`), so a Mac that sleeps through the wait,
-/// or a processor slowed meanwhile, does not end it; only a change that never comes does.
+/// or a processor slowed meanwhile, does not end it; only a change that never comes does. The limit only catches a
+/// hang: the value is looked at on each change, so a long limit costs nothing when the change comes. Fifteen seconds
+/// was too short for a 400-page PDF's search on a Mac running other builds (load average about 30).
 ///
 /// `objectWillChange` is sent before the change is made, and the change is made in the same turn of the main actor;
 /// the stream's element is taken in a later turn, so the value is read after the change.
 @MainActor func whenChanged<T>(
-  _ changes: [ObservableObjectPublisher], within limit: Duration = .seconds(15), what: String = "the change",
+  _ changes: [ObservableObjectPublisher], within limit: Duration = .seconds(120), what: String = "the change",
   _ value: () -> T?
 ) async throws -> T {
   if let found = value() { return found }
@@ -33,7 +35,7 @@ import Foundation
 
 /// Waits until the runtime publishes the service of `key` in `realm`: through its port, which announces each binding.
 @MainActor func whenServed<K: ServiceKey>(
-  _ runtime: FeatureRuntime, _ key: K.Type, realm: String?, within limit: Duration = .seconds(15)
+  _ runtime: FeatureRuntime, _ key: K.Type, realm: String?, within limit: Duration = .seconds(120)
 ) async throws -> K.Value {
   let port = runtime.port(key, realm: realm)
   return try await whenChanged([port.objectWillChange], within: limit, what: "\(key)") { port.value }
