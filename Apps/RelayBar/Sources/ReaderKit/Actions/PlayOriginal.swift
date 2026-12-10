@@ -1,9 +1,9 @@
 import Composition
 import ReaderCore
 
-extension LibraryActions {
+extension Plugin {
   /// Play original, over the still of a host's video before it is fetched: fetches the original and plays it.
-  public static let playOriginal = action(
+  public static let playOriginal = Plugin.actions("play-original", LibraryActions.action(
     "play-original", [.unavailable(order: 3)], title: { _, _ in "Play original" },
     help: { _, _ in "Download original for playback" },
     isVisible: { library, _ in
@@ -13,9 +13,5 @@ extension LibraryActions {
     },
     perform: { library, _ in
       if let photo = library.store.selectedPhoto { library.store.previews.preparePlayback(photo, downloadOriginal: true) }
-    })
-}
-
-extension Plugin {
-  public static let playOriginal = Plugin.actions("play-original", LibraryActions.playOriginal)
+    }))
 }

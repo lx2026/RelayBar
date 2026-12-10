@@ -1,8 +1,8 @@
 import Composition
 import ReaderCore
 
-extension LibraryActions {
-  public static let openInDefaultApp = action(
+extension Plugin {
+  public static let openInDefaultApp = Plugin.actions("open-in-default-app", LibraryActions.action(
     "open-in-default-app", [.viewerMenu(order: 9, separatorBefore: false), .unavailable(order: 1)],
     title: { _, _ in "Open in Default App" },
     isVisible: { library, context in
@@ -15,9 +15,5 @@ extension LibraryActions {
       }
     },
     isEnabled: { library, _ in library.store.canOpenSelectedInDefaultApp },
-    perform: { library, _ in library.store.openSelectedInDefaultApp() })
-}
-
-extension Plugin {
-  public static let openInDefaultApp = Plugin.actions("open-in-default-app", LibraryActions.openInDefaultApp)
+    perform: { library, _ in library.store.openSelectedInDefaultApp() }))
 }

@@ -26,6 +26,5 @@ extension BuiltInActions {
 }
 
 extension SharedPlugins {
-    /// Both apps mount it with one line.
     public static let comment = Plugin.actions("add-comment", BuiltInActions.addComment)
 }

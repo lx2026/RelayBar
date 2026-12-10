@@ -28,6 +28,5 @@ extension BuiltInActions {
 }
 
 extension SharedPlugins {
-    /// Both apps mount it with one line.
     public static let export = Plugin.actions("export", BuiltInActions.export)
 }

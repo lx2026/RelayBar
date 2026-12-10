@@ -37,6 +37,5 @@ extension BuiltInActions {
 }
 
 extension SharedPlugins {
-    /// Both apps mount it with one line.
     public static let fileSteps = Plugin.actions("file-steps", BuiltInActions.previous, BuiltInActions.next)
 }

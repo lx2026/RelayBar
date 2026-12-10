@@ -47,6 +47,5 @@ extension BuiltInActions {
 }
 
 extension SharedPlugins {
-    /// Both apps mount it with one line.
     public static let delete = Plugin.actions("delete", BuiltInActions.delete)
 }

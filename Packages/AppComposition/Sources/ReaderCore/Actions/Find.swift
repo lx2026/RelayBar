@@ -49,6 +49,5 @@ extension BuiltInActions {
 }
 
 extension SharedPlugins {
-    /// Both apps mount it with one line.
     public static let find = Plugin.actions("find", BuiltInActions.find, BuiltInActions.findNext, BuiltInActions.findPrevious)
 }

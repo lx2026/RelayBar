@@ -8,15 +8,11 @@ import ReaderCore
   func clear(_ context: FileActionContext)
 }
 
-extension MobileActions {
+extension Plugin {
   /// Clear search highlights, in the reader's More menu while a search's highlights are on the document.
-  package static let clearHighlights = FileActionContribution(
+  package static let clearHighlights = Plugin.actions("clear-highlights", FileActionContribution(
     id: "clear-highlights", placements: [.viewerMenu(order: 1, separatorBefore: false)],
     title: { _ in "Clear search highlights" },
     isVisible: { context in context.service(HighlightClearing.self)?.offersClear(context) ?? false },
-    act: { context in context.service(HighlightClearing.self)?.clear(context) })
-}
-
-extension Plugin {
-  package static let clearHighlights = Plugin.actions("clear-highlights", MobileActions.clearHighlights)
+    act: { context in context.service(HighlightClearing.self)?.clear(context) }))
 }

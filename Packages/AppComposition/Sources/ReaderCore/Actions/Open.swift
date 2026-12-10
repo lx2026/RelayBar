@@ -26,6 +26,5 @@ extension BuiltInActions {
 }
 
 extension SharedPlugins {
-    /// Both apps mount it with one line.
     public static let open = Plugin.actions("open", BuiltInActions.open)
 }

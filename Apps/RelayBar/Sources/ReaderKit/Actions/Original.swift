@@ -1,8 +1,8 @@
 import Composition
 import ReaderCore
 
-extension LibraryActions {
-  public static let original = action(
+extension Plugin {
+  public static let original = Plugin.actions("original", LibraryActions.action(
     "original", [.viewerMenu(order: 5, separatorBefore: false)], title: { _, _ in "Original" },
     help: { _, _ in "Download full-resolution original" },
     isVisible: { library, _ in
@@ -10,9 +10,5 @@ extension LibraryActions {
       return photo.remote != nil && photo.isImage
     },
     isEnabled: { library, _ in !(library.store.isLoadingOriginal || library.store.originalPreview != nil || !library.store.hasAvailableSelection) },
-    perform: { library, _ in library.store.loadOriginal() })
-}
-
-extension Plugin {
-  public static let original = Plugin.actions("original", LibraryActions.original)
+    perform: { library, _ in library.store.loadOriginal() }))
 }

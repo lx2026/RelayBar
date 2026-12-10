@@ -1,8 +1,8 @@
 import Composition
 import ReaderCore
 
-extension LibraryActions {
-  public static let downloadFolder = action(
+extension Plugin {
+  public static let downloadFolder = Plugin.actions("download-folder", LibraryActions.action(
     "download-folder",
     [.appMenu(.file, group: 1, order: 1), .listMenu(order: 5, separatorBefore: false),
      .rowMenu(order: 1, separatorBefore: false)],
@@ -24,9 +24,5 @@ extension LibraryActions {
       } else {
         library.store.transfers.downloadFolder()
       }
-    })
-}
-
-extension Plugin {
-  public static let downloadFolder = Plugin.actions("download-folder", LibraryActions.downloadFolder)
+    }))
 }
