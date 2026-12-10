@@ -28,6 +28,32 @@ final class FolderInteractionTests: XCTestCase {
     add(picture)
   }
 
+  /// A PDF found by name opens in the reader and its first page is drawn by iOS's own PDF view.
+  func testAPDFFoundByNameOpensInTheReader() throws {
+    try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "Uses the iPad Start page.")
+    continueAfterFailure = false
+    let app = XCUIApplication()
+    app.launchArguments = ["--demo-host"]
+    app.launch()
+    let field = app.textFields["Find an article, folder or website"]
+    XCTAssertTrue(field.waitForExistence(timeout: 20), app.debugDescription)
+    field.tap()
+    field.typeText("brief")
+    let hit = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "brief.pdf")).firstMatch
+    XCTAssertTrue(hit.waitForExistence(timeout: 20), app.debugDescription)
+    hit.tap()
+    var shot = app.screenshot()
+    let shown = expectation(for: NSPredicate { _, _ in
+      shot = app.screenshot()
+      return !field.exists && Self.hasInk(shot.image)
+    }, evaluatedWith: nil)
+    wait(for: [shown], timeout: 30)
+    let picture = XCTAttachment(screenshot: shot)
+    picture.name = "pdf"
+    picture.lifetime = .keepAlways
+    add(picture)
+  }
+
   /// Whether dark marks, as of text, lie in the right half of the picture below the bars, where the page is.
   private static func hasInk(_ image: UIImage) -> Bool {
     guard let cg = image.cgImage, let data = cg.dataProvider?.data, let bytes = CFDataGetBytePtr(data) else { return false }
