@@ -1,4 +1,4 @@
-import Composition
+@testable import Composition
 import Foundation
 import XCTest
 
@@ -75,6 +75,15 @@ struct FormatCollector: Feature {
 
 @MainActor
 final class ContributionTests: XCTestCase {
+    /// An observation ends when its holder lets go of it. On macOS 14 and 15 this once aborted the process.
+    func testLettingGoOfAnObservationEndsIt() {
+        let tools = Contributions<Tool>()
+        var held: [ContributionObservation] = [tools.observe { _ in }]
+        XCTAssertEqual(tools.observerCount, 1)
+        held.removeAll()
+        XCTAssertEqual(tools.observerCount, 0)
+    }
+
     func testManyContributorsOneCollectorInAStableOrder() async throws {
         let log = Log(), seen = Seen(), runtime = FeatureRuntime()
         // The second contributor loads first; the order still follows `order`, then the tree.

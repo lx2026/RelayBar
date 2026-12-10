@@ -31,7 +31,11 @@ public final class ContributionObservation {
     private var end: (@MainActor () -> Void)?
     init(_ end: @escaping @MainActor () -> Void) { self.end = end }
     public func cancel() { end?(); end = nil }
-    isolated deinit { end?() }
+    // Not an `isolated deinit`: on macOS 14 and 15 the runtime's stand-in for it aborts the process.
+    deinit {
+        guard let end else { return }
+        if Thread.isMainThread { MainActor.assumeIsolated { end() } } else { Task { @MainActor in end() } }
+    }
 }
 
 /// The entries a collector can see, in a stable order, kept current by the runtime. Changes are published
