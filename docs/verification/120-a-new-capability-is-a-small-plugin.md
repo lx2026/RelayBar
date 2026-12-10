@@ -4091,3 +4091,12 @@ round and were left as they are.
   - 0 failures. Parity has 0 rows to fix.
 - **Builds.** The Mac Release build and the mobile simulator build succeeded.
 - **Unproven.** No app was launched. A real click or tap must still prove that a PDF opens, pages, zooms, finds, shows its outline, details, tile and Settings row, on this Mac and from a host, in both apps, and with PDF off.
+
+## Search sources as plugins (branch `feat/search-source-plugins`)
+
+- **What.** The earlier search sources work merged on the current base. Both apps read every source on `ReaderKeys.SearchTextSources`. Prompt Search is one shared plugin with one node and one source. A search's access now gives only a companion's bytes (`companionBytes`), so neither app's search names a source. Mobile's index finds its documents by the budget with first claim.
+- **Cost proof.** `SampleSearchSource` is one test-only file. Each app's tests mount it with one line, and it is found on this Mac and on a host in both apps.
+- **Not shared.** Document text is still two sources: RelayBar's (this Mac only; on a host RelayBar finds documents through the helper's search) and File Search's on mobile. PDF text is RelayBar's, on this Mac only, in its PDF plugin folder.
+- **Net production Swift.** About +1,256 lines, almost all from the merged branch: mobile's multi-source index and RelayBar's host search walk and reads.
+- **Tests.** Shared 300, RelayBar 1,101, mobile 224 and transport 48 tests passed. WebViewCheck and the script tests passed, parity has 0 rows to fix, and the golden answers are unchanged. The Mac Release build and the mobile simulator build succeeded.
+- **Unproven.** No app was launched. A real search on a host is still needed in both apps (`prompt` text, document text and the status line), plus Prompt Search off and on.
