@@ -307,8 +307,10 @@ final class LiveLoopbackTests: XCTestCase {
             XCTAssertEqual(outcomes.map(\.path), [marked], ssh)
             XCTAssertNil(outcomes.first?.error, ssh)
             XCTAssertFalse(FileManager.default.fileExists(atPath: marked), ssh)
-            for (root, listed, path) in [(folder, work.path + "/bc", work.path + "/bc/keep.md"),
-                                         (work.path + "/caf\u{00E9}", work.path + "/" + decomposed, work.path + "/\(decomposed)/keep.md")] {
+            let refused: [(String, String, String)] = [
+                (folder, work.path + "/bc", work.path + "/bc/keep.md"),
+                (work.path + "/caf\u{00E9}", work.path + "/" + decomposed, work.path + "/\(decomposed)/keep.md")]
+            for (root, listed, path) in refused {
                 do {
                     _ = try await delete(root, listed, path)
                     XCTFail("Deleted \(path) under \(root) with \(ssh)")
