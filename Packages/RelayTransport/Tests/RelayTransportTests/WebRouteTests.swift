@@ -8,7 +8,8 @@ import RelayTransport
 @testable import RelayWebRoutes
 import Testing
 
-private func client<R: Sendable>(_ port: UInt16, host: String = "127.0.0.1",
+/// The socket closes itself after 30 seconds on `clock`, which only catches a hang.
+private func client<R: Sendable>(_ port: UInt16, host: String = "127.0.0.1", clock: TransportClock = .init(),
                                  _ body: @escaping @Sendable (Peer) async throws -> R) async throws -> R {
     let socket = try await ClientBootstrap(group: MultiThreadedEventLoopGroup.singleton)
         .channelOption(ChannelOptions.allowRemoteHalfClosure, value: true)
@@ -19,7 +20,7 @@ private func client<R: Sendable>(_ port: UInt16, host: String = "127.0.0.1",
         }
     return try await socket.executeThenClose { input, output in
         let peer = Peer(channel: socket.channel, input: SocketReader(input), output: output)
-        let timer = peer.timeout(.seconds(5))
+        let timer = peer.timeout(.seconds(30), clock: clock)
         defer { timer.cancel() }
         return try await body(peer)
     }
@@ -286,9 +287,9 @@ private func response(_ peer: Peer) async throws -> (Int, String) {
     }
     // No head times out below: time stands still, so the oldest silent socket goes only to make room.
     try await client(gate.port) { silent in
-        try await Task.sleep(for: .milliseconds(100))
+        try await time.waitUntil("the gate holds the silent socket") { $0.pending == 1 }
         try await client(gate.port) { newer in
-            try await Task.sleep(for: .milliseconds(50))
+            try await time.waitUntil("the gate holds the newer socket") { $0.pending == 2 }
             try await client(gate.port) { extra in
                 try await extra.send(valid)
                 #expect(try await response(extra).0 == 502)
@@ -495,7 +496,7 @@ private struct HalfClosedUpstream: RouteStreamOpener {
         #expect(try await peer.input.next() == nil)
         try await peer.send(Data([1, 2, 3]))
         peer.output.finish()
-        let end = ContinuousClock.now + .seconds(2)
+        let end = ContinuousClock.now + .seconds(30)  // only catches a hang
         while upstream.received.withLock({ $0.count }) != 3 && ContinuousClock.now < end {
             try await Task.sleep(for: .milliseconds(10))
         }
@@ -507,14 +508,13 @@ private struct HalfClosedUpstream: RouteStreamOpener {
 @Test func removingProxyDestinationClosesItsConnectedClient() async throws {
     let proxy = try await SOCKSProxy.start(privateName: "test.localhost", opener: TestOpener())
     proxy.setDestinations([.init(host: "test.localhost", port: 80)])
-    try await client(proxy.port) { peer in
+    // The client's own guard never runs out here, so only the proxy can end the stream.
+    try await client(proxy.port, clock: TestClock().clock) { peer in
         try await authenticate(peer, proxy)
         #expect(try await connect(peer, port: 80) == 0)
-        let start = ContinuousClock.now
         proxy.setDestinations([])
         let eof = try await peer.input.next()
         #expect(eof == nil)
-        #expect(start.duration(to: .now) < .seconds(4))
     }
     await proxy.stop()
 }
@@ -613,23 +613,29 @@ private struct HalfClosedUpstream: RouteStreamOpener {
     limits.pendingOpens = 0
     limits.queuedOpens = 1
     limits.queueTimeout = .milliseconds(600)
+    let time = TestClock()
+    limits.clock = time.clock
     let proxy = try await SOCKSProxy.start(privateName: "test.localhost", opener: TestOpener(), limits: limits)
     proxy.setDestinations([.init(host: "test.localhost", port: 80)])
-    let waits = try await withThrowingTaskGroup(of: Duration.self) { group in
+    let refused = OSAllocatedUnfairLock(initialState: 0)
+    try await withThrowingTaskGroup(of: Void.self) { group in
         for _ in 0..<2 {
             group.addTask {
                 try await client(proxy.port) { peer in
                     try await authenticate(peer, proxy)
-                    let start = ContinuousClock.now
                     #expect(try await connect(peer, port: 80) == 1)
-                    return start.duration(to: .now)
+                    refused.withLock { $0 += 1 }
                 }
             }
         }
-        return try await group.reduce(into: []) { $0.append($1) }.sorted()
+        // With time standing still, the open beyond the queue is refused at once and the other waits in the queue.
+        try await time.waitUntil("one open is refused and one queued") { refused.withLock { $0 } == 1 && $0.sleeping == 1 }
+        time.advance(by: .milliseconds(599))
+        #expect(time.sleeping == 1 && refused.withLock { $0 } == 1)
+        time.advance(by: .milliseconds(1))
+        try await group.waitForAll()
     }
-    #expect(waits.first! < .milliseconds(400))
-    #expect(waits.last! >= .milliseconds(600))
+    #expect(refused.withLock { $0 } == 2)
     await proxy.stop()
 }
 
@@ -639,6 +645,8 @@ private struct HalfClosedUpstream: RouteStreamOpener {
     let remembered = OSAllocatedUnfairLock(initialState: Set<ProxyDestination>())
     var limits = ProxyLimits()
     limits.approvalTimeout = .milliseconds(150)
+    let time = TestClock()
+    limits.clock = time.clock
     let proxy = try await SOCKSProxy.start(privateName: "test.localhost", opener: opener, limits: limits) { destination in
         #expect(destination.port == 443)
         calls.withLock { $0.append(destination.host) }
@@ -656,9 +664,20 @@ private struct HalfClosedUpstream: RouteStreamOpener {
     for (name, code): (String, UInt8) in [("once", 0), ("once", 0), ("saved", 0), ("saved", 0), ("other", 2),
                                             ("slow", 2), ("127.0.2.1", 2), ("::1", 2), ("else.localhost.", 2)] {
         proxy.setDestinations(remembered.withLock { $0 })
-        try await client(proxy.port) { peer in
-            try await authenticate(peer, proxy)
-            #expect(try await connect(peer, port: 443, name: name) == code)
+        try await withThrowingTaskGroup(of: Void.self) { group in
+            group.addTask {
+                try await client(proxy.port) { peer in
+                    try await authenticate(peer, proxy)
+                    #expect(try await connect(peer, port: 443, name: name) == code)
+                }
+            }
+            // Time moves only for the answer that never comes, so no other answer can arrive late.
+            if name == "slow" {
+                try await time.waitUntil("the slow answer is awaited") { _ in calls.withLock { $0.last } == "slow" }
+                try await time.waitUntil("the approval's time starts") { $0.sleeping == 1 }
+                time.advance(by: .milliseconds(150))
+            }
+            try await group.waitForAll()
         }
     }
     #expect(calls.withLock { $0 } == ["once", "once", "saved", "other", "slow"])

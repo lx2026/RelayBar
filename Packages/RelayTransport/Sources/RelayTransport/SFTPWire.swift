@@ -10,7 +10,7 @@ final class SFTPWire: ChannelInboundHandler, @unchecked Sendable {
     private var nextID: UInt32 = 0
     private var pending: [UInt32: EventLoopPromise<Packet>] = [:]
     private var negotiated = false
-    private(set) var lastReply = ContinuousClock.now
+    private(set) var lastReply: ContinuousClock.Instant
     private static let maximumPacket = 1024 * 1024
 
     private var silenceTimer: Scheduled<Void>?
@@ -20,13 +20,14 @@ final class SFTPWire: ChannelInboundHandler, @unchecked Sendable {
     init(_ channel: Channel, replyTimeout: TimeAmount = .seconds(30), clock: TransportClock = .init()) {
         self.replyTimeout = replyTimeout
         self.clock = clock
+        lastReply = clock.now()
         self.channel = channel
         version = channel.eventLoop.makePromise()
     }
 
     func channelActive(context: ChannelHandlerContext) {
         let request = SSHChannelRequestEvent.SubsystemRequest(subsystem: "sftp", wantReply: true)
-        let timeout = channel.eventLoop.scheduleTask(in: .seconds(30)) {
+        let timeout = clock.schedule(channel.eventLoop, .seconds(30)) {
             self.fail(TransportError.disconnected)
             self.channel.close(promise: nil)
         }
@@ -107,7 +108,7 @@ final class SFTPWire: ChannelInboundHandler, @unchecked Sendable {
                     armSilenceTimer()
                     promise.succeed(Packet(type: type, body: payload))
                 }
-                lastReply = .now
+                lastReply = clock.now()
             }
             buffer.discardReadBytes()
         } catch { errorCaught(context: context, error: error) }

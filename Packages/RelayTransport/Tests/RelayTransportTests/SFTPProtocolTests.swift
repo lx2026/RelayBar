@@ -268,15 +268,27 @@ private func scriptedServer(_ options: PeerOptions = .init(), onProbe: @escaping
 
 @Test func missedIdleProbesInterruptTheSession() async throws {
     let (probes, counter) = AsyncStream<Void>.makeStream()
-    let server = try await scriptedServer { counter.yield(()) }
+    let sent = OSAllocatedUnfairLock(initialState: 0)
+    let server = try await scriptedServer { counter.yield(()); sent.withLock { $0 += 1 } }
     defer { server.close(promise: nil) }
     let port = UInt16(try #require(server.localAddress?.port))
     var config = SessionConfiguration(host: "127.0.0.1", port: port, username: "test") { _ in true }
     config.policy.idle = .milliseconds(200)
     config.policy.probeTimeout = .milliseconds(100)
+    let time = TestClock()
+    config.clock = time.clock
     let session = SSHSession(config)
     _ = try await session.resume()
     _ = try await session.sftp()
+    // Time moves only once the monitor waits on it: idle, a first probe unanswered, a second unanswered.
+    try await time.waitUntil("the monitor waits for idle") { $0.sleeping == 1 }
+    time.advance(by: .milliseconds(200))
+    try await time.waitUntil("the first probe is sent") { _ in sent.withLock { $0 } == 1 }
+    try await time.waitUntil("the monitor waits for the first probe") { $0.sleeping == 1 }
+    time.advance(by: .milliseconds(100))
+    try await time.waitUntil("the second probe is sent") { _ in sent.withLock { $0 } == 2 }
+    try await time.waitUntil("the monitor waits for the second probe") { $0.sleeping == 1 }
+    time.advance(by: .milliseconds(100))
     let interrupted = await withTaskGroup(of: Bool.self) { group in
         group.addTask {
             for await state in session.states {
@@ -284,7 +296,7 @@ private func scriptedServer(_ options: PeerOptions = .init(), onProbe: @escaping
             }
             return false
         }
-        group.addTask { try? await Task.sleep(for: .seconds(5)); return false }
+        group.addTask { try? await Task.sleep(for: .seconds(30)); return false }  // only catches a hang
         let first = await group.next()
         group.cancelAll()
         return first == true
@@ -372,14 +384,14 @@ private func scriptedServer(_ options: PeerOptions = .init(), onProbe: @escaping
     let bulkRead = Task {
         try await bulk.read(range: 0..<32) { data in
             if data.first == 0 {
-                let deadline = ContinuousClock.now + .seconds(2)
+                let deadline = ContinuousClock.now + .seconds(30)  // only catches a hang
                 while await client.queuedReadCount < 2 && ContinuousClock.now < deadline {
                     try await Task.sleep(for: .milliseconds(2))
                 }
                 #expect(await client.queuedReadCount == 2)
             }
             if data.first == 4 {
-                let deadline = ContinuousClock.now + .seconds(2)
+                let deadline = ContinuousClock.now + .seconds(30)  // only catches a hang
                 while !progress.withLock({ $0.offsets.contains(100) }) && ContinuousClock.now < deadline {
                     try await Task.sleep(for: .milliseconds(2))
                 }
@@ -387,7 +399,7 @@ private func scriptedServer(_ options: PeerOptions = .init(), onProbe: @escaping
             progress.withLock { $0.consumed += data.count }
         }
     }
-    let deadline = ContinuousClock.now + .seconds(1)
+    let deadline = ContinuousClock.now + .seconds(30)  // only catches a hang
     while progress.withLock({ $0.requested }) < budget && ContinuousClock.now < deadline {
         try await Task.sleep(for: .milliseconds(2))
     }
@@ -520,10 +532,16 @@ private func scriptedServer(_ options: PeerOptions = .init(), onProbe: @escaping
     var config = SessionConfiguration(host: "127.0.0.1", port: port, username: "test") { _ in true }
     config.policy.probeTimeout = .milliseconds(200)
     config.policy.minimumBackoff = .seconds(30)
+    let time = TestClock()
+    config.clock = time.clock
     let session = SSHSession(config)
     _ = try await session.resume()
     _ = try await session.sftp()
-    await session.networkPathChanged()
+    async let changed: Void = session.networkPathChanged()
+    // The idle monitor and the probe's limit both wait on the clock; only the probe's limit is due.
+    try await time.waitUntil("the probe is sent and timed") { clock in probes.withLock { $0 } == 1 && clock.sleeping == 2 }
+    time.advance(by: .milliseconds(200))
+    await changed
     let recovered = await withTaskGroup(of: Bool.self) { group in
         group.addTask {
             var lost = false
@@ -533,7 +551,7 @@ private func scriptedServer(_ options: PeerOptions = .init(), onProbe: @escaping
             }
             return false
         }
-        group.addTask { try? await Task.sleep(for: .seconds(4)); return false }
+        group.addTask { try? await Task.sleep(for: .seconds(30)); return false }  // only catches a hang
         let first = await group.next()
         group.cancelAll()
         return first == true

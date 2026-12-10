@@ -130,13 +130,13 @@ public final class SOCKSProxy: Sendable {
 
     private func approved(_ destination: ProxyDestination, by hook: @escaping ProxyApprovalHook) async -> Bool {
         let (answers, sender) = AsyncStream<Bool>.makeStream()
-        let deadline = ContinuousClock.now + limits.approvalTimeout
+        let clock = limits.clock, deadline = clock.now() + limits.approvalTimeout
         let question = Task {
             let answer = await hook(destination)
-            sender.yield(answer != .refuse && ContinuousClock.now < deadline)
+            sender.yield(answer != .refuse && clock.now() < deadline)
         }
         let timeout = Task {
-            try? await Task.sleep(until: deadline, clock: .continuous)
+            try? await clock.sleep(deadline)
             sender.finish()
         }
         defer { sender.finish(); question.cancel(); timeout.cancel() }
