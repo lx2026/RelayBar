@@ -314,14 +314,23 @@ final class CommentsPageTests: XCTestCase {
     XCTAssertEqual(comments.draft?.text, "", "Cancel forgets what was typed")
     try await waitFor("the passage is marked before saving") { comments.selection == nil }
 
-    // Save: the selection is gone, the new mark shows in the chosen tint, then settles.
+    // Save: the selection is gone, the new mark shows in the chosen tint, then settles. The tint is read as the flash
+    // starts, as it may be over by the time the test could look on a slow machine.
+    _ = try await page("""
+      const flash = readerComments.flash;
+      readerComments.flash = (k, ms) => {
+        const shown = flash(k, ms);
+        window.litOnFlash = ['reader-comment', 'reader-comment-active'].map(n => CSS.highlights.get(n).size);
+        return shown;
+      };
+      """)
     let didSave = await comments.saveDraft("Checked against table 2.")
     XCTAssertTrue(didSave)
     XCTAssertNil(comments.draft)
     XCTAssertNil(comments.selection)
     let cleared = try await page("return getSelection().isCollapsed") as? Bool
     XCTAssertEqual(cleared, true)
-    lit = try await highlights()
+    lit = try await page("return window.litOnFlash") as? [Int] ?? []
     XCTAssertEqual(lit, [0, 1])
     try await waitUntil(seconds: 10, failing: "the new mark never settled") { try await highlights() == [1, 0] }
     markedText = try await marked()

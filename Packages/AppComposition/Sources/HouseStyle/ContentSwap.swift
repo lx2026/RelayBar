@@ -30,7 +30,7 @@ import Foundation
 
     /// `delay` is how long the old content may stay before the spinner; `sleep` waits it out, and tests end it at will.
     public init(delay: TimeInterval = Motion.spinnerDelay,
-                sleep: @escaping @Sendable (TimeInterval) async throws -> Void = { try await Task.sleep(for: .seconds($0)) }) {
+                sleep: @escaping @Sendable (TimeInterval) async throws -> Void = { try await Motion.spinnerWait($0) }) {
         self.delay = delay; self.sleep = sleep
     }
 
@@ -160,7 +160,7 @@ public struct AfterLoadingWait<Content: View>: View {
     public var body: some View {
         ZStack { if due { content.transition(Motion.appearing) } }
             .task {
-                try? await Task.sleep(for: .seconds(Motion.spinnerDelay))
+                try? await Motion.spinnerWait(Motion.spinnerDelay)
                 if !Task.isCancelled { due = true }
             }
     }

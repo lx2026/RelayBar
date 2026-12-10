@@ -22,6 +22,10 @@ public enum Motion {
     public static let space: TimeInterval = 0.24
     /// How long a load may take before its spinner shows. A quicker load never shows one.
     public static let spinnerDelay: TimeInterval = 0.3
+    /// Waits out a spinner's wait of the given length. Tests replace it to decide when the wait ends.
+    @MainActor public static var spinnerWait: @Sendable (TimeInterval) async throws -> Void = {
+        try await Task.sleep(for: .seconds($0))
+    }
     /// How far a floating part rises as it arrives, in points.
     public static let rise: CGFloat = 6
 
