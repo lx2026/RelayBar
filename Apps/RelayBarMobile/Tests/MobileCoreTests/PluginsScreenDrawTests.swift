@@ -16,10 +16,6 @@ enum MobileScreenTestPlugins {
   static let heading = PluginHeading(title: "Tests", position: 100)
   static let field = "mobile-screen-test-field"
   static let reason = "The sample feature could not start."
-  /// Gives the sample plugin's field again in each host: its entry is refused, the sample's comes first.
-  static let rival = PluginDescriptor(
-    id: "mobile-screen-test-rival", title: "Rival Field", summary: "Gives a field another plugin already gives.",
-    symbol: "testtube.2", isOnByDefault: true, group: heading, position: 20)
   /// Adds an extension to the image kind, which stays in effect, while its own feature fails to start. Off app-wide,
   /// on for the demo host: a failure beside a host's own choice.
   static let failing = PluginDescriptor(
@@ -28,13 +24,6 @@ enum MobileScreenTestPlugins {
 
   static let plugins: [Plugin] = [
     SampleKindPlugin.screenPlugin,
-    Plugin(describedBy: rival, nodes: [
-      .at(ReaderSite.self) { place in
-        [FeatureNode("mobile-screen-test.rival") {
-          RivalField(id: place == .localRoot ? SampleKindPlugin.field : "\(SampleKindPlugin.field) \(place)")
-        }]
-      }
-    ]),
     Plugin(
       describedBy: failing, declares: failingExtension.declarations(), parts: [failingExtension],
       nodes: [.at(ReaderSite.self) { _ in [FeatureNode("mobile-screen-test.failing") { Failing() }] }]),
@@ -42,15 +31,6 @@ enum MobileScreenTestPlugins {
   static let failingExtension = ReaderExtension(
     id: "mobile-screen-test-failing",
     additions: [KindAddition(id: "mobile-screen-test-addition", kind: "image", extensions: ["mscrtst"])])
-
-  /// Gives the field the sample plugin gives in a host, under the same id.
-  struct RivalField: Feature {
-    let id: String
-    @Contribute(ReaderKeys.TypingFields.self) var fields
-    @MainActor func run(_ context: FeatureContext) async throws {
-      try fields.add(TypingFieldEntry(TypingField(identifier: id, leavesOn: [])))
-    }
-  }
 
   struct Failing: Feature {
     @MainActor func run(_ context: FeatureContext) async throws {

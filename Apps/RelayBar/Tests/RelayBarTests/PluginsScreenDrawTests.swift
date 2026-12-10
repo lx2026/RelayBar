@@ -19,10 +19,6 @@ enum ScreenTestPlugins {
     static let sample = PluginDescriptor(id: "screen-test-sample", title: "Sample Switch",
                                          summary: "A plugin only the tests define.", symbol: "testtube.2",
                                          isOnByDefault: true, group: heading, position: 10)
-    /// Gives the sample's field again at this Mac's root: its entry is refused, the sample's comes first.
-    static let rival = PluginDescriptor(id: "screen-test-rival", title: "Rival Field",
-                                        summary: "Gives a field another plugin already gives.", symbol: "testtube.2",
-                                        isOnByDefault: true, group: heading, position: 20)
     /// Adds an extension to the image kind, which stays in effect, while its own feature fails to start.
     static let failing = PluginDescriptor(id: "screen-test-failing", title: "Failing Sample",
                                           summary: "Its feature cannot start.", symbol: "testtube.2",
@@ -38,9 +34,6 @@ enum ScreenTestPlugins {
     static let plugins: [Plugin] = [
         Plugin(describedBy: sample, nodes: [.at(ReaderSite.self) { place in
             [FeatureNode("screen-test.field") { Field(id: place == .localRoot ? field : "\(field) \(place)") }]
-        }]),
-        Plugin(describedBy: rival, nodes: [.at(ReaderSite.self) { place in
-            place == .localRoot ? [FeatureNode("screen-test.rival") { Field(id: field) }] : []
         }]),
         Plugin(describedBy: failing, declares: failingExtension.declarations(), parts: [failingExtension],
                nodes: [.at(ReaderSite.self) { place in
@@ -95,7 +88,7 @@ final class PluginsScreenDrawTests: XCTestCase {
         -> (kind: PluginRowStatus.Kind, text: String, node: PluginReport.NodeState?)? {
         let report = composer.report(of: plugin)
         let nodes = report.places.flatMap(\.nodes)
-        let chosen = nodes.first { $0.state == .failed || $0.state == .refused } ?? nodes.first { $0.state == .stuck }
+        let chosen = nodes.first { $0.state == .failed } ?? nodes.first { $0.state == .stuck }
             ?? (nodes.contains { $0.state == .running } ? nil : nodes.first { $0.state == .waiting })
             ?? nodes.first { $0.state == .running } ?? nodes.first
         guard let node = chosen else { return composer.isEnabled(plugin) ? nil : (.off, "Off", nil) }
@@ -122,7 +115,7 @@ final class PluginsScreenDrawTests: XCTestCase {
             XCTAssertEqual(row.status?.kind, expected?.kind, row.id, file: file, line: line)
             XCTAssertEqual(row.status?.text, expected?.text, row.id, file: file, line: line)
             let report = composer.report(of: row.plugin)
-            // Retry only where pressing it can change the outcome: a failure, never a refusal.
+            // Retry only for a failure.
             XCTAssertEqual(row.status?.retry, expected?.node?.state == .failed ? expected?.node?.id : nil,
                            row.id, file: file, line: line)
             XCTAssertEqual(row.status?.stillInEffect, expected?.node?.isFailing == true ? report.stillInEffect : nil,
@@ -152,7 +145,7 @@ final class PluginsScreenDrawTests: XCTestCase {
         assertDrawn(drawn, equalsReportOf: composer)
         let rows = Dictionary(uniqueKeysWithValues: drawn.groups.flatMap(\.rows).map { ($0.id, $0) })
 
-        // Each state as drawn: running, failed with Retry and what is still in effect, refused, off.
+        // Each state as drawn: running, failed with Retry and what is still in effect, off.
         XCTAssertEqual(rows[ScreenTestPlugins.sample.id]?.status?.kind, .running)
         XCTAssertEqual(rows[ScreenTestPlugins.sample.id]?.status?.text, "Running")
         let failed = try XCTUnwrap(rows[ScreenTestPlugins.failing.id]?.status)
@@ -160,17 +153,6 @@ final class PluginsScreenDrawTests: XCTestCase {
         XCTAssertEqual(failed.text, "Failed · " + ScreenTestPlugins.reason, "one place only: no place named")
         XCTAssertEqual(failed.retry, "reader/screen-test.failing")
         XCTAssertEqual(failed.stillInEffect, "Still in effect: Adds file types .scrtst", "the extension, never the id")
-        // V1, V2: a refusal in plain words, naming the other plugin by its title, with its own mark and no Retry.
-        let refused = try XCTUnwrap(rows[ScreenTestPlugins.rival.id]?.status)
-        XCTAssertEqual(refused.kind, .refused)
-        XCTAssertEqual(refused.text, "Refused · Sample Switch already gives the same text field.")
-        XCTAssertNil(refused.retry)
-        // The technical reason stays on the plugin's page, under the node.
-        let rivalNode = try XCTUnwrap(composer.node("reader/screen-test.rival"))
-        let detail = try XCTUnwrap(composer.state(of: rivalNode).detail)
-        XCTAssertTrue(detail.hasPrefix("TypingFields entry screen-test-field is "), detail)
-        XCTAssertTrue(detail.contains("given by reader/screen-test.field"), detail)
-        XCTAssertFalse(detail.contains("  "), "no double space: \(detail)")
         // V4: running here and failing on the remote side, the place of the failure is named.
         let split = try XCTUnwrap(rows[ScreenTestPlugins.split.id]?.status)
         XCTAssertEqual(split.text, "Failed on remote · " + ScreenTestPlugins.reason)
@@ -310,8 +292,8 @@ final class PluginsScreenDrawTests: XCTestCase {
         composer.selection = nil
         try write(PluginsWorkspace(composer: composer, layout: .window), size: NSSize(width: 1180, height: 720),
                   to: directory.appendingPathComponent("relaybar-plugins-trouble-default-light.png"))
-        // The page of a refused plugin and of one failing in one place, with the reader running.
-        for (name, plugin) in [("refused", ScreenTestPlugins.rival), ("split", ScreenTestPlugins.split)] {
+        // The page of a plugin failing in one place, with the reader running.
+        for (name, plugin) in [("split", ScreenTestPlugins.split)] {
             for (look, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
                 try write(PluginSheet(composer: composer, plugin: plugin, realmTitle: { $0 }, nativeSwitch: true) {},
                           size: NSSize(width: 460, height: 700), appearance: appearance,

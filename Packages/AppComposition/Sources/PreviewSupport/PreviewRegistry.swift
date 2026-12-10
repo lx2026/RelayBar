@@ -53,7 +53,7 @@ public final class PreviewSession<Content> {
 /// and every live result it produced; the feature that gave it ties both to its own scope, so withdrawing the feature
 /// stops the format admitting requests at once and closes its results before the feature finishes unloading.
 @MainActor
-public final class PreviewFormat<Request, Content>: ClaimingEntry {
+public final class PreviewFormat<Request, Content> {
     public let descriptor: PreviewDescriptor
     fileprivate let render: @MainActor (Request) async throws -> PreviewResource<Content>
     fileprivate let effects = EffectScope()
@@ -65,9 +65,6 @@ public final class PreviewFormat<Request, Content>: ClaimingEntry {
         self.descriptor = descriptor; self.ownerIsActive = ownerIsActive; self.render = render
     }
     fileprivate var isServing: Bool { active && ownerIsActive() }
-    /// The extensions it serves: a second format of the same realm that claims one of them is refused, and its
-    /// feature fails, saying which format claims it.
-    public nonisolated var claims: Set<String> { descriptor.extensions }
     /// Stops admitting requests.
     fileprivate func invalidate() {
         active = false
@@ -103,9 +100,7 @@ public extension Contributor {
 }
 
 /// What the shell opens previews through: a view over one realm's preview formats. It outlives the features that give
-/// formats; formats come and go with them. Two formats never share an extension: the kernel refuses the second, and its
-/// feature fails with the reason. Each open result holds its format's entry, so the feature that gave it does not
-/// finish unloading before the result is closed.
+/// formats; formats come and go with them. A format closes its open results when its feature unloads.
 @MainActor
 public final class FilePreviewRegistry<Request, Content>: ObservableObject {
     @Published public private(set) var descriptors: [PreviewDescriptor] = []
@@ -150,23 +145,15 @@ public final class FilePreviewRegistry<Request, Content>: ObservableObject {
         }
         let descriptor = format.descriptor
         if let bytes, bytes > descriptor.maximumBytes { throw CompositionError("This file exceeds the \(descriptor.title) preview limit.") }
-        let lease = formats?.lease(descriptor.id)
-        let session: PreviewSession<Content>
-        do {
-            session = try await format.effects.run { [format] in
-                let resource = try await format.render(request)
-                guard format.active, !Task.isCancelled else { resource.stop(); await resource.dispose(); throw CancellationError() }
-                let session = try PreviewSession(kind: descriptor.id, resource: resource)
-                format.sessions[session.id] = session
-                session.unregister = { [weak format, weak session] in
-                    if let session { format?.sessions.removeValue(forKey: session.id) }
-                    lease?.release()
-                }
-                return session
+        let session = try await format.effects.run { [format] in
+            let resource = try await format.render(request)
+            guard format.active, !Task.isCancelled else { resource.stop(); await resource.dispose(); throw CancellationError() }
+            let session = try PreviewSession(kind: descriptor.id, resource: resource)
+            format.sessions[session.id] = session
+            session.unregister = { [weak format, weak session] in
+                if let session { format?.sessions.removeValue(forKey: session.id) }
             }
-        } catch {
-            lease?.release()
-            throw error
+            return session
         }
         guard format.active, !Task.isCancelled else { await session.close(); throw CancellationError() }
         return session

@@ -466,7 +466,7 @@ private func shippedOrder(_ groups: [[String]]) -> [[String]] {
       for row in drawn.groups.flatMap(\.rows) {
         let report = composer.report(of: row.plugin)
         let nodes = report.places.flatMap(\.nodes)
-        let chosen = nodes.first { $0.state == .failed || $0.state == .refused } ?? nodes.first { $0.state == .stuck }
+        let chosen = nodes.first { $0.state == .failed } ?? nodes.first { $0.state == .stuck }
           ?? (nodes.contains { $0.state == .running } ? nil : nodes.first { $0.state == .waiting })
           ?? nodes.first { $0.state == .running } ?? nodes.first
         if let chosen {
@@ -486,17 +486,12 @@ private func shippedOrder(_ groups: [[String]]) -> [[String]] {
       }
       let rows = Dictionary(uniqueKeysWithValues: drawn.groups.flatMap(\.rows).map { ($0.id, $0) })
       // A failure beside a host's own choice: both are shown, with the reason, Retry and what is still in effect.
-      // V1, V2: a refusal in plain words with its own mark and no Retry.
-      let refused = try #require(rows[MobileScreenTestPlugins.rival.id]?.status)
-      #expect(refused.text == "Refused on \(profile.host) · Sample Switch already gives the same text field.")
-      #expect(refused.retry == nil)
       let failing = try #require(rows[MobileScreenTestPlugins.failing.id])
       #expect(failing.exceptions == "On for \(profile.host) only")
       #expect(failing.status?.kind == .failed)
       #expect(failing.status?.text == "Failed on \(profile.host) · " + MobileScreenTestPlugins.reason)
       #expect(failing.status?.retry == profile.realm + "/mobile-screen-test.failing")
       #expect(failing.status?.stillInEffect == "Still in effect: Adds file types .mscrtst")
-      #expect(rows[MobileScreenTestPlugins.rival.id]?.status?.kind == .refused)
       #expect(rows[SampleKindPlugin.switchable.id]?.status?.text == "Running on " + profile.host)
       #expect(rows[MobileScreenTestPlugins.failing.id]?.accessibilityLabel.contains("Failed on") == true)
     }
@@ -513,7 +508,7 @@ private func shippedOrder(_ groups: [[String]]) -> [[String]] {
 
 #if os(macOS)
 /// Writes the Plugins screen with the test-only plugins in trouble, from the running app, when
-/// `COMPOSITION_SNAPSHOT_DIR` is set: a failure beside a host's own choice, and a refused entry. The app at `8e6d4d5`
+/// `COMPOSITION_SNAPSHOT_DIR` is set: a failure beside a host's own choice. The app at `8e6d4d5`
 /// neither listed nor ran a plugin mounted only through the reader plugins input, so these have no picture before.
 @Test @MainActor func writesThePluginsScreenWithPluginsInTroubleWhenAsked() async throws {
   guard let path = ProcessInfo.processInfo.environment["COMPOSITION_SNAPSHOT_DIR"], !path.isEmpty else { return }
@@ -536,9 +531,6 @@ private func shippedOrder(_ groups: [[String]]) -> [[String]] {
       })),
       ("trouble-detail", NSSize(width: 390, height: 844), AnyView(NavigationStack {
         PluginDetail(composer: composer, plugin: MobileScreenTestPlugins.failing, realmTitle: title)
-      })),
-      ("refused-detail", NSSize(width: 390, height: 844), AnyView(NavigationStack {
-        PluginDetail(composer: composer, plugin: MobileScreenTestPlugins.rival, realmTitle: title)
       })),
       ("trouble-pad", NSSize(width: 1376, height: 1032), AnyView(
         PluginsWorkspace(composer: composer, layout: .columns, realmTitle: title))),

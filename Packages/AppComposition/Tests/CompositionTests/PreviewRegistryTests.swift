@@ -70,19 +70,15 @@ final class PreviewRegistryTests: XCTestCase {
         XCTAssertTrue(registry.descriptors.isEmpty)
     }
 
-    /// A format points at the registry that collects it, so the map and `consumers(of:)` show who loses it; a format
-    /// that claims an extension another already serves is refused, and its feature fails, naming the first.
-    func testAFormatIsAnEdgeToItsRegistryAndAConflictIsRefused() async throws {
+    /// A format points at the registry that collects it, so the map and `consumers(of:)` show who loses it.
+    func testAFormatIsAnEdgeToItsRegistry() async throws {
         let registry = Registry(), log = Log(), runtime = FeatureRuntime()
         try runtime.set([FeatureNode("previews") { Host(registry: registry) },
-                         FeatureNode("markdown") { Format(id: "markdown", ext: "md", log: log) },
-                         FeatureNode("text") { Format(id: "text", ext: "md", log: log) }])
+                         FeatureNode("markdown") { Format(id: "markdown", ext: "md", log: log) }])
         await runtime.settled()
         XCTAssertEqual(runtime.consumers(of: "markdown"), ["previews"])
         XCTAssertTrue(runtime.graph.edges.contains { $0.provider == "markdown" && $0.consumer == "previews" && $0.kind == .contribution })
         XCTAssertEqual(registry.descriptors.map(\.id), ["markdown"])
-        guard case .failed(let reason)? = runtime.status("text")?.phase else { return XCTFail("The conflict was not refused") }
-        XCTAssertTrue(reason.contains("md") && reason.contains("markdown"), reason)
         await runtime.shutdown()
     }
 

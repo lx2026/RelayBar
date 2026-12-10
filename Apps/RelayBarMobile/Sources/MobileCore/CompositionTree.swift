@@ -16,7 +16,6 @@ enum Formats: ServiceKey { typealias Value = FilePreviewRegistry<ReadRequest, Re
 /// The preview formats of a place: the built-in ones and each preview plugin's. Each place collects its own.
 enum PreviewFormats: ContributionKey {
   typealias Entry = PreviewFormat<ReadRequest, ReadDocument>
-  static let plainName = "file type"
   static let inherits = false
 }
 /// Collects a place's preview formats into the registry it offers. The registry stops following them as the feature
@@ -34,15 +33,12 @@ struct PreviewFormatsFeature: Feature {
 /// actions are ReaderCore's `ReaderKeys.FileActions`, as on the Mac. A host's realm sees its own first, then the app's.
 package enum Pages: ContributionKey {
   package typealias Entry = PageKind
-  package static let plainName = "kind of page"
 }
 package enum Sections: ContributionKey {
   package typealias Entry = HomeSection
-  package static let plainName = "start page section"
 }
 package enum Locations: ContributionKey {
   package typealias Entry = LocationResolver
-  package static let plainName = "place typed text can go"
 }
 
 package enum Location: Equatable {

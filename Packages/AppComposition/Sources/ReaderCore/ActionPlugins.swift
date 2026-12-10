@@ -5,8 +5,8 @@ import Composition
 /// nodes go here, so one plugin value gives its actions in both apps.
 public enum ReaderActionSite: PluginSite { public typealias Environment = Void }
 
-/// The actions a plugin gives, as it declares them before any node loads: what an app reads for the keys it keeps
-/// from every other plugin (`[Plugin].reservedKeys`).
+/// The actions a plugin gives, as it declares them before any node loads: what RelayBar's menu bar reads before the
+/// reader starts.
 public struct PluginActions: PluginPart {
     public let actions: [FileActionContribution]
     public init(_ actions: [FileActionContribution]) { self.actions = actions }
@@ -31,20 +31,9 @@ public extension Array where Element == Plugin {
     /// Every action the plugins declare, in list order.
     var declaredActions: [FileActionContribution] { flatMap { $0.parts(PluginActions.self) }.flatMap(\.actions) }
 
-    /// The keys an app keeps from any plugin not its own: the table of keys answered outside any plugin (`AppKeys`) and
-    /// the keys every switchable plugin of the list declares, whether it is on or off, less the keys of its built-in
-    /// plugins' actions, which hold their own.
-    var reservedKeys: Set<String> {
-        let builtIn = filter { $0.descriptor == nil }.declaredActions.flatMap(\.claims)
-        let switchable = filter { $0.descriptor != nil }.declaredActions.flatMap(\.claims)
-        return AppKeys.claims.union(switchable).subtracting(builtIn)
-    }
-
-    /// What each app places where it gives the reader's actions: the keys it keeps, ahead of every plugin, then each
-    /// plugin's actions, in list order.
-    @MainActor @FeatureTreeBuilder
+    /// What each app places where it gives the reader's actions: each plugin's actions, in list order.
+    @MainActor
     func actionNodes(enabled: (PluginDescriptor) -> Bool) -> [FeatureNode] {
-        FeatureNode("app-keys") { [reserved = reservedKeys] in GiveActions(actions: [.appKeys(reserved)]) }
         place(.site(ReaderActionSite.self), enabled: enabled)
     }
 }
@@ -54,6 +43,6 @@ struct GiveActions: Feature {
     @Constant var actions: [FileActionContribution]
     @Contribute(ReaderKeys.FileActions.self) var given
     func run(_ context: FeatureContext) async throws {
-        for action in actions { try given.add(action.isReservation ? action : action.offered(by: context)) }
+        for action in actions { try given.add(action.offered(by: context)) }
     }
 }

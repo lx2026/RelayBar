@@ -25,7 +25,7 @@ public struct PluginReport: Equatable, Sendable {
         public let effect: Effect
         public let node: NodeState
         public init(effect: Effect, node: NodeState) { self.effect = effect; self.node = node }
-        /// "Renders .ipynb files (Failed: reason)", with a refusal's reason in plain words.
+        /// "Renders .ipynb files (Failed: reason)".
         public var text: String {
             effect.text + " (" + ([node.word, node.reason].compactMap { $0 }.joined(separator: ": ")) + ")"
         }
@@ -33,23 +33,18 @@ public struct PluginReport: Equatable, Sendable {
 
     /// One of the plugin's nodes, with the word and reason a person is shown.
     public struct NodeState: Equatable, Sendable {
-        public enum State: String, Sendable { case running, waiting, changing, failed, stuck, refused }
+        public enum State: String, Sendable { case running, waiting, changing, failed, stuck }
         /// The node's full id.
         public let id: String
         public let state: State
-        /// "Running", "Waiting", "Changing", "Failed", "Stuck" or "Refused".
+        /// "Running", "Waiting", "Changing", "Failed" or "Stuck".
         public let word: String
-        /// The reason a row shows. For a refusal, a plain sentence naming the plugin that already gives the same kind
-        /// of thing (`PluginReport.refusal(_:by:)`); otherwise the phase's own reason.
+        /// The phase's own reason.
         public let reason: String?
-        /// For a refusal, the runtime's technical reason, with the key, the entry and the feature ids: shown on the
-        /// plugin's page under the node, never in a row.
-        public let detail: String?
-        /// Whether the screen offers Retry for it: it failed. A refused node has none, as pressing it cannot change the
-        /// outcome: the runtime tries it again by itself once the entry it gave way to goes.
+        /// Whether the screen offers Retry for it: it failed.
         public var canRetry: Bool { state == .failed }
-        /// Whether it is not doing its work: it failed, was refused an entry or is stuck.
-        public var isFailing: Bool { state == .failed || state == .refused || state == .stuck }
+        /// Whether it is not doing its work: it failed or is stuck.
+        public var isFailing: Bool { state == .failed || state == .stuck }
     }
 
     /// One thing the plugin's nodes offer or contribute, with how many features read it.
@@ -151,52 +146,22 @@ extension PluginComposer {
     }
 }
 
-extension PluginReport {
-    /// The one sentence a refusal is shown with: which other plugin, by its title, already gives the same kind of
-    /// thing, in the key's own plain words (`CompositionKey.plainName`). `title` is the title of the plugin whose entry
-    /// stands; nil for the app's own feature. `own` is the title of the refused node's plugin. A refusal over claims the
-    /// key names (`FeatureGraph.Refusal.shared`), such as keys a person presses, names them instead: "The app keeps ⌘Q
-    /// for itself." or "Keyed Action already has ⌘J."
-    public static func refusal(_ refusal: FeatureGraph.Refusal, by title: String?, own: String?) -> String {
-        let giver = title.map { $0 == own ? "This plugin" : $0 }
-        guard !refusal.shared.isEmpty else { return "\(giver ?? "The app") already gives the same \(refusal.plainName)." }
-        let named = list(refusal.shared)
-        return giver.map { "\($0) already has \(named)." } ?? "The app keeps \(named) for itself."
-    }
-
-    /// Names joined as a sentence says them: "⌘Q", "⌘Q and ⌘W", "⌘Q, ⌘W and ⌘E".
-    static func list(_ names: [String]) -> String {
-        guard let last = names.last else { return "" }
-        return names.count == 1 ? last : names.dropLast().joined(separator: ", ") + " and " + last
-    }
-}
-
 extension PluginReport.NodeState {
-    /// `title` names a plugin by its id, for a refusal's sentence.
-    init(_ node: FeatureGraph.Node, title: (String) -> String?) {
+    init(_ node: FeatureGraph.Node) {
         id = node.id
         word = node.kind.word
         switch node.kind {
         case .running: state = .running
         case .waiting: state = .waiting
         case .changing: state = .changing
-        case .failed: state = .failed
-        case .refused: state = .refused
+        case .failed, .refused: state = .failed
         case .stuck: state = .stuck
         }
-        if let refusal = node.refusal {
-            reason = PluginReport.refusal(refusal, by: refusal.byPlugin.flatMap(title), own: node.plugin.flatMap(title))
-            detail = node.phase.reason
-        } else {
-            reason = node.phase.reason
-            detail = nil
-        }
+        reason = node.phase.reason
     }
 }
 
 extension PluginComposer {
-    /// A node's state as the Plugins screen words it, a refusal naming the other plugin by its title.
-    public func state(of node: FeatureGraph.Node) -> PluginReport.NodeState {
-        PluginReport.NodeState(node) { id in self.plugins.first { $0.id == id }?.title }
-    }
+    /// A node's state as the Plugins screen words it.
+    public func state(of node: FeatureGraph.Node) -> PluginReport.NodeState { PluginReport.NodeState(node) }
 }

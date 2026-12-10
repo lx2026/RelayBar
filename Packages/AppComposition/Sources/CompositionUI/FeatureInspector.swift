@@ -47,8 +47,8 @@ struct FeatureInspector<Link: View>: View {
     }
 }
 
-/// A feature's state: its id, mark and word, the reason in plain words, for a refusal the technical reason beneath in
-/// the node names' monospaced style, and Retry while pressing it can change the outcome. Its text can be selected.
+/// A feature's state: its id, mark and word, the reason in plain words, and Retry while it failed. Its text can be
+/// selected.
 struct FeatureStatus: View {
     let node: FeatureGraph.Node
     /// Its state as the report words it (`PluginComposer.state(of:)`).
@@ -63,8 +63,6 @@ struct FeatureStatus: View {
         VStack(alignment: .leading, spacing: style.spacing) {
             stateView
             if state.canRetry, let retry {
-                // A failure: Retry loads it again. A refusal has none: the runtime tries it again by itself once the
-                // other entry goes, and pressing it while that entry stands would only be refused again.
                 Button("Retry", action: retry)
                     .controlSize(.small)
             }
@@ -84,10 +82,6 @@ struct FeatureStatus: View {
             }
             if let reason = state.reason {
                 fullHeight(Text(reason).font(style.reasonFont).foregroundStyle(HouseColor.muted).textSelection(.enabled))
-            }
-            if let detail = state.detail {
-                fullHeight(Text(detail).font(.caption.monospaced()).foregroundStyle(HouseColor.muted)
-                    .textSelection(.enabled))
             }
             if !idFirst {
                 Text(node.id).font(.caption.monospaced()).foregroundStyle(HouseColor.muted).textSelection(.enabled)

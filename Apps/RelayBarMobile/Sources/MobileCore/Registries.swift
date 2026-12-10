@@ -62,7 +62,6 @@ struct DocumentObserver: Identifiable {
 /// What a host records about each document read: the observers of the host's realm only.
 enum DocumentObservers: ContributionKey {
   typealias Entry = DocumentObserver
-  static let plainName = "record of documents read"
   static let inherits = false
 }
 package enum ThumbnailLimit: ServiceKey { package typealias Value = Int }

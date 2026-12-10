@@ -30,14 +30,12 @@ public struct FeatureGraph: Equatable, Sendable {
         public let plugin: String?
         /// The plugin this node stands in for while that plugin is off.
         public let fallbackOf: String?
-        /// For a feature that failed because an entry it gave was refused: the facts of the refusal.
-        public let refusal: Refusal?
 
         /// Describes a node directly, for previews and fixtures.
         public init(id: String, name: String, parent: String?, container: String?, isContainer: Bool,
                     phase: FeaturePhase, generation: UInt64, needs: [String], offers: [String],
                     contributes: [String] = [], collects: [String] = [],
-                    plugin: String? = nil, fallbackOf: String? = nil, refusal: Refusal? = nil) {
+                    plugin: String? = nil, fallbackOf: String? = nil) {
             self.id = id
             self.name = name
             self.parent = parent
@@ -51,30 +49,6 @@ public struct FeatureGraph: Equatable, Sendable {
             self.collects = collects
             self.plugin = plugin
             self.fallbackOf = fallbackOf
-            self.refusal = refusal
-        }
-    }
-
-    /// Why a feature's entry was refused, as facts a screen words in plain language: whose entry stands, and what kind
-    /// of thing both gave. The technical sentence is the feature's failure reason.
-    public struct Refusal: Equatable, Sendable {
-        /// The full id of the feature whose entry stands.
-        public let by: String
-        /// The plugin that feature belongs to, as the runtime stamped it; nil for the app's own.
-        public let byPlugin: String?
-        /// The key's name, such as `TypingFields`.
-        public let key: String
-        /// What the key's entries are, in plain words, such as "file action" (`CompositionKey.plainName`).
-        public let plainName: String
-        /// The refused entry's id.
-        public let entry: String
-        /// The claims both entries made, as a person reads them, such as ⌘Q, when the key says its refusals name them
-        /// (`ContributionKey.refusalNamesClaims`); empty otherwise.
-        public let shared: [String]
-
-        public init(by: String, byPlugin: String?, key: String, plainName: String, entry: String, shared: [String] = []) {
-            self.by = by; self.byPlugin = byPlugin; self.key = key; self.plainName = plainName; self.entry = entry
-            self.shared = shared
         }
     }
 
@@ -122,13 +96,6 @@ public struct FeatureGraph: Equatable, Sendable {
 }
 
 extension FeatureGraph {
-    /// The feature whose entry stands, while this one has failed because its own entry was refused.
-    static func refusal(_ fiber: FeatureRuntime.Fiber, plans: [String: FeatureRuntime.Plan]) -> Refusal? {
-        guard case .failed = fiber.phase, let rival = fiber.failure?.rival else { return nil }
-        return Refusal(by: rival.rival, byPlugin: plans[rival.rival]?.plugin, key: rival.key, plainName: rival.plainName,
-                       entry: rival.entry, shared: rival.shared)
-    }
-
     /// Reads the runtime's own bookkeeping; nothing here is tracked separately.
     init(order: [String], plans: [String: FeatureRuntime.Plan], fibers: [String: FeatureRuntime.Fiber],
          providers: [FeatureRuntime.SlotID: String], table: [FeatureRuntime.SlotID: FeatureRuntime.Binding],
@@ -148,8 +115,7 @@ extension FeatureGraph {
                               phase: fiber?.phase ?? .pending("Not loaded yet"), generation: fiber?.generation ?? 0,
                               needs: plan.needs.map(\.name), offers: plan.offers.map(\.name),
                               contributes: plan.contributes.map(\.name),
-                              collects: plan.collects.map(\.name), plugin: plan.plugin, fallbackOf: plan.fallbackOf,
-                              refusal: fiber.flatMap { Self.refusal($0, plans: plans) }))
+                              collects: plan.collects.map(\.name), plugin: plan.plugin, fallbackOf: plan.fallbackOf))
             for need in plan.needs {
                 edges.append(Edge(service: need.name, provider: providers[need.slot], consumer: id,
                                   isSatisfied: table[need.slot]?.live == true))

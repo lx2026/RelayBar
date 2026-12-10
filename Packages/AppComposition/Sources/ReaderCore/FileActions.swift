@@ -62,14 +62,6 @@ public enum FileActionPlacement: Hashable, Sendable {
     public enum Role: Hashable, Sendable {
         case appMenu, primary, rowMenu, rowBar, listMenu, placeMenu, viewerBar, folderBar, viewerBarEnd, viewerMenu, navigation,
              choosing, findBar, unavailable, folderUnavailable, key
-
-        /// Whether its surface is a button drawn by its symbol alone, so an action placed there needs one.
-        public var needsSymbol: Bool {
-            switch self {
-            case .rowBar, .viewerBar, .folderBar, .viewerBarEnd, .navigation, .findBar: true
-            default: false
-            }
-        }
     }
 
     public var role: Role {
@@ -144,21 +136,6 @@ public enum Key: Hashable, Sendable {
     case space, `return`, escape, delete, forwardDelete, up, down, left, right
 }
 
-public extension Key {
-    /// The character keys either app can tell apart, by their unshifted character on an ANSI keyboard: what a
-    /// `.character` key may be. Another character is refused, as no app could take it.
-    static let characters: [Character] = Array("abcdefghijklmnopqrstuvwxyz0123456789`-=[]\\;',./")
-    /// Every key an action may name.
-    static let all: [Key] = characters.map(Key.character) + [.space, .return, .escape, .delete, .forwardDelete, .up, .down, .left, .right]
-    /// Whether an app can take it.
-    var isTakeable: Bool { if case .character(let character) = self { Self.characters.contains(character) } else { true } }
-}
-
-public extension KeyModifiers {
-    /// Every set of modifiers, the empty one first.
-    static let every: [KeyModifiers] = (0..<16).map { KeyModifiers(rawValue: $0) }
-}
-
 /// Where a shortcut reaches besides the menu bar.
 public enum ShortcutReach: Hashable, Sendable {
     /// Wherever the app has a keyboard and a file in focus: the plain rule, and every plugin's.
@@ -225,38 +202,6 @@ public struct KeyConditions: OptionSet, Hashable, Sendable {
     public static let notSelecting = Self(rawValue: 1 << 3)
 }
 
-/// Where on a screen a key press can land, as each app's key handling hands it on.
-public enum PressRegion: String, CaseIterable, Sendable {
-    /// The viewer has the focus.
-    case viewer
-    /// A document's own view has the focus, such as a web page.
-    case document
-    /// The list of files has the focus.
-    case fileList
-    /// The grid of files has the focus.
-    case fileGrid
-    /// Text is being typed.
-    case typing
-    /// Anything else has the focus.
-    case elsewhere
-}
-
-public extension KeyPlace {
-    /// Where a press can land for a key at this place to answer it. The window takes its keys before the focused view,
-    /// except in the list of files, a document's own view or while text is typed; the document's keys reach past
-    /// everything but typing; a key nothing took can come from anywhere.
-    var regions: [PressRegion] {
-        switch self {
-        case .window: [.viewer, .fileGrid, .elsewhere]
-        case .viewer: [.viewer]
-        case .document: [.viewer, .document, .fileList, .fileGrid, .elsewhere]
-        case .fileList: [.fileList]
-        case .fileGrid: [.fileGrid]
-        case .unhandled: PressRegion.allCases
-        }
-    }
-}
-
 /// Which roles and places each app draws and takes, as each role and place says, in one table both apps' tests read.
 public struct AppSurfaces: Sendable {
     /// The roles the app draws; a placement at another role is not shown in it.
@@ -287,30 +232,6 @@ public struct AppSurfaces: Sendable {
 
     /// Whether an item at `placement` takes its action's shortcut, so the screen leaves it to the item.
     public func takesShortcut(_ placement: FileActionPlacement) -> Bool { takesShortcuts.contains(placement.role) }
-}
-
-/// One part of a screen in one state, where a press is answered.
-struct PressCell: CustomStringConvertible {
-    let region: PressRegion
-    let viewing: Bool, selecting: Bool, onFile: Bool
-    var description: String {
-        "\(region.rawValue) viewing=\(viewing) selecting=\(selecting) onFile=\(onFile)"
-    }
-    /// Every cell of `regions` in a state `conditions` allow.
-    static func cells(_ regions: [PressRegion], _ conditions: KeyConditions) -> [PressCell] {
-        var cells: [PressCell] = []
-        for region in regions {
-            for viewing in [false, true] where viewing || !conditions.contains(.viewing) {
-                for selecting in [false, true] where (selecting || !conditions.contains(.selecting))
-                    && (!selecting || !conditions.contains(.notSelecting)) {
-                    for onFile in [false, true] where onFile || !conditions.contains(.onFile) {
-                        cells.append(PressCell(region: region, viewing: viewing, selecting: selecting, onFile: onFile))
-                    }
-                }
-            }
-        }
-        return cells
-    }
 }
 
 /// A key an action takes at a place, and when.
@@ -380,7 +301,7 @@ public enum StandardCommand: String, Hashable, Sendable { case close, cut, copy,
 /// One action on files, defined once: it draws the menu item, the button, the row menu item and the key wherever its
 /// placements and keys say, in either app. What it does is asked of the app through `FileActionHost`'s services, so the
 /// same value serves both apps.
-public struct FileActionContribution: Identifiable, Sendable, ClaimingEntry {
+public struct FileActionContribution: Identifiable, Sendable {
     public enum Role: Sendable { case normal, destructive }
     public let id: String
     public let placements: [FileActionPlacement]
@@ -432,10 +353,6 @@ public struct FileActionContribution: Identifiable, Sendable, ClaimingEntry {
     public private(set) var stillOffered: @MainActor @Sendable () throws -> Void = {}
     /// Gives the context the services the action brought (`using`).
     private var bind: @MainActor @Sendable (FileActionContext) -> FileActionContext = { $0 }
-    /// The claims of the app's own keys (`AppKeys`), for the reservation an app gives; nil for an action.
-    private var reserved: Set<String>?
-    /// Whether it holds the app's own keys rather than being an action: it is never drawn and never runs.
-    public var isReservation: Bool { reserved != nil }
 
     public init(id: String, placements: [FileActionPlacement], shortcut: KeyShortcut? = nil, keys: [ActionKey] = [],
                 keysActWhileDisabled: Bool = false, role: Role = .normal, requires: [ActionRequirement] = [.filesInView], needs: [ActionNeed] = [],
@@ -487,74 +404,11 @@ public struct FileActionContribution: Identifiable, Sendable, ClaimingEntry {
         return needs.filter { !$0.isMet(context) }.map(\.name)
     }
 
-    /// What it claims: each key press it could answer, in each part of a screen and each state where it could. Two
-    /// actions clash when one press, in one state of one screen, could be answered by both, whatever realm, place or
-    /// placement each came from: the kernel refuses the later plugin, as it refuses an id given twice. Each claim reads
-    /// as its key, such as ⌘F, with where and when after a unit separator.
-    public var claims: Set<String> {
-        if let reserved { return reserved }
-        var claims = Set<String>()
-        for key in keys {
-            for cell in PressCell.cells(key.place.regions, key.conditions) { claims.insert(Self.claim(key.key, key.modifiers, cell)) }
-        }
-        if let shortcut {
-            for cell in PressCell.cells(PressRegion.allCases, []) { claims.insert(Self.claim(shortcut.key, shortcut.modifiers, cell)) }
-        }
-        return claims
-    }
-
-    static func claim(_ key: Key, _ modifiers: KeyModifiers, _ cell: PressCell) -> String {
-        describe(key, modifiers) + "\u{1F}" + cell.description
-    }
-
-    /// The keys an app keeps from any other plugin, as one entry that claims them (`[Plugin].reservedKeys`): each app
-    /// gives it ahead of every plugin, so a plugin that claims one of them is refused with the same reason as one that
-    /// claims a key of another plugin's action.
-    public static func appKeys(_ reserved: Set<String>) -> Self {
-        var reservation = Self(id: "app-keys", placements: [], requires: [], title: { _ in "" }, isVisible: { _ in false },
-                               isEnabled: { _ in false })
-        reservation.reserved = reserved
-        return reservation
-    }
-
-    /// The same action without its keys, for a switchable plugin whose keys the app's reservation holds (`appKeys`).
+    /// The same action without its keys.
     public func withoutKeys() -> Self {
         var copy = self
         copy.keys = []
         return copy
-    }
-
-    /// Why it cannot be given: placed where a button is drawn by its symbol alone with no symbol, or a key no app can
-    /// take as declared: a character no keyboard names the same in both apps, a viewer's or a key nothing took with
-    /// modifiers (each takes unmodified keys), or a document's key without (an unmodified key belongs to what has the
-    /// focus).
-    public var refusal: String? {
-        if symbol == nil {
-            let roles = Set(placements.map(\.role)).filter(\.needsSymbol).map { "\($0)" }.sorted()
-            if !roles.isEmpty { return "it is placed at \(roles.joined(separator: ", ")), where an action is drawn by its symbol, and gives none." }
-        }
-        if let shortcut, !shortcut.key.isTakeable {
-            return "its shortcut \(Self.describe(shortcut.key, shortcut.modifiers)) is not a key either app can take."
-        }
-        for key in keys {
-            let name = Self.describe(key.key, key.modifiers)
-            if !key.key.isTakeable { return "its key \(name) is not a key either app can take." }
-            switch key.place {
-            case .viewer where !key.modifiers.isEmpty, .unhandled where !key.modifiers.isEmpty:
-                return "its key \(name) at \(key.place) has modifiers, and that place takes only unmodified keys."
-            case .document where key.modifiers.isEmpty:
-                return "its key \(name) at the document has no modifiers, and the document takes only modified keys."
-            default: continue
-            }
-        }
-        return nil
-    }
-
-    /// Why a switchable plugin cannot give it, though the app's own actions may: a shortcut that reaches only a menu bar
-    /// (`ShortcutReach.appMenu`), which would claim its key in both apps and act in neither without a menu bar.
-    public var refusalFromAPlugin: String? {
-        guard let shortcut, shortcut.reach == .appMenu else { return nil }
-        return "its shortcut \(Self.describe(shortcut.key, shortcut.modifiers)) reaches only a menu bar, which only the app's own actions may."
     }
 
     /// A key with its modifiers as a person reads it, such as ⇧⌘F.
@@ -614,7 +468,6 @@ public struct FileActionContribution: Identifiable, Sendable, ClaimingEntry {
             act: act.map { act in { @MainActor @Sendable in try act(bind($0)) } })
         copy.stillOffered = stillOffered
         copy.bind = bind
-        copy.reserved = reserved
         return copy
     }
 
@@ -797,8 +650,7 @@ public struct PlacedAction: Identifiable {
 /// Collects the file actions and answers each place's items in order.
 @MainActor public struct FileActionRegistry {
     public let actions: [FileActionContribution]
-    /// The actions given, without a reservation of the app's own keys, which is never drawn and never runs.
-    public init(_ actions: [FileActionContribution]) { self.actions = actions.filter { !$0.isReservation } }
+    public init(_ actions: [FileActionContribution]) { self.actions = actions }
 
     /// The actions drawn at `placement`'s place, each with its placement there, by group, then order, then
     /// contribution order.

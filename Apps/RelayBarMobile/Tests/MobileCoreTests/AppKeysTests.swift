@@ -13,7 +13,7 @@ import WebKit
 @testable import MobileUI
 
 /// The mobile app's keys, against the contract's documentation (`FileActionContribution.shortcut`, `KeyPlace`,
-/// `AppSurfaces`, `AppKeys`).
+/// `AppSurfaces`).
 
 /// A composition with the test-only plugins given, a host installed and shown, every built-in plugin on.
 @MainActor private func composition(_ directory: URL, plugins: [Plugin] = []) async throws
@@ -34,46 +34,6 @@ import WebKit
   return (core, profile)
 }
 
-/// The keys the shared table holds are refused for a plugin, in mobile as in RelayBar, with the reason the Plugins
-/// screen shows: every probe of `KeyProbe` is accepted or refused as both apps' tests expect, so the two Plugins screens
-/// agree. A key neither app answers is accepted.
-@Test(.timeLimit(.minutes(1))) @MainActor func aPluginGetsTheSameAnswerAboutAKeyInBothApps() async throws {
-  let directory = URL.temporaryDirectory.appending(path: UUID().uuidString)
-  defer { try? FileManager.default.removeItem(at: directory) }
-  let probes = KeyProbe.allCases.map { probe in
-    Plugin(describedBy: probe.descriptor, nodes: [.at(PluginSites.AppRoot.self) { _ in [FeatureNode("\(probe.descriptor.id).action") { ProbeFeature(probe: probe) }] }])
-  }
-  let (core, profile) = try await composition(directory, plugins: probes)
-  let composer = PluginComposer(runtime: core.runtime, isEnabled: { _ in true },
-                                setEnabled: { _, _ in })
-  let given = Set(core.runtime.contributions(ReaderKeys.FileActions.self, realm: profile.realm).entries.map(\.id))
-  for probe in KeyProbe.allCases {
-    if probe.reason == "is already given by" { #expect(probe.claimsAnAppKey(MobileComposition.plugins), "\(probe): the shared table holds its key") }
-    let trouble = composer.trouble(of: probe.descriptor)
-    if probe.refused {
-      guard case .failed(let reason)? = trouble?.phase else { Issue.record("\(probe) is accepted"); continue }
-      #expect(reason.contains(probe.reason ?? "-"), "\(probe): \(reason)")
-      #expect(!given.contains(probe.action.id))
-    } else {
-      #expect(trouble == nil, "\(probe): \(String(describing: trouble?.phase))")
-      #expect(given.contains(probe.action.id))
-    }
-  }
-  await core.runtime.shutdown()
-}
-
-private struct ProbeFeature: Feature {
-  let probe: KeyProbe
-  @Contribute(ReaderKeys.FileActions.self) var actions
-  func run(_ context: FeatureContext) async throws { try actions.add(probe.action.offered(by: context)) }
-}
-
-/// Every key the mobile app answers is a claim: each place in its sources and the shared package's that answers a key
-/// is named here with what it answers, and each answer is the shared table's or the app's actions'; the app's File
-/// Actions claims exactly what its declaration in the shared package says, and every action given claims only keys
-/// the table or a plugin the app ships declares, so RelayBar reserves them too; and the app gives the keys both apps
-/// keep, less what its actions hold, ahead of every plugin.
-@Test(.timeLimit(.minutes(1))) @MainActor func everyKeyMobileAnswersIsAClaim() async throws {
   let directory = URL.temporaryDirectory.appending(path: UUID().uuidString)
   defer { try? FileManager.default.removeItem(at: directory) }
   let (core, profile) = try await composition(directory)
@@ -122,21 +82,6 @@ private struct ProbeFeature: Feature {
       #expect(answer.claims.isSubset(of: claimed), "\(site.reason): \(answer.claims.subtracting(claimed).sorted().prefix(3))")
     }
   }
-}
-
-/// The roles mobile's screens draw are those the contract says (`AppSurfaces.mobile`), and the places the reader's key
-/// rule reaches for its viewers are the places mobile takes keys at.
-@Test @MainActor func mobileDrawsTheRolesTheContractSays() throws {
-  let drawn = try PlacementScan.drawnRoles(under: ["Apps/RelayBarMobile/Sources/MobileUI"])
-  #expect(drawn == Set(AppSurfaces.mobile.roles.map { "\($0)" }))
-  let file = CachedFile(stamp: FileStamp(size: 1, directory: false), data: Data("x".utf8), date: Date(timeIntervalSince1970: 0))
-  let places = Set(Format.allCases.flatMap { format in
-    [false, true].flatMap { source in
-      let route = ReaderScreen.keyRoute(ReadDocument(path: "a", format: format, file: file, title: "a"), source: source, typing: false)
-      return [KeyPlace.viewer, .document].filter(route.reaches)
-    }
-  })
-  #expect(places == AppSurfaces.mobile.keyPlaces)
 }
 
 /// A test-only plugin's keys and shortcut on iPad, as the contract says: its viewer key and its document key are taken
@@ -290,12 +235,4 @@ enum KeyedActionPlugin {
 private struct KeyedActionFeature: Feature {
   @Contribute(ReaderKeys.FileActions.self) var actions
   func run(_ context: FeatureContext) async throws { try actions.add(KeyedActionPlugin.action.offered(by: context)) }
-}
-
-extension KeyProbe {
-  /// The test-only plugin around the probe, as both apps' tests describe it.
-  var descriptor: PluginDescriptor {
-    PluginDescriptor(id: pluginID, title: "Probe", summary: "Takes a key, to see whether the app lets it.",
-                     symbol: "testtube.2", isOnByDefault: true, group: PluginHeading(title: "Tests", position: 100), position: 10)
-  }
 }

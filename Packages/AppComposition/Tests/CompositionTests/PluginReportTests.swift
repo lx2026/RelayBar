@@ -22,56 +22,8 @@ private struct Reader: Feature {
     @MainActor func run(_ context: FeatureContext) async throws {}
 }
 
-/// A key with a plain name, as each app's keys declare one.
-private enum PageToolsKey: ContributionKey {
-    typealias Entry = String
-    static let plainName = "tool on a page"
-}
-
-private struct Giving: Feature {
-    let entry: String
-    @Contribute(PageToolsKey.self) var tools
-    @MainActor func run(_ context: FeatureContext) async throws { try tools.add(entry, id: entry) }
-}
-
-private let first = PluginDescriptor(id: "first-tools", title: "First Tools", summary: "", symbol: "leaf",
-                                     isOnByDefault: true, group: PluginHeading(title: "Pages", position: 10), position: 10)
-private let second = PluginDescriptor(id: "second-tools", title: "Second Tools", summary: "", symbol: "leaf",
-                                      isOnByDefault: true, group: PluginHeading(title: "Pages", position: 10), position: 20)
-
 @MainActor
 final class PluginReportTests: XCTestCase {
-    /// V1, V2: a refused entry is reported in one plain sentence naming the other plugin by its title and what both
-    /// give in the key's plain words, never an id, a key name or a node path; the technical reason stays as the
-    /// node's detail, without a double space; a refusal offers no Retry.
-    func testARefusalIsWordedPlainlyWithItsTechnicalReasonAsDetail() async throws {
-        let runtime = FeatureRuntime()
-        try runtime.set {
-            FeatureNode.plugin(first, enabled: true) { FeatureNode("a") { Giving(entry: "highlight") } }
-            FeatureNode.plugin(second, enabled: true) { FeatureNode("b") { Giving(entry: "highlight") } }
-        }
-        await runtime.settled()
-        let node = try XCTUnwrap(runtime.graph.nodes.first { $0.id == "b" })
-        XCTAssertEqual(node.refusal, FeatureGraph.Refusal(by: "a", byPlugin: first.id, key: "PageToolsKey",
-                                                          plainName: "tool on a page", entry: "highlight"))
-        let composer = PluginComposer(runtime: runtime, isEnabled: { _ in true }, setEnabled: { _, _ in })
-        let state = composer.state(of: node)
-        XCTAssertEqual(state.state, .refused)
-        XCTAssertEqual(state.word, "Refused")
-        XCTAssertEqual(state.reason, "First Tools already gives the same tool on a page.")
-        XCTAssertEqual(state.detail, "PageToolsKey entry highlight is already given by a.")
-        XCTAssertFalse(state.canRetry)
-        let row = composer.row(second, hostRealms: nil, realmTitle: { $0 })
-        XCTAssertEqual(row.status?.kind, .refused)
-        XCTAssertEqual(row.status?.text, "Refused · First Tools already gives the same tool on a page.")
-        XCTAssertNil(row.status?.retry)
-        XCTAssertEqual(PluginReport.refusal(try XCTUnwrap(node.refusal), by: nil, own: second.title),
-                       "The app already gives the same tool on a page.")
-        XCTAssertEqual(PluginReport.refusal(try XCTUnwrap(node.refusal), by: second.title, own: second.title),
-                       "This plugin already gives the same tool on a page.")
-        await runtime.shutdown()
-    }
-
     /// V4: off app-wide and on for one host whose realm holds nothing of it: the row says "On for … only" and no Off.
     func testOffAppWideButOnForAHostShowsNoOff() async throws {
         let runtime = FeatureRuntime()

@@ -17,8 +17,8 @@ extension Plugin {
 
 /// Delete with Undo: the shared Delete action, which the screen asks about first and gives five seconds to undo. The
 /// removal checks that this feature still runs once the wait is over, so a plugin turned off in the meantime removes
-/// nothing. Its keys are at the window and the file list, places mobile does not have (`KeyPlace`): the app's keys
-/// (`[Plugin].reservedKeys`) hold them whether or not this plugin is on, so it gives Delete without them.
+/// nothing. Its keys are at the window and the file list, places mobile does not have (`KeyPlace`), so it
+/// gives Delete without them.
 struct DeleteFeature: Feature {
   @Contribute(ReaderKeys.FileActions.self) var actions
   @Need(Files.self) var files

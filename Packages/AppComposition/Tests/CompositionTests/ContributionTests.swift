@@ -21,15 +21,12 @@ struct ToolFeature: Feature {
     var loadGate: String?
     var cleanupGate: String?
     var fails = false
-    /// Its entries hide an enclosing realm's of the same id (both are the app's own).
-    var replacesOuter = false
     @Constant var log: Log
     @Contribute(Tools.self) var tools
 
     @MainActor func run(_ context: FeatureContext) async throws {
         for title in entries {
-            try tools.add(Tool(title: title, perform: { "did \(title)" }, make: { Counter() }), id: title, order: order,
-                          replacesOuter: replacesOuter)
+            try tools.add(Tool(title: title, perform: { "did \(title)" }, make: { Counter() }), id: title, order: order)
         }
         let log = log, cleanupGate = cleanupGate, name = entries.joined(separator: ",")
         try context.effect("\(name) cleanup") {
@@ -113,7 +110,7 @@ final class ContributionTests: XCTestCase {
         if case .failed = runtime.status("broken")?.phase {} else { XCTFail("Not failed") }
     }
 
-    func testWithdrawalRevokesEntriesAtOnceAndCleanupWaitsForTheDrain() async throws {
+    func testWithdrawalRevokesEntriesAtOnce() async throws {
         let log = Log(), seen = Seen(), runtime = FeatureRuntime()
         try runtime.set {
             FeatureNode("collector") { ToolCollector(seen: seen) }
@@ -121,17 +118,11 @@ final class ContributionTests: XCTestCase {
         }
         await runtime.settled()
         let tools = try XCTUnwrap(seen.tools)
-        let lease = try XCTUnwrap(tools.lease("t"))
         try runtime.set { FeatureNode("collector") { ToolCollector(seen: seen) } }
         try await until("the withdrawal") { log.events.contains("cleanup t") }
         // The collector was told before any cleanup ran, and the entry is gone.
         XCTAssertEqual(seen.changes.last, [])
         XCTAssertTrue(tools.all.isEmpty)
-        XCTAssertNil(tools.lease("t"))
-        // The contributor does not finish unloading while the lease is held.
-        try await Task.sleep(for: .milliseconds(30))
-        XCTAssertEqual(runtime.status("tool")?.phase, .unloading)
-        lease.release()
         await runtime.settled()
         XCTAssertNil(runtime.status("tool"))
         XCTAssertEqual(runtime.status("collector")?.phase, .active)
@@ -159,7 +150,7 @@ final class ContributionTests: XCTestCase {
             FeatureNode("root-tools") { ToolFeature(entries: ["open", "share"], log: log) }
             FeatureNode("collector") { ToolCollector(seen: outer) }
             FeatureNode.realm("host", isolating: [Tools.self]) {
-                FeatureNode("host-tools") { ToolFeature(entries: ["delete", "open"], replacesOuter: true, log: log) }
+                FeatureNode("host-tools") { ToolFeature(entries: ["delete", "open"], log: log) }
                 FeatureNode("collector") { ToolCollector(seen: inner) }
             }
         }
@@ -207,18 +198,6 @@ final class ContributionTests: XCTestCase {
         XCTAssertEqual(runtime.consumers(of: "tool"), ["collector"])
         XCTAssertEqual(runtime.dependents(of: "tool"), [], "a collector is not unloaded or reloaded with a contributor")
         XCTAssertEqual(runtime.consumers(of: "collector"), [])
-    }
-
-    func testADuplicateEntryIsRefused() async throws {
-        let log = Log(), runtime = FeatureRuntime()
-        try runtime.set {
-            FeatureNode("a") { ToolFeature(entries: ["same"], log: log) }
-            FeatureNode("b") { ToolFeature(entries: ["same"], log: log) }
-        }
-        await runtime.settled()
-        let failed = ["a", "b"].filter { if case .failed = runtime.status($0)?.phase { return true }; return false }
-        XCTAssertEqual(failed.count, 1)
-        XCTAssertEqual(runtime.contributions(Tools.self).all.map(\.id), ["same"])
     }
 
     func testRemovingOneEntryLeavesTheOthers() async throws {

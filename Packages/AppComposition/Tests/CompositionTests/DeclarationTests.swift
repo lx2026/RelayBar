@@ -17,19 +17,6 @@ private struct KindReader: Feature {
     @MainActor func run(_ context: FeatureContext) async throws { log.events.append("kinds \(kinds.joined(separator: ","))") }
 }
 
-/// Gives a tool entry under `id`, saying whether it replaces an enclosing realm's entry and who may replace its own.
-private struct ActionFeature: Feature {
-    let id: String
-    var replacesOuter = false
-    var replaceableBy: Set<String> = []
-    @Constant var log: Log
-    @Contribute(Tools.self) var tools
-    @MainActor func run(_ context: FeatureContext) async throws {
-        try tools.add(Tool(title: id, perform: { id }, make: { Counter() }), id: id, replacesOuter: replacesOuter,
-                      replaceableBy: replaceableBy)
-    }
-}
-
 @MainActor
 final class DeclarationTests: XCTestCase {
     // MARK: Declarations, known when the tree is planned
@@ -91,75 +78,6 @@ final class DeclarationTests: XCTestCase {
         try runtime.set(tree(false))
         await runtime.settled()
         XCTAssertEqual(log.events.filter { $0.hasPrefix("kinds") }, ["kinds webp", "kinds "], "a person switched it")
-        await runtime.shutdown()
-    }
-
-    // MARK: One duplicate rule across realms (R4)
-
-    private func host(_ nodes: [FeatureNode]) -> FeatureNode {
-        FeatureNode.realm("host", isolating: [Tools.self]) { nodes }
-    }
-
-    /// A host plugin's entry with the id of the app's own fails its feature with the reason, whichever lands first; the
-    /// app's entry stays the one the host sees. Without the clash the host's entry shows before the app's.
-    func testAHostPluginsEntryWithTheAppsIDFailsInsteadOfHidingIt() async throws {
-        for appFirst in [true, false] {
-            let log = Log(), runtime = FeatureRuntime()
-            func tree(app: Bool) -> [FeatureNode] {
-                (app ? [FeatureNode("open") { ActionFeature(id: "open", log: log) }] : []) + [host([
-                    FeatureNode.plugin(saver, enabled: true) {
-                        FeatureNode("takeover") { ActionFeature(id: "open", log: log) }
-                        FeatureNode("other") { ActionFeature(id: "follow", log: log) }
-                    }])]
-            }
-            try runtime.set(tree(app: appFirst))
-            await runtime.settled()
-            if !appFirst {
-                XCTAssertEqual(runtime.status("host/takeover")?.isActive, true, "nothing to clash with yet")
-                try runtime.set(tree(app: true))
-                await runtime.settled()
-            }
-            guard case .failed(let reason)? = runtime.status("host/takeover")?.phase else {
-                XCTFail("The host plugin's entry was not refused (app first: \(appFirst))"); continue
-            }
-            XCTAssertTrue(reason.contains("open") && reason.contains("enclosing"), reason)
-            let seen = runtime.contributions(Tools.self, realm: "host").all
-            XCTAssertEqual(seen.map(\.id), ["follow", "open"])
-            XCTAssertEqual(seen.first { $0.id == "open" }?.contributor, "open", "the app's own Open")
-            await runtime.shutdown()
-        }
-    }
-
-    /// Hiding stays only where it is said: an entry that replaces the enclosing one from the same plugin (or both the
-    /// app's), or from a plugin the enclosing entry allows.
-    func testAnEntryReplacesTheEnclosingOneOnlyWhereItSaysSoAndMay() async throws {
-        let log = Log(), runtime = FeatureRuntime()
-        try runtime.set {
-            FeatureNode("open") { ActionFeature(id: "open", log: log) }
-            FeatureNode("share") { ActionFeature(id: "share", replaceableBy: [saver.id], log: log) }
-            host([
-                FeatureNode("open") { ActionFeature(id: "open", replacesOuter: true, log: log) },
-                FeatureNode.plugin(saver, enabled: true) {
-                    FeatureNode("share") { ActionFeature(id: "share", replacesOuter: true, log: log) }
-                },
-            ])
-        }
-        await runtime.settled()
-        XCTAssertEqual(runtime.status("host/open")?.isActive, true, "the app's own, replacing its own")
-        XCTAssertEqual(runtime.status("host/share")?.isActive, true, "a plugin the enclosing entry allows")
-        let seen = runtime.contributions(Tools.self, realm: "host").all
-        XCTAssertEqual(seen.map(\.contributor), ["host/open", "host/share"])
-
-        try runtime.set {
-            FeatureNode("open") { ActionFeature(id: "open", log: log) }
-            host([FeatureNode.plugin(saver, enabled: true) {
-                FeatureNode("takeover") { ActionFeature(id: "open", replacesOuter: true, log: log) }
-            }])
-        }
-        await runtime.settled()
-        guard case .failed? = runtime.status("host/takeover")?.phase else {
-            return XCTFail("a plugin may not replace the app's own entry unless it allows it")
-        }
         await runtime.shutdown()
     }
 }

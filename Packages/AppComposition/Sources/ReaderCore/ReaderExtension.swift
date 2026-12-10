@@ -6,24 +6,17 @@ import Foundation
 /// read before any feature loads, because a listing on any thread, Settings > Previews with the reader closed, the
 /// interface check and the gallery need them.
 public enum ReaderKeys {
-    /// A host's realm sees its own actions first, then the app's. A person meets both in one place, so an action's key
-    /// presses are compared with those of every realm seen beside its own.
+    /// A host's realm sees its own actions first, then the app's.
     public enum FileActions: ContributionKey {
         public typealias Entry = FileActionContribution
-        public static let plainName = "file action"
-        public static var claimsAcrossRealms: Bool { true }
-        /// A refusal over keys names them, as a person presses them (⌘Q).
-        public static var refusalNamesClaims: Bool { true }
     }
     /// Each place reads its own: this Mac's sources are not a host's, and a host's are not another's.
     public enum SearchTextSources: ContributionKey {
         public typealias Entry = SearchTextSourceContribution
-        public static let plainName = "search source"
         public static let inherits = false
     }
     public enum TypingFields: ContributionKey {
         public typealias Entry = TypingFieldEntry
-        public static let plainName = "text field"
     }
 }
 

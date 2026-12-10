@@ -89,8 +89,8 @@ public final class ReaderRemoteLink: ObservableObject {
     /// session, when RelayBar offers none and the views say so.
     ///
     /// Each load the start runs is bounded by itself, not by this wait: every feature of the reader's start sets up
-    /// without waiting on anything outside the Mac, an optional need is waited for at most the runtime's
-    /// `optionalWait`, and the calls to a host the session carries (a first SSH connection, the helper's first answer)
+    /// without waiting on anything outside the Mac,
+    /// and the calls to a host the session carries (a first SSH connection, the helper's first answer)
     /// come after the session has arrived, each under its own deadline (`RemoteCallGate`). The one fault this wait
     /// ends itself is a start that never comes to rest because a feature keeps loading again: once a feature has begun
     /// loading more than `connectRestarts` times during one wait, the start counts as failed. Should the session

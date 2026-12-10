@@ -193,45 +193,6 @@ final class TestPluginMountTests: XCTestCase {
     XCTAssertNil(LibraryActionHost(store: store).viewerKey("s"), "not for a file of another kind")
   }
 
-  /// Two actions that would answer one key press in one state of one screen clash, whatever realm, place or placement
-  /// each came from, as an id given twice does: the plugin that comes later fails, its reason is the trouble the Plugins
-  /// screen shows under it, and the app's own action keeps the key. A menu's key equivalent (⌘F, Find's); a viewer's
-  /// key (G, the contact sheet's); a window key against that viewer key, as the window's monitor answers a press in the
-  /// viewer first; a window key against Find's menu shortcut; a plugin in the remote realm, whose collectors see the
-  /// app's actions beside its own. An action placed where it is drawn by its symbol, with none, is refused.
-  func testAPluginWhoseActionTakesAKeyAnotherHoldsFailsWithItsReason() async throws {
-    for clash in ClashingActionPlugin.allCases {
-      let store = try await openLibrary(plugins: ReaderTestHost.plugins + [clash.plugin], files: ["plain.txt": Data("text".utf8)])
-      try await waitUntil(seconds: 10) { store.photos.contains { $0.name == "plain.txt" } }
-      let runtime = store.previews.runtime
-      await runtime.settled()
-      let composer = PluginComposer(runtime: runtime, isEnabled: { _ in true },
-                                    setEnabled: { _, _ in })
-      let trouble = try XCTUnwrap(composer.trouble(of: clash.descriptor), "\(clash): the Plugins screen shows trouble")
-      guard case .failed(let reason) = trouble.phase else { return XCTFail("\(clash): \(trouble.phase)") }
-      XCTAssertTrue(reason.contains(clash.reason), "\(clash): \(reason)")
-      if let sentence = clash.sentence {
-        let node = try XCTUnwrap(runtime.graph.nodes.first { $0.plugin == clash.descriptor.id && $0.refusal != nil })
-        XCTAssertEqual(composer.state(of: node).reason, sentence, "\(clash)")
-      }
-      XCTAssertFalse(store.previews.fileActions(remote: clash == .remoteRealm).entries.contains { $0.id == clash.action.id })
-
-      let plain = try XCTUnwrap(store.photos.first { $0.name == "plain.txt" })
-      store.showFile(plain)
-      switch clash {
-      case .menuKeyEquivalent, .windowAgainstMenu, .remoteRealm:
-        let items = ReaderMenus(store: store).menus().compactMap(\.submenu).flatMap(\.items)
-          .filter { $0.keyEquivalent == "f" && $0.keyEquivalentModifierMask == .command }
-        XCTAssertEqual(items.map { $0.representedObject as? String }, ["find"], "Find keeps ⌘F")
-      case .viewerKey, .windowAgainstViewer:
-        store.viewMode = .contactSheet
-        XCTAssertEqual(LibraryActionHost(store: store).viewerKey("g")?.action.id, "contact-sheet", "the contact sheet keeps G")
-      case .noSymbol, .menuBarOnly:
-        break
-      }
-    }
-  }
-
   /// An action that needs the session of the viewer on show is not offered while the host has none, as while the
   /// contact sheet is on show: not in More, the top row or the viewer's keys. Once a file is shown the host gives its viewer's session and
   /// the action is offered.
@@ -337,77 +298,6 @@ final class TestPluginMountTests: XCTestCase {
     }
     XCTAssertFalse(seen.isEmpty)
   }
-}
-
-/// A test-only plugin whose action takes a key one of the app's own actions holds, or is placed where it is drawn by a
-/// symbol and gives none.
-enum ClashingActionPlugin: CaseIterable {
-  case menuKeyEquivalent, viewerKey, windowAgainstViewer, windowAgainstMenu, remoteRealm, noSymbol, menuBarOnly
-
-  var descriptor: PluginDescriptor {
-    PluginDescriptor(id: "test-clash-\(self)", title: "Clash", summary: "Takes a key the app holds.", symbol: "testtube.2",
-                     isOnByDefault: true, group: PluginHeading(title: "Tests", position: 100), position: 10)
-  }
-  /// What the kernel's reason says.
-  var reason: String {
-    switch self {
-    case .menuKeyEquivalent, .windowAgainstMenu, .remoteRealm: "(claiming ⌘F) is already given by"
-    case .viewerKey, .windowAgainstViewer: "(claiming G) is already given by"
-    case .noSymbol: "is refused: it is placed at viewerBar, where an action is drawn by its symbol, and gives none."
-    case .menuBarOnly: "is refused: its shortcut ⌃⌥⌘J reaches only a menu bar, which only the app's own actions may."
-    }
-  }
-  /// The one sentence the Plugins screen shows for a refusal over a key, the same in both apps; nil for the others.
-  var sentence: String? {
-    switch self {
-    case .menuKeyEquivalent, .windowAgainstMenu, .remoteRealm: "The app keeps ⌘F for itself."
-    case .viewerKey, .windowAgainstViewer: "The app keeps G for itself."
-    case .noSymbol, .menuBarOnly: nil
-    }
-  }
-  var action: FileActionContribution {
-    switch self {
-    case .menuKeyEquivalent:
-      FileActionContribution(id: "test-clash-menu", placements: [.appMenu(.edit, group: 9, order: 0)],
-                             shortcut: KeyShortcut("f", modifiers: [.command]), title: { _ in "Clash" }, act: { _ in })
-    case .viewerKey:
-      FileActionContribution(id: "test-clash-viewer", placements: [.viewerBar(order: 9)],
-                             keys: [ActionKey("g", at: .viewer)], title: { _ in "Clash" }, symbol: { _ in "testtube.2" },
-                             act: { _ in })
-    case .windowAgainstViewer:
-      FileActionContribution(id: "test-clash-window", placements: [.appMenu(.media, group: 9, order: 0)],
-                             keys: [ActionKey("g", at: .window)], title: { _ in "Clash" }, act: { _ in })
-    case .windowAgainstMenu:
-      FileActionContribution(id: "test-clash-window-menu", placements: [.appMenu(.media, group: 9, order: 0)],
-                             keys: [ActionKey("f", modifiers: .command, at: .window)], title: { _ in "Clash" }, act: { _ in })
-    case .remoteRealm:
-      FileActionContribution(id: "test-clash-remote", placements: [.rowMenu(order: 9, separatorBefore: true)],
-                             shortcut: KeyShortcut("f", modifiers: [.command]), title: { _ in "Clash" }, act: { _ in })
-    case .noSymbol:
-      FileActionContribution(id: "test-no-symbol", placements: [.viewerBar(order: 9)], title: { _ in "Clash" }, act: { _ in })
-    case .menuBarOnly:
-      FileActionContribution(id: "test-menu-bar-only", placements: [.appMenu(.media, group: 9, order: 0)],
-                             shortcut: KeyShortcut("j", modifiers: [.control, .option, .command], reach: .appMenu),
-                             title: { _ in "Clash" }, act: { _ in })
-    }
-  }
-  var plugin: Plugin {
-    let descriptor = descriptor, which = self
-    return Plugin(describedBy: descriptor, nodes: [
-      .at(ReaderSite.self) { place in
-        if place == (which == .remoteRealm ? .remoteRealm : .localRoot) {
-          FeatureNode("\(descriptor.id).action") { ClashingActionFeature(which: which) }
-        }
-      }
-    ])
-  }
-}
-
-/// Gives a clashing plugin's action.
-struct ClashingActionFeature: Feature {
-  let which: ClashingActionPlugin
-  @Contribute(ReaderKeys.FileActions.self) var actions
-  func run(_ context: FeatureContext) async throws { try actions.add(which.action.offered(by: context)) }
 }
 
 /// A test-only plugin whose action needs the session of the viewer on show.

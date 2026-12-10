@@ -9,7 +9,6 @@ package struct ServiceLabeller: Identifiable {
 }
 package enum ServiceLabellers: ContributionKey {
   package typealias Entry = ServiceLabeller
-  package static let plainName = "website label"
   package static let inherits = false
 }
 struct TitleFeature: Feature {

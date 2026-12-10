@@ -56,8 +56,6 @@ public final class FeatureRuntime: ObservableObject {
         let slot: SlotID; let key: ObjectIdentifier; let name: String
         /// For a contribution key: whether collectors also see enclosing realms' entries.
         var inherits = false
-        /// For a contribution key: whether claims are compared with those of realms seen beside this one.
-        var acrossRealms = false
     }
 
     struct Plan {
@@ -83,41 +81,18 @@ public final class FeatureRuntime: ObservableObject {
         var declared: [ObjectIdentifier] = []
     }
 
-    /// What an entry says about an enclosing realm's entry of the same id.
-    struct Replacing { let replacesOuter: Bool; let replaceableBy: Set<String> }
-
     /// One entry a feature gave a contribution key.
     final class Entry {
         let slot: SlotID, id: String, order: Int, owner: String, value: Any
-        /// The plugin of the feature that gave it; nil for the app's own.
-        var plugin: String?
-        var replacing = Replacing(replacesOuter: false, replaceableBy: [])
-        /// Its id and what the key says it claims; no two standing entries of one slot share one.
-        let claims: Set<String>
         var live = false
-        var leases = 0
-        var waiters: [CheckedContinuation<Void, Never>] = []
-        var effect: UUID?
-        init(slot: SlotID, id: String, order: Int, owner: String, claims: Set<String>, value: Any) {
+        init(slot: SlotID, id: String, order: Int, owner: String, value: Any) {
             self.slot = slot; self.id = id; self.order = order; self.owner = owner; self.value = value
-            self.claims = Set(claims.map { "claim:" + $0 }).union(["id:" + id])
         }
     }
 
     struct Failure {
         let template: any Feature
         let against: [ObjectIdentifier?]
-        /// For a feature refused an entry: the slot and the feature that gave the entry first. It is tried again once
-        /// that feature no longer stands there.
-        var rival: Refusal?
-    }
-
-    /// Why a feature's entry was refused: the technical reason, the slot, the feature whose entry stands, and the facts a
-    /// screen words in plain language (the key's name and plain name, and the refused entry's id).
-    struct Refusal {
-        let reason: String, slot: SlotID, rival: String, key: String, plainName: String, entry: String
-        /// The claims both entries made, as a person reads them, when the key says its refusals name them.
-        let shared: [String]
     }
 
     final class Fiber {
@@ -133,8 +108,6 @@ public final class FeatureRuntime: ObservableObject {
         var cancelled = false
         var failure: Failure?
         var retryRequested = false
-        /// Why an entry this load gave was refused, and to whom; the load fails with it.
-        var refusal: Refusal?
         /// The mounted subtree the feature belongs to, as its plan last said.
         var mount: String?
         /// The values each `@Declared` key had in its realm when it loaded.
@@ -154,7 +127,6 @@ public final class FeatureRuntime: ObservableObject {
     private var table: [SlotID: Binding] = [:]
     private var ports: [SlotID: (owner: AnyObject, refresh: () -> Void)] = [:]
     private var collections: [SlotID: (owner: AnyObject, refresh: () -> Void)] = [:]
-    private var positions: [String: Int] = [:]
     /// Each place the tree declares a plugin, with what it declares there, as of the tree last set: changed the moment
     /// the tree is planned, before any feature loads.
     @Published public private(set) var placements: [PluginPlacement] = []
@@ -292,9 +264,7 @@ public final class FeatureRuntime: ObservableObject {
             plan.offers = children.compactMap { ($0 as? AnyOffer).map { requirement($0.key, $0.name) } }
             plan.contributes = children.compactMap { child -> Requirement? in
                 guard let contribute = child as? AnyContribute else { return nil }
-                var needed = requirement(contribute.key, contribute.name, inherits: contribute.inherits)
-                needed.acrossRealms = contribute.claimsAcrossRealms
-                return needed
+                return requirement(contribute.key, contribute.name, inherits: contribute.inherits)
             }
             plan.collects = children.compactMap {
                 ($0 as? AnyCollect).map { requirement($0.key, $0.name, inherits: $0.inherits) }
@@ -313,7 +283,6 @@ public final class FeatureRuntime: ObservableObject {
         for (key, reason) in refusedHere.sorted(by: { $0.key < $1.key }) where !noted.contains(key + reason) {
             noted.insert(key + reason); note("Plugin \(key) is refused: \(reason)")
         }
-        positions = Dictionary(uniqueKeysWithValues: order.enumerated().map { ($1, $0) })
         let nextPlacements = layout.placements
         if nextPlacements != placements { placements = nextPlacements }
         for id in order where fibers[id] == nil { fibers[id] = Fiber(id: id) }
@@ -477,10 +446,6 @@ public final class FeatureRuntime: ObservableObject {
     func collection<K: ContributionKey>(_ key: K.Type, slot: SlotID) -> Contributions<K.Entry> {
         if let existing = collections[slot]?.owner as? Contributions<K.Entry> { return existing }
         let collection = Contributions<K.Entry>()
-        collection.leaseEntry = { [weak self, weak collection] id in
-            guard let self, let collection, collection.all.contains(where: { $0.id == id }) else { return nil }
-            return self.lease(self.visible(slot, inherits: K.inherits).first { $0.id == id })
-        }
         let refresh = { [weak self, weak collection] in
             guard let self, let collection else { return }
             let entries = self.visible(slot, inherits: K.inherits)
@@ -519,20 +484,6 @@ public final class FeatureRuntime: ObservableObject {
         }
         result.append(SlotID(realm: nil, key: slot.key))
         return result
-    }
-
-    private func lease(_ entry: Entry?) -> ContributionLease? {
-        guard let entry, entry.live else { return nil }
-        entry.leases += 1
-        return ContributionLease { [weak entry] in
-            guard let entry else { return }
-            entry.leases -= 1
-            if entry.leases == 0 {
-                let waiters = entry.waiters
-                entry.waiters = []
-                for waiter in waiters { waiter.resume() }
-            }
-        }
     }
 
     private func refreshCollections() {
@@ -600,63 +551,14 @@ public final class FeatureRuntime: ObservableObject {
 
     // MARK: Contributions
 
-    func contribute(owner: String?, generation: UInt64, key: ObjectIdentifier, name: String, plainName: String,
-                    id: String, order: Int,
-                    claims: Set<String>, value: Any, replacing: Replacing, refusedFromAPlugin: String? = nil,
-                    namesClaims: Bool = false) throws {
+    func contribute(owner: String?, generation: UInt64, key: ObjectIdentifier, name: String, id: String, order: Int,
+                    value: Any) throws {
         guard let owner, let fiber = fibers[owner], fiber.generation == generation, !fiber.cancelled,
-              let plan = fiber.loaded, let context = fiber.context, context.isActive,
+              let plan = fiber.loaded, fiber.context?.isActive == true,
               let declared = plan.contributes.first(where: { $0.key == key }) else {
             throw CompositionError("\(name) can only be given entries by a running feature that contributes to it.")
         }
-        if let refusal = fiber.refusal { throw CompositionError(refusal.reason) }
-        if plan.plugin != nil, let refusedFromAPlugin {
-            throw CompositionError("\(name) entry \(id) is refused: \(refusedFromAPlugin)")
-        }
-        let entry = Entry(slot: declared.slot, id: id, order: order, owner: owner, claims: claims, value: value)
-        entry.plugin = plan.plugin; entry.replacing = replacing
-        // One rule, whenever each entry was given: of two entries of a realm that share an id or a claim, the one whose
-        // feature comes first in the tree stands, and the other feature fails, saying why.
-        if let own = fiber.contributed.first(where: { $0.slot == declared.slot && !$0.claims.isDisjoint(with: entry.claims) }) {
-            throw CompositionError(Self.words("\(name) entry \(id)", Self.overlap(own, entry), "is given twice by \(owner)."))
-        }
-        func refusal(_ reason: String, _ slot: SlotID, by rival: String, entry: String, shared: [String] = []) -> Refusal {
-            Refusal(reason: reason, slot: slot, rival: rival, key: name, plainName: plainName, entry: entry,
-                    shared: namesClaims ? shared : [])
-        }
-        let rivals = standing(declared.slot).filter { $0.owner != owner && !$0.claims.isDisjoint(with: entry.claims) }
-            + seenBeside(declared).filter { $0.owner != owner && $0.id != id && Self.sharesClaim($0, entry) }
-        let place = positions[owner] ?? .max
-        if let first = rivals.first(where: { (positions[$0.owner] ?? .max) < place }) {
-            let reason = Self.words("\(name) entry \(id)", Self.overlap(first, entry), "is already given by \(first.owner).")
-            refuse(fiber, refusal(reason, first.slot, by: first.owner, entry: id, shared: Self.sharedClaims(first, entry)))
-            throw CompositionError(reason)
-        }
-        for rival in rivals {
-            guard let other = fibers[rival.owner], other.refusal == nil else { continue }
-            refuse(other, refusal(Self.words("\(name) entry \(rival.id)", Self.overlap(rival, entry),
-                                             "is also given by \(owner), which comes first."),
-                                  declared.slot, by: owner, entry: rival.id, shared: Self.sharedClaims(rival, entry)))
-        }
-        // Across realms, for a key whose collectors see enclosing realms: a nearer entry with an enclosing one's id
-        // hides it only where it says it replaces it and may; otherwise the nearer entry's feature fails.
-        if declared.inherits {
-            let enclosing = Set(Self.chain(declared.slot, plans: plans).dropFirst())
-            for outer in allStanding(key) where enclosing.contains(outer.slot) && outer.id == id && !Self.mayReplace(entry, outer) {
-                let reason = "\(name) entry \(id) is already given by \(outer.owner) in an enclosing place."
-                refuse(fiber, refusal(reason, outer.slot, by: outer.owner, entry: id))
-                throw CompositionError(reason)
-            }
-            for inner in allStanding(key) where inner.slot != declared.slot && inner.id == id
-                && Self.chain(inner.slot, plans: plans).dropFirst().contains(declared.slot) && !Self.mayReplace(inner, entry) {
-                guard let other = fibers[inner.owner], other.refusal == nil else { continue }
-                refuse(other, refusal("\(name) entry \(id) is already given by \(owner) in an enclosing place.",
-                                      declared.slot, by: owner, entry: id))
-            }
-        }
-        entry.effect = try context.effect("\(name) \(id)", cancel: { [weak self] in self?.revoke(entry) }) {
-            while entry.leases > 0 { await withCheckedContinuation { entry.waiters.append($0) } }
-        }
+        let entry = Entry(slot: declared.slot, id: id, order: order, owner: owner, value: value)
         fiber.contributed.append(entry)
         // An entry given while loading becomes visible when its feature becomes active.
         if fiber.phase == .active { entry.live = true; refreshCollections(); schedule() }
@@ -665,11 +567,7 @@ public final class FeatureRuntime: ObservableObject {
     func withdrawContribution(owner: String?, generation: UInt64, key: ObjectIdentifier, id: String) {
         guard let owner, let fiber = fibers[owner], fiber.generation == generation,
               let index = fiber.contributed.firstIndex(where: { $0.slot.key == key && $0.id == id }) else { return }
-        let entry = fiber.contributed.remove(at: index)
-        revoke(entry)
-        if let effect = entry.effect, let context = fiber.context {
-            Task { @MainActor in await context.effects.release(effect) }
-        }
+        revoke(fiber.contributed.remove(at: index))
     }
 
     private func revoke(_ entry: Entry) {
@@ -678,87 +576,6 @@ public final class FeatureRuntime: ObservableObject {
         refreshCollections()
         schedule()
     }
-
-    /// The entries that hold their place in a slot: live ones, and those a loading feature gave that will be live once
-    /// it lands. A refused feature's entries hold none.
-    private func standing(_ slot: SlotID) -> [Entry] {
-        fibers.values.flatMap { fiber -> [Entry] in
-            guard fiber.refusal == nil else { return [] }
-            let landing = fiber.phase == .loading && !fiber.cancelled
-            return fiber.contributed.filter { $0.slot == slot && ($0.live || landing) }
-        }
-    }
-
-    /// Every standing entry of a key, in any realm.
-    private func allStanding(_ key: ObjectIdentifier) -> [Entry] {
-        fibers.values.flatMap { fiber -> [Entry] in
-            guard fiber.refusal == nil else { return [] }
-            let landing = fiber.phase == .loading && !fiber.cancelled
-            return fiber.contributed.filter { $0.slot.key == key && ($0.live || landing) }
-        }
-    }
-
-    /// Whether `nearer` may hide `outer`, an enclosing realm's entry of the same id: it says it replaces it, and both
-    /// come from one plugin (or both from the app), or `outer` names `nearer`'s plugin as one that may.
-    private static func mayReplace(_ nearer: Entry, _ outer: Entry) -> Bool {
-        guard nearer.replacing.replacesOuter else { return false }
-        return nearer.plugin == outer.plugin || nearer.plugin.map(outer.replacing.replaceableBy.contains) == true
-    }
-
-    /// Words joined by single spaces, leaving out an empty part.
-    private static func words(_ parts: String...) -> String { parts.filter { !$0.isEmpty }.joined(separator: " ") }
-
-    /// The standing entries of the same key in other realms whose collectors see this slot's entries or whose entries
-    /// this slot's collectors see: the enclosing realms' and the realms inside it, while the key inherits and compares
-    /// claims across realms. Their claims
-    /// are compared with an entry's, as a person meets both in one place; an entry of the same id there is not a
-    /// rival, as the nearer one replaces the other.
-    private func seenBeside(_ declared: Requirement) -> [Entry] {
-        guard declared.inherits, declared.acrossRealms else { return [] }
-        let slot = declared.slot
-        return fibers.values.flatMap { fiber -> [Entry] in
-            guard fiber.refusal == nil else { return [] }
-            let landing = fiber.phase == .loading && !fiber.cancelled
-            return fiber.contributed.filter { other in
-                other.slot != slot && other.slot.key == slot.key && (other.live || landing)
-                    && (Self.chain(slot, plans: plans).contains(other.slot) || Self.chain(other.slot, plans: plans).contains(slot))
-            }
-        }
-    }
-
-    private static func sharesClaim(_ held: Entry, _ given: Entry) -> Bool {
-        !held.claims.intersection(given.claims).filter { $0.hasPrefix("claim:") }.isEmpty
-    }
-
-    /// The claims two entries share, as a reason says them: a claim may end in what it says more finely after a unit
-    /// separator (U+001F), which the reason leaves out, naming each shared claim once.
-    private static func overlap(_ held: Entry, _ given: Entry) -> String {
-        let named = sharedClaims(held, given)
-        return named.isEmpty ? "" : "(claiming \(named.joined(separator: ", ")))"
-    }
-
-    /// The claims two entries share, each once, without what it says more finely after a unit separator.
-    private static func sharedClaims(_ held: Entry, _ given: Entry) -> [String] {
-        let shared = held.claims.intersection(given.claims).filter { $0.hasPrefix("claim:") }
-            .map { String($0.dropFirst(6).split(separator: "\u{1F}", omittingEmptySubsequences: false).first ?? "") }
-        return Array(Set(shared)).sorted()
-    }
-
-    /// Fails a feature whose entry gave way to an earlier feature's: a loading one when it lands, a running one now.
-    /// Its entries and offers go at once, as on any withdrawal.
-    private func refuse(_ fiber: Fiber, _ refusal: Refusal) {
-        guard fiber.refusal == nil else { return }
-        fiber.refusal = refusal
-        for entry in fiber.contributed where entry.live { entry.live = false }
-        if fiber.phase == .active {
-            retire(fiber)
-            withdrawDependents()
-        } else {
-            refreshCollections()
-        }
-        schedule()
-    }
-
 
     // MARK: Slots
 
@@ -851,16 +668,9 @@ public final class FeatureRuntime: ObservableObject {
         // 1. Withdraw, synchronously, everything that should no longer be running. Withdrawal cascades.
         withdrawDependents()
 
-        // 2. Clean up each withdrawn feature once nothing that used it is still alive. Unrelated ones overlap. A feature
-        //    refused an entry ends failed, with the reason.
+        // 2. Clean up each withdrawn feature once nothing that used it is still alive. Unrelated ones overlap.
         for fiber in fibers.values where fiber.phase == .draining && !hasDependents(fiber) {
-            if let refusal = fiber.refusal, let plan = fiber.loaded, plans[fiber.id] != nil {
-                fiber.failure = Failure(template: plan.template, against: against(plan),
-                                        rival: refusal)
-                unload(fiber, then: .failed(refusal.reason))
-            } else {
-                unload(fiber, then: .pending("Unloaded"))
-            }
+            unload(fiber, then: .pending("Unloaded"))
         }
 
         // 3. A failed feature is retried only when what it failed against has changed, or on request.
@@ -947,7 +757,6 @@ public final class FeatureRuntime: ObservableObject {
     private func shouldRetry(_ fiber: Fiber) -> Bool {
         guard let failure = fiber.failure, let plan = plans[fiber.id] else { return false }
         if fiber.retryRequested || !failure.template.isEqual(to: plan.template) { return true }
-        if let rival = failure.rival, !standing(rival.slot).contains(where: { $0.owner == rival.rival }) { return true }
         return against(plan) != failure.against
     }
 
@@ -970,7 +779,6 @@ public final class FeatureRuntime: ObservableObject {
             }
             deps[need.key] = binding
         }
-        fiber.refusal = nil
         let feature = plan.node.make()
         fiber.generation += 1
         let children = Mirror(reflecting: feature).children.map(\.value)
@@ -1003,8 +811,6 @@ public final class FeatureRuntime: ObservableObject {
     }
 
     private func landed(_ fiber: Fiber, plan: Plan, failure: String?) {
-        // An entry the load gave was refused: it fails with that reason, even if it went on without the entry.
-        let failure = failure ?? (fiber.cancelled ? nil : fiber.refusal?.reason)
         if failure == nil, !fiber.cancelled {
             fiber.phase = .active
             for binding in fiber.offered.values { install(binding) }
@@ -1016,8 +822,7 @@ public final class FeatureRuntime: ObservableObject {
         for binding in fiber.offered.values { revoke(binding) }
         for entry in fiber.contributed { entry.live = false }
         if let failure, !fiber.cancelled {
-            fiber.failure = Failure(template: plan.template, against: against(plan),
-                                    rival: fiber.refusal)
+            fiber.failure = Failure(template: plan.template, against: against(plan))
             unload(fiber, then: .failed(failure))
         } else {
             unload(fiber, then: .pending("Cancelled while loading"))

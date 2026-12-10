@@ -4,11 +4,6 @@ import CompositionUI
 import Foundation
 import XCTest
 
-private let early = PluginDescriptor(id: "early", title: "Early", summary: "E.", symbol: "e.circle", isOnByDefault: true,
-                                     group: PluginHeading(title: "One", position: 100), position: 10)
-private let late = PluginDescriptor(id: "late", title: "Late", summary: "L.", symbol: "l.circle", isOnByDefault: true,
-                                    group: PluginHeading(title: "One", position: 100), position: 10)
-
 /// Waits at a gate before it gives its entries, as a feature that reads a file or a service first does.
 struct WaitingTool: Feature {
     let entries: [String]
@@ -22,24 +17,6 @@ struct WaitingTool: Feature {
         for title in entries {
             try tools.add(Tool(title: title, perform: { title }, make: { Counter() }), id: title, order: order)
         }
-    }
-}
-
-/// A key whose entries claim names besides their ids, as preview formats claim extensions.
-enum Claimed: ContributionKey {
-    typealias Entry = Set<String>
-    static func claims(of entry: Set<String>) -> Set<String> { entry }
-}
-
-struct ClaimingFeature: Feature {
-    let id: String
-    let names: Set<String>
-    var gate: String?
-    @Constant var log: Log
-    @Contribute(Claimed.self) var claimed
-    @MainActor func run(_ context: FeatureContext) async throws {
-        if let gate { await log.wait(gate) }
-        try claimed.add(names, id: id)
     }
 }
 
@@ -78,71 +55,6 @@ final class KernelReviewTests: XCTestCase {
         }
         await other.settled()
         XCTAssertEqual(other.contributions(Tools.self).all.map(\.id), ["omega", "alpha", "beta", "gamma", "zeta"])
-    }
-
-    // MARK: B1, one rule for a second entry
-
-    /// Two features that each wait before giving the same id: whichever gives first, the one earlier in the tree
-    /// stands and the later one fails with the reason, naming the first. Its plugin shows the failure, not Running.
-    func testOfTwoFeaturesThatSuspendBeforeAddingTheLaterInTheTreeFailsWhicheverAddsFirst() async throws {
-        for laterAddsFirst in [true, false] {
-            let log = Log(), runtime = FeatureRuntime()
-            try runtime.set {
-                FeatureNode.plugin(early, enabled: true) {
-                    FeatureNode("a") { WaitingTool(entries: ["same"], gate: "a", log: log) }
-                }
-                FeatureNode.plugin(late, enabled: true) {
-                    FeatureNode("b") { WaitingTool(entries: ["same"], gate: "b", log: log) }
-                }
-            }
-            let gates = laterAddsFirst ? ["b", "a"] : ["a", "b"]
-            log.open(gates[0])
-            try await until("the first to land") { runtime.status(gates[0])?.phase != .loading }
-            log.open(gates[1])
-            await runtime.settled()
-            XCTAssertEqual(runtime.status("a")?.phase, .active, "laterAddsFirst \(laterAddsFirst)")
-            guard case .failed(let reason)? = runtime.status("b")?.phase else {
-                XCTFail("The later feature was not refused (laterAddsFirst \(laterAddsFirst))"); continue
-            }
-            XCTAssertTrue(reason.contains("same") && reason.contains("already given by a")
-                || reason.contains("also given by a"), reason)
-            XCTAssertEqual(runtime.contributions(Tools.self).all.map(\.contributor), ["a"])
-
-            let composer = PluginComposer(runtime: runtime, isEnabled: { _ in true },
-                                          setEnabled: { _, _ in })
-            XCTAssertNil(composer.trouble(of: early))
-            XCTAssertEqual(composer.trouble(of: late)?.id, "b", "The refused plugin shows its failure")
-
-            // Once the first one goes, the refused one is tried again and stands.
-            try runtime.set {
-                FeatureNode.plugin(late, enabled: true) {
-                    FeatureNode("b") { WaitingTool(entries: ["same"], gate: "b", log: log) }
-                }
-            }
-            await runtime.settled()
-            XCTAssertEqual(runtime.status("b")?.phase, .active)
-            XCTAssertEqual(runtime.contributions(Tools.self).all.map(\.contributor), ["b"])
-            await runtime.shutdown()
-        }
-    }
-
-    /// A claim is refused as an id is: an entry claiming a name another entry of the realm claims fails its feature.
-    func testASharedClaimIsRefusedByTheSameRule() async throws {
-        let log = Log(), runtime = FeatureRuntime()
-        try runtime.set {
-            FeatureNode("markdown") { ClaimingFeature(id: "markdown", names: ["md", "markdown"], gate: "m", log: log) }
-            FeatureNode("text") { ClaimingFeature(id: "text", names: ["txt", "md"], log: log) }
-            FeatureNode.realm("host", isolating: [Claimed.self]) {
-                FeatureNode("text") { ClaimingFeature(id: "text", names: ["txt", "md"], log: log) }
-            }
-        }
-        try await until("text to land") { runtime.status("text")?.phase == .active }
-        log.open("m")
-        await runtime.settled()
-        guard case .failed(let reason)? = runtime.status("text")?.phase else { return XCTFail("Not refused") }
-        XCTAssertTrue(reason.contains("md") && reason.contains("markdown"), reason)
-        XCTAssertEqual(runtime.contributions(Claimed.self).all.map(\.id), ["markdown"])
-        XCTAssertEqual(runtime.status("host/text")?.phase, .active, "another realm claims on its own")
     }
 
     // MARK: C1 to C3, mounts
@@ -198,9 +110,9 @@ final class KernelReviewTests: XCTestCase {
         await runtime.shutdown()
     }
 
-    // MARK: C4, leases and observations end with their holder
+    // MARK: C4, observations end with their holder
 
-    func testAnObservationLetGoOfIsCancelledAndALeaseLetGoOfIsReleased() async throws {
+    func testAnObservationLetGoOfIsCancelled() async throws {
         let log = Log(), runtime = FeatureRuntime()
         try runtime.set { FeatureNode("tool") { ToolFeature(entries: ["t"], log: log) } }
         await runtime.settled()
@@ -210,17 +122,10 @@ final class KernelReviewTests: XCTestCase {
         XCTAssertEqual(calls, 1)
         XCTAssertNotNil(observation)
         observation = nil
-        var lease: ContributionLease? = tools.lease("t")
-        XCTAssertNotNil(lease)
         try runtime.set([])
         try await until("the entry to go") { tools.all.isEmpty }
         XCTAssertEqual(calls, 1, "a released observation is not told")
-        try await Task.sleep(for: .milliseconds(20))
-        XCTAssertEqual(runtime.status("tool")?.phase, .unloading, "the held lease keeps it unloading")
-        lease = nil
         await runtime.settled()
-        XCTAssertNil(runtime.status("tool"))
-        XCTAssertNil(lease)
     }
 
     // MARK: D2

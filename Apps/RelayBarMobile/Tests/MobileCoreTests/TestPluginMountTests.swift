@@ -165,47 +165,6 @@ import Testing
   await core.runtime.shutdown()
 }
 
-/// Two actions that would answer one key press in one state of one screen clash, whatever realm, place or placement each
-/// came from, as an id given twice does: the plugin that comes later fails, its reason is the trouble the Plugins screen
-/// shows under it, and the app's own action keeps the key. One clash for a menu's shortcut (⌘F, Find's, which the
-/// reader's More takes on iPad), one for a document's key (⇧F, Find's), and one from a plugin in a host's own realm,
-/// which sees the app's actions beside its own. An action placed where it is drawn by its symbol, with none, is refused.
-@Test(.timeLimit(.minutes(1)), arguments: ClashingActionPlugin.allCases)
-@MainActor func aPluginWhoseActionTakesAKeyAnotherHoldsFailsWithItsReason(_ clash: ClashingActionPlugin) async throws {
-  let directory = URL.temporaryDirectory.appending(path: UUID().uuidString)
-  defer { try? FileManager.default.removeItem(at: directory) }
-  let demo = try DemoHost()
-  let core = try MobileComposition(
-    directory: directory, cache: directory.appending(path: "cache"),
-    plugins: MobileComposition.plugins + [clash.plugin], keys: DemoKeys()
-  ) { _, _, _ in demo }
-  let profile = try await demo.install(in: core)
-  core.demand.show(profile.id, in: UUID())
-  await core.runtime.settled()
-  let composer = PluginComposer(runtime: core.runtime, isEnabled: { _ in true },
-                                setEnabled: { _, _ in })
-  let trouble = try #require(composer.trouble(of: clash.descriptor), "the Plugins screen shows trouble")
-  guard case .failed(let reason) = trouble.phase else { Issue.record("\(trouble.phase)"); return }
-  #expect(reason.contains(clash.reason), "\(reason)")
-  if let sentence = clash.sentence {
-    let node = try #require(core.runtime.graph.nodes.first { $0.plugin == clash.descriptor.id && $0.refusal != nil })
-    #expect(composer.state(of: node).reason == sentence)
-  }
-  let registry = FileActionRegistry(core.runtime.contributions(ReaderKeys.FileActions.self, realm: profile.realm).entries)
-  #expect(!registry.actions.contains { $0.id == clash.action.id })
-  switch clash {
-  case .menuKeyEquivalent, .hostRealm:
-    let owners = registry.actions.filter { $0.shortcut == KeyShortcut("f", modifiers: .command) }
-    #expect(owners.map(\.id) == ["find"], "Find keeps ⌘F")
-  case .viewerKey:
-    let owners = registry.actions.filter { $0.keys.contains(ActionKey("f", modifiers: .shift, at: .document)) }
-    #expect(owners.map(\.id) == ["find"], "Find keeps ⇧F")
-  case .noSymbol, .menuBarOnly:
-    break
-  }
-  await core.runtime.shutdown()
-}
-
 /// An action that asks first asks on whichever surface runs it, through the questions the screen that drew it shows:
 /// a pinned place's menu, its row on the Go page, the folder's bar and a folder that failed ask through the host's
 /// workspace, which shows them; a row's menu through the folder screen's; the reader's bar and More through the reader's.
@@ -382,65 +341,6 @@ enum SessionActionPlugin {
 struct SessionActionFeature: Feature {
   @Contribute(ReaderKeys.FileActions.self) var actions
   func run(_ context: FeatureContext) async throws { try actions.add(SessionActionPlugin.action.offered(by: context)) }
-}
-
-/// A test-only plugin whose action takes a key one of the app's own actions holds, or is placed where it is drawn by a
-/// symbol and gives none.
-enum ClashingActionPlugin: CaseIterable, Sendable {
-  case menuKeyEquivalent, viewerKey, hostRealm, noSymbol, menuBarOnly
-
-  var descriptor: PluginDescriptor {
-    PluginDescriptor(id: "test-clash-\(self)", title: "Clash", summary: "Takes a key the app holds.", symbol: "testtube.2",
-                     isOnByDefault: true, group: PluginHeading(title: "Tests", position: 100), position: 10)
-  }
-  /// What the kernel's reason says.
-  var reason: String {
-    switch self {
-    case .menuKeyEquivalent, .hostRealm: "(claiming ⌘F) is already given by"
-    case .viewerKey: "(claiming ⇧F) is already given by"
-    case .noSymbol: "is refused: it is placed at rowBar, where an action is drawn by its symbol, and gives none."
-    case .menuBarOnly: "is refused: its shortcut ⌃⌥⌘J reaches only a menu bar, which only the app's own actions may."
-    }
-  }
-  /// The one sentence the Plugins screen shows for a refusal over a key, the same in both apps; nil for the others.
-  var sentence: String? {
-    switch self {
-    case .menuKeyEquivalent, .hostRealm: "The app keeps ⌘F for itself."
-    case .viewerKey: "The app keeps ⇧F for itself."
-    case .noSymbol, .menuBarOnly: nil
-    }
-  }
-  var action: FileActionContribution {
-    switch self {
-    case .menuKeyEquivalent, .hostRealm:
-      FileActionContribution(id: "test-clash-menu", placements: [.viewerMenu(order: 20, separatorBefore: false)],
-                             shortcut: KeyShortcut("f", modifiers: .command), title: { _ in "Clash" }, act: { _ in })
-    case .viewerKey:
-      FileActionContribution(id: "test-clash-viewer", placements: [.viewerBar(order: 9)],
-                             keys: [ActionKey("f", modifiers: .shift, at: .document)], title: { _ in "Clash" },
-                             symbol: { _ in "testtube.2" }, act: { _ in })
-    case .noSymbol:
-      FileActionContribution(id: "test-no-symbol", placements: [.rowBar(order: 9)], title: { _ in "Clash" }, act: { _ in })
-    case .menuBarOnly:
-      FileActionContribution(id: "test-menu-bar-only", placements: [.viewerMenu(order: 20, separatorBefore: false)],
-                             shortcut: KeyShortcut("j", modifiers: [.control, .option, .command], reach: .appMenu),
-                             title: { _ in "Clash" }, act: { _ in })
-    }
-  }
-  var plugin: Plugin {
-    let descriptor = descriptor, which = self
-    let node: PluginNodes = which == .hostRealm
-      ? .at(PluginSites.EachHost.self) { _ in [FeatureNode("\(descriptor.id).action") { ClashingActionFeature(which: which) }] }
-      : .at(PluginSites.AppRoot.self) { _ in [FeatureNode("\(descriptor.id).action") { ClashingActionFeature(which: which) }] }
-    return Plugin(describedBy: descriptor, nodes: [node])
-  }
-}
-
-/// Gives a clashing plugin's action.
-struct ClashingActionFeature: Feature {
-  let which: ClashingActionPlugin
-  @Contribute(ReaderKeys.FileActions.self) var actions
-  func run(_ context: FeatureContext) async throws { try actions.add(which.action.offered(by: context)) }
 }
 
 private let sources = URL(fileURLWithPath: #filePath).deletingLastPathComponent()

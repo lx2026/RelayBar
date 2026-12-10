@@ -291,7 +291,7 @@ struct PluginStatusLine: View {
     }
 }
 
-/// A row state's mark: each state's own mark from the legend, Refused included, and a short bar for Off.
+/// A row state's mark: each state's own mark from the legend, and a short bar for Off.
 struct PluginStatusMark: View {
     let kind: PluginRowStatus.Kind
 
@@ -301,7 +301,6 @@ struct PluginStatusMark: View {
         case .waiting: StatusMark(kind: .waiting)
         case .changing: StatusMark(kind: .changing)
         case .failed: StatusMark(kind: .failed)
-        case .refused: StatusMark(kind: .refused)
         case .stuck: StatusMark(kind: .stuck)
         case .off:
             Capsule().fill(HouseColor.muted).frame(width: 8, height: 1.5)

@@ -26,12 +26,12 @@ public struct PluginRow: Identifiable, Equatable, Sendable {
 public struct PluginRowStatus: Equatable, Sendable {
     /// Every state a row can show, each drawn with its own mark and word.
     public enum Kind: String, CaseIterable, Sendable {
-        case running, waiting, changing, failed, stuck, refused, off
+        case running, waiting, changing, failed, stuck, off
     }
     public let kind: Kind
     /// The word, the host it is on where the app has hosts, and the reason: "Failed on studio · reason".
     public let text: String
-    /// The feature Retry retries, while it failed. A refusal has none: pressing it could not change the outcome.
+    /// The feature Retry retries, while it failed.
     public let retry: String?
     /// What the plugin still does while that feature fails: "Still in effect: Saves data".
     public let stillInEffect: String?
@@ -45,7 +45,7 @@ public struct PluginRowStatus: Equatable, Sendable {
     }
 
     /// A failure a person must see: drawn in ink, not muted.
-    public var isTrouble: Bool { kind == .failed || kind == .stuck || kind == .refused }
+    public var isTrouble: Bool { kind == .failed || kind == .stuck }
 }
 
 /// A heading of the Plugins list with its rows, in the declared order.
@@ -63,7 +63,6 @@ extension PluginReport.NodeState.State {
         case .changing: .changing
         case .failed: .failed
         case .stuck: .stuck
-        case .refused: .refused
         }
     }
 }
