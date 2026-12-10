@@ -21,6 +21,7 @@ struct DetailsRail: View {
   /// Under another rail's rows, as a PDF's details under its outline: the details alone, without a scroll view of their own.
   var embedded = false
   var body: some View {
+    let _ = ViewEvaluations.note("DetailsRail")
     if embedded {
       rows
     } else {

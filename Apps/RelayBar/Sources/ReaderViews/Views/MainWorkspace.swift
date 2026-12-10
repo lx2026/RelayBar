@@ -22,11 +22,11 @@ struct ReaderColumn: View {
   @EnvironmentObject private var scans: LibraryScans
   @EnvironmentObject private var searchState: LibrarySearchState
   @EnvironmentObject private var mutations: FileMutations
-  @EnvironmentObject private var transfers: Transfers
   let leading: LeadingControls
 
   var body: some View {
-    let strip = fileWork.isFileOperation || transfers.transfer != nil
+    let _ = ViewEvaluations.note("ReaderColumn")
+    let strip = fileWork.isFileOperation || fileWork.showsTransfer
     VStack(spacing: 0) {
       content
       if strip {
@@ -106,10 +106,7 @@ struct FailedFolderActions: View {
 /// which goes back to the library shown before, or to the start page.
 struct ReadingFolderView: View {
   @ObservedObject var store: LibraryStore
-  @EnvironmentObject private var fileWork: FileWork
-  @EnvironmentObject private var scans: LibraryScans
   @EnvironmentObject private var searchState: LibrarySearchState
-  @EnvironmentObject private var mutations: FileMutations
   /// Tests shorten it.
   static var cancelDelay: Duration = .seconds(5)
   @State private var offersCancel = false
@@ -244,7 +241,6 @@ struct FileActions: View {
   @EnvironmentObject private var scans: LibraryScans
   @EnvironmentObject private var searchState: LibrarySearchState
   @EnvironmentObject private var mutations: FileMutations
-  @EnvironmentObject private var transfers: Transfers
   var body: some View {
     let favorite = store.allActionPhotosFavorite
     let count = store.actionPhotos.count
@@ -277,10 +273,9 @@ struct MoreActions: View {
   @EnvironmentObject private var scans: LibraryScans
   @EnvironmentObject private var searchState: LibrarySearchState
   @EnvironmentObject private var mutations: FileMutations
-  @EnvironmentObject private var transfers: Transfers
   var body: some View {
-    Button(transfers.isExporting ? "Exporting…" : "Export Exact Copy…", action: transfers.exportSelected)
-      .disabled(!transfers.canExport).help(store.exportHelp)
+    Button(fileWork.isExporting ? "Exporting…" : "Export Exact Copy…", action: store.transfers.exportSelected)
+      .disabled(!store.transfers.canExport).help(store.exportHelp)
     if let photo = store.selectedPhoto, photo.remote != nil, photo.isImage {
       Button("Original", action: store.loadOriginal)
         .disabled(store.isLoadingOriginal || store.originalPreview != nil || !store.hasAvailableSelection)
@@ -352,6 +347,7 @@ struct FileView: View {
     }
   }
   var body: some View {
+    let _ = ViewEvaluations.note("FileView")
     ZStack {
       switch place(shown) {
       case .reader:
@@ -639,6 +635,7 @@ struct OperationStrip: View {
   @EnvironmentObject private var mutations: FileMutations
   @EnvironmentObject private var transfers: Transfers
   var body: some View {
+    let _ = ViewEvaluations.note("OperationStrip")
     HStack(spacing: 10) {
       if let transfer = transfers.transfer { transferRow(transfer) } else { operationRow }
     }
@@ -690,10 +687,6 @@ struct OperationStrip: View {
 private struct MediaStage: View {
   let photo: PhotoItem
   @ObservedObject var store: LibraryStore
-  @EnvironmentObject private var fileWork: FileWork
-  @EnvironmentObject private var scans: LibraryScans
-  @EnvironmentObject private var searchState: LibrarySearchState
-  @EnvironmentObject private var mutations: FileMutations
   let showsRail: Bool
   @FocusState private var viewerFocused: Bool
   @State private var loadedSize: (id: String, size: CGSize)?
@@ -801,7 +794,6 @@ struct VideoStage: View {
   @EnvironmentObject private var scans: LibraryScans
   @EnvironmentObject private var searchState: LibrarySearchState
   @EnvironmentObject private var mutations: FileMutations
-  @EnvironmentObject private var transfers: Transfers
   @EnvironmentObject private var previews: ReaderComposition
   var body: some View {
     Group {
@@ -815,8 +807,8 @@ struct VideoStage: View {
             HStack(spacing: 10) {
               Button("Retry") { previews.preparePlayback(photo, downloadOriginal: true) }.buttonStyle(FilledButtonStyle())
               if let store, store.exceedsViewingLimit(photo) {
-                Button("Export Exact Copy…", action: transfers.exportSelected).buttonStyle(FilledButtonStyle(prominent: false))
-                  .disabled(!transfers.canExport)
+                Button("Export Exact Copy…", action: store.transfers.exportSelected).buttonStyle(FilledButtonStyle(prominent: false))
+                  .disabled(!store.transfers.canExport)
               }
             }
           }

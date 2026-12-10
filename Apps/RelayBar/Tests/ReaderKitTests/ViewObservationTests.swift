@@ -11,7 +11,7 @@ final class ViewObservationTests: XCTestCase {
   static let parts = ["transfers": "Transfers", "mutations": "FileMutations", "searchState": "LibrarySearchState",
                       "scans": "LibraryScans", "fileWork": "FileWork"]
   /// What a part calls the parts it links to.
-  static let links = ["work": "fileWork", "exportState": "transfers", "scanState": "scans", "deletionState": "mutations"]
+  static let links = ["work": "fileWork", "scanState": "scans", "deletionState": "mutations"]
   /// Types that hold a store and read it only when asked, never to draw: the menus validate an item as it opens, the
   /// key monitor reads the store as a key arrives, the interface check waits by asking again, the shutdown asks once
   /// as the window closes.
@@ -43,17 +43,60 @@ final class ViewObservationTests: XCTestCase {
     XCTAssertEqual(missing, [], "Views that read a part without observing it")
   }
 
+  /// A view observes only the parts whose state it draws, so a change to another part does not redraw it. The store's
+  /// parts reach every view in the environment; a view declares only those it reads.
+  func testNoViewObservesAPartItDoesNotRead() throws {
+    let model = try Self.model()
+    var extra: [String] = []
+    for file in Self.files(in: "ReaderViews") + Self.files(in: "RelayBar") {
+      let text = try String(contentsOf: file, encoding: .utf8)
+      for (name, block) in Self.types(in: text) where !Self.readOnDemand.contains(name) {
+        let unread = Self.observedParts(in: block).subtracting(Self.partsRead(by: block, model: model))
+        if !unread.isEmpty { extra.append("\(file.lastPathComponent) \(name): \(unread.sorted().joined(separator: ", "))") }
+      }
+    }
+    XCTAssertEqual(extra, [], "Views that observe a part they do not read")
+  }
+
   /// What reading each member costs, worked out from the sources.
   func testTheModelFollowsAMemberThroughTheMembersItCalls() throws {
     let model = try Self.model()
     XCTAssertTrue(model["store.hasAvailableSelection"]?.isSuperset(of: ["store", "scans", "fileWork", "searchState"]) == true,
                   "the selected file can be a search result: \(model["store.hasAvailableSelection"] ?? [])")
-    XCTAssertTrue(model["mutations.canDelete"]?.isSuperset(of: ["mutations", "scans", "fileWork", "transfers"]) == true,
+    XCTAssertTrue(model["mutations.canDelete"]?.isSuperset(of: ["mutations", "scans", "fileWork"]) == true,
                   "\(model["mutations.canDelete"] ?? [])")
+    XCTAssertEqual(model["transfers.canUpload"]?.contains("transfers"), false,
+                   "Upload's availability reads the shared busy state, not a copy's progress")
+    XCTAssertEqual(model["transfers.transfer"]?.contains("transfers"), true)
     XCTAssertEqual(model["fileWork.isFileOperation"], ["fileWork"])
   }
 
   // MARK: The check checks itself
+
+  /// A part's member reads its own part only through a published property; reading it through a member that does, or
+  /// handing on `self`, counts too.
+  func testAPartsMemberReadsItsPartOnlyThroughWhatThePartPublishes() {
+    let bodies = ["transfers.transfer": "", "transfers.title": "{ transfer?.name ?? \"\" }",
+                  "transfers.canUpload": "{ !work.isFileOperation && ready }", "transfers.ready": "{ context?.isClosing == false }",
+                  "transfers.shown": "{ hasTransfer }", "transfers.hasTransfer": "{ transfer != nil }",
+                  "transfers.me": "{ self }", "transfers.watched": "{ didSet { work.changed() } }"]
+    let model = Self.model(bodies: bodies, published: ["transfers": ["transfer"]])
+    XCTAssertEqual(model["transfers.transfer"], ["transfers"])
+    XCTAssertEqual(model["transfers.title"], ["transfers"])
+    XCTAssertEqual(model["transfers.canUpload"], ["fileWork", "store"])
+    XCTAssertEqual(model["transfers.shown"], ["transfers"])
+    XCTAssertEqual(model["transfers.me"], ["transfers"])
+    XCTAssertEqual(model["transfers.watched"], [], "an observer writes; it is not read with its property")
+    XCTAssertEqual(Self.publishedNames(in: "  @Published public internal(set) var transfer: FileTransfer? { didSet { x() } }\n  var other = 1"),
+                   ["transfer"])
+    let commands = Self.commands(in: """
+      func exportFile(_ photo: PhotoItem) { run() }
+      public func canExport(_ photo: PhotoItem) -> Bool { true }
+      func send(progress: @escaping (Int) -> Void) async throws { }
+      func pick<T: Equatable>(_ a: T) -> T { a }
+      """)
+    XCTAssertEqual(commands, ["exportFile", "send"])
+  }
 
   func testItFindsAPartReadDirectlyAndThroughAMember() {
     let model: [String: Set<String>] = ["store.busy": ["store", "fileWork"], "scans.isScanning": ["scans"],
@@ -109,27 +152,68 @@ final class ViewObservationTests: XCTestCase {
   // MARK: The check
 
   /// For every member of the store (`store.name`) and of each part (`scans.name`), the parts its value can change
-  /// with, and `store` for the store's own state.
+  /// with, and `store` for the store's own state. A part's member changes with its own part only when it reads one of
+  /// the part's published properties, directly or through a member it calls: a part's command that reads only the
+  /// shared busy state (`canUpload`) does not ask its reader to observe the part.
   static func model() throws -> [String: Set<String>] {
-    var bodies: [String: String] = [:]
+    var bodies: [String: String] = [:], published: [String: Set<String>] = [:], commands: Set<String> = []
     for file in files(in: "ReaderKit") {
       let text = try String(contentsOf: file, encoding: .utf8)
       for block in StoreForwardingTests.storeDeclarations(in: text) {
         for (name, body) in members(in: block) { bodies["store." + name, default: ""] += body + "\n" }
+        commands.formUnion(Self.commands(in: block).map { "store." + $0 })
       }
       for (part, type) in parts {
         for block in declarations(of: type, in: text) {
           for (name, body) in members(in: block) { bodies[part + "." + name, default: ""] += body + "\n" }
+          published[part, default: []].formUnion(publishedNames(in: block))
+          commands.formUnion(Self.commands(in: block).map { part + "." + $0 })
         }
       }
     }
+    var result = model(bodies: bodies, published: published)
+    // A command runs when a person clicks; naming it in a view draws nothing from it.
+    for command in commands { result[command] = [] }
+    return result
+  }
+
+  /// The functions of a declaration that return nothing: commands, such as `exportFile(_:)` and `dismissNotice()`.
+  /// A function that returns a value (`canDownloadFolder(at:) -> Bool`) is read like a property.
+  static func commands(in block: String) -> Set<String> {
+    let text = withoutComments(block), ns = text as NSString
+    let declaration = try! NSRegularExpression(pattern: #"\bfunc\s+([A-Za-z_]\w*)"#)
+    var found: Set<String> = [], returning: Set<String> = []
+    for match in declaration.matches(in: text, range: NSRange(location: 0, length: ns.length)) {
+      let name = ns.substring(with: match.range(at: 1))
+      var index = match.range.location + match.range.length, depth = 0, arrow = false
+      while index < ns.length {
+        let c = ns.character(at: index)
+        if c == 40 || c == 91 || c == 60 { depth += 1 } else if c == 41 || c == 93 { depth -= 1 }
+        else if c == 62 { if index > 0, ns.character(at: index - 1) == 45 { if depth == 0 { arrow = true } } else { depth -= 1 } }
+        else if depth == 0, c == 123 || c == 10 { break }
+        index += 1
+      }
+      if arrow { returning.insert(name) } else { found.insert(name) }
+    }
+    return found.subtracting(returning)
+  }
+
+  /// The model from each member's body and each part's published properties.
+  static func model(bodies: [String: String], published: [String: Set<String>]) -> [String: Set<String>] {
     let storeNames = Set(bodies.keys.filter { $0.hasPrefix("store.") }.map { String($0.dropFirst(6)) })
     var direct: [String: Set<String>] = [:], calls: [String: Set<String>] = [:]
-    for (key, body) in bodies {
-      let owner = String(key.prefix { $0 != "." })
-      var reads: Set<String> = [owner], called: Set<String> = []
+    for (key, written) in bodies {
+      // A stored property's `didSet` or `willSet` runs as it is written; reading the property reads none of it.
+      let body = written.range(of: #"^\s*\{\s*(didSet|willSet)\b"#, options: .regularExpression) != nil ? "" : written
+      let owner = String(key.prefix { $0 != "." }), name = String(key.dropFirst(owner.count + 1))
+      var reads: Set<String> = [], called: Set<String> = []
+      let tokens = identifiers(in: body)
+      if owner == "store" || published[owner, default: []].contains(name)
+          || !tokens.isDisjoint(with: published[owner, default: []]) || !tokens.isDisjoint(with: ["self", "objectWillChange"]) {
+        reads.insert(owner)
+      }
       let ownNames = Set(bodies.keys.filter { $0.hasPrefix(owner + ".") }.map { String($0.dropFirst(owner.count + 1)) })
-      for token in identifiers(in: body) where ownNames.contains(token) { called.insert(owner + "." + token) }
+      for token in tokens where ownNames.contains(token) { called.insert(owner + "." + token) }
       if owner == "store" {
         for (part, member, _) in chains(in: body, roots: Set(parts.keys)) {
           reads.insert(part)
@@ -177,8 +261,7 @@ final class ViewObservationTests: XCTestCase {
         if parts[first] != nil {
           // `store.scans` alone hands the part on to a view that observes it; reading begins with its members.
           guard let member else { continue }
-          needed.insert(first)
-          needed.formUnion(model[first + "." + member] ?? [])
+          needed.formUnion(model[first + "." + member] ?? [first])
         } else {
           needed.formUnion(model["store." + first] ?? [])
         }
@@ -186,8 +269,7 @@ final class ViewObservationTests: XCTestCase {
     }
     for (name, part) in held {
       for (_, member, _) in chains(in: text, roots: [name]) {
-        needed.insert(part)
-        needed.formUnion(model[part + "." + member] ?? [])
+        needed.formUnion(model[part + "." + member] ?? [part])
       }
     }
     needed.remove("store")
@@ -203,6 +285,13 @@ final class ViewObservationTests: XCTestCase {
       let type = ns.substring(with: match.range(at: 1))
       return parts.first { $0.value == type }?.key
     })
+  }
+
+  /// The names of a declaration's `@Published` properties.
+  static func publishedNames(in block: String) -> Set<String> {
+    let text = withoutComments(block), ns = text as NSString
+    let pattern = try! NSRegularExpression(pattern: #"@Published\b[^\n]*?\bvar\s+(\w+)"#)
+    return Set(pattern.matches(in: text, range: NSRange(location: 0, length: ns.length)).map { ns.substring(with: $0.range(at: 1)) })
   }
 
   /// Each `root.first.second` in `text`: which of `roots`, the member after it, and the member after that if any.

@@ -781,7 +781,7 @@ public final class LibraryStore: ObservableObject {
 
   var canLeaveForStartPage: Bool {
     let comments = previews.comments
-    return !isClosing && !fileWork.isFileOperation && !transfers.isExporting && comments.draft == nil && !comments.editorHasFocus && !comments.saving
+    return !isClosing && !fileWork.isFileOperation && !fileWork.isExporting && comments.draft == nil && !comments.editorHasFocus && !comments.saving
   }
 
   /// Remote Files…: the start page, with the focus in its field. While a file operation runs or a comment is being

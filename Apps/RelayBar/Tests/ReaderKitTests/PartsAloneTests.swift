@@ -39,9 +39,9 @@ final class PartsAloneTests: XCTestCase {
   }
 
   func testFileMutationsStandAlone() {
-    let work = FileWork(), part = FileMutations(work: work), exports = FakeExports(), scans = FakeScans()
+    let work = FileWork(), part = FileMutations(work: work), scans = FakeScans()
     var host: FakeContext? = FakeContext()
-    part.attach(host!, exports: exports, scans: scans)
+    part.attach(host!, scans: scans)
     XCTAssertFalse(part.canDelete, "nothing is selected")
     XCTAssertFalse(part.canArchive)
     XCTAssertFalse(part.isHiddenForDeletion(FakeContext.file("a.md")))
@@ -75,7 +75,7 @@ final class PartsAloneTests: XCTestCase {
   }
 
   func testLibrarySearchStateStandsAlone() async throws {
-    let work = FileWork(), part = LibrarySearchState(work: work), scans = FakeScans(), deletions = FakeExports()
+    let work = FileWork(), part = LibrarySearchState(work: work), scans = FakeScans(), deletions = FakeDeletions()
     var host: FakeContext? = FakeContext()
     host?.activeRootID = UUID()
     part.attach(host!, deletions: deletions, scans: scans)
@@ -109,7 +109,7 @@ final class PartsAloneTests: XCTestCase {
     let (a, b, c) = (FakeContext.file("a.md"), FakeContext.file("b.md"), FakeContext.file("c.md"))
     host.folderIndex = index; host.photos = [a, b, c]; host.actionPhotos = [a, b]; host.selectionID = a.id
     host.trashUndo = FakeTrashUndo()
-    part.attach(host, exports: FakeExports(), scans: scans)
+    part.attach(host, scans: scans)
     var heard: [String] = []
     part.announce = { heard.append($0) }
     let clock = ManualClock()
@@ -167,7 +167,7 @@ final class PartsAloneTests: XCTestCase {
     let (a, b) = (FakeContext.file("a.md"), FakeContext.file("b.md"))
     host.folderIndex = index; host.photos = [a, b]; host.actionPhotos = [a]; host.selectionID = a.id
     host.trashUndo = FakeTrashUndo()
-    part.attach(host, exports: FakeExports(), scans: scans)
+    part.attach(host, scans: scans)
     part.announce = { _ in }
     XCTAssertEqual(part.deleteTitle, "Move to Trash")
     XCTAssertTrue(part.canUndoTrash)
@@ -192,7 +192,7 @@ final class PartsAloneTests: XCTestCase {
     index.services = LibraryServices(archiving: archiving)
     let (a, b, c) = (FakeContext.file("a.md"), FakeContext.file("b.md"), FakeContext.file("c.md"))
     host.folderIndex = index; host.photos = [a, b, c]; host.actionPhotos = [a, b]; host.selectionID = a.id
-    part.attach(host, exports: FakeExports(), scans: scans)
+    part.attach(host, scans: scans)
     XCTAssertTrue(part.canArchive)
     XCTAssertFalse(part.canDelete, "this library hands out no removal")
     await part.archiveSelection()
@@ -317,7 +317,7 @@ final class PartsAloneTests: XCTestCase {
     index.services = LibraryServices(reading: FakeReading(acrossConnection: true, names: names))
     let files = ["alpha.md", "beta.md", "gamma.md"].map { FakeContext.file($0) }
     host.folderIndex = index; host.photos = files; host.activeRootID = index.rootID
-    part.attach(host, deletions: FakeExports(), scans: FakeScans())
+    part.attach(host, deletions: FakeDeletions(), scans: FakeScans())
 
     part.setSearchQuery("md")
     try await waitUntil(seconds: 30, failing: "the search never finished: \(part.search.state.phase) \(part.searchResultCount) \(part.search.isActive)") {

@@ -1,0 +1,5 @@
+selection change: ReaderRootView=3 LibraryColumn=3 FileTree=3 ReaderColumn=3 FileView=3 IconsWorkspace=0 NativeContactSheet=0 SearchResultsColumn=0 SearchResultsList=0 DetailsRail=0 OperationStrip=0
+search keystroke: ReaderRootView=4 LibraryColumn=4 FileTree=0 ReaderColumn=4 FileView=4 IconsWorkspace=0 NativeContactSheet=0 SearchResultsColumn=4 SearchResultsList=4 DetailsRail=0 OperationStrip=0
+scan batch: ReaderRootView=1 LibraryColumn=1 FileTree=1 ReaderColumn=1 FileView=1 IconsWorkspace=0 NativeContactSheet=0 SearchResultsColumn=0 SearchResultsList=0 DetailsRail=0 OperationStrip=0
+delete: ReaderRootView=3 LibraryColumn=3 FileTree=3 ReaderColumn=3 FileView=3 IconsWorkspace=0 NativeContactSheet=0 SearchResultsColumn=0 SearchResultsList=0 DetailsRail=0 OperationStrip=0
+upload progress tick: ReaderRootView=1 LibraryColumn=1 FileTree=1 ReaderColumn=1 FileView=1 IconsWorkspace=0 NativeContactSheet=0 SearchResultsColumn=0 SearchResultsList=0 DetailsRail=0 OperationStrip=1

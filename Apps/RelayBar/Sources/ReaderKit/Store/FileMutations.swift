@@ -16,16 +16,15 @@ import RemoteHostContracts
   private weak var context: (any FileMutationsContext)?
   /// The busy state shared with the copies.
   private let work: FileWork
-  private weak var exportState: (any ExportActivity)?
   private weak var scanState: (any ScanControl)?
   init(work: FileWork) { self.work = work }
   /// `exports`: an operation waits for an export to end. `scans`: an operation waits for the read on show, ends a
   /// running Subfolders scan before it changes files and starts it again after, and keeps or drops the opened times
   /// of the files it moves.
-  func attach(_ context: any FileMutationsContext, exports: any ExportActivity, scans: any ScanControl) {
-    self.context = context; exportState = exports; scanState = scans
+  func attach(_ context: any FileMutationsContext, scans: any ScanControl) {
+    self.context = context; scanState = scans
   }
-  private var isExporting: Bool { exportState?.isExporting == true }
+  private var isExporting: Bool { work.isExporting }
   private var isScanning: Bool { scanState?.isScanning == true }
   private var isFileOperation: Bool { work.isFileOperation }
 
@@ -397,10 +396,3 @@ extension FileMutationsContext {
   func showFile(_ photo: PhotoItem) { showFile(photo, keepingSelection: false) }
   func showNotice(_ message: String, action: String? = nil) { showNotice(message, action: action, reveal: nil) }
 }
-
-/// What a file operation needs of the copies: it waits for an export to end.
-@MainActor protocol ExportActivity: AnyObject {
-  var isExporting: Bool { get }
-}
-
-extension Transfers: ExportActivity {}

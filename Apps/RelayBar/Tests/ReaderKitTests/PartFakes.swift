@@ -203,8 +203,7 @@ import RemoteHostContracts
   func forgetOpened(_ deleted: [PhotoItem]) { forgotten.append(deleted.map(\.id)) }
 }
 
-@MainActor final class FakeExports: ExportActivity, DeletionVisibility {
-  var isExporting = false
+@MainActor final class FakeDeletions: DeletionVisibility {
   var deletionHidden: Set<String> = []
   func isHiddenForDeletion(_ photo: PhotoItem) -> Bool { deletionHidden.contains(photo.id) }
 }

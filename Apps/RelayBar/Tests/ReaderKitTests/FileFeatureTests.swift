@@ -115,7 +115,7 @@ final class FileFeatureTests: XCTestCase {
         await shutdown.value
         await export.value
         XCTAssertTrue(stopped)
-        XCTAssertFalse(store.transfers.isExporting)
+        XCTAssertFalse(store.fileWork.isExporting)
         XCTAssertNil(store.notice, "A late receipt must not resurrect closing UI")
         XCTAssertEqual(try Data(contentsOf: destination), try Data(contentsOf: photo.url))
         let later = destination.deletingLastPathComponent().appendingPathComponent("later.jpg")

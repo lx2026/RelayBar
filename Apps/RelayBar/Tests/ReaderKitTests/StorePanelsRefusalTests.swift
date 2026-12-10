@@ -56,7 +56,7 @@ final class StorePanelsRefusalTests: XCTestCase {
     try await waitUntil(seconds: 60, failing: "export was not offered") { store.transfers.canExport }
     let refused = refusals { store.transfers.exportSelected() }
     XCTAssertEqual(refused, ["NSSavePanel: Export a.md"])
-    XCTAssertFalse(store.transfers.isExporting)
+    XCTAssertFalse(store.fileWork.isExporting)
     await store.shutdown()
     withExtendedLifetime(model) {}
   }

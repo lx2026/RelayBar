@@ -164,7 +164,7 @@ public struct ReaderPanels {
   func stop() { transferTask?.cancel() }
 
   /// An upload or a download: what the strip shows while it runs, and after it failed until Retry or Dismiss.
-  @Published public internal(set) var transfer: FileTransfer?
+  @Published public internal(set) var transfer: FileTransfer? { didSet { work.transferShown(transfer != nil) } }
   private var transferID: UUID?
   private var transferTask: Task<Void, Never>?
   /// Retry for the failed transfer on show, with the reason the host gave for the failure.
@@ -177,7 +177,11 @@ public struct ReaderPanels {
     guard ScreenEffectRefusals.allows("Reveal in Finder: \(url.lastPathComponent)") else { return }
     NSWorkspace.shared.activateFileViewerSelecting([url])
   }
-  @Published public internal(set) var isExporting = false
+  /// True while Export Exact Copy… runs, kept in the shared busy state.
+  private var isExporting: Bool {
+    get { work.isExporting }
+    set { work.isExporting = newValue }
+  }
 
   /// What copies files across and exports them; absent with no library, or where it cannot.
   private var copying: (any FolderCopying)? { context?.folderIndex?.services.copying }

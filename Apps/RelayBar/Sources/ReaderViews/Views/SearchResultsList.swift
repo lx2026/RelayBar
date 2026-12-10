@@ -12,6 +12,7 @@ struct SearchResultsColumn: View {
   @EnvironmentObject private var searchState: LibrarySearchState
   @EnvironmentObject private var mutations: FileMutations
   var body: some View {
+    let _ = ViewEvaluations.note("SearchResultsColumn")
     let summary = searchState.searchSummary
     VStack(alignment: .leading, spacing: 0) {
       VStack(alignment: .leading, spacing: 2) {
@@ -70,7 +71,7 @@ struct SearchResultsList: NSViewRepresentable {
     coordinator.update(store)
     return scroll
   }
-  func updateNSView(_ view: NSScrollView, context: Context) { context.coordinator.update(store) }
+  func updateNSView(_ view: NSScrollView, context: Context) { ViewEvaluations.note("SearchResultsList"); context.coordinator.update(store) }
 
   @MainActor final class Coordinator: NSObject, NSTableViewDataSource, NSTableViewDelegate {
     var store: LibraryStore

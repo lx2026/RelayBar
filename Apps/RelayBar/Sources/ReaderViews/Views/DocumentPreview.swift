@@ -18,7 +18,6 @@ struct DocumentPreview: View {
   @EnvironmentObject private var scans: LibraryScans
   @EnvironmentObject private var searchState: LibrarySearchState
   @EnvironmentObject private var mutations: FileMutations
-  @EnvironmentObject private var transfers: Transfers
   @ObservedObject private var renderer: DocumentRenderer
   @ObservedObject private var comments: DocumentComments
   /// Keeps the page before on show while the next loads, as a picture of it over the web view (Task 119).
@@ -42,7 +41,7 @@ struct DocumentPreview: View {
           Spacer(minLength: 0)
           Button("Retry") { if photo.remote == nil { renderer.retry() } else { show() } }
           if store.exceedsViewingLimit(photo) {
-            Button("Export Exact Copy…", action: transfers.exportSelected).disabled(!transfers.canExport)
+            Button("Export Exact Copy…", action: store.transfers.exportSelected).disabled(!store.transfers.canExport)
           }
           Button("Open in Default App", action: store.openSelectedInDefaultApp).disabled(!store.canOpenSelectedInDefaultApp)
         }.buttonStyle(.plain).padding(.horizontal, ReaderMetrics.readerLeading).frame(height: ReaderMetrics.barHeight)

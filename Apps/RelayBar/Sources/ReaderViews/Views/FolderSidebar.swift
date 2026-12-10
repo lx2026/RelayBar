@@ -13,6 +13,7 @@ struct LibraryColumn: View {
   @EnvironmentObject private var mutations: FileMutations
   private var hasLibrary: Bool { store.activeRootID != nil && !store.rootUnavailable }
   var body: some View {
+    let _ = ViewEvaluations.note("LibraryColumn")
     VStack(spacing: 0) {
       HStack(spacing: 0) {
         Color.clear.frame(width: ReaderMetrics.windowControlsWidth - ReaderMetrics.inset + 6)
@@ -96,9 +97,6 @@ private struct LibraryFooter: View {
 struct KindFilterMenu: View {
   @ObservedObject var store: LibraryStore
   @EnvironmentObject private var fileWork: FileWork
-  @EnvironmentObject private var scans: LibraryScans
-  @EnvironmentObject private var searchState: LibrarySearchState
-  @EnvironmentObject private var mutations: FileMutations
   var body: some View {
     Menu {
       Picker("Kind", selection: Binding(get: { store.fileTypeFilter }, set: store.setFileTypeFilter)) {
@@ -137,7 +135,6 @@ struct FileTree: NSViewRepresentable {
   @EnvironmentObject private var scans: LibraryScans
   @EnvironmentObject private var searchState: LibrarySearchState
   @EnvironmentObject private var mutations: FileMutations
-  @EnvironmentObject private var transfers: Transfers
   func makeCoordinator() -> Coordinator { Coordinator(store) }
   func makeNSView(context: Context) -> NSScrollView {
     let scroll = OverlayScrollView(), outline = FileOutline()
@@ -171,7 +168,7 @@ struct FileTree: NSViewRepresentable {
     context.coordinator.outline = outline; context.coordinator.update(store)
     return scroll
   }
-  func updateNSView(_ view: NSScrollView, context: Context) { context.coordinator.update(store) }
+  func updateNSView(_ view: NSScrollView, context: Context) { ViewEvaluations.note("FileTree"); context.coordinator.update(store) }
 
   @MainActor final class Coordinator: NSObject, NSOutlineViewDataSource, NSOutlineViewDelegate, NSMenuDelegate {
     final class Node {

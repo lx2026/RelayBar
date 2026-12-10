@@ -11,7 +11,7 @@ import RemoteHostContracts
 extension LibraryStore {
   func attachParts() {
     transfers.attach(self, scans: scans)
-    mutations.attach(self, exports: transfers, scans: scans)
+    mutations.attach(self, scans: scans)
     searchState.attach(self, deletions: mutations, scans: scans)
     scans.attach(self)
   }

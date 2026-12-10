@@ -17,7 +17,6 @@ struct PDFReader: View {
   @EnvironmentObject private var scans: LibraryScans
   @EnvironmentObject private var searchState: LibrarySearchState
   @EnvironmentObject private var mutations: FileMutations
-  @EnvironmentObject private var transfers: Transfers
   let photo: PhotoItem
   let showsRail: Bool
   @StateObject private var model = PDFReaderModel()
@@ -73,8 +72,8 @@ struct PDFReader: View {
                     Button("Retry") { retry += 1 }.buttonStyle(FilledButtonStyle())
                   }
                   if store.exceedsViewingLimit(photo) {
-                    Button("Export Exact Copy…", action: transfers.exportSelected).buttonStyle(FilledButtonStyle(prominent: false))
-                      .disabled(!transfers.canExport)
+                    Button("Export Exact Copy…", action: store.transfers.exportSelected).buttonStyle(FilledButtonStyle(prominent: false))
+                      .disabled(!store.transfers.canExport)
                   }
                   Button("Open in Default App", action: store.openSelectedInDefaultApp)
                     .buttonStyle(FilledButtonStyle(prominent: !retries))

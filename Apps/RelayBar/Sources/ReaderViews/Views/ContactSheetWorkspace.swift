@@ -15,6 +15,7 @@ struct IconsWorkspace: View {
   @EnvironmentObject private var mutations: FileMutations
   let leading: LeadingControls
   var body: some View {
+    let _ = ViewEvaluations.note("IconsWorkspace")
     VStack(spacing: 0) {
       IconsRow(store: store, leading: leading)
       let empty = store.visiblePhotos.isEmpty && store.gridFolders.isEmpty
@@ -272,6 +273,7 @@ struct NativeContactSheet: NSViewRepresentable {
     return scroll
   }
   func updateNSView(_ view: NSScrollView, context: Context) {
+    ViewEvaluations.note("NativeContactSheet")
     let stage = ReaderStage.start()
     defer { ReaderStage.end("gridUpdate", stage) }
     let coordinator = context.coordinator

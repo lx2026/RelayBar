@@ -41,7 +41,7 @@ final class AssetNounTests: XCTestCase {
     let sample = FakeContext.file("a.\(TestOnlyKind.ext)"), other = FakeContext.file("b.zip")
     host.folderIndex = index; host.photos = [sample, other]; host.actionPhotos = [sample]; host.selectionID = sample.id
     host.canActOnRow = true
-    part.attach(host, exports: FakeExports(), scans: FakeScans())
+    part.attach(host, scans: FakeScans())
 
     XCTAssertFalse(part.canDelete || part.canArchive || part.canDelete(sample),
                    "without the declaration the built-in kinds leave it out")

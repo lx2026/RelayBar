@@ -109,6 +109,7 @@ final class StoreObservationTests: XCTestCase {
     "delete": (["mutations", "store"], ["fileWork", "scans", "transfers"]),
     "undo": (["mutations", "store"], ["fileWork", "scans", "transfers"]),
     "upload": (["fileWork", "transfers"], ["scans", "searchState", "mutations"]),
-    "dismissTransfer": (["transfers"], ["store", "fileWork", "scans", "searchState", "mutations"]),  // no part passes its notice on
+    // The strip empties: the shared busy state says no transfer is shown. No part passes its notice on to the store.
+    "dismissTransfer": (["transfers", "fileWork"], ["store", "scans", "searchState", "mutations"]),
   ]
 }

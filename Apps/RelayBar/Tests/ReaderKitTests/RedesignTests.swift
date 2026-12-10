@@ -310,7 +310,7 @@ final class RedesignTests: XCTestCase {
     store.showLibraryForTest(at: root)
     await store.transfers.export(photo, to: ExportDestination(chosen: destination))
     XCTAssertNil(store.errorMessage)
-    XCTAssertFalse(store.transfers.isExporting)
+    XCTAssertFalse(store.fileWork.isExporting)
     XCTAssertEqual(try Data(contentsOf: destination), original)
     XCTAssertEqual(try Data(contentsOf: source), original)
   }
