@@ -129,7 +129,7 @@ enum SampleCapabilityPlugin {
   // Behaviour reads the same catalog: the host saves data, the thumbnail limit on a costly network is nil.
   #expect(core.catalog(for: profile).savesData)
   #expect(core.runtime.declarations(in: profile.realm).plugins(declaring: MobileDeclarations.SavesData.self).map(\.id) == [SampleCapabilityPlugin.descriptor.id])
-  core.transferPolicy.costly = true
+  core.transferPolicy.receive(expensive: true, constrained: false, moved: true)
   #expect(workspace(core, profile).thumbnailLimit == 0)
   await core.runtime.shutdown()
 }
@@ -161,12 +161,12 @@ enum SampleCapabilityPlugin {
 @Test(.timeLimit(.minutes(1))) @MainActor func theThumbnailLimitFollowsDataSaverFromTheFirstPaint() async throws {
   let (core, profile, directory) = try await composition(adding: [])
   defer { try? FileManager.default.removeItem(at: directory) }
-  core.transferPolicy.costly = true
+  core.transferPolicy.receive(expensive: true, constrained: false, moved: true)
   #expect(core.runtime.service(ThumbnailLimit.self, realm: profile.realm) == nil, "Data Saver's node has not loaded")
   #expect(workspace(core, profile).thumbnailLimit == 0)
   try core.profiles.update { $0.set(dataSaverPlugin, for: profile.id, enabled: false) }
   #expect(workspace(core, profile).thumbnailLimit == DocumentCache.thumbnailSourceLimit)
-  core.transferPolicy.costly = false
+  core.transferPolicy.receive(expensive: false, constrained: false, moved: true)
   try core.profiles.update { $0.set(dataSaverPlugin, for: profile.id, enabled: true) }
   #expect(workspace(core, profile).thumbnailLimit == DocumentCache.thumbnailSourceLimit)
   await core.runtime.shutdown()
