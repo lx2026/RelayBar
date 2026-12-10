@@ -16,14 +16,6 @@ struct OriginalFile: Transferable {
   }
 }
 
-struct ReaderMarks: Hashable {
-  let words: [String]
-  let line: Int
-}
-
-extension EnvironmentValues {
-  @Entry var readerMarks: ReaderMarks?
-}
 
 private struct ReaderUpdate: Equatable {
   var generation: Int

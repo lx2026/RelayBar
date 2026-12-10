@@ -10,7 +10,7 @@ import Testing
 /// with no `default` (Task 116).
 @Test func eachFormatHasItsViewer() {
   for format in Format.allCases {
-    let expected: ViewerID = format == .image ? .image : format == .video ? .video : format == .pdf ? .pdf : .page
+    let expected: ViewerID = format == .image ? .image : format == .video ? .video : .page
     #expect(format.viewer == expected, "\(format)")
   }
 }

@@ -6,6 +6,13 @@ import ReaderCore
 @MainActor package protocol ReaderViewerSession: ViewerSession {
   var document: ReadDocument? { get }
   func show(_ doc: ReadDocument)
+  /// Opens the document shown ahead of its view, as the screen gallery and the checks draw it: a PDF is read by the
+  /// shared reader. Nothing for a document read whole.
+  func prepare(find: ReaderFind) async
+}
+
+extension ReaderViewerSession {
+  package func prepare(find: ReaderFind) async {}
 }
 
 /// A heading of the page on show, as the page reports it.

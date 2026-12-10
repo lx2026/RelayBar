@@ -88,13 +88,6 @@ import ReaderCore
       ? .external(url) : .refused(ReaderLinkNotice.refused(url))
   }
 
-  /// A PDF from its bytes as the reader opens it, for the screen gallery.
-  package nonisolated static func document(path: String, data: Data, kinds: KindCatalog) -> ReadDocument {
-    ReadDocument(
-      path: path, format: .pdf, file: CachedFile(stamp: FileStamp(size: UInt64(data.count), directory: false), data: data, date: Date()),
-      title: (path as NSString).lastPathComponent, kinds: kinds)
-  }
-
   /// The reader is left: a find under way stops and never answers.
   package func close() {
     finder?.cancel()
