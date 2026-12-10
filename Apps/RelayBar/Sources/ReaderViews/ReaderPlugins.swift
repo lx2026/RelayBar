@@ -14,7 +14,6 @@ extension ReaderPlugins {
         .notebookPreview,
         .tablePreview,
         .promptSearch,
-        .comments,
         .fileActions,
     ]
 }

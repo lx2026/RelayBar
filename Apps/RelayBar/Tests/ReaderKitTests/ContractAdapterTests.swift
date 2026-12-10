@@ -166,14 +166,6 @@ final class ContractAdapterTests: XCTestCase {
     func service<Service>(_ type: Service.Type) -> Service? { nil }
   }
 
-  /// Comments is a tool on a page, made from its plugin's reader part, with the window's views for it.
-  func testCommentsIsAPageToolWithItsOwnViews() throws {
-    let tools = try store().previews.pageTools
-    XCTAssertEqual(tools.made.map(\.definition.id), [CommentsTool.id])
-    XCTAssertEqual(tools.scripts.map(\.message), [CommentsScript.message])
-    XCTAssertEqual(tools.views(PageToolViews.views).map(\.views.id), [CommentsTool.id])
-  }
-
   // MARK: File actions
 
   /// A viewer's own session, as a plugin's action reaches it: through the plugin's typed list of its sessions.

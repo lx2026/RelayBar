@@ -116,50 +116,6 @@ final class NotebookAndTableTests: XCTestCase {
     XCTAssertEqual(find.status, "2 of 4")
   }
 
-  /// A comment on a cell of a rendered table is saved beside the file and found again when the table is reopened,
-  /// placed by its words as on any rendered page.
-  func testACommentOnARenderedTableIsSavedAndFoundAgain() async throws {
-    let root = FileManager.default.temporaryDirectory.appendingPathComponent("ReaderTableComments-\(UUID())")
-    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-    addTeardownBlock { try? FileManager.default.removeItem(at: root) }
-    try Self.csv.write(to: root.appendingPathComponent("rows.csv"))
-    func open() async throws -> (ReaderComposition, DocumentComments, QuietWindow) {
-      let preferences = FileManager.default.temporaryDirectory.appendingPathComponent("ReaderTablePrefs-\(UUID())")
-      addTeardownBlock { try? FileManager.default.removeItem(at: preferences) }
-      let composition = ReaderComposition(preferencesURL: preferences.appendingPathComponent("preferences.json"))
-      try await composition.start()
-      let renderer = composition.documentRenderer, comments = composition.comments
-      comments.featureChanged()
-      let window = QuietWindow(size: NSSize(width: 900, height: 700), styleMask: [.titled])
-      window.contentView = renderer.webView
-      renderer.show(path: "rows.csv", location: .local(root), maximumBytes: StructuredPreview.limit, structured: true)
-      comments.setTarget(.init(root: root, rootID: nil, path: "rows.csv"))
-      try await waitUntil(seconds: 10, failing: "the table is ready for comments") { comments.isAvailable }
-      return (composition, comments, window)
-    }
-    var (composition, comments, window) = try await open()
-    XCTAssertEqual(composition.documentRenderer.displayedDocument?.kind, Self.renderedCSV)
-    let found = try await composition.documentRenderer.webView.callAsyncJavaScript("""
-      const cell = Array.from(document.querySelectorAll('td')).find(c => c.textContent === 'beta, two');
-      const r = document.createRange(); r.selectNodeContents(cell);
-      const s = getSelection(); s.removeAllRanges(); s.addRange(r); return true;
-      """, arguments: [:], in: nil, contentWorld: .page) as? Bool
-    XCTAssertEqual(found, true)
-    try await waitUntil(seconds: 10, failing: "the selection is reported") { comments.selection?.quote.exact == "beta, two" }
-    comments.beginAdding()
-    let didSave = await comments.saveDraft("Two names in one cell.")
-    XCTAssertTrue(didSave)
-    let saved = try Data(contentsOf: root.appendingPathComponent(CommentsFile.path(for: "rows.csv")))
-    XCTAssertTrue(String(decoding: saved, as: UTF8.self).contains("Two names in one cell."))
-    comments.setTarget(nil); composition.documentRenderer.stop(); await composition.documentRenderer.finishStopping()
-    window.contentView = nil; await composition.stop()
-
-    (composition, comments, window) = try await open()
-    try await waitUntil(seconds: 10, failing: "the comment is found again") { comments.entries.first?.placement == .found }
-    comments.setTarget(nil); composition.documentRenderer.stop(); await composition.documentRenderer.finishStopping()
-    window.contentView = nil; await composition.stop()
-  }
-
   // MARK: Review of Task 116, items 1 to 3
 
   private func photo(_ name: String, in store: LibraryStore) throws -> PhotoItem { try listedFile(name, in: store) }
