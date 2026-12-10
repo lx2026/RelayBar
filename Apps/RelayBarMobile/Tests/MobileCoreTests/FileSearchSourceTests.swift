@@ -229,7 +229,7 @@ private func companionIndex(_ files: CompanionFixture, _ directory: URL, sources
     stamp: { $0.groupStamp }, cost: { PromptText.hostCost($0) },
     read: { file, access in
       // One more companion that could not be read: the text is all there, but incomplete.
-      PromptText.host(await access.hostCompanionText(of: file) + [nil])
+      PromptText.host(await PromptText.hostCompanionText(of: file) { try await access.companionBytes($0, of: file) } + [nil])
     })
   let first = companionIndex(files, directory, sources: [failing])
   await first.prepare(deferred: false)
@@ -318,7 +318,7 @@ private actor ReadGate {
     stamp: { $0.groupStamp }, cost: { PromptText.hostCost($0) },
     read: { file, access in
       await gate.hold()
-      return PromptText.host(await access.hostCompanionText(of: file))
+      return PromptText.host(await PromptText.hostCompanionText(of: file) { try await access.companionBytes($0, of: file) })
     })
   let index = companionIndex(files, directory, sources: [held])
   await index.prepare(deferred: false)

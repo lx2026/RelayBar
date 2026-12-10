@@ -18,7 +18,7 @@ public protocol RemoteFileReading: Sendable {
     func cachedMedia(_ photo: PhotoItem) async -> PhotoItem?
     func companionText(_ photo: PhotoItem) async -> [HostCompanionText]
     /// One companion's bytes, at most `limit`, read from the listing the photo came from: what search turns into text
-    /// as both apps do (`PromptText.hostCompanionText`). Throws when it could not be read.
+    /// as both apps do. Throws when it could not be read.
     func companionBytes(_ photo: PhotoItem, companion: HostEntry, limit: Int) async throws -> Data
     func pin(_ photo: PhotoItem?) async
 }

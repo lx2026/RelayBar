@@ -74,10 +74,8 @@ struct HostSearchAccess: SearchTextAccess {
     return data.contains(0) ? nil : String(data: data, encoding: .utf8)
   }
 
-  /// Each companion's text as both apps read a host's companions (`PromptText.hostCompanionText`), each read and
-  /// checked as any file is.
-  func hostCompanionText(of file: SearchFile) async -> [String?] {
-    await PromptText.hostCompanionText(of: file) { try await bytes(of: $0, limit: PreviewLimits.companionBytes) }
+  func companionBytes(_ companion: ViewerFile, of file: SearchFile) async throws -> Data {
+    try await bytes(of: companion, limit: PreviewLimits.companionBytes)
   }
 }
 

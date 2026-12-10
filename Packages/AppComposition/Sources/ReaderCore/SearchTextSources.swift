@@ -60,8 +60,9 @@ public protocol SearchTextAccess: Sendable {
     func lentBytes(of file: ViewerFile, limit: Int) async throws -> Data
     /// The file read as UTF-8 text the way search reads text, or nil when it is too large, binary or not UTF-8.
     func text(of file: ViewerFile) async throws -> String?
-    /// The text of each companion a host gives for `file`, nil for one it could not read; empty on this Mac.
-    func hostCompanionText(of file: SearchFile) async -> [String?]
+    /// The bytes of `companion`, one of the companions a host gives for `file`, checked as any file is. Throws when it
+    /// could not be read.
+    func companionBytes(_ companion: ViewerFile, of file: SearchFile) async throws -> Data
 }
 
 extension SearchTextAccess {

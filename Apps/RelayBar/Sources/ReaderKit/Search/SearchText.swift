@@ -263,22 +263,17 @@ final class LibrarySearchAccess: SearchTextAccess, @unchecked Sendable {
     return SidecarReader.searchableText(data: try await bytes(of: file, limit: SidecarReader.maximumBytes))
   }
 
-  /// Each companion's text as both apps read a host's companions (`PromptText.hostCompanionText`): its bytes, read
-  /// through the host search's own reads where the search walk listed it, otherwise from the folder's listing.
-  func hostCompanionText(of file: SearchFile) async -> [String?] {
-    guard let remote, let owner = admitted.withLock({ $0.files[file.file.id]?.owner }), let reference = owner.remote else {
-      return []
+  /// A host companion's bytes: read through the host search's own reads where the search walk listed it, otherwise
+  /// from the folder's listing.
+  func companionBytes(_ companion: ViewerFile, of file: SearchFile) async throws -> Data {
+    guard let remote, let owner = admitted.withLock({ $0.files[file.file.id]?.owner }), let reference = owner.remote,
+          let entry = reference.companions.first(where: { $0.name == companion.name }) else {
+      throw HostError("The companion is no longer listed.")
     }
-    let hostReads = hostReads
-    return await PromptText.hostCompanionText(of: file) { companion in
-      guard let entry = reference.companions.first(where: { $0.name == companion.name }) else {
-        throw HostError("The companion is no longer listed.")
-      }
-      if let hostReads, let read = hostReads.walk.reads[entry.path], read.size == entry.size {
-        return try await hostReads.read(read)
-      }
-      return try await remote.companionBytes(owner, companion: entry, limit: PreviewLimits.companionBytes)
+    if let hostReads, let read = hostReads.walk.reads[entry.path], read.size == entry.size {
+      return try await hostReads.read(read)
     }
+    return try await remote.companionBytes(owner, companion: entry, limit: PreviewLimits.companionBytes)
   }
 
   /// The host search's own reads, where its walk listed the file: its bytes only while it is the file the walk saw.

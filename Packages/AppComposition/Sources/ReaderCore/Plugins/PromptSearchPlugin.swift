@@ -93,7 +93,7 @@ extension PromptText {
 /// Prompt Search's source on a host, written once for both apps.
 extension PromptText {
     /// Prompt Search's source of search text on a host, the one both apps give: each image's or video's companions'
-    /// text as the search's access gives it (`SearchTextAccess.hostCompanionText`), read again when the file or any of
+    /// text read from the bytes the search's access gives (`SearchTextAccess.companionBytes`), read again when the file or any of
     /// its companions changes. A host's image itself is not read, so a read costs its companions' bytes. `own` runs each
     /// read as owned work of the feature that gave the source, so it is joined before that feature finishes unloading.
     ///
@@ -107,7 +107,7 @@ extension PromptText {
     ) -> SearchTextSourceContribution {
         let read: @Sendable (SearchFile, any SearchTextAccess) async throws -> SearchTextResult = { file, access in
             guard file.file.isOnHost else { throw CompositionError("Search location changed.") }
-            return try await own { host(await access.hostCompanionText(of: file)) }
+            return try await own { host(await hostCompanionText(of: file) { try await access.companionBytes($0, of: file) }) }
         }
         return SearchTextSourceContribution(
             id: sourceID, order: sourceOrder, reads: { reads($0, kinds: kinds) }, asks: asks(kinds),
