@@ -39,7 +39,7 @@ final class NewPluginTests: XCTestCase {
     func testTheListWithNewPluginsAddedBuildsAndRunsThemAndChangesNothingElse() async throws {
         let list = RelayBarComposition.plugins + Self.samples
         // The launch check of every `needs` passes; a plugin that declares nothing needs no test file of its own.
-        let sites = try RelayBarComposition.everySetting(PluginNameScanTests.environment(), kinds: list.catalog)
+        let sites = try RelayBarComposition.everySetting(PluginTestEnvironment.make(), kinds: list.catalog)
         XCTAssertEqual(list.refusals(at: sites), [:])
         let tests = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
         XCTAssertEqual(FailedNodeCheck.ownTestFileProblems(in: tests.appendingPathComponent("RelayBarTests/Plugins"),
