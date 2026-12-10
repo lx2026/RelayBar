@@ -2168,7 +2168,8 @@ Branch `feat/store-parts-3`, from `feat/store-parts-2` (`b5a30cb`). The second s
   the one row (`notes.md`, in `photos`), and a windowless picture at either commit draws it. The empty list came only
   from picturing a window ordered in off screen before its own display pass. This is unproven in a running app. The
   repository's other picture tests (about 105 sites) still order a `QuietWindow` in off screen.
-- **N9, ways round the scans** (`6e66463`). Closed, each with a self-test:
+- **N9, ways round the scans** (`6e66463`, `177c122`). The scan's test file did not compile at `6e66463`; `177c122`
+  makes it compile and catches a forward joined to a literal inside brackets. Closed, each with a self-test:
   - `let x = scans.a; return x`
   - comparisons and joins with a literal (`> < >= <= || && + - * / %`, with brackets)
   - a store property kept in step by a part's `sink` or `assign(to:)`
@@ -2376,3 +2377,28 @@ batch and Delete are the same at `8e6d4d5` and now):
 IconsWorkspace, NativeContactSheet and DetailsRail are 0 for every action at both commits: they are not on show in
 the standard window the test builds. That is a limit of the test, not a measured saving. The base counts were the
 same in three runs.
+
+### Checks
+
+- `./scripts/test.sh all`, three runs after the last change (`8f5d2e2`), with warnings as errors, each exit 0:
+  - ReaderKit: 611 tests, 17 skipped
+  - RelayBar: 451 tests, 38 skipped
+  - the mobile app's Swift Testing run: 154 tests
+  - AppComposition: 161 tests, 2 skipped
+  - every other package
+  - the 48 script tests and the 22 Python tests
+
+  Each app has its one expected failure, the test-only plugin's viewer (`TestPluginMountTests`). Three earlier runs
+  on `4779703` passed the same way; the record's format change came after them, so they were repeated.
+- The timing tests that had failed in earlier full runs of this piece (`FolderOpeningTests` with 50,000 files,
+  `JSONDocumentTests` at 2 MiB, `KindFactsBenchmark`, `RemoteReviewTests`) passed in all six runs. They were not
+  compared against `8e6d4d5` under the same load.
+- `./scripts/test.sh parity` exits 0: 2 definitions, 36/36 fixture cases, 62 ledger rows, 0 to fix.
+- Both golden `viewer-answers.jsonl` files are byte-identical to `8e6d4d5`.
+- The plugin-name scans and the plugin-choice scan pass. One allowance moved (N5); none was added.
+- The RelayBar Release build (`generic/platform=macOS`, no signing) and the mobile app's iOS Simulator build succeed.
+- `git diff --check b5a30cb` is clean.
+- No test waits on the clock except a long guard. The store parts' pictures are drawn with no window. The other
+  picture tests still order a `QuietWindow` in far off screen, never key.
+- Unproven: nothing was launched. No change was exercised in a running app on screen, so a person's view of the
+  window, "Connecting…" during a slow start, and the strip's redraws are shown only by tests and windowless pictures.
