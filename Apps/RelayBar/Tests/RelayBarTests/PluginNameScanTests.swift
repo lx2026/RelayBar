@@ -57,8 +57,9 @@ final class PluginNameScanTests: XCTestCase {
         "ReaderKit/Services/ReaderComposition.swift:ReaderComposition.mediaNodes:\"prompt-search\"": "the node id of Prompt Search's feature",
         // Settings > Previews lists one Images row whose extensions include those More Image Formats adds.
         "ReaderKit/Services/ReaderComposition.swift:ReaderComposition.descriptors": "the Images row's extensions, More Image Formats' included",
-        // The remote helper is written once with the kinds of the reader plugins RelayBar mounts.
-        "RelayBar/ReaderRemoteHelper.swift:ReaderRemoteHelper.script": "the remote helper lists the kinds of the mounted reader plugins",
+        // The remote helper and the broker read the kinds of the reader plugins RelayBar mounts, made once here.
+        "RelayBar/RelayBarComposition.swift:RelayBarComposition.readerKinds":
+            "the remote helper lists, and the broker acts on, the kinds of the mounted reader plugins",
         // The kernel's input: the saved choices carry each plugin's former ids.
         "RelayBar/RelayPreferences.swift:RelayBarPreferences.init": "a file saved under a plugin's former id still loads",
         // Words that are also a title, used for something else.

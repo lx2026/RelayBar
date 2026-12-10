@@ -221,7 +221,7 @@ import RemoteHostContracts
                      createdAt: nil, modifiedAt: nil, fileIdentifier: nil)
   }
   let presentation = EffectScope()
-  let kinds = BuiltInKinds.catalog
+  var kinds = BuiltInKinds.catalog
   let searchReadPriority = SearchReadPriority()
   var trashUndo: (any TrashUndo)? = nil
   var changeRecords: (any ChangeRecords)? = nil

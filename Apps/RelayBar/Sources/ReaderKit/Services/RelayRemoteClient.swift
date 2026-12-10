@@ -162,7 +162,8 @@ public actor RelayRemoteClient: RemoteLibraryServing, RemoteFileReading, RemoteP
                              ($1.name, true, $1.date?.timeIntervalSince1970))
     }
       .map { FolderNode(id: $0.path, name: $0.name, relativePath: $0.path, photoCount: 0, children: []) }
-    let extraFiles = companions.filter { !AssetCompanionNames.isPrimary($0.relativePath) }
+    // The other files are those the listing did not make into items above, by the same declaration.
+    let extraFiles = companions.filter { kinds.scannedFacts(forExtension: ($0.relativePath as NSString).pathExtension) == nil }
     let allFiles = FileScanner.allFiles(photos: photos, extras: extraFiles, rootID: rootID, kinds: kinds).map { item in
       var item = item
       if item.remote == nil, let entry = filesByPath[item.relativePath] {

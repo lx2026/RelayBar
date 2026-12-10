@@ -85,19 +85,22 @@ public struct FileKindDefinition: Identifiable, Sendable {
     public let scanned: Bool
     /// The details rail's header over capture rows ("Video", "Capture"); nil when the kind has none of its own.
     public let ownsCaptureDetails: String?
-    /// The kind's files can be archived and deleted, with their companions, and are called this when the reader says
-    /// which kinds those commands act on; nil when they act on none of its files.
+    /// Archive and Delete act on the kind's files, each with its companions. The reader, the broker and the host
+    /// helper all read this one declaration (`KindCatalog.archivedWithCompanions(name:)`).
+    public let archivedWithCompanions: Bool
+    /// What the kind's files are called where the reader says which kinds Archive and Delete act on; nil to leave
+    /// the kind out of those words.
     public let assetNoun: AssetNoun?
 
     public init(id: FileKindID, extensions: Set<String>, viewer: ViewerID, fallback: FileKindID? = nil, title: String,
                 typeName: @escaping @Sendable (String) -> String, words: @escaping @Sendable (String) -> String,
                 chip: @escaping @Sendable (String) -> String? = { _ in nil }, symbol: String, listGlyph: String,
                 group: FileTypeGroup, pairing: Pairing = .standalone, scanned: Bool = false,
-                ownsCaptureDetails: String? = nil, assetNoun: AssetNoun? = nil) {
+                ownsCaptureDetails: String? = nil, archivedWithCompanions: Bool = false, assetNoun: AssetNoun? = nil) {
         self.id = id; self.extensions = extensions; self.viewer = viewer; self.fallback = fallback; self.title = title
         self.typeName = typeName; self.words = words; self.chip = chip; self.symbol = symbol; self.listGlyph = listGlyph
         self.group = group; self.pairing = pairing; self.scanned = scanned; self.ownsCaptureDetails = ownsCaptureDetails
-        self.assetNoun = assetNoun
+        self.archivedWithCompanions = archivedWithCompanions; self.assetNoun = assetNoun
     }
 }
 
@@ -218,6 +221,13 @@ public final class KindCatalog: Sendable {
     public func facts(forExtension ext: String) -> KindFacts { listed[ext.lowercased()] ?? fileFacts }
     /// What a file with this name is listed as.
     public func facts(forName name: String) -> KindFacts { facts(forExtension: (name as NSString).pathExtension) }
+    /// Whether Archive and Delete act on a file with this name, with its companions: what its kind declares, with
+    /// every addition, as a host's listing and archives group files. The one answer the reader and the broker read.
+    public func archivedWithCompanions(name: String) -> Bool { facts(forName: name).definition.archivedWithCompanions }
+    /// Every extension whose files Archive and Delete act on, with every addition: the host helper's list.
+    public var archivedExtensions: Set<String> {
+        Set(listed.filter { $0.value.definition.archivedWithCompanions }.keys)
+    }
     /// A kind's facts without an addition; `file`'s for a kind the catalog does not have.
     public func facts(_ id: FileKindID) -> KindFacts { facts[id] ?? fileFacts }
 

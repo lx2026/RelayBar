@@ -87,17 +87,17 @@ import RemoteHostContracts
   /// Whether Archive and Delete act on the file: its kind says so, as the place's catalog declares it with every
   /// kind addition, which is how archives and a host's listing group files.
   private func isAsset(_ photo: PhotoItem) -> Bool {
-    context?.kinds.facts(forName: photo.name).definition.assetNoun != nil
+    context?.kinds.archivedWithCompanions(name: photo.name) == true
   }
   public var groupedActionHelp: String? {
     guard let host = context else { return nil }
     let kinds = host.kinds.definitions
     if host.actionPhotos.contains(where: { $0.companionOwnerID != nil }) {
-      let owners = kinds.filter { $0.pairing == .media }.compactMap(\.assetNoun?.one)
+      let owners = kinds.filter { $0.archivedWithCompanions && $0.pairing == .media }.compactMap(\.assetNoun?.one)
       return "Companion files are managed with their \(owners.joined(separator: " or ")). Select the owner to manage the whole group."
     }
     if host.actionPhotos.contains(where: { !isAsset($0) }) {
-      let names = kinds.compactMap(\.assetNoun?.many)
+      let names = kinds.filter(\.archivedWithCompanions).compactMap(\.assetNoun?.many)
       let listed = names.count > 1 ? names.dropLast().joined(separator: ", ") + " and " + names.last! : names.joined()
       return "Archive and delete are available for \(listed)."
     }
