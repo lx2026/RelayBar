@@ -4022,3 +4022,21 @@ Plugins report, not on a screen. The pictures are drawn off screen. The tests th
 (`MarkdownRendererTests`, `EffectScopeTests`, `FeatureRuntimeTests`, `JSONDocumentTests.testTheTwoMiBEdge`,
 `RemoteFilesWindowParityTests`, `RemoteReviewTests`, `FolderOpeningTests`, `DocumentPreviewTests`) are older than this
 round and were left as they are.
+
+## The join
+
+`base/joined` is the file actions line (94e072b) with the sixth round (885f196) and the store's parts (2d5d93e) merged in, each as a merge commit.
+
+- **Sixth round.** The mobile tests' package dependencies and the host workspace's new `questions` argument collided; both lines kept. The kind scan's lists were re-keyed by hand to the declarations the file actions moved.
+- **Store parts.** Both lines had moved the same members: the store's to its parts, the file actions' into `LibraryActions`. The actions now read the parts (`store.mutations`, `store.transfers` and the rest). The store's panels go through the file actions' `ScreenEffects` seam, and the store line's own panel code was dropped. ReaderCore's `FileExporting` and `FileRemoval` share their names with ReaderKit's store protocols, so they are written qualified. A view that lists the file actions observes the parts the actions read. `ReaderColumn`, `IconsWorkspace` and `IconsRow` still observe their parts, but their bodies read them through `store`, so the file actions golden can read those views without a window. The kind scan's lists and four action-name allowances were re-keyed to the parts' files.
+- **Goldens.** Both `viewer-answers.jsonl` files are unchanged from 8e6d4d5. No line left either `file-actions.txt`. The store's behaviour and redraw goldens are unchanged from 2d5d93e.
+- **Checks on the tip.** `./scripts/test.sh all` exited 0:
+  - Python: 22 tests.
+  - Transport: 48 tests.
+  - Shared: 11, 59, 55 and 193 tests.
+  - RelayBarTests: 475 tests, 41 skipped.
+  - ReaderKitTests: 645 tests, 19 skipped.
+  - Mobile: 8 XCTest tests, and 207 swift-testing tests with the 2 known issues.
+  - WebViewCheck passed.
+- **Parity and builds.** Parity has 0 rows to fix. The Release build of the Mac app and the mobile simulator build both succeeded.
+- **Not run.** No app was launched or installed.
