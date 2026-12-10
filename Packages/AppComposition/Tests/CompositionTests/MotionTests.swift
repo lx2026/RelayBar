@@ -67,8 +67,9 @@ final class MotionTests: XCTestCase {
 
     // MARK: One file replacing another
 
+    // The waits below are a second long so that a sleep overrunning on a busy machine does not cross them.
     func testAQuickLoadKeepsTheOldContentAndNeverShowsTheSpinner() async throws {
-        let swap = ContentSwap<String>(delay: 0.3)
+        let swap = ContentSwap<String>(delay: 1)
         swap.show("a", ready: true)
         var phases: [ContentSwap<String>.Phase] = []
         let watch = swap.$phase.sink { phases.append($0) }
@@ -81,18 +82,18 @@ final class MotionTests: XCTestCase {
         swap.ready("b")
         XCTAssertEqual(swap.phase, .shown)
         XCTAssertEqual(swap.shown, "b")
-        try await Task.sleep(for: .milliseconds(350))
+        try await Task.sleep(for: .milliseconds(1100))
         XCTAssertFalse(phases.contains(.waiting), "a load quicker than the wait never shows the spinner")
         XCTAssertEqual(phases, [.shown, .holding, .shown])
     }
 
     func testASlowLoadShowsTheSpinnerAfterTheWait() async throws {
-        let swap = ContentSwap<String>(delay: 0.3)
+        let swap = ContentSwap<String>(delay: 1)
         swap.show("a", ready: true)
         swap.show("b")
         try await Task.sleep(for: .milliseconds(200))
         XCTAssertEqual(swap.phase, .holding, "no spinner before the wait")
-        try await Task.sleep(for: .milliseconds(250))
+        try await Task.sleep(for: .milliseconds(1000))
         XCTAssertEqual(swap.phase, .waiting, "the spinner after the wait")
         swap.ready("b")
         XCTAssertEqual(swap.phase, .shown)
