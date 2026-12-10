@@ -4130,3 +4130,10 @@ On 2026-12-09 build 45 (`52bc20c0`) was notarized, stapled and installed over bu
 ## Installed as builds 46 and 47
 
 Build 45's interface check exited 1 (167 passed, 9 failed, 14 skipped of 190); the four new failures were menu keys missing right after the window opened or reopened, fixed in `fix/keys-at-window-open`. On 2026-12-10 build 47 (`d7a1c3bc`) is installed with every plugin piece of this task: viewers, PDF, file actions, search sources and comments. Signature, ticket, Gatekeeper and `--check-remote-files` (eight steps) passed and the owner's data was unchanged. The interface check refused on a locked screen (exit 3), so nothing in build 47 is proven on screen.
+
+## Smaller foundations (branch `chore/smaller-foundations`, from `5184d245`)
+
+- **What.** The kernel loses optional needs, contribution claims, refusals and leases, the app-key reservation and the launch-time plugin needs check; the store's parts hold the store in place of four context protocols and six single-use service protocols. These only caught programmer mistakes no shipped plugin makes.
+- **Net Swift against `5184d245`.** Production −1,216, tests −2,470.
+- **Tests.** Shared 279, RelayBar 1,080 and mobile 202 (plus its XCTest cases) passed with warnings as errors; parity has 0 rows to fix; the golden answers are unchanged.
+- **Kept.** The Plugins window's legend still lists Refused, though no feature reaches it now. No app was built for release, installed or launched.

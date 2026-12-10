@@ -238,17 +238,11 @@ after an action in each part, drawn without a window, and checks that the search
   settings, the generation that ends a superseded read (`endScan`, `scanGeneration`, `isScanning`), and the folder
   baselines and opened times behind the changed marks.
 
-A part asks for what it needs of the window through a narrow protocol the store conforms to (`TransfersContext`,
-`FileMutationsContext`, `LibrarySearchContext`, `LibraryScansContext`) and for what it needs of another part through
-a protocol that part conforms to (`DeletionVisibility`, `ScanActivity`, `ScanControl`, `SearchScans`). The links run
-one way: FileMutations to LibraryScans, Transfers to LibraryScans, LibrarySearchState to FileMutations and LibraryScans,
-and all four to `FileWork`; LibraryScans links to no other part. Whether an export is running is in `FileWork`, so
-FileMutations does not link to Transfers.
-No part writes the store's state or another part's: it reports what happened through its context (files removed, a
-file to select, files a scan found or listed, a tree built, an error) and the store changes its own state. The store
-asks a part through named operations, never through its internals. A part holds the store and the other parts weakly
-and does nothing once the window is gone; work it runs on the window's `presentation` scope holds the store for as
-long as it runs, as the store's own work did. `PartsAloneTests` builds each part alone against a fake context.
+Each part holds the store and the parts it uses (FileMutations and Transfers use LibraryScans; LibrarySearchState uses
+FileMutations and LibraryScans; all four use `FileWork`) weakly, and does nothing once the window is gone. Whether an
+export is running is in `FileWork`. No part writes the store's state or another part's: it reports what happened
+through the store's named operations, and the store changes its own state. Work a part runs on the window's
+`presentation` scope holds the store for as long as it runs.
 
 Both folder trees answer one protocol, `FolderIndex` (`LocalFolderIndex`, `RemoteFolderIndex`): where the library is
 (`LibraryPlace`), the services its place offers (`LibraryServices`: removal, archiving, copying in and out, export,
