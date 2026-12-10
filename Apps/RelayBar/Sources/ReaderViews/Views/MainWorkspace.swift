@@ -732,22 +732,23 @@ struct LoadedImageView: View {
         }
         let decoded = session.content.image
         // A new image fades in over the one on show, which stays whole beneath it until the fade ends (Task 119).
+        var arrival: Int?
         if loadedID != photo.contentID, decoded != nil, let before = image, !failed, swap.phase != .waiting,
            Motion.fade(Motion.content) != nil {
           arrivals += 1
-          let arrival = arrivals
-          outgoing = (before, arrival)
+          arrival = arrivals
+          outgoing = (before, arrivals)
           arrived = false
-          Task { @MainActor in
-            try? await Task.sleep(for: .seconds(Motion.content))
-            if outgoing?.arrival == arrival { outgoing = nil }
-          }
         }
         image = decoded; failureMessage = nil; failed = decoded == nil
         loadedID = photo.contentID
-        Motion.withFade(Motion.content, .arrive) {
+        // The image beneath goes when the fade itself ends, not after a wait of the same length: on a Mac that
+        // draws slowly a wait can end first and leave the place empty.
+        withAnimation(Motion.fade(Motion.content, .arrive)) {
           arrived = true
           swap.ready(photo.contentID)
+        } completion: {
+          if let arrival, outgoing?.arrival == arrival { outgoing = nil }
         }
         contentSwap.ready()
         if let decoded { onLoad?(CGSize(width: decoded.width, height: decoded.height)) }
