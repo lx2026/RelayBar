@@ -442,6 +442,7 @@ public final class ReaderComposition: ObservableObject {
                 FeatureNode("search") { HostLibrarySearchFeature(kinds: kinds) }
             }
         }
+        if place == .localRoot { plugins.actionNodes(enabled: choices.isEnabled) }
         plugins.place(.site(MacReaderSites.Formats.self, ReaderFormatsSite(place: place, kinds: kinds, document: parts?.document)),
                       .site(ReaderSite.self, place), enabled: choices.isEnabled)
     }

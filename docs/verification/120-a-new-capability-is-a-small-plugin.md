@@ -4091,6 +4091,18 @@ round and were left as they are.
   - 0 failures. Parity has 0 rows to fix.
 - **Builds.** The Mac Release build and the mobile simulator build succeeded.
 - **Unproven.** No app was launched. A real click or tap must still prove that a PDF opens, pages, zooms, finds, shows its outline, details, tile and Settings row, on this Mac and from a host, in both apps, and with PDF off.
+## Actions written once (`feat/actions-written-once`)
+
+- **Fix.** A field inside a page counts as typing only while its web view has the keyboard (`ReaderKeyRoute`). Tested: Mac ⇧F through the window's key handler with the field still focused in the page and the list focused; mobile and shared by the rule.
+- **Actions.** Each action is a plugin in its own file. The six shared ones are mounted by one line in each app. Reserved keys come from the mounted plugins; `PluginKeys.shipped` is gone. `MadeUpAction` (test-only) is in RelayBar's Media menu and answers ⌃⌥⌘K there, and is in mobile's More with its shortcut.
+- **Changed for a hypothetical plugin only.** A key only the other app's own plugin takes, such as Escape when nothing took it, is no longer held in this app. The `escapeUnhandled` probe is removed.
+- **Tests.** Shared 176 (3 skipped); transport 48; RelayBar 471 + 645 (60 skipped); mobile 196 and WebViewCheck. 0 failures. The release and iOS Simulator builds compile. Both `file-actions.txt` and both `viewer-answers.jsonl` files are unchanged.
+- **Unproven.** No app was launched. These need a real event: typing in a page field, then clicking the list and pressing ⇧F; the same on iPad; ⌃⌥⌘K from iPad's More.
+
+## Installed as build 45
+
+On 2026-12-09 build 45 (`52bc20c0`) was notarized, stapled and installed over build 44. Signature, ticket and Gatekeeper passed; `--check-remote-files` passed its eight steps from the installed copy; the owner's data was unchanged. The interface check had not run, so the viewer slot, the PDF plugin and the actions are unproven on screen.
+
 
 ## Search sources as plugins (branch `feat/search-source-plugins`)
 

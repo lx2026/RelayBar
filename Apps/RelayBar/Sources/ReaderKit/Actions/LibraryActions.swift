@@ -3,9 +3,10 @@ import Composition
 import Foundation
 import ReaderCore
 
-/// The file actions only RelayBar's reader has: its menu bar's commands, the More menu's own items, Select mode's
-/// controls and the viewer's keys for the contact sheet, playback and leaving. Each reads and changes the library
-/// through `context.library`; the actions both apps offer are `BuiltInActions`.
+/// The window's own commands, which only RelayBar's reader has: its menu bar's commands, the More menu's own items,
+/// Select mode's controls and the viewer's keys for the contact sheet, playback and leaving. Each reads and changes the
+/// library through `context.library`. RelayBar's own file actions are each a plugin in a file of its own beside this,
+/// built with `action`; the actions both apps offer are the shared package's.
 public enum LibraryActions {
   // MARK: File
 
@@ -36,33 +37,6 @@ public enum LibraryActions {
     perform: { library, context in
       if context.placement.isAppMenu { library.store.showsOpenChooser = false }
       library.store.presentAddPath()
-    })
-  public static let upload = action(
-    "upload", [.appMenu(.file, group: 1, order: 0), .listMenu(order: 4, separatorBefore: true)], requires: [.filesInViewOrHidden],
-    title: { _, _ in "Upload…" }, isVisible: { library, _ in library.store.isRemote }, isEnabled: { library, _ in library.store.transfers.canUpload },
-    perform: { library, _ in library.store.transfers.uploadFile() })
-  public static let downloadFolder = action(
-    "download-folder",
-    [.appMenu(.file, group: 1, order: 1), .listMenu(order: 5, separatorBefore: false),
-     .rowMenu(order: 1, separatorBefore: false)],
-    requires: [.filesInViewOrHidden], title: { _, _ in "Download Folder…" },
-    isVisible: { library, context in
-      guard library.store.isRemote else { return false }
-      if case .rowMenu = context.placement { return context.target?.isFolder == true }
-      return true
-    },
-    isEnabled: { library, context in
-      if case .rowMenu = context.placement, case .folder(let path)? = context.target {
-        return library.store.transfers.canDownloadFolder(at: path)
-      }
-      return library.store.transfers.canDownloadFolder
-    },
-    perform: { library, context in
-      if case .rowMenu = context.placement, case .folder(let path)? = context.target {
-        library.store.transfers.downloadFolder(path)
-      } else {
-        library.store.transfers.downloadFolder()
-      }
     })
   public static let close = standard("close", .file, group: 2, order: 0, "Close", .close, KeyShortcut("w", modifiers: .command))
 
@@ -157,89 +131,16 @@ public enum LibraryActions {
     },
     isEnabled: { library, _ in library.store.hasAvailableSelection && library.store.playback.player != nil && library.store.viewMode == .inspect },
     perform: { library, _ in library.store.togglePlayback() })
-  public static let archive = action(
-    "archive", [.appMenu(.media, group: 2, order: 0), .viewerBar(order: 1)],
-    title: { library, _ in library.store.filter == .archive ? "Restore Selected Assets" : "Archive Selected Assets" },
-    symbol: { library, _ in library.store.filter == .archive ? "arrow.uturn.backward" : "archivebox" },
-    tint: { _, _ in .standard },
-    help: { library, _ in library.store.mutations.groupedActionHelp ?? (library.store.filter == .archive ? "Restore selected groups" : "Move selected groups to Archive") },
-    accessibilityLabel: { library, _ in library.store.filter == .archive ? "Restore" : "Archive" },
-    isEnabled: { library, _ in library.store.mutations.canArchive }, perform: { library, _ in library.store.mutations.archiveSelected() })
   /// Escape leaves the viewer, the full-screen viewer or Focus, in the viewer, on the grid, and when nothing with the focus
   /// took it.
   public static let escape = action(
     "escape", [], keys: [ActionKey(.escape, at: .viewer), ActionKey(.escape, at: .fileGrid), ActionKey(.escape, at: .unhandled)],
     requires: [.filesInViewOrHidden], title: { _, _ in "Escape" }, perform: { library, _ in library.store.escape() })
-  /// Pin and Next: flags the files chosen as pinned, or clears the flag, and moves to the next file. The menu bar, the top
-  /// row, and F in the window and on the grid. Its own action: mobile's Pin adds a pinned place, which is another thing.
-  public static let pinAndNext = action(
-    "pin-and-next", [.appMenu(.media, group: 1, order: 0), .viewerBar(order: 0)],
-    keys: [ActionKey("f", at: .window), ActionKey("f", at: .fileGrid)],
-    title: { library, context in
-      let pinned = library.store.allActionPhotosFavorite
-      if context.placement.isAppMenu { return pinned ? "Unpin and Next (F)" : "Pin and Next (F)" }
-      return pinned ? "Unpin" : "Pin"
-    },
-    symbol: { library, _ in library.store.allActionPhotosFavorite ? "pin.fill" : "pin" },
-    tint: { library, _ in library.store.allActionPhotosFavorite ? .highlighted : .muted },
-    help: { library, _ in library.store.allActionPhotosFavorite ? "Unpin and next (F)" : "Pin and next (F)" },
-    accessibilityLabel: { library, context in
-      let pinned = library.store.allActionPhotosFavorite
-      if context.placement.role == .viewerBar { return pinned ? "Unpin this item" : "Pin this item" }
-      return pinned ? "Unpin" : "Pin"
-    },
-    isEnabled: { library, _ in library.store.canFavorite }, perform: { library, _ in library.store.toggleFavorite() })
-
   // MARK: More
 
-  public static let original = action(
-    "original", [.viewerMenu(order: 5, separatorBefore: false)], title: { _, _ in "Original" },
-    help: { _, _ in "Download full-resolution original" },
-    isVisible: { library, _ in
-      guard let photo = library.store.selectedPhoto else { return false }
-      return photo.remote != nil && photo.isImage
-    },
-    isEnabled: { library, _ in !(library.store.isLoadingOriginal || library.store.originalPreview != nil || !library.store.hasAvailableSelection) },
-    perform: { library, _ in library.store.loadOriginal() })
   public static let pageBack = pageStep("page-back", order: 7, title: "Back", canStep: { $0.canGoBack }, step: { $0.back() })
   public static let pageForward = pageStep("page-forward", order: 8, title: "Forward", canStep: { $0.canGoForward },
                                            step: { $0.forward() })
-  public static let openInDefaultApp = action(
-    "open-in-default-app", [.viewerMenu(order: 9, separatorBefore: false), .unavailable(order: 1)],
-    title: { _, _ in "Open in Default App" },
-    isVisible: { library, context in
-      // Where a viewer cannot show a file, a page or a PDF offers it to its default app; an image or a video offers
-      // its Finder location instead.
-      guard context.placement.role == .unavailable else { return true }
-      return library.store.selectedPhoto.map { !$0.isMedia } ?? false
-    },
-    isEnabled: { library, _ in library.store.canOpenSelectedInDefaultApp },
-    perform: { library, _ in library.store.openSelectedInDefaultApp() })
-  /// Reveal in Finder, where the viewer cannot show an image or play a video on this Mac: the file on show, which for
-  /// an image is the original once it is loaded.
-  public static let revealInFinder = action(
-    "reveal-in-finder", [.unavailable(order: 2)], title: { _, _ in "Reveal in Finder" },
-    isVisible: { library, _ in
-      guard let photo = library.store.originalPreview ?? library.store.selectedPhoto, photo.remote == nil else { return false }
-      return photo.isMedia
-    },
-    perform: { library, _ in
-      if let photo = library.store.originalPreview ?? library.store.selectedPhoto {
-        library.store.transfers.revealInFinder(photo.url)
-      }
-    })
-  /// Play original, over the still of a host's video before it is fetched: fetches the original and plays it.
-  public static let playOriginal = action(
-    "play-original", [.unavailable(order: 3)], title: { _, _ in "Play original" },
-    help: { _, _ in "Download original for playback" },
-    isVisible: { library, _ in
-      let store = library.store, playback = store.playback
-      guard let photo = store.selectedPhoto, photo.isVideo, photo.remote != nil else { return false }
-      return playback.player == nil && playback.failure == nil && !playback.isPreparing
-    },
-    perform: { library, _ in
-      if let photo = library.store.selectedPhoto { library.store.previews.preparePlayback(photo, downloadOriginal: true) }
-    })
   public static let details = action(
     "details", [.viewerMenu(order: 10, separatorBefore: true)], title: { library, _ in library.store.showsInfo ? "Hide Details" : "Show Details" },
     isEnabled: { library, _ in library.store.selectedPhoto != nil }, perform: { library, _ in library.store.toggleInfo() })
@@ -303,17 +204,12 @@ public enum LibraryActions {
   public static let verification: [FileActionContribution] = []
 #endif
 
-  /// Every action the reader offers: those both apps offer, then RelayBar's own.
-  public static var reader: [FileActionContribution] { BuiltInActions.all + all }
-
-  /// Every action only RelayBar has, in the order the reader contributes them.
-  public static let all: [FileActionContribution] = [
-    openQuickly, openFolder, addPath, upload, downloadFolder, close, undo, redo, cut, copy, paste, pasteAndMatchStyle,
-    deleteText, selectAll, searchLibrary, back, parentFolder, refresh, contactSheet, openViewer, fullScreen, play, archive,
-    escape, pinAndNext, original, pageBack, pageForward, openInDefaultApp, revealInFinder, playOriginal, details, selectMode,
-    toggleSelection
+  /// The window's commands, in the order the reader contributes them.
+  static let windowCommands: [FileActionContribution] = [
+    openQuickly, openFolder, addPath, close, undo, redo, cut, copy, paste, pasteAndMatchStyle, deleteText, selectAll,
+    searchLibrary, back, parentFolder, refresh, contactSheet, openViewer, fullScreen, play, escape, pageBack, pageForward,
+    details, selectMode, toggleSelection
   ] + verification
-
 
   // MARK: Building
 
@@ -340,7 +236,7 @@ public enum LibraryActions {
   }
 
   /// The one builder the others call: each closure is given the library the context's host answers for.
-  private static func action(
+  static func action(
     _ id: String, _ placements: [FileActionPlacement], shortcut: KeyShortcut? = nil, keys: [ActionKey] = [],
     keysActWhileDisabled: Bool = false, requires: [ActionRequirement] = [.filesInView],
     title: @escaping @MainActor @Sendable (LibraryActionHost, FileActionContext) -> String,
@@ -370,14 +266,9 @@ public enum LibraryActions {
   }
 }
 
-/// Gives the reader's file actions: those both apps offer and RelayBar's own.
-struct LibraryActionsFeature: Feature {
-  @Contribute(ReaderKeys.FileActions.self) var actions
-  func run(_ context: FeatureContext) async throws {
-    // The keys RelayBar and mobile answer themselves first, less what the actions given here hold.
-    try actions.add(.appKeys(besides: LibraryActions.reader))
-    for action in LibraryActions.reader { try actions.add(action.offered(by: context)) }
-  }
+extension Plugin {
+  /// The window's own commands, as one built-in plugin.
+  public static let windowCommands = Plugin.actions("window-commands", LibraryActions.windowCommands)
 }
 
 public extension ReaderComposition {

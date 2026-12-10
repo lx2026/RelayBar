@@ -77,7 +77,6 @@ enum LocationOrder {
 struct BuiltInEntries: Feature {
   @Contribute(Pages.self) var pages
   @Contribute(Sections.self) var sections
-  @Contribute(ReaderKeys.FileActions.self) var actions
   @Contribute(Locations.self) var locations
   func run(_ context: FeatureContext) async throws {
     try pages.add(.init(id: "home") { view, _ in view.home() })
@@ -91,9 +90,6 @@ struct BuiltInEntries: Feature {
     try sections.add(.init(id: "places", order: 1) { $0.places() })
     try sections.add(.init(id: "recent", order: 3) { $0.recent() })
     try sections.add(.init(id: "services", order: 4) { $0.services() })
-    // A tap on a row opens it; the row's menu offers the same. A row's menu reads, with every plugin on: Follow log, Pin
-    // or Unpin, Delete…, then Open, after the row's companions.
-    try actions.add(BuiltInActions.open.offered(by: context))
     try locations.add(
       LocationResolver(id: "host") { input in
         guard !input.isEmpty, UInt16(input) == nil, !input.contains("/"),
@@ -105,21 +101,6 @@ struct BuiltInEntries: Feature {
   }
 }
 
-
-/// Pinned Places' node: pinning and unpinning from a row's menu and the reader's bar.
-struct FavouritesFeature: Feature {
-  let host: UUID
-  @Contribute(ReaderKeys.FileActions.self) var actions
-  @Constant var preferences: PreferenceStore<Preferences>
-  func run(_ context: FeatureContext) async throws {
-    // Pin, for every file and folder but the host's home folder, in a row's menu, on the reader's bar and in a pinned
-    // place's menu, with Move Up and Move Down beside it there.
-    try actions.add(MobileActions.pinPlace.using(PinnedPlacesPinning(preferences: preferences, host: host)).offered(by: context))
-    let ordering = PinnedPlacesOrdering(preferences: preferences, host: host)
-    try actions.add(MobileActions.movePlaceUp.using(ordering).offered(by: context))
-    try actions.add(MobileActions.movePlaceDown.using(ordering).offered(by: context))
-  }
-}
 
 struct PathResolverFeature: Feature {
   @Contribute(Locations.self) var locations

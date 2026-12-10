@@ -2,37 +2,16 @@ import Composition
 import Foundation
 import ReaderCore
 
-// The file actions only the mobile app offers, each written once with its places by role, words and rules, beside the
-// services its screens give them. The services are public, so a plugin's action can ask for them as the app's own do.
-// The actions both apps offer are ReaderCore's `BuiltInActions`.
+/// The mobile app's own actions, each extended in its own plugin's file.
+package enum MobileActions {}
 
-/// Shows a file in one of the app's pages, such as Log Follow's.
-@MainActor public protocol PageShowing {
-  func show(_ file: ViewerFile, page: String)
-}
-
-/// Shares the file on show through the system's share sheet.
-@MainActor public protocol FileSharing {
-  func share(_ context: FileActionContext)
-}
-
-/// Clears the highlights a library search left in the document on show.
-@MainActor public protocol HighlightClearing {
-  func offersClear(_ context: FileActionContext) -> Bool
-  func clear(_ context: FileActionContext)
-}
-
-/// Focus: the reader alone, without the folder beside it.
-@MainActor public protocol Focusing {
-  var isFocused: Bool { get }
-  func toggleFocus()
-}
-
-/// Opens a file's companion, such as report.html beside report.md.
-@MainActor public protocol CompanionOpening {
-  /// The companions' names, in the order the row lists them.
-  func companions(_ context: FileActionContext) -> [String]
-  func openCompanion(_ name: String, _ context: FileActionContext)
+/// Pinned Places' pins: whether a file or a folder is a pinned place of its host, and pinning or unpinning it.
+@MainActor public protocol FilePinning {
+  /// Whether Pin is offered for it at all, such as never for a host's home folder.
+  func offersPin(_ context: FileActionContext) -> Bool
+  func canPin(_ context: FileActionContext) -> Bool
+  func isPinned(_ context: FileActionContext) -> Bool
+  func togglePin(_ context: FileActionContext) throws
 }
 
 /// Moves a pinned place up or down the host's list.
@@ -41,17 +20,7 @@ import ReaderCore
   func move(_ context: FileActionContext, by offset: Int) throws
 }
 
-package enum MobileActions {
-  /// Open <companion>, one for each companion, first in a document row's menu.
-  package static let openCompanion = FileActionContribution(
-    id: "open-companion", placements: [.rowMenu(order: 0, separatorBefore: false)],
-    needs: [.service(CompanionOpening.self)],
-    title: { context in "Open " + (context.variant ?? "") },
-    variants: { context in context.service(CompanionOpening.self)?.companions(context) ?? [] },
-    act: { context in
-      if let name = context.variant { context.service(CompanionOpening.self)?.openCompanion(name, context) }
-    })
-
+extension MobileActions {
   /// Pin or Unpin: adds the file or folder to the host's pinned places, or takes it off. In a row's menu, on the
   /// reader's bar and the folder's bar, on a folder's row among search results, in a pinned place's own menu, and as
   /// Unpin beside a pinned folder that cannot be listed. Its own action, not the Mac's Pin and Next, which flags files.
@@ -93,55 +62,20 @@ package enum MobileActions {
   @MainActor private static func isPinned(_ context: FileActionContext) -> Bool {
     context.service(FilePinning.self)?.isPinned(context) ?? false
   }
-
-  /// Follow log, in a text file's row menu while Log Follow is on: shows the file in its following page. Text is as the
-  /// catalog of the mounted reader plugins names it.
-  package static func follow(kinds: KindCatalog) -> FileActionContribution { FileActionContribution(
-    id: "follow", placements: [.rowMenu(order: 1, separatorBefore: false)], title: { _ in "Follow log" },
-    isVisible: { context in
-      guard case .file(let file)? = context.target, context.service(PageShowing.self) != nil else { return false }
-      return canFollow(FileActionContext.Target.file(file).path, kinds: kinds)
-    },
-    act: { context in
-      if case .file(let file)? = context.target { context.service(PageShowing.self)?.show(file, page: LogFeature.page) }
-    }) }
-
-  /// Clear search highlights, in the reader's More menu while a search's highlights are on the document.
-  package static let clearHighlights = FileActionContribution(
-    id: "clear-highlights", placements: [.viewerMenu(order: 1, separatorBefore: false)],
-    title: { _ in "Clear search highlights" },
-    isVisible: { context in context.service(HighlightClearing.self)?.offersClear(context) ?? false },
-    act: { context in context.service(HighlightClearing.self)?.clear(context) })
-
-  /// Share file, in the reader's More menu.
-  package static let share = FileActionContribution(
-    id: "share", placements: [.viewerMenu(order: 3, separatorBefore: false)],
-    needs: [.service(FileSharing.self)], title: { _ in "Share file" },
-    act: { context in context.service(FileSharing.self)?.share(context) })
-
-  /// Focus or Leave Focus, at the end of the reader's bar.
-  package static let focus = FileActionContribution(
-    id: "focus", placements: [.viewerBarEnd(order: 0)], needs: [.service(Focusing.self)],
-    title: { context in context.service(Focusing.self)?.isFocused == true ? "Leave Focus" : "Focus" },
-    symbol: { _ in "arrow.up.left.and.arrow.down.right" },
-    act: { context in context.service(Focusing.self)?.toggleFocus() })
-
-  /// The reader's actions every host offers: those both apps offer, then the mobile app's own.
-  package static let reader: [FileActionContribution] = [
-    BuiltInActions.find, BuiltInActions.findNext, BuiltInActions.findPrevious, BuiltInActions.previous, BuiltInActions.next,
-    BuiltInActions.addComment, BuiltInActions.export, clearHighlights, share, focus, openCompanion
-  ]
-
 }
 
-/// Gives the reader's actions every host offers.
-struct ReaderActionsFeature: Feature {
+/// Pinned Places' node: pinning and unpinning from a row's menu and the reader's bar.
+struct FavouritesFeature: Feature {
+  let host: UUID
   @Contribute(ReaderKeys.FileActions.self) var actions
+  @Constant var preferences: PreferenceStore<Preferences>
   func run(_ context: FeatureContext) async throws {
-    // The keys RelayBar and mobile answer themselves first, less what the actions the app gives hold: these, and Open,
-    // which the app's entries give before them. Delete with Undo gives Delete without its keys, which this holds.
-    try actions.add(.appKeys(besides: MobileActions.reader + [BuiltInActions.open]))
-    for action in MobileActions.reader { try actions.add(action.offered(by: context)) }
+    // Pin, for every file and folder but the host's home folder, in a row's menu, on the reader's bar and in a pinned
+    // place's menu, with Move Up and Move Down beside it there.
+    try actions.add(MobileActions.pinPlace.using(PinnedPlacesPinning(preferences: preferences, host: host)).offered(by: context))
+    let ordering = PinnedPlacesOrdering(preferences: preferences, host: host)
+    try actions.add(MobileActions.movePlaceUp.using(ordering).offered(by: context))
+    try actions.add(MobileActions.movePlaceDown.using(ordering).offered(by: context))
   }
 }
 

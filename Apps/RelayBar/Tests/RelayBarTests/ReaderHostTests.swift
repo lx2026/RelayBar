@@ -204,7 +204,7 @@ final class ReaderHostTests: XCTestCase {
         // Every command the reader declares has an item, so nothing it can do is missing from the menu bar.
         let ids = Set(menu.items.compactMap(\.submenu).flatMap(\.items).filter { $0.target === session.menus }
             .compactMap { $0.representedObject as? String })
-        XCTAssertEqual(ids, Set(LibraryActions.reader.filter { $0.standardCommand == nil && $0.placements.contains(where: \.isAppMenu) }
+        XCTAssertEqual(ids, Set(ReaderPlugins.mounted.declaredActions.filter { $0.standardCommand == nil && $0.placements.contains(where: \.isAppMenu) }
             .map(\.id)))
         // Command-W is the window's own Close; the reader's Parent Folder shows only in a remote folder.
         XCTAssertEqual(item("File", "Close")?.action, #selector(NSWindow.performClose(_:)))
@@ -229,7 +229,7 @@ final class ReaderHostTests: XCTestCase {
     let session = try XCTUnwrap(fixture.app.reader)
     await session.store.start(modelContext: session.container.mainContext)
     let installed = try XCTUnwrap(fixture.shell.menus.last ?? nil)
-    let claimed = AppKeys.claims.union(LibraryActions.reader.flatMap { $0.claims })
+    let claimed = AppKeys.claims.union(ReaderPlugins.mounted.declaredActions.flatMap { $0.claims })
     var items: [NSMenuItem] = []
     func walk(_ menu: NSMenu) {
       menu.update()
