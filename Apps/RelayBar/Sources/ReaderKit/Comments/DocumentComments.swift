@@ -474,7 +474,7 @@ public final class DocumentComments: ObservableObject, PageTool, Commenting {
 
   public var contextMenu: [ToolMenuItem] {
     guard isAvailable, !isUnreadable, let selection else { return [] }
-    return [ToolMenuItem(id: "add-comment", title: selection.tooLong ? "Selection Too Long to Comment" : "Add Comment",
+    return [ToolMenuItem(id: "comment", title: selection.tooLong ? "Selection Too Long to Comment" : "Add Comment",
                          enabled: !selection.tooLong) { [weak self] in self?.beginAdding() }]
   }
 
