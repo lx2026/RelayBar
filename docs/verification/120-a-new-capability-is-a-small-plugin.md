@@ -4112,3 +4112,12 @@ On 2026-12-09 build 45 (`52bc20c0`) was notarized, stapled and installed over bu
 - **Net production Swift.** About +1,256 lines, almost all from the merged branch: mobile's multi-source index and RelayBar's host search walk and reads.
 - **Tests.** Shared 300, RelayBar 1,101, mobile 224 and transport 48 tests passed. WebViewCheck and the script tests passed, parity has 0 rows to fix, and the golden answers are unchanged. The Mac Release build and the mobile simulator build succeeded.
 - **Unproven.** No app was launched. A real search on a host is still needed in both apps (`prompt` text, document text and the status line), plus Prompt Search off and on.
+
+## Comments as a tool on a page (branch `feat/comments-as-page-tool`)
+
+- **What.** Comments is one plugin in each app, mounted by one line. Its reader part declares a page tool (`CommentsTool` in the shared package: script, which pages take comments, the button's symbol and label, the opening rule for tables and notebooks). Each app has one file for the tool (`DocumentComments`, `ReaderComments`) and one for its views. Pages run every mounted tool's script and ask `PageTools` for the button, overlay, notice, menu, typing and leave guard; no viewer or reader screen names comments.
+- **Unmount proof.** `acb29c35` removes both mount lines and the plugin's own tests, and every suite passed; `65a7eaa3` is its exact revert.
+- **Kept different.** The Mac hides the button with no comments and has an in-page editor, "Add Comment", a once-a-second file check and a leave guard; mobile shows the count, uses popovers, says "Comment", refreshes every 15 s, has no leave guard and no switch.
+- **Net production Swift.** +177: core −75, the Comments plugin +252 (mostly views moved from the screens and the tool conformances).
+- **Tests.** Shared 298, RelayBar 1,102, mobile 211 and transport 48 tests passed, plus WebViewCheck and the script tests; parity has 0 rows to fix; the golden answers are unchanged; the Mac Release and iOS simulator builds succeeded.
+- **Unproven.** No app was launched. Adding, editing and deleting a comment by hand, its marks, a host's comments and the context menu still need a real click or tap in each app.
