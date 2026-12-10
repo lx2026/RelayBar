@@ -2067,3 +2067,358 @@ Not proven here: nothing was launched and no Plugins screen was seen with a fail
 fixed" wording above rests on the report tests; the mobile HTML Scripts status line (W10) on a device; the opt-in
 snapshot tests (`MainWindowSnapshotTests`, `MarkdownSnapshotTests`, the Plugins window) were skipped, as by default;
 mobile drew no pictures.
+
+## Items 1 to 2: sixth round of review fixes
+
+Branch `fix/kernel-review-6`, taken from `fix/kernel-review-5`; no history rewritten. The sixth review's rulings Y1 to
+Y12.
+
+### Where the base stands (Y3)
+
+A plugin can bring, today, from its own file and one line in its app's list:
+
+- nodes (features) at the app's root and at the reader's sites, on the Mac and on mobile, which the Plugins screens
+  list, switch and report;
+- declarations of the capabilities the apps already read: a page, saving data, pinned places and websites, file
+  indexing, reaching other machines, comments, paper colours, a kind or a kind addition (its chip, words, symbol and
+  glyph in the library), a rendered extension, and an effect in its own words.
+
+It cannot bring:
+
+- its own viewer: a file of a test-only plugin's kind is still shown on the page viewer, which is the one expected
+  failure in each app;
+- a Settings > Previews row or size limit: `ReaderFormatsSite.format` reads the closed
+  `ReaderComposition.descriptors`;
+- a mobile format outside the closed `Format` enum;
+- a page tool or a file action in either app's core.
+
+Those are the viewer stage's work (task items 5 and 6) and the store split's (item 8). The measure of what is left is
+the `later` list below: 404 declarations that still know a particular kind, every one of which has to go before PDF is
+rebuilt as a plugin. The base is not ready for PDF.
+
+### The findings
+
+| Item | What was found | What changed | Covering test |
+| --- | --- | --- | --- |
+| Y1 (`54e3efd`, `203b0a9`) | The scan saw a kind only as a string or a constant holding one. A case of a closed list such as `.pdf` was invisible, so the `later` lists left out the main window, the store, the reader screen and mobile's `Format`. The mobile "tree names no plugin" tests read a declaration that does not exist (`MobileComposition.tree`). The four `ViewerID` constants were keyed as one. | The kind-site scan (`KindSiteScan`) finds every use of a closed list of kinds, a per-kind extension set and a per-kind member, for every kind. A closed list is any enum with a case named for a kind a plugin declares; this is derived, not hand-listed. Every site is on a `later` list with its exact place, the step of the viewer-stage plan that removes it and what it does. Its stage is the store split for `ReaderKit/Store/` and the viewer stage otherwise; none is left to the PDF stage. What the scan cannot see by a word is kept by hand (`HandKept`, 30 Mac and 16 mobile entries, each with its survey id); a hand-kept site no longer declared fails. The mobile tests check `ReaderFeature.tree`, and each constant is its own place. `ImageRepository`, the thumbnail store every kind's tile reads, is not a kind's name. No file of the main window, the reader screens or the store was edited. | `KindSiteScanTests`: `testWhichEnumsAreClosedListsIsDerivedFromThePluginsKinds`, `testACaseOfAClosedListIsFoundInEverySpelling`, `testAMemberNamedForAKindAndAQuestionByKindAreFoundWhereverTheyAreUsed`, `testAKindsWordOrExtensionAsTextIsFound`, `testEachConstantEndingInAStringIsItsOwnPlace`, `testTheLaterListFailsOnANewSiteAStaleWordAndAnEntryLeftToThePDFStage`, `testAHandKeptSiteNoLongerDeclaredOrLeftToThePDFStageIsReported`; both apps' `PluginNameScanTests` |
+| Y2 (`6325824`) | A need was checked only where the plugin brought nodes at that moment. A typo behind the off PDF row surfaced only when the row was turned on, and then failed the whole tree. | At launch each app checks every `needs` of every plugin in its list against every site with every setting on (`[Plugin].refusals(at:)`, `runtime.refusePlugins`). The Mac checks its own sites and the reader's with every Settings > Previews row on; mobile checks its root and a host's realm. Planning checks again per realm. A faulty plugin is refused by itself: it runs one failing member node, `refused.<id>`, so its row reads "Failed · “text” needs the plugin's node “x”, which it brings at none of its sites." No other plugin, no tree and no Settings change fails because of it. | `NeededNodeTests` (four cases); Mac `PluginNeedsCheckTests` (a typo behind the off PDF row is refused at launch with its reason on the Plugins row; turning the row on adds only the row's own nodes); mobile `PluginNeedsCheckTests` (a node only a host's realm has, refused at launch; every other node is as without the plugin) |
+| Y3 | The extension points the next stages need are not on this base. | Stated above, in plain words. | none: a statement |
+| Y4 (`1dbdbbc`) | The completeness check matched file names only; an empty file passed. | Each app's `FailedNodeTests` goes through every plugin of its list (built-in ones by id, which must declare no `needs`). It fails every node the plugin runs and every node a declaration needs, then compares the report with the declarations; every declaration with `needs` is counted as checked. A plugin's own test file is required only where the plugin has nodes and states something that holds without them. The file must name each such declaration's text and assert something, and a file for a plugin not in the list fails. | `FailedNodeTests` and `testEveryPluginThatStatesWhatHoldsWithoutItsNodeHasItsOwnTestFile` (Mac), `everyPluginThatStatesWhatHoldsWithoutItsNodeHasItsOwnTestFile` (mobile); `OwnTestFileCheckTests` (a missing file, one that does not name the declaration, one whose only assertion is in a comment or a string, one for no plugin; none required for a plugin whose declarations all need a node or that has no node) |
+| Y5 (`9004e72`) | Reads were counted by module, so the gallery in `MobileUI` counted as the app. Mobile's offers check touched `HostWorkspace` properties itself. `MobileUI` linked `CompositionFixtures`. | The gallery moved to its own `MobileGallery` target, which the `ScreenGallery` tool and the tests use. `MobileUI` depends on `MobileCore` alone. The check counts only reads made by the modules each app ships: RelayBar, ReaderKit, ReaderViews and RemoteHostContracts; MobileCore and MobileUI. Mobile's check draws the screens a person opens: a host's workspace at its start, at a folder and at a document, and Go. `ShippedModules` reads `Package.swift` and the Xcode project. It fails on a shipped module that depends on or imports `CompositionFixtures` or `OpenSSHTestServer`, or has a `@testable import`. | `OfferReadersTests` (shared: a gallery's read does not count); `theShippedModulesLinkNoTestSupport` (mobile); `PackageTargetTests.testTheShippedModulesLinkNoTestSupport` (Mac); both apps' offer checks |
+| Y6 | One picture run stopped with the main thread busy. | No code change: the run slept, it did not hang. See below. | evidence below |
+| Y7 (`4d61d4d`) | Any folder named `Plugins` was exempt from the project-sources check. | Only the synchronised folder is exempt, by its full path from the project's groups (`Sources/RelayBar/Plugins`). `build-and-release.md` records that `objectVersion` went from 56 to 77 at `6025f6f`, which needs Xcode 16 or newer; built here with Xcode 27.2. | `XcodeProjectSourcesTests.testOnlyTheSynchronisedFolderIsExemptByItsPath` |
+| Y8 (`5411441`) | The "Shared plugin text" row said `Same`, though comments are a plugin on the Mac and not on mobile. | The row is `To fix`, owed by Task 120's comments stage (item 5, comments as a page tool in both apps). | `./scripts/test.sh parity` |
+| Y9 (`2271ae2`) | `JSONDocumentTests.testSnapshot` slept 400 ms and passed if the page never became ready. | It waits until the renderer reports the page shown, then until two successive pictures of the page are equal and have ink. Each wait has a 10-second guard that fails the test. A double `requestAnimationFrame` was tried first; it never fires in a window off screen, so it is not the signal. | `JSONDocumentTests.testSnapshot` with `READER_SNAPSHOT_DIR` set |
+| Y10 (`e0b490d`) | Data Saver's tests set `costly` by hand. | `TransferPolicy.receive(expensive:constrained:moved:)` is the monitor's one input, which the system's path monitor calls on each update; `costly` can no longer be set from outside. The tests drive that input: an expensive path and a constrained (Low Data Mode) one each give no thumbnails, and a plain one the full limit. | `data-saver.swift`, `theThumbnailLimitFollowsDataSaverFromTheFirstPaint`, `aPluginWhoseNodeFailedIsReportedWithWhatItStillDoes` |
+| Y11 (`0ffa41c`) | The 29 viewer pictures cover less than the stage will change. | What they cover and what they miss is stated below; pictures of the grid's tiles, Settings and the mobile reader's kinds were added and compared with `8e6d4d5`. | `GridTilePictureTests`, `SettingsPictureTests`, the mobile `ScreenGallery` |
+| Y12 (`fb6e0c0`) | The sample plugins of the last round were on a deleted branch. | A test in each app builds its one list with a new plugin added, written as a new plugin would be. It checks that the plugin's nodes run where it placed them and that the launch needs check and the own-test-file rule pass. It also checks that every other node is the same, in the same state, and that every other Plugins row is listed as before, in the same order. On the Mac a RelayBar plugin (a node at the root) and a reader plugin (a node in each reader place) are both added. | `NewPluginTests.testTheListWithNewPluginsAddedBuildsAndRunsThemAndChangesNothingElse` (Mac), `theListWithANewPluginAddedBuildsAndRunsItAndChangesNothingElse` (mobile) |
+
+### Y6: the stalled picture run slept
+
+The run's test process started at about 12:35 Pacific on 2026-12-09, and the busy main thread was sampled at 12:51:31.
+`pmset -g log | grep -E ' (Sleep|Wake) '` shows the Mac in clamshell sleep from 10:16 to 14:44 that day. The only wakes
+were short DarkWakes: 12:35:12–14, 12:50:51–53, 12:51:05–36 and 13:06:38–59. Every command of that session landed inside
+one of those windows. Its sample of the main thread showed SwiftUI's run loop doing ordinary updates, not a loop or a
+wait. The run slept between wakes; it did not hang.
+
+To rule out a hang under load, the same 20 pictures were drawn while other work ran:
+
+- 40 busy processes (load about 37): 35 s;
+- 110 busy processes (load 155): 78 s;
+- 60 busy processes and a mobile Release compile (load 231): 48 s.
+
+Every run passed, and no main thread stalled. Nothing was changed.
+
+### Pictures (Y11)
+
+The 29 viewer pictures (`ViewerPictureTests`, `PDFViewerTests`) cover:
+
+- one local file of each kind in the Mac reader's window: image, video before playback, Markdown, HTML, text, notebook
+  and table, with the last two also off and refused;
+- the first screen of a PDF, with its outline, find, full-screen find, a locked file and one over its limit;
+
+each in light and dark. They do not cover remote files, PDF pages beyond the first screen, video playback, the grid's
+tiles, Settings, the Plugins screen, or anything on mobile.
+
+Added, each drawn off screen at `8e6d4d5` (a scratch worktree, with that commit's own code) and at this branch, with the
+same harness:
+
+- **The Mac grid's tiles** (`GridTilePictureTests`): a folder with a file of each kind (image, video with its length,
+  Markdown, HTML, text, JSON, notebook, two tables, a PDF drawn from its first page) and a subfolder, light and dark.
+  The picture is taken once every tile has its thumbnail, page drawing or symbol and two captures are equal.
+- **The Mac's Settings window** (`SettingsPictureTests`), whose Previews section lists each kind with its switch and
+  size limit (Images, Video, Markdown, HTML, Text files, PDF, Other files), light and dark.
+- **Mobile**: the whole `ScreenGallery`, which draws every reader kind on the phone and the iPad (Image, Document,
+  Text, JSON, HTML allowed and blocked, Notebook, Table, the video download, PDF with find, outline, a locked file and
+  one too large), the folder cards that show thumbnails, and every other board.
+
+Result: the four Mac pictures are byte-identical. All 222 mobile boards that `8e6d4d5` draws are identical pixel for
+pixel; their PNG bytes differ, but they differ the same way between two runs at the same commit. The branch draws 16
+more boards (Plugins at other type sizes and split widths), which have no "before". The Mac pictures and the mobile
+reader's kinds are kept in `assets/120-review6/`. The Settings pictures also answer the review's open question:
+PDF still comes before Other files, as at `8e6d4d5`.
+
+### The kind sites: the viewer stage's work list
+
+Generated from the three lists, `later` and hand-kept, as they are at the end of this round. There are 404
+declarations:
+
+- shared: 69;
+- RelayBar: 212, of them 63 in the main window's views (13 in `PDFReader.swift`, the PDF viewer's own code) and 26 in
+  the store;
+- mobile: 123, of them 24 in the reader screen.
+
+The number after each declaration is its step in part 4 of the viewer-stage plan. "Kept by hand" marks a site the scan
+cannot see by a word, with its survey id in the test. A tree builder may be on a `later` list for a kind it still
+names, never for a plugin.
+
+**Shared**, `Packages/AppComposition/Sources/`: 69 declarations in 16 files.
+
+- `AssetGrouping/AssetCompanionNames.swift`, viewer stage (items 5 and 6):
+  - pairs companions or follows a link: `AssetCompanionNames.allMedia` 14, `AssetCompanionNames.groups` 14, `AssetCompanionNames.isDocument` 14, `AssetCompanionNames.isMedia` 14, `AssetCompanionNames.isPrimary` 14, `AssetCompanionNames.originalArchiveMedia` 14, `AssetCompanionNames.originalArchivePrimaries` 14
+- `CompositionFixtures/ViewerSwitches.swift`, viewer stage (items 5 and 6):
+  - declares a closed list of kinds: `ViewerSwitches.faults` 15, `ViewerSwitches.sites` 15
+- `DocumentReview/CommentLines.swift`, viewer stage (items 5 and 6):
+  - renders a page: `CommentLineMapper.init` 11, `CommentLineMapper.lines` 11, `CommentLineMapper.pageLine` 11, `CommentPageKind` 11
+- `DocumentReview/DocumentPageBuilder.swift`, viewer stage (items 5 and 6):
+  - renders a page: `DocumentPageBuilder.BuiltPage.formattedJSON` 11, `DocumentPageBuilder.Kind` 11, `DocumentPageBuilder.build` 11, `DocumentPageBuilder.isTable` 11, `DocumentPageBuilder.jsonPage` 11, `DocumentPageBuilder.structured` 11
+- `DocumentReview/PDFFit.swift`, viewer stage (items 5 and 6):
+  - is a viewer's own code outside its plugin: `PDFFit` 15
+- `DocumentReview/PDFReading.swift`, viewer stage (items 5 and 6):
+  - is a viewer's own code outside its plugin: `PDFFind` 15, `PDFFind.reading` 15, `PDFFind.resume` 15, `PDFOutlineEntry` 15, `PDFPlace` 15, `PDFPlace.init` 15, `PDFReading` 15, `PDFReading.entries` 15, `PDFReading.init` 15, `PDFReading.outline` 15, `PDFReading.text` 15, `PDFReadingFailure` 15, `PDFTextIndex` 15, `PDFTextIndex.matches` 15, `PDFTextRange` 15
+- `DocumentReview/StructuredPreview.swift`, viewer stage (items 5 and 6):
+  - renders a page: `NotebookPlaces` 11, `StructuredPreview.TableCell` 11, `StructuredPreview.markdownCell` 11, `StructuredPreview.notebook` 11, `StructuredPreview.table` 11, `StructuredPreview.tableRows` 11
+- `DocumentReview/StructuredSourceChoice.swift`, viewer stage (items 5 and 6):
+  - renders a page: `StructuredPreview.notebookText` 11, `StructuredPreview.opensAsText` 11
+- `MarkdownRendering/MarkdownRenderer.swift`, viewer stage (items 5 and 6):
+  - renders a page: `MarkdownRenderer.jsonByteLimit` 11, `MarkdownRenderer.jsonDocument` 11, `MarkdownRenderer.prettyJSON` 11
+- `PreviewSupport/PreviewPolicy.swift`, viewer stage (items 5 and 6):
+  - names an extension: `PreviewFileTypes.commentDocuments` 15, `PreviewFileTypes.coreImages` 15, `PreviewFileTypes.html` 15, `PreviewFileTypes.json` 15, `PreviewFileTypes.markdown` 15, `PreviewFileTypes.notebook` 15, `PreviewFileTypes.pdf` 15, `PreviewFileTypes.table` 15, `PreviewFileTypes.text` 15, `PreviewFileTypes.video` 15
+  - reads a Settings > Previews row or limit: `PreviewLimits.original` 3, `PreviewLimits.pdf` 3, `PreviewLimits.video` 3
+- `PreviewSupport/ReaderViewer.swift`, viewer stage (items 5 and 6):
+  - declares a closed list of kinds: `ReaderViewer` 15
+- `PreviewSupport/SearchTextMatch.swift`, viewer stage (items 5 and 6):
+  - filters a search: `SearchTextMatch.extensions` 13
+- `PreviewSupport/TransferProgress.swift`, viewer stage (items 5 and 6):
+  - is a viewer's own code outside its plugin: `TransferProgress.loadingVideo` 9
+- `ReaderCore/FileKinds.swift`, viewer stage (items 5 and 6):
+  - declares a closed list of kinds: `FileTypeGroup` 4
+- `ReaderCore/FileViewers.swift`, viewer stage (items 5 and 6):
+  - declares a closed list of kinds: `ViewerID.image` 15, `ViewerID.page` 15, `ViewerID.pdf` 15, `ViewerID.video` 15
+- `ReaderCore/PromptText.swift`, viewer stage (items 5 and 6):
+  - answers a detail: `PromptText.isPNG` 10, `PromptText.reads` 10
+
+**RelayBar (Mac)**, `Apps/RelayBar/Sources/`: 212 declarations in 40 files.
+
+- `ReaderKit/Comments/DisplayedDocument.swift`, viewer stage (items 5 and 6):
+  - renders a page: `DisplayedDocument.init` 11, `DisplayedDocument.view` 11
+- `ReaderKit/Models/BuiltInKinds.swift`, viewer stage (items 5 and 6):
+  - declares a closed list of kinds: `BuiltInKinds.viewers` 15
+- `ReaderKit/Models/PhotoItem.swift`, viewer stage (items 5 and 6):
+  - answers a detail: `PhotoFormat.additionalImage` 4, `PhotoFormat.file` 4, `PhotoFormat.html` 4, `PhotoFormat.markdown` 4, `PhotoFormat.pdf` 4, `PhotoFormat.text` 4
+  - declares a closed list of kinds: `FileTypeFilter` 4, `FileTypeFilter.group` 4, `FileTypeFilter.of` 4, `PhotoFormat` 15, `PhotoFormat.init` 15, `PhotoFormat.kind` 15, `PhotoFormat.textExtensions` 15, `PhotoItem.isImage` 10, `PhotoItem.isMedia` 14, `PhotoItem.isVideo` 9, `PhotoItem.viewer` 15
+  - pairs companions or follows a link: `PhotoItem.sidecar` 14
+- `ReaderKit/Search/DocumentFind.swift`, viewer stage (items 5 and 6):
+  - renders a page: `DocumentFind.applyLibraryMarks` 11, `DocumentFind.handOver` 11
+- `ReaderKit/Search/DocumentTextSource.swift`, viewer stage (items 5 and 6):
+  - filters a search: `DocumentTextFeature` 13 (kept by hand), `PDFTextFeature` 13, `PDFTextFeature.run` 13, `ReaderDocumentText.source` 13 (kept by hand), `ReaderPDFText` 13, `ReaderPDFText.maximumBytes` 13, `ReaderPDFText.reads` 13, `ReaderPDFText.source` 13, `ReaderPDFText.text` 13
+- `ReaderKit/Search/LibrarySearch.swift`, viewer stage (items 5 and 6):
+  - filters a search: `FileListSearch` 13, `HostLibrarySearch.search` 14
+- `ReaderKit/Search/SearchText.swift`, viewer stage (items 5 and 6):
+  - filters a search: `LibrarySearchAccess.read` 13, `PhotoItem.searchFile` 13
+- `ReaderKit/Services/AssetExporter.swift`, viewer stage (items 5 and 6):
+  - pairs companions or follows a link: `AssetExporter.plan` 14
+- `ReaderKit/Services/DocumentFocus.swift`, viewer stage (items 5 and 6):
+  - draws a viewer's controls or takes its keys: `DocumentFocus.ownsKeys` 8 (kept by hand)
+- `ReaderKit/Services/DocumentHTML.swift`, viewer stage (items 5 and 6):
+  - renders a page: `DocumentHTML.markdown` 11, `DocumentPageBuilder.init` 11, `DocumentParser.opensAsText` 11
+- `ReaderKit/Services/DocumentRenderer.swift`, viewer stage (items 5 and 6):
+  - pairs companions or follows a link: `DocumentRenderer.schemeWork` 14, `DocumentRenderer.webView` 14
+  - renders a page: `DocumentRenderer.copyCode` 11, `DocumentRenderer.load` 11, `DocumentRenderer.receiveOutline` 11, `DocumentRenderer.showsMarkdown` 11
+- `ReaderKit/Services/ImageMetadataReader.swift`, viewer stage (items 5 and 6):
+  - answers a detail: `ImageMetadataReader.read` 4 (kept by hand), `ImageMetadataReader.read` 9, `ImageMetadataReader.readEmbedded` 9, `ImageMetadataReader.readSynchronously` 10, `ImageMetadataReader.readsFileFactsOnly` 10, `ImageMetadataReader.rows` 4 (kept by hand)
+- `ReaderKit/Services/ImageRepository.swift`, viewer stage (items 5 and 6):
+  - draws a tile: `ImageRepository.ThumbnailSource` 12, `ImageRepository.image` 12, `ImageRepository.thumbnailSource` 12
+- `ReaderKit/Services/PlaybackController.swift`, viewer stage (items 5 and 6):
+  - is a viewer's own code outside its plugin: `PlaybackController.prepare` 9
+- `ReaderKit/Services/ReaderComposition.swift`, viewer stage (items 5 and 6):
+  - chooses a viewer: `ReaderComposition.mayRenderStructured` 5 (kept by hand), `ReaderComposition.pdf` 5, `ReaderComposition.playbackRegistry` 9 (kept by hand), `ReaderComposition.rendering` 5 (kept by hand), `ReaderComposition.showDocument` 5 (kept by hand), `ReaderComposition.tree` 5 (kept by hand)
+  - declares a closed list of kinds: `ReaderPreviewContent.pdf` 15
+  - draws a tile: `ReaderComposition.image` 12, `ReaderComposition.tileIsFirstPage` 12
+  - filters a search: `PDFFileRead` 13
+  - holds per-kind state: `ReaderComposition.clearPlayback` 9 (kept by hand), `ReaderComposition.documentRenderer` 5 (kept by hand), `ReaderComposition.playback` 9 (kept by hand), `ReaderComposition.preparePlayback` 9, `ReaderComposition.retireSelection` 5 (kept by hand)
+  - is a viewer's own code outside its plugin: `MoreImageFormatsFeature` 10, `PDFPreviewFormat` 15, `PDFPreviewFormat.Opened.reading` 15, `PDFPreviewFormat.run` 15, `VideoPlaybackFormat` 9, `VideoPlaybackFormat.run` 9
+  - reads a Settings > Previews row or limit: `ReaderComposition.descriptors` 3, `ReaderComposition.enabledKinds` 3, `ReaderComposition.kind` 3, `ReaderComposition.playbackSettingsID` 3, `ReaderComposition.showsPDF` 3
+- `ReaderKit/Services/ReaderMediaFeatures.swift`, viewer stage (items 5 and 6):
+  - answers a detail: `ReaderMediaFeatures.metadataFeature` 10, `ReaderMediaFeatures.videoInfo` 9, `ReaderMediaOperations.metadata` 9, `ReaderMetadataFeature.init` 9, `ReaderMetadataFeature.reader` 9, `ReaderMetadataFeature.readsImagesOnly` 10, `ReaderMetadataFeature.videoInfo` 9, `ReaderPlaybackFeature.prepare` 9
+  - decides how a file is read from a host or kept: `OriginalsFeature` 13 (kept by hand)
+- `ReaderKit/Services/ReaderPreferences.swift`, viewer stage (items 5 and 6):
+  - reads a Settings > Previews row or limit: `ReaderPreferenceDocument.defaultPreview` 3, `ReaderPreferenceDocument.validate` 3, `ReaderPreferences.maximumBytes` 3, `ReaderPreferences.setMaximumBytesStored` 3, `ReaderPreferences.updatePreview` 3
+- `ReaderKit/Services/ReaderPromptSearch.swift`, viewer stage (items 5 and 6):
+  - filters a search: `ReaderPromptSearch.localText` 10
+- `ReaderKit/Services/ReaderSites.swift`, viewer stage (items 5 and 6):
+  - reads a Settings > Previews row or limit: `ReaderFormatsSite.format` 3
+- `ReaderKit/Services/RelayRemoteClient.swift`, viewer stage (items 5 and 6):
+  - decides how a file is read from a host or kept: `RelayRemoteClient.key` 13, `RelayRemoteClient.keysByContent` 13, `RelayRemoteClient.resolve` 9, `RelayRemoteClient.transfer` 13 (kept by hand)
+  - pairs companions or follows a link: `RelayRemoteClient.listDirectory` 14, `RemoteAssetReference.sidecar` 14
+- `ReaderKit/Services/SidecarReader.swift`, viewer stage (items 5 and 6):
+  - pairs companions or follows a link: `SidecarReader.read` 14
+- `ReaderKit/Services/VideoMetadataReader.swift`, viewer stage (items 5 and 6):
+  - is a viewer's own code outside its plugin: `VideoInfo` 9, `VideoMetadataReader` 9, `VideoMetadataReader.cache` 9, `VideoMetadataReader.info` 9, `VideoMetadataReader.inspect` 9
+- `ReaderKit/Store/LibraryStore+Back.swift`, store split (item 8):
+  - answers a detail: `LibraryStore.loadMetadata` 4 (kept by hand)
+  - holds per-kind state: `LibraryStore.prepareSelection` 9
+- `ReaderKit/Store/LibraryStore+RowActions.swift`, store split (item 8):
+  - reads a Settings > Previews row or limit: `LibraryStore.decidedOnceShown` 3, `LibraryStore.exportIfNoPreview` 3, `LibraryStore.hasNoPreview` 3, `LibraryStore.hasNoPreviewOnceShown` 3
+- `ReaderKit/Store/LibraryStore+Transfers.swift`, store split (item 8):
+  - reads a Settings > Previews row or limit: `LibraryStore.exceedsViewingLimit` 3
+- `ReaderKit/Store/LibraryStore.swift`, store split (item 8):
+  - chooses a viewer: `LibraryStore.findsText` 5, `LibraryStore.infoFlag` 5, `LibraryStore.refresh` 5, `LibraryStore.refreshReloadsPage` 5, `LibraryStore.showsSearchableDocument` 5
+  - decides an action: `LibraryStore.canDelete` 8 (kept by hand)
+  - draws a viewer's controls or takes its keys: `LibraryStore.revealFind` 8 (kept by hand), `LibraryStore.showsDocumentInfo` 8 (kept by hand), `LibraryStore.togglePlayback` 8 (kept by hand)
+  - holds per-kind state: `LibraryStore.cancelVideoFetch` 9, `LibraryStore.documentRenderer` 5 (kept by hand), `LibraryStore.inspect` 9, `LibraryStore.playback` 9 (kept by hand), `LibraryStore.preview` 9, `LibraryStore.searchSummary` 9, `LibraryStore.toggleContactSheet` 9, `LibraryStore.togglePlayback` 9
+  - pairs companions or follows a link: `LibraryStore.openDocumentLink` 14 (kept by hand)
+  - reads a Settings > Previews row or limit: `LibraryStore.imageChoiceObservation` 3, `LibraryStore.init` 3
+- `ReaderViews/ReaderMenus.swift`, viewer stage (items 5 and 6):
+  - draws a viewer's controls or takes its keys: `ReaderMenus.performCommand` 8 (kept by hand)
+- `ReaderViews/Views/ContactSheetWorkspace.swift`, viewer stage (items 5 and 6):
+  - draws a tile: `KindChips.body` 12, `MediaCell.configure` 12, `ReaderComposition.drawsGlyphTile` 12, `ReaderComposition.drawsPageTile` 12, `ReaderComposition.firstTileChip` 12, `ReaderComposition.missingPictureSymbol` 12, `ThumbnailCard.Page` 12, `ThumbnailCard.Page.init` 12, `ThumbnailCard.drawPage` 12
+- `ReaderViews/Views/DocumentPreview.swift`, viewer stage (items 5 and 6):
+  - is a viewer's own code outside its plugin: `DocumentPreview.show` 5 (kept by hand)
+  - reads a Settings > Previews row or limit: `DocumentPreview.body` 3
+  - renders a page: `DocumentPreview.body` 11
+- `ReaderViews/Views/FolderSidebar.swift`, viewer stage (items 5 and 6):
+  - answers a detail: `FileTree.Coordinator.outlineView` 4 (kept by hand)
+  - declares a closed list of kinds: `KindFilterMenu.body` 4
+- `ReaderViews/Views/MainWorkspace.swift`, viewer stage (items 5 and 6):
+  - chooses a viewer: `FileView.HeldPicture.window` 5, `FileView.Place` 5, `FileView.body` 5, `FileView.heldPicture` 5, `FileView.hold` 5, `FileView.pdfPages` 5, `FileView.pdfView` 5, `FileView.place` 5, `FileView.readiness` 5, `MediaStage.body` 5
+  - draws a viewer's controls or takes its keys: `DocumentReader.body` 8, `FileRow.body` 8, `MoreActions.body` 8, `ReaderComposition.showsCommentsButton` 8, `ReaderComposition.showsPageHistory` 8, `ReaderComposition.showsReadingProgress` 8, `ReaderComposition.showsSourceSwitch` 8
+  - is a viewer's own code outside its plugin: `LoadedImageView` 10, `MediaStage.mediaSize` 10, `NativeVideoPlayer` 9, `VideoStage` 9, `VideoStage.body` 9
+- `ReaderViews/Views/MediaKeyboardShortcuts.swift`, viewer stage (items 5 and 6):
+  - draws a viewer's controls or takes its keys: `MediaKeyboardShortcuts.Coordinator.handle` 8, `MediaKeyboardShortcuts.opensFind` 8
+- `ReaderViews/Views/MetadataPanel.swift`, viewer stage (items 5 and 6):
+  - answers a detail: `DetailsRail.captureHeader` 10
+- `ReaderViews/Views/PDFReader.swift`, viewer stage (items 5 and 6):
+  - is a viewer's own code outside its plugin: `PDFLinkPolicy` 15, `PDFLinkPolicy.pdfViewWillClick` 15, `PDFPages` 15, `PDFPages.makeNSView` 15, `PDFPages.model` 15, `PDFPages.updateNSView` 15, `PDFRail` 15, `PDFReader` 15, `PDFReader.body` 15, `PDFReader.model` 15, `PDFReader.rail` 15, `PDFReaderModel` 15, `PDFReaderModel.init` 15, `PDFReaderModel.letGoOfHidden` 15, `PDFReaderModel.load` 15, `PDFReaderModel.mark` 15, `PDFReaderModel.outline` 15, `PDFReaderModel.reading` 15, `PDFReaderModel.session` 15, `PDFReaderModel.view` 15, `ReaderPDFView` 15, `ReaderPDFView.fit` 15, `ReaderPDFView.links` 15, `ReaderPDFView.model` 15
+- `ReaderViews/Views/SearchResultsList.swift`, viewer stage (items 5 and 6):
+  - answers a detail: `ResultCell.configure` 4 (kept by hand)
+- `RelayBar/InterfaceCheck.swift`, viewer stage (items 5 and 6):
+  - draws an interface check row or a gallery board: `InterfaceCheck.LibraryNames.pdf` 15, `InterfaceCheck.LibraryNames.pdfWord` 15, `InterfaceCheck.writeLibrary` 15, `InterfaceCheck.writePDF` 15
+- `RelayBar/InterfaceCheckDriver.swift`, viewer stage (items 5 and 6):
+  - draws an interface check row or a gallery board: `InterfaceCheckDriver.pdfRow` 15, `InterfaceCheckDriver.run` 15
+- `RelayBar/ReaderRemoteHelper.swift`, viewer stage (items 5 and 6):
+  - names an extension: `ReaderRemoteHelper.script` 13
+- `RelayBar/RemoteFileBroker.swift`, viewer stage (items 5 and 6):
+  - decides how a file is read from a host or kept: `RemoteFileBroker.Session.comments` 13 (kept by hand), `RemoteFileBroker.originalLimit` 13 (kept by hand)
+  - pairs companions or follows a link: `RemoteFileBroker.Session.preview` 14, `RemoteFileBroker.companionGroups` 14
+- `RelayBar/SettingsView.swift`, viewer stage (items 5 and 6):
+  - reads a Settings > Previews row or limit: `ReaderSettingsSection.body` 3
+
+**Mobile**, `Apps/RelayBarMobile/Sources/`: 123 declarations in 23 files.
+
+- `MobileCore/BuiltInKinds.swift`, viewer stage (items 5 and 6):
+  - declares a closed list of kinds: `BuiltInKinds.page` 15, `BuiltInKinds.viewers` 15
+  - reads a Settings > Previews row or limit: `BuiltInKinds.imageLimit` 10
+- `MobileCore/CompositionTree.swift`, viewer stage (items 5 and 6):
+  - draws a viewer's controls or takes its keys: `MobileComposition.tree` 8
+  - renders a page: `FormatFeature.run` 11, `MobileComposition.savedFormat` 11
+  - routes a file to a screen: `MobileComposition.savedDocument` 6 (kept by hand)
+- `MobileCore/DocumentCache.swift`, viewer stage (items 5 and 6):
+  - draws a tile: `DocumentCache.thumbnailSourceLimit` 12 (kept by hand)
+- `MobileCore/DocumentScheme.swift`, viewer stage (items 5 and 6):
+  - renders a page: `MobileScheme.htmlPolicy` 11, `MobileScheme.markdownPolicy` 11
+- `MobileCore/DocumentSchemeHandler.swift`, viewer stage (items 5 and 6):
+  - renders a page: `DocumentSchemeHandler.init` 11
+- `MobileCore/FilePlugins.swift`, viewer stage (items 5 and 6):
+  - decides an action: `LogFeature.page` 11, `LogFeature.run` 11, `canFollow` 11
+- `MobileCore/FileSearch.swift`, viewer stage (items 5 and 6):
+  - filters a search: `NameIndex.apply` 13 (kept by hand)
+- `MobileCore/HTMLPreview.swift`, viewer stage (items 5 and 6):
+  - is a viewer's own code outside its plugin: `HTMLPreview` 8, `HTMLScripts` 8, `HTMLScriptsFeature` 8
+- `MobileCore/PluginPresence.swift`, viewer stage (items 5 and 6):
+  - routes a file to a screen: `MobileComposition.missingPlugin` 10
+- `MobileCore/Reader.swift`, viewer stage (items 5 and 6):
+  - answers a detail: `ReadDocument.imageDetails` 10, `ReadDocument.imagePrompt` 10
+  - chooses a viewer: `Reader.load` 6
+  - decides how a file is read from a host or kept: `Reader.readsForPlayer` 9
+  - declares a closed list of kinds: `Format` 15, `Format.viewer` 15, `ReadDocument.viewer` 15
+  - reads a Settings > Previews row or limit: `AssetFolder.read` 10
+  - renders a page: `DocumentPreview.init` 11, `Format.isDocument` 11, `Format.palette` 11, `ReadDocument.isHTML` 11, `Reader.preview` 11
+- `MobileCore/ReaderComments.swift`, viewer stage (items 5 and 6):
+  - renders a page: `ReaderComments.attach` 11, `opensAsText` 11
+- `MobileCore/ReaderFind.swift`, viewer stage (items 5 and 6):
+  - renders a page: `FindController.mark` 11
+- `MobileCore/ReaderPDF.swift`, viewer stage (items 5 and 6):
+  - is a viewer's own code outside its plugin: `ReaderPDF` 15, `ReaderPDF.Opened.reading` 15, `ReaderPDF.document` 15, `ReaderPDF.finder` 15, `ReaderPDF.jump` 15, `ReaderPDF.load` 15, `ReaderPDF.outline` 15, `ReaderPDF.reading` 15
+- `MobileCore/Registries.swift`, viewer stage (items 5 and 6):
+  - filters a search: `PromptSearchFeature.kept` 10, `PromptSearchFeature.recordsPrompt` 10, `PromptSearchFeature.run` 10
+  - routes a file to a screen: `BuiltInEntries.run` 10
+- `MobileCore/Stores.swift`, viewer stage (items 5 and 6):
+  - holds per-kind state: `Visit.plainTable` 11 (kept by hand)
+- `MobileGallery/MobileGallery.swift`, viewer stage (items 5 and 6):
+  - draws an interface check row or a gallery board: `MobileGallery.htmlSnapshot` 15, `MobileGallery.render` 15, `MobileGallery.showsPicture` 15
+- `MobileUI/FolderScreen.swift`, viewer stage (items 5 and 6):
+  - answers a detail: `HistoryLine.image` 10, `imageCaption` 10, `imagePosition` 10
+  - draws a tile: `FileKind` 12, `FileKind.glyph` 12, `FileKind.init` 12, `FolderLine.count` 12, `FolderTile.init` 12, `imageFile` 12, `smallImage` 12
+  - routes a file to a screen: `FolderScreen.item` 10
+- `MobileUI/HostWorkspace.swift`, viewer stage (items 5 and 6):
+  - chooses a viewer: `HostWorkspace.drawsWhileHeld` 6
+  - draws a viewer's controls or takes its keys: `HostWorkspace.reader` 8
+  - holds per-kind state: `Route.plainTable` 11 (kept by hand)
+  - routes a file to a screen: `HostWorkspace.body` 10, `HostWorkspace.fresh` 11, `HostWorkspace.relativeFolder` 10, `HostWorkspace.reportsReady` 10, `Route.kind` 6 (kept by hand)
+- `MobileUI/MarkdownView.swift`, viewer stage (items 5 and 6):
+  - is a viewer's own code outside its plugin: `MarkdownView` 11, `MarkdownView.Coordinator.parent` 11, `MarkdownView.Coordinator.web` 11
+- `MobileUI/PDFPane.swift`, viewer stage (items 5 and 6):
+  - is a viewer's own code outside its plugin: `PDFPages` 15, `PDFPages.Links.model` 15, `PDFPages.Links.observe` 15, `PDFPages.Links.pdfViewWillClick` 15, `PDFPages.ReaderPagesView.fit` 15, `PDFPages.ReaderPagesView.gestureRecognizerShouldBegin` 15, `PDFPages.ReaderPagesView.isOnLink` 15, `PDFPages.makeUIView` 15, `PDFPages.model` 15, `PDFPages.updateUIView` 15, `PDFPane` 15, `PDFPane.body` 15, `PDFPane.model` 15, `PDFPictures` 15, `PDFPictures.body` 15, `PDFPictures.model` 15
+- `MobileUI/PadWorkspace.swift`, viewer stage (items 5 and 6):
+  - routes a file to a screen: `PadSelection.markedFolder` 10, `PadStart.sections` 10, `PadWorkspace.primaryPane` 10, `PadWorkspace.readerOwnsBar` 10
+- `MobileUI/ReaderScreen.swift`, viewer stage (items 5 and 6):
+  - chooses a viewer: `ReaderScreen.body` 6, `ReaderScreen.captionsImage` 6, `ReaderScreen.entries` 6, `ReaderScreen.findsText` 6, `ReaderScreen.galleryError` 6, `ReaderScreen.offersOutline` 6, `ReaderScreen.outlineView` 6, `ReaderScreen.pdf` 6, `ReaderScreen.readyWhenOpened` 6, `ReaderScreen.sharedFile` 6, `ReaderScreen.takesComments` 6
+  - draws a viewer's controls or takes its keys: `ReaderScreen.barControl` 8
+  - holds per-kind state: `ReaderScreen.currentHeading` 6 (kept by hand), `ReaderScreen.fetched` 6 (kept by hand), `ReaderScreen.headings` 6 (kept by hand), `ReaderScreen.jump` 6 (kept by hand), `ReaderScreen.local` 6 (kept by hand), `ReaderScreen.outline` 6 (kept by hand), `ReaderScreen.playbackURL` 6 (kept by hand), `ReaderScreen.preview` 6 (kept by hand), `ReaderScreen.progress` 6 (kept by hand), `ReaderScreen.source` 6 (kept by hand)
+  - is a viewer's own code outside its plugin: `ImagePage` 10, `ImagePage.body` 10
+- `MobileUI/VideoReader.swift`, viewer stage (items 5 and 6):
+  - is a viewer's own code outside its plugin: `VideoFetchStrip` 9, `VideoFetchStrip.body` 9, `VideoLoader` 9, `VideoReader` 9, `VideoReader.body` 9, `VideoReader.loader` 9
+
+### Compared with the survey's 109 sites
+
+Every one of the survey's 109 sites (S1–S11, M1–M62, P1–P36) is on a list, except S11, which is the `later` lists
+themselves. Most were matched by the declarations they name. M18 (video and PNG detail rows), M20 (a host's video
+thumbnail), P21 ("Find in Document") and P23 (`pdf.close()`) were checked by hand: they sit in
+`ImageMetadataReader.read`, `readEmbedded` and `readSynchronously`, in `ImageRepository.image`, and in
+`ReaderScreen.body`, all of which are listed.
+
+The scan cannot see 46 of the sites by a word, so they are kept by hand, each with the survey id it answers:
+
+- Mac (30): M8, M10, M11, M13, M17, M23, M29, M33, M34, M35, M37, M40, M54, M55, M56, M57, M59;
+- mobile (16): P9, P11, P17, P18, P19 (ten state properties of the reader screen), P26.
+
+Coverage of hand-kept sites rests on the survey and on review: a new site of that sort, reached without any kind's word,
+is not found by the scan. The pictures above, the golden viewer answers and each viewer's tests are what would show a
+change to such a site.
+
+The lists hold 82 declarations the survey does not name. Most are viewers' own code outside a plugin (46: the Mac's
+`PDFReader.swift` 13, mobile's `PDFPane.swift` 12, the shared `PDFReading.swift` 10, video and HTML helpers) and page
+rendering (18: `StructuredPreview`, `CommentLines`, `MarkdownRenderer`'s JSON). The rest are details, searches, closed
+lists, companions, tiles, viewer choice and chrome, and one route. The survey counted a viewer's files as one site
+each; the lists name each declaration.
+
+### What a new plugin costs
+
+Proven in the repository by `NewPluginTests` in each app.
+
+- **A plugin that runs nodes, whether or not it declares what they do:** two files, its own file in its plugin folder
+  (`ReaderKit/Plugins/`, `RelayBar/Plugins/` or `MobileCore/Plugins/`) and one line in its app's one list
+  (`ReaderPlugins.mounted`, `RelayBarComposition.plugins` or `MobileComposition.plugins`). Its declarations with
+  `needs` are checked by the kernel's own tests (`FailedNodeTests`) and at launch, with no file to add. No Xcode
+  project edit: `RelayBar/Plugins/` is a synchronised folder, and the reader's and mobile's folders are package
+  targets.
+- **A plugin that states something that holds without its nodes:** a third file, its own test,
+  `Tests/…/Plugins/<id>.swift`, naming that declaration and asserting it.
+- **A plugin both apps have:** one shared file and a line in each app's list.
+- **A plugin that brings a new file kind with its own viewer, Settings row or page tool:** not possible on this base
+  without editing the core (Y3); the list above is what stands in the way.
+
+### Checks (sixth round)
+
+@@CHECKS@@
