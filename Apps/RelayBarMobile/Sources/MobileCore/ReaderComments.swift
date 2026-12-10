@@ -10,17 +10,6 @@ package protocol ReviewFiles: Sendable {
              lines: [String: CommentLineRange]) async throws -> CommentsFile
 }
 
-/// True when a rendered table or notebook should open in Source: one of its open comments is found in the file's text
-/// but not on the rendered page (`StructuredPreview.opensAsText`). Its comments are waited for at most `limit`; without
-/// them by then it opens rendered.
-@MainActor package func opensAsText(_ document: ReadDocument, files: (any ReviewFiles)?,
-                                    within limit: Duration = CommentsTool.openingWait) async -> Bool {
-  guard document.rendersStructured, let files else { return false }
-  let path = document.path
-  return await CommentsTool.opening(within: limit) { (try? await files.comments(for: path))?.comments }(
-    document.file.data, (path as NSString).pathExtension, document.source)
-}
-
 extension ReadDocument {
   /// A table or notebook drawn rendered, which a tool on the page may wish to open as its text.
   package var rendersStructured: Bool { (format == .notebook || format == .table) && html != nil }
