@@ -9,6 +9,7 @@ extension ReaderPlugins {
         .images,
         .video,
         .pages,
+        .pdf,
         .moreImageFormats,
         .notebookPreview,
         .tablePreview,
