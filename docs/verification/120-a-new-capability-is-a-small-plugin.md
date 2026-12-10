@@ -4062,3 +4062,14 @@ round and were left as they are.
   - keys on a web page;
   - place-in-folder on an image.
 - **Not merged.** The `feat/viewer-step-0` tests need a renamed contracts module and six API ports, which is more than the half-hour box. They are left on their branch.
+
+## Paying the code back (deletions only)
+
+- **Removed.** ReaderCore contracts nothing gave or read: details sections, interface-check rows, gallery boards and `ViewerFileAccess`. Also removed: the runtime's record of outside reads, unused kernel members, and the structure checks `OfferReaders`, `ShippedModules`, the own-test-file check, `PartBoundaryTests` and `StoreForwardingTests`.
+- **Net.** Production Swift −252 lines, tests and fixtures −987. Nothing a person sees changed. Both `viewer-answers.jsonl` files are unchanged.
+- **Tests.** Run with three jobs:
+  - shared: 298;
+  - RelayBar: 1095;
+  - mobile: 192 + 8;
+  - 0 failures; parity unchanged.
+- **Builds.** The Mac Release and iOS Simulator builds compile.
