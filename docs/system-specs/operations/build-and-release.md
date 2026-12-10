@@ -80,7 +80,7 @@ The app is distributed outside the Mac App Store, uses the hardened runtime, and
 
 ## Stable GitHub release
 
-RelayBar’s current public prerelease is **2.0.0 Beta 6, build 35**. It runs on macOS 13 or later on Apple silicon and Intel. Beta users download the ZIP manually. [GitHub release](https://github.com/lx2026/RelayBar/releases/tag/v2.0.0-beta.6) · [Verification](../../verification/097-paired-macos-beta-6.md)
+RelayBar’s current public prerelease is **2.0.0 Beta 7, build 48**, the first with the reader inside RelayBar. It runs on macOS 14 or later on Apple silicon and Intel. Beta users download the ZIP manually. [GitHub release](https://github.com/lx2026/RelayBar/releases/tag/v2.0.0-beta.7) · [Verification](../../verification/121-relaybar-2.0.0-beta-7.md)
 
 The current stable release is **1.6.0, build 11**, published as `v1.6.0` with
 one immutable `RelayBar.zip`. GitHub, the signed Sparkle feed, the website,
@@ -167,7 +167,7 @@ chain.
 
 ## One app
 
-The next release is one app: RelayBar with the reader inside it, for macOS 14 or later on Apple silicon and Intel, with RelayBar's bundle identifier, Sparkle feed and Homebrew cask. The reader has no download, tag, feed or update path of its own. Before the first such release, finish native and live-host acceptance, choose explicitly approved release versions and a build above every published build, and follow the order above. Its release notes say that the separate reader app is no longer needed and that RelayBar does not copy its folders, settings, comments or archives.
+Since 2.0.0 Beta 7 a release is one app: RelayBar with the reader inside it, for macOS 14 or later on Apple silicon and Intel, with RelayBar's bundle identifier, Sparkle feed and Homebrew cask. The reader has no download, tag, feed or update path of its own. Before the first stable such release, finish native and live-host acceptance, choose explicitly approved release versions and a build above every published build, and follow the order above. Its release notes say that the separate reader app is no longer needed and that RelayBar does not copy its folders, settings, comments or archives.
 
 ## Homebrew cask
 
@@ -206,7 +206,7 @@ Homebrew or guesses the installation source.
 The GitHub Pages site is a build-free static site under `docs/`. Its
 `index.html`, `styles.css`, and local image assets are sufficient to render the
 page; it does not require a generated page runtime or third-party font request.
-The primary download and the Homebrew command point to stable RelayBar 1.6.0. The page offers one app. The beta row still names the published 2.0.0 Beta 6 RelayBar, which has no reader inside it; the next beta's version and links are set in that row when it is published. The page describes RelayBar with the reader inside, so it is published only together with that beta, never before it.
+The primary download and the Homebrew command point to stable RelayBar 1.6.0. The page offers one app. The beta row names 2.0.0 Beta 7, the first beta with the reader inside, which is what the page describes; the row's version and links are set again when the next beta is published.
 
 The hero shows the menu bar popover, followed by product features, Remote Files, the reader and the downloads. The page lists system requirements, manual beta updates and which betas to use together. Screenshots use sample data and follow the system colour scheme.
 
@@ -242,9 +242,11 @@ files back; keep a copy of the preferences before installing a newer build if go
 
 A record of what was published and installed, newest first. It names the separate reader app the betas up to 2.0.0 Beta 6 shipped beside RelayBar, and is left as written.
 
+On 2026-12-10, RelayBar 2.0.0 (48) shipped as Beta 7 from `071d4190`, the first beta that is one app. It is the archive installed locally the same day, a notarized manual download for macOS 14 or later; stable 1.6.0, the update feed and the Homebrew cask are unchanged. [Release verification](../../verification/121-relaybar-2.0.0-beta-7.md)
+
 On 2026-12-01, Frame 2.0.0 (34) and RelayBar 2.0.0 (35) shipped as Beta 6 from `e5979d8`. Both are notarized manual downloads. [Paired release verification](../../verification/097-paired-macos-beta-6.md)
 
-On 2026-12-10, **RelayBar 2.0.0 (48)** replaced build 47 locally from `071d4190`: the same plugins with a smaller composition kernel, fewer layers between the reader and its store and hosts, and lighter tests. Apple accepted the submission, and the stapled copy in Applications passed the strict signature and Gatekeeper checks. Build 47 is under `.build/app-backups/` and had quit the ordinary way. The owner's preference documents and defaults were the same before and after. From the installed copy, `--check-remote-files` passed all eight steps against a live host and exited 1 for a host that does not exist. `--check-interface` had not run when this was written, so the build is installed but not done. Beta 6 remains the published release.
+On 2026-12-10, **RelayBar 2.0.0 (48)** replaced build 47 locally from `071d4190`: the same plugins with a smaller composition kernel, fewer layers between the reader and its store and hosts, and lighter tests. Apple accepted the submission, and the stapled copy in Applications passed the strict signature and Gatekeeper checks. Build 47 is under `.build/app-backups/` and had quit the ordinary way. The owner's preference documents and defaults were the same before and after. From the installed copy, `--check-remote-files` passed all eight steps against a live host and exited 1 for a host that does not exist. `--check-interface` then ran under its idle rule and exited 1: of 190 rows 171 passed, 5 failed and 14 were skipped. The four menu-key rows build 45 failed pass; the five failures are the ones known before Task 120 (typing at once after ⌘F in four stages, and opening RelayBar again taking 5.0 s). The owner chose to publish with those two listed as known issues.
 
 On 2026-12-10, **RelayBar 2.0.0 (47)** replaced build 46 locally from `d7a1c3bc`, adding comments as a tool on a page. Build 46 (`418e8c1d`: search sources as plugins, menu items present as soon as the window is key, and typing after ⌘F) had replaced build 45 twenty minutes earlier. For both, Apple accepted the submission, the stapled copy in Applications passed the strict signature and Gatekeeper checks, the build before is under `.build/app-backups/`, the owner's preference documents and defaults were the same before and after, and `--check-remote-files` passed all eight steps against a live host and exited 1 for a host that does not exist. Build 46 was not running when it was installed over 45; build 46 quit the ordinary way for 47. `--check-interface` has not run on either: on build 47 it refused with exit 3 because the screen was locked. Build 47 is installed but not done, and the fixes for the rows build 45 failed are unproven on screen. Beta 6 remains the published release.
 
