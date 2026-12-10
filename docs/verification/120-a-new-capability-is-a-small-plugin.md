@@ -2896,3 +2896,5 @@ mobile tests run on macOS, which has no UIKit menu builder; the embedded views c
   it put in the page and sees ⇧F reach the document again.
 - `ActionNamingTests` in both apps count `ReaderCore/Plugins/FileActionsKeys.swift` among the files that define
   actions: it is File Actions' own declaration of its actions' keys.
+- Mobile's `ReaderScreen.keyPlace` was left unused by the key rule and made one viewer switch too many for
+  `ViewerChoiceTests`; it is gone, and the roles test reads the places the rule reaches for each viewer.

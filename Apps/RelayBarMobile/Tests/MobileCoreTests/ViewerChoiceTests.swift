@@ -21,8 +21,8 @@ private let sources = URL(fileURLWithPath: #filePath).deletingLastPathComponent(
   let sites = try ViewerSwitches.sites(in: sources)
   #expect(ViewerSwitches.faults(in: sites) == [])
   // A new site is counted here, so a site cannot slip back to asking a yes-or-no question about the viewer. The reader's
-  // More menu asks `findsText` since Find in Document became a file action, so its own switch is gone; the reader's key
-  // place (`ReaderScreen.keyPlace`) is one.
+  // More menu asks `findsText` since Find in Document became a file action, so its own switch is gone; what the reader's key
+  // rule reads it shows (`ReaderScreen.keyRoute`) is one.
   #expect(sites.count == 11, "\(sites.map(\.description))")
   let files = FileManager.default.enumerator(at: sources, includingPropertiesForKeys: nil)?
     .compactMap { $0 as? URL }.filter { $0.pathExtension == "swift" } ?? []

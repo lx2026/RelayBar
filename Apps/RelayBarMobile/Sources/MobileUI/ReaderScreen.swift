@@ -705,12 +705,6 @@ struct ReaderScreen: View {
       .disabled(!action.isEnabled(context))
   }
 
-  /// Where the reader's keys act for what it shows (`KeyPlace`): the viewer for an image or a video, the document for a
-  /// page or a PDF.
-  static func keyPlace(_ doc: ReadDocument) -> KeyPlace {
-    switch doc.viewer { case .image, .video: .viewer; case .page, .pdf: .document }
-  }
-
   /// The reader as the one key rule of both apps reads it (`ReaderKeyRoute`): an image or a video, a document, or a web
   /// page drawn from the file's own HTML, which takes its own keys; and whether text is typed.
   static func keyRoute(_ doc: ReadDocument, source: Bool, typing: Bool) -> ReaderKeyRoute {

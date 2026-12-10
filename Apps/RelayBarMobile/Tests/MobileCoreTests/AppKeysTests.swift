@@ -122,13 +122,18 @@ private struct ProbeFeature: Feature {
   }
 }
 
-/// The roles mobile's screens draw are those the contract says (`AppSurfaces.mobile`), and the reader's key place for
-/// each viewer is one of the places mobile takes keys at.
+/// The roles mobile's screens draw are those the contract says (`AppSurfaces.mobile`), and the places the reader's key
+/// rule reaches for its viewers are the places mobile takes keys at.
 @Test @MainActor func mobileDrawsTheRolesTheContractSays() throws {
   let drawn = try PlacementScan.drawnRoles(under: ["Apps/RelayBarMobile/Sources/MobileUI"])
   #expect(drawn == Set(AppSurfaces.mobile.roles.map { "\($0)" }))
   let file = CachedFile(stamp: FileStamp(size: 1, directory: false), data: Data("x".utf8), date: Date(timeIntervalSince1970: 0))
-  let places = Set(Format.allCases.map { ReaderScreen.keyPlace(ReadDocument(path: "a", format: $0, file: file, title: "a")) })
+  let places = Set(Format.allCases.flatMap { format in
+    [false, true].flatMap { source in
+      let route = ReaderScreen.keyRoute(ReadDocument(path: "a", format: format, file: file, title: "a"), source: source, typing: false)
+      return [KeyPlace.viewer, .document].filter(route.reaches)
+    }
+  })
   #expect(places == AppSurfaces.mobile.keyPlaces)
 }
 
