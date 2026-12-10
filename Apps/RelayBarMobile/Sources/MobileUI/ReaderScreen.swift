@@ -38,7 +38,8 @@ struct ReaderScreen: View {
   @Environment(\.galleryRows) var facts
   @State private var siblings: [String] = []
   @State private var position: String?
-  @StateObject private var questions = ActionQuestions()
+  // Not private: Swift 6.2 then makes the screen's memberwise initializer private too.
+  @StateObject var questions = ActionQuestions()
   @Environment(\.padReader) private var pad
   @Environment(\.readerControls) private var controls
   @Environment(\.readerFocused) var focused
