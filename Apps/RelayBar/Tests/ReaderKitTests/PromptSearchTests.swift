@@ -175,7 +175,7 @@ final class PromptSearchTests: XCTestCase {
         let after = try FileScanner.scan(rootURL: root, rootID: rootID).photos
         XCTAssertEqual(after.first?.companions.first?.size, before.first?.companions.first?.size)
         let kinds = KindCatalog(extensions: ReaderTestHost.plugins.readerExtensions)
-        XCTAssertTrue(ReaderPromptSearch.reads(try XCTUnwrap(after.first).searchFile, kinds: kinds))
+        XCTAssertTrue(PromptText.reads(try XCTUnwrap(after.first).searchFile, kinds: kinds))
         // Prompt Search's stamp is the group's: the asset's and its companions' content identifiers.
         XCTAssertNotEqual(try XCTUnwrap(before.first).searchFile.groupStamp, try XCTUnwrap(after.first).searchFile.groupStamp)
         // A companion added or renamed changes it too.

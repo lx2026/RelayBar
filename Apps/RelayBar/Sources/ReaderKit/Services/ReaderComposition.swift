@@ -536,7 +536,7 @@ public final class ReaderComposition: ObservableObject {
             FeatureNode("thumbnails") { ThumbnailsFeature(operations: operations) }
             FeatureNode("metadata") { MetadataFeature(operations: operations) }
             FeatureNode("previews") { PreviewHostFeature(registries: registries) }
-            FeatureNode("search") { LibrarySearchFeature() }
+            FeatureNode("search") { LibrarySearchFeature(kinds: kinds) }
         }
         plugins.place(.site(MacReaderSites.Formats.self, ReaderFormatsSite(place: place, kinds: kinds, document: parts?.document)),
                       .site(ReaderSite.self, place), enabled: choices.isEnabled)

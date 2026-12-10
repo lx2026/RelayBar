@@ -364,7 +364,7 @@ final class SFTPRemoteFileService: RemoteFileServing, @unchecked Sendable {
         let data = try JSONEncoder().encode(input)
         guard data.count <= 8 * 1_024 * 1_024 else { throw HostError("Asset request is too large.") }
         let result = try await run(server: server, batchInput: String(decoding: data, as: UTF8.self),
-                                   readerHelper: true, keepSearchInputOpen: ["search", "names"].contains(input.action))
+                                   readerHelper: true, keepSearchInputOpen: ["search", "names", "searchFiles"].contains(input.action))
         guard !result.exceededOutputLimit else { throw HostError("Remote preview exceeded its output limit.") }
         guard result.status == 0 else {
             if ReaderRemoteHelper.lacksPython(status: result.status, diagnostics: result.error) { throw ReaderHelperMissing() }

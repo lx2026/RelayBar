@@ -14,6 +14,10 @@ protocol RemoteReviewing: Sendable {
   func openReviewLibrary(source: HostSource, path: String) async throws -> ScanResult
   func names(_ library: RemoteReviewLibrary) async throws -> HostNames
   func searchLibrary(_ library: RemoteReviewLibrary, query: String) async throws -> SearchProgress
+  /// Every file the library's search walk reaches, as the reader lists a host's files, for the search text sources.
+  func searchFiles(_ library: RemoteReviewLibrary) async throws -> HostSearchWalk
+  /// The bytes of files the walk listed, each only while it is the file the walk saw; nil for one the host did not give.
+  func searchRead(_ library: RemoteReviewLibrary, _ reads: [HostSearchRead]) async throws -> [Data?]
   func comments(_ library: RemoteReviewLibrary, path: String, text: String?, expected: String?) async throws -> HostComments
 }
 
@@ -72,6 +76,49 @@ extension RelayRemoteClient: RemoteReviewing {
     progress.isComplete = true
     progress.notice = result.notice
     return progress
+  }
+
+  func searchFiles(_ library: RemoteReviewLibrary) async throws -> HostSearchWalk {
+    let result = try await call { try await $0.review.searchFiles(libraryID: library.id) }
+    let count = result.folders.reduce(0) { $0 + $1.files.count }
+    guard count <= 20_000, result.folders.count <= 3_000 else { throw HostError("Invalid remote search files.") }
+    let rootID = Self.rootID(library.source.id)
+    var walk = HostSearchWalk(notice: result.notice)
+    var folders = Set<String>()
+    for folder in result.folders {
+      let parts = folder.folder.utf8.split(separator: 47, omittingEmptySubsequences: false)
+      let parent = folder.folder.isEmpty ? library.path : (library.path == "/" ? "/" : library.path + "/") + folder.folder
+      guard folders.insert(folder.folder).inserted, folder.folder.isEmpty || parts.allSatisfy({ !$0.isEmpty && $0.first != 46 }),
+            RemoteFileRules.validPath(parent), parent.isSamePath(library.path) || parent.isPath(inside: library.path),
+            !ReaderReservedNames.isReserved(path: parent) else { throw HostError("Invalid remote search files.") }
+      var names = Set<String>()
+      var entries: [HostEntry] = []
+      for file in folder.files {
+        let path = (parent == "/" ? "/" : parent + "/") + file.name
+        guard names.insert(file.name).inserted, RemoteFileRules.validName(file.name), !file.name.hasPrefix("."),
+              file.size >= 0, file.modified >= 0, RemoteFileRules.validPath(path) else {
+          throw HostError("Invalid remote search files.")
+        }
+        guard !ReaderReservedNames.isReserved(file.name) else { continue }
+        let date = Date(timeIntervalSince1970: TimeInterval(file.modified) / 1_000_000_000)
+        entries.append(HostEntry(name: file.name, path: path, directory: false, size: file.size,
+                                 modified: HostTime.format(date), date: date))
+        walk.reads[path] = HostSearchRead(path: path, size: file.size, modified: file.modified, inode: file.inode)
+      }
+      walk.files += Self.photos(entries, source: library.source, listingID: library.id, parent: parent, rootID: rootID,
+                                limited: false, kinds: kinds).files
+    }
+    return walk
+  }
+
+  func searchRead(_ library: RemoteReviewLibrary, _ reads: [HostSearchRead]) async throws -> [Data?] {
+    let replies = try await call { try await $0.review.searchRead(libraryID: library.id, reads: reads) }
+    guard replies.count == reads.count else { throw HostError("Invalid remote search read.") }
+    return try zip(reads, replies).map { read, reply in
+      guard let data = reply.data else { return nil }
+      guard Int64(data.count) == read.size else { throw HostError("Invalid remote search read.") }
+      return data
+    }
   }
 
   func comments(_ library: RemoteReviewLibrary, path: String, text: String?, expected: String?) async throws -> HostComments {

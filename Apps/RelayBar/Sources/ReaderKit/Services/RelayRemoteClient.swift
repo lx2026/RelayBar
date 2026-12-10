@@ -120,6 +120,43 @@ public actor RelayRemoteClient: RemoteLibraryServing, RemoteFileReading, RemoteP
     try Task.checkCancellation()
     return try await listDirectory(source: source, path: path, openLibrary: openLibrary)
   }
+  /// A host folder's files as the reader lists them, named under `listingID`: each image or video with its companions,
+  /// newest first, and every file with the companions left out, as the folder's list shows it. One rule for a listing
+  /// and for a search walk's folder.
+  static func photos(_ files: [HostEntry], source: HostSource, listingID: UUID, parent: String, rootID: UUID,
+                     limited: Bool, kinds: KindCatalog) -> (photos: [PhotoItem], files: [PhotoItem]) {
+    let filesByPath = Dictionary(files.map { ($0.path, $0) }, uniquingKeysWith: { first, _ in first })
+    var photos = files.compactMap { entry -> PhotoItem? in
+      guard let facts = kinds.scannedFacts(forExtension: (entry.name as NSString).pathExtension) else { return nil }
+      return PhotoItem(id: FavoriteRecord.makeKey(rootID: rootID, relativePath: entry.path), rootID: rootID,
+        url: Self.remoteURL(source: source.id, path: entry.path), relativePath: entry.path,
+        folderRelativePath: parent, name: entry.name, kind: facts, fileSize: entry.size,
+        createdAt: nil, modifiedAt: entry.date, fileIdentifier: nil)
+    }
+    let companions = files.filter { !AssetCompanionNames.isMedia($0.name) }.map {
+      AssetFile(url: Self.remoteURL(source: source.id, path: $0.path), relativePath: $0.path,
+                size: $0.size, modifiedAt: $0.date, identifier: nil)
+    }
+    photos = AssetPairing.pair(photos, sidecars: companions).map { photo in
+      var photo = photo
+      photo.remote = RemoteAssetReference(source: source, listingID: listingID,
+        entry: filesByPath[photo.relativePath]!,
+        companions: photo.companions.compactMap { filesByPath[$0.relativePath] })
+      photo.remote?.limitedHost = limited
+      return photo
+    }.sorted(by: FileScanner.newestFirst)
+    let extraFiles = companions.filter { !AssetCompanionNames.isPrimary($0.relativePath) }
+    let allFiles = FileScanner.allFiles(photos: photos, extras: extraFiles, rootID: rootID, kinds: kinds).map { item in
+      var item = item
+      if item.remote == nil, let entry = filesByPath[item.relativePath] {
+        item.remote = RemoteAssetReference(source: source, listingID: listingID, entry: entry)
+        item.remote?.limitedHost = limited
+      }
+      return item
+    }
+    return (photos, allFiles)
+  }
+
   private func listDirectory(source: HostSource, path: String, openLibrary: Bool = false) async throws -> ScanResult {
     let recheck = rechecks.remove(source.id) != nil
     let listing = try await call(lane: .listings, deadline: listingDeadline) { try await $0.browsing.list(sourceID: source.id, path: path, openLibrary: openLibrary, recheck: recheck) }
@@ -136,41 +173,13 @@ public actor RelayRemoteClient: RemoteLibraryServing, RemoteFileReading, RemoteP
     let limited = listing.limited
     // The reserved comments folder is never listed, whatever the helper returns.
     let listed = entries.filter { !ReaderReservedNames.isReserved($0.name) }
-    let files = listed.filter { !$0.directory }
-    let filesByPath = Dictionary(uniqueKeysWithValues: files.map { ($0.path, $0) })
-    var photos = files.compactMap { entry -> PhotoItem? in
-      guard let facts = kinds.scannedFacts(forExtension: (entry.name as NSString).pathExtension) else { return nil }
-      return PhotoItem(id: FavoriteRecord.makeKey(rootID: rootID, relativePath: entry.path), rootID: rootID,
-        url: Self.remoteURL(source: source.id, path: entry.path), relativePath: entry.path,
-        folderRelativePath: expectedParent, name: entry.name, kind: facts, fileSize: entry.size,
-        createdAt: nil, modifiedAt: entry.date, fileIdentifier: nil)
-    }
-    let companions = files.filter { !AssetCompanionNames.isMedia($0.name) }.map {
-      AssetFile(url: Self.remoteURL(source: source.id, path: $0.path), relativePath: $0.path,
-                size: $0.size, modifiedAt: $0.date, identifier: nil)
-    }
-    photos = AssetPairing.pair(photos, sidecars: companions).map { photo in
-      var photo = photo
-      photo.remote = RemoteAssetReference(source: source, listingID: listingID,
-        entry: filesByPath[photo.relativePath]!,
-        companions: photo.companions.compactMap { filesByPath[$0.relativePath] })
-      photo.remote?.limitedHost = limited
-      return photo
-    }.sorted(by: FileScanner.newestFirst)
+    let (photos, allFiles) = Self.photos(listed.filter { !$0.directory }, source: source, listingID: listingID,
+                                         parent: expectedParent, rootID: rootID, limited: limited, kinds: kinds)
     let folders = listed.filter(\.directory).sorted {
       FolderListing.precedes(($0.name, true, $0.date?.timeIntervalSince1970),
                              ($1.name, true, $1.date?.timeIntervalSince1970))
     }
       .map { FolderNode(id: $0.path, name: $0.name, relativePath: $0.path, photoCount: 0, children: []) }
-    let extraFiles = companions.filter { !AssetCompanionNames.isPrimary($0.relativePath) }
-    let allFiles = FileScanner.allFiles(photos: photos, extras: extraFiles, rootID: rootID, kinds: kinds).map { item in
-      var item = item
-      if item.remote == nil, let entry = filesByPath[item.relativePath] {
-        item.remote = RemoteAssetReference(source: source, listingID: listingID, entry: entry)
-        item.remote?.limitedHost = limited
-      }
-      return item
-    }
     var result = ScanResult(photos: photos, rootFolder: FolderNode(id: path, name: path == "/" ? "/" : (path as NSString).lastPathComponent,
       relativePath: path, photoCount: photos.count, children: folders), files: allFiles)
     result.limitedHost = limited
@@ -238,6 +247,18 @@ public actor RelayRemoteClient: RemoteLibraryServing, RemoteFileReading, RemoteP
         return await Task.detached { SidecarReader.read(file) }.value
       } catch { return Self.unreadableCompanionPrefix + error.localizedDescription }
     }.map { HostCompanionText(name: $0.name.name, text: $0.text) }
+  }
+  public func companionBytes(_ photo: PhotoItem, companion entry: HostEntry, limit: Int) async throws -> Data {
+    guard entry.size <= Int64(limit) else { throw HostError(Self.oversizedCompanionText) }
+    let file = try await read(photo, entry: entry, priority: 0)
+    return try await Task.detached {
+      try file.validate()
+      let handle = try FileHandle(forReadingFrom: file.url)
+      defer { try? handle.close() }
+      let data = try handle.read(upToCount: limit + 1) ?? Data()
+      guard Int64(data.count) == file.size else { throw AssetError("File changed while reading.") }
+      return data
+    }.value
   }
   private func localPhoto(_ photo: PhotoItem, media: AssetFile, companions: [AssetFile]) -> PhotoItem {
     // This resolved value is for decoding or a specifically requested export only.

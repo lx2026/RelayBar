@@ -3,29 +3,6 @@ import Foundation
 import PreviewSupport
 import ReaderCore
 
-/// The text of documents on a host, for File Search: Markdown and plain text up to 2 MiB, read whole as UTF-8, or no
-/// text when the file holds a zero byte or is not UTF-8. File Search's own source: its plugin gives it beside the index.
-enum MobileDocumentText {
-  /// The id its text is cached and saved under: the one document text had before File Search read sources, so text a
-  /// build saved before is found without reading the document again.
-  static let id = IndexedBody.source
-  static let maximumBytes = Int64(PreviewLimits.companionBytes)
-
-  static func reads(_ file: SearchFile) -> Bool {
-    file.file.isOnHost && !file.isArchived && file.file.size <= maximumBytes
-      && SearchTextMatch.extensions.contains((file.file.name as NSString).pathExtension.lowercased())
-  }
-
-  /// `own` runs each read as owned work of the feature that gave the source.
-  static func source(
-    own: @escaping @Sendable (@escaping @Sendable () async throws -> SearchTextResult?) async throws -> SearchTextResult?
-  ) -> SearchTextSourceContribution {
-    SearchTextSourceContribution(
-      id: id, order: 0, reads: { reads($0) },
-      read: { file, access in try await own { try await access.text(of: file.file).map { SearchTextResult(text: $0) } } })
-  }
-}
-
 extension FeatureContext {
   /// Runs one search read as owned work of this feature, the one that gave the source: cancelled when the feature is
   /// withdrawn and joined before it finishes unloading, so a withdrawn feature or a cancelled caller gets an error,
@@ -40,12 +17,20 @@ private enum SearchReadHop {
   @concurrent static func run<T: Sendable>(_ read: @Sendable () async throws -> T) async throws -> T { try await read() }
 }
 
-/// File Search's document text source, while File Search runs in the realm.
-struct DocumentTextFeature: Feature {
-  @Contribute(ReaderKeys.SearchTextSources.self) var sources
-  func run(_ context: FeatureContext) async throws {
-    let source = MobileDocumentText.source { try await context.ownedSearchRead($0) }
-    try sources.add(source, order: source.order)
+/// How a source a plugin gives reads in a host's realm: each read owned by the feature that gave it, off the main
+/// actor, one file at a time. Offered by the realm itself, whichever plugins are on.
+struct SearchReadsFeature: Feature {
+  /// The kinds of the mounted plugins.
+  @Constant var kinds: KindCatalog
+  @Offer(ReaderKeys.SearchReads.self) var reads
+  func run(_ context: FeatureContext) async throws { reads.set(HostSearchReadPlace(kinds: kinds)) }
+}
+
+struct HostSearchReadPlace: SearchReadPlace {
+  let kinds: KindCatalog
+  var isOnHost: Bool { true }
+  @MainActor func reads(for context: FeatureContext) throws -> SearchReads {
+    SearchReads(run: { read in try await context.ownedSearchRead(read) })
   }
 }
 
@@ -79,22 +64,9 @@ struct HostSearchAccess: SearchTextAccess {
     return data.contains(0) ? nil : String(data: data, encoding: .utf8)
   }
 
-  /// Each companion's text, within the companion budget, read and checked as any file is; a companion larger than a
-  /// companion may be, or not text, is left out, and nil stands for one that could not be read.
+  /// Each companion's text as both apps read a host's companions (`PromptText.hostCompanionText`), each read and
+  /// checked as any file is.
   func hostCompanionText(of file: SearchFile) async -> [String?] {
-    var remaining = PreviewLimits.companionCharacters
-    var failed = Set<Int>()
-    let read = await CompanionText.read(Array(file.companions.enumerated()), remaining: &remaining) { item -> String? in
-      let (index, companion) = item
-      guard companion.size <= Int64(PreviewLimits.companionBytes) else { return nil }
-      do {
-        return PromptText.companionText(
-          data: try await bytes(of: companion, limit: PreviewLimits.companionBytes), name: companion.name)
-      } catch {
-        failed.insert(index)
-        return ""
-      }
-    }
-    return read.map { failed.contains($0.name.offset) ? nil : $0.text }
+    await PromptText.hostCompanionText(of: file) { try await bytes(of: $0, limit: PreviewLimits.companionBytes) }
   }
 }

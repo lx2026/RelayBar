@@ -100,12 +100,37 @@ struct PDFTextFeature: Feature {
 /// way to its files, the folder on this Mac or the session with a host. Like the other media nodes, it waits for its
 /// place's files.
 struct LibrarySearchFeature: Feature {
+  /// The catalog of the reader's plugins: which files are images, videos and documents.
+  @Constant var kinds: KindCatalog
   @Need(ReaderServices.MediaSource.self) var source
   @Collect(ReaderKeys.SearchTextSources.self) var sources
   @Offer(ReaderServices.Search.self) var search
+  @Offer(ReaderKeys.SearchReads.self) var reads
 
   func run(_ context: FeatureContext) async throws {
+    reads.set(ReaderSearchReadPlace(kinds: kinds, isOnHost: source.isRemote, access: source.access))
     search.set(ReaderSearchPlace(sources: sources, local: source.isRemote ? nil : source.access,
                                  remote: source.session.map { MediaRemoteAccess(context, session: $0) }))
+  }
+}
+
+/// How a source a plugin gives reads in one of the reader's places: each read owned by the feature that gave the
+/// source, off the main thread; on this Mac a short run of files in one worker that pauses while a document opens.
+struct ReaderSearchReadPlace: SearchReadPlace {
+  let kinds: KindCatalog
+  let isOnHost: Bool
+  let access: ReaderLocalAccessFeature?
+
+  @MainActor func reads(for context: FeatureContext) throws -> SearchReads {
+    let work = ReaderFeatureWork(context, access: access)
+    try context.effect("search reads", cancel: { work.cancel() }) {}
+    let run: @Sendable (@escaping @Sendable () async throws -> SearchTextResult?) async throws -> SearchTextResult? = { read in
+      let text = try await work.run(roots: []) { try await read() }
+      guard await work.isActive else { throw CancellationError() }
+      return text
+    }
+    // A host reads each file's companions in one request, so only this Mac reads in batches.
+    guard !isOnHost else { return SearchReads(run: run) }
+    return SearchReads(run: run, batch: { files, read in try await work.readSearchBatch(files, read: read) })
   }
 }

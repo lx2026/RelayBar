@@ -529,7 +529,10 @@ package actor NameIndex {
             byName[name.pathKey].flatMap { companion in companion.stamp.map { viewerFile(companion, $0).1 } }
           } ?? []
           let searched = SearchFile(file: file, isCompanion: companions.contains(entry.name.pathKey), companions: own)
-          guard let index = sources.firstIndex(where: { $0.reads(searched) }) else { continue }
+          // A file the first source that reads it can give no text for is not read, and takes no part of a budget.
+          guard let index = sources.firstIndex(where: { $0.reads(searched) }), sources[index].givesText(searched) else {
+            continue
+          }
           bySource[index].append((key, searched, sources[index].cost(searched), modified))
         }
       }
@@ -827,6 +830,12 @@ struct PlainFilesFeature: Feature {
 }
 
 struct SearchFilesFeature: Feature {
+  /// The realm's sources with File Search's own among them, whether or not the collection has taken it in yet.
+  static func withDocuments(_ sources: [SearchTextSourceContribution], _ own: SearchTextSourceContribution)
+    -> [SearchTextSourceContribution]
+  {
+    sources.contains { $0.id == own.id } ? sources : [own] + sources
+  }
   let profile: Profile
   let directory: URL
   let home: String?
@@ -844,9 +853,13 @@ struct SearchFilesFeature: Feature {
   /// What the index reads besides names: every text source the realm's features give, the same key RelayBar's library
   /// search reads. File Search names none of them.
   @Collect(ReaderKeys.SearchTextSources.self) var sources
+  /// File Search's own source, document text, given before the index starts, so its first search reads documents.
+  @Contribute(ReaderKeys.SearchTextSources.self) var documents
   @Offer(FileSearch.self) var search
   @Offer(Files.self) var files
   func run(_ context: FeatureContext) async throws {
+    let documentText = MobileDocumentText.source { try await context.ownedSearchRead($0) }
+    try documents.add(documentText, order: documentText.order)
     // File browsing is available even before a pin or home directory is known.
     guard let fingerprint = pins.value[profile.id.uuidString]?.fingerprint else {
       files.set(source)
@@ -864,14 +877,15 @@ struct SearchFilesFeature: Feature {
     }
     let index = NameIndex(
       files: source, directory: directory, profile: profile,
-      fingerprint: fingerprint, home: base, pins: pinned.isEmpty ? [] : places, sources: sources.entries,
+      fingerprint: fingerprint, home: base, pins: pinned.isEmpty ? [] : places,
+      sources: Self.withDocuments(sources.entries, documentText),
       kinds: PlaceKinds(kinds, additionsOn: Set(additions), kindsOn: Set(placedKinds)))
     try context.checkActive()
     try context.effect("File name index") { await index.stop() }
     await index.prepare(deferred: !saving.isEmpty)
     // A source coming or going (a plugin switched for this host) reaches the index in the order it happened.
     let (changes, sent) = AsyncStream.makeStream(of: [SearchTextSourceContribution].self, bufferingPolicy: .bufferingNewest(1))
-    let observation = sources.observe { sent.yield($0.map(\.value)) }
+    let observation = sources.observe { sent.yield(Self.withDocuments($0.map(\.value), documentText)) }
     try context.effect("Search text sources", cancel: { observation.cancel(); sent.finish() }) {}
     try context.task("Search text sources") {
       for await entries in changes { await index.update(sources: entries) }

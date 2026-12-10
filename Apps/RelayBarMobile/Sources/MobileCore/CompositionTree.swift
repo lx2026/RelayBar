@@ -482,7 +482,8 @@ struct ReaderFeature: Feature {
             NetworkAccess.self, Pages.self, Formats.self, PreviewFormats.self, HTMLScripts.self,
             Session.self, SessionFiles.self, FileSearch.self, Files.self, Readers.self,
             AuthenticationPort.self, Sections.self,
-            Locations.self, ReaderKeys.FileActions.self, ReaderKeys.SearchTextSources.self, ThumbnailLimit.self,
+            Locations.self, ReaderKeys.FileActions.self, ReaderKeys.SearchTextSources.self, ReaderKeys.SearchReads.self,
+            ThumbnailLimit.self,
             DocumentObservers.self,
             WebRoutes.self, WebUpstream.self, PinnedServices.self, ServiceLabellers.self,
           ]
@@ -502,6 +503,7 @@ struct ReaderFeature: Feature {
               factory: factory, pins: pins, profiles: preferences, keys: keys)
           }
           FeatureNode("files") { FileFeature(policy: policy, host: host.id, states: states) }
+          FeatureNode("search-reads") { SearchReadsFeature(kinds: kinds) }
           mounted.place(.site(MobileSites.HostFiles.self, place), enabled: enabled)
           FeatureNode("readers") {
             ReaderFeature(

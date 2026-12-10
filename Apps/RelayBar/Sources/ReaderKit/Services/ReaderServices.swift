@@ -52,7 +52,7 @@ enum ReaderServices {
     enum Search: ServiceKey { typealias Value = ReaderSearchPlace }
     static let isolatedInRemoteRealm: [any CompositionKey.Type] = [
         MediaSource.self, Thumbnails.self, MetadataSources.self, PreviewFormats.self, PlaybackFormats.self,
-        ReaderKeys.SearchTextSources.self, Search.self, RenderedFormats.self, CommentStores.self
+        ReaderKeys.SearchTextSources.self, ReaderKeys.SearchReads.self, Search.self, RenderedFormats.self, CommentStores.self
     ]
     /// The extensions Notebook Preview and Table Preview render, each place its own.
     enum RenderedFormats: ContributionKey {

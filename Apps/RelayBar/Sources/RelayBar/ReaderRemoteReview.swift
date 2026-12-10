@@ -5,6 +5,7 @@ extension ReaderRemoteHelper {
     static let reviewScript = #"""
 import collections, fcntl, time, unicodedata
 SEARCH_FOLDERS, SEARCH_FILES, SEARCH_BYTES = 3000, 20000, 64 * 1024**2
+SEARCH_READS, SEARCH_READ_BYTES, SEARCH_READ_FILE = 64, 4 * 1024**2, 2 * 1024**2
 COMMENT_BYTES = 1024**2
 
 def fold_text(value):
@@ -27,8 +28,10 @@ def name_rank(name, query):
         at = name.find(query, at+1)
     return 2 if query in name else 3
 
-def search_library(root, typed):
-    names_only = typed is None
+def search_library(root, typed, files_mode=False):
+    # Names (typed None) and files (files_mode) walk the library without reading text; files lists every regular file of
+    # each folder, companions included, with its size, time and inode, for the Mac's search text sources.
+    names_only = typed is None or files_mode
     typed = typed or ''
     query = fold_text(typed.strip())
     words = query.split()
@@ -39,6 +42,7 @@ def search_library(root, typed):
     queue = collections.deque([root])
     hits, notices = [], set()
     paths, modified, directories = [], [], []
+    listing = []
     output_bytes = 512
     def append_path(rows, relative, extra=0):
         nonlocal output_bytes
@@ -70,11 +74,28 @@ def search_library(root, typed):
                     if child.is_dir(follow_symlinks=False):
                         if name in SKIPPED or (name == 'Archive' and is_managed(parent)): continue
                         if folders + len(queue) >= SEARCH_FOLDERS: notices.add('Folder limit reached.'); continue
-                        if names_only and not append_path(directories, os.path.relpath(path,root)): break
+                        if names_only and not files_mode and not append_path(directories, os.path.relpath(path,root)): break
                         queue.append(path)
                     elif child.is_file(follow_symlinks=False):
                         if files >= SEARCH_FILES: notices.add('File limit reached.'); break
                         files += 1; regular.append(name)
+            if files_mode:
+                rows = []
+                for name in regular:
+                    if time.monotonic() >= deadline: notices.add('Search time limit reached.'); break
+                    try: info = os.stat(name, dir_fd=fd, follow_symlinks=False)
+                    except OSError: continue
+                    if not stat.S_ISREG(info.st_mode): continue
+                    cost = len(json.dumps(name)) + 48
+                    if output_bytes + cost > 7*1024**2:
+                        notices.add('Index output limit reached.'); break
+                    output_bytes += cost
+                    rows.append([name, info.st_size, info.st_mtime_ns, info.st_ino])
+                if rows:
+                    folder = '' if parent == root else os.path.relpath(parent, root)
+                    output_bytes += len(json.dumps(folder)) + 8
+                    listing.append([folder, rows])
+                regular = []
             media = {n for n in regular if os.path.splitext(n)[1].lower() in MEDIA}
             stems = collections.Counter(os.path.splitext(n)[0] for n in media)
             for name in regular:
@@ -126,11 +147,42 @@ def search_library(root, typed):
         finally: os.close(fd)
         if 'File limit reached.' in notices or 'Index output limit reached.' in notices: break
     if unreadable: notices.add('%d folders could not be read.' % unreadable)
+    if files_mode:
+        return dict(files=dict(folders=listing, notice=' '.join(sorted(notices)) or None))
     if names_only:
         return dict(names=dict(files=paths,modified=modified,folders=directories,notice=' '.join(sorted(notices)) or None))
     if matched > 200: notices.add('Showing the first 200 of %d host matches.' % matched)
     return dict(search=dict(hits=[h for _,h in sorted(hits,key=lambda h:h[0])[:200]],files=files,
                             folders=folders,matched=matched,notice=' '.join(sorted(notices)) or None))
+
+def search_read(root, q):
+    # Files the Mac's search text sources read: each a regular file inside the library, reached without following a
+    # link, read only while it is the file listed (size, time and inode), at most 2 MiB each and 4 MiB in all.
+    reads = q.get('reads')
+    if not isinstance(reads, list) or not 1 <= len(reads) <= SEARCH_READS: raise ValueError('Invalid search read.')
+    prefix = root.rstrip('/') + '/'
+    total, out = 0, []
+    for r in reads:
+        path = check_path(r.get('path'))
+        if not path.startswith(prefix) or any(p.lower()=='.relaybar' for p in path.split('/')):
+            raise ValueError('Read outside the library.')
+        size, modified, inode = r.get('size'), r.get('modified'), r.get('inode')
+        if not all(isinstance(v, int) and v >= 0 for v in (size, modified, inode)): raise ValueError('Invalid search read.')
+        if size > SEARCH_READ_FILE or total + size > SEARCH_READ_BYTES:
+            out.append(dict(failed='limit')); continue
+        try: fd, s = snapshot(path)
+        except (OSError, ValueError):
+            out.append(dict(failed='unreadable')); continue
+        with os.fdopen(fd, 'rb') as stream:
+            if [s.st_size, s.st_mtime_ns, s.st_ino] != [size, modified, inode]:
+                out.append(dict(failed='changed')); continue
+            data = stream.read(size + 1)
+            after = os.fstat(stream.fileno())
+            if len(data) != size or [after.st_size, after.st_mtime_ns] != [size, modified]:
+                out.append(dict(failed='changed')); continue
+        total += size
+        out.append(dict(data=base64.b64encode(data).decode()))
+    return dict(reads=out)
 
 def child_dir(fd, name, create):
     if create:

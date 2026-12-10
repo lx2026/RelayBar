@@ -121,10 +121,22 @@ import Foundation
   private let namesAnswer: @Sendable (_ libraryID: UUID) async throws -> HostNames
   private let searchAnswer: @Sendable (_ libraryID: UUID, _ query: String) async throws -> HostSearchResult
   private let commentsAnswer: Comments
+  private let filesAnswer: @Sendable (_ libraryID: UUID) async throws -> HostSearchFiles
+  private let readAnswer: @Sendable (_ libraryID: UUID, _ reads: [HostSearchRead]) async throws -> [HostSearchReadReply]
+  /// A host whose search walk gives no files beyond its hits, unless `files` says otherwise.
   nonisolated init(names: @escaping @Sendable (UUID) async throws -> HostNames = { _ in throw HostError("No index expected.") },
                    search: @escaping @Sendable (UUID, String) async throws -> HostSearchResult = { _, _ in throw HostError("No search expected.") },
-                   comments: @escaping Comments = { _, _, _, _ in throw HostError("No comments expected.") }) {
-    namesAnswer = names; searchAnswer = search; commentsAnswer = comments
+                   comments: @escaping Comments = { _, _, _, _ in throw HostError("No comments expected.") },
+                   files: @escaping @Sendable (UUID) async throws -> HostSearchFiles = { _ in HostSearchFiles(folders: []) },
+                   read: @escaping @Sendable (UUID, [HostSearchRead]) async throws -> [HostSearchReadReply] = { _, _ in
+                     throw HostError("No search read expected.") }) {
+    namesAnswer = names; searchAnswer = search; commentsAnswer = comments; filesAnswer = files; readAnswer = read
+  }
+  func searchFiles(libraryID: UUID) async throws(HostError) -> HostSearchFiles {
+    try await HostError.across { try await filesAnswer(libraryID) }
+  }
+  func searchRead(libraryID: UUID, reads: [HostSearchRead]) async throws(HostError) -> [HostSearchReadReply] {
+    try await HostError.across { try await readAnswer(libraryID, reads) }
   }
   func names(libraryID: UUID) async throws(HostError) -> HostNames { try await HostError.across { try await namesAnswer(libraryID) } }
   func search(libraryID: UUID, query: String) async throws(HostError) -> HostSearchResult { try await HostError.across { try await searchAnswer(libraryID, query) } }

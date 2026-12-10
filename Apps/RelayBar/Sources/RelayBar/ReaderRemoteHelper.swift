@@ -19,6 +19,7 @@ struct HostAssetInput: Codable, Sendable {
     var query: String?
     var document: String?
     var commentText: String?
+    var reads: [HostSearchRead]?
     init(action: String, root: String) { self.action = action; self.root = root }
 }
 
@@ -26,6 +27,8 @@ struct HostAssetInput: Codable, Sendable {
 struct HostAssetResult: Codable, Sendable {
     var names: HostNames?
     var search: HostSearchResult?
+    var files: HostSearchFiles?
+    var reads: [HostSearchReadReply]?
     var comments: HostComments?
     var companions: [HostCompanionText]?
     var entries: [HostEntry]?
@@ -559,7 +562,7 @@ try:
     request = sys.stdin.buffer.readline(8*1024*1024+1)
     q=json.loads(request)
     # A newline-framed search keeps its SSH input open for the lifetime of the job.
-    if q.get('action') in ('search','names') and request.endswith(b'\n'):
+    if q.get('action') in ('search','names','searchFiles') and request.endswith(b'\n'):
         import threading
         def watch_search_channel():
             os.read(0,1)
@@ -571,6 +574,8 @@ try:
     if action=='list': result=list_folder(root)
     elif action=='names': result=search_library(root,None)
     elif action=='search': result=search_library(root,q['query'])
+    elif action=='searchFiles': result=search_library(root,None,True)
+    elif action=='searchRead': result=search_read(root,q)
     elif action in ('readComments','saveComments'): result=review_document(q,root,action=='saveComments')
     elif action=='collection': result=collection(root)
     elif action in ('archive','restore'): result=mutate(q)

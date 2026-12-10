@@ -60,6 +60,9 @@ public struct SearchTextSourceContribution: Identifiable, Sendable {
     public let order: Int
     /// Whether it reads this file at all: kind, size, archived, a companion.
     public let reads: @Sendable (SearchFile) -> Bool
+    /// Whether a read of a file it reads can give any text. A search spends no read, and no part of a budget, on a file
+    /// that can give none; its text is empty. Every file it reads, unless the source says otherwise.
+    public let givesText: @Sendable (SearchFile) -> Bool
     /// Differs whenever anything its text comes from has changed; a cached text with another stamp is read again.
     public let stamp: @Sendable (SearchFile) -> String
     /// The bytes a read of this file fetches, for a search that keeps a budget of bytes read (mobile's File Search, whose
@@ -72,11 +75,12 @@ public struct SearchTextSourceContribution: Identifiable, Sendable {
     public let batch: (@Sendable (any SearchTextAccess) -> SearchTextBatch)?
 
     public init(id: String, order: Int, reads: @escaping @Sendable (SearchFile) -> Bool,
+                givesText: @escaping @Sendable (SearchFile) -> Bool = { _ in true },
                 stamp: @escaping @Sendable (SearchFile) -> String = { $0.file.stamp },
                 cost: @escaping @Sendable (SearchFile) -> Int64 = { $0.file.size },
                 read: @escaping @Sendable (SearchFile, any SearchTextAccess) async throws -> SearchTextResult?,
                 batch: (@Sendable (any SearchTextAccess) -> SearchTextBatch)? = nil) {
-        self.id = id; self.order = order; self.reads = reads; self.stamp = stamp; self.cost = cost
+        self.id = id; self.order = order; self.reads = reads; self.givesText = givesText; self.stamp = stamp; self.cost = cost
         self.read = read; self.batch = batch
     }
 }

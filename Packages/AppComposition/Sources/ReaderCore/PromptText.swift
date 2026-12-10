@@ -12,12 +12,14 @@ public enum PromptText {
 
     public static func isPNG(_ name: String) -> Bool { (name as NSString).pathExtension.lowercased() == "png" }
 
-    /// Images and videos with something to read: companions, or on this Mac a PNG's own text. On a host only the
-    /// companions are read, so an image there without companions has nothing to give and is never asked about.
+    /// Images and videos with something to read: companions, or a PNG's own text.
     public static func reads(_ file: SearchFile, kinds: KindCatalog) -> Bool {
-        kinds.facts(file.file.kind).isMedia && !file.isArchived
-            && (!file.companions.isEmpty || (!file.file.isOnHost && isPNG(file.file.name)))
+        kinds.facts(file.file.kind).isMedia && !file.isArchived && (!file.companions.isEmpty || isPNG(file.file.name))
     }
+
+    /// Whether a read on a host can give any text: only an image's companions are read there, so an image without
+    /// companions has none, and a search does not spend a read on it.
+    public static func givesHostText(_ file: SearchFile) -> Bool { !file.companions.isEmpty }
 
     /// Each companion's text by `read`, in order, within the budget, then the PNG text chunks `chunks` gives, in key
     /// order, within what is left. `read` throws for a companion it could not read and gives nil for one with no text; `chunks` is
@@ -50,20 +52,5 @@ public enum PromptText {
     public static func host(_ companions: [String?]) -> SearchTextResult {
         SearchTextResult(text: companions.compactMap { $0 }.joined(separator: "\n"),
                          isComplete: !Task.isCancelled && !companions.contains { $0 == nil })
-    }
-}
-
-extension PromptText {
-    /// A companion's text as a host search reads it from the companion's bytes: a JSON file pretty-printed with sorted
-    /// keys, as RelayBar's host helper gives it, so escaped characters are searched as the characters they stand for;
-    /// other text, or JSON that does not parse, as UTF-8; nil for bytes that hold a zero byte or are not UTF-8.
-    public static func companionText(data: Data, name: String) -> String? {
-        if (name as NSString).pathExtension.lowercased() == "json",
-           let object = try? JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed]),
-           let pretty = try? JSONSerialization.data(withJSONObject: object, options: [.prettyPrinted, .sortedKeys, .fragmentsAllowed]) {
-            return String(decoding: pretty, as: UTF8.self)
-        }
-        guard !data.contains(0) else { return nil }
-        return String(data: data, encoding: .utf8)
     }
 }

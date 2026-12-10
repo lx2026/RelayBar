@@ -1,4 +1,7 @@
 import Composition
+import Foundation
+import PreviewSupport
+import ReaderCore
 
 package let fileSearchPlugin = PluginDescriptor(
   id: "file-search", title: "File Search", summary: "Find files and folders by name and search document text in Places.",
@@ -6,8 +9,8 @@ package let fileSearchPlugin = PluginDescriptor(
 
 extension Plugin {
   /// File Search: the host's files indexed by name and by the text every source in the realm gives
-  /// (`ReaderKeys.SearchTextSources`), by its `search.files` node; its own source, document text, by its
-  /// `search.documents` node. While it is off, plain browsing.
+  /// (`ReaderKeys.SearchTextSources`), by its `search.files` node, which gives its own source, document text, before
+  /// the index starts. While it is off, plain browsing.
   package static let fileSearch = Plugin(
     describedBy: fileSearchPlugin, declares: [.declare(MobileDeclarations.IndexesFiles.self, true, needs: "search.files")],
     nodes: [
@@ -15,7 +18,6 @@ extension Plugin {
         guard let host = place.host else { return [] }
         let choices = place.choices
         return [
-          FeatureNode("search.documents") { DocumentTextFeature() },
           FeatureNode("search.files") {
             SearchFilesFeature(
               profile: host, directory: place.searchDirectory, home: choices.homeFolders?[host.id],
@@ -27,4 +29,27 @@ extension Plugin {
         [FeatureNode("browse.files") { PlainFilesFeature() }]
       }
     ])
+}
+
+/// The text of documents on a host, for File Search: Markdown and plain text up to 2 MiB, read whole as UTF-8, or no
+/// text when the file holds a zero byte or is not UTF-8. File Search's own source: its node gives it before the index starts, so a first search reads documents.
+enum MobileDocumentText {
+  /// The id its text is cached and saved under: the one document text had before File Search read sources, so text a
+  /// build saved before is found without reading the document again.
+  static let id = IndexedBody.source
+  static let maximumBytes = Int64(PreviewLimits.companionBytes)
+
+  static func reads(_ file: SearchFile) -> Bool {
+    file.file.isOnHost && !file.isArchived && file.file.size <= maximumBytes
+      && SearchTextMatch.extensions.contains((file.file.name as NSString).pathExtension.lowercased())
+  }
+
+  /// `own` runs each read as owned work of the feature that gave the source.
+  static func source(
+    own: @escaping @Sendable (@escaping @Sendable () async throws -> SearchTextResult?) async throws -> SearchTextResult?
+  ) -> SearchTextSourceContribution {
+    SearchTextSourceContribution(
+      id: id, order: 0, reads: { reads($0) },
+      read: { file, access in try await own { try await access.text(of: file.file).map { SearchTextResult(text: $0) } } })
+  }
 }
