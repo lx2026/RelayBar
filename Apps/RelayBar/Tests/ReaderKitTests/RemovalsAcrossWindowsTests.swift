@@ -41,7 +41,7 @@ final class RemovalsAcrossWindowsTests: XCTestCase {
     init(_ folders: [String: (files: [String], folders: [String])]) { self.folders = folders }
     func set(_ path: String, files: [String], folders: [String] = []) { lock.withLock { self.folders[path] = (files, folders) } }
     func list(_ path: String) -> ScanResult {
-      let folder = lock.withLock { folders[path] } ?? ([], [])
+      let folder: (files: [String], folders: [String]) = lock.withLock { folders[path] } ?? ([], [])
       return RemovalsAcrossWindowsTests.listing(path, files: folder.files, folders: folder.folders)
     }
   }
