@@ -8,20 +8,18 @@ import ReaderCore
 /// production code reads a catalog of these alone.
 public enum BuiltInKinds {
     // Each built-in kind, its viewer and its reader part are written in its plugin's own file, as an extension of
-    // this type: `Plugins/ImagesPlugin.swift`, `VideoPlugin.swift`, `PagesPlugin.swift` and `PDFPlugin.swift`.
+    // this type: `Plugins/ImagesPlugin.swift`, `VideoPlugin.swift` and `PagesPlugin.swift`.
 
     // MARK: Extensions and the catalog
 
     /// More Image Formats: WebP, HEIC, GIF, TIFF and BMP read as images while its plugin is on.
     public static let moreImages = KindAddition.moreImages
 
-    /// The reader extensions of the plugins RelayBar mounts, in their order: the built-in kinds and More Image Formats'
-    /// addition to the image kind.
-    public static let extensions: [ReaderExtension] = [imagesExtension, videoExtension, pagesExtension, pdfExtension,
-                                                       SharedPlugins.moreImagesExtension]
-    public static let viewers: [FileViewerDefinition] = [page, imageViewer, videoViewer, pdfViewer]
-
     static func setting(_ id: String, _ title: String, _ bytes: Int64, _ order: Int) -> PreviewSetting {
         PreviewSetting(id: id, title: title, maximumBytes: bytes, order: order)
     }
 }
+
+/// The names of the reader's own plugins on this Mac. Each is declared in its plugin's own file (`ReaderKit/Plugins`,
+/// or `ReaderViews/Plugins` for a plugin that brings its own viewer's view); the one list of them is in ReaderViews.
+public enum ReaderPlugins {}

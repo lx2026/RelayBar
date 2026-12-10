@@ -5,6 +5,7 @@ import HouseStyle
 import MarkdownRendering
 import PDFKit
 import PreviewSupport
+import ReaderCore
 import ReaderKit
 import SwiftUI
 
@@ -190,8 +191,8 @@ enum PDFRail { case none, details, outline }
     // However the load ends, done, failed or cut short, the PDF read before is let go once it is out of the view.
     defer { letGoOfHidden() }
     do {
-      let session = try await previews.pdf(photo)
-      guard !Task.isCancelled, !session.isClosed, let reading = session.content.pdf else { await session.close(); return }
+      let session = try await previews.open(photo)
+      guard !Task.isCancelled, !session.isClosed, let reading = session.content.opened as? PDFReading else { await session.close(); return }
       let old = self.session
       self.session = session
       // The same file read again after it changed keeps its page, zoom and match where they still exist.
@@ -255,7 +256,7 @@ enum PDFRail { case none, details, outline }
   /// Closes the PDF read before unless its pages are the ones in the view: the session is kept only while its document
   /// is on show, or held behind a message for the same file read again.
   private func letGoOfHidden() {
-    guard let session, session.content.pdf?.document !== view.document else { return }
+    guard let session, (session.content.opened as? PDFReading)?.document !== view.document else { return }
     self.session = nil
     Self.release(session)
   }

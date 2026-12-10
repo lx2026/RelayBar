@@ -33,9 +33,9 @@ final class BuiltInKindsTests: XCTestCase {
         let photo = ViewerAnswersGoldenTests.photo(ext, place: place)
         let kind = photo.kind, viewer = BuiltInKinds.viewer(for: kind)
         let capabilities = viewer.capabilities(kind), label = "\(ext) \(place)"
-        XCTAssertEqual(viewer.id.rawValue, photo.format.viewer.rawValue, label)
-        XCTAssertEqual(capabilities.contains(.find), LibraryStore.findsText(in: photo), label)
-        XCTAssertEqual(capabilities.contains(.refreshReloads), LibraryStore.refreshReloadsPage(photo), label)
+        XCTAssertEqual(viewer.id, photo.facts.viewer, label)
+        XCTAssertEqual(capabilities.contains(.find), store.findsText(in: photo), label)
+        XCTAssertEqual(capabilities.contains(.refreshReloads), store.refreshReloadsPage(photo), label)
         // The window shows the viewer the kind declares, and asks it what it can do.
         XCTAssertEqual(store.previews.viewer(for: photo).id, viewer.id, label)
         XCTAssertEqual(store.previews.capabilities(for: photo), capabilities, label)
@@ -43,7 +43,7 @@ final class BuiltInKindsTests: XCTestCase {
         XCTAssertEqual(viewer.remote.cacheVersion == .content, RelayRemoteClient.keysByContent(photo), label)
         // The picture held over the next viewer: PDFKit's pages are drawn into it, as a viewer that draws while held.
         let session = store.previews.session(for: photo)
-        XCTAssertEqual(viewer.heldDrawing == .faint, session is PDFViewerSession, label)
+        XCTAssertEqual(viewer.heldDrawing == .faint, !(session is PageViewerSession || session is StageSession), label)
         // How a host's file reaches its viewer: the page fetches through its renderer, a video for the player and
         // an image or a PDF as its whole original.
         let route: RemoteLoadPolicy.Fetch = session is PageViewerSession ? .renderer
@@ -193,12 +193,14 @@ final class BuiltInKindsTests: XCTestCase {
     await composition.stop()
 
     var invalid = ReaderPreferenceDocument()
-    invalid.setPreview("pdf", .init(enabled: true, maximumBytes: Int64(PreviewLimits.pdf) + 1))
-    XCTAssertThrowsError(try invalid.validate(), "a known kind over its limit is still refused")
+    let pdfLimit = try XCTUnwrap(ReaderComposition.descriptors.first { $0.id == "pdf" }).maximumBytes
+    invalid.setPreview("pdf", .init(enabled: true, maximumBytes: pdfLimit + 1), limit: pdfLimit)
+    XCTAssertThrowsError(try invalid.validate(ReaderComposition.descriptors), "a known kind over its limit is still refused")
     for limit: Int64 in [0, -1] {
       for kind in ["pdf", "image", "test-sample-kind"] {
         var document = ReaderPreferenceDocument()
-        document.setPreview(kind, .init(enabled: true, maximumBytes: limit))
+        document.setPreview(kind, .init(enabled: true, maximumBytes: limit),
+                            limit: ReaderComposition.descriptors.first { $0.id == kind }?.maximumBytes ?? 0)
         // A kind this build does not have defaults to no limit at all, so a choice of 0 bytes for it equals the
         // default and is never stored; every stored limit of 0 or less is refused, known to this build or not.
         guard document.pluginSettings.owners.contains(ReaderPreferenceDocument.owner(kind)) else {

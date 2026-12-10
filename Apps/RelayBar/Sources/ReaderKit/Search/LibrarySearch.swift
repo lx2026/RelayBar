@@ -631,7 +631,7 @@ import PreviewSupport
         let path = root.isEmpty ? photo.relativePath : folder.isEmpty ? photo.name : folder + "/" + photo.name
         let time = ChangeTracking.modificationDate(of: photo)?.timeIntervalSince1970 ?? -.infinity
         // The library's folder on this Mac, worked out once from the first file; a host's files are named by path.
-        if libraryFolder == nil, photo.remote == nil { libraryFolder = PDFFileRead.place(of: photo).root }
+        if libraryFolder == nil, photo.remote == nil { libraryFolder = photo.libraryPlace.root }
         fresh.append(Entry(photo: photo, folder: folder, path: path, time: time,
                            prepared: photo.searchName.below(foldedPrefix: foldedPrefix),
                            file: photo.searchFile(root: libraryFolder ?? photo.url.deletingLastPathComponent())))

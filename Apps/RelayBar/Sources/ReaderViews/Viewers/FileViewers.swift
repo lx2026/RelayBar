@@ -12,9 +12,11 @@ extension EnvironmentValues {
   @Entry var fileOnShow: FileOnShow?
 }
 
-/// The view of each viewer the reader's window draws, by its id: each viewer's own file gives it.
+/// The view of each viewer the reader's window draws, by its id: each viewer's own file gives it, and a plugin that
+/// brings a viewer of its own carries its view as a part.
 @MainActor enum FileViewers {
   static let views: [ViewerViewContribution] = [PageViewerView.contribution, ImageViewerView.contribution,
-                                                VideoViewerView.contribution, PDFViewerView.contribution]
+                                                VideoViewerView.contribution]
+    + ReaderPlugins.mounted.flatMap { $0.parts(ViewerViewContribution.self) }
   static func view(_ id: ViewerID) -> ViewerViewContribution? { views.first { $0.id == id } }
 }

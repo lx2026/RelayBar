@@ -100,8 +100,8 @@ public actor ImageRepository {
       let result: CGImage?
       switch source {
       case .poster: result = await Self.poster(url: url, maxPixelSize: normalizedSize)
-      // A PDF's first page, for its tile (Task 118); nil when it is locked or cannot be read.
-      case .firstPage: result = PDFReading.firstPage(url: url, maxPixels: normalizedSize)
+      // A picture the file's kind draws of it, such as a PDF's first page; nil when it cannot be read.
+      case .drawn(let draw): result = draw(url, normalizedSize)
       case .image: result = Self.downsample(url: url, maxPixelSize: normalizedSize)
       }
       slots.release()
@@ -155,12 +155,16 @@ public actor ImageRepository {
 }
 
 extension ImageRepository {
-  /// What a local file's tile is drawn from: a video's poster frame, a PDF's first page, or the image itself.
-  public enum ThumbnailSource: String, Sendable { case poster, firstPage, image }
+  /// What a local file's tile is drawn from: a video's poster frame, the picture its kind draws (a PDF's first
+  /// page), or the image itself.
+  public enum ThumbnailSource: Sendable {
+    case poster, image
+    case drawn(@Sendable (URL, Int) -> CGImage?)
+  }
   /// Read from the kind the file was listed as, by the catalog of the reader's plugins.
   public nonisolated static func thumbnailSource(for photo: PhotoItem) -> ThumbnailSource {
     if photo.isVideo { return .poster }
-    if photo.facts.viewer == .pdf { return .firstPage }
+    if let draw = photo.facts.definition.drawsTile { return .drawn(draw) }
     return .image
   }
 }

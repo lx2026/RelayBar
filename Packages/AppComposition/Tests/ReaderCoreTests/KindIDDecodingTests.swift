@@ -22,11 +22,4 @@ final class KindIDDecodingTests: XCTestCase {
         let written = try JSONDecoder().decode([String: Int].self, from: JSONEncoder().encode(decoded))
         XCTAssertEqual(written, ["pdf": 1, "markdown": 2, "table": 3])
     }
-
-    func testAViewerIdentifierMatchesTheClosedListWhileItRemains() {
-        for viewer in ["page", "image", "video", "pdf"] {
-            XCTAssertEqual(ReaderViewer(ViewerID(rawValue: viewer))?.rawValue, viewer)
-        }
-        XCTAssertNil(ReaderViewer(ViewerID("sample")))
-    }
 }

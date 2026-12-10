@@ -16,8 +16,9 @@ extension LibraryStore {
   /// another file, as before Task 116.
   public func hasNoPreview(_ photo: PhotoItem) -> Bool {
     if exceedsViewingLimit(photo) { return true }
-    // A PDF has its pages while PDF is on in Settings; off, it is another file with nothing to show, as before.
-    if photo.format == .pdf { return !previews.showsPDF(photo) }
+    // A file of a kind with a viewer of its own, as a PDF, has it while its kind is on in Settings; off, it is
+    // another file with nothing to show, as before.
+    if photo.format == .file, photo.kind != .file { return !previews.showsOwnKind(photo) }
     guard photo.format == .file else { return false }
     guard let shown = documentRenderer.displayedDocument, let location = documentLocation else { return true }
     return !(shown.rendersStructured && shown.path == documentPath(photo) && shown.location == location)
