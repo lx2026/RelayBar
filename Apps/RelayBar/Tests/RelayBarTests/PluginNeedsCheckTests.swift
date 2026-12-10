@@ -24,7 +24,7 @@ final class PluginNeedsCheckTests: XCTestCase {
 
     /// The check is given every site RelayBar's plugins use, and refuses none of them.
     func testEveryPluginIsCheckedAtEverySiteAndNoneIsRefused() throws {
-        let sites = try RelayBarComposition.everySetting(PluginNameScanTests.environment(), kinds: RelayBarComposition.plugins.catalog)
+        let sites = try RelayBarComposition.everySetting(PluginTestEnvironment.make(), kinds: RelayBarComposition.plugins.catalog)
         // The Mac has no realm per host, so a shared plugin's nodes for one are never placed here.
         XCTAssertEqual(sitesNotGiven(RelayBarComposition.plugins, at: sites), ["paper at EachHost"])
         XCTAssertEqual(RelayBarComposition.plugins.refusals(at: sites), [:])
