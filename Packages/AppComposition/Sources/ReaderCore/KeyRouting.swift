@@ -3,7 +3,8 @@
 /// asks this rule; neither leaves it to the system to decide which of two takers wins.
 ///
 /// No key of the reader is taken while text is typed, whatever has the focus: a field of the app, the comment editor,
-/// the find field, or a field inside a page (`PageTyping`). A viewer's keys reach only an image or a video on show. A
+/// the find field, or a field inside a page (`PageTyping`) while that page's web view has the focus: a page keeps its
+/// focused field when the focus moves to the list, and the keys are the list's again. A viewer's keys reach only an image or a video on show. A
 /// document's keys reach whatever is on show but a web page drawn from a file's own HTML, which takes its own keys,
 /// and never a web view other than a document's while it has the focus; the action then says whether it can act.
 public struct ReaderKeyRoute: Equatable, Sendable {
@@ -20,14 +21,23 @@ public struct ReaderKeyRoute: Equatable, Sendable {
     }
 
     public var showing: Showing
-    /// Text input has the focus, in the app or inside a page.
-    public var typing: Bool
+    /// Text input has the focus in the app: a field, the comment editor or the find field.
+    public var appTyping: Bool
+    /// A field inside the page on show has the page's focus (`PageTyping`).
+    public var pageTyping: Bool
+    /// The page's web view has the keyboard.
+    public var pageFocused: Bool
     /// A web view has the focus: RelayBar's window may show one that is not a document's. Mobile's reader shows none.
     public var webViewFocused: Bool
 
-    public init(showing: Showing, typing: Bool, webViewFocused: Bool = false) {
-        self.showing = showing; self.typing = typing; self.webViewFocused = webViewFocused
+    public init(showing: Showing, typing: Bool, pageTyping: Bool = false, pageFocused: Bool = false,
+                webViewFocused: Bool = false) {
+        self.showing = showing; self.appTyping = typing; self.pageTyping = pageTyping; self.pageFocused = pageFocused
+        self.webViewFocused = webViewFocused
     }
+
+    /// Text is typed: in the app, or in a field inside the page while its web view has the keyboard.
+    public var typing: Bool { appTyping || (pageTyping && pageFocused) }
 
     /// Whether an action's key at `place` reaches it. The rule names the viewer and the document; the other places
     /// are the Mac window's own, which reach as its tree, grid and list decide, and never while text is typed.

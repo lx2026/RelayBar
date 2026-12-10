@@ -34,9 +34,12 @@ final class PageTypingTests: XCTestCase {
     for (id, typed) in [("field", true), ("box", false), ("area", true), ("text", false), ("edit", true)] {
       _ = try await web.evaluateJavaScript("document.getElementById('\(id)').focus(); true")
       for await now in typing.$isTyping.values where now == typed { break }
-      let route = ReaderKeyRoute(showing: .document, typing: typing.isTyping)
+      let route = ReaderKeyRoute(showing: .document, typing: false, pageTyping: typing.isTyping, pageFocused: true)
       XCTAssertEqual(route.reaches(.document), !typed, id)
       XCTAssertEqual(route.shortcutsReach, !typed, id)
+      // The focus moved out of the page, which keeps its focused field: the keys work again.
+      let away = ReaderKeyRoute(showing: .document, typing: false, pageTyping: typing.isTyping, pageFocused: false)
+      XCTAssertTrue(away.reaches(.document) && away.shortcutsReach, id)
     }
     // A focused field taken out of the page, which WebKit lets go of without a focusout.
     _ = try await web.evaluateJavaScript("document.getElementById('field').focus(); true")
