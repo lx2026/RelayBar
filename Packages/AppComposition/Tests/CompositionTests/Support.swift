@@ -103,34 +103,3 @@ struct Consumer: Feature {
         }
     }
 }
-
-/// Stands in for the runtime's wait (`FeatureRuntime.sleep`): a wait ends only when the test ends it, so no outcome
-/// depends on how busy the machine is.
-final class ManualWait: @unchecked Sendable {
-    private let lock = NSLock()
-    private var ended = false
-    private var waiting: [CheckedContinuation<Void, Never>] = []
-    /// Every wait begun so far, and later ones, end at once.
-    func end() {
-        let resumed: [CheckedContinuation<Void, Never>] = lock.withLock {
-            ended = true
-            defer { waiting = [] }
-            return waiting
-        }
-        for continuation in resumed { continuation.resume() }
-    }
-    var sleep: @Sendable (Duration) async -> Void {
-        { [self] _ in
-            await withCheckedContinuation { continuation in
-                let now: Bool = lock.withLock {
-                    if ended { return true }
-                    waiting.append(continuation)
-                    return false
-                }
-                if now { continuation.resume() }
-            }
-        }
-    }
-    /// How many waits have begun.
-    var begun: Int { lock.withLock { waiting.count } }
-}

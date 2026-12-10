@@ -43,17 +43,6 @@ struct ClaimingFeature: Feature {
     }
 }
 
-/// Offers Saver only once its gate opens, or never.
-struct LateSaver: Feature {
-    let gate: String
-    @Constant var log: Log
-    @Offer(Saver.self) var saver
-    @MainActor func run(_ context: FeatureContext) async throws {
-        await log.wait(gate)
-        saver.set(9)
-    }
-}
-
 @MainActor
 final class KernelReviewTests: XCTestCase {
     // MARK: A1, order is declared
@@ -232,25 +221,6 @@ final class KernelReviewTests: XCTestCase {
         await runtime.settled()
         XCTAssertNil(runtime.status("tool"))
         XCTAssertNil(lease)
-    }
-
-    // MARK: C6, an optional need never blocks for long
-
-    func testAnOptionalNeedStopsWaitingAfterItsBoundAndTakesTheProviderWhenItComes() async throws {
-        let log = Log(), runtime = FeatureRuntime(), wait = ManualWait()
-        runtime.sleep = wait.sleep
-        try runtime.set {
-            FeatureNode("saver") { LateSaver(gate: "saver", log: log) }
-            FeatureNode("user") { SaverUser(log: log) }
-        }
-        try await until("the user to wait for the provider") { wait.begun == 1 }
-        XCTAssertEqual(log.events, [], "it waits while its bound has not passed, however long that takes")
-        wait.end()
-        try await until("the user to load without the stalled provider") { log.events == ["user saw nothing"] }
-        XCTAssertEqual(runtime.status("user")?.phase, .active)
-        log.open("saver")
-        try await until("the user to reload with it") { log.events.last == "user saw 9" }
-        await runtime.shutdown()
     }
 
     // MARK: D2

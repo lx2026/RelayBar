@@ -11,9 +11,9 @@ private struct Router: Feature {
 }
 
 private struct SavingFiles: Feature {
-    @OptionalNeed(Saver.self) var saver
+    @Need(Saver.self) var saver
     @Offer(Route.self) var route
-    @MainActor func run(_ context: FeatureContext) async throws { route.set(saver ?? 0) }
+    @MainActor func run(_ context: FeatureContext) async throws { route.set(saver) }
 }
 
 private struct Page: Feature {
@@ -108,7 +108,7 @@ final class MobilePluginTests: XCTestCase {
         await runtime.shutdown()
     }
 
-    /// A feature that needs a plugin's service optionally reloads when it is switched, and is named with what depends
+    /// A feature that needs a plugin's service reloads when it is switched, and is named with what depends
     /// on it, except in a host whose own choice wins; told for one of the plugin's features, only its realm's are named.
     func testAFeatureAPluginReloadsIsNamedWithWhatDependsOnIt() async throws {
         let runtime = FeatureRuntime(), log = Log()

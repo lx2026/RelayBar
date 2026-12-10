@@ -24,15 +24,6 @@ struct SaverFeature: Feature {
     }
 }
 
-/// Loads with or without Saver and records what it saw.
-struct SaverUser: Feature {
-    @Constant var log: Log
-    @OptionalNeed(Saver.self) var saver
-    @MainActor func run(_ context: FeatureContext) async throws {
-        log.events.append("user saw \(saver.map(String.init) ?? "nothing")")
-    }
-}
-
 @MainActor
 final class PluginKernelTests: XCTestCase {
     // MARK: Plugins in the tree
@@ -106,60 +97,6 @@ final class PluginKernelTests: XCTestCase {
         ]
         XCTAssertEqual(tree.pluginPlacements, [PluginPlacement(plugin: alpha, realm: "top/inner", isEnabled: true, isActive: true)])
         XCTAssertEqual(log.events, [])
-    }
-
-    // MARK: Optional needs
-
-    func testAnOptionalNeedLoadsWithoutAProviderAndReloadsAsOneComesAndGoes() async throws {
-        let log = Log(), runtime = FeatureRuntime()
-        runtime.sleep = ManualWait().sleep
-        try runtime.set { FeatureNode("user") { SaverUser(log: log) } }
-        await runtime.settled()
-        XCTAssertEqual(log.events, ["user saw nothing"])
-        let edge = try XCTUnwrap(runtime.graph.edges.first)
-        XCTAssertEqual(edge.kind, .optional)
-        XCTAssertNil(edge.provider)
-        XCTAssertTrue(edge.isSatisfied)
-
-        try runtime.set {
-            FeatureNode("saver") { SaverFeature(value: 7, log: log) }
-            FeatureNode("user") { SaverUser(log: log) }
-        }
-        await runtime.settled()
-        XCTAssertEqual(log.events, ["user saw nothing", "user saw 7"])
-        XCTAssertEqual(runtime.graph.edges.first?.provider, "saver")
-        XCTAssertEqual(runtime.dependents(of: "saver"), ["user"])
-
-        try runtime.set { FeatureNode("user") { SaverUser(log: log) } }
-        await runtime.settled()
-        XCTAssertEqual(log.events, ["user saw nothing", "user saw 7", "user saw nothing"])
-    }
-
-    func testAnOptionalNeedWaitsForAProviderTheTreeNamesUnlessItFailed() async throws {
-        let log = Log(), runtime = FeatureRuntime()
-        // Its bound never passes here, so the outcome does not depend on how busy the machine is.
-        runtime.sleep = ManualWait().sleep
-        try runtime.set {
-            FeatureNode("saver") { SaverFeature(value: 3, loadGate: "saver", log: log) }
-            FeatureNode("user") { SaverUser(log: log) }
-        }
-        try await until("the user to wait") {
-            if case .pending(let reason) = runtime.status("user")?.phase { return reason.contains("Saver") }
-            return false
-        }
-        XCTAssertTrue(log.events.isEmpty)
-        log.open("saver")
-        await runtime.settled()
-        XCTAssertEqual(log.events, ["user saw 3"])
-
-        let failing = FeatureRuntime()
-        try failing.set {
-            FeatureNode("saver") { SaverFeature(fails: true, log: log) }
-            FeatureNode("user") { SaverUser(log: log) }
-        }
-        await failing.settled()
-        XCTAssertEqual(failing.status("user")?.isActive, true)
-        XCTAssertEqual(log.events.last, "user saw nothing")
     }
 
     // MARK: Mounted subtrees

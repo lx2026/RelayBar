@@ -61,28 +61,6 @@ public struct Need<K: ServiceKey>: Equatable, AnyNeed {
     func fill(_ value: Any) { box.value = (value as! K.Value) }
 }
 
-protocol AnyOptionalNeed {
-    var key: ObjectIdentifier { get }
-    var name: String { get }
-    func fill(_ value: Any?)
-}
-
-/// A service a feature uses when it is there and does without when it is not. The feature loads either way, but while
-/// the tree names a provider in its realm it waits for that provider, and it loads again whenever the provider is added
-/// to the tree, removed from it or replaces its value. The edge is on the map like a need's.
-@propertyWrapper
-public struct OptionalNeed<K: ServiceKey>: Equatable, AnyOptionalNeed {
-    private final class Box { var value: K.Value? }
-    private let box = Box()
-    public init(_ key: K.Type) {}
-    /// Nil when nothing offered the service as the feature loaded.
-    public var wrappedValue: K.Value? { box.value }
-    public static func == (lhs: OptionalNeed, rhs: OptionalNeed) -> Bool { true }
-    var key: ObjectIdentifier { ObjectIdentifier(K.self) }
-    var name: String { K.name }
-    func fill(_ value: Any?) { box.value = value.map { $0 as! K.Value } }
-}
-
 /// A place a running feature can fill and empty at any time. Dependents load and unload to follow it.
 public final class Slot<Value> {
     let key: ObjectIdentifier

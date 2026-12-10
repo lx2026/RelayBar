@@ -22,8 +22,6 @@ public struct FeatureGraph: Equatable, Sendable {
         public let needs: [String]
         /// Names of the services it may offer, in declaration order.
         public let offers: [String]
-        /// Names of the services it uses when they are there.
-        public let optionalNeeds: [String]
         /// Names of the contribution keys it gives entries to.
         public let contributes: [String]
         /// Names of the contribution keys it collects.
@@ -38,7 +36,7 @@ public struct FeatureGraph: Equatable, Sendable {
         /// Describes a node directly, for previews and fixtures.
         public init(id: String, name: String, parent: String?, container: String?, isContainer: Bool,
                     phase: FeaturePhase, generation: UInt64, needs: [String], offers: [String],
-                    optionalNeeds: [String] = [], contributes: [String] = [], collects: [String] = [],
+                    contributes: [String] = [], collects: [String] = [],
                     plugin: String? = nil, fallbackOf: String? = nil, refusal: Refusal? = nil) {
             self.id = id
             self.name = name
@@ -49,7 +47,6 @@ public struct FeatureGraph: Equatable, Sendable {
             self.generation = generation
             self.needs = needs
             self.offers = offers
-            self.optionalNeeds = optionalNeeds
             self.contributes = contributes
             self.collects = collects
             self.plugin = plugin
@@ -86,8 +83,6 @@ public struct FeatureGraph: Equatable, Sendable {
         public enum Kind: Equatable, Sendable {
             /// The consumer cannot load without the provider.
             case need
-            /// The consumer loads either way and reloads when the provider comes or goes.
-            case optional
             /// The provider gives entries to a key the consumer collects.
             case contribution
         }
@@ -96,7 +91,7 @@ public struct FeatureGraph: Equatable, Sendable {
         public let provider: String?
         public let consumer: String
         /// True when the consumer currently holds, or could now get, a live value; for a contribution, when the
-        /// contributor has a live entry; for an optional need, also when nothing is named to provide it.
+        /// contributor has a live entry.
         public let isSatisfied: Bool
         public let kind: Kind
         public var id: String { "\(provider ?? "-")>\(consumer):\(service)" }
@@ -113,7 +108,7 @@ public struct FeatureGraph: Equatable, Sendable {
 
     /// Every wanted feature, in tree order.
     public let nodes: [Node]
-    /// Every need, ordered by consumer in tree order and then by declaration: required, optional, then collected.
+    /// Every need, ordered by consumer in tree order and then by declaration: needed, then collected.
     public let edges: [Edge]
     /// Each place the tree declares a plugin, on or off, in tree order.
     public let placements: [PluginPlacement]
@@ -152,17 +147,12 @@ extension FeatureGraph {
                               isContainer: plan.node.isRealm,
                               phase: fiber?.phase ?? .pending("Not loaded yet"), generation: fiber?.generation ?? 0,
                               needs: plan.needs.map(\.name), offers: plan.offers.map(\.name),
-                              optionalNeeds: plan.optionals.map(\.name), contributes: plan.contributes.map(\.name),
+                              contributes: plan.contributes.map(\.name),
                               collects: plan.collects.map(\.name), plugin: plan.plugin, fallbackOf: plan.fallbackOf,
                               refusal: fiber.flatMap { Self.refusal($0, plans: plans) }))
             for need in plan.needs {
                 edges.append(Edge(service: need.name, provider: providers[need.slot], consumer: id,
                                   isSatisfied: table[need.slot]?.live == true))
-            }
-            for need in plan.optionals {
-                let provider = providers[need.slot]
-                edges.append(Edge(service: need.name, provider: provider, consumer: id,
-                                  isSatisfied: provider == nil || table[need.slot]?.live == true, kind: .optional))
             }
             for collect in plan.collects {
                 for provider in Self.feeding(collect, plans: plans, contributors: contributors) {
@@ -192,7 +182,7 @@ extension FeatureGraph {
     }
 
     /// Every wanted feature that would unload if `id` were removed: its descendants and the consumers
-    /// of anything it offers, required or optional, transitively, in tree order and without `id` itself; then the
+    /// of anything it offers, transitively, in tree order and without `id` itself; then the
     /// collectors that would lose an entry one of them gave. A collector stays loaded, so nothing is followed past it.
     static func dependents(of id: String, order: [String], plans: [String: FeatureRuntime.Plan],
                            providers: [FeatureRuntime.SlotID: String], collectors: Bool = false,
@@ -207,7 +197,7 @@ extension FeatureGraph {
             for other in order where !removed.contains(other) {
                 guard let plan = plans[other] else { continue }
                 let orphaned = plan.parent.map { removed.contains($0) } ?? false
-                let starved = (plan.needs + plan.optionals).contains { need in
+                let starved = plan.needs.contains { need in
                     providers[need.slot].map { removed.contains($0) } ?? false
                 }
                 let rereads = !keys.isEmpty && plan.realm == removedPlan.realm && !keys.isDisjoint(with: plan.declared)

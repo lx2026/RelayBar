@@ -56,7 +56,7 @@ extension PluginComposer {
     }
 
     /// The features a switch of the plugin's global choice unloads beyond its own: its fallback's, everything that
-    /// depends on what it removes, needs it optionally or collects what it contributes, and what depends on those. A
+    /// depends on what it removes or collects what it contributes, and what depends on those. A
     /// host whose own choice wins is left out.
     func alsoUnloads(with plugin: PluginDescriptor) -> [String] {
         let removed = members(of: plugin).filter { followsGlobalChoice(plugin, $0) }

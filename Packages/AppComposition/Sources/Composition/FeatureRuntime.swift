@@ -76,7 +76,6 @@ public final class FeatureRuntime: ObservableObject {
         /// The realm the node sits in; nil outside every realm.
         var realm: String?
         var needs: [Requirement] = []
-        var optionals: [Requirement] = []
         var offers: [Requirement] = []
         var contributes: [Requirement] = []
         var collects: [Requirement] = []
@@ -105,9 +104,6 @@ public final class FeatureRuntime: ObservableObject {
         }
     }
 
-    /// What an optional need was loaded against: the provider the tree named and the binding it had then.
-    struct OptionalDependency { let slot: SlotID; let provider: String?; let binding: Binding? }
-
     struct Failure {
         let template: any Feature
         let against: [ObjectIdentifier?]
@@ -131,7 +127,6 @@ public final class FeatureRuntime: ObservableObject {
         var loaded: Plan?
         var context: FeatureContext?
         var deps: [Binding] = []
-        var optionals: [OptionalDependency] = []
         var offered: [ObjectIdentifier: Binding] = [:]
         var contributed: [Entry] = []
         var task: Task<Void, Never>?
@@ -142,8 +137,6 @@ public final class FeatureRuntime: ObservableObject {
         var refusal: Refusal?
         /// The mounted subtree the feature belongs to, as its plan last said.
         var mount: String?
-        /// Set while a load waits for an optional need's provider: which wait, and whether it is over.
-        var wait: (token: UUID, over: Bool)?
         /// The values each `@Declared` key had in its realm when it loaded.
         var declared: [ObjectIdentifier: [AnyHashable]] = [:]
         init(id: String) { self.id = id }
@@ -179,11 +172,6 @@ public final class FeatureRuntime: ObservableObject {
 
     /// How long one feature's load cancellation or cleanup may take before it is reported as stuck.
     public var deadline: Duration
-    /// How long a feature with an optional need waits for the provider the tree names before it loads without it. It
-    /// loads again with the value once the provider offers it; a failed or stuck provider is not waited for at all.
-    public var optionalWait: Duration = .seconds(2)
-    /// How the runtime waits out `optionalWait`. Tests replace it so no outcome depends on how busy the machine is.
-    public var sleep: @Sendable (Duration) async -> Void = { try? await Task.sleep(for: $0) }
     @Published public private(set) var statuses: [FeatureStatus] = []
     /// The wanted tree with each feature's phase and its needs, refreshed with `statuses`.
     @Published public private(set) var graph = FeatureGraph(nodes: [], edges: [])
@@ -301,7 +289,6 @@ public final class FeatureRuntime: ObservableObject {
             }
             var plan = base
             plan.needs = children.compactMap { ($0 as? AnyNeed).map { requirement($0.key, $0.name) } }
-            plan.optionals = children.compactMap { ($0 as? AnyOptionalNeed).map { requirement($0.key, $0.name) } }
             plan.offers = children.compactMap { ($0 as? AnyOffer).map { requirement($0.key, $0.name) } }
             plan.contributes = children.compactMap { child -> Requirement? in
                 guard let contribute = child as? AnyContribute else { return nil }
@@ -925,12 +912,6 @@ public final class FeatureRuntime: ObservableObject {
         if let parent = plan.parent, fibers[parent]?.phase != .active { return true }
         // What it read of its realm's declarations changed: a person switched a plugin there.
         for (key, values) in fiber.declared where placements.declaredValues(key, in: loaded.realm) != values { return true }
-        // An optional need is stale when the tree names another provider, or a value appeared, went or was replaced.
-        for optional in fiber.optionals {
-            if providers[optional.slot] != optional.provider { return true }
-            let current = table[optional.slot].flatMap { $0.live ? $0 : nil }
-            if current !== optional.binding { return true }
-        }
         return fiber.deps.contains { !$0.live }
     }
 
@@ -970,9 +951,9 @@ public final class FeatureRuntime: ObservableObject {
         return against(plan) != failure.against
     }
 
-    /// The bindings a feature's needs, required and optional, would get now; what a failure is compared against.
+    /// The bindings a feature's needs would get now; what a failure is compared against.
     private func against(_ plan: Plan) -> [ObjectIdentifier?] {
-        (plan.needs + plan.optionals).map { table[$0.slot].map { ObjectIdentifier($0) } }
+        plan.needs.map { table[$0.slot].map { ObjectIdentifier($0) } }
     }
 
     private func load(_ fiber: Fiber, _ plan: Plan) {
@@ -989,26 +970,11 @@ public final class FeatureRuntime: ObservableObject {
             }
             deps[need.key] = binding
         }
-        var optionals: [ObjectIdentifier: OptionalDependency] = [:]
-        for need in plan.optionals {
-            let provider = providers[need.slot]
-            let binding = table[need.slot].flatMap { $0.live ? $0 : nil }
-            // Wait for a provider the tree names, so the feature does not load once without it and again with it; but
-            // not for one that failed or is stuck, and never longer than `optionalWait`. A provider that offers later
-            // reloads the feature with its value.
-            if binding == nil, let provider, provider != fiber.id, waitsFor(provider, fiber) {
-                fiber.phase = .pending("Waits for \(need.name) from \(provider)")
-                return
-            }
-            optionals[need.key] = OptionalDependency(slot: need.slot, provider: provider, binding: binding)
-        }
-        fiber.wait = nil
         fiber.refusal = nil
         let feature = plan.node.make()
         fiber.generation += 1
         let children = Mirror(reflecting: feature).children.map(\.value)
         for case let need as AnyNeed in children { deps[need.key].map { need.fill($0.value) } }
-        for case let need as AnyOptionalNeed in children { need.fill(optionals[need.key]?.binding?.value) }
         var declared: [ObjectIdentifier: [AnyHashable]] = [:]
         for case let reader as AnyDeclared in children {
             let values = placements.declaredValues(reader.key, in: plan.realm)
@@ -1027,34 +993,13 @@ public final class FeatureRuntime: ObservableObject {
         }
         let context = FeatureContext(id: plan.id, generation: fiber.generation)
         fiber.loaded = plan; fiber.context = context
-        fiber.deps = Array(deps.values) + optionals.values.compactMap(\.binding)
-        fiber.optionals = Array(optionals.values)
+        fiber.deps = Array(deps.values)
         fiber.offered = [:]; fiber.contributed = []; fiber.cancelled = false; fiber.phase = .loading
         fiber.task = Task { @MainActor in
             var failure: String?
             do { try await feature.run(context) } catch { failure = error.localizedDescription }
             self.landed(fiber, plan: plan, failure: failure)
         }
-    }
-
-    /// Whether a load still waits for an optional need's provider: one that is neither failed nor stuck, until
-    /// `optionalWait` has passed, as `sleep` measures it, since this load began waiting.
-    private func waitsFor(_ provider: String, _ fiber: Fiber) -> Bool {
-        switch fibers[provider]?.phase {
-        case .failed?, .stuck?: return false
-        default: break
-        }
-        if let wait = fiber.wait { return !wait.over }
-        let token = UUID()
-        fiber.wait = (token, false)
-        let limit = optionalWait, sleep = sleep
-        Task { @MainActor [weak self, weak fiber] in
-            await sleep(limit)
-            guard let fiber, fiber.wait?.token == token else { return }
-            fiber.wait = (token, true)
-            self?.schedule()
-        }
-        return true
     }
 
     private func landed(_ fiber: Fiber, plan: Plan, failure: String?) {
@@ -1101,7 +1046,7 @@ public final class FeatureRuntime: ObservableObject {
     }
 
     private func settle(_ fiber: Fiber, _ rest: FeaturePhase) {
-        fiber.context = nil; fiber.loaded = nil; fiber.deps = []; fiber.optionals = []; fiber.offered = [:]
+        fiber.context = nil; fiber.loaded = nil; fiber.deps = []; fiber.offered = [:]
         fiber.declared = [:]
         fiber.contributed = []
         fiber.task = nil; fiber.cancelled = false
@@ -1118,7 +1063,7 @@ public final class FeatureRuntime: ObservableObject {
                 return
             }
             guard let fiber = fibers[id], case .pending = fiber.phase, let plan = plans[id] else { return }
-            for need in plan.needs + plan.optionals where table[need.slot]?.live != true {
+            for need in plan.needs where table[need.slot]?.live != true {
                 if let provider = providers[need.slot] { walk(provider, path: path + [id]) }
             }
         }
