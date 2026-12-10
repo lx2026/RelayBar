@@ -231,4 +231,3 @@ final class ContractAdapterTests: XCTestCase {
     XCTAssertEqual(host.asked.map(\.title), ["Remove this saved host?", "Remove this saved host?", "Replace exported files?"])
   }
 }
-

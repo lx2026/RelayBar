@@ -4137,3 +4137,10 @@ Build 45's interface check exited 1 (167 passed, 9 failed, 14 skipped of 190); t
 - **Net Swift against `5184d245`.** Production −1,216, tests −2,470.
 - **Tests.** Shared 279, RelayBar 1,080 and mobile 202 (plus its XCTest cases) passed with warnings as errors; parity has 0 rows to fix; the golden answers are unchanged.
 - **Kept.** The Plugins window's legend still lists Refused, though no feature reaches it now. No app was built for release, installed or launched.
+
+## Smaller layers (branch `chore/smaller-layers`, from `e0c57b23`)
+
+- **What.** The Plugins screens lose their drawing recorder, the unreachable Refused state (legend and mark) and two duplicate state enums; the screen-effect refusal reporter and its exit check go (a refusal is recorded and logged); the reader's six remote contracts become one (`RemoteFilesServing`, one service key); test-only queries go (`ViewerSessions`, `unmetNeeds`, `plugins(declaring:)`, `isOnMap`, `isExporting`).
+- **Net Swift against `e0c57b23`.** Production −290, tests −286. The −1,500 target was not reached: what is left in the named layers is behaviour with real users.
+- **Seen by a person.** The Plugins legend no longer lists Refused; nothing else.
+- **Tests.** Shared 277, RelayBar 1,077, mobile 199 plus 14 XCTest cases passed with warnings as errors; parity has 0 rows to fix. No app was built for release, installed or launched.
