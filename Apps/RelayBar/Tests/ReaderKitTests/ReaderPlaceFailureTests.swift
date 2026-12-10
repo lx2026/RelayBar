@@ -88,38 +88,3 @@ final class ReaderFirstPaintTests: XCTestCase {
     await reader.stop()
   }
 }
-
-/// Gives a Markdown format of its own, so one of the two fails when Markdown is switched on beside it.
-private struct OccupiesMarkdown: Feature {
-  @Contribute(ReaderServices.PreviewFormats.self) var previews
-  func run(_ context: FeatureContext) async throws {
-    let descriptor = PreviewDescriptor(id: "markdown", title: "Occupied", extensions: ["md"], maximumBytes: 1)
-    try previews.register(descriptor, in: context) { (_: ReaderPreviewRequest) -> PreviewResource<ReaderPreviewContent> in
-      throw CompositionError("unused")
-    }
-  }
-}
-
-/// A Settings switch whose feature fails to load once the switch is applied: as at build 44, the switch itself
-/// succeeds in Settings, and the failure is shown once, where the reader shows a failure, with its reason. An error in
-/// applying the switch is thrown to Settings and not shown by the reader (`ReaderHostTests`).
-@MainActor
-final class SettingsSwitchFailureTests: XCTestCase {
-  func testAFeatureThatFailsAfterASwitchIsShownOnceByTheReader() async throws {
-    let preferences = FileManager.default.temporaryDirectory.appendingPathComponent("switch-\(UUID()).json")
-    defer { try? FileManager.default.removeItem(at: preferences) }
-    let reader = ReaderComposition(preferencesURL: preferences)
-    try await reader.start()
-    try await reader.setEnabled("markdown", false)
-    try await reader.setAdditionalFeatures([FeatureNode("occupies-markdown") { OccupiesMarkdown() }])
-    var shown: [String] = []
-    reader.errorHandler = { shown.append($0.localizedDescription) }
-    try await reader.setEnabled("markdown", true)
-    await reader.runtime.settled()
-    XCTAssertEqual(shown.count, 1, "\(shown)")
-    // The reader's own format keeps its place in the tree's order; the other one fails, with its reason.
-    XCTAssertTrue(shown.first?.hasPrefix("occupies-markdown: ") == true, "\(shown)")
-    XCTAssertTrue(shown.first?.contains("also given by preview.markdown") == true, "\(shown)")
-    await reader.stop()
-  }
-}

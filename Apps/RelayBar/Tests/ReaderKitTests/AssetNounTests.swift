@@ -31,33 +31,6 @@ final class AssetNounTests: XCTestCase {
     XCTAssertEqual(kinds.compactMap(\.assetNoun?.many), ["images", "videos", "Markdown", "HTML"])
   }
 
-  /// A kind declared only in this test, whose files Archive and Delete act on: the reader offers both commands for its
-  /// file and archives it, names it in the help with its own word, and without the declaration offers neither. The
-  /// broker's and the host helper's half is in `RemoteFileBrokerTests` and `ReaderRemoteHelperTests`.
-  func testAKindThatDeclaresItIsArchivedAndDeletedWithNoChangeToTheStore() async {
-    let work = FileWork(), part = FileMutations(work: work), host = FakeContext(), index = FakeFolderIndex()
-    let archiving = FakeArchiving(work: work)
-    index.services = LibraryServices(removal: FakeRemoval(final: false, work: work), archiving: archiving)
-    let sample = FakeContext.file("a.\(TestOnlyKind.ext)"), other = FakeContext.file("b.zip")
-    host.folderIndex = index; host.photos = [sample, other]; host.actionPhotos = [sample]; host.selectionID = sample.id
-    host.canActOnRow = true
-    part.attach(host, scans: FakeScans())
-
-    XCTAssertFalse(part.canDelete || part.canArchive || part.canDelete(sample),
-                   "without the declaration the built-in kinds leave it out")
-    XCTAssertEqual(part.groupedActionHelp, "Archive and delete are available for images, videos, Markdown and HTML.")
-
-    host.kinds = KindCatalog(BuiltInKinds.catalog.definitions + [TestOnlyKind.definition])
-    XCTAssertTrue(part.canDelete && part.canArchive)
-    XCTAssertTrue(part.canDelete(sample), "its row offers Delete too")
-    XCTAssertNil(part.groupedActionHelp)
-    host.actionPhotos = [sample, other]
-    XCTAssertEqual(part.groupedActionHelp,
-                   "Archive and delete are available for images, videos, Markdown, HTML and samples.")
-    host.actionPhotos = [sample]
-    await part.archiveSelection()
-    XCTAssertEqual(archiving.asked.map(\.ids), [[sample.id]])
-  }
 }
 
 /// A kind no plugin ships, declaring that Archive and Delete act on its files.

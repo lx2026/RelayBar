@@ -8,11 +8,11 @@ import RemoteHostContracts
 
 /// The Subfolders scans, on this Mac and on a host: the whole-library scan and its index, keeping it current as files
 /// change, the Subfolders settings, the generation that ends a superseded read, and the folders' baselines and
-/// opened times behind the changed marks. What it needs of the window it asks through `LibraryScansContext`, and
+/// opened times behind the changed marks. What it needs of the window it asks of the store, and
 /// what a scan found it reports there: the window's files are the window's to change. A call that arrives after the
 /// window has gone does nothing.
 @MainActor public final class LibraryScans: ObservableObject {
-  private weak var context: (any LibraryScansContext)?
+  private weak var context: LibraryStore?
   /// The file operations' busy state: a scan does not start while one runs.
   private let work: FileWork
   init(localIncludesSubfolders: Bool, work: FileWork) { self.localIncludesSubfolders = localIncludesSubfolders; self.work = work }
@@ -41,10 +41,10 @@ import RemoteHostContracts
   /// A folder's own listing replaced its files; no scan's batch needs to replace them.
   func folderListed(_ folder: String) { staleScanFolders.remove(folder); looseFolders.remove(folder) }
   /// The walk of the whole library, where the library has one: Subfolders, search and Quick Open read its index.
-  private var libraryWalk: (any LibraryWalking)? { context?.folderIndex?.services.libraryWalk }
+  private var libraryWalk: LocalLibraryWalk? { context?.folderIndex?.services.libraryWalk }
   /// The walk below the folder on show, where the library has one: Subfolders lists what it finds, and is this
   /// window's own setting rather than the saved one.
-  private var folderWalk: (any FolderWalking)? { context?.folderIndex?.services.folderWalk }
+  private var folderWalk: HostFolderWalk? { context?.folderIndex?.services.folderWalk }
 
   /// The saved Subfolders setting changed in Settings.
   func applyLocalIncludesSubfolders(_ value: Bool) {
@@ -76,7 +76,7 @@ import RemoteHostContracts
   func joinRemoteRead() async { _ = try? await remoteTask?.value }
   /// Waits for the Subfolders scan on a host to end, as the window closes.
   func joinRemoteScan() async { await remoteScanTask?.value }
-  func attach(_ context: any LibraryScansContext) { self.context = context }
+  func attach(_ context: LibraryStore) { self.context = context }
   /// A search is active, as the search says when it starts or ends: it needs the whole library, whatever Subfolders
   /// shows.
   private var searchNeedsLibrary = false
@@ -264,7 +264,7 @@ import RemoteHostContracts
     startLocalScan(walk, starts: [folder])
   }
 
-  private func startWholeScan(_ walk: any LibraryWalking) {
+  private func startWholeScan(_ walk: LocalLibraryWalk) {
     guard let host = context else { return }
     let rootID = walk.rootID
     // The new scan lists everything again.
@@ -280,7 +280,7 @@ import RemoteHostContracts
     startLocalScan(walk, starts: reachable ? [""] : ["", folder])
   }
 
-  private func startLocalScan(_ walk: any LibraryWalking, starts: [String]) {
+  private func startLocalScan(_ walk: LocalLibraryWalk, starts: [String]) {
     endLocalScan(nil)
     let libraryRoot = walk.root, rootID = walk.rootID
     let authorized: URL
@@ -384,7 +384,7 @@ import RemoteHostContracts
     refreshScanFolders()
   }
 
-  private func failLocalScan(_ error: Error, walk: any LibraryWalking) {
+  private func failLocalScan(_ error: Error, walk: LocalLibraryWalk) {
     let rootID = walk.rootID
     localScanTask = nil; localScanInbox = nil; localScanToken = UUID()
     isScanningSubfolders = false
@@ -622,69 +622,3 @@ struct ScannedFiles {
   /// The batch skipped no folder and no package, so what the views show is only added to.
   let scopeStable: Bool
 }
-
-/// What `LibraryScans` needs of the window: the library's folder index (whose walks the scans run) and which folder
-/// is on show, the catalog's change records, to save the Subfolders setting; and where it reports what a scan found,
-/// for the window to change its own files, keep the selection valid, or mark a library it could not read unavailable.
-@MainActor protocol LibraryScansContext: AnyObject {
-  var isClosing: Bool { get }
-  var presentation: EffectScope { get }
-  var folderIndex: (any FolderIndex)? { get }
-  /// The folder on show, in the index's form of path.
-  var folderOnShow: String { get }
-  var activeRootID: UUID? { get }
-  var rootUnavailable: Bool { get }
-  var selectedFolderPath: String { get }
-  var viewMode: ReaderViewMode { get }
-  var filter: PhotoFilter { get }
-  var selectionID: PhotoItem.ID? { get }
-  var photos: [PhotoItem] { get }
-  /// The baselines and opened times behind the changed marks.
-  var changeRecords: (any ChangeRecords)? { get }
-  /// Saves the Subfolders setting the walk of the whole library follows.
-  func saveIncludesSubfolders(_ value: Bool) async throws
-  func scopeChanged()
-  /// A walk below the folder on show listed these files: they are the library's files now.
-  func scanListed(_ files: [PhotoItem])
-  /// Subfolders was turned off for a walk below the folder on show: only the folder on show's files stay.
-  func subfoldersTurnedOff()
-  /// A walk of the whole library found these files.
-  func scanFound(_ found: ScannedFiles)
-  /// A batch skipped folders or packages and added no file: what the views show changed all the same.
-  func scanSkippedFolders()
-  /// The whole-library walk built the library's folder tree.
-  func scanBuiltTree(_ tree: FolderNode)
-  func ensureValidSelection(reload: Bool)
-  /// The walk could not read the library at `url`: true when the window marked it unavailable.
-  func libraryUnreadable(rootID: UUID, at url: URL) -> Bool
-  func showError(_ message: String)
-}
-
-/// What a transfer needs of the scans: whether the folder on show is being read.
-@MainActor protocol ScanActivity: AnyObject {
-  var isScanning: Bool { get }
-}
-
-/// What a file operation needs of the scans: it waits for the read on show, ends a running Subfolders scan before it
-/// changes files and starts it again after, and keeps or drops the opened times of the files it moves.
-@MainActor protocol ScanControl: ScanActivity {
-  func endScanForFileChange() -> Bool
-  func scanIfNeeded(force: Bool)
-  func cancelRemoteScan()
-  func holdOpened(_ targets: [PhotoItem])
-  func forgetOpened(_ deleted: [PhotoItem])
-}
-
-/// What a search needs of the scans: the whole-library scan, its index and how far it got, and the Subfolders scan
-/// on a host that grows what a search covers.
-@MainActor protocol SearchScans: AnyObject {
-  var libraryScan: LibraryScanStatus { get }
-  var scanIndex: LibraryScanIndex { get }
-  var isScanningSubfolders: Bool { get }
-  var finishedLibraryScans: AnyPublisher<Void, Never> { get }
-  func requestLibraryScan()
-  /// A search started or ended: while one is active the scans keep the whole library.
-  func searchActivityChanged(_ isActive: Bool)
-}
-
-extension LibraryScans: ScanControl, SearchScans {}

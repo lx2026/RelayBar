@@ -30,14 +30,13 @@ extension ReaderComposition {
   }
 }
 
-extension ReaderFileFeatures: TrashUndo {
+extension ReaderFileFeatures {
   func restoreLast() async throws -> TrashRestoreResult? {
     guard let trash else { return nil }
     return try await trash.restoreLast()
   }
 }
 
-extension ReaderFavoritesFeature: ChangeRecords {}
 
 // MARK: This Mac
 
@@ -133,7 +132,7 @@ extension ReaderFavoritesFeature: ChangeRecords {}
   }
 }
 
-@MainActor private final class LocalLibraryWalk: LibraryWalking {
+@MainActor final class LocalLibraryWalk {
   private weak var previews: ReaderComposition?
   let root: URL, rootID: UUID
   init(_ previews: ReaderComposition, root: URL, rootID: UUID) { self.previews = previews; self.root = root; self.rootID = rootID }
@@ -163,7 +162,7 @@ extension ReaderFavoritesFeature: ChangeRecords {}
   var providerKey: String { "local" }
   func provider(listed: FileListSearch) -> any LibrarySearchProvider { listed }
   func textSources() -> SearchSources { previews?.searchSources(remote: false, reviewLibrary: false) ?? SearchSources() }
-  var names: (any LibraryNames)? { nil }
+  var names: HostLibraryNames? { nil }
 }
 
 // MARK: A host
@@ -215,7 +214,7 @@ extension ReaderFavoritesFeature: ChangeRecords {}
   func cancel() { previews?.files.remoteArchive?.cancel() }
 }
 
-@MainActor private final class HostCopying: FolderCopying {
+@MainActor final class HostCopying {
   private weak var previews: ReaderComposition?
   private let source: HostSource
   init(_ previews: ReaderComposition, source: HostSource) { self.previews = previews; self.source = source }
@@ -273,7 +272,7 @@ extension ReaderFavoritesFeature: ChangeRecords {}
   }
 }
 
-@MainActor private final class HostFolderWalk: FolderWalking {
+@MainActor final class HostFolderWalk {
   private weak var previews: ReaderComposition?
   private weak var index: RemoteFolderIndex?
   init(_ previews: ReaderComposition, index: RemoteFolderIndex) { self.previews = previews; self.index = index }
@@ -298,13 +297,13 @@ extension ReaderFavoritesFeature: ChangeRecords {}
   func textSources() -> SearchSources {
     previews?.searchSources(remote: true, reviewLibrary: index?.reviewLibrary != nil) ?? SearchSources()
   }
-  var names: (any LibraryNames)? {
+  var names: HostLibraryNames? {
     guard let library = index?.reviewLibrary, let previews, previews.remoteLibrary.feature != nil else { return nil }
     return HostLibraryNames(previews, library: library)
   }
 }
 
-@MainActor private final class HostLibraryNames: LibraryNames {
+@MainActor final class HostLibraryNames {
   private weak var previews: ReaderComposition?
   private let library: RemoteReviewLibrary
   init(_ previews: ReaderComposition, library: RemoteReviewLibrary) { self.previews = previews; self.library = library }

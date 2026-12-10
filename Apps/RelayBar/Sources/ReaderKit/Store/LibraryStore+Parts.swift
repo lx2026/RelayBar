@@ -3,8 +3,8 @@ import Foundation
 import ReaderCore
 import RemoteHostContracts
 
-/// How the store holds its parts: each is told of the store through the narrow context it states, and reports there
-/// what happened to state the store owns; the store changes that state. The parts' links to one another run one way:
+/// How the store holds its parts: each holds the store weakly, asks it what it needs and reports there what happened
+/// to state the store owns; the store changes that state. The parts' links to one another run one way:
 /// `FileMutations` → `LibraryScans`; `Transfers` → `LibraryScans`; an export running is in the shared `FileWork`;
 /// `LibrarySearchState` → `FileMutations` (what a Delete hides) and `LibraryScans`; all four hold `FileWork`.
 /// The store passes none of their change notices on: a view observes each part it reads (`observingParts`).
@@ -17,12 +17,12 @@ extension LibraryStore {
   }
 }
 
-extension LibraryStore: TransfersContext {
+extension LibraryStore {
   func folderRelisted(_ path: String, _ result: ScanResult) { installDirectory(path, result) }
 }
-extension LibraryStore: FileMutationsContext {
+extension LibraryStore {
   var kinds: KindCatalog { previews.kinds }
-  var trashUndo: (any TrashUndo)? { previews.files }
+  var trashUndo: ReaderFileFeatures? { previews.files }
   func removalShown(shownBefore: [String], current: String?) { reconcileRemoval(oldOrder: shownBefore, oldCurrent: current) }
   /// Folders on this Mac changed: they are listed again from disk.
   func foldersChanged(_ folders: Set<String>, rescan: Bool) async {
@@ -59,8 +59,8 @@ extension LibraryStore: FileMutationsContext {
   }
   func showError(_ message: String) { errorMessage = message }
 }
-extension LibraryStore: LibraryScansContext {
-  var changeRecords: (any ChangeRecords)? { previews.library.favorites }
+extension LibraryStore {
+  var changeRecords: ReaderFavoritesFeature? { previews.library.favorites }
   func saveIncludesSubfolders(_ value: Bool) async throws {
     try await previews.updatePreferences { $0.localIncludesSubfolders = value }
   }
@@ -89,7 +89,7 @@ extension LibraryStore: LibraryScansContext {
   func scanSkippedFolders() { scopeChanged(); searchState.filesChanged() }
   func scanBuiltTree(_ tree: FolderNode) { rootFolder = tree }
 }
-extension LibraryStore: LibrarySearchContext {
+extension LibraryStore {
   /// The search's results changed: the list the views show is built again when next asked for.
   func searchResultsChanged() { visibleCache = nil }
   var searchReadPriority: SearchReadPriority { previews.searchReadPriority }

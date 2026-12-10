@@ -9,19 +9,19 @@ import RemoteHostContracts
 
 /// Move to Trash, Delete with its wait and Undo, Archive and Restore, and Undo of the last Trash: the progress strip
 /// of the operation on show and its failures. It holds the busy state every other command waits on (`FileWork`) while
-/// an operation runs. What it needs of the window it asks through `FileMutationsContext`, and what an operation
+/// an operation runs. What it needs of the window it asks of the store, and what an operation
 /// removed it reports there; it writes no state of the window's. A call that arrives after the window has gone does
 /// nothing.
 @MainActor public final class FileMutations: ObservableObject {
-  private weak var context: (any FileMutationsContext)?
+  private weak var context: LibraryStore?
   /// The busy state shared with the copies.
   private let work: FileWork
-  private weak var scanState: (any ScanControl)?
+  private weak var scanState: LibraryScans?
   init(work: FileWork) { self.work = work }
   /// `exports`: an operation waits for an export to end. `scans`: an operation waits for the read on show, ends a
   /// running Subfolders scan before it changes files and starts it again after, and keeps or drops the opened times
   /// of the files it moves.
-  func attach(_ context: any FileMutationsContext, scans: any ScanControl) {
+  func attach(_ context: LibraryStore, scans: LibraryScans) {
     self.context = context; scanState = scans
   }
   private var isExporting: Bool { work.isExporting }
@@ -341,58 +341,4 @@ struct RemovedFiles {
   var keepsArchived = false
   /// Move to Trash on this Mac: the folder tree is built again from the files that stay.
   var rebuildsTree = false
-}
-
-/// What `FileMutations` needs of the window: whether it may act and on which files, the library's folder index (whose
-/// services do the work), the catalog of kinds, this Mac's Trash; and where it reports what an operation did, for the
-/// window to change its own state: what left, that the selection should move on, the folders to list again, a file
-/// that came back, playback to stop, a notice or an error.
-@MainActor protocol FileMutationsContext: AnyObject {
-  var isClosing: Bool { get }
-  var presentation: EffectScope { get }
-  /// The catalog of kinds the place's plugins declare.
-  var kinds: KindCatalog { get }
-  /// This Mac's Trash and its Undo.
-  var trashUndo: (any TrashUndo)? { get }
-  var notice: ReaderNotice? { get }
-  var showsOpenChooser: Bool { get }
-  var rootUnavailable: Bool { get }
-  var selectionMissing: Bool { get }
-  var canActOnRow: Bool { get }
-  var folderIndex: (any FolderIndex)? { get }
-  /// The library can be acted on: while it is offered (RelayBar's session for a host's).
-  var libraryIsReachable: Bool { get }
-  /// The folder on show, in the index's form of path.
-  var folderOnShow: String { get }
-  var filter: PhotoFilter { get }
-  var viewMode: ReaderViewMode { get }
-  var actionPhotos: [PhotoItem] { get }
-  var visiblePhotos: [PhotoItem] { get }
-  var selectionID: PhotoItem.ID? { get }
-  /// The files the deletion wait hides changed: the lists are built again.
-  func scopeChanged()
-  /// An operation removed these files: they leave the window's list, its search and its folder index.
-  func filesRemoved(_ removed: RemovedFiles)
-  /// Files left what the window shows, which listed these ids in this order with `current` selected: the selection
-  /// moves on to the next that stays.
-  func removalShown(shownBefore: [String], current: String?)
-  /// After an operation changed the files: the file with this id is shown, or the first valid one.
-  func selectAfterChange(_ id: PhotoItem.ID?)
-  /// An operation changed these folders: they are listed again, and the Subfolders scan runs again if `rescan`.
-  func foldersChanged(_ folders: Set<String>, rescan: Bool) async
-  /// Undo Trash put these files back.
-  func trashRestored(_ result: TrashRestoreResult, rescan: Bool) async
-  /// Undo of a final removal brought this file back into view.
-  func deletionUndone(_ first: PhotoItem)
-  /// The file on show is about to be moved or removed: its playback stops.
-  func playbackMustStop()
-  func showFile(_ photo: PhotoItem, keepingSelection: Bool)
-  func showNotice(_ message: String, action: String?, reveal: URL?)
-  func dismissNotice()
-  func showError(_ message: String)
-}
-
-extension FileMutationsContext {
-  func showFile(_ photo: PhotoItem) { showFile(photo, keepingSelection: false) }
-  func showNotice(_ message: String, action: String? = nil) { showNotice(message, action: action, reveal: nil) }
 }

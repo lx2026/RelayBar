@@ -79,13 +79,13 @@ public struct ReaderPanels {
 
 /// Upload…, Download Folder… and Export Exact Copy…: the strip of the transfer on show, its Retry and Cancel, and the
 /// panels behind them. It holds the busy state every other command waits on (`FileWork`) while a copy runs. What it
-/// needs of the window it asks through `TransfersContext`; it writes no state of the window's. A call that arrives
+/// needs of the window it asks of the store; it writes no state of the window's. A call that arrives
 /// after the window has gone does nothing.
 @MainActor public final class Transfers: ObservableObject {
-  private weak var context: (any TransfersContext)?
+  private weak var context: LibraryStore?
   /// The busy state shared with the file operations: a copy holds it while it runs, and waits while another holds it.
   private let work: FileWork
-  private weak var scanState: (any ScanActivity)?
+  private weak var scanState: LibraryScans?
   private var began: AnyCancellable?
   init(work: FileWork) {
     self.work = work
@@ -93,7 +93,7 @@ public struct ReaderPanels {
     began = work.operationBegan.sink { [weak self] in self?.dismissTransfer() }
   }
   /// `scans`: no copy starts while the folder on show is being read.
-  func attach(_ context: any TransfersContext, scans: any ScanActivity) {
+  func attach(_ context: LibraryStore, scans: LibraryScans) {
     self.context = context; scanState = scans
   }
   /// Ends the transfer that is running, as the window closes.
@@ -116,7 +116,7 @@ public struct ReaderPanels {
   }
 
   /// What copies files across and exports them; absent with no library, or where it cannot.
-  private var copying: (any FolderCopying)? { context?.folderIndex?.services.copying }
+  private var copying: HostCopying? { context?.folderIndex?.services.copying }
   private var exporting: (any FileExporting)? { context?.folderIndex?.services.exporting }
 
   public var canExport: Bool {
@@ -175,7 +175,7 @@ public struct ReaderPanels {
     startUpload(file, copying: copying, folder: folder, replacing: replacing)
   }
 
-  private func startUpload(_ file: URL, copying: any FolderCopying, folder: String, replacing: Bool) {
+  private func startUpload(_ file: URL, copying: HostCopying, folder: String, replacing: Bool) {
     let name = file.lastPathComponent, peer = copying.peer
     let size = (try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize).map(Int64.init)
     runTransfer(FileTransfer(kind: .upload, name: name, progress: RemoteTransferProgress(completed: 0, total: size)),
@@ -221,7 +221,7 @@ public struct ReaderPanels {
     copyFolder(copying, folder: folder, name: name, to: destination)
   }
 
-  private func copyFolder(_ copying: any FolderCopying, folder: String, name: String, to destination: URL) {
+  private func copyFolder(_ copying: HostCopying, folder: String, name: String, to destination: URL) {
     runTransfer(FileTransfer(kind: .download, name: name, progress: RemoteTransferProgress(completed: 0, total: nil)),
                 retry: { [weak self] _ in self?.copyFolder(copying, folder: folder, name: name, to: destination) },
                 work: { progress in try await copying.fetchFolder(folder, to: destination, progress: progress) },
@@ -380,36 +380,4 @@ public struct ReaderPanels {
                 work: { progress in try await exporting.export(photo, to: target, progress: progress) },
                 done: { [weak self] in self?.context?.showNotice(done.notice, action: nil, reveal: done.reveal) })
   }
-}
-
-/// What `Transfers` needs of the window: whether it may act, the library's folder index (whose services copy and
-/// export), what is selected; and where it reports what a copy did: a folder listed again, a file to select, a notice
-/// or an error.
-@MainActor protocol TransfersContext: AnyObject {
-  var isClosing: Bool { get }
-  var presentation: EffectScope { get }
-  var showsOpenChooser: Bool { get }
-  var folderIndex: (any FolderIndex)? { get }
-  /// The library can be acted on: while it is offered (RelayBar's session for a host's).
-  var libraryIsReachable: Bool { get }
-  /// The folder on show, in the index's form of path.
-  var folderOnShow: String { get }
-  var filter: PhotoFilter { get }
-  var selectedFolderPath: String { get }
-  var selectedPhoto: PhotoItem? { get }
-  var visibleSelectedPhoto: PhotoItem? { get }
-  var hasAvailableSelection: Bool { get }
-  var selectionID: PhotoItem.ID? { get }
-  var batchSelection: MediaSelection { get }
-  var viewMode: ReaderViewMode { get }
-  var canActOnRow: Bool { get }
-  var photos: [PhotoItem] { get }
-  func files(in path: String) -> [PhotoItem]
-  /// A copy listed this folder again: the window shows the listing.
-  func folderRelisted(_ path: String, _ result: ScanResult)
-  func selectFile(_ photo: PhotoItem, keepingSelection: Bool)
-  func showFile(_ photo: PhotoItem, keepingSelection: Bool)
-  func showNotice(_ message: String, action: String?, reveal: URL?)
-  func showError(_ message: String)
-  func validateSourceAvailability()
 }

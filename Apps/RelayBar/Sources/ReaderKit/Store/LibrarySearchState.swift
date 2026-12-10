@@ -7,18 +7,17 @@ import RemoteHostContracts
 
 /// The library search behind the column's field: its query and results after the kind and pinned filters, the text
 /// it has read, the focus requests of the field and the results list, the result being opened, and the names Quick
-/// Open finds on a host, and the rows Quick Open offers. What it needs of the window it asks through
-/// `LibrarySearchContext`. A call that arrives after the window has gone does nothing.
+/// Open finds on a host, and the rows Quick Open offers. What it needs of the window it asks of the store. A call that arrives after the window has gone does nothing.
 @MainActor public final class LibrarySearchState: ObservableObject {
-  private(set) weak var context: (any LibrarySearchContext)?
+  private(set) weak var context: LibraryStore?
   /// The file operations' busy state: a search waits while one runs.
   private let work: FileWork
-  private weak var deletionState: (any DeletionVisibility)?
-  private(set) weak var scanState: (any SearchScans)?
+  private weak var deletionState: FileMutations?
+  private(set) weak var scanState: LibraryScans?
   init(work: FileWork) { self.work = work }
   /// `deletions`: a search leaves out what a remote Delete is waiting to send. `scans`: a search on this Mac needs the
   /// whole-library scan, reads what its index found, and says how far it got.
-  func attach(_ context: any LibrarySearchContext, deletions: any DeletionVisibility, scans: any SearchScans) {
+  func attach(_ context: LibraryStore, deletions: FileMutations, scans: LibraryScans) {
     self.context = context; deletionState = deletions; scanState = scans
     search.onChange = { [weak self] in self?.searchChanged() }
     scanFinished = scans.finishedLibraryScans.sink { [weak self] in self?.prepareForSearch() }
@@ -352,42 +351,3 @@ import RemoteHostContracts
 
 
 }
-
-/// What `LibrarySearchState` needs of the window: whether a library is on show and where, its files and filters to
-/// search and filter the results by, to open a result's file, to tell the window its list changed, and the places
-/// Quick Open offers besides the library's files.
-@MainActor protocol LibrarySearchContext: AnyObject {
-  var isClosing: Bool { get }
-  /// Which kinds the library lists, to count results by kind.
-  var kinds: KindCatalog { get }
-  /// The order a search reads text in.
-  var searchReadPriority: SearchReadPriority { get }
-  var activeRootID: UUID? { get }
-  var rootName: String { get }
-  var rootUnavailable: Bool { get }
-  var folderIndex: (any FolderIndex)? { get }
-  var showsOpenChooser: Bool { get }
-  var photos: [PhotoItem] { get }
-  var selectionID: PhotoItem.ID? { get }
-  var filter: PhotoFilter { get }
-  var fileTypeFilter: FileTypeFilter { get }
-  var favorites: Set<PhotoItem.ID> { get }
-  var activeAdditions: Set<String> { get }
-  func displayed(_ value: PhotoItem) -> PhotoItem
-  func ensureValidSelection(reload: Bool)
-  func openSearchFile(id: PhotoItem.ID, folder: String, fallback: PhotoItem?, missing: PhotoItem?)
-  /// The search's results changed: the list the views show is built again when next asked for.
-  func searchResultsChanged()
-  /// The search ended for a new library: the marks it put in the document go.
-  func libraryMarksEnded()
-  /// What Quick Open offers that is not the library's files: the window's recent files and libraries.
-  func quickOpenPlaces() -> QuickOpenPlaces
-}
-
-/// What a search needs of the file operations: it leaves out what a remote Delete is waiting to send.
-@MainActor protocol DeletionVisibility: AnyObject {
-  var deletionHidden: Set<String> { get }
-  func isHiddenForDeletion(_ photo: PhotoItem) -> Bool
-}
-
-extension FileMutations: DeletionVisibility {}

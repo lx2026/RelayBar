@@ -14,19 +14,19 @@ import RemoteHostContracts
   /// Archive and Restore.
   var archiving: (any FileArchiving)?
   /// Upload… into a folder and Download Folder… out of one.
-  var copying: (any FolderCopying)?
+  var copying: HostCopying?
   /// Export Exact Copy… of a file.
   var exporting: (any FileExporting)?
   /// The walk of the whole library kept with an index of every folder, behind Subfolders, search and Quick Open.
-  var libraryWalk: (any LibraryWalking)?
+  var libraryWalk: LocalLibraryWalk?
   /// The walk below the folder on show behind Subfolders, which lists what it found as it goes.
-  var folderWalk: (any FolderWalking)?
+  var folderWalk: HostFolderWalk?
   /// How the library's files and text are read for search and Quick Open.
   var reading: (any LibraryReading)?
 
-  init(removal: (any FileRemoval)? = nil, archiving: (any FileArchiving)? = nil, copying: (any FolderCopying)? = nil,
-              exporting: (any FileExporting)? = nil, libraryWalk: (any LibraryWalking)? = nil,
-              folderWalk: (any FolderWalking)? = nil, reading: (any LibraryReading)? = nil) {
+  init(removal: (any FileRemoval)? = nil, archiving: (any FileArchiving)? = nil, copying: HostCopying? = nil,
+              exporting: (any FileExporting)? = nil, libraryWalk: LocalLibraryWalk? = nil,
+              folderWalk: HostFolderWalk? = nil, reading: (any LibraryReading)? = nil) {
     self.removal = removal; self.archiving = archiving; self.copying = copying; self.exporting = exporting
     self.libraryWalk = libraryWalk; self.folderWalk = folderWalk; self.reading = reading
   }
@@ -92,16 +92,6 @@ struct FileChange {
   func cancel()
 }
 
-/// Upload… and Download Folder…: copies across to and from this Mac, shown in the strip with their bytes.
-@MainActor protocol FolderCopying: AnyObject {
-  var isAvailable: Bool { get }
-  /// The place the copies go to and come from; a Retry goes on only while the library on show copies to the same one.
-  var peer: AnyHashable { get }
-  func send(_ file: URL, into folder: String, replacing: Bool,
-            progress: @escaping @Sendable (RemoteTransferProgress) -> Void) async throws
-  func fetchFolder(_ folder: String, to destination: URL,
-                   progress: @escaping @Sendable (RemoteTransferProgress) -> Void) async throws
-}
 
 /// Where Export Exact Copy… puts a file: one file at a chosen place, or a file with its companions into a folder.
 enum ExportTarget {
@@ -126,31 +116,8 @@ enum ExportTarget {
   func size(of photo: PhotoItem, at target: ExportTarget) -> Int64?
 }
 
-/// The walk of the whole library from its root, with an index of every folder it listed, kept current as files change.
-@MainActor protocol LibraryWalking: AnyObject {
-  var root: URL { get }
-  var rootID: UUID { get }
-  var isAvailable: Bool { get }
-  func authorize() throws -> URL
-  func walk(authorized: URL, starts: [String], limits: LibraryScanLimits, inbox: LibraryScanInbox,
-            emit: @escaping @Sendable (LibraryScanBatch) -> Void) async throws
-  func relist(folders: [String], known: Set<String>, previous: [String: [String]], limit: Int) async throws -> LibraryScanBatch
-  /// The library could not be read: true when the window marked it unavailable, false to show the error instead.
-  var marksUnavailableWhenUnreadable: Bool { get }
-}
 
-/// The walk below a folder, listing what it found as it goes.
-@MainActor protocol FolderWalking: AnyObject {
-  var isAvailable: Bool { get }
-  func walk(from folder: String, publish: @escaping @MainActor (RemoteScanSnapshot) -> Void) async throws
-}
 
-/// The names a place gives Quick Open for its files and folders.
-@MainActor protocol LibraryNames: AnyObject {
-  /// The library they are asked of; a change of it drops what was kept.
-  var id: UUID { get }
-  func names() async throws -> HostNames
-}
 
 /// How the library's files and text are read for search.
 @MainActor protocol LibraryReading: AnyObject {
@@ -163,25 +130,7 @@ enum ExportTarget {
   /// The text sources a search reads besides names.
   func textSources() -> SearchSources
   /// What Quick Open asks the place for its names, if it gives them.
-  var names: (any LibraryNames)? { get }
+  var names: HostLibraryNames? { get }
 }
 
-/// This Mac's Trash and its Undo: the batches moved to it, newest last, whatever library they came from.
-@MainActor protocol TrashUndo: AnyObject {
-  var canTrash: Bool { get }
-  var undoCount: Int { get }
-  var undoTitle: String { get }
-  var undoAssetCount: Int { get }
-  func restoreLast() async throws -> TrashRestoreResult?
-}
 
-/// The baselines and opened times behind the changed marks, kept in the catalog.
-@MainActor protocol ChangeRecords: AnyObject {
-  var isActive: Bool { get }
-  func changeState(rootID: UUID) throws -> (baselines: [String: Date], opened: [String: Date])?
-  func recordBaseline(rootID: UUID, folder: String, baseline: Date) throws -> Date?
-  func recordBaselines(rootID: UUID, _ baselines: [String: Date]) throws -> [String: Date]?
-  func holdOpened(keys: Set<String>) throws
-  func forgetOpened(keys: Set<String>, heldKeys: Set<String>) throws -> [String]
-  func pruneOpened(rootID: UUID, folder: String, keeping paths: Set<String>) throws -> [String]
-}
