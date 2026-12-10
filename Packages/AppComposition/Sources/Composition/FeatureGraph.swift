@@ -32,9 +32,6 @@ public struct FeatureGraph: Equatable, Sendable {
         public let plugin: String?
         /// The plugin this node stands in for while that plugin is off.
         public let fallbackOf: String?
-        /// For a feature that failed because an entry it gave was refused: the feature whose entry stands in its place.
-        /// The runtime tries it again once that feature no longer stands there.
-        public var refusedBy: String? { refusal?.by }
         /// For a feature that failed because an entry it gave was refused: the facts of the refusal.
         public let refusal: Refusal?
 

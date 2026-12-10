@@ -1,8 +1,6 @@
 import Composition
 import ReaderCore
-
-/// The names of the reader's own plugins on this Mac. Each is declared in its plugin's own file (`ReaderKit/Plugins`).
-public enum ReaderPlugins {}
+import ReaderKit
 
 extension ReaderPlugins {
     /// The reader's plugins, in the order an app mounts them: the one list of them. RelayBar's list mounts it whole,

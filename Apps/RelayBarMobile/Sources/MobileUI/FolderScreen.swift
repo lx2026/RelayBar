@@ -36,25 +36,13 @@ enum FolderTile: String {
 }
 
 enum FileKind: Int {
-  case document, html, data, image, video, other, pdf
+  case document, html, data, image, video, other
   init(_ name: String, kinds: PlaceKinds) {
     switch (name as NSString).pathExtension.lowercased() {
     case let ext where PreviewFileTypes.json.contains(ext): self = .data
     case let ext where PreviewFileTypes.html.contains(ext): self = .html
     case let ext where PreviewFileTypes.video.contains(ext): self = .video
-    case let ext where PreviewFileTypes.pdf.contains(ext): self = .pdf
     default: self = imageFile(name, kinds: kinds) ? .image : Format.isDocument(name) ? .document : .other
-    }
-  }
-  var glyph: String {
-    switch self {
-    case .document: "doc.text"
-    case .data: "curlybraces"
-    case .html: "chevron.left.forwardslash.chevron.right"
-    case .image: "photo"
-    case .video: "film"
-    case .other: "doc"
-    case .pdf: "doc.richtext"
     }
   }
 }

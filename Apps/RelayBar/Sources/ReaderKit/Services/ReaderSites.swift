@@ -30,9 +30,9 @@ public struct ReaderFormatsSite {
     /// node is placed only while this answers, so switching a row reloads that format alone.
     @MainActor
     public func format(_ id: String) -> PreviewDescriptor? {
-        if everySetting { return ReaderComposition.descriptors.first { $0.id == id } }
-        guard let document, document.preview(id).enabled,
-              let base = ReaderComposition.descriptors.first(where: { $0.id == id }) else { return nil }
+        let base = ReaderComposition.descriptors(kinds).first { $0.id == id }
+        if everySetting { return base }
+        guard let document, document.preview(id).enabled, let base else { return nil }
         return document.descriptor(base)
     }
 }

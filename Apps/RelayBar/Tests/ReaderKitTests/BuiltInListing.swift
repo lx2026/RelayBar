@@ -56,7 +56,7 @@ extension ImageRepository {
   /// A tile of the file at `url`, drawn from what its kind in the built-in catalog is drawn from.
   func image(for url: URL, maxPixelSize: Int, cacheImage: Bool = true) async -> CGImage? {
     let facts = BuiltInKinds.catalog.facts(forName: url.lastPathComponent)
-    let source: ThumbnailSource = facts.viewer == .video ? .poster : facts.viewer == .pdf ? .firstPage : .image
+    let source: ThumbnailSource = facts.viewer == .video ? .poster : facts.definition.drawsTile.map { .drawn($0) } ?? .image
     return await image(for: url, source: source, maxPixelSize: maxPixelSize, cacheImage: cacheImage)
   }
 }

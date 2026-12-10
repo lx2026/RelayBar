@@ -180,15 +180,17 @@ struct KindAdditionFeature: Feature {
 /// registers them in a place until the viewer stage gives each plugin a node of its own; the node keeps its id, so the
 /// Feature Map shows what it did before.
 package struct BuiltInFormats: PluginPart {
-  package let formats: [Format]
-  package init(_ formats: [Format]) { self.formats = formats }
+  /// The kinds read: by their format, or whole for their plugin's own viewer (`KindReading`).
+  package let kinds: [FileKindID]
+  package init(_ formats: [Format]) { kinds = formats.map(\.kind) }
+  package init(kinds: [FileKindID]) { self.kinds = kinds }
 }
 
-/// The built-in formats of the mounted plugins, in list order; a PDF is built in, as video is (Task 118). Each takes
+/// The built-in formats of the mounted plugins, in list order. Each takes
 /// its kind's extensions with the kind additions placed in the realm; text takes delimited files while the table kind
 /// is not placed there. Read from what the tree declares, so a plugin's node loading late never reloads these formats.
 struct FormatFeature: Feature {
-  let formats: [Format]
+  let formats: [FileKindID]
   @Constant var kinds: KindCatalog
   @Declared(ReaderDeclarations.KindAdditions.self) var additions
   @Declared(ReaderDeclarations.Kinds.self) var placedKinds
@@ -196,8 +198,8 @@ struct FormatFeature: Feature {
   func run(_ context: FeatureContext) async throws {
     let place = PlaceKinds(kinds, additionsOn: Set(additions), kindsOn: Set(placedKinds))
     for format in formats {
-      var descriptor = format.descriptor(place)
-      if format == .text, !place.kindIsOn(Format.table.kind) {
+      var descriptor = KindReading.descriptor(format, place)
+      if format == Format.text.kind, !place.kindIsOn(Format.table.kind) {
         descriptor = PreviewDescriptor(
           id: descriptor.id, title: descriptor.title,
           extensions: descriptor.extensions.union(PreviewFileTypes.table),
@@ -205,7 +207,7 @@ struct FormatFeature: Feature {
       }
       try registry.register(descriptor, in: context) { request in
         try await PreviewResource(
-          format.render(path: request.path, file: request.file, kinds: kinds, form: request.form))
+          KindReading.read(format, path: request.path, file: request.file, kinds: kinds, form: request.form))
       }
     }
   }
@@ -213,8 +215,8 @@ struct FormatFeature: Feature {
 
 extension FormatFeature {
   /// The formats the plugins in `plugins` bring as built in, in list order.
-  static func formats(of plugins: [Plugin]) -> [Format] {
-    plugins.flatMap { $0.parts(BuiltInFormats.self) }.flatMap(\.formats)
+  static func formats(of plugins: [Plugin]) -> [FileKindID] {
+    plugins.flatMap { $0.parts(BuiltInFormats.self) }.flatMap(\.kinds)
   }
 }
 
@@ -586,14 +588,14 @@ extension MobileComposition {
   /// of a kind a plugin gives is read as that kind while it is placed, and as the kind it falls back to otherwise.
   static func savedFormat(
     _ path: String, place: PlaceKinds, formats: FilePreviewRegistry<ReadRequest, ReadDocument>
-  ) -> Format? {
+  ) -> FileKindID? {
     let listed = place.catalog.facts(forName: path)
     if let addition = listed.addition {
-      return place.additionIsOn(addition) ? Format(rawValue: listed.id.rawValue) : nil
+      return place.additionIsOn(addition) ? listed.id : nil
     } else if place.catalog.switchableKinds.contains(listed.id), let kind = Format(rawValue: listed.id.rawValue) {
-      return place.kindIsOn(listed.id) || kind == .notebook ? kind : .text
+      return place.kindIsOn(listed.id) || kind == .notebook ? kind.kind : Format.text.kind
     } else {
-      return formats.descriptor(for: path).flatMap { Format(rawValue: $0.id) }
+      return formats.descriptor(for: path).map { FileKindID(rawValue: $0.id) }
     }
   }
 
@@ -621,8 +623,8 @@ extension MobileComposition {
     } else {
       // With no live realm, use the format the host's tree would give the cached bytes.
       let kind = Self.savedFormat(path, place: PlaceKinds(kinds, place), formats: formats)
-      guard let kind, entry.data.count <= kind.descriptor(.all(kinds)).maximumBytes else { return nil }
-      doc = try await kind.render(path: path, file: entry, kinds: kinds, form: form)
+      guard let kind, entry.data.count <= KindReading.descriptor(kind, .all(kinds)).maximumBytes else { return nil }
+      doc = try await KindReading.read(kind, path: path, file: entry, kinds: kinds, form: form)
     }
     doc.position = visit.position
     return doc

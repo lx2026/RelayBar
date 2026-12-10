@@ -230,7 +230,7 @@ final class ViewObservationTests: XCTestCase {
     var bodies: [String: String] = [:], published: [String: Set<String>] = [:], commands: Set<String> = []
     for file in files(in: "ReaderKit") {
       let text = try String(contentsOf: file, encoding: .utf8)
-      for block in StoreForwardingTests.storeDeclarations(in: text) {
+      for block in declarations(of: "LibraryStore", in: text) {
         for (name, body) in members(in: block) { bodies["store." + name, default: ""] += body + "\n" }
         commands.formUnion(Self.commands(in: block).map { "store." + $0 })
       }

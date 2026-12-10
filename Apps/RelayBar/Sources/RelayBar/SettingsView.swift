@@ -417,7 +417,7 @@ private struct ReaderSettingsSection: View {
                     .accessibilityAddTraits(.isHeader)
 
                 SettingsBox {
-                    ForEach(Array(ReaderComposition.descriptors.enumerated()), id: \.element.id) { index, descriptor in
+                    ForEach(Array(settings.descriptors.enumerated()), id: \.element.id) { index, descriptor in
                         if index > 0 { SettingsDivider() }
                         previewRow(descriptor)
                     }

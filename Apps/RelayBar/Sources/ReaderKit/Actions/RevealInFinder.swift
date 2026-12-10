@@ -8,7 +8,7 @@ extension Plugin {
     "reveal-in-finder", [.unavailable(order: 2)], title: { _, _ in "Reveal in Finder" },
     isVisible: { library, _ in
       guard let photo = library.store.originalPreview ?? library.store.selectedPhoto, photo.remote == nil else { return false }
-      return photo.viewer == .image || photo.viewer == .video
+      return photo.isMedia
     },
     perform: { library, _ in
       if let photo = library.store.originalPreview ?? library.store.selectedPhoto {

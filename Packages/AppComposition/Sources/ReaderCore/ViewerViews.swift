@@ -1,8 +1,9 @@
+import Composition
 import SwiftUI
 
 /// The app's view of a viewer. Each app's plugin file contributes one per viewer it can draw; an `NSView` or `UIView`
 /// appears only behind a representable in that file.
-public struct ViewerViewContribution: Identifiable, Sendable {
+public struct ViewerViewContribution: Identifiable, PluginPart {
     public let id: ViewerID
     public let make: @MainActor @Sendable (any ViewerSession, ViewerChrome) -> AnyView
     public init(id: ViewerID, make: @escaping @MainActor @Sendable (any ViewerSession, ViewerChrome) -> AnyView) {

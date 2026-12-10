@@ -74,12 +74,12 @@ public final class LibraryStore: ObservableObject {
   public func infoFlag(for photo: PhotoItem?) -> InfoFlag {
     guard let photo else { return .mediaInfo }
     if photo.format == .markdown { return .documentOutline }
-    switch photo.viewer {
-    case .page: return .documentInfo
-    // A PDF's details stand with its outline in "On this page", shown until Hide Details as a Markdown file's are;
-    // off, it is another file.
-    case .pdf: return previews.showsPDF(photo) ? .documentOutline : .documentInfo
-    case .image, .video: return .mediaInfo
+    // As the rail of the viewer that shows it: a PDF's details stand with its outline in "On this page", shown until
+    // Hide Details as a Markdown file's are; off, it is another file.
+    switch previews.viewer(for: photo).rail {
+    case .document: return .documentInfo
+    case .outline: return .documentOutline
+    case .media: return .mediaInfo
     }
   }
   public var showsInfo: Bool {
@@ -1465,24 +1465,16 @@ public final class LibraryStore: ObservableObject {
   /// Brings the search field into view, leaving the full-screen viewer and showing the folders column, then
   /// gives it the focus once it exists.
   public var showsSearchableDocument: Bool {
-    return viewMode == .inspect && Self.findsText(in: selectedPhoto) && !selectionMissing &&
+    return viewMode == .inspect && findsText(in: selectedPhoto) && !selectionMissing &&
       !isReadingFolder && folderReadError == nil && remoteError == nil && searchState.isSearchAvailable
   }
 
   /// Whether the file's viewer has the find bar: a page or a PDF.
-  static func findsText(in photo: PhotoItem?) -> Bool {
-    switch photo?.viewer {
-    case .page, .pdf: true
-    case .image, .video, nil: false
-    }
-  }
+  func findsText(in photo: PhotoItem?) -> Bool { photo.map { previews.declaredCapabilities(for: $0).contains(.find) } ?? false }
 
   /// Whether Refresh reads the file on show again: a page or a PDF.
-  static func refreshReloadsPage(_ photo: PhotoItem?) -> Bool {
-    switch photo?.viewer {
-    case .page, .pdf: true
-    case .image, .video, nil: false
-    }
+  func refreshReloadsPage(_ photo: PhotoItem?) -> Bool {
+    photo.map { previews.declaredCapabilities(for: $0).contains(.refreshReloads) } ?? false
   }
 
   public func revealFind() {
@@ -1628,7 +1620,7 @@ public final class LibraryStore: ObservableObject {
     // Refresh, and Retry with it, is when a host found to have no Python 3 is asked again.
     let recheck: HostSource? = isLimitedHost ? remoteSource : nil
     let library = previews.remoteLibrary.feature
-    if Self.refreshReloadsPage(selectedPhoto), canRefresh, filter != .archive {
+    if refreshReloadsPage(selectedPhoto), canRefresh, filter != .archive {
       let path = selectedFolderPath, rootID = activeRootID
       let remote = remoteFolders, local = localFolders
       // Icons mode with Subfolders on scans again too, so the incomplete-scan notice's Retry always retries.

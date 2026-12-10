@@ -17,18 +17,17 @@ import ReaderCore
     public func heldPicture(in root: NSView) async -> (image: NSImage, frame: NSRect)? { nil }
 }
 
-/// A view that draws pages into tiled layers the window's picture leaves out, and can picture the part on show.
-@MainActor public protocol PicturedPages: NSView {
-    /// Whether pages have been on show since the document was set.
-    var seen: Bool { get }
-    func picture() -> NSImage?
-}
-
 extension ReaderComposition {
     /// The viewer that shows a file as the store shows it: its kind's, or with that kind's Settings row off, the viewer
     /// of the kind it falls back to, as a PDF is another file with PDF off.
     public func viewer(for photo: PhotoItem) -> FileViewerDefinition {
         kinds.viewer(kinds.definition(FileKindID(rawValue: kind(for: photo))).viewer) ?? BuiltInKinds.page
+    }
+
+    /// What the viewer of the kind the file is listed as can do for it, whatever Settings says: a PDF has the find bar
+    /// with PDF off, as it had as another file.
+    public func declaredCapabilities(for photo: PhotoItem) -> ViewerCapabilities {
+        (kinds.viewer(photo.facts.viewer) ?? BuiltInKinds.page).capabilities(photo.kind)
     }
 
     /// What that viewer can do for the file's kind.

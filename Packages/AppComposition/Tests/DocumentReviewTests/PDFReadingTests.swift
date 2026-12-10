@@ -3,6 +3,7 @@ import CompositionFixtures
 import PDFKit
 import XCTest
 @testable import DocumentReview
+@testable import ReaderCore
 import MarkdownRendering
 
 /// How long the main actor went between ticks while a test ran.

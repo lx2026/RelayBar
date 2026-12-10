@@ -262,7 +262,7 @@ private final class ResultCell: NSTableCellView {
 
   func configure(_ hit: SearchHit, folder: String, words: [String]) {
     self.hit = hit; folderText = folder; self.words = words
-    icon.image = NSImage(systemSymbolName: hit.photo.facts.symbol, accessibilityDescription: hit.photo.format.rawValue)
+    icon.image = NSImage(systemSymbolName: hit.photo.facts.symbol, accessibilityDescription: hit.photo.typeName)
     snippet.isHidden = !hit.isTextMatch
     applyColors()
     var label = hit.photo.name + ", in " + folder

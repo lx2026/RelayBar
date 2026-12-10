@@ -1,3 +1,4 @@
+import CoreGraphics
 import Composition
 import Foundation
 import PreviewSupport
@@ -91,16 +92,20 @@ public struct FileKindDefinition: Identifiable, Sendable {
     /// What the kind's files are called where the reader says which kinds Archive and Delete act on; nil to leave
     /// the kind out of those words.
     public let assetNoun: AssetNoun?
+    /// A tile's picture of a local file of this kind drawn from the file itself, at most the given pixels, for a kind
+    /// that is neither an image nor a video; nil when the kind has none.
+    public let drawsTile: (@Sendable (URL, Int) -> CGImage?)?
 
     public init(id: FileKindID, extensions: Set<String>, viewer: ViewerID, fallback: FileKindID? = nil, title: String,
                 typeName: @escaping @Sendable (String) -> String, words: @escaping @Sendable (String) -> String,
                 chip: @escaping @Sendable (String) -> String? = { _ in nil }, symbol: String, listGlyph: String,
                 group: FileTypeGroup, pairing: Pairing = .standalone, scanned: Bool = false,
-                ownsCaptureDetails: String? = nil, archivedWithCompanions: Bool = false, assetNoun: AssetNoun? = nil) {
+                ownsCaptureDetails: String? = nil, archivedWithCompanions: Bool = false, assetNoun: AssetNoun? = nil,
+                drawsTile: (@Sendable (URL, Int) -> CGImage?)? = nil) {
         self.id = id; self.extensions = extensions; self.viewer = viewer; self.fallback = fallback; self.title = title
         self.typeName = typeName; self.words = words; self.chip = chip; self.symbol = symbol; self.listGlyph = listGlyph
         self.group = group; self.pairing = pairing; self.scanned = scanned; self.ownsCaptureDetails = ownsCaptureDetails
-        self.archivedWithCompanions = archivedWithCompanions; self.assetNoun = assetNoun
+        self.archivedWithCompanions = archivedWithCompanions; self.assetNoun = assetNoun; self.drawsTile = drawsTile
     }
 }
 
@@ -162,6 +167,8 @@ public final class KindCatalog: Sendable {
     /// (`PlaceKinds`). Every other one is built in and always on.
     public let switchableAdditions: Set<String>
     public let switchableKinds: Set<FileKindID>
+    /// The Settings > Previews rows the extensions declare, in their order.
+    public let settings: [PreviewSetting]
     /// The extensions the additions under the switch `id` give, which a place reads as its own while that switch is on.
     /// A switch no addition answers to is a mistake, not an empty list: the plugin would turn on and add nothing.
     public func extensions(addedBy id: String) throws -> Set<String> {
@@ -181,8 +188,10 @@ public final class KindCatalog: Sendable {
     /// The first kind to claim an extension keeps it; an addition claims only an extension no kind claims. A catalog
     /// always has a `file` kind; one is made if none is given.
     public init(_ definitions: [FileKindDefinition], viewers: [FileViewerDefinition] = [], additions: [KindAddition] = [],
-                switchableAdditions: Set<String> = [], switchableKinds: Set<FileKindID> = []) {
+                switchableAdditions: Set<String> = [], switchableKinds: Set<FileKindID> = [],
+                settings: [PreviewSetting] = []) {
         self.viewers = viewers
+        self.settings = settings.sorted { $0.order < $1.order }
         let file = definitions.first { $0.id == .file } ?? KindCatalog.defaultFile
         let ordered = definitions.filter { $0.id != .file } + [file]
         self.definitions = ordered
@@ -211,7 +220,7 @@ public final class KindCatalog: Sendable {
     public convenience init(extensions: [ReaderExtension], switched: [ReaderExtension] = []) {
         self.init(extensions.flatMap(\.kinds), viewers: extensions.flatMap(\.viewers), additions: extensions.flatMap(\.additions),
                   switchableAdditions: Set(switched.flatMap(\.additions).map(\.id)),
-                  switchableKinds: Set(switched.flatMap(\.kinds).map(\.id)))
+                  switchableKinds: Set(switched.flatMap(\.kinds).map(\.id)), settings: extensions.flatMap(\.settings))
     }
 
     /// The catalog of every kind and addition the reader parts of `plugins` declare, in list order. The parts of a

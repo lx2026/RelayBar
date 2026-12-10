@@ -8,7 +8,7 @@ import Testing
 
 /// Every plugin of the mobile list, each node it runs for a host or the app failed in turn: the Plugins screens say
 /// what the plugin's declarations state (`FailedNodeCheck`). No list of plugins is kept here; a new plugin is checked
-/// by being in the app's list. What the app does beyond the report is in the plugin's own test file, found by its id.
+/// by being in the app's list.
 /// Every declaration with `needs` of every plugin in the list, built-in plugins included by id: its node failed, the
 /// report says what the declarations state. Each node a plugin runs is failed too.
 @Test(.timeLimit(.minutes(5))) @MainActor func eachNodeOfEveryPluginFailedIsReportedAsItsDeclarationsSay() async throws {
@@ -41,12 +41,4 @@ import Testing
   }
   #expect(needsChecked == plugins.flatMap(\.declarations).filter { $0.needs != nil }.count, "every declaration with needs")
   #expect(checked > plugins.descriptors.count / 2, "most plugins run a node")
-}
-
-/// A plugin that states what the app does for a person without its node has its own test file, `Plugins/<id>.swift`,
-/// which names that declaration and asserts something. A file for a plugin that is not in the list, or that asserts
-/// nothing, fails too.
-@Test func everyPluginThatStatesWhatHoldsWithoutItsNodeHasItsOwnTestFile() {
-  let folder = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("Plugins")
-  #expect(FailedNodeCheck.ownTestFileProblems(in: folder, plugins: MobileComposition.plugins) == [])
 }

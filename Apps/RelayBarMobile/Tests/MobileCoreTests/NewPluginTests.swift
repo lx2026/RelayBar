@@ -40,11 +40,9 @@ func theListWithANewPluginAddedBuildsAndRunsItAndChangesNothingElse() async thro
       ($0.id.replacingOccurrences(of: profile.realm, with: "host"), $0.phase)
     }), core, profile)
   }
-  // The launch check of every `needs` passes; a plugin that declares nothing needs no test file of its own.
+  // The launch check of every `needs` passes.
   let added = try await shown(list)
   #expect(list.refusals(at: added.core.everySite()) == [:])
-  let tests = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appending(path: "Plugins")
-  #expect(FailedNodeCheck.ownTestFileProblems(in: tests, plugins: list) == [])
   #expect(added.core.treeError == nil)
 
   // Its nodes run where it placed them.

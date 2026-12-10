@@ -4063,6 +4063,34 @@ round and were left as they are.
   - place-in-folder on an image.
 - **Not merged.** The `feat/viewer-step-0` tests need a renamed contracts module and six API ports, which is more than the half-hour box. They are left on their branch.
 
+## Paying the code back (deletions only)
+
+- **Removed.** ReaderCore contracts nothing gave or read: details sections, interface-check rows, gallery boards and `ViewerFileAccess`. Also removed: the runtime's record of outside reads, unused kernel members, and the structure checks `OfferReaders`, `ShippedModules`, the own-test-file check, `PartBoundaryTests` and `StoreForwardingTests`.
+- **Net.** Production Swift −252 lines, tests and fixtures −987. Nothing a person sees changed. Both `viewer-answers.jsonl` files are unchanged.
+- **Tests.** Run with three jobs:
+  - shared: 298;
+  - RelayBar: 1095;
+  - mobile: 192 + 8;
+  - 0 failures; parity unchanged.
+- **Builds.** The Mac Release and iOS Simulator builds compile.
+## PDF as a plugin
+
+- **Where it lives.** `ReaderCore/Plugins/PDF` holds the shared kind, reading, fit and page capsule. `ReaderKit/Plugins/PDF` and `ReaderViews/Plugins/PDF` hold the Mac's format, text search, plugin, session and view. `MobileCore/Plugins/PDF` holds mobile's plugin, session, model and pane. Each app mounts it with one line.
+- **General questions in place of PDF.** The core now asks the kind and the viewer instead of naming PDF: the kind's type name and tile picture (`drawsTile`), the catalog's Settings rows, and the viewer's rail, tile policy, held drawing, viewing limit, offline limit and capabilities. Views arrive as `ViewerViewContribution` parts. The `pdf` cases are gone from `ReaderViewer`, `PhotoFormat` and mobile's `Format`.
+- **Proof.** `11bec4b4` deletes the four folders, the two mount lines and the plugin's four test files (16 files, 3,433 deletions, no other file). Shared, Mac and mobile all built and their tests passed without it. `70789ccf` reverts it exactly.
+- **Test changes before the proof.** `b59922d6` adapted tests that used PDF as a sample. The preference tests take Markdown as the known kind. The search-source lists expect `pdf` only while its plugin is mounted. `file-actions.txt` and the needs checks behind the PDF row skip without the plugin.
+- **Saved data.** Saved preference files still load: a `pdf` choice is kept as written, with or without the plugin. Both `viewer-answers.jsonl` files are unchanged.
+- **Lines.** Production Swift against `9050f950` is +703 / −619 (net +84). Outside the plugin folders it is +366 / −499 (net −133).
+- **Tests at `70789ccf`:**
+  - transport: 48;
+  - shared: 10, 59, 55 and 176, with 5 skipped;
+  - RelayBarTests: 471, 41 skipped;
+  - ReaderKitTests: 644, 19 skipped;
+  - mobile: 8 XCTest and 194 swift-testing tests;
+  - WebViewCheck passed and the script tests are OK.
+  - 0 failures. Parity has 0 rows to fix.
+- **Builds.** The Mac Release build and the mobile simulator build succeeded.
+- **Unproven.** No app was launched. A real click or tap must still prove that a PDF opens, pages, zooms, finds, shows its outline, details, tile and Settings row, on this Mac and from a host, in both apps, and with PDF off.
 ## Actions written once (`feat/actions-written-once`)
 
 - **Fix.** A field inside a page counts as typing only while its web view has the keyboard (`ReaderKeyRoute`). Tested: Mac ⇧F through the window's key handler with the field still focused in the page and the list focused; mobile and shared by the rule.

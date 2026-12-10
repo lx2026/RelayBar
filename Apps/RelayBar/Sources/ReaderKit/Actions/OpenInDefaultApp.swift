@@ -9,10 +9,7 @@ extension Plugin {
       // Where a viewer cannot show a file, a page or a PDF offers it to its default app; an image or a video offers
       // its Finder location instead.
       guard context.placement.role == .unavailable else { return true }
-      switch library.store.selectedPhoto?.viewer {
-      case .page, .pdf: return true
-      case .image, .video, nil: return false
-      }
+      return library.store.selectedPhoto.map { !$0.isMedia } ?? false
     },
     isEnabled: { library, _ in library.store.canOpenSelectedInDefaultApp },
     perform: { library, _ in library.store.openSelectedInDefaultApp() }))

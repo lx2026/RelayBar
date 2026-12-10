@@ -28,8 +28,8 @@ public struct ReaderPreviewContent {
     public var image: CGImage?
     public var document: DocumentRenderer?
     public var playback: PlaybackController?
-    /// A PDF read whole and opened by the shared reader (Task 118).
-    public var pdf: PDFReading?
+    /// What a plugin's format opened for its own viewer, such as a PDF read whole.
+    public var opened: AnyObject?
 }
 
 @MainActor
@@ -43,8 +43,9 @@ public struct ReaderPreviewRequest {
     var downloadOriginal = true
     /// A notebook or a table whose plugin is on: the renderer shows it rendered if its bytes allow, else as text.
     var structured = false
-    /// A PDF's first page as a picture for a tile, at `pixels`, rather than the PDF itself.
-    var firstPage = false
+    /// A picture for a tile, at `pixels`, rather than the file itself; a format of a kind that draws its own tile
+    /// (`FileKindDefinition.drawsTile`) answers with that picture.
+    package var tile = false
 }
 
 // MARK: - Preview features, written once and mounted in both worlds
@@ -125,114 +126,6 @@ struct DocumentPreviewFormat: Feature {
             return PreviewResource(ReaderPreviewContent(document: renderer), stop: { renderer.stop() },
                                    dispose: { await renderer.finishStopping(); lease?.release() })
         }
-    }
-}
-
-/// A PDF, read whole and opened by the shared reader, which takes away its untrusted actions and names a lock: from this
-/// Mac under the folder's access, from a host through the session's download of originals and its disk cache, the path
-/// Open in Default App takes, never the document path. For a tile, the first page of a PDF on this Mac (Task 118).
-struct PDFPreviewFormat: Feature {
-    let descriptor: PreviewDescriptor
-    @Contribute(ReaderServices.PreviewFormats.self) var previews
-    @Need(ReaderServices.LocalAccess.self) var access
-    @Need(ReaderServices.MediaSource.self) var source
-    @Need(ReaderServices.Thumbnails.self) var thumbnails
-
-    /// Opens on any thread; the reader is handed to the main actor once, and used only there after.
-    private struct Opened: @unchecked Sendable { let reading: PDFReading }
-
-    func run(_ context: FeatureContext) async throws {
-        let remote = source.isRemote, session = source.session, access = access, thumbnails = thumbnails
-        let limit = Int(descriptor.maximumBytes), title = descriptor.title
-        try previews.register(descriptor, in: context) { request in
-            try context.checkActive()
-            let photo = request.photo
-            guard photo.format == .pdf, (photo.remote != nil) == remote else { throw CompositionError("Preview location changed.") }
-            if request.firstPage, remote { throw CompositionError("Preview unavailable for this file.") }
-            let url: URL
-            let place: (root: URL, path: String)
-            let lease: ReaderLocalAccessLease?
-            if remote {
-                guard let session else { throw CompositionError("Preview location changed.") }
-                url = try await session.files.resolve(photo, allowVideo: false).url
-                place = (url.deletingLastPathComponent(), url.lastPathComponent)
-                lease = nil
-            } else {
-                url = photo.url
-                place = PDFFileRead.place(of: photo)
-                lease = try access.acquire([photo.url], rootID: photo.rootID)
-            }
-            defer { lease?.release() }
-            try context.checkActive()
-            if request.firstPage {
-                // A tile's first page is made as an image's thumbnail is: off the main thread, a few at a time, and
-                // kept in the thumbnail cache by the file's path, date and size, so a changed file is drawn again.
-                let image = try await thumbnails.image(photo, pixels: request.pixels, priority: request.priority,
-                                                       cacheImage: request.cacheImage)
-                try Task.checkCancellation()
-                guard let image else { throw CompositionError("Preview unavailable for this file.") }
-                return PreviewResource(ReaderPreviewContent(image: image))
-            }
-            let read = Task.detached(priority: .userInitiated) { () throws -> Opened in
-                // Read whole, so the file is not held open or mapped while it is on show; by its real bytes, at most
-                // the limit, stopping when the person moves on.
-                let data = try PDFFileRead.read(root: place.root, path: place.path, limit: limit, title: title)
-                try Task.checkCancellation()
-                return Opened(reading: try PDFReading(data: data))
-            }
-            let opened = try await withTaskCancellationHandler { try await read.value } onCancel: { read.cancel() }
-            try Task.checkCancellation()
-            return PreviewResource(ReaderPreviewContent(pdf: opened.reading))
-        }
-    }
-}
-
-/// A PDF's bytes read for the viewer and for file search: opened as a Markdown file's bytes are
-/// (`DocumentResources.descriptor`, refusing a symbolic link anywhere in the path and anything but a regular file,
-/// never blocking on a FIFO), a megabyte at a time, stopping when the task is cancelled; refused once its real bytes
-/// pass the limit, whatever size it was listed with; and refused when it changes while it is read, in the words a local
-/// document uses. PDFKit is handed the bytes, never the path.
-enum PDFFileRead {
-    static let chunk = 1 << 20
-
-    /// `path` below `root`, each component checked as the Markdown read checks it.
-    static func read(root: URL, path: String, limit: Int, title: String) throws -> Data {
-        let fd = try DocumentResources.descriptor(root: root, path: path)
-        let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
-        defer { try? handle.close() }
-        let over = CompositionError("This file exceeds the \(title) preview limit.")
-        let before = try DocumentResources.stamp(fd)
-        guard before.1 <= limit else { throw over }
-        var data = Data()
-        data.reserveCapacity(min(limit, before.1))
-        while true {
-            try Task.checkCancellation()
-            guard let part = try handle.read(upToCount: chunk), !part.isEmpty else { break }
-            data.append(part)
-            guard data.count <= limit else { throw over }
-        }
-        guard try DocumentResources.stamp(fd).0 == before.0, data.count == before.1 else {
-            throw HostError("File is changing. Retry shortly.")
-        }
-        return data
-    }
-
-    /// The file at `url`, its own name checked: for a host's PDF in the session's cache.
-    static func read(_ url: URL, limit: Int, title: String) throws -> Data {
-        try read(root: url.deletingLastPathComponent(), path: url.lastPathComponent, limit: limit, title: title)
-    }
-
-    /// A file of the library on this Mac as its library root and its path below it, so every folder between them is
-    /// checked; its own folder and name when the two do not meet.
-    static func place(of photo: PhotoItem) -> (root: URL, path: String) {
-        let parts = (try? DocumentResources.components(photo.relativePath)) ?? []
-        var root = photo.url
-        for _ in parts { root = root.deletingLastPathComponent() }
-        let path = parts.joined(separator: "/")
-        if !parts.isEmpty, root.appendingPathComponent(path).standardizedFileURL.path == photo.url.standardizedFileURL.path {
-            return (root, path)
-        }
-        return (photo.url.deletingLastPathComponent(), photo.url.lastPathComponent)
     }
 }
 
@@ -366,7 +259,7 @@ public final class ReaderComposition: ObservableObject {
     private var pluginChoices = PluginChoices()
     public var enabledKinds: Set<String> {
         let document = preferences.store.value
-        return Set(Self.descriptors.filter { document.preview($0.id).enabled }.map(\.id))
+        return Set(descriptors.filter { document.preview($0.id).enabled }.map(\.id))
     }
     /// True while a session is available to the shell, from RelayBar or from a fixture.
     public var remoteAvailable: Bool { remoteAccess.value != nil }
@@ -389,15 +282,18 @@ public final class ReaderComposition: ObservableObject {
     public var errorHandler: ((Error) -> Void)?
     public var remoteDidWithdraw: ((String) -> Void)?
 
-    nonisolated public static let descriptors: [PreviewDescriptor] = [
-        .init(id: "image", title: "Images", extensions: BuiltInKinds.image.extensions.union(BuiltInKinds.moreImages.extensions), maximumBytes: Int64(PreviewLimits.original)),
-        .init(id: "video", title: "Video", extensions: PreviewFileTypes.video, maximumBytes: Int64.max),
-        .init(id: "markdown", title: "Markdown", extensions: PreviewFileTypes.markdown, maximumBytes: Int64(PreviewLimits.document)),
-        .init(id: "html", title: "HTML", extensions: PreviewFileTypes.html, maximumBytes: Int64(PreviewLimits.document)),
-        .init(id: "text", title: "Text files", extensions: PhotoFormat.textExtensions, maximumBytes: Int64(PreviewLimits.document)),
-        .init(id: "pdf", title: "PDF", extensions: PreviewFileTypes.pdf, maximumBytes: Int64(PreviewLimits.pdf)),
-        .init(id: "file", title: "Other files", extensions: ["*"], maximumBytes: Int64(PreviewLimits.document))
-    ]
+    /// The Settings > Previews rows of the mounted plugins, in order, each the preview format of its kind: the
+    /// kind's extensions with every addition, and every extension for other files.
+    nonisolated public static func descriptors(_ kinds: KindCatalog) -> [PreviewDescriptor] {
+        kinds.settings.map { row in
+            let kind = FileKindID(rawValue: row.id)
+            return PreviewDescriptor(id: row.id, title: row.title,
+                                     extensions: kind == .file ? ["*"] : kinds.extensions(of: kind, additionIsOn: { _ in true }),
+                                     maximumBytes: row.maximumBytes)
+        }
+    }
+    /// The rows this reader keeps (`ReaderPreferences.descriptors`).
+    public var descriptors: [PreviewDescriptor] { preferences.descriptors }
 
     /// Remote folders come from RelayBar's six contracts, offered by the node RelayBar's list places at the reader's
     /// `MacReaderSites.RemoteSession` beside the session, while the reader shows them. `preferences` defaults to a document of this opening's own at `preferencesURL`.
@@ -417,7 +313,7 @@ public final class ReaderComposition: ObservableObject {
         files = fileFeatures ?? ReaderFileFeatures()
         library = libraryFeatures ?? ReaderLibraryFeatures()
         media = mediaFeatures ?? ReaderMediaFeatures()
-        self.preferences = preferences ?? ReaderPreferences(url: preferencesURL)
+        self.preferences = preferences ?? ReaderPreferences(url: preferencesURL, kinds: kinds)
         let transfers = RemoteTransferState()
         let progress: @Sendable (String, String?) -> Void = { id, value in
             Task { @MainActor in transfers.messages[id] = value }
@@ -644,13 +540,14 @@ public final class ReaderComposition: ObservableObject {
     public func kind(for photo: PhotoItem) -> String {
         // A kind with a Settings > Previews row that is off reads as the kind it falls back to, if it has one: with
         // PDF off a PDF is another file, as it was before it had a viewer. The file is already as the store shows it.
-        let rows = Set(Self.descriptors.map(\.id)), enabled = enabledKinds
+        let rows = Set(descriptors.map(\.id)), enabled = enabledKinds
         return kinds.resolve(photo.facts, additionIsOn: { _ in true },
                              viewerIsOn: { !rows.contains($0.rawValue) || enabled.contains($0.rawValue) }).id.rawValue
     }
 
-    /// True when a PDF is shown in the PDF viewer: PDF is on in Settings. Off, it is another file, as before Task 118.
-    public func showsPDF(_ photo: PhotoItem) -> Bool { photo.format == .pdf && kind(for: photo) == "pdf" }
+    /// True when a file is shown as the kind it is listed as: its kind's Settings > Previews row, if it has one, is on.
+    /// Off, it is the kind it falls back to, as a PDF is another file with PDF off.
+    public func showsOwnKind(_ photo: PhotoItem) -> Bool { kind(for: photo) == photo.kind.rawValue }
 
     /// Whether a plugin placed where the file is would render it, on or off: a notebook or a table. Nil for any other
     /// file; otherwise whether one that is on renders it there.
@@ -788,21 +685,17 @@ public final class ReaderComposition: ObservableObject {
         try await start()
         if photo.remote != nil, !remoteAvailable { throw CompositionError(link.message) }
         let previews = photo.remote == nil ? registry : remoteRegistry
-        // A PDF's tile is its first page, read by the PDF format.
+        // A kind that draws its own tile, such as a PDF's first page, is asked by its own format.
         return try await previews.open(filename: photo.name, bytes: photo.fileSize,
-            request: ReaderPreviewRequest(photo: photo, pixels: pixels, priority: priority, cacheImage: cacheImage,
-                                          firstPage: Self.tileIsFirstPage(photo)))
+            request: ReaderPreviewRequest(photo: photo, pixels: pixels, priority: priority, cacheImage: cacheImage, tile: true))
     }
 
-    /// A tile asks the PDF format for the file's first page rather than for the file.
-    static func tileIsFirstPage(_ photo: PhotoItem) -> Bool { photo.format == .pdf }
-
-    /// Opens a PDF for the PDF viewer.
-    public func pdf(_ photo: PhotoItem) async throws -> PreviewSession<ReaderPreviewContent> {
+    /// Opens a file for the viewer of its kind, through the format of the kind it is shown as: a PDF for the PDF viewer.
+    public func open(_ photo: PhotoItem) async throws -> PreviewSession<ReaderPreviewContent> {
         guard !closing else { throw CancellationError() }
         try await start()
         if photo.remote != nil, !remoteAvailable { try await link.connect() }
-        return try await (photo.remote == nil ? registry : remoteRegistry).open(kind: "pdf", bytes: photo.fileSize,
+        return try await (photo.remote == nil ? registry : remoteRegistry).open(kind: kind(for: photo), bytes: photo.fileSize,
             request: ReaderPreviewRequest(photo: photo))
     }
 

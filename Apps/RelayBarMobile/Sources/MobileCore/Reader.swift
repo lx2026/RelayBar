@@ -70,7 +70,7 @@ package struct ReadDocument: Identifiable, Sendable {
   /// The viewer that shows it, from the catalog of the mounted reader plugins: the reader screen asks it, and the
   /// session it makes, what to draw.
   package let viewerDefinition: FileViewerDefinition
-  package var viewer: ReaderViewer { ReaderViewer(kind.viewer) ?? .page }
+  package var viewer: ViewerID { kind.viewer }
   package let file: CachedFile
   package var wordCount = 0
   package var source = ""
@@ -99,6 +99,14 @@ package struct ReadDocument: Identifiable, Sendable {
     self.init(path: path, kind: kinds.facts(format.kind), format: format, file: file, title: title, kinds: kinds)
   }
 
+  /// A file of its kind in `kinds` read from its bytes, as the screen gallery draws one.
+  package init(path: String, bytes: Data, kinds: KindCatalog) {
+    self.init(
+      path: path, kind: kinds.facts(forName: path),
+      file: CachedFile(stamp: FileStamp(size: UInt64(bytes.count), directory: false), data: bytes, date: Date()),
+      title: (path as NSString).lastPathComponent, kinds: kinds)
+  }
+
   /// A file of a kind a plugin's own viewer shows, read as bytes for that viewer.
   package init(path: String, kind: KindFacts, format: Format? = nil, file: CachedFile, title: String, kinds: KindCatalog) {
     self.path = path; self.format = format; self.file = file; self.title = title; self.kind = kind
@@ -110,8 +118,32 @@ package struct ReadDocument: Identifiable, Sendable {
   DocumentPageBuilder.textPage(source, palette: DocumentPaper(form: form).palette)
 }
 
+/// How a file of a kind is read into the reader: by its format, or, for a kind a plugin's own viewer shows, such as a
+/// PDF, whole for that viewer, which opens it where it is shown and says there if it cannot.
+package enum KindReading {
+  /// Its registration in a place: the kind's extensions with the additions on there, its title, and its viewer's
+  /// limit for it.
+  static func descriptor(_ kind: FileKindID, _ place: PlaceKinds) -> PreviewDescriptor {
+    .init(
+      id: kind.rawValue, title: place.catalog.definition(kind).title,
+      extensions: place.extensions(of: kind),
+      maximumBytes: BuiltInKinds.viewer(for: kind, in: place.catalog).limits.maximumBytes[kind]
+        ?? Int64(PreviewLimits.document))
+  }
+
+  static func read(
+    _ kind: FileKindID, path: String, file: CachedFile, kinds: KindCatalog, form: HouseForm? = nil
+  ) async throws -> ReadDocument {
+    if let format = Format(rawValue: kind.rawValue) {
+      return try await format.render(path: path, file: file, kinds: kinds, form: form)
+    }
+    return ReadDocument(
+      path: path, kind: kinds.facts(kind), file: file, title: (path as NSString).lastPathComponent, kinds: kinds)
+  }
+}
+
 package enum Format: String, CaseIterable, Sendable {
-  case markdown, text, json, image, html, video, notebook, table, pdf
+  case markdown, text, json, image, html, video, notebook, table
   /// The kind this format is. Every answer below is read from the catalog of the mounted reader plugins it is given.
   package var kind: FileKindID { FileKindID(rawValue: rawValue) }
   package func definition(in kinds: KindCatalog) -> FileKindDefinition { kinds.definition(kind) }
@@ -127,13 +159,7 @@ package enum Format: String, CaseIterable, Sendable {
   }
   /// Its registration in a place: the kind's extensions with the additions on there, its title, and its viewer's limit
   /// for it.
-  func descriptor(_ place: PlaceKinds) -> PreviewDescriptor {
-    .init(
-      id: rawValue, title: definition(in: place.catalog).title,
-      extensions: place.extensions(of: kind),
-      maximumBytes: BuiltInKinds.viewer(for: kind, in: place.catalog).limits.maximumBytes[kind]
-        ?? Int64(PreviewLimits.document))
-  }
+  func descriptor(_ place: PlaceKinds) -> PreviewDescriptor { KindReading.descriptor(kind, place) }
 
   func render(
     path: String, file: CachedFile, kinds: KindCatalog, token: String = UUID().uuidString, form: HouseForm? = nil,
@@ -144,8 +170,6 @@ package enum Format: String, CaseIterable, Sendable {
     var doc = ReadDocument(
       path: path, format: self, file: file, title: (path as NSString).lastPathComponent, kinds: kinds)
     if self == .video { return doc }
-    // A PDF is opened by the shared reader where it is shown, which says there if it is locked or damaged.
-    if self == .pdf { return doc }
     if self == .image {
       guard let facts = ImageFileDetails.read(data: file.data) else { throw CompositionError("No image preview.") }
       doc.details = PNGTextReader.read(data: file.data)
@@ -302,7 +326,8 @@ struct ReadRequest {
     } else {
       entry = try await cache.load(
         key, files: files, limit: Int(descriptor.maximumBytes),
-        keepsAtMost: Format(rawValue: descriptor.id)?.offlineLimit(in: placeKinds.catalog), held: holding)
+        keepsAtMost: BuiltInKinds.viewer(for: FileKindID(rawValue: descriptor.id), in: placeKinds.catalog).remote
+          .keepsOfflineAtMost, held: holding)
     }
     let preview = try await registry.open(
       filename: path, bytes: Int64(entry.data.count),
@@ -311,8 +336,7 @@ struct ReadRequest {
         form: place.form))
     var doc = preview.content
     await preview.close()
-    switch doc.viewer {
-    case .image:
+    if doc.viewer == .image {
       let folder = (path as NSString).deletingLastPathComponent
       let names = (try? await files.list(folder))?.filter { !$0.stamp.directory }.map(\.name) ?? []
       let media = placeKinds.mediaExtensions
@@ -344,7 +368,6 @@ struct ReadRequest {
           doc.details[companion.name] = companion.text
         }
       }
-    case .page, .video, .pdf: break
     }
     return try record(doc, entry: entry, format: descriptor.id)
   }

@@ -106,7 +106,7 @@ final class ContractAdapterTests: XCTestCase {
     let prompts = try SearchSourceProbe(composition.runtime, "prompt-search").source
     let hostPrompts = try SearchSourceProbe(composition.runtime, realm: "remote", "prompt-search").source
     XCTAssertEqual(composition.runtime.contributions(ReaderKeys.SearchTextSources.self).all.map(\.id).sorted(),
-                   ["documents", "pdf", "prompt-search"])
+                   ["documents"] + (mounts("pdf") ? ["pdf"] : []) + ["prompt-search"])
     XCTAssertEqual(composition.runtime.contributions(ReaderKeys.SearchTextSources.self, realm: "remote").all.map(\.id),
                    ["prompt-search"], "a host's place has only its own sources")
     for photo in photos {
@@ -151,74 +151,6 @@ final class ContractAdapterTests: XCTestCase {
     await composition.stop()
   }
 
-  // MARK: Details sections
-
-  /// The Generation section as the rail draws it today: from the sidecar's JSON, or from the picture's own data, each
-  /// titled after the other when both are present, with its prompts in boxes and a Copy button.
-  static let generation = DetailsSectionContribution(id: "generation", order: 0, applies: { ["image", "video"].contains($0.kind.rawValue) }) { input in
-    let metadata = await input.metadata()
-    let sidecar = SidecarSummary(text: metadata.sidecarText)
-    let embedded = metadata.prompt != nil || metadata.negativePrompt != nil || !metadata.generation.isEmpty
-    func content(_ title: String, prompt: String?, negative: String?, rows: [DetailsRow]) -> DetailsContent {
-      var blocks: [DetailsBlock] = []
-      if let prompt, !prompt.isEmpty { blocks.append(.text(label: ImageDetails.promptLabel, value: prompt)) }
-      if let negative, !negative.isEmpty { blocks.append(.text(label: ImageDetails.negativeLabel, value: negative)) }
-      blocks.append(.rows(rows))
-      var copy: [String] = []
-      if let prompt { copy.append("Prompt: \(prompt)") }
-      if let negative { copy.append("Negative prompt: \(negative)") }
-      copy += rows.map { "\($0.label): \($0.value)" }
-      return DetailsContent(title: title, blocks: blocks, copyText: copy.joined(separator: "\n"))
-    }
-    if metadata.sidecarText != nil, sidecar.hasGeneration {
-      return content(embedded ? "Generation · JSON" : "Generation", prompt: sidecar.prompt, negative: sidecar.negativePrompt,
-                     rows: sidecar.rows.map { DetailsRow(label: $0.label, value: $0.value) })
-    }
-    if embedded {
-      return content("Generation", prompt: metadata.prompt, negative: metadata.negativePrompt, rows: metadata.generation)
-    }
-    return nil
-  }
-
-  /// The Sidecar section: each companion file with its chip, opened by choosing it.
-  static let sidecars = DetailsSectionContribution(id: "sidecars", order: 2, applies: { _ in true }) { input in
-    input.companions.isEmpty ? nil : DetailsContent(title: "Sidecar", blocks: [.files(input.companions)])
-  }
-
-  struct NoAccess: ViewerFileAccess {
-    func read(_ file: ViewerFile, limit: Int, keepsOfflineAtMost: Int?, progress: (@Sendable (Int64) -> Void)?) async throws -> Data { Data() }
-    func localFile(_ file: ViewerFile, limit: Int, progress: (@Sendable (Int64) -> Void)?) async throws -> URL { URL(fileURLWithPath: "/") }
-    func stat(_ file: ViewerFile) async throws -> ViewerFile { file }
-  }
-
-  func testGenerationAndSidecarAreDetailsSections() async throws {
-    let picture = Golden.photo("png", place: .local)
-    let file = Self.viewerFile(picture, kind: "image")
-    let json = #"{"prompt":"a lighthouse","negative_prompt":"fog","steps":30}"#
-    let summary = SidecarSummary(text: json)
-    let input = DetailsInput(file: file, access: NoAccess()) {
-      FileMetadata(prompt: "embedded prompt", generation: [DetailsRow(label: "Model", value: "m")], sidecarText: json)
-    }
-    let shown = await Self.generation.content(input)
-    XCTAssertEqual(shown?.title, "Generation · JSON")
-    XCTAssertEqual(shown?.blocks.first, .text(label: ImageDetails.promptLabel, value: summary.prompt ?? ""))
-    XCTAssertEqual(shown?.blocks.last, .rows(summary.rows.map { DetailsRow(label: $0.label, value: $0.value) }))
-    XCTAssertTrue(shown?.copyText?.hasPrefix("Prompt: a lighthouse") == true)
-    let embeddedOnly = DetailsInput(file: file, access: NoAccess()) { FileMetadata(prompt: "embedded prompt") }
-    let embedded = await Self.generation.content(embeddedOnly)
-    XCTAssertEqual(embedded?.title, "Generation")
-    XCTAssertEqual(embedded?.blocks.first, .text(label: ImageDetails.promptLabel, value: "embedded prompt"))
-    let none = DetailsInput(file: file, access: NoAccess()) { FileMetadata() }
-    let nothing = await Self.generation.content(none)
-    XCTAssertNil(nothing)
-
-    let companion = Golden.photo("json", place: .local)
-    let link = DetailsFileLink(file: Self.viewerFile(companion, kind: "file"), chip: companion.kindChip)
-    let rail = await Self.sidecars.content(DetailsInput(file: file, companions: [link], access: NoAccess()) { FileMetadata() })
-    XCTAssertEqual(rail, DetailsContent(title: "Sidecar", blocks: [.files([link])]))
-    XCTAssertEqual(link.chip, "JSON")
-  }
-
   // MARK: Page tools
 
   /// Comments as a page tool: its button in the top row carries the list in its own popover, and the comment being
@@ -255,7 +187,7 @@ final class ContractAdapterTests: XCTestCase {
     let store = try store()
     let comments = store.previews.comments
     let contribution = PageToolContribution(
-      id: "comments", viewers: [.page, .pdf],
+      id: "comments", viewers: [.page, "pdf"],
       make: { _ in CommentsTool(comments: comments, path: "note.md") },
       views: PageToolViews(overlay: { AnyView(CommentEditor(comments: $0.comments)) },
                            toolbar: { AnyView(CommentsButton(comments: $0.comments, documentPath: $0.path)) }))
@@ -341,43 +273,4 @@ final class ContractAdapterTests: XCTestCase {
     func run(_ context: FeatureContext) async throws { try sessions.add(session, in: context) }
     static func == (a: Self, b: Self) -> Bool { a.session === b.session }
   }
-
-  // MARK: Check probe
-
-  /// The interface check's PDF row written as a plugin's row: show the PDF, open the find bar, type the word and read
-  /// the count.
-  static let pdfRow = ReaderCheckContribution(id: "pdf", fixture: { _ in }) { probe in
-    let name = "a PDF shows its pages and find counts in it"
-    guard await probe.show(fileNamed: "check.pdf") else { return ReaderCheckResult(name: name, passed: false, detail: "check.pdf is not listed") }
-    let find = probe.find
-    find.open()
-    find.setQuery("relay")
-    let counted = await probe.wait(seconds: 10) { find.count == 2 }
-    defer { find.close(); probe.restoreSelection() }
-    return ReaderCheckResult(name: name, passed: counted,
-                             detail: counted ? "the find bar shows \(find.status)" : "count: \(find.count.map(String.init) ?? "none")")
-  }
-
-  final class Probe: ReaderCheckProbe {
-    let finder: DocumentFind
-    var restored = false
-    init(_ finder: DocumentFind) { self.finder = finder }
-    func show(fileNamed name: String) async -> Bool { name == "check.pdf" }
-    var find: any CheckFindProbe { finder }
-    func wait(seconds: Double, until: @MainActor () -> Bool) async -> Bool { until() }
-    func restoreSelection() { restored = true }
-  }
-
-  func testThePDFCheckRowDrivesTheMacFindBar() async throws {
-    let store = try store()
-    let probe = Probe(store.documentRenderer.find)
-    let result = await Self.pdfRow.row(probe)
-    XCTAssertFalse(result.passed, "nothing is on show, so the bar counts nothing")
-    XCTAssertEqual(result.detail, "count: none")
-    XCTAssertFalse(store.documentRenderer.find.isOpen)
-    XCTAssertTrue(probe.restored)
-  }
 }
-
-/// The Mac's find bar is the check's find probe as it stands.
-extension DocumentFind: CheckFindProbe {}

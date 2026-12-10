@@ -106,7 +106,7 @@ struct PromptSearchFeature: Feature {
   /// An image's prompt text is kept for search when it is read; no other file has one. The text is `PromptText`'s,
   /// the same RelayBar's library search reads: the image's companions' text, then a PNG's text chunks.
   static func recordsPrompt(_ doc: ReadDocument) -> Bool {
-    switch doc.viewer { case .image: true; case .page, .video, .pdf: false }
+    doc.viewer == .image
   }
   /// How much of each part is kept per image.
   static let keptCharacters = 4096

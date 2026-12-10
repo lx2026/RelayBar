@@ -11,9 +11,6 @@ public final class SubtreeMount {
 
     init(runtime: FeatureRuntime, path: String?) { self.runtime = runtime; self.path = path }
 
-    /// The runtime this subtree runs in.
-    public var featureRuntime: FeatureRuntime? { runtime }
-
     /// A feature id relative to the subtree as the runtime knows it.
     public func id(_ relative: String) -> String { path.map { "\($0)/\(relative)" } ?? relative }
 

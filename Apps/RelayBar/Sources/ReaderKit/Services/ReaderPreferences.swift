@@ -2,6 +2,7 @@ import Combine
 import Composition
 import Foundation
 import PreviewSupport
+import ReaderCore
 
 struct ReaderPreferenceValues: Codable, Equatable, Sendable {
     var showsMediaInfo = true
@@ -40,33 +41,36 @@ struct ReaderPreferenceDocument: Codable, Equatable, PluginSettingsDocument {
     /// otherwise import into it.
     var importedDocumentLayouts = true
 
+    /// A format's switch and limit; `limit` is the format's own, which a format the user never changed keeps.
     @MainActor
-    func preview(_ kind: String) -> Preview {
-        pluginSettings.value(owner: Self.owner(kind), default: Self.defaultPreview(kind))
+    func preview(_ kind: String, limit: Int64 = .max) -> Preview {
+        pluginSettings.value(owner: Self.owner(kind), default: Preview(maximumBytes: limit))
     }
 
     @MainActor
-    mutating func setPreview(_ kind: String, _ preview: Preview) {
-        pluginSettings.set(preview, owner: Self.owner(kind), default: Self.defaultPreview(kind))
+    mutating func setPreview(_ kind: String, _ preview: Preview, limit: Int64) {
+        pluginSettings.set(preview, owner: Self.owner(kind), default: Preview(maximumBytes: limit))
     }
 
     /// The owner of a preview format's settings.
     static func owner(_ kind: String) -> String { "preview.\(kind)" }
 
-    private static func defaultPreview(_ kind: String) -> Preview {
-        Preview(maximumBytes: ReaderComposition.descriptors.first { $0.id == kind }?.maximumBytes ?? 0)
-    }
+    /// The limits of the formats build 44 and earlier kept in `previews`, which a former value is read against.
+    private static let formerLimits: [String: Int64] = [
+        "image": Int64(PreviewLimits.original), "video": .max, "markdown": Int64(PreviewLimits.document),
+        "html": Int64(PreviewLimits.document), "text": Int64(PreviewLimits.document), "file": Int64(PreviewLimits.document)
+    ]
 
     /// The descriptor a format runs with: its kind's own extensions and the chosen limit. A place adds the extensions
     /// of the kind additions declared there (`ImagePreviewFormat`).
     @MainActor
     func descriptor(_ base: PreviewDescriptor) -> PreviewDescriptor {
         PreviewDescriptor(id: base.id, title: base.title, extensions: base.extensions,
-                          maximumBytes: min(base.maximumBytes, preview(base.id).maximumBytes))
+                          maximumBytes: min(base.maximumBytes, preview(base.id, limit: base.maximumBytes).maximumBytes))
     }
 
     @MainActor
-    func validate() throws {
+    func validate(_ descriptors: [PreviewDescriptor]) throws {
         try display.validate()
         // Any plugin may keep settings here. Only a preview format's switch and limit is checked: a `preview.<kind>`
         // value of that shape has a limit above zero and, for a kind this build has but images, within the format's
@@ -76,7 +80,7 @@ struct ReaderPreferenceDocument: Codable, Equatable, PluginSettingsDocument {
             guard let preview: Preview = pluginSettings.value(owner: owner, default: nil) else { continue }
             let kind = String(owner.dropFirst("preview.".count))
             guard preview.maximumBytes > 0 else { throw CompositionError("Invalid preview size limit.") }
-            guard let base = ReaderComposition.descriptors.first(where: { $0.id == kind }) else { continue }
+            guard let base = descriptors.first(where: { $0.id == kind }) else { continue }
             guard kind == "image" || preview.maximumBytes <= base.maximumBytes else {
                 throw CompositionError("Invalid preview size limit.")
             }
@@ -101,7 +105,7 @@ extension ReaderPreferenceDocument {
         importedDocumentLayouts = try container.decode(Bool.self, forKey: .importedDocumentLayouts)
         let former = try container.decodeIfPresent([String: Preview].self, forKey: .previews) ?? [:]
         for (kind, preview) in former where !pluginSettings.owners.contains(Self.owner(kind)) {
-            pluginSettings.set(preview, owner: Self.owner(kind), default: Self.defaultPreview(kind))
+            pluginSettings.set(preview, owner: Self.owner(kind), default: Preview(maximumBytes: Self.formerLimits[kind] ?? 0))
         }
     }
 
@@ -128,10 +132,15 @@ public final class ReaderPreferences: ObservableObject {
     /// it and applies to its features at once, and an error in applying it comes back to Settings, as in build 44.
     weak var composition: ReaderComposition?
     private var observation: AnyCancellable?
+    /// The Settings > Previews rows of the mounted plugins, in order (`ReaderComposition.descriptors(_:)`).
+    public let descriptors: [PreviewDescriptor]
 
-    /// `url` is the reader's preference document; nil keeps it in memory.
-    public init(url: URL?) {
-        store = PreferenceStore(url: url, initial: ReaderPreferenceDocument()) { try $0.validate() }
+    /// `url` is the reader's preference document; nil keeps it in memory. `kinds` is the catalog of the mounted
+    /// plugins, whose Settings > Previews rows the document keeps.
+    public init(url: URL?, kinds: KindCatalog) {
+        let descriptors = ReaderComposition.descriptors(kinds)
+        self.descriptors = descriptors
+        store = PreferenceStore(url: url, initial: ReaderPreferenceDocument()) { try $0.validate(descriptors) }
         observation = store.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
     }
 
@@ -151,7 +160,7 @@ public final class ReaderPreferences: ObservableObject {
     public func isEnabled(_ kind: String) -> Bool { store.value.preview(kind).enabled }
 
     public func maximumBytes(_ kind: String) -> Int64? {
-        ReaderComposition.descriptors.first(where: { $0.id == kind }).map { store.value.descriptor($0).maximumBytes }
+        descriptors.first(where: { $0.id == kind }).map { store.value.descriptor($0).maximumBytes }
     }
 
     public func setShowsRemoteFolders(_ value: Bool) async throws {
@@ -179,7 +188,7 @@ public final class ReaderPreferences: ObservableObject {
     }
 
     func setMaximumBytesStored(_ kind: String, _ bytes: Int64) throws {
-        guard let descriptor = ReaderComposition.descriptors.first(where: { $0.id == kind }), bytes > 0, bytes <= descriptor.maximumBytes else {
+        guard let descriptor = descriptors.first(where: { $0.id == kind }), bytes > 0, bytes <= descriptor.maximumBytes else {
             throw CompositionError("Invalid preview size limit.")
         }
         try updatePreview(kind) { $0.maximumBytes = bytes }
@@ -187,12 +196,14 @@ public final class ReaderPreferences: ObservableObject {
 
     /// Validated by the document itself, as every write is.
     private func updatePreview(_ kind: String, _ change: (inout ReaderPreferenceDocument.Preview) -> Void) throws {
-        guard ReaderComposition.descriptors.contains(where: { $0.id == kind }) else { throw CompositionError("Unknown preview format.") }
+        guard let limit = descriptors.first(where: { $0.id == kind })?.maximumBytes else {
+            throw CompositionError("Unknown preview format.")
+        }
         try load()
         try store.update { document in
-            var preview = document.preview(kind)
+            var preview = document.preview(kind, limit: limit)
             change(&preview)
-            document.setPreview(kind, preview)
+            document.setPreview(kind, preview, limit: limit)
         }
     }
 }

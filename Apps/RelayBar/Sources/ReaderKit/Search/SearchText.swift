@@ -24,7 +24,7 @@ extension PhotoItem {
   }
 
   /// The same, below the library's folder worked out from the file's own path.
-  var searchFile: SearchFile { searchFile(root: PDFFileRead.place(of: self).root) }
+  var searchFile: SearchFile { searchFile(root: libraryPlace.root) }
 
   private func viewerFile(root: URL, stamp: String) -> ViewerFile {
     let place: ViewerFile.Place = remote.map { .host(source: $0.source.id, path: $0.entry.path) }
@@ -147,7 +147,7 @@ final class LibrarySearchAccess: SearchTextAccess, @unchecked Sendable {
 
   private func read(_ file: ViewerFile, limit: Int, lent: Bool) throws -> Data {
     let (asset, owner) = try local(file)
-    let place: (root: URL, path: String) = asset == owner.mediaFile ? PDFFileRead.place(of: owner)
+    let place: (root: URL, path: String) = asset == owner.mediaFile ? owner.libraryPlace
       : (asset.url.deletingLastPathComponent(), asset.url.lastPathComponent)
     let fd = try SearchReadTiming.measure("validation") { () throws -> Int32 in
       let fd = try DocumentResources.descriptor(root: place.root, path: place.path)
