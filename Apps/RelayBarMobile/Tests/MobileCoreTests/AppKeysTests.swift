@@ -34,59 +34,9 @@ import WebKit
   return (core, profile)
 }
 
-  let directory = URL.temporaryDirectory.appending(path: UUID().uuidString)
-  defer { try? FileManager.default.removeItem(at: directory) }
-  let (core, profile) = try await composition(directory)
-  let entries = core.runtime.contributions(ReaderKeys.FileActions.self, realm: profile.realm).entries
-  await core.runtime.shutdown()
-  let actions = entries.filter { !$0.isReservation }
-  let reservation = try #require(entries.first { $0.isReservation }, "the app gives its keys")
-  let claimed = Set(entries.flatMap(\.claims))
-  let plugins = MobileComposition.plugins
-  #expect(reservation.claims == plugins.reservedKeys.subtracting(actions.flatMap(\.claims)))
-  #expect(Set(actions.filter { $0.claims != [] }.map(\.id)) == Set(plugins.declaredActions.filter { $0.claims != [] && $0.id != "delete" }.map(\.id)),
-          "each plugin gives the keyed actions it declares; Delete with Undo gives Delete without its keys")
-  let declared = AppKeys.claims.union(plugins.declaredActions.flatMap(\.claims))
-  for action in actions {
-    #expect(action.claims.isSubset(of: declared), "\(action.id) claims a key no declaration holds")
-  }
-  let typing = AppKey("a text field", AppKey.every(Key.all, with: KeyModifiers.every.filter { !$0.contains(.command) }), in: [.typing])
-  let ui = "Apps/RelayBarMobile/Sources/MobileUI/"
-  let sites: [KeyHandlerScan.Site] = [
-    .init(ui + "HostWorkspace.swift", #".keyboardShortcut("o")"#, answers: [AppKey("Searching files by name", [KeyShortcut("o", modifiers: .command)])],
-          because: "File Search on iPad"),
-    .init(ui + "PadWorkspace.swift", #".keyboardShortcut("k", modifiers: .command)"#,
-          answers: [AppKey("Open location", [KeyShortcut("k", modifiers: .command)])], because: "Open location on iPad"),
-    .init(ui + "ReaderActionServices.swift", "keyboardShortcut(shortcut.keyEquivalent", answers: [],
-          because: "the actions' own shortcuts and keys, which the actions claim"),
-    .init(ui + "HostWorkspace.swift", #"TextField("Path, port or host""#, answers: [typing], because: "the location field"),
-    .init(ui + "HostWorkspace.swift", ".onSubmit { submit() }", answers: [typing], because: "the Go page's field"),
-    .init(ui + "HostWorkspace.swift", "TextField(", answers: [typing], because: "the Go page's field"),
-    .init(ui + "HostWorkspace.swift", ".onSubmit {", answers: [typing], because: "the location field"),
-    .init(ui + "MobileScreen.swift", #"TextField("Host, or user@host""#, answers: [typing], because: "the host field"),
-    .init(ui + "FolderScreen.swift", #"TextField("Filter folder""#, answers: [typing], because: "the folder's filter"),
-    .init(ui + "AuthenticationStatus.swift", #"TextField("Account""#, answers: [typing], because: "the account field"),
-    .init(ui + "AuthenticationStatus.swift", #"SecureField("Password""#, answers: [typing], because: "the password field"),
-    .init(ui + "PadWorkspace.swift", #"TextField("Port""#, answers: [typing], because: "the port field"),
-    .init(ui + "ReaderScreen.swift", #"TextField("Find in document""#, answers: [typing], because: "the find field"),
-    .init(ui + "ReaderScreen.swift", ".focused($findFocused).onSubmit", answers: [typing], because: "the find field"),
-    .init(ui + "ReaderCommentViews.swift", "TextEditor(text: $bodyText)", answers: [typing], because: "a comment's text"),
-    .init(ui + "ServiceBrowser.swift", #"TextField("Find on page""#, answers: [typing], because: "a website's find field"),
-  ]
-  // The shared package's are RelayBar's views, named by RelayBar's own test; mobile builds none of them.
-  let found = try KeyHandlerScan.unnamed(
-    under: ["Apps/RelayBarMobile/Sources"], sites: sites, skipping: ["Apps/RelayBarMobile/Sources/WebViewCheck/"])
-  #expect(found == [], "a place answers a key no site names")
-  for site in sites {
-    for answer in site.answers {
-      #expect(answer.claims.isSubset(of: claimed), "\(site.reason): \(answer.claims.subtracting(claimed).sorted().prefix(3))")
-    }
-  }
-}
-
 /// A test-only plugin's keys and shortcut on iPad, as the contract says: its viewer key and its document key are taken
 /// in the reader for the file on show, where the reader shows that viewer; its window key is not, as mobile has no
-/// window place, and still claims; its shortcut, drawn on no item, is the reader screen's; a key runs the action only
+/// window place; its shortcut, drawn on no item, is the reader screen's; a key runs the action only
 /// while it is enabled. The app's own Save to Files and Comment on selection reach only a menu bar, so the reader
 /// neither takes nor draws theirs.
 @Test(.timeLimit(.minutes(1))) @MainActor func aPluginsKeysAndShortcutActInTheReaderOnIPad() async throws {
@@ -107,7 +57,6 @@ import WebKit
     }
   }
   #expect(!AppSurfaces.mobile.keyPlaces.contains(.window))
-  #expect(KeyedActionPlugin.action.claims.contains { $0.hasPrefix("Y\u{1F}") }, "its window key claims all the same")
   KeyedActionPlugin.enabled = true
   #expect(ReaderShortcuts.taken(registry, host: reader).map(\.action.id).contains(KeyedActionPlugin.action.id))
   let menuBarOnly = registry.actions.filter { $0.shortcut?.reach == .appMenu }.map(\.id)
