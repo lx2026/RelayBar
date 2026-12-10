@@ -182,7 +182,10 @@ the window has entered it and fails while it is still in full screen after
 leaving. Two rows try what a person might meet: ⇧⌘O pressed the moment the
 window is key, and ⌘F in the full-screen viewer with the word typed at once.
 Opening RelayBar again is asked by `/usr/bin/open` on the copy's own bundle,
-another process, as the Dock asks. A copy that crashes, ends without its
+another process, as the Dock asks, after Finder has been brought forward: a
+copy that only deactivates itself stays the active app with no key window and
+cannot make one key again. After undoing a Trash the check waits for the
+"Restored" notice before it starts the export whose notice it reads next. A copy that crashes, ends without its
 summary or leaves a stage out fails the run, and a line names the stages that
 did not run. It refuses to start behind
 a locked screen or with the display asleep, and stops with `interrupted` (exit

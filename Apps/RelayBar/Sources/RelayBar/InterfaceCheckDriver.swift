@@ -318,9 +318,14 @@ final class InterfaceCheckDriver: NSObject {
         await makeReaderKey()
     }
 
-    /// The app is left for the one that was in front before it.
+    /// The app is left for Finder.
     private func leave() async {
-        NSApp.deactivate()
+        // Finder really takes over. `deactivate()` alone leaves RelayBar the active app with no key window, and its
+        // window then cannot become key again, which no person can bring about.
+        if let finder = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").first {
+            NSApp.yieldActivation(to: finder)
+            finder.activate()
+        } else { NSApp.deactivate() }
         _ = await wait(3) { !NSApp.isActive }
     }
 
@@ -538,6 +543,9 @@ final class InterfaceCheckDriver: NSObject {
                             named: "close, reopen and undo a Trash with ⌘Z") {
                     Self.trashUndone(store, file: file, undoCount: undo)
                 }
+                // The undo says "Restored" once the folder is read again, which can be after the file is back; the
+                // export below must not finish first, or its notice is the one replaced.
+                _ = await wait(3) { store.notice?.message.hasPrefix("Restored") == true }
             }
         } else {
             report("trash", "close, reopen and undo a Trash with ⌘Z", false, "the library does not list the file to trash")
@@ -801,8 +809,8 @@ final class InterfaceCheckDriver: NSObject {
         if let before { store.showFile(before) }
     }
 
-    /// In the full-screen viewer, ⌘F leaves full screen and gives the find field the focus; letters typed at once, while
-    /// the window is still leaving, all reach the field.
+    /// In the full-screen viewer, ⌘F shows the find bar above the page and gives its field the focus; letters typed at
+    /// once all reach the field.
     private func viewerFindRow(_ point: String) async {
         let word = InterfaceCheck.LibraryNames.word
         guard let store else { return }

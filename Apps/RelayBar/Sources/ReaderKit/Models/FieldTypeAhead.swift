@@ -1,8 +1,7 @@
 import AppKit
 
-/// Letters typed after a command asked for a field and before that field has the focus. ⌘F in the full-screen
-/// viewer leaves full screen and shows the find bar; its field takes the focus only once it is drawn, and letters
-/// typed meanwhile would go to the document and be lost. While held, they are kept and put into the field the moment
+/// Letters typed after a command asked for a field and before that field has the focus. ⌘F shows the find bar; its
+/// field takes the focus only once it is drawn, and letters typed meanwhile would go to the document and be lost. While held, they are kept and put into the field the moment
 /// it has the focus. A command key or Escape ends the hold; letters still held after `limit` go into the field if it is
 /// drawn, focusing it, and otherwise on as typed.
 @MainActor

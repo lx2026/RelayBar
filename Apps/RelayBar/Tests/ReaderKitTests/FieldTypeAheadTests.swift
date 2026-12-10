@@ -62,4 +62,32 @@ final class FieldTypeAheadTests: XCTestCase {
     XCTAssertFalse(typeAhead.isHolding)
     XCTAssertEqual(field.currentEditor()?.string, "relay")
   }
+
+  /// Find…'s shortcut, pressed while the page has the focus, runs before the next key is read: WebKit would act on it
+  /// only after the page's process answered, and letters typed meanwhile missed the hold (Task 122).
+  func testAnOwnShortcutRunsAtOnceWhileThePageHasTheFocus() throws {
+    final class Target: NSObject {
+      var ran = 0
+      @objc func run(_ sender: Any?) { ran += 1 }
+    }
+    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 300, height: 100), styleMask: [.titled],
+                          backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    let page = ReaderDocumentWebView(frame: NSRect(x: 0, y: 0, width: 200, height: 80))
+    window.contentView?.addSubview(page)
+    let target = Target(), menu = NSMenu(), edit = NSMenu(title: "Edit")
+    let find = edit.addItem(withTitle: "Find…", action: #selector(Target.run(_:)), keyEquivalent: "f")
+    find.target = target
+    edit.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+    menu.addItem(withTitle: "Edit", action: nil, keyEquivalent: "").submenu = edit
+    page.commandMenu = { menu }
+    let press = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0,
+                                 windowNumber: window.windowNumber, context: nil, characters: "f",
+                                 charactersIgnoringModifiers: "f", isARepeat: false, keyCode: 3)!
+    XCTAssertFalse(page.performKeyEquivalent(with: press), "the page without the focus leaves the key alone")
+    XCTAssertEqual(target.ran, 0)
+    XCTAssertTrue(window.makeFirstResponder(page))
+    XCTAssertTrue(page.performKeyEquivalent(with: press))
+    XCTAssertEqual(target.ran, 1, "the command ran before the key was answered")
+  }
 }

@@ -1490,9 +1490,11 @@ public final class LibraryStore: ObservableObject {
 
   public func revealFind() {
     guard showsSearchableDocument else { revealSearch(); return }
-    // Letters typed before the field has the focus, as while the viewer leaves full screen, are held for it.
+    // Letters typed before the field has the focus are held for it.
     findTypeAhead.begin(in: window())
-    _ = revealSearchColumn()
+    // The full-screen viewer shows the find bar above its page and stays: a window leaving full screen drops the
+    // keys typed while it moves (Task 122).
+    if !isFocusMode { _ = revealSearchColumn() }
     documentRenderer.find.open()
   }
   /// Holds letters typed after Find… until the find field has the focus.
