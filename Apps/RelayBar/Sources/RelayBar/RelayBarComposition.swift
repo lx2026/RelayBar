@@ -255,14 +255,6 @@ final class RelayBarComposition: ObservableObject {
         updatesPort = runtime.port(RelayServices.Updates.self)
         labelsPort = runtime.port(RelayServices.ServiceLabels.self)
         hostPort = runtime.port(RelayServices.Broker.self)
-        // Every plugin's `needs` checked once, against every site with every setting on: a faulty plugin is refused by
-        // itself, with its reason on the Plugins window, and never fails the tree or a Settings change.
-        do {
-            try runtime.refusePlugins(plugins.refusals(at: Self.everySetting(environment, kinds: plugins.catalog)))
-        } catch {
-            errorMessage = error.localizedDescription
-        }
-
         // Views observe this object; it republishes when a service appears, changes or disappears.
         tunnelsPort.$value.sink { [weak self] store in
             self?.storeObservation = store?.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
@@ -302,13 +294,6 @@ final class RelayBarComposition: ObservableObject {
             }
         }
         additionalFeatures
-    }
-
-    /// Each site of RelayBar's trees, the reader's included, with every setting on: what the check at launch builds
-    /// each plugin's nodes from.
-    static func everySetting(_ environment: RelayBarEnvironment, kinds: KindCatalog) -> [PluginSiteEnvironment] {
-        [.site(RelayBarSites.Root.self, environment), .site(PluginSites.AppRoot.self)]
-            + MacReaderSites.everySetting(kinds: kinds)
     }
 
     /// Sets the tree from the current state. The reader sets its own part through its mount.

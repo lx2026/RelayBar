@@ -135,10 +135,6 @@ public final class FeatureRuntime: ObservableObject {
     /// Mounted subtrees by the full id of the node they hang from ("" for the root), with the handle that owns each.
     private var mounted: [String: (owner: SubtreeMount, nodes: [FeatureNode])] = [:]
     private var scheduled = false
-    /// The plugins the app's check refused at launch, by id, with the reason: refused wherever they are placed.
-    private var refusedPlugins: [String: String] = [:]
-    /// The refusals already written to `diagnostics`, so planning again does not repeat one.
-    private var noted: Set<String> = []
     private var waiters: [CheckedContinuation<Void, Never>] = []
     private var passWaiters: [CheckedContinuation<Void, Never>] = []
 
@@ -179,36 +175,14 @@ public final class FeatureRuntime: ObservableObject {
                 return node
             }
         }
-        let grafted = graft(tree, parent: nil) + tagged(mounts[""]?.nodes ?? [], "")
-        // A plugin refused where it is placed: everywhere when the app's check found it faulty at launch
-        // (`refusePlugins`), or in one place where a need names a node it does not bring there. It is refused by
-        // itself: its nodes there give way to one node that fails with the reason, so its row on the Plugins screens
-        // reads Failed with it, and every other plugin, the tree and the change that planned it go on.
-        var refusedHere: [String: String] = [:]
-        var whole = Self.refusing(grafted, everywhere: refusedPlugins, here: refusedHere)
-        var layout = PluginLayout(whole)
-
+        let whole = graft(tree, parent: nil) + tagged(mounts[""]?.nodes ?? [], "")
+        let layout = PluginLayout(whole)
         var nextPlans: [String: Plan] = [:], nextOrder: [String] = []
-        // What each plugin brings and what its declarations need, per realm, whether it is on or off there: each node a
-        // declaration needs must be one the plugin brings in that place. A place where the plugin brings no node at all
-        // (its node is made only while something is open, as Comments' is while the reader runs) is not checked: a need
-        // there is simply not met, and the Plugins screens say so; the name is checked wherever the node can be.
-        var brought: [String: (plugin: PluginDescriptor, realm: String?, ids: Set<String>, needs: [PluginDeclaration])] = [:]
-        func members(_ nodes: [FeatureNode]) -> Set<String> {
-            Set(nodes.flatMap { node in (node.pluginKind == nil ? [node.id] : []) + members(node.children) })
-        }
         func visit(_ nodes: [FeatureNode], parent: String?, isolation: [Set<ObjectIdentifier>], realm: String?,
                    stamp: (plugin: String?, fallbackOf: String?), mount: String?, depth: Int) throws {
             guard depth < 32 else { throw CompositionError("Feature tree is deeper than 32 levels.") }
             for node in nodes {
                 if let (plugin, _) = node.pluginKind {
-                    let key = PluginLayout.key(plugin.id, realm)
-                    if refusedPlugins[plugin.id] == nil, refusedHere[key] == nil {
-                        var entry = brought[key] ?? (plugin, realm, [], [])
-                        entry.ids.formUnion(members(node.children.filter { $0.role == .member }))
-                        entry.needs += node.pluginDeclarations.filter { $0.needs != nil }
-                        brought[key] = entry
-                    }
                     let active = layout.isActive(plugin, in: realm)
                     for child in node.children where (child.role == .member) == active {
                         let mark: (plugin: String?, fallbackOf: String?) =
@@ -235,22 +209,7 @@ public final class FeatureRuntime: ObservableObject {
                           stamp: stamp, mount: plan.mount, depth: depth + 1)
             }
         }
-        while true {
-            try visit(whole, parent: nil, isolation: [], realm: nil, stamp: (nil, nil), mount: nil, depth: 0)
-            var found = false
-            for entry in brought.values.sorted(by: { ($0.realm ?? "", $0.plugin.id) < ($1.realm ?? "", $1.plugin.id) }) {
-                guard let declaration = entry.needs.first(where: { !entry.ids.isEmpty && !entry.ids.contains($0.needs ?? "") })
-                else { continue }
-                refusedHere[PluginLayout.key(entry.plugin.id, entry.realm)] = Self.unbrought(declaration, realm: entry.realm)
-                found = true
-            }
-            guard found else { break }
-            // Plan again with each plugin found faulty refused where it was found; each pass refuses at least one more,
-            // so this ends.
-            whole = Self.refusing(grafted, everywhere: refusedPlugins, here: refusedHere)
-            layout = PluginLayout(whole)
-            nextPlans = [:]; nextOrder = []; brought = [:]
-        }
+        try visit(whole, parent: nil, isolation: [], realm: nil, stamp: (nil, nil), mount: nil, depth: 0)
 
         var nextProviders: [SlotID: String] = [:]
         for id in nextOrder {
@@ -280,9 +239,6 @@ public final class FeatureRuntime: ObservableObject {
         }
 
         plans = nextPlans; order = nextOrder; providers = nextProviders
-        for (key, reason) in refusedHere.sorted(by: { $0.key < $1.key }) where !noted.contains(key + reason) {
-            noted.insert(key + reason); note("Plugin \(key) is refused: \(reason)")
-        }
         let nextPlacements = layout.placements
         if nextPlacements != placements { placements = nextPlacements }
         for id in order where fibers[id] == nil { fibers[id] = Fiber(id: id) }
@@ -291,55 +247,6 @@ public final class FeatureRuntime: ObservableObject {
     }
 
     public func set(@FeatureTreeBuilder _ tree: () -> [FeatureNode]) throws { try set(tree()) }
-
-    /// Refuses each plugin in `refusals` (an id with its reason, as `[Plugin].refusals(at:)` finds them) wherever a tree
-    /// places it, from the tree in force on: its nodes give way to one that fails with the reason, and nothing else
-    /// changes. Each app calls it once, at launch, before it sets its first tree.
-    public func refusePlugins(_ refusals: [String: String]) throws {
-        refusedPlugins = refusals
-        for (id, reason) in refusals.sorted(by: { $0.key < $1.key }) where !noted.contains(id + reason) {
-            noted.insert(id + reason); note("Plugin \(id) is refused: \(reason)")
-        }
-        try plan(ownerTree, mounted)
-    }
-
-    /// Why a plugin is refused in a place where `declaration` needs a node it does not bring there.
-    static func unbrought(_ declaration: PluginDeclaration, realm: String?) -> String {
-        "“\(declaration.text)” needs the plugin's node “\(declaration.needs ?? "")”, which it does not bring "
-            + (realm.map { "in \($0)" } ?? "at the app's root") + "."
-    }
-
-    /// `tree` with each plugin refused everywhere (`everywhere`, by id) or in one place (`here`, by plugin and realm)
-    /// placed as a failing node in its nodes' stead: one per parent, named for the plugin, so its row says why. Its
-    /// declarations stay placed, and what needs its nodes reads as not working. A plugin refused everywhere fails
-    /// wherever it is placed, also where it brings no node at the moment (a setting off), so its row says why from
-    /// launch; one refused in one place is refused only where it brings nodes.
-    static func refusing(_ tree: [FeatureNode], everywhere: [String: String], here: [String: String]) -> [FeatureNode] {
-        guard !everywhere.isEmpty || !here.isEmpty else { return tree }
-        func walk(_ nodes: [FeatureNode], parent: String?, realm: String?) -> [FeatureNode] {
-            var given = Set<String>()
-            return nodes.map { node in
-                var node = node
-                if let (plugin, _) = node.pluginKind {
-                    let reason = everywhere[plugin.id] ?? here[PluginLayout.key(plugin.id, realm)]
-                    if let reason, everywhere[plugin.id] != nil || node.children.contains(where: { $0.role == .member }) {
-                        let id = "refused." + plugin.id.replacingOccurrences(of: "/", with: ".")
-                        var failing = FeatureNode(id) { FailingFeature(reason: reason) }
-                        failing.role = .member
-                        node.children = (given.insert(id).inserted ? [failing] : [])
-                            + node.children.filter { $0.role == .fallback }
-                    } else {
-                        node.children = walk(node.children, parent: parent, realm: realm)
-                    }
-                    return node
-                }
-                let id = parent.map { "\($0)/\(node.id)" } ?? node.id
-                node.children = walk(node.children, parent: id, realm: node.isRealm ? id : realm)
-                return node
-            }
-        }
-        return walk(tree, parent: nil, realm: nil)
-    }
 
     /// Gives a failed feature another attempt without waiting for its inputs to change.
     public func retry(_ id: String) {
@@ -693,7 +600,6 @@ public final class FeatureRuntime: ObservableObject {
             }
         }
 
-        explainCycles()
         let next = (order + fibers.keys.filter { plans[$0] == nil }.sorted()).compactMap(status)
         if next != statuses { statuses = next }
         let nextGraph = FeatureGraph(order: order, plans: plans, fibers: fibers, providers: providers, table: table,
@@ -857,22 +763,6 @@ public final class FeatureRuntime: ObservableObject {
         fiber.task = nil; fiber.cancelled = false
         fiber.phase = rest
         schedule()
-    }
-
-    /// A dependency cycle can never load. Say so instead of leaving a generic reason.
-    private func explainCycles() {
-        func walk(_ id: String, path: [String]) {
-            if let start = path.firstIndex(of: id) {
-                let cycle = Array(path[start...]) + [id]
-                for member in cycle { fibers[member]?.phase = .pending("Dependency cycle: " + cycle.joined(separator: " → ")) }
-                return
-            }
-            guard let fiber = fibers[id], case .pending = fiber.phase, let plan = plans[id] else { return }
-            for need in plan.needs where table[need.slot]?.live != true {
-                if let provider = providers[need.slot] { walk(provider, path: path + [id]) }
-            }
-        }
-        for id in order { walk(id, path: []) }
     }
 
     private func note(_ line: String) {

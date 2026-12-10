@@ -388,9 +388,6 @@ struct ReaderFeature: Feature {
     }.removeDuplicates().sink { [cache = self.cache] keys in
       Task { try? await cache.keepWebsitePictures(keys) }
     }.store(in: &subscriptions)
-    // Every plugin's `needs` checked once, against every site of the tree, a host's realm included: a faulty plugin is
-    // refused by itself, with its reason on the Plugins screen, and never fails the tree or a change of a choice.
-    try runtime.refusePlugins(plugins.refusals(at: everySite()))
     try rebuild(demand.visible)
     demand.$visible.dropFirst().sink { [weak self] visible in
       self?.refresh(visible)
@@ -467,23 +464,6 @@ struct ReaderFeature: Feature {
         + [choices.homeFolders?[host.id]].compactMap { $0 }
     }
     return roots
-  }
-
-  /// Each site of the tree, at the app's root and in a host's realm, built as for a host with no choices of its own:
-  /// what the check at launch builds each plugin's nodes from. No node built here runs.
-  package func everySite() -> [PluginSiteEnvironment] {
-    let host = Profile(host: "example.invalid", account: "reader")
-    let place = { (host: Profile?) in
-      MobilePluginPlace(
-        host: host, choices: Preferences(), preferences: self.preferences, pins: self.pins, policy: self.policy,
-        searchDirectory: self.searchDirectory, kinds: self.kinds)
-    }
-    return [
-      .site(PluginSites.AppRoot.self), .site(ReaderActionSite.self), .site(MobileSites.AppFormats.self, place(nil)),
-      .site(PluginSites.EachHost.self, host.id), .site(MobileSites.HostFormats.self, place(host)),
-      .site(MobileSites.HostLocations.self, place(host)), .site(MobileSites.HostFiles.self, place(host)),
-      .site(MobileSites.Host.self, place(host)), .site(ReaderSite.self, .host(host.id)),
-    ]
   }
 
   /// The whole tree, decided in one place from the choices and the hosts on show. Each plugin's choice is read here

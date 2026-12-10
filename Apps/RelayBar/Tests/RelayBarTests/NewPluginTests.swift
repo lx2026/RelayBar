@@ -38,10 +38,6 @@ final class NewPluginTests: XCTestCase {
 
     func testTheListWithNewPluginsAddedBuildsAndRunsThemAndChangesNothingElse() async throws {
         let list = RelayBarComposition.plugins + Self.samples
-        // The launch check of every `needs` passes.
-        let sites = try RelayBarComposition.everySetting(PluginTestEnvironment.make(), kinds: list.catalog)
-        XCTAssertEqual(list.refusals(at: sites), [:])
-
         let before = try await started(RelayBarComposition.plugins)
         let after = try await started(list)
         func nodes(_ app: RelayBarComposition, _ keep: (FeatureGraph.Node) -> Bool) -> [String: FeaturePhase] {

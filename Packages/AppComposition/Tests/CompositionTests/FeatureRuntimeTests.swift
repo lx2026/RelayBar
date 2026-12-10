@@ -486,32 +486,6 @@ final class FeatureRuntimeTests: XCTestCase {
         await runtime.shutdown()
     }
 
-    func testDependencyCyclesStayPendingAndSaySo() async throws {
-        enum A: ServiceKey { typealias Value = Int }
-        enum B: ServiceKey { typealias Value = Int }
-        struct NeedsB: Feature {
-            @Need(B.self) var b
-            @Offer(A.self) var a
-            @MainActor func run(_ context: FeatureContext) async throws { a.set(1) }
-        }
-        struct NeedsA: Feature {
-            @Need(A.self) var a
-            @Offer(B.self) var b
-            @MainActor func run(_ context: FeatureContext) async throws { b.set(2) }
-        }
-        let runtime = FeatureRuntime()
-        try runtime.set {
-            FeatureNode("a") { NeedsB() }
-            FeatureNode("b") { NeedsA() }
-        }
-        await runtime.settled()
-        for status in runtime.statuses {
-            guard case .pending(let reason) = status.phase else { return XCTFail("Loaded a dependency cycle") }
-            XCTAssertTrue(reason.contains("cycle"), reason)
-        }
-        await runtime.shutdown()
-    }
-
     func testRepeatedToggleLeavesNoResourcesAndUnrelatedFeatureIsUnchanged() async throws {
         struct Resource: Feature {
             @Constant var log: Log

@@ -22,8 +22,6 @@ public struct ReaderFormatsSite {
     public let kinds: KindCatalog
     /// The running reader's preference document; nil when the tree is only read for where it places plugins.
     let document: ReaderPreferenceDocument?
-    /// Whether the site answers as with every Settings > Previews row on, for the check at launch.
-    var everySetting = false
 
     /// The preview format of the Settings > Previews row `id`, with its chosen limit, while the running reader has that
     /// row on; nil while it is off, and whenever the tree is only read for where it places plugins. A plugin's format
@@ -31,7 +29,6 @@ public struct ReaderFormatsSite {
     @MainActor
     public func format(_ id: String) -> PreviewDescriptor? {
         let base = ReaderComposition.descriptors(kinds).first { $0.id == id }
-        if everySetting { return base }
         guard let document, document.preview(id).enabled, let base else { return nil }
         return document.descriptor(base)
     }
@@ -42,27 +39,12 @@ public struct ReaderDocumentsSite {
     public let place: ReaderPlace
     /// The running reader's preference document; nil when the tree is only read for where it places plugins.
     let document: ReaderPreferenceDocument?
-    /// Whether the site answers as with every Settings > Previews row on, for the check at launch.
-    var everySetting = false
 
-    /// True while the site is the running reader's, or answers as it with every row on.
-    public var isRunning: Bool { everySetting || document != nil }
+    /// True while the site is the running reader's.
+    public var isRunning: Bool { document != nil }
 
     /// Whether the running reader has the Settings > Previews row `id` on; false whenever the tree is only read for
     /// where it places plugins.
     @MainActor
-    public func isOn(_ id: String) -> Bool { everySetting || (document?.preview(id).enabled ?? false) }
-}
-
-public extension MacReaderSites {
-    /// Each site of the reader's tree on this Mac, in each place, as it is with every Settings > Previews row on: what the check at launch builds each plugin's nodes from, so a `needs` naming a node a plugin
-    /// brings only behind a row that is off is checked all the same (`[Plugin].refusals(at:)`).
-    @MainActor
-    static func everySetting(kinds: KindCatalog) -> [PluginSiteEnvironment] {
-        [ReaderPlace.localRoot, .remoteRealm].flatMap { place -> [PluginSiteEnvironment] in [
-            .site(Formats.self, ReaderFormatsSite(place: place, kinds: kinds, document: nil, everySetting: true)),
-            .site(Documents.self, ReaderDocumentsSite(place: place, document: nil, everySetting: true)),
-            .site(ReaderSite.self, place),
-        ] } + [.site(RemoteSession.self), .site(ReaderActionSite.self)]
-    }
+    public func isOn(_ id: String) -> Bool { document?.preview(id).enabled ?? false }
 }
