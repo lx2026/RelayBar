@@ -221,7 +221,7 @@ final class StoreBehaviourRecordTests: XCTestCase {
   }
   private func names(_ photos: [PhotoItem]) -> String { photos.map(\.relativePath).joined(separator: " ") }
   private func state(_ store: LibraryStore, titles: TitleWatch) -> [String] {
-    ["after: " + names(store.visiblePhotos),
+    ["after: " + (store.visiblePhotos.isEmpty ? "none" : names(store.visiblePhotos)),
      "selected: " + (store.selectedPhoto?.relativePath ?? "none"),
      "notice: " + (store.notice?.message ?? "none") + " | " + (store.notice?.actionTitle ?? "no button"),
      "strip: " + titles.seen.joined(separator: ", "),

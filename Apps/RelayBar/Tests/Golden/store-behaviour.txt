@@ -42,7 +42,7 @@ strip: Archiving
 failures: none
 local restore
 archive: c.md
-after: 
+after: none
 selected: none
 notice: Restored 1 | no button
 strip: Restoring Archive
