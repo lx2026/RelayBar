@@ -4126,3 +4126,7 @@ On 2026-12-09 build 45 (`52bc20c0`) was notarized, stapled and installed over bu
 - **Net production Swift.** +177: core −75, the Comments plugin +252 (mostly views moved from the screens and the tool conformances).
 - **Tests.** Shared 298, RelayBar 1,102, mobile 211 and transport 48 tests passed, plus WebViewCheck and the script tests; parity has 0 rows to fix; the golden answers are unchanged; the Mac Release and iOS simulator builds succeeded.
 - **Unproven.** No app was launched. Adding, editing and deleting a comment by hand, its marks, a host's comments and the context menu still need a real click or tap in each app.
+
+## Installed as builds 46 and 47
+
+Build 45's interface check exited 1 (167 passed, 9 failed, 14 skipped of 190); the four new failures were menu keys missing right after the window opened or reopened, fixed in `fix/keys-at-window-open`. On 2026-12-10 build 47 (`d7a1c3bc`) is installed with every plugin piece of this task: viewers, PDF, file actions, search sources and comments. Signature, ticket, Gatekeeper and `--check-remote-files` (eight steps) passed and the owner's data was unchanged. The interface check refused on a locked screen (exit 3), so nothing in build 47 is proven on screen.
