@@ -48,7 +48,7 @@ enum MobileDocumentText {
 
   static func reads(_ file: SearchFile) -> Bool {
     file.file.isOnHost && !file.isArchived && file.file.size <= maximumBytes
-      && SearchTextMatch.extensions.contains((file.file.name as NSString).pathExtension.lowercased())
+      && SearchTextMatch.extensions.contains(file.fileExtension)
   }
 
   /// `own` runs each read as owned work of the feature that gave the source.

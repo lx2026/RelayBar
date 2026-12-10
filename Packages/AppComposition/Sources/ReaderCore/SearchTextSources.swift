@@ -12,11 +12,31 @@ public struct SearchFile: Hashable, Sendable, Identifiable {
     /// Differs whenever the file or any of its companions changes size, time or identity, or a companion is added,
     /// removed or renamed.
     public let groupStamp: String
+    /// The file's extension, lowercased, as `NSString.pathExtension` reads it: worked out once, for the sources asked
+    /// about the file.
+    public let fileExtension: String
 
     public init(file: ViewerFile, isArchived: Bool = false, isCompanion: Bool = false, companions: [ViewerFile] = [],
-                groupStamp: String? = nil) {
+                groupStamp: String? = nil, fileExtension: String? = nil) {
         self.file = file; self.isArchived = isArchived; self.isCompanion = isCompanion; self.companions = companions
-        self.groupStamp = groupStamp ?? ([file.stamp] + companions.map(\.stamp)).joined(separator: "|")
+        self.groupStamp = groupStamp
+            ?? (companions.isEmpty ? file.stamp : ([file.stamp] + companions.map(\.stamp)).joined(separator: "|"))
+        self.fileExtension = fileExtension ?? Self.lowercasedExtension(file.name)
+    }
+
+    /// A name's extension, lowercased, as `NSString.pathExtension` gives it for a file's name. An extension of ASCII
+    /// letters and digits after a stem that is not only dots, as nearly every name has, is taken without asking
+    /// `NSString`; any other name is asked of it, which turns down, for one, an extension with a space.
+    public static func lowercasedExtension(_ name: String) -> String {
+        let bytes = name.utf8
+        if let dot = bytes.lastIndex(of: 46), bytes[..<dot].contains(where: { $0 != 46 }) {
+            let ext = bytes[bytes.index(after: dot)...]
+            if !ext.isEmpty, ext.allSatisfy({ (48...57).contains($0) || (65...90).contains($0) || (97...122).contains($0) }) {
+                return ext.contains(where: { (65...90).contains($0) }) ? String(decoding: ext, as: UTF8.self).lowercased()
+                    : String(decoding: ext, as: UTF8.self)
+            }
+        }
+        return (name as NSString).pathExtension.lowercased()
     }
     public var id: String { file.id }
 }

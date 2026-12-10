@@ -489,3 +489,53 @@ private struct Build44Body: Codable, Equatable {
   #expect(FileStamp(size: 1, modified: 2, directory: false).searchStamp != FileStamp(size: 12, modified: nil, directory: false).searchStamp)
   #expect(FileStamp(searchStamp: "1 2") == nil)
 }
+
+/// Names are saved as short lists; a place saved before, with each name as a keyed object, still loads from its cache
+/// and is not walked again.
+@Test func aPlaceSavedWithKeyedNamesStillLoads() async throws {
+  let store = URL.temporaryDirectory.appending(path: UUID().uuidString)
+  defer { try? FileManager.default.removeItem(at: store) }
+  let host = Profile(host: "test.invalid", account: "reader")
+  let tree = ["/notes": ["a/", "first.md"], "/notes/a": ["second.md"]]
+  let first = NameIndex(files: SearchFixture(tree), directory: store, profile: host, fingerprint: "pin", home: "/home",
+                        pins: ["/notes"])
+  await first.prepare(deferred: false)
+  _ = try await finished(first, "md")
+  await first.stop()
+  // Each saved name rewritten in the keyed form the separate list replaced.
+  let saved = try #require(FileManager.default.enumerator(at: store, includingPropertiesForKeys: nil)?
+    .compactMap { $0 as? URL }.filter { !$0.hasDirectoryPath })
+  var rewritten = 0
+  for url in saved {
+    guard var object = try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any],
+      let folders = object["folderList"] as? [[String: Any]]
+    else { continue }
+    object["folderList"] = try folders.map { folder in
+      var folder = folder
+      let rows = try #require(folder["names"] as? [[Any]])
+      folder["names"] = rows.map { (row: [Any]) -> [String: Any] in
+        var name: [String: Any] = ["name": row[0], "directory": row[1]]
+        func present(_ index: Int) -> Any? { row.count > index && !(row[index] is NSNull) ? row[index] : nil }
+        if let modified = present(2) { name["modified"] = modified }
+        if row.count > 5 {
+          var stamp: [String: Any] = ["directory": row[5]]
+          if let size = present(3) { stamp["size"] = size }
+          if let time = present(4) { stamp["modified"] = time }
+          name["stamp"] = stamp
+        }
+        rewritten += 1
+        return name
+      }
+      return folder
+    }
+    try JSONSerialization.data(withJSONObject: object).write(to: url)
+  }
+  #expect(rewritten == 3)
+  let files = SearchFixture(tree)
+  let restored = NameIndex(files: files, directory: store, profile: host, fingerprint: "pin", home: "/home",
+                           pins: ["/notes"])
+  await restored.prepare(deferred: true)
+  #expect(try await finished(restored, "md").0.map(\.id).sorted() == ["/notes/a/second.md", "/notes/first.md"])
+  #expect(await files.listed.allSatisfy { !$0.hasPrefix("/notes") })
+  await restored.stop()
+}

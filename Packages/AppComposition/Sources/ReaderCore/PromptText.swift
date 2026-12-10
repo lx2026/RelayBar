@@ -14,7 +14,7 @@ public enum PromptText {
 
     /// Images and videos with something to read: companions, or a PNG's own text.
     public static func reads(_ file: SearchFile, kinds: KindCatalog) -> Bool {
-        kinds.facts(file.file.kind).isMedia && !file.isArchived && (!file.companions.isEmpty || isPNG(file.file.name))
+        kinds.facts(file.file.kind).isMedia && !file.isArchived && (!file.companions.isEmpty || file.fileExtension == "png")
     }
 
     /// Whether a read on a host can give any text: only an image's companions are read there, so an image without
