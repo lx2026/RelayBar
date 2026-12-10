@@ -253,10 +253,17 @@ final class MarkdownRendererTests: XCTestCase {
         XCTAssertNotEqual(fast.light, fast.dark)
 
         let row = "  {\n    \"id\" : 1,\n    \"name\" : \"item\",\n    \"ok\" : false\n  },\n"
-        let large = "[\n" + String(repeating: row, count: (4 << 20) / row.utf8.count) + "  {}\n]"
-        let started = ContinuousClock.now
-        XCTAssertNotNil(CodeHighlighter.shared.json(large))
-        XCTAssertLessThan(started.duration(to: .now), .seconds(10))
+        // One pass: four times the text takes about four times as long, on whatever machine runs this. A pass per
+        // token would take sixteen times as long. A bound in seconds fails on a slow machine and says nothing of this.
+        func seconds(megabytes: Int) throws -> Double {
+            let text = "[\n" + String(repeating: row, count: (megabytes << 20) / row.utf8.count) + "  {}\n]"
+            let started = ContinuousClock.now
+            XCTAssertNotNil(CodeHighlighter.shared.json(text))
+            let taken = started.duration(to: .now)
+            return Double(taken.components.seconds) + Double(taken.components.attoseconds) / 1e18
+        }
+        let one = try seconds(megabytes: 1), four = try seconds(megabytes: 4)
+        XCTAssertLessThan(four, 10 * one, "4 MiB took \(four) s and 1 MiB \(one) s")
         let page = MarkdownRenderer.jsonDocument(code)
         XCTAssertTrue(page.hasPrefix(#"<article class="markdown"><figure class="code"><pre class="light"><code>"#))
         XCTAssertFalse(page.contains("<i>"), "text is escaped")
