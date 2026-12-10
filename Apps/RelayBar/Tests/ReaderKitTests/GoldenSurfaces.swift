@@ -98,7 +98,7 @@ enum GoldenSurfaces {
   /// and whether the file went to the Trash, which is then undone.
   static func describeTree(_ store: LibraryStore, label: String, rows: [String]) async throws -> [String] {
     var lines = ["# tree.\(label)"]
-    let host = NSHostingView(rootView: LibraryColumn(store: store).frame(width: 260, height: 700))
+    let host = NSHostingView(rootView: LibraryColumn(store: store).observingParts(of: store).frame(width: 260, height: 700))
     let window = QuietWindow(size: NSSize(width: 260, height: 700))
     window.contentView = host
     window.orderInOffscreen()
@@ -136,12 +136,12 @@ enum GoldenSurfaces {
   static func describeDoubleClick(_ store: LibraryStore, label: String, rows: [String]) async throws -> [String] {
     var lines = ["# doubleclick.\(label)"]
     var asked: [String] = []
-    let panels = store.panels
-    store.panels = ReaderPanels(chooseUploadFile: { nil }, confirmUploadReplacement: { _ in false },
+    let panels = store.transfers.panels
+    store.transfers.panels = ReaderPanels(chooseUploadFile: { nil }, confirmUploadReplacement: { _ in false },
                                 chooseFolderDownload: { _ in nil }, chooseExportFile: { asked.append("file \($0.name)"); return nil },
                                 chooseExportFolder: { asked.append("folder \($0.name)"); return nil },
                                 confirmExportReplacement: { _ in false })
-    defer { store.panels = panels }
+    defer { store.transfers.panels = panels }
     let coordinator = FileTree.Coordinator(store)
     for row in rows {
       try await reset(store, listing: rows[0])
@@ -215,7 +215,7 @@ enum GoldenSurfaces {
     var lines = ["# grid.\(label)"]
     store.viewMode = .contactSheet
     try await settle(store)
-    let host = NSHostingView(rootView: NativeContactSheet(store: store).frame(width: 700, height: 500))
+    let host = NSHostingView(rootView: NativeContactSheet(store: store).observingParts(of: store).frame(width: 700, height: 500))
     let window = QuietWindow(size: NSSize(width: 700, height: 500))
     window.contentView = host
     window.orderInOffscreen()
@@ -308,7 +308,7 @@ enum GoldenSurfaces {
     let row = outline.flatMap { outline in (outline.item(atRow: outline.selectedRow) as? FileTree.Coordinator.Node)?.name } ?? "-"
     let expanded = store.remoteFolders.map { $0.expanded.contains("/photos/sub") } ?? store.localFolders?.expanded.contains("sub") ?? false
     return Snapshot(shown: store.selectedPhoto?.name ?? "none", folder: store.selectedFolderPath, expanded: expanded, row: row,
-                    files: store.photos.count, pending: store.pendingDeletionItems.count,
+                    files: store.photos.count, pending: store.mutations.pendingDeletionItems.count,
                     find: store.documentRenderer.find.isOpen, pins: store.favorites, mode: "\(store.viewMode)",
                     chosen: store.batchSelection.ids.count)
   }
@@ -331,7 +331,7 @@ enum GoldenSurfaces {
   static func settle(_ store: LibraryStore) async throws {
     for _ in 0..<200 {
       await Task.yield()
-      if !store.isFileOperation, !store.isScanning, !store.isReadingFolder { break }
+      if !store.fileWork.isFileOperation, !store.scans.isScanning, !store.isReadingFolder { break }
       try await Task.sleep(for: .milliseconds(5))
     }
     try await Task.sleep(for: .milliseconds(20))
@@ -361,9 +361,9 @@ enum GoldenSurfaces {
 
   /// Takes back a deletion a step made, and waits until its file is listed again.
   static func undoDeletion(_ store: LibraryStore, listing count: Int) async throws {
-    if !store.pendingDeletionItems.isEmpty { store.undoPendingDeletion() }
-    if store.canUndoTrash { store.undoTrash() }
-    for _ in 0..<1_000 where store.photos.count < count || store.isFileOperation || !store.pendingDeletionItems.isEmpty {
+    if !store.mutations.pendingDeletionItems.isEmpty { store.mutations.undoPendingDeletion() }
+    if store.mutations.canUndoTrash { store.mutations.undoTrash() }
+    for _ in 0..<1_000 where store.photos.count < count || store.fileWork.isFileOperation || !store.mutations.pendingDeletionItems.isEmpty {
       try await Task.sleep(for: .milliseconds(5))
     }
     try await settle(store)

@@ -123,7 +123,7 @@ final class RedesignTests: XCTestCase {
     store.setFilter(.favorites)
     XCTAssertNil(store.selectedPhoto)
     XCTAssertNil(store.playback.player)
-    XCTAssertFalse(store.canExport)
+    XCTAssertFalse(store.transfers.canExport)
   }
 
   /// Closing the window pauses the video on show and keeps it, ready to play on from where it stopped.
@@ -169,7 +169,7 @@ final class RedesignTests: XCTestCase {
     await store.openRoot(root)
     let id = try XCTUnwrap(store.activeRootID)
     store.setViewMode(.contactSheet)
-    let loaded = await eventually { store.photos.count == 2 && !store.isScanningSubfolders }
+    let loaded = await eventually { store.photos.count == 2 && !store.scans.isScanningSubfolders }
     XCTAssertTrue(loaded)
     XCTAssertEqual(store.folderChoices.map(\.relativePath), ["Child"], "Root files plus one child need a scope menu")
     store.selectFolder("Child")
@@ -180,7 +180,7 @@ final class RedesignTests: XCTestCase {
     await store.openRoot(relocated, replacingRootID: id)
     XCTAssertEqual(store.activeRootID, id)
     // Icons is remembered: the top level is on show at once and the subfolder's file arrives with the scan.
-    let relocatedScan = await eventually { !store.isScanningSubfolders && store.libraryScan.phase == .finished }
+    let relocatedScan = await eventually { !store.scans.isScanningSubfolders && store.scans.libraryScan.phase == .finished }
     XCTAssertTrue(relocatedScan)
     XCTAssertEqual(store.selectionID, selectedID)
     XCTAssertTrue(store.favorites.contains(selectedID))
@@ -215,7 +215,7 @@ final class RedesignTests: XCTestCase {
     await store.start(modelContext: container.mainContext)
     await store.openRoot(slow)
     store.setViewMode(.contactSheet)
-    let scanning = await eventually { store.isScanningSubfolders }
+    let scanning = await eventually { store.scans.isScanningSubfolders }
     XCTAssertTrue(scanning)
     XCTAssertFalse(store.isReadingFolder, "The Subfolders scan never makes the folder on show \"reading\"")
     await store.openRoot(fast)
@@ -248,7 +248,7 @@ final class RedesignTests: XCTestCase {
     store.validateSourceAvailability()
     XCTAssertTrue(store.selectionMissing)
     XCTAssertFalse(store.hasAvailableSelection)
-    XCTAssertFalse(store.canExport)
+    XCTAssertFalse(store.transfers.canExport)
     XCTAssertNil(store.playback.player)
     XCTAssertTrue(store.metadata.identity.isEmpty)
   }
@@ -280,22 +280,22 @@ final class RedesignTests: XCTestCase {
     await store.start(modelContext: container.mainContext)
     await store.openRoot(root)
     store.select(try XCTUnwrap(store.selectedPhoto))
-    await store.deleteSelection()
+    await store.mutations.deleteSelection()
     XCTAssertNil(store.errorMessage)
     XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
-    XCTAssertTrue(store.canUndoTrash)
+    XCTAssertTrue(store.mutations.canUndoTrash)
     store.dismissNotice()
     try Data("occupied".utf8).write(to: url)
-    await store.restoreLastTrash()
+    await store.mutations.restoreLastTrash()
     XCTAssertEqual(try Data(contentsOf: url), Data("occupied".utf8))
-    XCTAssertTrue(store.canUndoTrash)
+    XCTAssertTrue(store.mutations.canUndoTrash)
     try FileManager.default.removeItem(at: url)
     store.errorMessage = nil
-    await store.restoreLastTrash()
+    await store.mutations.restoreLastTrash()
     XCTAssertNil(store.errorMessage)
     XCTAssertEqual(try Data(contentsOf: url), original)
-    XCTAssertFalse(store.canUndoTrash)
-    let restored = await eventually { store.selectedPhoto != nil && !store.isScanning }
+    XCTAssertFalse(store.mutations.canUndoTrash)
+    let restored = await eventually { store.selectedPhoto != nil && !store.scans.isScanning }
     XCTAssertTrue(restored)
   }
 
@@ -307,9 +307,10 @@ final class RedesignTests: XCTestCase {
     let original = try Data(contentsOf: source)
     let photo = try XCTUnwrap(FileScanner.scan(rootURL: root, rootID: UUID()).photos.first { $0.name == source.lastPathComponent })
     let store = store()
-    await store.export(photo, to: ExportDestination(chosen: destination))
+    store.showLibraryForTest(at: root)
+    await store.transfers.export(photo, to: ExportDestination(chosen: destination))
     XCTAssertNil(store.errorMessage)
-    XCTAssertFalse(store.isExporting)
+    XCTAssertFalse(store.fileWork.isExporting)
     XCTAssertEqual(try Data(contentsOf: destination), original)
     XCTAssertEqual(try Data(contentsOf: source), original)
   }

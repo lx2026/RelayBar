@@ -68,14 +68,6 @@ final class ActionNamingTests: XCTestCase {
           because: "a feature of the remote realm"),
     .init("Apps/RelayBar/Sources/ReaderKit/Services/ReaderComposition.swift", "archive", in: "FeatureNode(\"archive\")",
           because: "a feature of the remote realm"),
-    .init("Apps/RelayBar/Sources/ReaderKit/Store/LibraryStore.swift", "delete", in: "action == \"delete\"",
-          because: "the broker's operation that `remoteAction` was asked for"),
-    .init("Apps/RelayBar/Sources/ReaderKit/Store/LibraryStore.swift", "archive", in: "action == \"archive\"",
-          because: "the broker's operation that `remoteAction` was asked for"),
-    .init("Apps/RelayBar/Sources/ReaderKit/Store/LibraryStore+RowActions.swift", "delete", in: "remoteAction(\"delete\"",
-          because: "the broker's operation"),
-    .init("Apps/RelayBar/Sources/ReaderKit/Store/LibraryStore+RowActions.swift", "archive", in: "remoteAction(filter == .archive",
-          because: "the broker's operation"),
   ] + sharedAllowances
 
   /// The shared package's, the same in both apps' scans.

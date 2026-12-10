@@ -133,10 +133,10 @@ final class ScreenEffectsTests: XCTestCase {
     XCTAssertTrue(store.canChooseLocalFolder)
     let witnessed = Witnessed()
     ScreenEffectRefusals.$witness.withValue({ witnessed.add($0) }) {
-      store.revealInFinder(URL(fileURLWithPath: "/tmp/b.png"))
+      store.transfers.revealInFinder(URL(fileURLWithPath: "/tmp/b.png"))
       store.openInDefaultApp(URL(fileURLWithPath: "/tmp/b.png"))
       store.presentOpenPanel()
-      XCTAssertFalse(store.panels.confirmAction(ActionConfirmation(title: "Delete?", confirm: "Delete", isDestructive: true)))
+      XCTAssertFalse(store.transfers.panels.confirmAction(ActionConfirmation(title: "Delete?", confirm: "Delete", isDestructive: true)))
     }
     XCTAssertEqual(witnessed.all, ["Finder showing b.png", "another app opening b.png", "the panel “Choose a folder”",
                                    "the alert “Delete?”"])

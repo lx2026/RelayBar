@@ -64,7 +64,7 @@ final class CommentFlowSnapshotTests: XCTestCase {
     let store = LibraryStore(defaults: defaults, previews: ReaderComposition().startingWith(subfolders: false))
     await store.start(modelContext: model.mainContext)
     await store.openRoot(root)
-    for _ in 0..<400 where store.visiblePhotos.count < runs.count || store.isScanning { try await Task.sleep(for: .milliseconds(5)) }
+    for _ in 0..<400 where store.visiblePhotos.count < runs.count || store.scans.isScanning { try await Task.sleep(for: .milliseconds(5)) }
     store.setViewMode(.inspect)
     let comments = store.previews.comments, renderer = store.documentRenderer
     let host = NSHostingView(rootView: ReaderRootView(store: store, modelContainer: model))

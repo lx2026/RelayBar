@@ -57,7 +57,7 @@ func searchItem(_ path: String, rootID: UUID, modified: Double = 1_800_000_000, 
   lazy var provider = FileListSearch(cache: cache, files: { [weak self] in self.map { .init(lists: [$0.files], rootID: $0.rootID) } ?? .init(lists: []) },
                                      sources: { [weak self] in SearchSources(entries: self?.sources.map(\.contribution) ?? []) })
   /// Every state the views were given, with the time it arrived.
-  private(set) var published: [(state: LibrarySearchState, at: ContinuousClock.Instant)] = []
+  private(set) var published: [(state: LibrarySearchStatus, at: ContinuousClock.Instant)] = []
   init(files: [PhotoItem], rootID: UUID, sources: [FakeTextSource] = []) {
     self.files = files; self.rootID = rootID; self.sources = sources
     // The tests that are about the wait set it back to 200 ms.
@@ -115,16 +115,16 @@ func openSearchStore(_ test: XCTestCase, _ root: URL, subfolders: Bool = false, 
 /// Types a query and waits until its search, and the library scan it needs, have finished.
 @MainActor
 func searchAndSettle(_ store: LibraryStore, _ query: String) async throws {
-  store.setSearchQuery(query)
+  store.searchState.setSearchQuery(query)
   try await settleSearch(store)
 }
 
 @MainActor
 func settleSearch(_ store: LibraryStore) async throws {
   try await waitUntil(seconds: 10) {
-    store.search.state.phase == .finished && !store.libraryScan.isScanning && !store.isScanningSubfolders
+    store.searchState.search.state.phase == .finished && !store.scans.libraryScan.isScanning && !store.scans.isScanningSubfolders
   }
-  await store.search.settled()
+  await store.searchState.search.settled()
 }
 
 /// Polls `condition` until it holds or `seconds` pass; on time-out it fails the test with `message` and throws.

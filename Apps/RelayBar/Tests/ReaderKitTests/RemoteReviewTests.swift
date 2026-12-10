@@ -16,27 +16,27 @@ import WebKit
     let (store, catalog) = try await openSearchStore(self, root, composition: composition)
     defer { withExtendedLifetime(catalog) {} }
     await store.refreshRemoteLocations()
-    let choices = try await store.quickOpenRows("")
+    let choices = try await store.searchState.quickOpenRows("")
     let location = try XCTUnwrap(choices.first { $0.id == "remote:" + UUID.named("docs").uuidString })
     store.openQuickRow(location)
-    try await waitUntil { store.remoteFolders?.reviewLibrary != nil && !store.isScanning }
+    try await waitUntil { store.remoteFolders?.reviewLibrary != nil && !store.scans.isScanning }
 
     let now = Date()
-    await store.prepareQuickOpen(now: now)
-    XCTAssertEqual(store.quickOpenStatus, "Folder limit reached.")
-    await store.prepareQuickOpen(now: now.addingTimeInterval(299))
+    await store.searchState.prepareQuickOpen(now: now)
+    XCTAssertEqual(store.searchState.quickOpenStatus, "Folder limit reached.")
+    await store.searchState.prepareQuickOpen(now: now.addingTimeInterval(299))
     let first = await peer.namesCount
     XCTAssertEqual(first, 1)
-    await store.prepareQuickOpen(now: now.addingTimeInterval(300))
+    await store.searchState.prepareQuickOpen(now: now.addingTimeInterval(300))
     let second = await peer.namesCount
     XCTAssertEqual(second, 2)
     store.refresh()
-    try await waitUntil { !store.isScanning }
-    await store.prepareQuickOpen()
+    try await waitUntil { !store.scans.isScanning }
+    await store.searchState.prepareQuickOpen()
     let third = await peer.namesCount
     XCTAssertEqual(third, 3)
     let start = ContinuousClock.now
-    let rows = try await store.quickOpenRows("plmd")
+    let rows = try await store.searchState.quickOpenRows("plmd")
     print("096 host palette", start.duration(to: .now))
     XCTAssertLessThan(start.duration(to: .now), .milliseconds(100))
     let file = try XCTUnwrap(rows.first)
@@ -45,7 +45,7 @@ import WebKit
     store.openQuickRow(file)
     try await waitUntil { store.selectedPhoto?.relativePath == "/docs/one/two/three/plan.md" }
     store.noteDisplayed(try XCTUnwrap(store.selectedPhoto))
-    let empty = try await store.quickOpenRows("")
+    let empty = try await store.searchState.quickOpenRows("")
     XCTAssertEqual(empty.first?.title, "plan.md")
   }
 
@@ -62,28 +62,28 @@ import WebKit
     window.contentView = host; window.orderInOffscreen()
     defer { window.orderOut(nil); window.contentView = nil }
     XCTAssertNil(store.remoteFolders?.cachedFiles(at: "/docs/nested"))
-    await store.prepareQuickOpen()
-    XCTAssertEqual(store.quickOpenStatus, "Folder limit reached.")
-    XCTAssertEqual(store.search.hostWait, .milliseconds(400))
+    await store.searchState.prepareQuickOpen()
+    XCTAssertEqual(store.searchState.quickOpenStatus, "Folder limit reached.")
+    XCTAssertEqual(store.searchState.search.hostWait, .milliseconds(400))
     for typed in ["a", "7"] {
       try await searchAndSettle(store, typed)
-      XCTAssertEqual(store.searchResults.map(\.photo.name), ["a7.txt"])
-      XCTAssertTrue(store.searchSummary.notices.contains("Type another character to search the host"))
+      XCTAssertEqual(store.searchState.searchResults.map(\.photo.name), ["a7.txt"])
+      XCTAssertTrue(store.searchState.searchSummary.notices.contains("Type another character to search the host"))
     }
     let shortQueryWalks = await fixture.searches
     XCTAssertEqual(shortQueryWalks, 0)
     for typed in ["海", "é"] { try await searchAndSettle(store, typed) }
-    store.setSearchQuery("superseded")
+    store.searchState.setSearchQuery("superseded")
     for _ in 0..<200 where !(await fixture.pending) { try await Task.sleep(for: .milliseconds(10)) }
     let pending = await fixture.pending
     XCTAssertTrue(pending)
     try await searchAndSettle(store, "harbor")
     let cancelled = await fixture.cancelled
     XCTAssertTrue(cancelled, "The superseded host search was cancelled")
-    let hit = try XCTUnwrap(store.searchResults.first)
+    let hit = try XCTUnwrap(store.searchState.searchResults.first)
     XCTAssertEqual(hit.photo.name, "plan.md")
     XCTAssertEqual(hit.match, .text(snippet: "The harbor keeper.", line: 3))
-    XCTAssertEqual(store.searchSummary.notices, ["Folder limit reached."])
+    XCTAssertEqual(store.searchState.searchSummary.notices, ["Folder limit reached."])
     store.setViewMode(.contactSheet)
     store.updateGridSelection([hit.id], currentID: hit.id)
     store.inspect(try XCTUnwrap(store.selectedPhoto, "An unlisted host result is selectable in the grid"))
@@ -130,9 +130,9 @@ import WebKit
     session.withdraw()
     await composition.runtime.settled()
     try await waitUntil { !comments.isAvailable }
-    XCTAssertEqual(store.searchQuery, "")
-    XCTAssertTrue(store.searchResults.isEmpty)
-    XCTAssertNil(store.searchMarks)
+    XCTAssertEqual(store.searchState.searchQuery, "")
+    XCTAssertTrue(store.searchState.searchResults.isEmpty)
+    XCTAssertNil(store.searchState.searchMarks)
     XCTAssertTrue(renderer.find.isOpen)
     XCTAssertEqual(renderer.find.query, "keeper")
     let remaining = try await renderer.webView.evaluateJavaScript("CSS.highlights.has('reader-library-hit')",

@@ -13,7 +13,7 @@ public enum LibraryActions {
     "open-quickly", [.appMenu(.file, group: 0, order: 0), .listMenu(order: 0, separatorBefore: false)],
     shortcut: KeyShortcut("o", modifiers: .command), requires: [],
     title: { _, context in context.placement.isAppMenu ? "Open Quickly…" : "Open…" },
-    isEnabled: { library, _ in !library.store.isFileOperation },
+    isEnabled: { library, _ in !library.store.fileWork.isFileOperation },
     perform: { library, context in
       if context.placement.isAppMenu {
         if let window = library.store.window() { ScreenEffects.bringForward(window) }
@@ -39,8 +39,8 @@ public enum LibraryActions {
     })
   public static let upload = action(
     "upload", [.appMenu(.file, group: 1, order: 0), .listMenu(order: 4, separatorBefore: true)], requires: [.filesInViewOrHidden],
-    title: { _, _ in "Upload…" }, isVisible: { library, _ in library.store.isRemote }, isEnabled: { library, _ in library.store.canUpload },
-    perform: { library, _ in library.store.uploadFile() })
+    title: { _, _ in "Upload…" }, isVisible: { library, _ in library.store.isRemote }, isEnabled: { library, _ in library.store.transfers.canUpload },
+    perform: { library, _ in library.store.transfers.uploadFile() })
   public static let downloadFolder = action(
     "download-folder",
     [.appMenu(.file, group: 1, order: 1), .listMenu(order: 5, separatorBefore: false),
@@ -53,15 +53,15 @@ public enum LibraryActions {
     },
     isEnabled: { library, context in
       if case .rowMenu = context.placement, case .folder(let path)? = context.target {
-        return library.store.canDownloadFolder(at: path)
+        return library.store.transfers.canDownloadFolder(at: path)
       }
-      return library.store.canDownloadFolder
+      return library.store.transfers.canDownloadFolder
     },
     perform: { library, context in
       if case .rowMenu = context.placement, case .folder(let path)? = context.target {
-        library.store.downloadFolder(path)
+        library.store.transfers.downloadFolder(path)
       } else {
-        library.store.downloadFolder()
+        library.store.transfers.downloadFolder()
       }
     })
   public static let close = standard("close", .file, group: 2, order: 0, "Close", .close, KeyShortcut("w", modifiers: .command))
@@ -74,18 +74,18 @@ public enum LibraryActions {
       // While a comment is being typed, Command-Z undoes the typing and never the last Trash.
       let store = library.store
       if store.previews.comments.editorHasFocus { return "Undo Typing" }
-      if store.canUndoPendingDeletion { return store.undoPendingDeletionTitle }
-      return store.undoTitle
+      if store.mutations.canUndoPendingDeletion { return store.mutations.undoPendingDeletionTitle }
+      return store.mutations.undoTitle
     },
     isEnabled: { library, _ in
       let store = library.store
-      return store.previews.comments.editorHasFocus || store.canUndoPendingDeletion || store.canUndoTrash
+      return store.previews.comments.editorHasFocus || store.mutations.canUndoPendingDeletion || store.mutations.canUndoTrash
     },
     perform: { library, _ in
       let store = library.store
       if store.previews.comments.editorHasFocus { NSApp.sendAction(Selector(("undo:")), to: nil, from: nil) }
-      else if store.canUndoPendingDeletion { store.undoPendingDeletion() }
-      else { store.undoTrash() }
+      else if store.mutations.canUndoPendingDeletion { store.mutations.undoPendingDeletion() }
+      else { store.mutations.undoTrash() }
     })
   public static let redo = action(
     "redo", [.appMenu(.edit, group: 0, order: 1)], shortcut: KeyShortcut("z", modifiers: [.command, .shift]),
@@ -102,7 +102,7 @@ public enum LibraryActions {
                                          KeyShortcut("a", modifiers: .command))
   public static let searchLibrary = action(
     "search-library", [.appMenu(.edit, group: 3, order: 3)], shortcut: KeyShortcut("f", modifiers: [.command, .shift]),
-    title: { _, _ in "Search Library…" }, isEnabled: { library, _ in library.store.isSearchAvailable },
+    title: { _, _ in "Search Library…" }, isEnabled: { library, _ in library.store.searchState.isSearchAvailable },
     perform: { library, _ in library.store.revealSearch() })
 
   // MARK: View
@@ -114,7 +114,7 @@ public enum LibraryActions {
     "parent-folder", [.appMenu(.view, group: 0, order: 1), .listMenu(order: 1, separatorBefore: false)],
     shortcut: KeyShortcut(.up, modifiers: .command), requires: [.filesInViewOrHidden], title: { _, _ in "Parent Folder" },
     isVisible: { library, _ in library.store.isRemote },
-    isEnabled: { library, _ in library.store.isRemote && library.store.remotePath != "/" && !library.store.isFileOperation },
+    isEnabled: { library, _ in library.store.isRemote && library.store.remotePath != "/" && !library.store.fileWork.isFileOperation },
     perform: { library, _ in library.store.remoteParent() })
   public static let refresh = action(
     "refresh", [.appMenu(.view, group: 0, order: 2), .listMenu(order: 2, separatorBefore: false)],
@@ -131,7 +131,7 @@ public enum LibraryActions {
     title: { _, _ in "Contact Sheet (G in viewer)" },
     isEnabled: { library, _ in
       let store = library.store
-      return !(store.visiblePhotos.isEmpty || store.isScanning || store.isFileOperation
+      return !(store.visiblePhotos.isEmpty || store.scans.isScanning || store.fileWork.isFileOperation
                || (store.viewMode == .contactSheet && store.batchSelection.ids.isEmpty))
     },
     perform: { library, _ in library.store.toggleContactSheet() })
@@ -162,9 +162,9 @@ public enum LibraryActions {
     title: { library, _ in library.store.filter == .archive ? "Restore Selected Assets" : "Archive Selected Assets" },
     symbol: { library, _ in library.store.filter == .archive ? "arrow.uturn.backward" : "archivebox" },
     tint: { _, _ in .standard },
-    help: { library, _ in library.store.groupedActionHelp ?? (library.store.filter == .archive ? "Restore selected groups" : "Move selected groups to Archive") },
+    help: { library, _ in library.store.mutations.groupedActionHelp ?? (library.store.filter == .archive ? "Restore selected groups" : "Move selected groups to Archive") },
     accessibilityLabel: { library, _ in library.store.filter == .archive ? "Restore" : "Archive" },
-    isEnabled: { library, _ in library.store.canArchive }, perform: { library, _ in library.store.archiveSelected() })
+    isEnabled: { library, _ in library.store.mutations.canArchive }, perform: { library, _ in library.store.mutations.archiveSelected() })
   /// Escape leaves the viewer, the full-screen viewer or Focus, in the viewer, on the grid, and when nothing with the focus
   /// took it.
   public static let escape = action(
@@ -228,7 +228,7 @@ public enum LibraryActions {
     },
     perform: { library, _ in
       if let photo = library.store.originalPreview ?? library.store.selectedPhoto {
-        library.store.revealInFinder(photo.url)
+        library.store.transfers.revealInFinder(photo.url)
       }
     })
   /// Play original, over the still of a host's video before it is fetched: fetches the original and plays it.
@@ -255,7 +255,7 @@ public enum LibraryActions {
     isVisible: { library, _ in library.store.viewMode == .contactSheet || library.store.isSelecting },
     isEnabled: { library, _ in
       let store = library.store
-      return !store.isFileOperation && (store.viewMode != .contactSheet || !store.visiblePhotos.isEmpty)
+      return !store.fileWork.isFileOperation && (store.viewMode != .contactSheet || !store.visiblePhotos.isEmpty)
     },
     isChecked: { library, _ in library.store.isSelecting },
     perform: { library, _ in library.store.toggleSelectMode() })

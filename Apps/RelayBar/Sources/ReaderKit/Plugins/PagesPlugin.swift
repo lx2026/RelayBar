@@ -21,11 +21,12 @@ extension BuiltInKinds {
     public static let markdown = FileKindDefinition(
         id: "markdown", extensions: PreviewFileTypes.markdown, viewer: .page, title: "Markdown",
         typeName: { _ in "Markdown" }, words: { _ in "Markdown document" }, chip: { _ in "MD" }, symbol: "doc.text",
-        listGlyph: "doc.text", group: .documents, scanned: true)
+        listGlyph: "doc.text", group: .documents, scanned: true, archivedWithCompanions: true,
+        assetNoun: AssetNoun("Markdown", "Markdown"))
     public static let html = FileKindDefinition(
         id: "html", extensions: PreviewFileTypes.html, viewer: .page, title: "HTML", typeName: { _ in "HTML" },
         words: { _ in "HTML document" }, symbol: "globe", listGlyph: "chevron.left.forwardslash.chevron.right",
-        group: .documents, scanned: true)
+        group: .documents, scanned: true, archivedWithCompanions: true, assetNoun: AssetNoun("HTML", "HTML"))
     /// Text, with JSON and delimited tables, which read as text on this Mac.
     public static let text = FileKindDefinition(
         id: "text", extensions: PreviewFileTypes.text.union(PreviewFileTypes.json).union(PreviewFileTypes.table),

@@ -10,8 +10,14 @@ import SwiftUI
 /// size and the selection's actions.
 struct IconsWorkspace: View {
   @ObservedObject var store: LibraryStore
+  /// Observed here; the body reads them through `store`, so the file-actions golden can read it without a window.
+  @EnvironmentObject private var fileWork: FileWork
+  @EnvironmentObject private var scans: LibraryScans
+  @EnvironmentObject private var searchState: LibrarySearchState
+  @EnvironmentObject private var mutations: FileMutations
   let leading: LeadingControls
   var body: some View {
+    let _ = ViewEvaluations.note("IconsWorkspace")
     VStack(spacing: 0) {
       IconsRow(store: store, leading: leading)
       let empty = store.visiblePhotos.isEmpty && store.gridFolders.isEmpty
@@ -19,8 +25,8 @@ struct IconsWorkspace: View {
         .allowsHitTesting(!empty)
         .accessibilityHidden(empty)
         .overlay { if empty { EmptyFilesView(store: store) } }
-      let hidden = store.isSearching ? 0 : store.hiddenCount(in: store.selectedFolderPath)
-      if hidden > 0, store.filter != .archive, !store.isSearching {
+      let hidden = store.searchState.isSearching ? 0 : store.hiddenCount(in: store.selectedFolderPath)
+      if hidden > 0, store.filter != .archive, !store.searchState.isSearching {
         HStack {
           Text(FolderListing.hiddenLabel(hidden))
           Spacer()
@@ -34,18 +40,23 @@ struct IconsWorkspace: View {
 
 private struct IconsRow: View {
   @ObservedObject var store: LibraryStore
+  /// Observed here; the body reads them through `store`, so the file-actions golden can read it without a window.
+  @EnvironmentObject private var fileWork: FileWork
+  @EnvironmentObject private var scans: LibraryScans
+  @EnvironmentObject private var searchState: LibrarySearchState
+  @EnvironmentObject private var mutations: FileMutations
   let leading: LeadingControls
   @State private var showsScanDetails = false
   var body: some View {
     HStack(spacing: 6) {
       LeadingRowControls(store: store, leading: leading)
-      Text(store.isSearching ? "Search Results" : store.shownFolderName).font(.system(size: 13, weight: .semibold))
+      Text(store.searchState.isSearching ? "Search Results" : store.shownFolderName).font(.system(size: 13, weight: .semibold))
         .lineLimit(1).truncationMode(.middle).padding(.trailing, 2)
-        .help(store.isSearching ? "" : store.shownFolderPath ?? "")
+        .help(store.searchState.isSearching ? "" : store.shownFolderPath ?? "")
       // Only the optional labels need alternate layouts. Keep one slider and one set of actions. The folder's path
       // comes first when there is room (Task 109).
       ViewThatFits(in: .horizontal) {
-        if let path = store.isSearching ? nil : store.shownFolderPath {
+        if let path = store.searchState.isSearching ? nil : store.shownFolderPath {
           HStack(spacing: 6) { folderPath(path); itemCount; KindChips(store: store) }.fixedSize()
         }
         HStack(spacing: 6) { itemCount; KindChips(store: store) }.fixedSize()
@@ -62,7 +73,7 @@ private struct IconsRow: View {
       }), in: ContactSheetMetrics.thumbnailRange)
         .controlSize(.small).frame(width: 84).padding(.leading, 4)
         .accessibilityLabel("Thumbnail size")
-        .accessibilityValue("\(Int(store.thumbnailWidth)) points").disabled(store.isFileOperation)
+        .accessibilityValue("\(Int(store.thumbnailWidth)) points").disabled(store.fileWork.isFileOperation)
       if !store.actionPhotos.isEmpty {
         Hairline(vertical: true).frame(height: 18).padding(.horizontal, 6)
         if let count = store.selectionCountLabel {
@@ -90,8 +101,8 @@ private struct IconsRow: View {
   private var itemsLabel: String {
     let files = store.visiblePhotos.count
     // While a search is active the count, like the chips, describes the results.
-    if store.isSearching {
-      let count = store.searchResultCount
+    if store.searchState.isSearching {
+      let count = store.searchState.searchResultCount
       return files < count ? "\(files) of \(count) results" : "\(count) \(count == 1 ? "result" : "results")"
     }
     if store.hasFileFilters { return "\(files) of \(store.folderFileCount) items" }
@@ -101,19 +112,19 @@ private struct IconsRow: View {
 
   @ViewBuilder private var subfolders: some View {
     // A search covers the whole library, whatever Subfolders shows.
-    if store.filter != .archive, !store.isSearching {
+    if store.filter != .archive, !store.searchState.isSearching {
       HStack(spacing: 6) {
-        Toggle("Subfolders", isOn: Binding(get: { store.includesSubfolders }, set: { value in Task { await store.setIncludesSubfolders(value) } }))
-          .toggleStyle(.checkbox).controlSize(.small).disabled(store.isFileOperation).fixedSize()
-        if store.isScanningSubfolders {
+        Toggle("Subfolders", isOn: Binding(get: { store.scans.includesSubfolders }, set: { value in Task { await store.scans.setIncludesSubfolders(value) } }))
+          .toggleStyle(.checkbox).controlSize(.small).disabled(store.fileWork.isFileOperation).fixedSize()
+        if store.scans.isScanningSubfolders {
           ProgressView().controlSize(.mini)
-          Button("Stop", action: store.stopSubfolderScan).buttonStyle(.plain).help("Stop scanning (Escape)")
-        } else if store.subfolderScanIssue != nil {
+          Button("Stop", action: store.scans.stopSubfolderScan).buttonStyle(.plain).help("Stop scanning (Escape)")
+        } else if store.scans.subfolderScanIssue != nil {
           Button { showsScanDetails.toggle() } label: { Image(systemName: "exclamationmark.circle") }
             .buttonStyle(.plain).help("Some subfolders have not been read").accessibilityLabel("Scan incomplete")
             .popover(isPresented: $showsScanDetails) {
               VStack(alignment: .leading, spacing: 12) {
-                Text(store.subfolderScanIssue ?? "").textSelection(.enabled)
+                Text(store.scans.subfolderScanIssue ?? "").textSelection(.enabled)
                 Button("Retry") { showsScanDetails = false; store.refresh() }
               }.font(.callout).padding(16).frame(width: 320)
             }
@@ -127,16 +138,20 @@ private struct IconsRow: View {
 /// All, Documents, Images and Video: the same kind filter as the footer's menu, with the folder's counts.
 private struct KindChips: View {
   @ObservedObject var store: LibraryStore
+  @EnvironmentObject private var fileWork: FileWork
+  @EnvironmentObject private var scans: LibraryScans
+  @EnvironmentObject private var searchState: LibrarySearchState
+  @EnvironmentObject private var mutations: FileMutations
   var body: some View {
     let counts = store.kindCounts
-    let folders = store.includesSubfolders || store.isSearching ? 0 : store.subfolders.count
+    let folders = scans.includesSubfolders || searchState.isSearching ? 0 : store.subfolders.count
     HStack(spacing: 2) {
       chip(.all, "All", (counts[.all] ?? 0) + folders)
       chip(.documents, "Documents", counts[.documents] ?? 0)
       chip(.images, "Images", counts[.images] ?? 0)
       chip(.videos, "Video", counts[.videos] ?? 0)
     }
-    .disabled(store.isFileOperation)
+    .disabled(fileWork.isFileOperation)
   }
   @ViewBuilder private func chip(_ kind: FileTypeFilter, _ title: String, _ count: Int) -> some View {
     let isOn = store.fileTypeFilter == kind
@@ -186,20 +201,24 @@ private struct TextButtonBody: View {
 
 struct EmptyFilesView: View {
   @ObservedObject var store: LibraryStore
+  @EnvironmentObject private var fileWork: FileWork
+  @EnvironmentObject private var scans: LibraryScans
+  @EnvironmentObject private var searchState: LibrarySearchState
+  @EnvironmentObject private var mutations: FileMutations
   private var title: String {
     if store.isReadingFolder { return "Reading folder…" }
     if store.folderReadError != nil { return "Folder unavailable" }
-    if store.isSearching { return store.searchSummary.line.hasPrefix("Searching") ? "Searching…" : "No results" }
-    if store.isScanningSubfolders { return "Scanning…" }
+    if searchState.isSearching { return searchState.searchSummary.line.hasPrefix("Searching") ? "Searching…" : "No results" }
+    if scans.isScanningSubfolders { return "Scanning…" }
     if store.hasFileFilters { return "No matching files" }
     return store.filter == .archive ? "Archive is empty" : "No files in this folder"
   }
   private var detail: String {
     if store.isReadingFolder { return "" }
     if let error = store.folderReadError { return error }
-    if store.isSearching { return store.hasFileFilters ? "Change the search or the filter to see other files." : "" }
+    if searchState.isSearching { return store.hasFileFilters ? "Change the search or the filter to see other files." : "" }
     if store.hasFileFilters { return "Change the filter to see other files." }
-    if store.filter != .archive, !store.includesSubfolders, store.folderContainsSubfolders {
+    if store.filter != .archive, !scans.includesSubfolders, store.folderContainsSubfolders {
       return "Choose a subfolder in the sidebar, or include subfolders."
     }
     return ""
@@ -208,8 +227,8 @@ struct EmptyFilesView: View {
     WorkspaceMessage(symbol: store.filter == .archive ? "archivebox" : "folder", title: title, detail: detail) {
       if store.folderReadError != nil, !store.isReadingFolder {
         Button("Retry", action: store.retrySelectedFolder).buttonStyle(FilledButtonStyle())
-      } else if store.isSearching {
-        Button("Clear Search", action: store.clearSearch).buttonStyle(FilledButtonStyle())
+      } else if searchState.isSearching {
+        Button("Clear Search", action: searchState.clearSearch).buttonStyle(FilledButtonStyle())
       } else if store.hasFileFilters, !store.isReadingFolder {
         Button("Show all files", action: store.clearFileFilters).buttonStyle(FilledButtonStyle())
       }
@@ -221,6 +240,10 @@ struct EmptyFilesView: View {
 /// as tiles that open the folder; they take the keyboard focus but never join the selection.
 struct NativeContactSheet: NSViewRepresentable {
   @ObservedObject var store: LibraryStore
+  @EnvironmentObject private var fileWork: FileWork
+  @EnvironmentObject private var scans: LibraryScans
+  @EnvironmentObject private var searchState: LibrarySearchState
+  @EnvironmentObject private var mutations: FileMutations
   func makeCoordinator() -> Coordinator { Coordinator(store: store) }
   func makeNSView(context: Context) -> NSScrollView {
     let scroll = OverlayScrollView()
@@ -253,6 +276,7 @@ struct NativeContactSheet: NSViewRepresentable {
     return scroll
   }
   func updateNSView(_ view: NSScrollView, context: Context) {
+    ViewEvaluations.note("NativeContactSheet")
     let stage = ReaderStage.start()
     defer { ReaderStage.end("gridUpdate", stage) }
     let coordinator = context.coordinator
@@ -270,7 +294,7 @@ struct NativeContactSheet: NSViewRepresentable {
     if photos != coordinator.photos || folders != coordinator.folders {
       coordinator.apply(photos, folders: folders, preservingViewport: !coordinator.restoreScroll)
     }
-    grid.blocked = store.isFileOperation
+    grid.blocked = fileWork.isFileOperation
     grid.selectionMode = store.isSelecting
     grid.preferredThumbnailWidth = store.thumbnailWidth
     coordinator.synchronizeSelection()
@@ -425,9 +449,9 @@ struct NativeContactSheet: NSViewRepresentable {
         cell.configureFolder(folders[index], active: isActive(index))
       } else if photos.indices.contains(index - offset) {
         let photo = photos[index - offset]
-        cell.configure(photo, favorite: store.isFavorite(photo), changed: store.isChanged(photo), active: isActive(index),
+        cell.configure(photo, favorite: store.isFavorite(photo), changed: store.scans.isChanged(photo), active: isActive(index),
           selecting: store.isSelecting, pixelSize: grid?.thumbnailPixels ?? 384, previews: store.previews,
-          companion: store.companionDescription(photo), cacheImage: !store.isSearching || photo.remote != nil)
+          companion: store.companionDescription(photo), cacheImage: !store.searchState.isSearching || photo.remote != nil)
       }
     }
     func updateVisibleThumbnails() {
@@ -437,7 +461,7 @@ struct NativeContactSheet: NSViewRepresentable {
       for path in grid.indexPathsForVisibleItems() { configure(grid.item(at: path) as? MediaCell, at: path.item) }
     }
     func syncSelection() {
-      guard !synchronizing, !applyingSnapshot, let grid, !store.isFileOperation else { return }
+      guard !synchronizing, !applyingSnapshot, let grid, !store.fileWork.isFileOperation else { return }
       let offset = offset
       let ids = Set(grid.selectionIndexPaths.compactMap { path -> String? in
         photos.indices.contains(path.item - offset) ? photos[path.item - offset].id : nil

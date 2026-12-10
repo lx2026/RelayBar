@@ -18,14 +18,20 @@ enum LeadingControls {
 /// The right column: one top row, then the file or the folder, then a strip while a file operation runs.
 struct ReaderColumn: View {
   @ObservedObject var store: LibraryStore
+  /// Observed here; the body reads them through `store`, so the file-actions golden can read it without a window.
+  @EnvironmentObject private var fileWork: FileWork
+  @EnvironmentObject private var scans: LibraryScans
+  @EnvironmentObject private var searchState: LibrarySearchState
+  @EnvironmentObject private var mutations: FileMutations
   let leading: LeadingControls
 
   var body: some View {
-    let strip = store.isFileOperation || store.transfer != nil
+    let _ = ViewEvaluations.note("ReaderColumn")
+    let strip = store.fileWork.isFileOperation || store.fileWork.showsTransfer
     VStack(spacing: 0) {
       content
       if strip {
-        OperationStrip(store: store).transition(.move(edge: .bottom).combined(with: .opacity))
+        OperationStrip().transition(.move(edge: .bottom).combined(with: .opacity))
       }
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -50,7 +56,7 @@ struct ReaderColumn: View {
         HStack(spacing: 10) {
           Button("Locate Folder…", action: store.locateRoot).buttonStyle(FilledButtonStyle()).disabled(!store.canOpenLocalFolder)
           Button("Remove from Recents", action: store.removeUnavailableFromRecents)
-            .buttonStyle(FilledButtonStyle(prominent: false)).disabled(store.isFileOperation)
+            .buttonStyle(FilledButtonStyle(prominent: false)).disabled(store.fileWork.isFileOperation)
         }
       }
     } else if store.isReadingFolder {
@@ -80,15 +86,19 @@ struct ReaderColumn: View {
 /// Dismiss, which goes back to the folder shown before or to the start page (Task 109).
 struct FailedFolderActions: View {
   @ObservedObject var store: LibraryStore
+  @EnvironmentObject private var fileWork: FileWork
+  @EnvironmentObject private var scans: LibraryScans
+  @EnvironmentObject private var searchState: LibrarySearchState
+  @EnvironmentObject private var mutations: FileMutations
   var body: some View {
     HStack(spacing: 10) {
       Button(RemoteFolderFailure.retry, action: store.refresh).buttonStyle(FilledButtonStyle())
       if store.failedRecentLocation != nil {
         Button(RemoteFolderFailure.removeFromRecents) { Task { await store.removeFailedFromRecents() } }
-          .buttonStyle(FilledButtonStyle(prominent: false)).disabled(store.isFileOperation)
+          .buttonStyle(FilledButtonStyle(prominent: false)).disabled(store.fileWork.isFileOperation)
       }
       Button(RemoteFolderFailure.dismiss, action: store.dismissFolderError).buttonStyle(FilledButtonStyle(prominent: false))
-        .disabled(store.isFileOperation)
+        .disabled(fileWork.isFileOperation)
     }
   }
 }
@@ -97,6 +107,7 @@ struct FailedFolderActions: View {
 /// which goes back to the library shown before, or to the start page.
 struct ReadingFolderView: View {
   @ObservedObject var store: LibraryStore
+  @EnvironmentObject private var searchState: LibrarySearchState
   /// Tests shorten it.
   static var cancelDelay: Duration = .seconds(5)
   @State private var offersCancel = false
@@ -126,6 +137,7 @@ struct ReadingFolderView: View {
 /// column's own controls when it is hidden.
 struct LeadingRowControls: View {
   @ObservedObject var store: LibraryStore
+  @EnvironmentObject private var searchState: LibrarySearchState
   let leading: LeadingControls
   var body: some View {
     switch leading {
@@ -160,6 +172,10 @@ private struct MessageRow: View {
 /// Files mode's one top row: the name and kind, Previous and Next with the position, then the file's actions.
 private struct FileRow: View {
   @ObservedObject var store: LibraryStore
+  @EnvironmentObject private var fileWork: FileWork
+  @EnvironmentObject private var scans: LibraryScans
+  @EnvironmentObject private var searchState: LibrarySearchState
+  @EnvironmentObject private var mutations: FileMutations
   let photo: PhotoItem
   let leading: LeadingControls
   var body: some View {
@@ -220,6 +236,10 @@ struct FileActions: View {
 /// The file itself: documents in the reading view, images and video centred with the details rail.
 struct FileView: View {
   @ObservedObject var store: LibraryStore
+  @EnvironmentObject private var fileWork: FileWork
+  @EnvironmentObject private var scans: LibraryScans
+  @EnvironmentObject private var searchState: LibrarySearchState
+  @EnvironmentObject private var mutations: FileMutations
   let photo: PhotoItem
   private var showsRail: Bool { store.showsInfo && !store.isFocusMode && !store.selectionMissing }
   /// The file on show. A file of the same kind is shown at once; one of the other kind waits the few milliseconds it
@@ -268,6 +288,7 @@ struct FileView: View {
     }
   }
   var body: some View {
+    let _ = ViewEvaluations.note("FileView")
     ZStack {
       switch place(shown) {
       case .reader:
@@ -420,6 +441,10 @@ private struct SourceSwitch: View {
 /// when there is room for both.
 struct DocumentReader: View {
   @ObservedObject var store: LibraryStore
+  @EnvironmentObject private var fileWork: FileWork
+  @EnvironmentObject private var scans: LibraryScans
+  @EnvironmentObject private var searchState: LibrarySearchState
+  @EnvironmentObject private var mutations: FileMutations
   @ObservedObject var renderer: DocumentRenderer
   let photo: PhotoItem
   let showsRail: Bool
@@ -548,10 +573,12 @@ struct WorkspaceMessage<Actions: View>: View {
 /// While a file operation runs: its progress, how far it has got, and Cancel where it can be cancelled. An upload or a
 /// download counts bytes, and after a failure keeps its reason with Retry and Dismiss.
 struct OperationStrip: View {
-  @ObservedObject var store: LibraryStore
+  @EnvironmentObject private var mutations: FileMutations
+  @EnvironmentObject private var transfers: Transfers
   var body: some View {
+    let _ = ViewEvaluations.note("OperationStrip")
     HStack(spacing: 10) {
-      if let transfer = store.transfer { transferRow(transfer) } else { operationRow }
+      if let transfer = transfers.transfer { transferRow(transfer) } else { operationRow }
     }
     .padding(.leading, ReaderMetrics.readerLeading).padding(.trailing, ReaderMetrics.readerTrailing)
     .frame(height: 32)
@@ -560,13 +587,13 @@ struct OperationStrip: View {
   }
 
   @ViewBuilder private var operationRow: some View {
-    ProgressView(value: Double(store.operationProgress), total: Double(max(1, store.operationTotal)))
+    ProgressView(value: Double(mutations.operationProgress), total: Double(max(1, mutations.operationTotal)))
       .frame(width: 100).controlSize(.small)
-    Text("\(store.operationTitle) \(store.operationProgress) of \(store.operationTotal)")
+    Text("\(mutations.operationTitle) \(mutations.operationProgress) of \(mutations.operationTotal)")
       .font(.system(size: 12).monospacedDigit()).foregroundStyle(ReaderPalette.muted).lineLimit(1)
     Spacer(minLength: 8)
-    if store.operationTitle != "Restoring from Trash" && !(store.isRemote && store.operationTitle == "Deleting") {
-      Button("Cancel", action: store.cancelFileOperation).controlSize(.small)
+    if mutations.canCancelOperation {
+      Button("Cancel", action: mutations.cancelFileOperation).controlSize(.small)
     }
   }
 
@@ -576,8 +603,8 @@ struct OperationStrip: View {
       Text("\(transfer.title) · \(failure)")
         .font(.system(size: 12)).foregroundStyle(ReaderPalette.ink).lineLimit(1).truncationMode(.middle).help(failure)
       Spacer(minLength: 8)
-      Button("Retry", action: store.retryTransfer).controlSize(.small)
-      Button("Dismiss", action: store.dismissTransfer).controlSize(.small)
+      Button("Retry", action: transfers.retryTransfer).controlSize(.small)
+      Button("Dismiss", action: transfers.dismissTransfer).controlSize(.small)
     } else {
       if let total = transfer.progress.total, total > 0 {
         ProgressView(value: Double(min(transfer.progress.completed, total)), total: Double(total))
@@ -591,7 +618,7 @@ struct OperationStrip: View {
       if transfer.phase == .cancelling {
         Button("Canceling…") {}.controlSize(.small).disabled(true)
       } else {
-        Button("Cancel", action: store.cancelTransfer).controlSize(.small)
+        Button("Cancel", action: transfers.cancelTransfer).controlSize(.small)
       }
     }
   }

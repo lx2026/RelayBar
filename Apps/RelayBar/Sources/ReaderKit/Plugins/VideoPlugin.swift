@@ -20,7 +20,7 @@ extension BuiltInKinds {
     public static let video = FileKindDefinition(
         id: "video", extensions: PreviewFileTypes.video, viewer: .video, title: "Video", typeName: { $0.uppercased() },
         words: { "\($0) video" }, symbol: "play.rectangle", listGlyph: "film", group: .videos, pairing: .media,
-        scanned: true, ownsCaptureDetails: "Video")
+        scanned: true, ownsCaptureDetails: "Video", archivedWithCompanions: true, assetNoun: AssetNoun("video", "videos"))
     public static let videoViewer = FileViewerDefinition(
         id: .video, kinds: ["video"], capabilities: { _ in [.thumbnails, .playback] }, presentation: .stage,
         readiness: .afterWait, rail: .media,

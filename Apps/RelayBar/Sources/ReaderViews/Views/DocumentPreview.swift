@@ -14,6 +14,10 @@ struct DocumentKey: Hashable {
 struct DocumentPreview: View {
   let photo: PhotoItem
   @ObservedObject var store: LibraryStore
+  @EnvironmentObject private var fileWork: FileWork
+  @EnvironmentObject private var scans: LibraryScans
+  @EnvironmentObject private var searchState: LibrarySearchState
+  @EnvironmentObject private var mutations: FileMutations
   @ObservedObject private var renderer: DocumentRenderer
   @ObservedObject private var comments: DocumentComments
   /// Keeps the page before on show while the next loads, as a picture of it over the web view (Task 119).
@@ -93,8 +97,8 @@ struct DocumentPreview: View {
     .animation(Motion.movement(Motion.space), value: comments.isUnreadable)
     .clipped()
     .onAppear { show() }
-    .onChange(of: store.searchRevealRequest) { _, _ in markSearchResult() }
-    .onChange(of: store.searchMarks) { _, _ in markSearchResult() }
+    .onChange(of: searchState.searchRevealRequest) { _, _ in markSearchResult() }
+    .onChange(of: searchState.searchMarks) { _, _ in markSearchResult() }
     .onChange(of: store.remoteFolders?.reviewLibrary) { _, _ in show() }
     .onChange(of: photo.id) { _, _ in show() }
     .onChange(of: store.previews.settingsID(for: photo)) { _, _ in
@@ -146,7 +150,7 @@ struct DocumentPreview: View {
     }
   }
   private func markSearchResult() {
-    renderer.find.mark(store.searchMarks, path: store.documentPath(photo), location: store.documentLocation, reveal: store.searchRevealRequest)
+    renderer.find.mark(searchState.searchMarks, path: store.documentPath(photo), location: store.documentLocation, reveal: searchState.searchRevealRequest)
   }
 
   private func show() {

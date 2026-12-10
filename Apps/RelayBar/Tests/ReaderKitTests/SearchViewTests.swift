@@ -54,7 +54,7 @@ final class SearchViewTests: XCTestCase {
     let field = try XCTUnwrap(view.field)
     XCTAssertNotNil(view.tree)
     XCTAssertNil(view.results)
-    view.store.setSearchQuery("harbor")
+    view.store.searchState.setSearchQuery("harbor")
     try await view.settle()
     XCTAssertNil(view.tree, "The results replace the tree at once")
     XCTAssertTrue(view.field === field, "The field is not made again while someone types")
@@ -71,7 +71,7 @@ final class SearchViewTests: XCTestCase {
     XCTAssertEqual(emphasis?.fontDescriptor.symbolicTraits.contains(.bold), true, "The query's word is emphasised")
     XCTAssertEqual(table.rect(ofRow: 0).height, ResultMetrics.nameRowHeight)
     XCTAssertEqual(table.rect(ofRow: 1).height, ResultMetrics.textRowHeight)
-    view.store.clearSearch()
+    view.store.searchState.clearSearch()
     try await view.settle()
     XCTAssertNotNil(view.tree, "The tree comes back when the search ends")
     XCTAssertNil(view.results)
@@ -110,7 +110,7 @@ final class SearchViewTests: XCTestCase {
     XCTAssertEqual(store.selectedPhoto?.name, "top.md")
     table.keyDown(with: try key(36, "\r", window: window))
     try await waitUntil { store.selectedPhoto?.name == "deep.md" }
-    XCTAssertEqual(store.searchMarks, SearchMarks(words: ["harbor"], line: 3))
+    XCTAssertEqual(store.searchState.searchMarks, SearchMarks(words: ["harbor"], line: 3))
     try await view.settle()
     let renderer = store.documentRenderer
     try await waitUntil { renderer.displayedDocument?.path == "a/b/deep.md" && renderer.finishedLoads > 0 }
@@ -124,7 +124,7 @@ final class SearchViewTests: XCTestCase {
     XCTAssertTrue(window.firstResponder === table, "Opening a row leaves the keyboard in the list")
     table.keyDown(with: try key(53, "\u{1B}", window: window))
     try await view.settle()
-    XCTAssertFalse(store.isSearching, "Escape in the list ends the search")
+    XCTAssertFalse(store.searchState.isSearching, "Escape in the list ends the search")
     let responder = window.firstResponder
     XCTAssertEqual(TypingGuard.field(for: responder), .search, "and leaves the focus in the empty field")
     XCTAssertEqual(field.stringValue, "")
@@ -133,10 +133,10 @@ final class SearchViewTests: XCTestCase {
     // Escape in the field ends a search too, and is taken there before the window's own Escape.
     field.stringValue = "plan"
     field.delegate?.controlTextDidChange?(Notification(name: NSControl.textDidChangeNotification, object: field))
-    XCTAssertTrue(store.isSearching)
+    XCTAssertTrue(store.searchState.isSearching)
     let mode = store.viewMode
     XCTAssertTrue(coordinator.control(field, textView: editor, doCommandBy: #selector(NSResponder.cancelOperation(_:))))
-    XCTAssertFalse(store.isSearching)
+    XCTAssertFalse(store.searchState.isSearching)
     XCTAssertEqual(store.viewMode, mode, "The window's Escape did not also run")
     XCTAssertEqual(field.stringValue, "")
   }
@@ -166,13 +166,13 @@ final class SearchViewTests: XCTestCase {
   func testTheGridAndTheViewerLeaveTheKeyboardWithTheResults() async throws {
     let view = try await hosted(library, mode: .contactSheet)
     let store = view.store, window = view.window
-    view.store.setSearchQuery("zzz")
+    view.store.searchState.setSearchQuery("zzz")
     try await settleSearch(store)
     try await view.settle()
     let table = try XCTUnwrap(view.results)
     XCTAssertTrue(window.makeFirstResponder(table))
     // Results arriving bring the grid back; it does not take the keyboard from the list.
-    store.setSearchQuery("harbor")
+    store.searchState.setSearchQuery("harbor")
     try await settleSearch(store)
     try await view.settle()
     XCTAssertNotNil(view.host.firstView(MediaCollectionView.self) { _ in true })
@@ -233,7 +233,7 @@ final class SearchViewTests: XCTestCase {
         let field = try XCTUnwrap(view.host.firstView(NSTextField.self) { $0.identifier == identifier })
         let controls = try XCTUnwrap(field.superview as? ReaderSearchField.Controls)
         for typed in ["", "report"] {
-          if identifier == TypingGuard.searchFieldIdentifier { view.store.setSearchQuery(typed) }
+          if identifier == TypingGuard.searchFieldIdentifier { view.store.searchState.setSearchQuery(typed) }
           else { view.store.documentRenderer.find.setQuery(typed) }
           for focused in [false, true] {
             XCTAssertTrue(view.window.makeFirstResponder(focused ? field : nil))

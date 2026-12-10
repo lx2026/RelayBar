@@ -2140,6 +2140,15 @@ final class SFTPRemoteFileServiceTests: XCTestCase {
             XCTAssertEqual(error.localizedDescription, "Remote viewer is busy. Retry shortly.")
         }
         XCTAssertEqual(try begins(in: sharedSSH), 2, "Nothing was started for the refused host")
+        // A delete on that host is refused the same way, before it is sent: not as a file that was not deleted.
+        do {
+            try await service.delete(server: servers[2], entry: makeDeleteEntry())
+            XCTFail("A third host's delete ran with both masters held")
+        } catch let error as RemoteFileError {
+            XCTAssertEqual(error, .connectionsInUse)
+            XCTAssertEqual(error.localizedDescription, "Remote viewer is busy. Retry shortly.")
+        }
+        XCTAssertEqual(try begins(in: sharedSSH), 2, "Nothing was started for the refused delete")
         XCTAssertEqual(try privateSessionDirectories(in: sharedSSH.directory).count, 2)
         await gates[0].open()
         try await held[0].value

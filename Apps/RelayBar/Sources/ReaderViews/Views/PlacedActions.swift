@@ -13,6 +13,12 @@ struct PlacedActions: View {
   /// Redraws when a page's Back and Forward or the find bar's matches change.
   @ObservedObject var renderer: DocumentRenderer
   @ObservedObject var find: DocumentFind
+  /// The actions' titles, visibility and enabled state read the store's parts, which do not pass their change notices
+  /// on through the store: each is observed here.
+  @EnvironmentObject private var fileWork: FileWork
+  @EnvironmentObject private var scans: LibraryScans
+  @EnvironmentObject private var searchState: LibrarySearchState
+  @EnvironmentObject private var mutations: FileMutations
   let place: FileActionPlacement
   /// Which of the place's items to draw, by placement; all by default.
   var including: (FileActionPlacement) -> Bool = { _ in true }
@@ -113,6 +119,12 @@ struct UnavailableActions: View {
   enum Style { case plain, filled(retries: Bool) }
   @ObservedObject var store: LibraryStore
   @ObservedObject var actions: Contributions<FileActionContribution>
+  /// The actions' titles, visibility and enabled state read the store's parts, which do not pass their change notices
+  /// on through the store: each is observed here.
+  @EnvironmentObject private var fileWork: FileWork
+  @EnvironmentObject private var scans: LibraryScans
+  @EnvironmentObject private var searchState: LibrarySearchState
+  @EnvironmentObject private var mutations: FileMutations
   let style: Style
 
   init(store: LibraryStore, style: Style) {

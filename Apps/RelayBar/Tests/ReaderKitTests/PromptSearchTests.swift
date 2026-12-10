@@ -39,7 +39,7 @@ final class PromptSearchTests: XCTestCase {
         return Dictionary(uniqueKeysWithValues: others.map { ($0.id, $0.generation) })
     }
 
-    private func names(_ store: LibraryStore) -> Set<String> { Set(store.searchResults.map(\.photo.name)) }
+    private func names(_ store: LibraryStore) -> Set<String> { Set(store.searchState.searchResults.map(\.photo.name)) }
 
     private func promptLibrary() throws -> URL {
         let root = try makeSearchLibrary(self, [
@@ -57,7 +57,7 @@ final class PromptSearchTests: XCTestCase {
         let composition = store.previews, plugin = PreviewPlugins.promptSearch
         try await searchAndSettle(store, "golden")
         XCTAssertEqual(names(store), ["harbor.jpg", "retriever.png"])
-        XCTAssertTrue(store.searchResults.allSatisfy(\.isTextMatch))
+        XCTAssertTrue(store.searchState.searchResults.allSatisfy(\.isTextMatch))
         try await searchAndSettle(store, "golden HARBOR")
         XCTAssertEqual(names(store), ["harbor.jpg"])
         try await searchAndSettle(store, "cafe evening")
@@ -68,13 +68,13 @@ final class PromptSearchTests: XCTestCase {
         XCTAssertEqual(names(store), [])
         let others = generations(composition, excluding: plugin)
         try await composition.setPlugin(plugin, enabled: false)
-        XCTAssertTrue(store.isSearchAvailable, "Search is core: the field stays without the plugin")
-        XCTAssertEqual(store.searchQuery, "zebra", "Switching the plugin keeps the query")
+        XCTAssertTrue(store.searchState.isSearchAvailable, "Search is core: the field stays without the plugin")
+        XCTAssertEqual(store.searchState.searchQuery, "zebra", "Switching the plugin keeps the query")
         try await searchAndSettle(store, "golden")
         XCTAssertEqual(names(store), [], "With Prompt Search off an image's text is not searched")
         try await searchAndSettle(store, "harbor")
         XCTAssertEqual(names(store), ["harbor.jpg"], "and it still matches by name")
-        XCTAssertEqual(store.searchText.count(from: "prompt-search"), 0, "Its text left memory with it")
+        XCTAssertEqual(store.searchState.searchText.count(from: "prompt-search"), 0, "Its text left memory with it")
         for id in Self.promptSearchIDs { XCTAssertNil(composition.runtime.status(id)) }
         XCTAssertEqual(generations(composition, excluding: plugin), others, "Nothing else reloaded")
         try await composition.setPlugin(plugin, enabled: true)

@@ -29,7 +29,7 @@ final class ReaderLayoutTests: XCTestCase {
     let store = LibraryStore(defaults: defaults, previews: ReaderComposition().startingWith(subfolders: false))
     await store.start(modelContext: model.mainContext)
     await store.openRoot(root)
-    for _ in 0..<200 where store.localFolders?.results[""] == nil || store.isScanning {
+    for _ in 0..<200 where store.localFolders?.results[""] == nil || store.scans.isScanning {
       try await Task.sleep(for: .milliseconds(5))
     }
     return (store, root)
@@ -75,8 +75,8 @@ final class ReaderLayoutTests: XCTestCase {
     let (store, root) = try await makeStore(["glass.png", "glass.png.json"])
     store.setViewMode(.inspect)
     XCTAssertEqual(store.actionPhotos.map(\.name), ["glass.png"])
-    XCTAssertTrue(store.canArchive)
-    await store.archiveSelection()
+    XCTAssertTrue(store.mutations.canArchive)
+    await store.mutations.archiveSelection()
     XCTAssertFalse(FileManager.default.fileExists(atPath: root.appendingPathComponent("glass.png").path))
     XCTAssertFalse(FileManager.default.fileExists(atPath: root.appendingPathComponent("glass.png.json").path))
     await store.shutdown()

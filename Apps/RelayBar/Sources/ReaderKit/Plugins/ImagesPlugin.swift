@@ -21,7 +21,7 @@ extension BuiltInKinds {
         id: "image", extensions: PreviewFileTypes.coreImages, viewer: .image, title: "Images",
         typeName: { ext in ext == "png" ? "PNG" : PreviewFileTypes.coreImages.contains(ext) ? "JPEG" : "Image" },
         words: { "\($0) image" }, symbol: "photo", listGlyph: "photo", group: .images, pairing: .media, scanned: true,
-        ownsCaptureDetails: "Capture")
+        ownsCaptureDetails: "Capture", archivedWithCompanions: true, assetNoun: AssetNoun("image", "images"))
     public static let imageViewer = FileViewerDefinition(
         id: .image, kinds: ["image"], capabilities: { _ in [.thumbnails, .originals] }, presentation: .stage, rail: .media,
         limits: ViewerLimits(maximumBytes: ["image": Int64(PreviewLimits.original)], remoteViewing: .none),

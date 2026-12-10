@@ -1,17 +1,20 @@
 import RemoteHostContracts
+import ReaderCore
+import ReaderKit
 import Foundation
 import XCTest
 @testable import RelayBar
 
 @MainActor final class RemoteFileBrokerTests: XCTestCase {
-    private func fixture() throws -> (RemoteFileBroker, RemoteServerCatalog, UserDefaults, BrokerServiceFixture) {
+    private func fixture(kinds: KindCatalog = RelayBarComposition.plugins.catalog) throws
+        -> (RemoteFileBroker, RemoteServerCatalog, UserDefaults, BrokerServiceFixture) {
         let name = "RemoteFileBrokerTests-\(UUID())"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
         addTeardownBlock { defaults.removePersistentDomain(forName: name) }
         let catalog = RemoteServerCatalog(defaults: defaults)
         _ = try catalog.add(name: "Fixture", sshHost: "fixture.invalid")
         let service = BrokerServiceFixture()
-        let broker = RemoteFileBroker(catalog: catalog, tunnels: { [] }, makeService: { service })
+        let broker = RemoteFileBroker(catalog: catalog, kinds: kinds, tunnels: { [] }, makeService: { service })
         return (broker, catalog, defaults, service)
     }
     private func message(_ call: () async throws -> some Any) async -> String? {
@@ -149,6 +152,41 @@ import XCTest
         XCTAssertEqual(service.actions, ["archive", "restore"])
         XCTAssertTrue(catalog.recentLocations(from: []).isEmpty)
     }
+    /// A kind declared only in this test, whose files Archive and Delete act on: a broker given the reader's catalog with
+    /// it archives and deletes its file, which as a kind standing alone owns no companion; given the catalog without it,
+    /// it refuses the file as it
+    /// refuses any other the kinds leave out. The broker keeps no list of its own.
+    func testTheBrokerActsOnTheFilesTheKindsDeclare() async throws {
+        let name = "a." + SampleArchivedKind.ext
+        for declared in [true, false] {
+            let plugins = RelayBarComposition.plugins.catalog.definitions + (declared ? [SampleArchivedKind.definition] : [])
+            let (broker, _, _, service) = try fixture(kinds: KindCatalog(plugins))
+            defer { broker.stop() }
+            service.extraNames = [name, name + ".json"]
+            service.archivedName = name
+            let session = broker.openSession()
+            let source = try XCTUnwrap(session.catalog().sources.first)
+            let listing = try await list(session, source: source, path: "/photos")
+            let target = HostDeleteTarget(listingID: listing.id, path: "/photos/" + name)
+            if declared {
+                _ = try await session.change(.archive, sourceID: source.id, root: "/photos", listingID: listing.id, name: name,
+                                             path: "/photos/" + name, recordID: UUID())
+                let outcomes = try await session.delete(sourceID: source.id, root: "/photos", targets: [target])
+                XCTAssertEqual(outcomes.map(\.path), ["/photos/" + name])
+                XCTAssertEqual(service.actions, ["archive", "deleteBatch"])
+                XCTAssertEqual(service.batches.first?.first?.members.map(\.name), [name])
+            } else {
+                let archiveRefused = await reason {
+                    try await session.change(.archive, sourceID: source.id, root: "/photos", listingID: listing.id, name: name,
+                                             path: "/photos/" + name, recordID: UUID())
+                }
+                XCTAssertEqual(archiveRefused, .staleDownload)
+                let deleteRefused = await reason { try await session.delete(sourceID: source.id, root: "/photos", targets: [target]) }
+                XCTAssertEqual(deleteRefused, .staleDelete)
+                XCTAssertEqual(service.actions, [])
+            }
+        }
+    }
     func testExactSidecarOwnerCannotBeClaimedByAnotherStem() {
         let photo = HostEntry(name: "a.jpg", path: "/p/a.jpg", directory: false, size: 1, modified: "1")
         let other = HostEntry(name: "a.jpg.png", path: "/p/a.jpg.png", directory: false, size: 1, modified: "1")
@@ -221,6 +259,9 @@ private final class BrokerServiceFixture: RemoteFileServing, @unchecked Sendable
     var actions: [String] = []
     var assetCount = 1
     var batches: [[HostAssetInput]] = []
+    /// Files listed beside `a.jpg`, and the one file an archive is expected to name.
+    var extraNames: [String] = []
+    var archivedName = "a.jpg"
     /// A listing of `/cancelled` waits here until it is cancelled.
     var waiting = false
     func readerAsset(server: RemoteServer, input: HostAssetInput) async throws -> HostAssetResult {
@@ -240,7 +281,7 @@ private final class BrokerServiceFixture: RemoteFileServing, @unchecked Sendable
             result.outcomes = input.batch?.map { HostDeleteOutcome(path: $0.members[0].path) }
         case "archive", "restore":
             actions.append(input.action)
-            if input.action == "archive" { XCTAssertEqual(input.members.map(\.name), ["a.jpg"]) }
+            if input.action == "archive" { XCTAssertEqual(input.members.map(\.name), [archivedName]) }
         case "list":
             let entries = try await list(server: server, path: input.root)
             result.entries = entries.filter { $0.kind != .symbolicLink }.map {
@@ -266,9 +307,19 @@ private final class BrokerServiceFixture: RemoteFileServing, @unchecked Sendable
         }
         return [RemoteFileEntry(name: "a.jpg", path: path + "/a.jpg", kind: .file, size: 12, modificationText: "fixture"),
          RemoteFileEntry(name: "link.jpg", path: path + "/link.jpg", kind: .symbolicLink, size: 12, modificationText: "fixture")]
+            + extraNames.map { RemoteFileEntry(name: $0, path: path + "/" + $0, kind: .file, size: 12, modificationText: "fixture") }
     }
     func download(server: RemoteServer, entry: RemoteFileEntry, to destination: URL, maximumBytes: Int64?,
                   progress: @escaping @Sendable (Int64) -> Void) async throws {
         XCTFail("No download expected"); throw HostError("No download expected")
     }
+}
+
+/// A kind no plugin ships, declaring that Archive and Delete act on its files.
+enum SampleArchivedKind {
+    static let ext = "smpk"
+    static let definition = FileKindDefinition(
+        id: "test-only-sample", extensions: [ext], viewer: .page, title: "Samples", typeName: { _ in "Sample" },
+        words: { _ in "sample" }, symbol: "doc", listGlyph: "doc", group: .other, archivedWithCompanions: true,
+        assetNoun: AssetNoun("sample", "samples"))
 }

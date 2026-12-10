@@ -74,7 +74,7 @@ final class PreferenceDocumentTests: XCTestCase {
         store.setViewMode(.contactSheet)
         store.setViewMode(.inspect)
         store.toggleInfo(); store.toggleInfo()
-        await store.setIncludesSubfolders(false)
+        await store.scans.setIncludesSubfolders(false)
         await store.settlePreferences()
         XCTAssertNil(store.errorMessage)
         XCTAssertTrue(store.showsMediaInfo)

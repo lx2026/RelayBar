@@ -136,17 +136,17 @@ final class RemoteFolderTreeTests: XCTestCase {
     XCTAssertEqual(store.selectedFolderPath, "/photos/A")
     XCTAssertEqual(store.visiblePhotos.map(\.folderRelativePath), ["/photos/A"])
     store.setViewMode(.contactSheet)
-    XCTAssertTrue(store.canDelete)
-    await store.setIncludesSubfolders(true)
-    for _ in 0..<100 where store.isScanningSubfolders { try await Task.sleep(for: .milliseconds(5)) }
+    XCTAssertTrue(store.mutations.canDelete)
+    await store.scans.setIncludesSubfolders(true)
+    for _ in 0..<100 where store.scans.isScanningSubfolders { try await Task.sleep(for: .milliseconds(5)) }
     XCTAssertEqual(store.photos.count, 2)
-    await store.setIncludesSubfolders(false)
+    await store.scans.setIncludesSubfolders(false)
     XCTAssertEqual(store.photos.count, 1)
     await store.setShowsRemoteFolders(false)
     XCTAssertNil(store.remoteFolders)
     XCTAssertNil(store.activeRootID)
     XCTAssertTrue(store.photos.isEmpty)
-    XCTAssertFalse(store.isScanningSubfolders)
+    XCTAssertFalse(store.scans.isScanningSubfolders)
     let reopened = makeRemoteStore(defaults: defaults, preferencesURL: storage)
     try await reopened.previews.start()
     XCTAssertFalse(reopened.showsRemoteFolders)
@@ -168,13 +168,13 @@ final class RemoteFolderTreeTests: XCTestCase {
     let fixture = TreeFixture(delay: .milliseconds(15))
     let store = makeRemoteStore(remoteCatalogLoader: { .fixture() }, remoteFolderLoader: { try await fixture.load($1) })
     await store.openRemote(source, path: "/photos")
-    await store.setIncludesSubfolders(true)
-    store.stopSubfolderScan()
+    await store.scans.setIncludesSubfolders(true)
+    store.scans.stopSubfolderScan()
     try await Task.sleep(for: .milliseconds(80))
     XCTAssertEqual(store.photos.count, 1)
-    XCTAssertNotNil(store.subfolderScanIssue)
+    XCTAssertNotNil(store.scans.subfolderScanIssue)
     await store.openRemote(source, path: "/photos/B")
-    for _ in 0..<100 where store.isScanningSubfolders { try await Task.sleep(for: .milliseconds(5)) }
+    for _ in 0..<100 where store.scans.isScanningSubfolders { try await Task.sleep(for: .milliseconds(5)) }
     XCTAssertTrue(store.photos.allSatisfy { $0.folderRelativePath == "/photos/B" })
   }
   func testLocalTreeIncludesEmptyFoldersAndDirectScope() throws {
@@ -202,24 +202,24 @@ final class RemoteFolderTreeTests: XCTestCase {
     for _ in 0..<100 where store.remoteFolders?.nodes["/photos/A"]?.isLoaded != true {
       try await Task.sleep(for: .milliseconds(5))
     }
-    await store.setIncludesSubfolders(true)
-    for _ in 0..<100 where store.isScanningSubfolders { try await Task.sleep(for: .milliseconds(5)) }
+    await store.scans.setIncludesSubfolders(true)
+    for _ in 0..<100 where store.scans.isScanningSubfolders { try await Task.sleep(for: .milliseconds(5)) }
     XCTAssertEqual(store.photos.count, 4)
     let loadsBefore = await fixture.paths.count
     await store.openRemote(source, path: "/photos/A")
     let loadsAfter = await fixture.paths.count
     XCTAssertEqual(loadsAfter, loadsBefore, "Cached explicit open must not relist over SSH")
-    await store.setIncludesSubfolders(false)
+    await store.scans.setIncludesSubfolders(false)
     store.refresh()
     for _ in 0..<100 {
-      if await fixture.paths.count > loadsAfter, !store.isScanning { break }
+      if await fixture.paths.count > loadsAfter, !store.scans.isScanning { break }
       try await Task.sleep(for: .milliseconds(5))
     }
     let refreshedLoads = await fixture.paths.count
     XCTAssertGreaterThan(refreshedLoads, loadsAfter)
     store.remoteParent()
     for _ in 0..<100 {
-      if store.remotePath == "/photos", !store.isScanning { break }
+      if store.remotePath == "/photos", !store.scans.isScanning { break }
       try await Task.sleep(for: .milliseconds(5))
     }
   }
@@ -247,7 +247,7 @@ final class RemoteFolderTreeTests: XCTestCase {
     await store.openRemote(source, path: "/photos")
     XCTAssertEqual(store.rootFolder?.relativePath, "/photos")
     XCTAssertNil(store.remoteError)
-    XCTAssertFalse(store.isScanning)
+    XCTAssertFalse(store.scans.isScanning)
     XCTAssertNil(store.errorMessage)
   }
   @MainActor func testExplicitOpenRetriesVerifiedDirectoryAndUsesItAsTheLibraryRoot() async throws {

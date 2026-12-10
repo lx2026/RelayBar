@@ -123,12 +123,12 @@ struct ReaderHostFeature: Feature {
     @Offer(RelayServices.Broker.self) var host
 
     func run(_ context: FeatureContext) async throws {
-        let store = tunnels, catalog = environment.catalog
+        let store = tunnels, catalog = environment.catalog, kinds = RelayBarComposition.readerKinds
         let tunnels = { [weak context] in context?.isActive == true ? store.tunnels : [] }
         let available = { [weak context] in context?.isActive == true }
         let broker = environment.makeFileService.map {
-            RemoteFileBroker(catalog: catalog, tunnels: tunnels, available: available, makeService: $0)
-        } ?? RemoteFileBroker(catalog: catalog, tunnels: tunnels, available: available)
+            RemoteFileBroker(catalog: catalog, kinds: kinds, tunnels: tunnels, available: available, makeService: $0)
+        } ?? RemoteFileBroker(catalog: catalog, kinds: kinds, tunnels: tunnels, available: available)
         try context.effect("reader files", cancel: { broker.stop() }) { await broker.shutdown() }
         host.set(broker)
     }
@@ -180,6 +180,9 @@ final class RelayBarComposition: ObservableObject {
     ] + ReaderPlugins.mounted + [
         .readerHostSession,
     ]
+    /// The catalog of those plugins' kinds, read where RelayBar works on a host's files for the reader: the remote
+    /// helper lists the kinds' extensions, and the broker reads which files Archive and Delete act on and pair.
+    nonisolated static let readerKinds: KindCatalog = plugins.catalog
     @Published var errorMessage: String?
     let runtime = FeatureRuntime()
     /// The reader, from the window first opening until RelayBar quits. Closing the window keeps it, as the separate

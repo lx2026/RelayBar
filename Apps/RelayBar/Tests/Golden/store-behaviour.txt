@@ -1,0 +1,107 @@
+local trash row 0
+before: d.md c.md b.md a.md
+after: c.md b.md a.md
+selected: c.md
+notice: Moved 1 to Trash | Undo
+strip: Moving to Trash
+failures: none
+local trash row 1
+before: d.md c.md b.md a.md
+after: d.md b.md a.md
+selected: b.md
+notice: Moved 1 to Trash | Undo
+strip: Moving to Trash
+failures: none
+local trash row 3
+before: d.md c.md b.md a.md
+after: d.md c.md b.md
+selected: b.md
+notice: Moved 1 to Trash | Undo
+strip: Moving to Trash
+failures: none
+local trash row 2 subfolders
+before: sub/f.md sub/e.md d.md c.md b.md a.md
+after: sub/f.md sub/e.md c.md b.md a.md
+selected: c.md
+notice: Moved 1 to Trash | Undo
+strip: Moving to Trash
+failures: none
+local trash row 5 subfolders
+before: sub/f.md sub/e.md d.md c.md b.md a.md
+after: sub/f.md sub/e.md d.md c.md b.md
+selected: b.md
+notice: Moved 1 to Trash | Undo
+strip: Moving to Trash
+failures: none
+local archive row 1
+before: d.md c.md b.md a.md
+after: d.md b.md a.md
+selected: d.md
+notice: Archived 1 | no button
+strip: Archiving
+failures: none
+local restore
+archive: c.md
+after: none
+selected: none
+notice: Restored 1 | no button
+strip: Restoring Archive
+failures: none
+all: d.md c.md b.md a.md · selected: d.md
+local undo trash
+undo title: Undo Trash 1 Assets
+after: d.md c.md b.md a.md
+selected: b.md
+notice: Restored 1 | no button
+strip: Restoring from Trash
+failures: none
+local two windows
+A: d.md b.md a.md · selected: b.md
+B: d.md b.md a.md · selected: c.md
+host delete row 0
+before: /docs/a.md /docs/b.md /docs/c.md /docs/d.md
+waiting: /docs/b.md /docs/c.md /docs/d.md · selected: /docs/b.md · notice: Deleting a.md… | Undo
+after: /docs/b.md /docs/c.md /docs/d.md
+selected: /docs/b.md
+notice: 1 deleted | no button
+strip: Deleting
+failures: none
+host delete row 1
+before: /docs/a.md /docs/b.md /docs/c.md /docs/d.md
+waiting: /docs/a.md /docs/c.md /docs/d.md · selected: /docs/c.md · notice: Deleting b.md… | Undo
+after: /docs/a.md /docs/c.md /docs/d.md
+selected: /docs/c.md
+notice: 1 deleted | no button
+strip: Deleting
+failures: none
+host delete row 3
+before: /docs/a.md /docs/b.md /docs/c.md /docs/d.md
+waiting: /docs/a.md /docs/b.md /docs/c.md · selected: /docs/c.md · notice: Deleting d.md… | Undo
+after: /docs/a.md /docs/b.md /docs/c.md
+selected: /docs/c.md
+notice: 1 deleted | no button
+strip: Deleting
+failures: none
+host delete row 2 subfolders
+before: /docs/a.md /docs/b.md /docs/c.md /docs/d.md /docs/sub/e.md /docs/sub/f.md
+waiting: /docs/a.md /docs/b.md /docs/d.md /docs/sub/e.md /docs/sub/f.md · selected: /docs/d.md · notice: Deleting c.md… | Undo
+after: /docs/a.md /docs/b.md /docs/d.md /docs/sub/e.md /docs/sub/f.md
+selected: /docs/d.md
+notice: 1 deleted | no button
+strip: Deleting
+failures: none
+host delete row 5 subfolders
+before: /docs/a.md /docs/b.md /docs/c.md /docs/d.md /docs/sub/e.md /docs/sub/f.md
+waiting: /docs/a.md /docs/b.md /docs/c.md /docs/d.md /docs/sub/e.md · selected: /docs/sub/e.md · notice: Deleting f.md… | Undo
+after: /docs/a.md /docs/b.md /docs/c.md /docs/d.md /docs/sub/e.md
+selected: /docs/sub/e.md
+notice: 1 deleted | no button
+strip: Deleting
+failures: none
+host archive row 1
+before: /docs/a.md /docs/b.md /docs/c.md /docs/d.md
+after: /docs/a.md /docs/c.md /docs/d.md
+selected: /docs/c.md
+notice: 1 archived | no button
+strip: Archiving
+failures: none

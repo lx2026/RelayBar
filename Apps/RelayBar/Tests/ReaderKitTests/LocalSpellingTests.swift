@@ -50,7 +50,7 @@ final class LocalSpellingTests: XCTestCase {
   private func openLibrary() async throws -> LibraryStore {
     let root = try library()
     let (store, _) = try await openSearchStore(self, root, subfolders: true, mode: .contactSheet)
-    try await waitUntil(seconds: 10) { store.libraryScan.phase == .finished && !store.isScanningSubfolders }
+    try await waitUntil(seconds: 10) { store.scans.libraryScan.phase == .finished && !store.scans.isScanningSubfolders }
     return store
   }
 
@@ -62,12 +62,12 @@ final class LocalSpellingTests: XCTestCase {
       for spelling in [folder.disk, folder.typed] {
         store.selectFolder(spelling)
         try await waitUntil(seconds: 10, failing: "\(folder.tag) by \(spelling.isSamePath(folder.disk) ? "disk" : "typed") spelling") {
-          store.localFolders?.results[spelling] != nil && !store.isScanningSubfolders
+          store.localFolders?.results[spelling] != nil && !store.scans.isScanningSubfolders
             && self.names(store) == ["alpha\(folder.tag).md", "beta\(folder.tag).md"]
         }
         try await searchAndSettle(store, "beta\(folder.tag)")
-        XCTAssertEqual(store.searchResults.map(\.photo.name), ["beta\(folder.tag).md"], "\(folder.tag): found by search")
-        store.clearSearch()
+        XCTAssertEqual(store.searchState.searchResults.map(\.photo.name), ["beta\(folder.tag).md"], "\(folder.tag): found by search")
+        store.searchState.clearSearch()
       }
     }
   }
@@ -79,15 +79,15 @@ final class LocalSpellingTests: XCTestCase {
         store.selectFolder("")
         store.openDocumentLink(spelling + "/alpha\(folder.tag).md")
         try await waitUntil(seconds: 10, failing: "\(folder.tag): the link opens") {
-          store.selectedPhoto?.name == "alpha\(folder.tag).md" && !store.isScanningSubfolders
+          store.selectedPhoto?.name == "alpha\(folder.tag).md" && !store.scans.isScanningSubfolders
         }
         XCTAssertTrue(store.selectedFolderPath == folder.disk, "\(folder.tag): the folder on show, in one spelling or the other")
         try await waitUntil(seconds: 10, failing: "\(folder.tag) through a \(spelling.isSamePath(folder.disk) ? "disk" : "typed") link: \(names(store))") {
           self.names(store) == ["alpha\(folder.tag).md", "beta\(folder.tag).md"]
         }
         try await searchAndSettle(store, "beta\(folder.tag)")
-        XCTAssertEqual(store.searchResults.map(\.photo.name), ["beta\(folder.tag).md"], "\(folder.tag): found by search")
-        store.clearSearch()
+        XCTAssertEqual(store.searchState.searchResults.map(\.photo.name), ["beta\(folder.tag).md"], "\(folder.tag): found by search")
+        store.searchState.clearSearch()
       }
     }
   }
@@ -98,8 +98,8 @@ final class LocalSpellingTests: XCTestCase {
       store.openDocumentLink(folder.typed + "/alpha\(folder.tag).md")
       try await waitUntil(seconds: 10) { store.selectedPhoto?.name == "alpha\(folder.tag).md" }
       store.selectFolder("")
-      try await waitUntil(seconds: 10) { !store.isScanningSubfolders }
-      let rows = try await store.quickOpenRows(folder.typed).filter { $0.section == "Folders" && $0.title == folder.typed }
+      try await waitUntil(seconds: 10) { !store.scans.isScanningSubfolders }
+      let rows = try await store.searchState.quickOpenRows(folder.typed).filter { $0.section == "Folders" && $0.title == folder.typed }
       XCTAssertEqual(rows.count, 1, "\(folder.tag): \(rows.map(\.id))")
     }
   }
@@ -121,7 +121,7 @@ final class LocalSpellingTests: XCTestCase {
       try Self.make(root, "outer/" + folder.disk + "/sub/beta\(folder.tag).md", folder: false)
     }
     let (store, _) = try await openSearchStore(self, root, subfolders: true, mode: .contactSheet)
-    try await waitUntil(seconds: 10) { store.libraryScan.phase == .finished && !store.isScanningSubfolders }
+    try await waitUntil(seconds: 10) { store.scans.libraryScan.phase == .finished && !store.scans.isScanningSubfolders }
     XCTAssertNil(store.localFolders?.results["outer"], "Only the scan lists the parent")
     for folder in all {
       try await waitUntil(seconds: 10) { self.names(store).contains("beta\(folder.tag).md") }
@@ -130,8 +130,8 @@ final class LocalSpellingTests: XCTestCase {
         !self.names(store).contains("alpha\(folder.tag).md") && !self.names(store).contains("beta\(folder.tag).md")
       }
       try await searchAndSettle(store, "beta\(folder.tag)")
-      XCTAssertEqual(store.searchResults.count, 0, "\(folder.tag): gone from search")
-      store.clearSearch()
+      XCTAssertEqual(store.searchState.searchResults.count, 0, "\(folder.tag): gone from search")
+      store.searchState.clearSearch()
     }
   }
 

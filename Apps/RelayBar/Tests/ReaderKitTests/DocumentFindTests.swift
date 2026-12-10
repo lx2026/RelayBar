@@ -25,7 +25,7 @@ final class DocumentFindTests: XCTestCase {
     let store = LibraryStore(defaults: defaults, previews: ReaderComposition().startingWith(subfolders: false))
     await store.start(modelContext: model.mainContext)
     await store.openRoot(root)
-    try await waitUntil(seconds: 10) { store.localFolders?.results[""] != nil && !store.isScanning && store.visiblePhotos.count == 5 }
+    try await waitUntil(seconds: 10) { store.localFolders?.results[""] != nil && !store.scans.isScanning && store.visiblePhotos.count == 5 }
     let renderer = store.documentRenderer
     let window = QuietWindow(size: NSSize(width: 600, height: 400), styleMask: [.titled])
     let content = NSView(frame: NSRect(x: 0, y: 0, width: 600, height: 400))

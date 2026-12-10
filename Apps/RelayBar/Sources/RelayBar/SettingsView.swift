@@ -406,7 +406,7 @@ private struct ReaderSettingsSection: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             SettingsBox {
-                if let reader { BusyReader(reader: reader) { remoteFoldersRow(busy: $0) } } else { remoteFoldersRow(busy: false) }
+                if let reader { BusyReader(work: reader.fileWork) { remoteFoldersRow(busy: $0) } } else { remoteFoldersRow(busy: false) }
             }
 
             VStack(alignment: .leading, spacing: 6) {
@@ -512,9 +512,9 @@ private struct ReaderSettingsSection: View {
 
 /// Redraws its content as the open reader's file operations start and finish.
 private struct BusyReader<Content: View>: View {
-    @ObservedObject var reader: LibraryStore
+    @ObservedObject var work: FileWork
     @ViewBuilder let content: (Bool) -> Content
-    var body: some View { content(reader.isFileOperation) }
+    var body: some View { content(work.isFileOperation) }
 }
 
 /// The leading edge of the first preview pop-up.

@@ -269,7 +269,7 @@ final class TestPluginMountTests: XCTestCase {
     let plain = try XCTUnwrap(store.photos.first { $0.name == "plain.txt" })
     store.showFile(plain)
     var asked: [ActionConfirmation] = [], answer = false
-    store.panels = ReaderPanels(
+    store.transfers.panels = ReaderPanels(
       chooseUploadFile: { nil }, confirmUploadReplacement: { _ in false }, chooseFolderDownload: { _ in nil },
       chooseExportFile: { _ in nil }, chooseExportFolder: { _ in nil }, confirmExportReplacement: { _ in false },
       confirmAction: { asked.append($0); return answer })

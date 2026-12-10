@@ -71,7 +71,7 @@ public struct SearchProgress: Equatable, Sendable {
 }
 
 /// The search behind the library column's field, as the views see it.
-public struct LibrarySearchState: Equatable, Sendable {
+public struct LibrarySearchStatus: Equatable, Sendable {
   public enum Phase: Equatable, Sendable {
     /// No query.
     case idle

@@ -86,7 +86,7 @@ enum ReaderRemoteHelper {
 
     /// The helper RelayBar runs on a host, listing as images every extension the catalog of the plugins it mounts
     /// gives the image kind, each addition included.
-    static let script = script(kinds: RelayBarComposition.plugins.catalog)
+    static let script = script(kinds: RelayBarComposition.readerKinds)
 
     /// The helper for a catalog: its image extensions are the image kind's with every addition, as a host's files are
     /// listed; whether an addition is on is applied where a file is shown.
@@ -99,7 +99,8 @@ if sys.platform.startswith('linux'): resource.setrlimit(resource.RLIMIT_AS, (2*1
 IMAGES = \#(pythonSet(kinds.extensions(of: "image", additionIsOn: { _ in true })))
 VIDEOS = \#(pythonSet(PreviewFileTypes.video))
 MEDIA = IMAGES | VIDEOS
-DOCUMENTS = \#(pythonSet(PreviewFileTypes.markdown.union(PreviewFileTypes.html)))
+PRIMARIES = \#(pythonSet(kinds.archivedExtensions))
+DOCUMENTS = PRIMARIES - MEDIA
 SEARCH_TEXT = \#(pythonSet(PreviewFileTypes.markdown.union(["txt", "text"])))
 COMMENT_DOCUMENTS = \#(pythonSet(PreviewFileTypes.commentDocuments))
 SKIPPED = set(\#(SkippedFolders.names.sorted()))
@@ -263,11 +264,11 @@ def record(root, ident):
         if os.path.relpath(path,root).split('/')[0] == 'Archive':
             raise ValueError('Invalid restore destination.')
     if len({os.path.basename(p) for p in originals}) != len(originals): raise ValueError('Duplicate members.')
-    if os.path.splitext(originals[0])[1].lower() not in MEDIA | DOCUMENTS: raise ValueError('Invalid media record.')
+    if os.path.splitext(originals[0])[1].lower() not in PRIMARIES: raise ValueError('Invalid media record.')
     if os.path.splitext(originals[0])[1].lower() in DOCUMENTS and len(originals) != 1: raise ValueError('Documents do not own dependencies.')
     stem=os.path.splitext(originals[0])[0]
     # Existing v1 records can contain formats that became primary after they were saved.
-    blocked = MEDIA | DOCUMENTS
+    blocked = PRIMARIES
     if os.path.splitext(originals[0])[1].lower() in \#(pythonSet(AssetCompanionNames.originalArchiveMedia)):
         blocked = \#(pythonSet(AssetCompanionNames.originalArchivePrimaries))
     if any(os.path.splitext(p)[1].lower() in blocked or not p.startswith(stem+'.') for p in originals[1:]):

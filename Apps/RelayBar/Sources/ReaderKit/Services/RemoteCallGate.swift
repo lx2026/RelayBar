@@ -19,6 +19,8 @@ actor RemoteCallGate {
   private let clock: any Clock<Duration>
   private var active: [Lane: Int] = [:]
   private var queues: [Lane: [(priority: Int, turn: CheckedContinuation<Void, Never>)]] = [:]
+  /// Who waits to hear that a lane's queue has grown to a length: the signal a test waits on before moving the clock.
+  private var queueWatchers: [(lane: Lane, count: Int, wake: CheckedContinuation<Void, Never>)] = []
   private static func limit(_ lane: Lane) -> Int { lane == .reads ? 2 : 1 }
 
   /// `clock` times every deadline; a test passes one it moves by hand.
@@ -57,7 +59,17 @@ actor RemoteCallGate {
     await withCheckedContinuation { continuation in
       let index = queues[lane, default: []].firstIndex { $0.priority > priority } ?? queues[lane, default: []].count
       queues[lane, default: []].insert((priority, continuation), at: index)
+      let length = queues[lane, default: []].count
+      let ready = queueWatchers.filter { $0.lane == lane && $0.count <= length }
+      queueWatchers.removeAll { $0.lane == lane && $0.count <= length }
+      ready.forEach { $0.wake.resume() }
     }
+  }
+
+  /// Returns once `count` calls wait, untimed, for room in `lane`.
+  func waitUntilQueued(_ count: Int, in lane: Lane) async {
+    guard queues[lane, default: []].count < count else { return }
+    await withCheckedContinuation { queueWatchers.append((lane, count, $0)) }
   }
 
   /// Hands the room to the next call waiting, or frees it.
