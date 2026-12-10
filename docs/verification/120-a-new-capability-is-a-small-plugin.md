@@ -4112,3 +4112,9 @@ On 2026-12-09 build 45 (`52bc20c0`) was notarized, stapled and installed over bu
 - **Net production Swift.** About +1,256 lines, almost all from the merged branch: mobile's multi-source index and RelayBar's host search walk and reads.
 - **Tests.** Shared 300, RelayBar 1,101, mobile 224 and transport 48 tests passed. WebViewCheck and the script tests passed, parity has 0 rows to fix, and the golden answers are unchanged. The Mac Release build and the mobile simulator build succeeded.
 - **Unproven.** No app was launched. A real search on a host is still needed in both apps (`prompt` text, document text and the status line), plus Prompt Search off and on.
+
+## Keys at window open and typing after ⌘F (branch `fix/keys-at-window-open`)
+
+- **Keys missing after the window opened (build 45's check).** Two causes in `ReaderMenus`: before the reader's plugins load, its menus held no items, so ⇧⌘O at once had none; and each reopening drew new menus that `refill()` left empty, as its record of what was drawn still matched, so ⌘W and ⌘Z were gone. The menus now draw from the actions the plugins that are on declare until the reader has started, and each new drawing is filled.
+- **⌘F in the viewer, then typing at once.** The check's picture shows the field focused and empty, not part of the word. Likely cause, not seen on screen: when the hold ended with the page holding the focus (the 1.5 s limit passing while the viewer left full screen), the letters were posted to the page and lost. They now go into the find field whenever it is drawn.
+- **Tests.** One test each in `AppKeysTests` and `FieldTypeAheadTests`, failing before and passing after. Unproven until `--check-interface` runs on screen.
