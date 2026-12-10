@@ -154,6 +154,78 @@ final class RedrawCountTests: XCTestCase {
     for view in Self.listing { XCTAssertEqual(tick[view, default: 0], 0, "a progress tick redrew \(view)") }
   }
 
+  /// Each part's own state changed directly, not through the store: the main views on show that observe the part
+  /// redraw, and those that do not observe it stay as they were.
+  func testAChangeToOnePartRedrawsOnlyTheViewsThatDrawIt() async throws {
+    let host = Host()
+    let client = RelayRemoteClient(kinds: BuiltInKinds.catalog, host: Self.remoteHost { _, path, _, _ in await host.list(path) })
+    let container = try ModelContainer(for: LibraryRootRecord.self, FavoriteRecord.self,
+                                       configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+    let store = makeRemoteStore(defaults: UserDefaults(suiteName: "PartRedraws.\(UUID())")!,
+                                remoteFolderLoader: { try await client.list(source: $0, path: $1) })
+    addTeardownBlock {
+      await MainActor.run { ViewEvaluations.observer = nil }
+      await store.shutdown(); await client.shutdown()
+    }
+    await store.start(modelContext: container.mainContext)
+    await store.openRemote(Self.source, path: "/photos")
+    try await waitUntil(seconds: 30, failing: "the folder was not listed") { store.visiblePhotos.count == 4 }
+    let first = try XCTUnwrap(store.visiblePhotos.first)
+    store.updateGridSelection([first.id], currentID: first.id)
+    // A failed transfer keeps the strip on show, so the strip is among the views a change can reach.
+    store.transfers.transfer = FileTransfer(kind: .upload, name: "a.md", progress: RemoteTransferProgress(completed: 1, total: 4),
+                                            phase: .failed("Fixture"))
+
+    let view = NSHostingView(rootView: ReaderRootView(store: store, modelContainer: container))
+    view.appearance = NSAppearance(named: .aqua)
+    view.frame = NSRect(x: 0, y: 0, width: 1180, height: 640)
+    var counts: [String: Int] = [:]
+    ViewEvaluations.observer = { counts[$0, default: 0] += 1 }
+    try await settle(view, "the window did not settle") { true }
+    let shown = Set(counts.keys)
+    XCTAssertTrue(shown.isSuperset(of: ["ReaderRootView", "LibraryColumn", "FileTree", "ReaderColumn", "FileView", "OperationStrip"]),
+                  "\(shown.sorted())")
+    let observers = try Self.observers()
+
+    let changes: [(String, () -> Void, () -> Bool)] = [
+      ("fileWork", { store.fileWork.isExporting = true }, { store.fileWork.isExporting }),
+      ("scans", { store.scans.scannedFolderCount += 7 }, { store.scans.scannedFolderCount >= 7 }),
+      ("searchState", { store.searchState.namesRevision += 1 }, { store.searchState.namesRevision > 0 }),
+      ("mutations", { store.mutations.fileActionSummary = "1 file could not be changed" },
+       { !store.mutations.fileActionSummary.isEmpty }),
+      ("transfers", { store.transfers.transfer?.progress = RemoteTransferProgress(completed: 2, total: 4) },
+       { store.transfers.transfer?.progress.completed == 2 }),
+    ]
+    var report: [String] = []
+    for (part, change, landed) in changes {
+      counts = [:]
+      change()
+      try await settle(view, "\(part): the change did not land", until: landed)
+      let redrawn = Set(counts.keys), drawing = shown.filter { observers[$0, default: []].contains(part) }
+      report.append("\(part): \(redrawn.sorted().joined(separator: " "))")
+      XCTAssertTrue(redrawn.isSuperset(of: drawing), "\(part): \(drawing.subtracting(redrawn).sorted()) draw it and did not redraw")
+      XCTAssertTrue(redrawn.isSubset(of: drawing), "\(part): \(redrawn.subtracting(drawing).sorted()) do not draw it and redrew")
+    }
+    if let path = ProcessInfo.processInfo.environment["REDRAW_COUNTS_OUT"], !path.isEmpty {
+      try (report.joined(separator: "\n") + "\n").write(to: URL(fileURLWithPath: path + ".parts"), atomically: true, encoding: .utf8)
+    }
+  }
+
+  /// The parts each main view observes, read from its source.
+  static func observers() throws -> [String: Set<String>] {
+    let sources = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../Sources/ReaderViews")
+      .standardizedFileURL
+    let files = FileManager.default.enumerator(at: sources, includingPropertiesForKeys: nil)?.compactMap { $0 as? URL }
+      .filter { $0.pathExtension == "swift" } ?? []
+    var result: [String: Set<String>] = [:]
+    for file in files {
+      for (name, block) in ViewObservationTests.types(in: try String(contentsOf: file, encoding: .utf8)) where views.contains(name) {
+        result[name, default: []].formUnion(ViewObservationTests.observedParts(in: block))
+      }
+    }
+    return result
+  }
+
   static func parse(_ text: String) throws -> [String: [String: Int]] {
     var result: [String: [String: Int]] = [:]
     for line in text.split(separator: "\n") {
