@@ -453,3 +453,4 @@ private struct PDFPages: NSViewRepresentable {
     view.needsDisplay = true
   }
 }
+extension ReaderPDFView: PicturedPages {}

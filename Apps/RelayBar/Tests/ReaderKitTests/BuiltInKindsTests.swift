@@ -36,23 +36,18 @@ final class BuiltInKindsTests: XCTestCase {
         XCTAssertEqual(viewer.id.rawValue, photo.format.viewer.rawValue, label)
         XCTAssertEqual(capabilities.contains(.find), LibraryStore.findsText(in: photo), label)
         XCTAssertEqual(capabilities.contains(.refreshReloads), LibraryStore.refreshReloadsPage(photo), label)
-        XCTAssertEqual(capabilities.contains(.readingProgress), store.previews.showsReadingProgress(photo), label)
-        XCTAssertEqual(capabilities.contains(.comments), store.previews.showsCommentsButton(photo), label)
+        // The window shows the viewer the kind declares, and asks it what it can do.
+        XCTAssertEqual(store.previews.viewer(for: photo).id, viewer.id, label)
+        XCTAssertEqual(store.previews.capabilities(for: photo), capabilities, label)
         XCTAssertEqual(capabilities.contains(.history), store.previews.showsPageHistory(photo), label)
-        XCTAssertEqual(capabilities.contains(.sourceToggle), ReaderComposition.showsSourceSwitch(photo), label)
         XCTAssertEqual(viewer.remote.cacheVersion == .content, RelayRemoteClient.keysByContent(photo), label)
-        XCTAssertEqual(viewer.presentation == .stage, FileView.place(photo, previews: store.previews) == .stage, label)
         // The picture held over the next viewer: PDFKit's pages are drawn into it, as a viewer that draws while held.
-        let shownIn = FileView.place(photo, previews: store.previews)
-        XCTAssertEqual(viewer.heldDrawing == .faint, FileView.heldPicture(for: shownIn) == .pdfPages, label)
-        XCTAssertEqual(viewer.readiness, FileView.readiness(photo, previews: store.previews), label)
+        let session = store.previews.session(for: photo)
+        XCTAssertEqual(viewer.heldDrawing == .faint, session is PDFViewerSession, label)
         // How a host's file reaches its viewer: the page fetches through its renderer, a video for the player and
         // an image or a PDF as its whole original.
-        let route: RemoteLoadPolicy.Fetch = switch shownIn {
-        case .reader: .renderer
-        case .pdf: .wholeOriginal
-        case .stage: FileView.readiness(photo, previews: store.previews) == .afterWait ? .playerFile : .wholeOriginal
-        }
+        let route: RemoteLoadPolicy.Fetch = session is PageViewerSession ? .renderer
+          : viewer.readiness == .afterWait ? .playerFile : .wholeOriginal
         XCTAssertEqual(viewer.remote.fetch, route, label)
         // Over the viewing limit, a host's file offers Export Exact Copy…; on this Mac it never does.
         for size in ViewerAnswersGoldenTests.sizes {

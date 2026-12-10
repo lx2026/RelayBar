@@ -271,20 +271,8 @@ final class ContractAdapterTests: XCTestCase {
   /// A viewer's own session, as a plugin's action reaches it: through the plugin's typed list of its sessions.
   final class SampleSession: ViewerSession {
     var viewer: ViewerID { "sample" }
-    var phase: ViewerPhase = .waiting
     var changes: AnyPublisher<Void, Never> { Empty().eraseToAnyPublisher() }
-    var find: (any FindableViewer)? { nil }
-    var outline: (any OutlineModel)? { nil }
-    var sourceToggle: (any SourceToggle)? { nil }
-    var history: (any PageHistory)? { nil }
-    var pageHost: (any PageToolHost)? { nil }
-    var contentSize: CGSize? { nil }
     var rotated = 0
-    func show(_ file: ViewerFile, token: ViewerToken) async {}
-    func reload(_ reason: ReloadReason) async {}
-    func leave() {}
-    func heldPicture() async -> HeldPicture? { nil }
-    func close() async {}
   }
 
   /// A service a plugin's feature needs, reached by its declared type.

@@ -1,4 +1,3 @@
-import CoreGraphics
 import SwiftUI
 
 /// The app's view of a viewer. Each app's plugin file contributes one per viewer it can draw; an `NSView` or `UIView`
@@ -15,15 +14,12 @@ public struct ViewerViewContribution: Identifiable, Sendable {
 public struct ViewerChrome {
     /// The details rail on the Mac, the outline column on iPad.
     public let showsRail: Bool
+    /// The reader is on an iPad, and in Focus there.
     public let pad: Bool
     public let focused: Bool
-    public let split: Bool
-    public let width: CGFloat
     /// Tells the content swap the view has drawn.
     public let ready: @MainActor () -> Void
-    public init(showsRail: Bool, pad: Bool = false, focused: Bool = false, split: Bool = false, width: CGFloat,
-                ready: @escaping @MainActor () -> Void) {
-        self.showsRail = showsRail; self.pad = pad; self.focused = focused; self.split = split; self.width = width
-        self.ready = ready
+    public init(showsRail: Bool, pad: Bool = false, focused: Bool = false, ready: @escaping @MainActor () -> Void = {}) {
+        self.showsRail = showsRail; self.pad = pad; self.focused = focused; self.ready = ready
     }
 }

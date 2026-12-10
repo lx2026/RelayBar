@@ -379,13 +379,13 @@ final class PDFViewerTests: XCTestCase {
     store.showFile(report)
     try await waitUntil(seconds: 10, failing: "the PDF is shown") { self.pdfView(in: host)?.document != nil }
     host.layoutSubtreeIfNeeded()
-    XCTAssertNotNil(FileView.pdfPages(in: host), "readable pages are pictured")
+    XCTAssertNotNil(PDFViewerSession.pages(in: host), "readable pages are pictured")
     try Data("%PDF-1.4 damaged".utf8).write(to: report.url)
     try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSince1970: 1_800_000_000)], ofItemAtPath: report.url.path)
     store.refresh()
     try await waitUntil(seconds: 10, failing: "the damaged PDF's pages are not pictured behind its message") {
       host.layoutSubtreeIfNeeded()
-      return FileView.pdfPages(in: host) == nil
+      return PDFViewerSession.pages(in: host) == nil
     }
   }
 
@@ -418,7 +418,7 @@ final class PDFViewerTests: XCTestCase {
     let pictureOfA = try XCTUnwrap(model.outgoing)
     XCTAssertTrue(model.covered, "B is under A's picture")
     XCTAssertFalse(model.view.seen, "B's pages are not what the person sees")
-    XCTAssertNil(FileView.pdfPages(in: model.view), "the window does not picture B")
+    XCTAssertNil(PDFViewerSession.pages(in: model.view), "the window does not picture B")
     b.cancel()
     let c = Task { await model.load(pc, previews: store.previews, find: find) }
     try await waitUntil(seconds: 10, failing: "C is in the view") { model.view.document?.pageCount == 2 }

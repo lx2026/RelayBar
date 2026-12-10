@@ -91,7 +91,7 @@ final class ViewerAnswersGoldenTests: XCTestCase {
       "thumbnailSource": ImageRepository.thumbnailSource(for: local).rawValue,
       "readsFileFactsOnly": ImageMetadataReader.readsFileFactsOnly(local),
       "captureHeader": DetailsRail.captureHeader(local),
-      "showsSourceSwitch": ReaderComposition.showsSourceSwitch(local),
+      "showsSourceSwitch": BuiltInKinds.viewer(for: local.kind).capabilities(local.kind).contains(.sourceToggle),
       "firstTileChip": ReaderComposition.firstTileChip(local).map { String(describing: $0) } ?? NSNull(),
       "tileIsFirstPage": ReaderComposition.tileIsFirstPage(local),
       "findsText": LibraryStore.findsText(in: local),
@@ -128,6 +128,10 @@ final class ViewerAnswersGoldenTests: XCTestCase {
     let previews = store.previews
     let file = listed(ext, place: place, store: store)
     let descriptor = previews.registry.descriptor(for: file.name)
+    // The viewer the window shows the file in, what it can do, and its session, which pictures what the window's own
+    // picture leaves out: a page's WebKit snapshot or a PDF's pages.
+    let shownBy = previews.viewer(for: file), capabilities = previews.capabilities(for: file)
+    let session = previews.session(for: file)
     var row: [String: Any] = [
       "section": "answers", "ext": ext, "place": place.rawValue, "config": config,
       "kind": previews.kind(for: file),
@@ -137,14 +141,14 @@ final class ViewerAnswersGoldenTests: XCTestCase {
       "registryLimit": descriptor.map { NSNumber(value: $0.maximumBytes) } ?? NSNull(),
       "settingsLimit": previews.maximumBytes(previews.kind(for: file)).map { NSNumber(value: $0) } ?? NSNull(),
       "infoFlag": store.infoFlag(for: file).rawValue,
-      "fileViewPlace": FileView.place(file, previews: previews).rawValue,
-      "showsReadingProgress": previews.showsReadingProgress(file),
-      "showsCommentsButton": previews.showsCommentsButton(file),
+      "fileViewPlace": shownBy.presentation == .stage ? "stage" : shownBy.id == .pdf ? "pdf" : "reader",
+      "showsReadingProgress": capabilities.contains(.readingProgress),
+      "showsCommentsButton": capabilities.contains(.comments),
       "showsPageHistory": previews.showsPageHistory(file),
       "drawsPageTile": previews.drawsPageTile(file),
       "drawsGlyphTile": previews.drawsGlyphTile(file),
-      "readiness": String(describing: FileView.readiness(file, previews: previews)),
-      "heldPicture": FileView.heldPicture(for: FileView.place(file, previews: previews)).rawValue
+      "readiness": String(describing: shownBy.readiness),
+      "heldPicture": session is PageViewerSession ? "pageSnapshot" : session is PDFViewerSession ? "pdfPages" : "window"
     ]
     for size in sizes {
       let sized = listed(ext, place: place, size: size, store: store)

@@ -1,0 +1,20 @@
+import ReaderCore
+import ReaderKit
+import SwiftUI
+
+/// The file on show and the library it is in, as the window gives them to the view of the viewer that shows it.
+struct FileOnShow {
+  let store: LibraryStore
+  let photo: PhotoItem
+}
+
+extension EnvironmentValues {
+  @Entry var fileOnShow: FileOnShow?
+}
+
+/// The view of each viewer the reader's window draws, by its id: each viewer's own file gives it.
+@MainActor enum FileViewers {
+  static let views: [ViewerViewContribution] = [PageViewerView.contribution, ImageViewerView.contribution,
+                                                VideoViewerView.contribution, PDFViewerView.contribution]
+  static func view(_ id: ViewerID) -> ViewerViewContribution? { views.first { $0.id == id } }
+}

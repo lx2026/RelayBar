@@ -1,10 +1,8 @@
 import PreviewSupport
-import AVKit
 import HouseStyle
 import ReaderCore
 import ReaderKit
 import SwiftUI
-import WebKit
 
 /// What the start of the reader's top row holds while the library column is hidden.
 enum LeadingControls {
@@ -185,16 +183,17 @@ private struct FileRow: View {
         .help("\(store.rootName) / \(store.documentPath(photo))").accessibilityLabel(photo.relativePath)
         .padding(.trailing, 2)
       KindChip(text: photo.kindChip)
-      if ReaderComposition.showsSourceSwitch(photo) {
+      let capabilities = store.previews.capabilities(for: photo)
+      if capabilities.contains(.sourceToggle) {
         SourceSwitch(store: store, renderer: store.documentRenderer).padding(.leading, 12)
       } else {
         StructuredSourceSwitch(store: store, renderer: store.documentRenderer, path: store.documentPath(photo))
       }
-      if store.previews.showsReadingProgress(photo) {
+      if capabilities.contains(.readingProgress) {
         DocumentProgress(renderer: store.documentRenderer, path: store.documentPath(photo), location: store.documentLocation)
       }
       Spacer(minLength: 12)
-      if store.previews.showsCommentsButton(photo) {
+      if capabilities.contains(.comments) {
         CommentsButton(comments: store.previews.comments, documentPath: store.documentPath(photo))
       }
       // Select mode's Done and the file's own check, then Previous and Next either side of the file's position.
@@ -252,51 +251,19 @@ struct FileView: View {
   /// A view filling the file's place, for the window and the area to picture.
   @State private var anchor = ViewAnchor()
   private var shown: PhotoItem {
-    guard let current, place(current) != place(photo) else { return photo }
+    guard let current, viewer(current).id != viewer(photo).id else { return photo }
     return current
   }
-  /// Where a file is shown: the page viewer, the stage or the PDF viewer. A change of place is what the held picture
-  /// covers.
-  enum Place: String { case reader, stage, pdf }
-  static func place(_ photo: PhotoItem, previews: ReaderComposition) -> Place {
-    switch photo.viewer {
-    case .page: .reader
-    case .image, .video: .stage
-    // With PDF off in Settings, a PDF is another file in the page viewer, as before Task 118.
-    case .pdf: previews.showsPDF(photo) ? .pdf : .reader
-    }
-  }
-  private func place(_ photo: PhotoItem) -> Place { Self.place(photo, previews: store.previews) }
+  /// The viewer that shows a file. A change of viewer is what the held picture covers.
+  private func viewer(_ photo: PhotoItem) -> FileViewerDefinition { store.previews.viewer(for: photo) }
 
-  /// How the picture held over the next viewer is taken from the viewer before: the window's own picture, with a page's
-  /// WebKit snapshot or the PDF's pages drawn into it, since `cacheDisplay` leaves both out.
-  enum HeldPicture: String { case window, pageSnapshot, pdfPages }
-  static func heldPicture(for place: Place) -> HeldPicture {
-    switch place {
-    case .reader: .pageSnapshot
-    case .stage: .window
-    case .pdf: .pdfPages
-    }
-  }
-
-  /// When the viewer of a file says it is ready, lifting the picture before: once it has drawn, or never, for a video,
-  /// whose stage the picture before covers until the wait for a spinner ends.
-  static func readiness(_ photo: PhotoItem, previews: ReaderComposition) -> ViewerReadiness {
-    switch photo.viewer {
-    case .page, .image, .pdf: .afterDrawing
-    case .video: .afterWait
-    }
-  }
   var body: some View {
     let _ = ViewEvaluations.note("FileView")
+    let definition = viewer(shown)
     ZStack {
-      switch place(shown) {
-      case .reader:
-        DocumentReader(store: store, renderer: store.documentRenderer, photo: shown, showsRail: showsRail)
-      case .stage:
-        MediaStage(photo: shown, store: store, showsRail: showsRail)
-      case .pdf:
-        PDFReader(store: store, photo: shown, showsRail: showsRail)
+      if let view = FileViewers.view(definition.id) {
+        view.make(store.previews.session(for: shown), ViewerChrome(showsRail: showsRail))
+          .environment(\.fileOnShow, FileOnShow(store: store, photo: shown))
       }
       if let held {
         Image(nsImage: held.image).resizable().frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -304,7 +271,9 @@ struct FileView: View {
           .transition(.asymmetric(insertion: .identity, removal: .opacity))
       }
     }
-    .environment(\.contentSwap, Self.readiness(shown, previews: store.previews) == .afterWait
+    // A viewer that says it is ready lifts the picture before; one that never does leaves it until the wait for a
+    // spinner ends, as a video's stage does.
+    .environment(\.contentSwap, definition.readiness == .afterWait
                  ? ContentSwapSlot(ready: {}) : ContentSwapSlot { [holds] in release(holds) })
     .background(AnchorView(anchor: anchor))
     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -312,41 +281,26 @@ struct FileView: View {
     .onAppear { current = photo; store.noteDisplayed(photo) }
     .onChange(of: photo.contentID) { _, _ in store.noteDisplayed(photo) }
     .onChange(of: photo.id) { _, _ in
-      guard let before = current, place(before) != place(photo), Motion.fade(Motion.content) != nil,
+      guard let before = current, viewer(before).id != viewer(photo).id, Motion.fade(Motion.content) != nil,
             let area = anchor.view, let root = area.window?.contentView else { current = photo; return }
-      Task { await hold(from: place(before), area: area.convert(area.bounds, to: root), in: root, before: before) }
+      Task { await hold(area: area.convert(area.bounds, to: root), in: root, before: before) }
     }
   }
 
   /// Pictures the viewer on show, then lets the new viewer in beneath the picture.
-  private func hold(from old: Place, area: CGRect, in root: NSView, before: PhotoItem) async {
+  private func hold(area: CGRect, in root: NSView, before: PhotoItem) async {
     defer { if current?.id == before.id { current = photo } }
     let rect = area.intersection(root.bounds)
     guard rect.width > 1, rect.height > 1, let bitmap = root.bitmapImageRepForCachingDisplay(in: rect) else { return }
     root.cacheDisplay(in: rect, to: bitmap)
     let picture = NSImage(size: rect.size)
     picture.addRepresentation(bitmap)
-    // `cacheDisplay` leaves a page out; WebKit pictures it in a few milliseconds.
-    // PDFKit draws its pages into tiled layers, which `cacheDisplay` leaves out too; the part on show is drawn as
-    // PDFKit prints it.
-    let source = Self.heldPicture(for: old)
-    if source == .pdfPages, let (image, frame) = Self.pdfPages(in: root) {
+    // `cacheDisplay` leaves out what WebKit and PDFKit draw; the viewer before pictures it as it was on show.
+    if let (image, frame) = await store.previews.session(for: before).heldPicture(in: root) {
       picture.lockFocusFlipped(true)
       image.draw(in: frame.offsetBy(dx: -rect.minX, dy: -rect.minY), from: .zero, operation: .sourceOver,
                  fraction: 1, respectFlipped: true, hints: nil)
       picture.unlockFocus()
-    }
-    if source == .pageSnapshot, let page = store.documentRenderer.webView as WKWebView?, page.window === root.window {
-      let frame = page.convert(page.bounds, to: root)
-      let snapshot: NSImage? = await withCheckedContinuation { done in
-        page.takeSnapshot(with: nil) { image, _ in done.resume(returning: image) }
-      }
-      if let snapshot {
-        picture.lockFocusFlipped(true)
-        snapshot.draw(in: frame.offsetBy(dx: -rect.minX, dy: -rect.minY), from: .zero, operation: .sourceOver,
-                      fraction: 1, respectFlipped: true, hints: nil)
-        picture.unlockFocus()
-      }
     }
     guard current?.id == before.id else { return }
     holds += 1
@@ -355,18 +309,6 @@ struct FileView: View {
     current = photo
     try? await Task.sleep(for: .seconds(Motion.spinnerDelay))
     release(id)
-  }
-
-  private static func pdfView(in view: NSView) -> ReaderPDFView? {
-    (view as? ReaderPDFView) ?? view.subviews.lazy.compactMap(pdfView).first
-  }
-
-  /// The PDF's pages as they are on screen and where they are in `root`; nil when no pages are on show, as behind a
-  /// message for a locked or damaged file or under the picture of the PDF before, so the picture is of what was on
-  /// screen.
-  static func pdfPages(in root: NSView) -> (NSImage, NSRect)? {
-    guard let pages = pdfView(in: root), pages.seen, let image = pages.picture() else { return nil }
-    return (image, pages.convert(pages.bounds, to: root))
   }
 
   private func release(_ id: Int) {
@@ -456,11 +398,12 @@ struct DocumentReader: View {
   static let outlineRoom: CGFloat = 680 + 64 + ReaderMetrics.outlineWidth + 16 + 36
   var body: some View {
     GeometryReader { geometry in
-      let wantsRail = photo.format == .markdown && showsRail && !renderer.showsSource && renderer.hasPageOutline
+      let outlined = store.previews.capabilities(for: photo).contains(.outline)
+      let wantsRail = outlined && showsRail && !renderer.showsSource && renderer.hasPageOutline
         && geometry.size.width >= Self.outlineRoom
       HStack(alignment: .top, spacing: 0) {
         DocumentPreview(photo: photo, store: store, swap: swap)
-        if photo.format == .markdown || railShown {
+        if outlined || railShown {
           if railShown {
             let headings = renderer.outline.isEmpty || swap.isHolding ? heldOutline : renderer.outline
             let visible = !headings.isEmpty && swap.phase != .waiting
@@ -624,11 +567,17 @@ struct OperationStrip: View {
   }
 }
 
-/// An image centred on the paper with 16 points above it, or the video player, beside the details rail.
-private struct MediaStage: View {
+/// A file's media on the paper with 16 points above it, beside the details rail: the image or video viewer's content.
+struct MediaStage<Media: View>: View {
   let photo: PhotoItem
   @ObservedObject var store: LibraryStore
   let showsRail: Bool
+  /// While the next file loads, the stage keeps the shape of the one on show, as an image's does.
+  var keepsShape = false
+  /// A click on the media gives the viewer the keyboard; a player keeps its own clicks.
+  var clickFocuses = false
+  /// The media, told its size when it has loaded.
+  @ViewBuilder let media: (_ loaded: @escaping (String, CGSize) -> Void) -> Media
   @FocusState private var viewerFocused: Bool
   @State private var loadedSize: (id: String, size: CGSize)?
   @Environment(\.displayScale) private var displayScale
@@ -636,7 +585,7 @@ private struct MediaStage: View {
   private var mediaSize: CGSize? {
     if let loadedSize, loadedSize.id == (store.originalPreview ?? photo).contentID { return loadedSize.size }
     // While the next image loads, the stage keeps the shape of the one still on show, and changes with it (Task 119).
-    if let loadedSize, photo.isImage { return loadedSize.size }
+    if let loadedSize, keepsShape { return loadedSize.size }
     guard let value = store.metadata.identity.first(where: { $0.label == "Dimensions" })?.value else { return nil }
     let parts = value.components(separatedBy: " × ").compactMap { Double($0.trimmingCharacters(in: .whitespaces)) }
     return parts.count == 2 && parts[0] > 0 && parts[1] > 0 ? CGSize(width: parts[0], height: parts[1]) : nil
@@ -657,21 +606,7 @@ private struct MediaStage: View {
             Button("Retry", action: store.refresh).buttonStyle(FilledButtonStyle())
           }
         } else {
-          switch photo.viewer {
-          case .video:
-            VideoStage(photo: photo, playback: store.playback, store: store)
-          case .image:
-            GeometryReader { geometry in
-              let shown = store.originalPreview ?? photo
-              LoadedImageView(photo: shown, store: store, maxPixelSize: ContactSheetMetrics.previewPixels(
-                width: geometry.size.width, height: geometry.size.height, scale: displayScale), alignment: .top,
-                onLoad: { size in Motion.withMovement(Motion.space) { loadedSize = (shown.contentID, size) } })
-                .frame(width: geometry.size.width, height: geometry.size.height, alignment: .top)
-            }
-          case .page, .pdf:
-            // A page is shown by `DocumentReader` and a PDF by `PDFReader`, never on the stage.
-            EmptyView()
-          }
+          media { id, size in Motion.withMovement(Motion.space) { loadedSize = (id, size) } }
         }
       }
       .contentShape(Rectangle())
@@ -684,7 +619,7 @@ private struct MediaStage: View {
         return .handled
       }
       // Only clicks on the image/background claim the viewer; AVKit retains its controls.
-      .onTapGesture { if !photo.isVideo { viewerFocused = true } }
+      .onTapGesture { if clickFocuses { viewerFocused = true } }
       .onAppear { if mayTakeFocus { viewerFocused = true } }
       .onChange(of: photo.id) { _, _ in if mayTakeFocus { viewerFocused = true } }
       if showsRail { DetailsRail(photo: photo, store: store).transition(.opacity) }
@@ -716,68 +651,6 @@ private struct StageLayout: Layout {
     media.place(at: CGPoint(x: x, y: bounds.minY), proposal: ProposedViewSize(width: width, height: height))
     rail?.place(at: CGPoint(x: x + width + gap, y: bounds.minY), proposal: ProposedViewSize(width: railWidth, height: bounds.height))
   }
-}
-
-struct VideoStage: View {
-  let photo: PhotoItem
-  @ObservedObject var playback: PlaybackController
-  /// Offers Export Exact Copy… when the video is over the reader's limit.
-  var store: LibraryStore? = nil
-  @EnvironmentObject private var previews: ReaderComposition
-  var body: some View {
-    Group {
-      if !previews.enabledKinds.contains("video") {
-        WorkspaceMessage(symbol: "play.slash", title: "Video preview disabled", detail: "Enable video in Settings.") {}
-      } else if let failure = playback.failure {
-        WorkspaceMessage(symbol: "play.slash", title: "Video unavailable", detail: failure) {
-          HStack(spacing: 10) {
-            if photo.remote != nil {
-              Button("Retry") { previews.preparePlayback(photo, downloadOriginal: true) }.buttonStyle(FilledButtonStyle())
-            }
-            if let store { UnavailableActions(store: store, style: .filled(retries: photo.remote != nil)) }
-          }
-        }
-      } else if let player = playback.player {
-        // The first frame fades in; the spinner before it shows only after the wait (Task 119).
-        NativeVideoPlayer(player: player).transition(Motion.appearing)
-      } else if photo.remote != nil && !playback.isPreparing {
-        LoadedImageView(photo: photo, maxPixelSize: 2048)
-          .overlay(alignment: .bottom) {
-            if let store { UnavailableActions(store: store, style: .filled(retries: false)).padding(20) }
-          }
-      } else {
-        AfterLoadingWait {
-          VStack(spacing: 10) {
-            ProgressView(TransferProgress.loadingVideo).controlSize(.small)
-            FetchProgressLine(transfers: previews.transfers, id: photo.id)
-            // A video fetched from a host can be stopped, as in the Remote Files window (Task 109).
-            if photo.remote != nil, let store {
-              Button("Cancel", action: store.cancelVideoFetch).buttonStyle(FilledButtonStyle(prominent: false))
-            }
-          }
-        }
-      }
-    }.frame(maxWidth: .infinity, maxHeight: .infinity)
-      .onChange(of: previews.playbackSettingsID(for: photo)) { _, _ in
-        if previews.enabledKinds.contains("video"), photo.remote == nil || previews.link.isConnected { previews.preparePlayback(photo) }
-      }
-  }
-}
-
-private struct NativeVideoPlayer: NSViewRepresentable {
-  let player: AVPlayer
-  func makeNSView(context: Context) -> AVPlayerView {
-    let view = AVPlayerView()
-    view.controlsStyle = .floating
-    view.videoGravity = .resizeAspect
-    view.showsFullScreenToggleButton = false
-    view.player = player
-    return view
-  }
-  func updateNSView(_ view: AVPlayerView, context: Context) {
-    if view.player !== player { view.player = player }
-  }
-  static func dismantleNSView(_ view: AVPlayerView, coordinator: ()) { view.player = nil }
 }
 
 struct LoadedImageView: View {
@@ -887,30 +760,6 @@ struct LoadedImageView: View {
     .onDisappear {
       let session = previewSession; previewSession = nil; session?.invalidate()
       if let session { Task { await session.close() } }
-    }
-  }
-}
-
-extension ReaderComposition {
-  /// Rendered and Source for Markdown and HTML; any other file has the notebook and table switch, shown only when one
-  /// of those renders.
-  static func showsSourceSwitch(_ photo: PhotoItem) -> Bool { photo.format == .markdown || photo.format == .html }
-
-  /// A page's reading progress in the top row. A PDF in its viewer has none; with PDF off it is another file, as before.
-  func showsReadingProgress(_ photo: PhotoItem) -> Bool {
-    switch photo.viewer {
-    case .page: true
-    case .pdf: !showsPDF(photo)
-    case .image, .video: false
-    }
-  }
-
-  /// The Comments button in the top row: a page, and a PDF while PDF is off in Settings.
-  func showsCommentsButton(_ photo: PhotoItem) -> Bool {
-    switch photo.viewer {
-    case .page: true
-    case .pdf: !showsPDF(photo)
-    case .image, .video: false
     }
   }
 }

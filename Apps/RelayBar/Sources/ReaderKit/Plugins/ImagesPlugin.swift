@@ -27,9 +27,9 @@ extension BuiltInKinds {
         limits: ViewerLimits(maximumBytes: ["image": Int64(PreviewLimits.original)], remoteViewing: .none),
         remote: RemoteLoadPolicy(fetch: .wholeOriginal, cacheVersion: .listing),
         tiles: { _ in TilePolicy(local: .thumbnail, remote: .thumbnail) },
-        makeSession: { _ in throw ReaderCoreError("The image viewer is not on the stage yet.") })
+        makeSession: { _ in StageSession(.image) })
     public static let imagesExtension = ReaderExtension(
-        id: "image", settings: [setting("image", "Images", Int64(PreviewLimits.original), 0)], kinds: [image])
+        id: "image", settings: [setting("image", "Images", Int64(PreviewLimits.original), 0)], kinds: [image], viewers: [imageViewer])
 }
 
 /// Image previews: the kind's formats and the extensions each kind addition declared on in this place adds, read from

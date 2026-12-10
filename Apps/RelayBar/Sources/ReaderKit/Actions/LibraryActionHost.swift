@@ -26,8 +26,11 @@ public final class LibraryActionHost: FileActionHost {
 
   public var targets: [ViewerFile] { store.actionPhotos.map(file) }
   public var shownFile: ViewerFile? { store.selectedPhoto.map(file) }
-  /// The viewer stage gives the session of the viewer on show; until it does, an action that needs one is not offered.
-  public var session: (any ViewerSession)? { nil }
+  /// The session of the viewer showing the file on show; none while the contact sheet is.
+  public var session: (any ViewerSession)? {
+    guard store.viewMode != .contactSheet, let photo = store.selectedPhoto else { return nil }
+    return store.previews.session(for: photo)
+  }
   public var isBusy: Bool { store.fileWork.isFileOperation }
   /// The Mac has a menu bar. A library's files are out of view where the start page covers them: from the menu bar and
   /// for a key nothing with the focus took, which reach past the start page. The window's own surfaces, its rows, top

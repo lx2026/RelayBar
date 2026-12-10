@@ -27,6 +27,6 @@ extension BuiltInKinds {
         limits: ViewerLimits(maximumBytes: ["video": Int64.max], remoteViewing: .fixed(Int64(PreviewLimits.video))),
         remote: RemoteLoadPolicy(fetch: .playerFile, cacheVersion: .listing),
         tiles: { _ in TilePolicy(local: .thumbnail, remote: .thumbnail) },
-        makeSession: { _ in throw ReaderCoreError("The video viewer is not on the stage yet.") })
-    public static let videoExtension = ReaderExtension(id: "video", settings: [setting("video", "Video", Int64.max, 1)], kinds: [video])
+        makeSession: { _ in StageSession(.video) })
+    public static let videoExtension = ReaderExtension(id: "video", settings: [setting("video", "Video", Int64.max, 1)], kinds: [video], viewers: [videoViewer])
 }

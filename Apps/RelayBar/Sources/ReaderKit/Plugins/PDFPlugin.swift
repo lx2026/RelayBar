@@ -1,3 +1,5 @@
+import AppKit
+import Combine
 import Composition
 import PreviewSupport
 import ReaderCore
@@ -35,8 +37,28 @@ extension BuiltInKinds {
         limits: ViewerLimits(maximumBytes: ["pdf": Int64(PreviewLimits.pdf)], remoteViewing: .settings),
         remote: RemoteLoadPolicy(fetch: .wholeOriginal, cacheVersion: .content),
         tiles: { _ in TilePolicy(local: .thumbnail, remote: .glyph, chip: true) },
-        makeSession: { _ in throw ReaderCoreError("The PDF viewer is not on the stage yet.") })
+        makeSession: { _ in PDFViewerSession() })
 
     public static let pdfExtension = ReaderExtension(
-        id: "pdf", settings: [setting("pdf", "PDF", Int64(PreviewLimits.pdf), 5)], kinds: [pdf])
+        id: "pdf", settings: [setting("pdf", "PDF", Int64(PreviewLimits.pdf), 5)], kinds: [pdf], viewers: [pdfViewer])
+}
+
+/// The PDF viewer's session: PDFKit draws its pages into tiled layers the window's picture leaves out, so the part on
+/// show is drawn into the picture as PDFKit prints it.
+@MainActor final class PDFViewerSession: WindowViewerSession {
+    let viewer: ViewerID = .pdf
+    var changes: AnyPublisher<Void, Never> { Empty().eraseToAnyPublisher() }
+    func heldPicture(in root: NSView) async -> (image: NSImage, frame: NSRect)? { Self.pages(in: root) }
+
+    /// The PDF's pages as they are on screen and where they are in `root`; nil when no pages are on show, as behind a
+    /// message for a locked or damaged file or under the picture of the PDF before, so the picture is of what was on
+    /// screen.
+    static func pages(in root: NSView) -> (image: NSImage, frame: NSRect)? {
+        guard let pages = pagesView(in: root), pages.seen, let image = pages.picture() else { return nil }
+        return (image, pages.convert(pages.bounds, to: root))
+    }
+
+    private static func pagesView(in view: NSView) -> (any PicturedPages)? {
+        (view as? any PicturedPages) ?? view.subviews.lazy.compactMap(pagesView).first
+    }
 }

@@ -389,12 +389,6 @@ public extension ReaderComposition {
     runtime.contributions(ReaderKeys.FileActions.self, realm: remote ? remoteRealm : nil)
   }
 
-  /// Back and Forward within a page in More: a page, and a PDF while PDF is off in Settings.
-  func showsPageHistory(_ photo: PhotoItem) -> Bool {
-    switch photo.viewer {
-    case .page: true
-    case .pdf: !showsPDF(photo)
-    case .image, .video: false
-    }
-  }
+  /// Back and Forward within a page in More, where the file's viewer has them: a page, and a PDF while PDF is off.
+  func showsPageHistory(_ photo: PhotoItem) -> Bool { capabilities(for: photo).contains(.history) }
 }

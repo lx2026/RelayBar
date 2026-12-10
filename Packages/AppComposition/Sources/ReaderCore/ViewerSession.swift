@@ -1,6 +1,5 @@
 import Combine
 import Composition
-import CoreGraphics
 import DocumentReview
 import Foundation
 import HouseStyle
@@ -64,47 +63,26 @@ public struct OutlineEntry: Hashable, Sendable {
     func setShowsSource(_ value: Bool)
 }
 
-/// Back and Forward within what a viewer shows, such as links followed on a page.
-@MainActor public protocol PageHistory: AnyObject {
-    var canGoBack: Bool { get }
-    var canGoForward: Bool { get }
-    func goBack()
-    func goForward()
-}
-
 /// One viewer while it is on stage, made from its definition by the reader screen of each app, which hands it the file
 /// on show in that app's own terms and asks it, never the file's type, what the screen draws around it.
 @MainActor public protocol ViewerSession: AnyObject {
     var viewer: ViewerID { get }
-    /// The outline, the source toggle or the history changed.
+    /// The outline or the source toggle changed.
     var changes: AnyPublisher<Void, Never> { get }
     /// "On this page", offered only when non-nil.
     var outline: (any OutlineModel)? { get }
     /// Shown only when non-nil.
     var sourceToggle: (any SourceToggle)? { get }
-    var history: (any PageHistory)? { get }
     /// The page on show takes its own keys, as a file's own web page does.
     var takesOwnKeys: Bool { get }
-    /// The picture held over the stage while the next viewer gets ready, drawn as the person saw it, in the window's
-    /// coordinates; nil leaves the window's own picture alone.
-    func heldPicture() async -> HeldPicture?
     func close()
 }
 
 public extension ViewerSession {
     var outline: (any OutlineModel)? { nil }
     var sourceToggle: (any SourceToggle)? { nil }
-    var history: (any PageHistory)? { nil }
     var takesOwnKeys: Bool { false }
-    func heldPicture() async -> HeldPicture? { nil }
     func close() {}
-}
-
-/// A picture of a viewer and where it is, in the viewer's own coordinates.
-public struct HeldPicture: @unchecked Sendable {
-    public let image: CGImage
-    public let frame: CGRect
-    public init(image: CGImage, frame: CGRect) { self.image = image; self.frame = frame }
 }
 
 /// What a viewer is given when its session is made: the app's services it may ask for, each found by its type.

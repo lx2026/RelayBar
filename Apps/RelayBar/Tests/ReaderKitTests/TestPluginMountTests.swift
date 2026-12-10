@@ -9,8 +9,7 @@ import XCTest
 
 /// The test-only plugin mounted through the reader's own plugins input, as RelayBar mounts its list
 /// (`RelayBarComposition.plugins`): a file of its kind is listed with the plugin's chip, words and icon, and
-/// counted under its group. Opening it in the plugin's own viewer needs the stage to take viewers that plugins
-/// contribute (Task 120, design §3, stage step 2); until then that check is an expected failure.
+/// counted under its group, and opening it shows it in the plugin's own viewer, whose session the window makes.
 @MainActor
 extension XCTestCase {
   /// A library over `files`, in a reader given `plugins`.
@@ -61,11 +60,11 @@ final class TestPluginMountTests: XCTestCase {
     try await waitUntil(seconds: 10) { store.photos.contains { $0.name == added } }
     XCTAssertEqual(store.photos.first { $0.name == added }?.kind, "image")
 
-    // Opening it: the stage still chooses among its own four viewers, so the plugin's viewer is not the one shown.
+    // Opening it: the window shows it in the plugin's own viewer and gives actions that viewer's session.
     store.showFile(file)
-    XCTExpectFailure("Task 120 stage step 2 (design §3): the stage shows a viewer a plugin contributes") {
-      XCTAssertEqual(store.selectedPhoto?.viewer.rawValue, SampleKindPlugin.viewer.rawValue)
-    }
+    let shown = try XCTUnwrap(store.selectedPhoto)
+    XCTAssertEqual(store.previews.viewer(for: shown).id, SampleKindPlugin.viewer)
+    XCTAssertEqual(LibraryActionHost(store: store).session?.viewer, SampleKindPlugin.viewer)
 
     // Without the plugin in the list, the same file is another file.
     let without = try await openLibrary(plugins: ReaderTestHost.plugins, files: files)
@@ -233,27 +232,29 @@ final class TestPluginMountTests: XCTestCase {
     }
   }
 
-  /// An action that needs the session of the viewer on show is not offered while the host has none: not in More, the
-  /// top row or the viewer's keys. The viewer stage gives the host that session (Task 120, stage step 2); until then
-  /// such an action is offered nowhere, which is the expected failure here.
-  func testAnActionThatNeedsTheViewersSessionIsNotOfferedUntilTheStageGivesOne() async throws {
+  /// An action that needs the session of the viewer on show is not offered while the host has none, as while the
+  /// contact sheet is on show: not in More, the top row or the viewer's keys. Once a file is shown the host gives its viewer's session and
+  /// the action is offered.
+  func testAnActionThatNeedsTheViewersSessionIsOfferedWhereTheHostGivesOne() async throws {
     let store = try await openLibrary(plugins: ReaderTestHost.plugins + [SessionActionPlugin.plugin],
                                       files: ["plain.txt": Data("text".utf8)])
     try await waitUntil(seconds: 10) {
       store.photos.contains { $0.name == "plain.txt" }
         && store.previews.fileActions(remote: false).entries.contains { $0.id == SessionActionPlugin.action.id }
     }
-    store.showFile(try XCTUnwrap(store.photos.first { $0.name == "plain.txt" }))
+    store.viewMode = .contactSheet
     let host = LibraryActionHost(store: store)
+    XCTAssertNil(host.session)
     let more = PlacedActions.shown(store, at: .viewerMenu(order: 0, separatorBefore: false))
     XCTAssertFalse(more.contains { $0.action.id == SessionActionPlugin.action.id }, "not offered without a session")
     XCTAssertFalse(PlacedActions.shown(store, at: .viewerBar(order: 0)).contains { $0.action.id == SessionActionPlugin.action.id })
     XCTAssertNil(host.viewerKey("k"))
     XCTAssertEqual(SessionActionPlugin.action.unmetNeeds(host.context(.viewerMenu(order: 0, separatorBefore: false))),
                    ["the viewer's session"])
-    XCTExpectFailure("Task 120 stage step 2: the host's `session` gives the `ViewerSession` on show, which an action reads with `ViewerSessions.shown(in: context.host)`; an action keeps the session it started with if the file on show changes while it runs; this check and its twin in the other app then pass") {
-      XCTAssertTrue(more.contains { $0.action.id == SessionActionPlugin.action.id })
-    }
+    store.showFile(try XCTUnwrap(store.photos.first { $0.name == "plain.txt" }))
+    XCTAssertEqual(host.session?.viewer, .page)
+    XCTAssertTrue(PlacedActions.shown(store, at: .viewerMenu(order: 0, separatorBefore: false))
+      .contains { $0.action.id == SessionActionPlugin.action.id })
   }
 
   /// An action that asks first asks through the app's panels on every surface that runs it: its Media menu item, a row's

@@ -1,6 +1,9 @@
+import AppKit
+import Combine
 import Composition
 import PreviewSupport
 import ReaderCore
+import WebKit
 
 extension Plugin {
     /// The reader's built-in pages kinds, with their Settings > Previews rows, and in each place a document format in
@@ -51,11 +54,28 @@ extension BuiltInKinds {
                             remoteViewing: .viewer),
         remote: RemoteLoadPolicy(fetch: .renderer, cacheVersion: .content),
         tiles: { _ in TilePolicy(local: .page, remote: .page, chip: true) },
-        makeSession: { _ in throw ReaderCoreError("The page viewer is not on the stage yet.") })
+        makeSession: { PageViewerSession($0) })
     public static let pagesExtension = ReaderExtension(id: "page", settings: [
         setting("markdown", "Markdown", Int64(PreviewLimits.document), 2),
         setting("html", "HTML", Int64(PreviewLimits.document), 3),
         setting("text", "Text files", Int64(PreviewLimits.document), 4),
         setting("file", "Other files", Int64(PreviewLimits.document), 6)
-    ], kinds: [markdown, html, text, file])
+    ], kinds: [markdown, html, text, file], viewers: [page])
+}
+
+/// The page viewer's session: WebKit draws the page outside the window's own picture, so the page as it is on show is
+/// pictured into it.
+@MainActor final class PageViewerSession: WindowViewerSession {
+    let viewer: ViewerID = .page
+    private weak var renderer: DocumentRenderer?
+    init(_ context: ViewerContext) { renderer = context.service(DocumentRenderer.self) }
+    var changes: AnyPublisher<Void, Never> { Empty().eraseToAnyPublisher() }
+    func heldPicture(in root: NSView) async -> (image: NSImage, frame: NSRect)? {
+        guard let page = renderer?.webView, page.window === root.window else { return nil }
+        let frame = page.convert(page.bounds, to: root)
+        let snapshot: NSImage? = await withCheckedContinuation { done in
+            page.takeSnapshot(with: nil) { image, _ in done.resume(returning: image) }
+        }
+        return snapshot.map { ($0, frame) }
+    }
 }

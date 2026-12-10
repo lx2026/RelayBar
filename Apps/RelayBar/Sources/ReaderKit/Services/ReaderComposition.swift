@@ -323,6 +323,8 @@ public final class ReaderComposition: ObservableObject {
     public let plugins: [Plugin]
     /// The catalog of the plugins' kinds and additions, handed to everything that lists files.
     public let kinds: KindCatalog
+    /// The session of each viewer the window has shown (`session(for:)`).
+    var viewerSessions: [ViewerID: any WindowViewerSession] = [:]
     public let remoteLibrary = ReaderRemoteLibrary()
     public let library: ReaderLibraryFeatures
     /// The reader's preference document, owned by the app for its whole run; this opening observes it.

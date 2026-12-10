@@ -303,8 +303,7 @@ struct ReaderScreen: View {
           Text("Changed since you read it").secondaryText().padding(.horizontal, 20)
         }
         if let view = ReaderViewers.view(doc.viewerDefinition.id) {
-          view.make(session, ViewerChrome(showsRail: false, pad: pad, focused: focused, split: split, width: width,
-                                          ready: { contentSwap.ready() }))
+          view.make(session, ViewerChrome(showsRail: false, pad: pad, focused: focused, ready: { contentSwap.ready() }))
             .environment(\.readerViewerHost, viewerHost(doc))
         }
         if files.value == nil {
