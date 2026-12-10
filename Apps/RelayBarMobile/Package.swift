@@ -57,7 +57,6 @@ let package = Package(
     .testTarget(
       name: "MobileCoreTests", dependencies: [
         "MobileCore", "MobileUI", "MobileGallery", .product(name: "CompositionFixtures", package: "AppComposition"),
-        .product(name: "ScreenEffectReports", package: "AppComposition"),
         .product(name: "OpenSSHTestServer", package: "RelayTransport"),
       ], swiftSettings: checks),
   ])

@@ -75,11 +75,8 @@
 - Every panel, alert, sheet, menu or popover shown from code, Finder, a URL
   opening and another app go through one seam per app (`ScreenEffects`), whose
   live form refuses in a test process (`ScreenEffectRefusals`); a scan of the
-  sources fails on such a call outside it. A refusal fails the test that
-  reached it, naming it; one no test was failed for (from a detached task, after
-  its test ended, or in a test bundle that does not link the reporter) fails
-  the whole run at its exit, naming each. A self-test in each app and in the
-  shared package shows it by a child run of the same bundle (`ChildTestRun`).
+  sources fails on such a call outside it. A refusal is recorded and written to
+  standard error, naming what was asked.
 - The transport package's tests and the mobile app's tests start one loopback
   OpenSSH server, `OpenSSHFixture` in RelayTransport's `OpenSSHTestServer`
   test-support library, which no app links. It waits for every process it

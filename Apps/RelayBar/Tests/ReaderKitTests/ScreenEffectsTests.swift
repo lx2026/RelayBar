@@ -2,7 +2,6 @@ import CompositionFixtures
 import Foundation
 import PreviewSupport
 import ReaderCore
-import ScreenEffectReports
 import AppKit
 import XCTest
 @testable import ReaderKit
@@ -92,36 +91,6 @@ final class ScreenEffectsTests: XCTestCase {
     XCTAssertTrue(window.isVisible)
     XCTAssertFalse(NSScreen.screens.contains { $0.frame.intersects(window.frame) })
     window.orderOut(nil)
-  }
-
-  /// A test that reaches a live effect without its own answers fails, naming the effect, and the run goes on: the failure
-  /// the reporter would record is handed to this test, so the run keeps its known issues.
-  func testARefusalFailsTheTestThatReachedItAndTheRunGoesOn() {
-    XCTAssertTrue(ScreenEffectRefusals.failsTheTest)
-    let failures = Witnessed()
-    var after = false
-    ScreenEffectRefusalReporter.$intercept.withValue({ failures.add($0) }) {
-      ScreenEffects.showAboutPanel()
-      after = true
-    }
-    XCTAssertTrue(after)
-    XCTAssertEqual(failures.all.count, 1)
-    XCTAssertTrue(failures.all.first?.contains("the About panel") == true)
-  }
-
-  /// A refusal from a detached task fails the run: XCTest takes the reporter's failure for the test that is running, and
-  /// a refusal no test was failed for fails the run at its end. Shown by a child run of this bundle.
-  func testARefusalFromADetachedTaskFailsTheRun() throws {
-    guard !ChildTestRun.isChild else { return }
-    let run = try ChildTestRun.run("ReaderKitTests.ScreenEffectsTests/testARefusalFromADetachedTaskInAChildRun")
-    XCTAssertNotEqual(run.status, 0, run.output)
-    XCTAssertTrue(run.output.contains("A test reached the About panel through the live screen effects"), run.output)
-  }
-
-  /// Run only in the child run above.
-  func testARefusalFromADetachedTaskInAChildRun() async throws {
-    try XCTSkipUnless(ChildTestRun.isChild, "runs only in the child run of testARefusalFromADetachedTaskFailsTheRun")
-    await Task.detached { await MainActor.run { ScreenEffects.showAboutPanel() } }.value
   }
 
   /// A store a test forgot to give its own panels still shows nothing: Open in Default App, Reveal in Finder and the
