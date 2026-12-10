@@ -14,6 +14,8 @@ final class PluginNeedsCheckTests: XCTestCase {
     private static let behindPDF = PluginDescriptor(
         id: "test.behind-pdf", title: "Behind PDF", summary: "Brings a node only while the PDF row is on.",
         symbol: "leaf", isOnByDefault: true, group: .previews, position: 999)
+    /// The PDF row these use as their sample is there only while the PDF plugin is mounted.
+    private static var mountsPDF: Bool { RelayBarComposition.plugins.contains { $0.id == "pdf" } }
     private static func plugin(needs: String) -> Plugin {
         Plugin(describedBy: behindPDF, declares: [.declare(PluginEffect.self, "Works beside PDF", needs: needs)], nodes: [
             .at(MacReaderSites.Formats.self) { site in
@@ -28,10 +30,12 @@ final class PluginNeedsCheckTests: XCTestCase {
         // The Mac has no realm per host, so a shared plugin's nodes for one are never placed here.
         XCTAssertEqual(sitesNotGiven(RelayBarComposition.plugins, at: sites), ["paper at EachHost"])
         XCTAssertEqual(RelayBarComposition.plugins.refusals(at: sites), [:])
+        guard Self.mountsPDF else { return }
         XCTAssertEqual((RelayBarComposition.plugins + [Self.plugin(needs: "behind-pdf")]).refusals(at: sites), [:])
     }
 
     func testAWrongNeedBehindTheOffPDFRowIsFoundAtLaunchAndTurningTheRowOnChangesNothingElse() async throws {
+        try XCTSkipUnless(Self.mountsPDF, "the PDF plugin is not mounted")
         let fixture = try HostFixture(showsWindows: false, plugins: RelayBarComposition.plugins + [Self.plugin(needs: "behind-pfd")])
         addTeardownBlock { await fixture.close() }
         try await fixture.app.readerPreferences.setEnabled("pdf", false)

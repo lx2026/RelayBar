@@ -162,11 +162,11 @@ final class BuiltInKindsTests: XCTestCase {
     let document = composition.preferences.store.value
     let kinds = document.pluginSettings.owners.map { String($0.dropFirst("preview.".count)) }
     XCTAssertEqual(kinds.count, 7)
-    for key in kinds {
+    for key in kinds where mounts(key) || key != "pdf" {
       XCTAssertTrue(BuiltInKinds.catalog.contains(FileKindID(rawValue: key)), key)
       XCTAssertEqual(composition.enabledKinds.contains(key), document.preview(key).enabled, key)
     }
-    XCTAssertEqual(composition.maximumBytes("pdf"), 5000)
+    XCTAssertEqual(composition.maximumBytes("markdown"), 4000)
     XCTAssertEqual(try String(contentsOf: url, encoding: .utf8), written, "opening it changes nothing")
     await composition.stop()
   }
@@ -178,26 +178,26 @@ final class BuiltInKindsTests: XCTestCase {
     addTeardownBlock { try? FileManager.default.removeItem(at: url) }
     let written = #"{"preferences":{"display":{"layouts":{},"localIncludesSubfolders":true,"showsMediaInfo":true,"#
       + #""showsRemoteFolders":true,"thumbnailWidth":180},"importedDocumentLayouts":true,"previews":{"#
-      + #""test-sample-kind":{"enabled":false,"maximumBytes":999999999999},"pdf":{"enabled":true,"maximumBytes":5000}},"#
+      + #""test-sample-kind":{"enabled":false,"maximumBytes":999999999999},"markdown":{"enabled":true,"maximumBytes":5000}},"#
       + #""recentFiles":{}},"version":1}"#
     try Data(written.utf8).write(to: url)
     let composition = ReaderComposition(preferencesURL: url)
     try await composition.start()
-    XCTAssertEqual(composition.maximumBytes("pdf"), 5000)
+    XCTAssertEqual(composition.maximumBytes("markdown"), 5000)
     try composition.preferences.store.update { $0.display.showsMediaInfo = false }
     // The choices are saved as the formats' plugin settings; the unknown kind's is kept with its own limit.
     struct Saved: Decodable { let preferences: ReaderPreferenceDocument }
     let saved = try JSONDecoder().decode(Saved.self, from: Data(contentsOf: url)).preferences
-    XCTAssertEqual(Set(saved.pluginSettings.owners), ["preview.test-sample-kind", "preview.pdf"])
+    XCTAssertEqual(Set(saved.pluginSettings.owners), ["preview.test-sample-kind", "preview.markdown"])
     XCTAssertEqual(saved.preview("test-sample-kind"), .init(enabled: false, maximumBytes: 999_999_999_999))
     await composition.stop()
 
     var invalid = ReaderPreferenceDocument()
-    let pdfLimit = try XCTUnwrap(ReaderComposition.descriptors.first { $0.id == "pdf" }).maximumBytes
-    invalid.setPreview("pdf", .init(enabled: true, maximumBytes: pdfLimit + 1), limit: pdfLimit)
+    let markdownLimit = try XCTUnwrap(ReaderComposition.descriptors.first { $0.id == "markdown" }).maximumBytes
+    invalid.setPreview("markdown", .init(enabled: true, maximumBytes: markdownLimit + 1), limit: markdownLimit)
     XCTAssertThrowsError(try invalid.validate(ReaderComposition.descriptors), "a known kind over its limit is still refused")
     for limit: Int64 in [0, -1] {
-      for kind in ["pdf", "image", "test-sample-kind"] {
+      for kind in ["markdown", "image", "test-sample-kind"] {
         var document = ReaderPreferenceDocument()
         document.setPreview(kind, .init(enabled: true, maximumBytes: limit),
                             limit: ReaderComposition.descriptors.first { $0.id == kind }?.maximumBytes ?? 0)

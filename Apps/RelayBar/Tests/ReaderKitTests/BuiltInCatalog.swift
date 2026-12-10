@@ -7,6 +7,10 @@ import ReaderViews
 // The catalog of the reader's built-in extensions alone, for tests that list files as RelayBar's own plugins do.
 // Production reads the catalog of the plugins it mounts.
 
+/// Whether the reader mounts a plugin; a test that uses one of its kinds as a sample checks it, so that taking the
+/// plugin out leaves the rest passing.
+func mounts(_ plugin: String) -> Bool { ReaderPlugins.mounted.contains { $0.id == plugin } }
+
 extension BuiltInKinds {
   /// The reader extensions of the plugins RelayBar mounts, in their order.
   static let extensions = ReaderPlugins.mounted.flatMap { $0.parts(ReaderExtension.self) }

@@ -40,7 +40,7 @@ final class ViewerAnswersGoldenTests: XCTestCase {
     for kind in ReaderComposition.descriptors.map(\.id) {
       configs.append(Config(name: "\(kind) off") { try await $0.setEnabled(kind, false) })
     }
-    configs.append(Config(name: "pdf at 40 MiB") { try await $0.setMaximumBytes("pdf", 40 << 20) })
+    if mounts("pdf") { configs.append(Config(name: "pdf at 40 MiB") { try await $0.setMaximumBytes("pdf", 40 << 20) }) }
     configs.append(Config(name: "text at 1 MiB") { try await $0.setMaximumBytes("text", 1 << 20) })
     for plugin in [PreviewPlugins.moreImages, PreviewPlugins.notebook, PreviewPlugins.table, PreviewPlugins.promptSearch,
                    ReaderPlugins.comments] {
