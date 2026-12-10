@@ -39,10 +39,12 @@ extension ReadDocument {
 
 func canFollow(_ path: String) -> Bool { canFollow(path, kinds: BuiltInKinds.catalog) }
 
-extension ReaderPDF {
-  nonisolated static func document(path: String, data: Data) -> ReadDocument {
-    document(path: path, data: data, kinds: BuiltInKinds.catalog)
-  }
+extension ReadDocument {
+  init(path: String, bytes: Data) { self.init(path: path, bytes: bytes, kinds: BuiltInKinds.catalog) }
+}
+
+extension HostWorkspace {
+  static func drawsWhileHeld(_ route: Route) -> Bool { drawsWhileHeld(route, kinds: BuiltInKinds.catalog) }
 }
 
 extension ReaderScreen {

@@ -44,58 +44,6 @@ struct DocumentTextFeature: Feature {
   }
 }
 
-/// The text of PDFs on this Mac, for library search (Task 118), while PDF is on in Settings: off, a PDF is found by
-/// name only, as before it had a viewer. Its own source, so text read while it was on is not used once it is off. Each
-/// read runs off the main thread, checks through the search's access that the file is as it was listed, stops when
-/// cancelled, reads at most `maximumPages` pages and `maximumCharacters` characters, nothing of a locked or damaged
-/// file, and lets go of the document before the next file.
-enum ReaderPDFText {
-  static let maximumBytes = Int64(PreviewLimits.pdf)
-  static let maximumCharacters = PreviewLimits.companionBytes
-  static let maximumPages = 2_000
-
-  static func reads(_ file: SearchFile) -> Bool {
-    !file.file.isOnHost && !file.isArchived && !file.isCompanion && file.file.kind == "pdf"
-      && file.file.size <= maximumBytes
-  }
-
-  /// A PDF's text from its bytes through the shared reader; nil when it is locked or damaged.
-  static func text(_ data: Data) throws -> SearchTextResult? {
-    try autoreleasepool {
-      try PDFReading.searchText(data: data, maximumCharacters: maximumCharacters, maximumPages: maximumPages)
-        .map { SearchTextResult(text: $0) }
-    }
-  }
-
-  /// The text of the PDF at `path` below `root`, its bytes read as the viewer reads them.
-  static func text(root: URL, path: String) throws -> SearchTextResult? {
-    try text(PDFFileRead.read(root: root, path: path, limit: Int(maximumBytes), title: "PDF"))
-  }
-
-  @MainActor static func source(_ work: ReaderFeatureWork) -> SearchTextSourceContribution {
-    let read: @Sendable (SearchFile, any SearchTextAccess) async throws -> SearchTextResult? = { file, access in
-      try text(try await access.bytes(of: file.file, limit: Int(maximumBytes)))
-    }
-    return SearchTextSourceContribution(
-      id: "pdf", order: 1, reads: { reads($0) },
-      read: { file, access in try await work.run(roots: []) { try await read(file, access) } },
-      batch: { access in { files in try await work.readSearchBatch(files) { try await read($0, access) } } })
-  }
-}
-
-/// Library search's reader for PDF text on this Mac, mounted while PDF is on in Settings.
-struct PDFTextFeature: Feature {
-  @Need(ReaderServices.LocalAccess.self) var access
-  @Contribute(ReaderKeys.SearchTextSources.self) var text
-
-  func run(_ context: FeatureContext) async throws {
-    let work = ReaderFeatureWork(context, access: access)
-    try context.effect("pdf text", cancel: { work.cancel() }) {}
-    let source = ReaderPDFText.source(work)
-    try text.add(source, order: source.order)
-  }
-}
-
 /// Library search in one place: collects the text sources the place's features give and offers them with the place's
 /// way to its files, the folder on this Mac or the session with a host. Like the other media nodes, it waits for its
 /// place's files.

@@ -4,19 +4,14 @@ import Foundation
 import ImageIO
 
 public enum ImageMetadataReader {
-  /// A page's or a PDF's details are its kind and size only; an image's and a video's are read from the file.
-  static func readsFileFactsOnly(_ photo: PhotoItem) -> Bool {
-    switch photo.viewer {
-    case .page, .pdf: true
-    case .image, .video: false
-    }
-  }
+  /// A file's details are its kind and size only, but for an image's and a video's, which are read from the file.
+  static func readsFileFactsOnly(_ photo: PhotoItem) -> Bool { !photo.isMedia }
 
   public static func read(photo: PhotoItem, remoteClient: (any RemoteFileReading)? = nil,
                           remotePreview: (any RemotePreviewServing)? = nil,
                           videoMetadata: VideoMetadataReader = VideoMetadataReader()) async -> ImageMetadata {
     if readsFileFactsOnly(photo) {
-      return ImageMetadata(identity: [MetadataRow(label: "Type", value: photo.format.rawValue),
+      return ImageMetadata(identity: [MetadataRow(label: "Type", value: photo.typeName),
         MetadataRow(label: "File size", value: ByteCountFormatter.string(fromByteCount: photo.fileSize, countStyle: .file))])
     }
     if let remote = photo.remote {
@@ -140,7 +135,7 @@ public enum ImageMetadataReader {
     dateFormatter.dateStyle = .medium
     dateFormatter.timeStyle = .short
 
-    var rows = [MetadataRow(label: "Type", value: photo.format.rawValue)]
+    var rows = [MetadataRow(label: "Type", value: photo.typeName)]
     if let dimensions { rows.append(MetadataRow(label: "Dimensions", value: dimensions)) }
     rows.append(
       MetadataRow(label: "File size", value: byteFormatter.string(fromByteCount: photo.fileSize)))

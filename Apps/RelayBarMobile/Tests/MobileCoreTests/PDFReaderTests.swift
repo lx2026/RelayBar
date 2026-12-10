@@ -4,6 +4,7 @@ import DocumentReview
 import Foundation
 import MarkdownRendering
 import PreviewSupport
+import ReaderCore
 import Testing
 
 @testable import MobileCore
@@ -26,7 +27,7 @@ private actor PDFFiles: RemoteFiles {
   func resolve(_ path: String) -> String { path }
   func list(_ path: String) -> [FileRow] { [] }
   func stat(_ path: String) throws -> FileStamp {
-    if path == Self.huge { return .init(size: UInt64(PreviewLimits.pdf) + 1, modified: 1, directory: false) }
+    if path == Self.huge { return .init(size: UInt64(Int(PDFDeclarations.maximumBytes)) + 1, modified: 1, directory: false) }
     guard let data = files[path] else { throw CocoaError(.fileNoSuchFile) }
     return .init(size: UInt64(data.count), modified: 1, directory: false)
   }
@@ -58,11 +59,12 @@ private struct PDFConnection: HostConnection {
 }
 
 @Test func aPDFIsReadWithItsOwnLimitAndViewer() {
-  #expect(Format.pdf.viewer == .pdf)
-  #expect(Format.pdf.descriptor.title == "PDF")
-  #expect(Format.pdf.descriptor.maximumBytes == Int64(PreviewLimits.pdf))
-  #expect(Format.pdf.descriptor.extensions == PreviewFileTypes.pdf)
-  #expect(FormatFeature.formats(of: MobileComposition.plugins).contains(.pdf), "a PDF is built in, as video is")
+  let descriptor = KindReading.descriptor("pdf", .all(BuiltInKinds.catalog))
+  #expect(BuiltInKinds.viewer(for: "pdf").id == .pdf)
+  #expect(descriptor.title == "PDF")
+  #expect(descriptor.maximumBytes == PDFDeclarations.maximumBytes)
+  #expect(descriptor.extensions == PDFDeclarations.extensions)
+  #expect(FormatFeature.formats(of: MobileComposition.plugins).contains("pdf"), "a PDF is built in, as video is")
 }
 
 @Test(.timeLimit(.minutes(1))) @MainActor func aHostsPDFOpensFindsAndOpensOfflineAndOneOverTheLimitIsNotRead() async throws {
@@ -147,9 +149,7 @@ private struct PDFConnection: HostConnection {
     #expect(try await core.savedDocument(PDFFiles.big, profile: profile) == nil, "a PDF over 64 MiB is not saved")
     let damaged = ReaderPDF()
     await damaged.load(
-      ReadDocument(path: "/papers/broken.pdf", format: .pdf,
-                   file: .init(stamp: .init(directory: false), data: Data("not a pdf".utf8), date: Date()),
-                   title: "broken.pdf"),
+      ReadDocument(path: "/papers/broken.pdf", bytes: Data("not a pdf".utf8)),
       find: ReaderFind())
     #expect(damaged.failure == "The file may be damaged or unavailable.")
   } catch {
@@ -175,7 +175,7 @@ private struct PDFConnection: HostConnection {
 @Test(.timeLimit(.minutes(1))) @MainActor func aPDFReadAgainAfterItChangesKeepsItsPlace() async throws {
   let model = ReaderPDF()
   let find = ReaderFind()
-  await model.load(ReaderPDF.document(path: "/papers/report.pdf", data: PDFFixtures.make()), find: find)
+  await model.load(ReadDocument(path: "/papers/report.pdf", bytes: PDFFixtures.make()), find: find)
   #expect(!model.keepsPlace)
   find.query = "harbour"
   _ = try await eventually { find.count == 5 ? true : nil }
@@ -185,12 +185,12 @@ private struct PDFConnection: HostConnection {
   model.marks = { _, _, reveal in reveals.append(reveal) }
   var pages = PDFFixtures.report
   pages.append(PDFFixtures.Page(["Appendix", "", "One more harbour."]))
-  await model.load(ReaderPDF.document(path: "/papers/report.pdf", data: PDFFixtures.make(pages)), find: find)
+  await model.load(ReadDocument(path: "/papers/report.pdf", bytes: PDFFixtures.make(pages)), find: find)
   #expect(model.keepsPlace && model.pageCount == 4)
   _ = try await eventually { find.count == 6 ? true : nil }
   #expect(find.position == 4, "the match is kept")
   #expect(reveals == [false], "the marks are drawn without moving the page")
-  await model.load(ReaderPDF.document(path: "/papers/other.pdf", data: PDFFixtures.make()), find: find)
+  await model.load(ReadDocument(path: "/papers/other.pdf", bytes: PDFFixtures.make()), find: find)
   #expect(!model.keepsPlace)
   _ = try await eventually { find.count == 5 ? true : nil }
   #expect(find.position == 1)
@@ -199,7 +199,7 @@ private struct PDFConnection: HostConnection {
 /// A PDF is opened and cleaned off the main thread, as on the Mac: the main actor runs other work while a long one
 /// opens. After a failed load, find lets go of the PDF before.
 @Test @MainActor func aPDFOpensOffTheMainThreadAndFindLetsGoAfterAFailure() async throws {
-  let long = ReaderPDF.document(path: "/papers/long.pdf", data: PDFFixtures.long(800, lines: 4))
+  let long = ReadDocument(path: "/papers/long.pdf", bytes: PDFFixtures.long(800, lines: 4))
   let model = ReaderPDF()
   let find = ReaderFind()
   // The load's only suspension is the open: this test's own main-actor code running while the model is opening
@@ -215,9 +215,7 @@ private struct PDFConnection: HostConnection {
   #expect(model.pageCount == 800)
   #expect(sawOpening, "the main actor ran other work while the PDF was opened")
   #expect(find.currentViewer is PDFFind)
-  let broken = ReadDocument(
-    path: "/papers/broken.pdf", format: .pdf,
-    file: .init(stamp: .init(directory: false), data: Data("not a pdf".utf8), date: Date()), title: "broken.pdf")
+  let broken = ReadDocument(path: "/papers/broken.pdf", bytes: Data("not a pdf".utf8))
   await model.load(broken, find: find)
   #expect(model.failure == "The file may be damaged or unavailable.")
   #expect(find.currentViewer == nil, "find lets go of the PDF before")
@@ -228,15 +226,15 @@ private struct PDFConnection: HostConnection {
 @Test @MainActor func thePageOnShowIsNamedOverThePagesWhenItChanges() async throws {
   let model = ReaderPDF()
   let find = ReaderFind()
-  await model.load(ReaderPDF.document(path: "/papers/twelve.pdf", data: PDFFixtures.pages(12)), find: find)
+  await model.load(ReadDocument(path: "/papers/twelve.pdf", bytes: PDFFixtures.pages(12)), find: find)
   #expect(model.capsule.shown == "Page 1 of 12")
   model.page = 2
   #expect(model.capsule.shown == "Page 3 of 12")
   #expect(model.capsule.value == "Page 3 of 12", "VoiceOver reads it as the pages' value")
   #expect(model.pageLabel == "Page 3 of 12", "the outline header keeps its own")
-  await model.load(ReaderPDF.document(path: "/papers/one.pdf", data: PDFFixtures.pages(1)), find: find)
+  await model.load(ReadDocument(path: "/papers/one.pdf", bytes: PDFFixtures.pages(1)), find: find)
   #expect(model.capsule.shown == nil, "never for a single page")
-  await model.load(ReaderPDF.document(path: "/papers/twelve.pdf", data: PDFFixtures.pages(12)), find: find)
+  await model.load(ReadDocument(path: "/papers/twelve.pdf", bytes: PDFFixtures.pages(12)), find: find)
   #expect(model.capsule.shown == "Page 1 of 12")
   model.close()
   #expect(model.capsule.shown == nil)
@@ -255,7 +253,7 @@ private struct PDFConnection: HostConnection {
   let cache = DocumentCache(directory: directory)
   let key = CacheIdentity(profile: UUID(), account: "a", fingerprint: "f", path: PDFFiles.report)
   // Over what may be kept, so the writer maps it from a temporary file.
-  let file = try await cache.load(key, files: PDFFiles(), limit: PreviewLimits.pdf, keepsAtMost: 0)
+  let file = try await cache.load(key, files: PDFFiles(), limit: Int(PDFDeclarations.maximumBytes), keepsAtMost: 0)
   #expect(file.data.starts(with: Data("%PDF".utf8)))
   let written = try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
     .filter { $0.lastPathComponent != "v2" }
@@ -274,7 +272,7 @@ private struct PDFConnection: HostConnection {
 @Test(.timeLimit(.minutes(1))) @MainActor func aStepWhileAPDFSearchRunsGoesToTheFirstMatchAndCounts() async throws {
   let model = ReaderPDF()
   let find = ReaderFind()
-  await model.load(ReaderPDF.document(path: "/papers/long.pdf", data: PDFFixtures.long(400)), find: find)
+  await model.load(ReadDocument(path: "/papers/long.pdf", bytes: PDFFixtures.long(400)), find: find)
   for (delta, position) in [(1, 1), (-1, 111)] {
     find.query = ""
     find.query = "page 1"

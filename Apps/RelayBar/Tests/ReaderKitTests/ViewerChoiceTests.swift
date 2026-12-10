@@ -1,5 +1,6 @@
 import Foundation
 import PreviewSupport
+import ReaderCore
 import XCTest
 @testable import ReaderKit
 
@@ -7,8 +8,8 @@ import XCTest
 final class ViewerChoiceTests: XCTestCase {
   func testEachFormatHasItsViewer() {
     for format in PhotoFormat.allCases {
-      let expected: ReaderViewer = [.jpeg, .png, .additionalImage].contains(format) ? .image
-        : [.mp4, .mov, .m4v].contains(format) ? .video : format == .pdf ? .pdf : .page
+      let expected: ViewerID = [.jpeg, .png, .additionalImage].contains(format) ? .image
+        : [.mp4, .mov, .m4v].contains(format) ? .video : .page
       XCTAssertEqual(format.viewer, expected, format.rawValue)
       XCTAssertEqual(format.isImage, expected == .image, format.rawValue)
       XCTAssertEqual(format.isVideo, expected == .video, format.rawValue)

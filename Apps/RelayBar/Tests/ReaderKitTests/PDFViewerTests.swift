@@ -53,33 +53,35 @@ final class PDFViewerTests: XCTestCase {
   }
 
   func testAPDFIsAFormatOfItsOwnAndStaysAmongTheOtherFiles() async throws {
-    XCTAssertEqual(PhotoFormat.browsing(pathExtension: "PDF"), .pdf)
+    let facts = BuiltInKinds.catalog.facts(forExtension: "PDF")
+    XCTAssertEqual(facts.id, "pdf")
     XCTAssertNil(PhotoFormat(pathExtension: "pdf"), "a PDF is never paired with companions as media are")
-    XCTAssertEqual(PhotoFormat.pdf.viewer, .pdf)
-    XCTAssertEqual(PhotoFormat.pdf.symbol, "doc.richtext")
-    XCTAssertTrue(FileTypeFilter.other.includes(PhotoFormat.pdf.facts))
-    XCTAssertFalse(FileTypeFilter.documents.includes(PhotoFormat.pdf.facts))
+    XCTAssertEqual(facts.viewer, .pdf)
+    XCTAssertEqual(facts.symbol, "doc.richtext")
+    XCTAssertTrue(FileTypeFilter.other.includes(facts))
+    XCTAssertFalse(FileTypeFilter.documents.includes(facts))
     let (store, _) = try await openLibrary(["Report.pdf": PDFFixtures.make(), "Report.json": Data("{}".utf8)])
     let pdf = try photo("Report.pdf", in: store)
     XCTAssertNotNil(store.visiblePhotos.first { $0.name == "Report.json" }, "the JSON beside it is still its own file")
-    XCTAssertEqual(pdf.format, .pdf)
+    XCTAssertEqual(pdf.kind, "pdf")
+    XCTAssertEqual(pdf.typeName, "PDF")
     XCTAssertEqual(pdf.kindChip, "PDF")
     XCTAssertEqual(pdf.kindDescription, "PDF file")
     XCTAssertEqual(store.previews.kind(for: pdf), "pdf")
-    XCTAssertTrue(store.previews.showsPDF(pdf))
+    XCTAssertTrue(store.previews.showsOwnKind(pdf))
     XCTAssertFalse(store.hasNoPreview(pdf))
     XCTAssertTrue(ReaderComposition.descriptors.contains { $0.id == "pdf" && $0.title == "PDF" && $0.maximumBytes == 100 << 20 })
     // With PDF off in Settings, a PDF is another file, as it was before it had a viewer.
     try await store.previews.setEnabled("pdf", false)
     XCTAssertEqual(store.previews.kind(for: pdf), "file")
-    XCTAssertFalse(store.previews.showsPDF(pdf))
+    XCTAssertFalse(store.previews.showsOwnKind(pdf))
     XCTAssertTrue(store.hasNoPreview(pdf))
   }
 
   func testALocalPDFOpensWithItsPagesAndOutline() async throws {
     let (store, _) = try await openLibrary(["Report.pdf": PDFFixtures.make()])
-    let session = try await store.previews.pdf(try photo("Report.pdf", in: store))
-    let reading = try XCTUnwrap(session.content.pdf)
+    let session = try await store.previews.open(try photo("Report.pdf", in: store))
+    let reading = try XCTUnwrap(session.content.opened as? PDFReading)
     XCTAssertEqual(reading.pageCount, 3)
     XCTAssertEqual(reading.outline.map(\.title), ["Harbour report", "Tides", "Weather"])
     await session.close()
@@ -88,16 +90,16 @@ final class PDFViewerTests: XCTestCase {
   func testALockedOrDamagedPDFSaysWhy() async throws {
     let (store, _) = try await openLibrary(["Locked.pdf": PDFFixtures.make(password: "fixture-secret"),
                                             "Broken.pdf": Data("%PDF-1.4 broken".utf8)])
-    do { _ = try await store.previews.pdf(try photo("Locked.pdf", in: store)); XCTFail("a locked PDF opened") }
+    do { _ = try await store.previews.open(try photo("Locked.pdf", in: store)); XCTFail("a locked PDF opened") }
     catch { XCTAssertEqual(error.localizedDescription, "This PDF is protected by a password.") }
-    do { _ = try await store.previews.pdf(try photo("Broken.pdf", in: store)); XCTFail("a damaged PDF opened") }
+    do { _ = try await store.previews.open(try photo("Broken.pdf", in: store)); XCTFail("a damaged PDF opened") }
     catch { XCTAssertEqual(error.localizedDescription, "The file may be damaged or unavailable.") }
   }
 
   func testAPDFOverItsLimitIsRefusedBeforeItIsRead() async throws {
     let (store, _) = try await openLibrary(["Chart.pdf": PDFFixtures.large(2 << 20)])
     try await store.previews.setMaximumBytes("pdf", 1 << 20)
-    do { _ = try await store.previews.pdf(try photo("Chart.pdf", in: store)); XCTFail("a PDF over the limit opened") }
+    do { _ = try await store.previews.open(try photo("Chart.pdf", in: store)); XCTFail("a PDF over the limit opened") }
     catch { XCTAssertEqual(error.localizedDescription, "This file exceeds the PDF preview limit.") }
   }
 
@@ -476,14 +478,14 @@ final class PDFViewerTests: XCTestCase {
     let listing = try await features.client.list(source: source, path: "/project")
     let chart = try XCTUnwrap(listing.files.first { $0.name == "Chart.pdf" })
     let atlas = try XCTUnwrap(listing.files.first { $0.name == "Atlas.pdf" })
-    XCTAssertEqual(chart.format, .pdf)
+    XCTAssertEqual(chart.kind, "pdf")
     XCTAssertFalse(ReaderPDFText.reads(chart.searchFile), "a host's PDF is not read for search")
     XCTAssertFalse(ReaderDocumentText.reads(chart.searchFile))
-    let session = try await features.pdf(chart)
-    XCTAssertEqual(session.content.pdf?.pageCount, 1)
-    XCTAssertTrue(session.content.pdf?.text(page: 0).contains("A large harbour chart") == true)
+    let session = try await features.open(chart)
+    XCTAssertEqual((session.content.opened as? PDFReading)?.pageCount, 1)
+    XCTAssertTrue((session.content.opened as? PDFReading)?.text(page: 0).contains("A large harbour chart") == true)
     await session.close()
-    do { _ = try await features.pdf(atlas); XCTFail("a PDF over 100 MiB opened") }
+    do { _ = try await features.open(atlas); XCTFail("a PDF over 100 MiB opened") }
     catch { XCTAssertEqual(error.localizedDescription, "This file exceeds the PDF preview limit.") }
     let fetched = await fixture.fetches
     XCTAssertEqual(fetched, ["Chart.pdf"], "the PDF over the limit is never fetched")
@@ -500,7 +502,7 @@ final class PDFViewerTests: XCTestCase {
     let grown = try photo("Grown.pdf", in: store)
     XCTAssertLessThan(grown.fileSize, 1 << 20)
     try PDFFixtures.large(2 << 20).write(to: grown.url)
-    do { _ = try await store.previews.pdf(grown); XCTFail("a PDF that grew past the limit opened") }
+    do { _ = try await store.previews.open(grown); XCTFail("a PDF that grew past the limit opened") }
     catch { XCTAssertEqual(error.localizedDescription, "This file exceeds the PDF preview limit.") }
     // The read stops at the next megabyte once the person has moved on.
     let large = try photo("Large.pdf", in: store)
@@ -880,6 +882,6 @@ final class PDFViewerTests: XCTestCase {
 
 /// A PDF's search text as the PDF source reads it, below the folder its path within the library names.
 private func pdfText(_ photo: PhotoItem) throws -> SearchTextResult? {
-  let place = PDFFileRead.place(of: photo)
+  let place = photo.libraryPlace
   return try ReaderPDFText.text(root: place.root, path: place.path)
 }

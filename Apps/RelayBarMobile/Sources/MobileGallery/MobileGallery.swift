@@ -17,7 +17,7 @@
   public enum MobileGallery {
     /// A board draws an image's own picture, and every other file's page.
     static func showsPicture(_ doc: ReadDocument) -> Bool {
-      switch doc.viewer { case .image: true; case .page, .video, .pdf: false }
+      doc.viewer == .image
     }
     /// `only` names the screens to write; empty writes them all.
     @MainActor public static func write(to output: URL, only: Set<String> = []) async throws {
@@ -554,17 +554,17 @@
         // limit (Task 118). The PDFs are made here; the Mac draws the pages as pictures.
         for pad in [false, true] {
           let prefix = pad ? "Pad" : ""
-          let report = ReaderPDF.document(path: DemoHost.folder + "/harbour-report.pdf", data: PDFFixtures.make(), kinds: core.kinds)
-          let locked = ReaderPDF.document(
-            path: DemoHost.folder + "/harbour-locked.pdf", data: PDFFixtures.make(password: "fixture"), kinds: core.kinds)
-          let large = ReaderPDF.document(path: DemoHost.folder + "/harbour-chart.pdf", data: Data(), kinds: core.kinds)
+          func read(_ name: String, _ data: Data) -> ReadDocument {
+            ReadDocument(path: DemoHost.folder + "/" + name, bytes: data, kinds: core.kinds)
+          }
+          let report = read("harbour-report.pdf", PDFFixtures.make())
+          let locked = read("harbour-locked.pdf", PDFFixtures.make(password: "fixture"))
+          let large = read("harbour-chart.pdf", Data())
           for (name, doc) in [("PDF", report), ("PDFFind", report), ("PDFOutline", report), ("PDFLocked", locked),
                               ("PDFTooLarge", large)] {
             let stage = ViewerStage()
             let find = ReaderFind()
-            if name != "PDFTooLarge", let session = stage.session(for: doc) as? PDFViewerSession {
-              await session.pdf.load(doc, find: find)
-            }
+            if name != "PDFTooLarge" { await stage.session(for: doc).prepare(find: find) }
             if name == "PDFFind" {
               find.presented = true
               find.query = "harbour"

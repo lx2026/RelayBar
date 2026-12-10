@@ -1,5 +1,6 @@
 import CoreGraphics
 import Foundation
+import DocumentReview
 import PDFKit
 
 /// One row of a PDF's outline: its title, its depth from 1, and the place it goes to.

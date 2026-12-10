@@ -81,7 +81,7 @@ extension LibraryStore {
   func loadMetadata(for photo: PhotoItem) {
     metadataTask?.cancel()
     let previews = previews
-    metadata = ImageMetadata(identity: [MetadataRow(label: "Type", value: photo.format.rawValue),
+    metadata = ImageMetadata(identity: [MetadataRow(label: "Type", value: photo.typeName),
       MetadataRow(label: "File size", value: ByteCountFormatter.string(fromByteCount: photo.fileSize, countStyle: .file))])
     metadataTask = try? presentation.task { [weak self] in
       guard let value = try? await previews.media.readMetadata(photo) else { return }

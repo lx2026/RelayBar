@@ -756,10 +756,10 @@ struct NativeContactSheet: NSViewRepresentable {
                  previews: ReaderComposition, companion: String?, cacheImage: Bool = true) {
     let settingsID = previews.settingsID(for: photo)
     let drawsPage = previews.drawsPageTile(photo)
-    let pdfGlyph = previews.drawsGlyphTile(photo)
+    let glyph = previews.drawsGlyphTile(photo)
     if renderedPhoto == photo, renderedCompanion == companion, previewSettingsID == settingsID,
        card.favorite == favorite, card.changed == changed, card.selecting == selecting, card.active == active,
-       drawsPage || pdfGlyph || max(loadedPixels, requestedPixels) >= pixelSize { return }
+       drawsPage || glyph || max(loadedPixels, requestedPixels) >= pixelSize { return }
     renderedPhoto = photo
     renderedCompanion = companion
     card.favorite = favorite
@@ -789,7 +789,7 @@ struct NativeContactSheet: NSViewRepresentable {
       return
     }
     card.kind = .media
-    if pdfGlyph {
+    if glyph {
       cancelLoad()
       card.picture = nil
       card.placeholder = photo.facts.symbol
@@ -1063,27 +1063,31 @@ struct NativeContactSheet: NSViewRepresentable {
 }
 
 extension ReaderComposition {
-  /// A tile drawn as a page rather than a picture.
-  func drawsPageTile(_ photo: PhotoItem) -> Bool {
-    switch photo.viewer {
-    case .page: true
-    // A PDF on this Mac shows its first page; with PDF off it is another file, drawn as a page, as before.
-    case .pdf: !showsPDF(photo)
-    case .image, .video: false
-    }
+  /// What the tile of the viewer that shows the file is, here or on a host: a PDF on this Mac shows its first page,
+  /// on a host its glyph, and with PDF off it is another file, drawn as a page, as before.
+  private func tile(_ photo: PhotoItem) -> TilePolicy.Picture {
+    let tiles = viewer(for: photo).tiles(FileKindID(rawValue: kind(for: photo)))
+    return photo.remote == nil ? tiles.local : tiles.remote
   }
 
-  /// A PDF on a host shows the PDF glyph: its first page would need the whole file (Task 118).
-  func drawsGlyphTile(_ photo: PhotoItem) -> Bool { photo.format == .pdf && photo.remote != nil && !drawsPageTile(photo) }
+  /// A tile drawn as a page rather than a picture.
+  func drawsPageTile(_ photo: PhotoItem) -> Bool { tile(photo) == .page }
 
-  /// The chip a media tile starts with, before its picture or a video's length is known.
+  /// A tile that shows its kind's glyph, as a PDF's on a host: its first page would need the whole file (Task 118).
+  func drawsGlyphTile(_ photo: PhotoItem) -> Bool { tile(photo) == .glyph }
+
+  /// The chip a media tile starts with, before its picture or a video's length is known: a picture of a file that is
+  /// not media, such as a PDF's first page, carries its kind.
   static func firstTileChip(_ photo: PhotoItem) -> ThumbnailCard.Chip? {
-    photo.isVideo ? .duration(nil) : photo.format == .pdf ? .kind(photo.kindChip) : nil
+    photo.isVideo ? .duration(nil) : drawsOwnPicture(photo) ? .kind(photo.kindChip) : nil
   }
 
   /// The symbol a media tile shows when it has no picture.
   static func missingPictureSymbol(_ photo: PhotoItem) -> String {
     photo.isVideo ? (photo.remote?.limitedHost == true ? "film" : "play.slash")
-      : photo.format == .pdf ? photo.facts.symbol : "photo"
+      : drawsOwnPicture(photo) ? photo.facts.symbol : "photo"
   }
+
+  /// A file that is not media whose kind draws a picture of it for its tile, as a PDF.
+  private static func drawsOwnPicture(_ photo: PhotoItem) -> Bool { !photo.isMedia && photo.facts.definition.drawsTile != nil }
 }
