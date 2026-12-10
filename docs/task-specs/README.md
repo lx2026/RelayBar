@@ -57,6 +57,8 @@ Completion does not authorize a commit, push, release, or deployment. Follow [`A
 
 - [Task 119 — What loads or changes on screen moves smoothly](119-what-loads-or-changes-moves-smoothly.md) — proposed; asked for by the owner on 2026-12-08: one set of timings in RelayBar and the mobile app, a file replaces another by a cross-fade with no spinner on a quick load, and parts of the window slide or fade instead of cutting. Built after Task 113.
 
+- [Task 122 — Typing straight after Find keeps every letter](122-typing-straight-after-find-keeps-every-letter.md) — proposed; a known issue of 2.0.0 Beta 7: in the full-screen viewer, letters typed at once after ⌘F are lost after the first
+
 - [Task 120 — A new capability is a small plugin](120-a-new-capability-is-a-small-plugin.md) — active; the owner's goal of 2026-12-08: a plugin kernel both apps share, one Plugins screen, the reader's extension points, the seam and the store taken apart, and PDF rebuilt as a plugin as the proof.
 
 - [Task 100 — One file window](100-one-file-window.md) — installed and tested on a live host without a click as RelayBar 2.0.0 (40) on 2026-12-06; what only the window shows is the owner's to see; the reader takes over upload, unlimited download and hosts without Python 3, and the Remote Files window is removed; see the [verification record](../verification/100-one-file-window.md)
