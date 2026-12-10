@@ -62,6 +62,12 @@ import Foundation
 @MainActor public protocol RemoteReviewServing: AnyObject, Sendable {
   func names(libraryID: UUID) async throws(HostError) -> HostNames
   func search(libraryID: UUID, query: String) async throws(HostError) -> HostSearchResult
+  /// Every regular file the library's search walk reaches, each folder's companions included, for the search text
+  /// sources the reader runs on this Mac.
+  func searchFiles(libraryID: UUID) async throws(HostError) -> HostSearchFiles
+  /// The bytes of files inside the library a search text source reads, each only while it is the file the walk saw;
+  /// at most 64 files, 2 MiB each and 4 MiB in all.
+  func searchRead(libraryID: UUID, reads: [HostSearchRead]) async throws(HostError) -> [HostSearchReadReply]
   /// Reads a document's comments, or saves `text` when the file is still at `expected` ("none" for no file).
   func comments(libraryID: UUID, document: String, text: String?, expected: String?) async throws(HostError) -> HostComments
 }

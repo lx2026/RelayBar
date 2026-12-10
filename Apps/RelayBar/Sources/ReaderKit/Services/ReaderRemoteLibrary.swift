@@ -86,6 +86,18 @@ final class ReaderRemoteLibraryFeature {
         let review = review
         return try await context.perform { try await review.searchLibrary(library, query: query) }
     }
+    /// Every file the library's search walk reaches, for the search text sources.
+    func searchFiles(_ library: RemoteReviewLibrary) async throws -> HostSearchWalk {
+        guard let context, isActive else { throw CancellationError() }
+        let review = review
+        return try await context.perform { try await review.searchFiles(library) }
+    }
+    /// The bytes of files the walk listed, each only while it is the file the walk saw.
+    func searchRead(_ library: RemoteReviewLibrary, _ reads: [HostSearchRead]) async throws -> [Data?] {
+        guard let context, isActive else { throw CancellationError() }
+        let review = review
+        return try await context.perform { try await review.searchRead(library, reads) }
+    }
     func makeIndex(source: HostSource, path: String) throws -> RemoteFolderIndex {
         guard let context, !closed else { throw CompositionError("Remote library is unavailable.") }
         try context.checkActive()

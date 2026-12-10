@@ -121,52 +121,6 @@ struct FavouritesFeature: Feature {
   }
 }
 
-struct PromptSearchFeature: Feature {
-  /// An image's prompt text is kept for search when it is read; no other file has one. The text is `PromptText`'s,
-  /// the same RelayBar's library search reads: the image's companions' text, then a PNG's text chunks.
-  static func recordsPrompt(_ doc: ReadDocument) -> Bool {
-    doc.viewer == .image
-  }
-  /// How much of each part is kept per image.
-  static let keptCharacters = 4096
-  /// The text `prompt:` matches for an opened image: the parsed prompt first, kept as build 44 kept it (its first 4,096
-  /// characters), so every image build 44 found is still found however long the companions or a ComfyUI graph are;
-  /// then the wider text RelayBar's search reads, within the same bound. Nil when the image has neither.
-  static func kept(_ doc: ReadDocument) -> String? {
-    let parsed = doc.imagePrompt.map { String($0.prefix(keptCharacters)) }
-    let wider = doc.promptText.flatMap { $0.isEmpty ? nil : String($0.prefix(keptCharacters)) }
-    let parts = [parsed, wider].compactMap { $0 }
-    return parts.isEmpty ? nil : parts.joined(separator: "\n")
-  }
-  let host: UUID
-  @Constant var preferences: PreferenceStore<Preferences>
-  @Contribute(Locations.self) var locations
-  @Contribute(DocumentObservers.self) var observers
-  func run(_ context: FeatureContext) async throws {
-    try observers.add(
-      .init(id: "image-prompt") { doc, preferences in
-        guard Self.recordsPrompt(doc) else { return }
-        var prompts = preferences.prompts ?? [:]
-        prompts[host, default: [:]][doc.path] = Self.kept(doc)
-        preferences.prompts = prompts
-      })
-    let preferences = preferences
-    try locations.add(
-      .init(
-        id: "prompt",
-        all: { input in
-          guard input.hasPrefix("prompt:"), let entries = preferences.value.prompts?[host] else {
-            return []
-          }
-          let query = input.dropFirst(7).trimmingCharacters(in: .whitespaces)
-          guard !query.isEmpty else { return [] }
-          return entries.keys.sorted().filter {
-            entries[$0]?.localizedCaseInsensitiveContains(query) == true
-          }.map(Location.path)
-        }), order: LocationOrder.prompt)
-  }
-}
-
 struct PathResolverFeature: Feature {
   @Contribute(Locations.self) var locations
   @Need(Formats.self) var formats

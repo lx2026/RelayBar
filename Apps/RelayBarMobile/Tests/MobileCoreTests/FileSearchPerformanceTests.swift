@@ -13,21 +13,25 @@ import XCTest
     await index.prepare(deferred: false)
     _ = await index.results("", visits: [], since: nil, waitForIndex: true)
 
-    // The budget is held to the processor time this process spends on a query, which other processes loading the
-    // Mac do not change; the index is built, and the XCTest suite runs alone in its process. Wall-clock times are
-    // printed for the record.
+    // The budget is held to the instructions this process retires on a query: other processes loading the Mac, a
+    // slowed processor and sleep do not change them; the index is built, and the XCTest suite runs alone in its
+    // process. The target is in milliseconds of processor time on this Mac awake (`ProcessorWork`); processor and
+    // wall-clock times are printed for the record.
     func check(_ queries: [(String, String)], limit: Duration) async {
-      var samples: [Duration] = [], elapsed: [Duration] = []
+      var samples: [ProcessorWork] = [], elapsed: [Duration] = []
       for (query, expectedPath) in queries {
-        let start = ContinuousClock.now, used = processorTime()
+        let start = ContinuousClock.now, used = ProcessorWork.now()
         let result = await index.results(query, visits: [], since: nil)
-        samples.append(processorTime() - used)
+        samples.append(ProcessorWork.now() - used)
         elapsed.append(start.duration(to: .now))
         XCTAssertEqual(result?.1.first?.id, expectedPath, query)
       }
-      let median = samples.sorted()[samples.count / 2]
-      print("Mobile File Search target \(limit), processor time \(samples), median \(median), wall clock \(elapsed)")
-      XCTAssertLessThan(median, limit, "Processor time per query: \(samples)")
+      let median = samples.map(\.instructions).sorted()[samples.count / 2]
+      let budget = ProcessorWork.instructions(within: limit)
+      print("Mobile File Search target \(limit) (\(budget) instructions), instructions \(samples.map(\.instructions)),"
+        + " median \(median), processor time \(samples.map(\.time)), wall clock \(elapsed)")
+      XCTAssertGreaterThan(median, 0, "instructions are counted")
+      XCTAssertLessThan(median, budget, "Instructions per query: \(samples.map(\.instructions))")
     }
 
     await check((19995...19999).map { ("item\($0)", "/item\($0).bin") }, limit: .milliseconds(100))
@@ -93,14 +97,6 @@ import XCTest
     }
     await index.stop()
   }
-}
-
-/// The processor time, user and system, this process has used.
-private func processorTime() -> Duration {
-  var usage = rusage()
-  getrusage(RUSAGE_SELF, &usage)
-  func duration(_ time: timeval) -> Duration { .seconds(time.tv_sec) + .microseconds(time.tv_usec) }
-  return duration(usage.ru_utime) + duration(usage.ru_stime)
 }
 
 /// A fold step that blocks its thread until opened, and says when it has been reached.

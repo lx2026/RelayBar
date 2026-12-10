@@ -31,6 +31,9 @@ final class MediaRemoteAccess: RemoteFileReading, RemotePreviewServing {
     func companionText(_ photo: PhotoItem) async -> [HostCompanionText] {
         (try? await use { await $0.files.companionText(photo) }) ?? []
     }
+    func companionBytes(_ photo: PhotoItem, companion: HostEntry, limit: Int) async throws -> Data {
+        try await use { try await $0.files.companionBytes(photo, companion: companion, limit: limit) }
+    }
     func pin(_ photo: PhotoItem?) async {
         try? await use { await $0.files.pin(photo) }
     }

@@ -523,6 +523,30 @@ final class RemoteFileBroker {
             }
         }
 
+        func searchFiles(libraryID: UUID) async throws(HostError) -> HostSearchFiles {
+            try await HostError.across {
+                guard let files = try await review(libraryID, action: "searchFiles").files else {
+                    throw HostError("Invalid remote search files.")
+                }
+                return files
+            }
+        }
+
+        func searchRead(libraryID: UUID, reads: [HostSearchRead]) async throws(HostError) -> [HostSearchReadReply] {
+            try await HostError.across {
+                let reply = try await review(libraryID, action: "searchRead") { input in
+                    guard (1...64).contains(reads.count),
+                          reads.allSatisfy({ RemoteFileRules.validPath($0.path) && $0.path.isPath(inside: input.root)
+                              && !ReaderReservedNames.isReserved(path: $0.path) && $0.size >= 0 && $0.modified >= 0 }) else {
+                        throw HostError("Invalid search read.")
+                    }
+                    input.reads = reads
+                }
+                guard let replies = reply.reads, replies.count == reads.count else { throw HostError("Invalid remote search read.") }
+                return replies
+            }
+        }
+
         func comments(libraryID: UUID, document: String, text: String?, expected: String?) async throws(HostError) -> HostComments {
             try await HostError.across {
                 let reply = try await review(libraryID, action: text == nil ? "readComments" : "saveComments") { input in

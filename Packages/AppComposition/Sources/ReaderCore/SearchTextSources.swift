@@ -12,11 +12,31 @@ public struct SearchFile: Hashable, Sendable, Identifiable {
     /// Differs whenever the file or any of its companions changes size, time or identity, or a companion is added,
     /// removed or renamed.
     public let groupStamp: String
+    /// The file's extension, lowercased, as `NSString.pathExtension` reads it: worked out once, for the sources asked
+    /// about the file.
+    public let fileExtension: String
 
     public init(file: ViewerFile, isArchived: Bool = false, isCompanion: Bool = false, companions: [ViewerFile] = [],
-                groupStamp: String? = nil) {
+                groupStamp: String? = nil, fileExtension: String? = nil) {
         self.file = file; self.isArchived = isArchived; self.isCompanion = isCompanion; self.companions = companions
-        self.groupStamp = groupStamp ?? ([file.stamp] + companions.map(\.stamp)).joined(separator: "|")
+        self.groupStamp = groupStamp
+            ?? (companions.isEmpty ? file.stamp : ([file.stamp] + companions.map(\.stamp)).joined(separator: "|"))
+        self.fileExtension = fileExtension ?? Self.lowercasedExtension(file.name)
+    }
+
+    /// A name's extension, lowercased, as `NSString.pathExtension` gives it for a file's name. An extension of ASCII
+    /// letters and digits after a stem that is not only dots, as nearly every name has, is taken without asking
+    /// `NSString`; any other name is asked of it, which turns down, for one, an extension with a space.
+    public static func lowercasedExtension(_ name: String) -> String {
+        let bytes = name.utf8
+        if let dot = bytes.lastIndex(of: 46), bytes[..<dot].contains(where: { $0 != 46 }) {
+            let ext = bytes[bytes.index(after: dot)...]
+            if !ext.isEmpty, ext.allSatisfy({ (48...57).contains($0) || (65...90).contains($0) || (97...122).contains($0) }) {
+                return ext.contains(where: { (65...90).contains($0) }) ? String(decoding: ext, as: UTF8.self).lowercased()
+                    : String(decoding: ext, as: UTF8.self)
+            }
+        }
+        return (name as NSString).pathExtension.lowercased()
     }
     public var id: String { file.id }
 }
@@ -52,6 +72,30 @@ extension SearchTextAccess {
 /// search, so a source can keep scratch buffers for that search alone.
 public typealias SearchTextBatch = @Sendable ([SearchFile]) async throws -> [SearchTextResult?]
 
+/// The files a search source can ever read, by their extension or their kind. A search asks a source's `reads` only
+/// about the files its filter admits, so a place of many files need not make a search file for every one; a filter
+/// must admit every file `reads` accepts.
+public struct SearchFileFilter: Sendable, Equatable {
+    /// Lowercased, without the dot; nil admits every extension.
+    public let extensions: Set<String>?
+    /// Nil admits every kind.
+    public let kinds: Set<FileKindID>?
+
+    public init(extensions: Set<String>? = nil, kinds: Set<FileKindID>? = nil) {
+        self.extensions = extensions; self.kinds = kinds
+    }
+
+    /// Every file: what a source that names no filter is asked about.
+    public static let every = SearchFileFilter()
+    public static func extensions(_ extensions: Set<String>) -> SearchFileFilter { .init(extensions: extensions) }
+    public static func kinds(_ kinds: Set<FileKindID>) -> SearchFileFilter { .init(kinds: kinds) }
+
+    public func admits(fileExtension: String, kind: FileKindID) -> Bool {
+        (extensions?.contains(fileExtension) ?? true) && (kinds?.contains(kind) ?? true)
+    }
+    public func admits(_ file: SearchFile) -> Bool { admits(fileExtension: file.fileExtension, kind: file.file.kind) }
+}
+
 /// A source of text for library search, such as documents' text, a PDF's pages or an image's prompt.
 public struct SearchTextSourceContribution: Identifiable, Sendable {
     /// The search cache's key for its text: each cached text remembers the source it came from.
@@ -60,18 +104,36 @@ public struct SearchTextSourceContribution: Identifiable, Sendable {
     public let order: Int
     /// Whether it reads this file at all: kind, size, archived, a companion.
     public let reads: @Sendable (SearchFile) -> Bool
+    /// The files `reads` can ever accept; a search asks it about no other file.
+    public let asks: SearchFileFilter
+    /// Whether a read of a file it reads can give any text. A search spends no read, and no part of a budget, on a file
+    /// that can give none; its text is empty. Every file it reads, unless the source says otherwise.
+    public let givesText: @Sendable (SearchFile) -> Bool
     /// Differs whenever anything its text comes from has changed; a cached text with another stamp is read again.
     public let stamp: @Sendable (SearchFile) -> String
+    /// The bytes a read of this file fetches, for a search that keeps a budget of bytes read (mobile's File Search, whose
+    /// reads cross the network): the file's size unless the source reads other files instead, as Prompt Search on a
+    /// host reads an image's companions and not the image.
+    public let cost: @Sendable (SearchFile) -> Int64
+    /// The files a read of this file fetches, whose sizes make up its cost: the file itself unless the source reads
+    /// other files instead. A file two sources fetch in one pass is read once and counted once in the budgets.
+    public let fetches: @Sendable (SearchFile) -> [ViewerFile]
     /// One file's text; nil when there is nothing to search, such as a locked file.
     public let read: @Sendable (SearchFile, any SearchTextAccess) async throws -> SearchTextResult?
     /// A batch reader for one search, where the source reads several files at once; nil reads one at a time.
     public let batch: (@Sendable (any SearchTextAccess) -> SearchTextBatch)?
 
-    public init(id: String, order: Int, reads: @escaping @Sendable (SearchFile) -> Bool,
+    public init(id: String, order: Int, reads: @escaping @Sendable (SearchFile) -> Bool, asks: SearchFileFilter = .every,
+                givesText: @escaping @Sendable (SearchFile) -> Bool = { _ in true },
                 stamp: @escaping @Sendable (SearchFile) -> String = { $0.file.stamp },
+                cost: @escaping @Sendable (SearchFile) -> Int64 = { $0.file.size },
+                fetches: @escaping @Sendable (SearchFile) -> [ViewerFile] = { [$0.file] },
                 read: @escaping @Sendable (SearchFile, any SearchTextAccess) async throws -> SearchTextResult?,
                 batch: (@Sendable (any SearchTextAccess) -> SearchTextBatch)? = nil) {
-        self.id = id; self.order = order; self.reads = reads; self.stamp = stamp
-        self.read = read; self.batch = batch
+        self.id = id; self.order = order; self.reads = reads; self.asks = asks; self.givesText = givesText; self.stamp = stamp; self.cost = cost
+        self.fetches = fetches; self.read = read; self.batch = batch
     }
+
+    /// Whether this source reads `file`: asked only of a file its filter admits, in both apps alike.
+    public func isAsked(_ file: SearchFile) -> Bool { asks.admits(file) && reads(file) }
 }

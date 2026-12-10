@@ -42,16 +42,18 @@ extension PhotoItem {
 /// way to its files, the library's folder on this Mac or the session with a host.
 @MainActor final class ReaderSearchPlace {
   let sources: Contributions<SearchTextSourceContribution>
+  let budgets: [SearchReadBudget]
   let local: ReaderLocalAccessFeature?
   let remote: (any RemoteFileReading)?
-  init(sources: Contributions<SearchTextSourceContribution>, local: ReaderLocalAccessFeature?, remote: (any RemoteFileReading)?) {
-    self.sources = sources; self.local = local; self.remote = remote
+  init(sources: Contributions<SearchTextSourceContribution>, budgets: [SearchReadBudget] = [], local: ReaderLocalAccessFeature?,
+       remote: (any RemoteFileReading)?) {
+    self.sources = sources; self.budgets = budgets; self.local = local; self.remote = remote
   }
 
   /// The sources as they are now, in order, with this place's access.
   var current: SearchSources {
     SearchSources(entries: sources.entries.sorted { $0.order < $1.order },
-                  lend: local.map { local in { try local.borrowSearchRoot($0) } }, remote: remote)
+                  lend: local.map { local in { try local.borrowSearchRoot($0) } }, remote: remote, budgets: budgets)
   }
 }
 
@@ -62,6 +64,8 @@ struct SearchSources {
   var lend: (@MainActor (UUID) throws -> (path: String, lease: ReaderLocalAccessLease))?
   /// The session with the host whose library is searched.
   var remote: (any RemoteFileReading)?
+  /// What each source may read on a host beyond the folders already listed, as its plugin declares it.
+  var budgets: [SearchReadBudget] = []
 }
 
 /// ReaderCore's `SearchTextAccess` on the Mac, one per search. Library search admits the files it is about to read and
@@ -74,13 +78,15 @@ final class LibrarySearchAccess: SearchTextAccess, @unchecked Sendable {
   }
   private let admitted = OSAllocatedUnfairLock(initialState: Admitted())
   private let remote: (any RemoteFileReading)?
+  /// Set for a host search whose walk listed files; nil elsewhere.
+  private let hostReads: HostSearchReads?
   private let scratch = ScratchRegions()
 
   /// Called in tests between opening a file and checking it, to change the file in that window.
   private let afterOpening: (@Sendable () throws -> Void)?
 
-  init(remote: (any RemoteFileReading)?, afterOpening: (@Sendable () throws -> Void)? = nil) {
-    self.remote = remote; self.afterOpening = afterOpening
+  init(remote: (any RemoteFileReading)?, hostReads: HostSearchReads? = nil, afterOpening: (@Sendable () throws -> Void)? = nil) {
+    self.remote = remote; self.hostReads = hostReads; self.afterOpening = afterOpening
   }
 
   /// Lets sources read these files, and their companions, until they are dismissed.
@@ -132,14 +138,22 @@ final class LibrarySearchAccess: SearchTextAccess, @unchecked Sendable {
   /// exactly the listed size, on the same device and inode as its path names. A file swapped for another at any
   /// point before the check is refused.
   func bytes(of file: ViewerFile, limit: Int) async throws -> Data {
-    try read(file, limit: limit, lent: false)
+    if file.isOnHost { return try await hostFile(file, limit: limit) }
+    return try read(file, limit: limit, lent: false)
+  }
+
+  /// A host file's bytes, read by the host search's own reads where its walk listed the file.
+  private func hostFile(_ file: ViewerFile, limit: Int) async throws -> Data {
+    guard let data = try await hostBytes(of: file, limit: limit) else { throw CompositionError("This file exceeds the search limit.") }
+    return data
   }
 
   /// The same, read into one of this search's scratch regions, given back when the bytes are dropped. Only Prompt
   /// Search reads this way, as it read PNGs into its own per-search buffers at build 44: it copies the text chunks out
   /// and drops the bytes before its read returns.
   func lentBytes(of file: ViewerFile, limit: Int) async throws -> Data {
-    try read(file, limit: limit, lent: true)
+    if file.isOnHost { return try await hostFile(file, limit: limit) }
+    return try read(file, limit: limit, lent: true)
   }
 
   /// How many scratch regions this search has mapped: at most one per read lent bytes at the same moment.
@@ -237,6 +251,10 @@ final class LibrarySearchAccess: SearchTextAccess, @unchecked Sendable {
   /// A document's or companion's whole text, read through `bytes(of:limit:)` and so checked as every source's bytes
   /// are; nil for one over 2 MiB, with a zero byte or not UTF-8.
   func text(of file: ViewerFile) async throws -> String? {
+    if file.isOnHost {
+      guard file.size <= Int64(SidecarReader.maximumBytes) else { return nil }
+      return SidecarReader.searchableText(data: try await hostFile(file, limit: SidecarReader.maximumBytes))
+    }
     let asset = try local(file).asset
     guard asset.size <= SidecarReader.maximumBytes else {
       try SearchReadTiming.measure("validation") { try asset.validate() }
@@ -245,16 +263,45 @@ final class LibrarySearchAccess: SearchTextAccess, @unchecked Sendable {
     return SidecarReader.searchableText(data: try await bytes(of: file, limit: SidecarReader.maximumBytes))
   }
 
-  /// Each companion's text the host gives, nil for one it could not read; a companion too large or not text has
-  /// none to give and is left out.
+  /// Each companion's text as both apps read a host's companions (`PromptText.hostCompanionText`): its bytes, read
+  /// through the host search's own reads where the search walk listed it, otherwise from the folder's listing.
   func hostCompanionText(of file: SearchFile) async -> [String?] {
-    guard let remote, let owner = admitted.withLock({ $0.files[file.file.id]?.owner }), owner.remote != nil else { return [] }
-    return await remote.companionText(owner).map(\.text).compactMap { text in
-      if text.hasPrefix(RelayRemoteClient.unreadableCompanionPrefix) { return .some(nil) }
-      if text == RelayRemoteClient.oversizedCompanionText || text == SidecarReader.binaryCompanionText { return nil }
-      return .some(text)
+    guard let remote, let owner = admitted.withLock({ $0.files[file.file.id]?.owner }), let reference = owner.remote else {
+      return []
+    }
+    let hostReads = hostReads
+    return await PromptText.hostCompanionText(of: file) { companion in
+      guard let entry = reference.companions.first(where: { $0.name == companion.name }) else {
+        throw HostError("The companion is no longer listed.")
+      }
+      if let hostReads, let read = hostReads.walk.reads[entry.path], read.size == entry.size {
+        return try await hostReads.read(read)
+      }
+      return try await remote.companionBytes(owner, companion: entry, limit: PreviewLimits.companionBytes)
     }
   }
+
+  /// The host search's own reads, where its walk listed the file: its bytes only while it is the file the walk saw.
+  func hostBytes(of file: ViewerFile, limit: Int) async throws -> Data? {
+    guard let hostReads, case .host(_, let path) = file.place, let read = hostReads.walk.reads[path],
+          read.size == file.size, read.size <= Int64(limit) else { return nil }
+    return try await hostReads.read(read)
+  }
+}
+
+/// A host search's way to read the files its walk listed (`HostSearchWalk`), through the library's session.
+struct HostSearchReads: Sendable {
+  let walk: HostSearchWalk
+  /// One file's bytes; throws when the host gave none (it changed or could not be read).
+  let read: @Sendable (HostSearchRead) async throws -> Data
+}
+
+/// What a host's search walk gave: every file it reached as the reader lists a host's files, the read that reaches
+/// each, and the walk's notice.
+struct HostSearchWalk: Sendable {
+  var files: [PhotoItem] = []
+  var reads: [String: HostSearchRead] = [:]
+  var notice: String?
 }
 
 /// Scratch regions for one search's lent reads (Prompt Search's PNGs), each lent to one read at a time and taken back

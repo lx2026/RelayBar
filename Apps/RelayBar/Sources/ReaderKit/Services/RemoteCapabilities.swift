@@ -17,10 +17,24 @@ public protocol RemoteFileReading: Sendable {
     func documentStats(source: HostSource, root: String, paths: [String]) async throws -> [HostEntry]
     func cachedMedia(_ photo: PhotoItem) async -> PhotoItem?
     func companionText(_ photo: PhotoItem) async -> [HostCompanionText]
+    /// One companion's bytes, at most `limit`, read from the listing the photo came from: what search turns into text
+    /// as both apps do (`PromptText.hostCompanionText`). Throws when it could not be read.
+    func companionBytes(_ photo: PhotoItem, companion: HostEntry, limit: Int) async throws -> Data
     func pin(_ photo: PhotoItem?) async
 }
 
 public extension RemoteFileReading {
+    /// The companion's bytes as a session that gives only companion text gives them: a fixture's text as UTF-8, and
+    /// nothing for the words shown in place of a companion too large or not text.
+    func companionBytes(_ photo: PhotoItem, companion: HostEntry, limit: Int) async throws -> Data {
+        guard let text = await companionText(photo).first(where: { $0.name == companion.name })?.text,
+              !text.hasPrefix(RelayRemoteClient.unreadableCompanionPrefix) else {
+            throw HostError("The companion could not be read.")
+        }
+        // The words shown in place of a companion too large or not text are not its text.
+        if text == RelayRemoteClient.oversizedCompanionText || text == SidecarReader.binaryCompanionText { return Data() }
+        return Data(text.utf8)
+    }
     func resolve(_ photo: PhotoItem, includeCompanions: Bool = false, allowVideo: Bool = false) async throws -> PhotoItem {
         try await resolve(photo, includeCompanions: includeCompanions, allowVideo: allowVideo, priority: 0)
     }

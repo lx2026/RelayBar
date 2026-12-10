@@ -44,6 +44,8 @@ public struct HostEntry: Codable, Hashable, Sendable {
 /// Remote listings give ISO 8601 times, with or without fractional seconds; six-digit fractions are read to the
 /// millisecond.
 public enum HostTime {
+  /// A date as a listing gives it, to the millisecond.
+  public static func format(_ date: Date) -> String { fractional.string(from: date) }
   public static func parse(_ text: String) -> Date? {
     if let date = fractional.date(from: text) { return date }
     if let date = whole.date(from: text) { return date }
@@ -83,6 +85,69 @@ public struct HostNames: Codable, Sendable {
   public let modified: [Double]
   public let folders: [String]
   public let notice: String?
+}
+
+/// Every regular file of each folder a search walk reached, companions included, for the search text sources RelayBar's
+/// remote realm gives: what they need to decide what to read (each file's name, size, time and inode).
+public struct HostSearchFiles: Codable, Sendable {
+  public let folders: [HostSearchFolder]
+  public let notice: String?
+  public init(folders: [HostSearchFolder], notice: String? = nil) { self.folders = folders; self.notice = notice }
+}
+
+/// One folder of a search walk: its path relative to the library ("" for the library itself) and its regular files.
+public struct HostSearchFolder: Codable, Sendable, Equatable {
+  public let folder: String
+  public let files: [HostSearchFile]
+  public init(folder: String, files: [HostSearchFile]) { self.folder = folder; self.files = files }
+  public init(from decoder: any Decoder) throws {
+    var row = try decoder.unkeyedContainer()
+    folder = try row.decode(String.self); files = try row.decode([HostSearchFile].self)
+  }
+  public func encode(to encoder: any Encoder) throws {
+    var row = encoder.unkeyedContainer()
+    try row.encode(folder); try row.encode(files)
+  }
+}
+
+/// A regular file as the walk saw it: its name, its size, its modification time in nanoseconds and its inode, which
+/// a read names so that the host reads it only while it is that file.
+public struct HostSearchFile: Codable, Sendable, Hashable {
+  public let name: String
+  public let size: Int64
+  public let modified: Int64
+  public let inode: UInt64
+  public init(name: String, size: Int64, modified: Int64, inode: UInt64) {
+    self.name = name; self.size = size; self.modified = modified; self.inode = inode
+  }
+  public init(from decoder: any Decoder) throws {
+    var row = try decoder.unkeyedContainer()
+    name = try row.decode(String.self); size = try row.decode(Int64.self)
+    modified = try row.decode(Int64.self); inode = try row.decode(UInt64.self)
+  }
+  public func encode(to encoder: any Encoder) throws {
+    var row = encoder.unkeyedContainer()
+    try row.encode(name); try row.encode(size); try row.encode(modified); try row.encode(inode)
+  }
+}
+
+/// One file a search text source asks the host for: its path and the file the walk saw there.
+public struct HostSearchRead: Codable, Sendable, Hashable {
+  public let path: String
+  public let size: Int64
+  public let modified: Int64
+  public let inode: UInt64
+  public init(path: String, size: Int64, modified: Int64, inode: UInt64) {
+    self.path = path; self.size = size; self.modified = modified; self.inode = inode
+  }
+}
+
+/// The host's answer for one read: the file's bytes, or why it gave none (it changed, could not be read, or is over
+/// the read's limit).
+public struct HostSearchReadReply: Codable, Sendable, Equatable {
+  public let data: Data?
+  public let failed: String?
+  public init(data: Data? = nil, failed: String? = nil) { self.data = data; self.failed = failed }
 }
 
 public struct HostComments: Codable, Sendable {

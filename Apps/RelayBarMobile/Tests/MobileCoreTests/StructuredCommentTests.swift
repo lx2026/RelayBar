@@ -25,7 +25,7 @@ import WebKit
     var ready = false
     preview.onReady = { web in await model.attach(web, document: doc, literal: false, files: files); ready = true }
     try await preview.load()
-    let deadline = ContinuousClock.now + .seconds(10)
+    let deadline = SuspendingClock.now + .seconds(10)
     while !ready {
       guard .now < deadline else { throw URLError(.timedOut) }
       try await Task.sleep(for: .milliseconds(20))
@@ -36,7 +36,7 @@ import WebKit
   /// Selects characters `from..<to` of the `index`th shown element `selector` matches, and comments it.
   private func comment(_ preview: HTMLPreview, _ model: ReaderComments, _ selector: String, index: Int = 0, from: Int, to: Int,
                        quote: String, files: DemoHost, path: String) async throws -> ReaderComment {
-    let deadline = ContinuousClock.now + .seconds(10)
+    let deadline = SuspendingClock.now + .seconds(10)
     // The last passage's selection goes first, so a passage with the same words is reported anew.
     while model.selection != nil {
       _ = try? await preview.web.callAsyncJavaScript(
