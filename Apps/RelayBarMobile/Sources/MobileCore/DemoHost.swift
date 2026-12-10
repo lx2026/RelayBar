@@ -43,14 +43,13 @@ package struct DemoHost: RangeFiles, HostConnection {
     self.notebookPort = notebookPort
     guard let base = Bundle.module.url(forResource: "Workspace", withExtension: nil),
       let entries = FileManager.default.enumerator(
-        at: base, includingPropertiesForKeys: [.isDirectoryKey])
+        at: base, includingPropertiesForKeys: [.isDirectoryKey], options: [.producesRelativePathURLs])
     else { throw CocoaError(.fileNoSuchFile) }
     var files: [String: Data] = [:]
     var dirs: Set<String> = ["/", "/runs", Self.folder]
     for case let url as URL in entries {
-      let path =
-        Self.folder + "/"
-        + url.pathComponents.dropFirst(base.pathComponents.count).joined(separator: "/")
+      // Relative to the folder: on a device the listing spells the bundle's path with a prefix `base` lacks.
+      let path = Self.folder + "/" + url.relativePath
       if try url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory == true {
         dirs.insert(path)
       } else {
