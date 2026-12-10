@@ -49,107 +49,323 @@ final class PluginNameScanTests: XCTestCase {
         "DocumentReview/CommentsFile.swift:CommentsFile.apply:\"comments\"": "the comments file's field",
         "DocumentReview/CommentsFile.swift:CommentsFile.init:\"comments\"": "the comments file's field",
         "DocumentReview/CommentsFile.swift:CommentsFile.update:\"comments\"": "the comments file's field",
-        "DocumentReview/CommentsFile.swift:CommentsFile.folder:\"comments\"": "the folder comments files are kept in",
-        // Kind ids, read with every plugin of the list: saved data, the fallback kind, and words of the same spelling.
-        "ReaderCore/FileKinds.swift:FileKindID.legacy:\"image\"": "a kind's name in a file build 44 wrote",
-        "ReaderCore/FileKinds.swift:FileKindID.legacy:\"video\"": "a kind's name in a file build 44 wrote",
-        "ReaderCore/FileKinds.swift:FileKindID.legacy:\"markdown\"": "a kind's name in a file build 44 wrote",
-        "ReaderCore/FileKinds.swift:FileKindID.legacy:\"html\"": "a kind's name in a file build 44 wrote",
-        "ReaderCore/FileKinds.swift:FileKindID.legacy:\"text\"": "a kind's name in a file build 44 wrote",
-        "ReaderCore/FileKinds.swift:FileKindID.legacy:\"file\"": "a kind's name in a file build 44 wrote",
-        "ReaderCore/FileKinds.swift:FileKindID.legacy:\"pdf\"": "a kind's name in a file build 44 wrote",
-        "ReaderCore/FileKinds.swift:FileKindID.file:\"file\"": "the fallback kind every catalog has",
-        "ReaderCore/FileKinds.swift:KindCatalog.defaultFile:\"page\"": "the fallback kind's viewer when no plugin gives one",
-        "CompositionFixtures/PluginNameScan.swift:PluginNameScan.textExtensions:\"html\"": "a file extension the scan reads",
-        "CompositionFixtures/BrowsingFixtures.swift:BrowsingFixture.expected:\"file\"": "a fixture file's name",
-        "CompositionFixtures/BrowsingFixtures.swift:BrowsingFixture.observed:\"file\"": "a fixture file's name",
-        "DocumentReview/StructuredPreview.swift:StructuredPreview.notebook:\"markdown\"": "a notebook cell's type",
-        "DocumentReview/StructuredPreview.swift:StructuredPreview.notebook:\"text\"": "a notebook output's field",
-        "DocumentReview/StructuredPreview.swift:NotebookPlaces.init:\"text\"": "a notebook output's field",
-        "DocumentReview/StructuredSourceChoice.swift:StructuredPreview.notebookText:\"text\"": "a notebook output's field",
-        "DocumentReview/ViewerFind.swift:WebPageFind.find:\"text\"": "a field of the page's find message",
-        "MarkdownRendering/CodeHighlighter.swift:CodeHighlighter.aliases:\"html\"": "a code block's language",
-        "MarkdownRendering/CodeHighlighter.swift:CodeHighlighter.aliases:\"markdown\"": "a code block's language",
-        "PreviewSupport/PreviewPolicy.swift:PreviewFileTypes.markdown:\"markdown\"": "a file extension",
-        "PreviewSupport/PreviewPolicy.swift:PreviewFileTypes.html:\"html\"": "a file extension",
-        "PreviewSupport/PreviewPolicy.swift:PreviewFileTypes.text:\"text\"": "a file extension",
-        "PreviewSupport/PreviewPolicy.swift:PreviewFileTypes.pdf:\"pdf\"": "a file extension",
-        "PreviewSupport/WebsiteName.swift:WebsiteName.recognizing:\"html\"": "a content type",
     ]
 
-    /// Where RelayBar's sources still name a particular plugin or kind outside its own files, each with the stage of
-    /// Task 120 that removes it. A hit not listed here or in `allowed` fails, and an entry that no longer matches a hit
-    /// fails, so the list can only shrink. No entry may be a tree builder. Task 120 ends with this list empty: the
-    /// builder of its last stage deletes it, and `PluginNameScan.sharedLater` with it.
-    static let later: [String: String] = [
-        "ReaderKit/Models/PhotoItem.swift:PhotoFormat.kind:\"image\"":
-            "viewer stage (item 6): the Mac's closed `PhotoFormat` list, each case's kind",
-        "ReaderKit/Models/PhotoItem.swift:PhotoFormat.kind:\"video\"":
-            "viewer stage (item 6): the Mac's closed `PhotoFormat` list, each case's kind",
-        "ReaderKit/Models/PhotoItem.swift:PhotoFormat.kind:\"markdown\"":
-            "viewer stage (item 6): the Mac's closed `PhotoFormat` list, each case's kind",
-        "ReaderKit/Models/PhotoItem.swift:PhotoFormat.kind:\"html\"":
-            "viewer stage (item 6): the Mac's closed `PhotoFormat` list, each case's kind",
-        "ReaderKit/Models/PhotoItem.swift:PhotoFormat.kind:\"text\"":
-            "viewer stage (item 6): the Mac's closed `PhotoFormat` list, each case's kind",
-        "ReaderKit/Models/PhotoItem.swift:PhotoFormat.kind:\"pdf\"":
-            "viewer stage (item 6): the Mac's closed `PhotoFormat` list, each case's kind",
-        "ReaderKit/Models/PhotoItem.swift:PhotoFormat.textExtensions":
-            "viewer stage (item 6): the closed `PhotoFormat` list reads the text kind's extensions",
-        "ReaderKit/Search/DocumentTextSource.swift:ReaderPDFText.reads:\"pdf\"":
-            "PDF stage (item 9): PDF's search text source, which PDF's plugin will bring",
-        "ReaderKit/Search/DocumentTextSource.swift:ReaderPDFText.source:\"pdf\"":
-            "PDF stage (item 9): PDF's search text source, which PDF's plugin will bring",
-        "ReaderKit/Services/ReaderComposition.swift:ReaderComposition.descriptors:\"image\"":
-            "viewer stage (item 6): the closed list of Settings > Previews rows, which the plugins' reader parts already carry",
-        "ReaderKit/Services/ReaderComposition.swift:ReaderComposition.descriptors:\"video\"":
-            "viewer stage (item 6): the closed list of Settings > Previews rows, which the plugins' reader parts already carry",
-        "ReaderKit/Services/ReaderComposition.swift:ReaderComposition.descriptors:\"markdown\"":
-            "viewer stage (item 6): the closed list of Settings > Previews rows, which the plugins' reader parts already carry",
-        "ReaderKit/Services/ReaderComposition.swift:ReaderComposition.descriptors:\"html\"":
-            "viewer stage (item 6): the closed list of Settings > Previews rows, which the plugins' reader parts already carry",
-        "ReaderKit/Services/ReaderComposition.swift:ReaderComposition.descriptors:\"text\"":
-            "viewer stage (item 6): the closed list of Settings > Previews rows, which the plugins' reader parts already carry",
-        "ReaderKit/Services/ReaderComposition.swift:ReaderComposition.descriptors:\"pdf\"":
-            "viewer stage (item 6): the closed list of Settings > Previews rows, which the plugins' reader parts already carry",
-        "ReaderKit/Services/ReaderComposition.swift:ReaderComposition.descriptors:\"file\"":
-            "viewer stage (item 6): the closed list of Settings > Previews rows, which the plugins' reader parts already carry",
-        "ReaderKit/Services/ReaderComposition.swift:ReaderComposition.descriptors":
-            "viewer stage (item 6): the Images row's extensions read from the image kind and More Image Formats' addition",
-        "ReaderKit/Services/ReaderComposition.swift:ReaderComposition.enabledKinds":
-            "viewer stage (item 6): reads the closed list of Settings > Previews rows",
-        "ReaderKit/Services/ReaderComposition.swift:ReaderComposition.kind":
-            "viewer stage (item 6): reads the closed list of Settings > Previews rows",
-        "ReaderKit/Services/ReaderComposition.swift:ReaderComposition.showsPDF:\"pdf\"":
-            "PDF stage (item 9): the reader asks whether a file is shown in the PDF viewer",
-        "ReaderKit/Services/ReaderComposition.swift:ReaderComposition.pdf:\"pdf\"":
-            "PDF stage (item 9): the reader opens a PDF through its format by name",
-        "ReaderKit/Services/ReaderComposition.swift:ReaderComposition.playbackSettingsID:\"playback.video\"":
-            "viewer stage (item 6): the video viewer's playback named by its node and kind",
-        "ReaderKit/Services/ReaderComposition.swift:ReaderComposition.playbackSettingsID:\"video\"":
-            "viewer stage (item 6): the video viewer's playback named by its node and kind",
-        "ReaderKit/Services/ReaderComposition.swift:ReaderComposition.preparePlayback:\"video\"":
-            "viewer stage (item 6): the video viewer's playback opened by its kind",
-        "ReaderKit/Services/ReaderPreferences.swift:ReaderPreferenceDocument.defaultPreview":
-            "viewer stage (item 6): reads the closed list of Settings > Previews rows",
-        "ReaderKit/Services/ReaderPreferences.swift:ReaderPreferenceDocument.validate":
-            "viewer stage (item 6): reads the closed list of Settings > Previews rows",
-        "ReaderKit/Services/ReaderPreferences.swift:ReaderPreferenceDocument.validate:\"image\"":
-            "viewer stage (item 6): the Images row's limit is checked apart by name",
-        "ReaderKit/Services/ReaderPreferences.swift:ReaderPreferences.maximumBytes":
-            "viewer stage (item 6): reads the closed list of Settings > Previews rows",
-        "ReaderKit/Services/ReaderPreferences.swift:ReaderPreferences.setMaximumBytesStored":
-            "viewer stage (item 6): reads the closed list of Settings > Previews rows",
-        "ReaderKit/Services/ReaderPreferences.swift:ReaderPreferences.updatePreview":
-            "viewer stage (item 6): reads the closed list of Settings > Previews rows",
-        "ReaderKit/Services/ReaderSites.swift:ReaderFormatsSite.format":
-            "viewer stage (item 6): a plugin's format reads its row from the closed list of Settings > Previews rows",
-        "ReaderKit/Store/LibraryStore+Transfers.swift:LibraryStore.exceedsViewingLimit:\"pdf\"":
-            "store split (item 8): the store reads PDF's limit by name; the PDF stage may not edit the store",
-        "ReaderViews/Views/MainWorkspace.swift:VideoStage.body:\"video\"":
-            "viewer stage (item 6): the main window asks whether the Video row is on by name",
-        "RelayBar/SettingsView.swift:ReaderSettingsSection.body":
-            "viewer stage (item 6): Settings lists the closed list of Settings > Previews rows",
+    /// Where RelayBar's sources still know a particular kind outside its plugin files: each declaration with the step of
+    /// `viewer-stage-plan.md` part 4 that removes it, what it does and each word the scan finds there. A hit not listed
+    /// here or allowed fails, and a word no longer found fails, so the list can only shrink. No site is left to the PDF
+    /// stage. Task 120 ends with this list empty: the builder of its last stage deletes it, and
+    /// `PluginNameScan.sharedLater` with it.
+    static let later: [PluginNameScan.Later] = [
+        .init("ReaderKit/Comments/DisplayedDocument.swift:DisplayedDocument.init", 11, .rendersAPage, [".html", ".markdown", ".text"]),
+        .init("ReaderKit/Comments/DisplayedDocument.swift:DisplayedDocument.view", 11, .rendersAPage, [".text"]),
+        .init("ReaderKit/Models/BuiltInKinds.swift:BuiltInKinds.viewers", 15, .declaresAClosedList, ["imageViewer", "pdfViewer", "videoViewer"]),
+        .init("ReaderKit/Models/PhotoItem.swift:FileTypeFilter", 4, .declaresAClosedList, ["enum"]),
+        .init("ReaderKit/Models/PhotoItem.swift:FileTypeFilter.group", 4, .declaresAClosedList, [".images", ".videos"]),
+        .init("ReaderKit/Models/PhotoItem.swift:FileTypeFilter.of", 4, .declaresAClosedList, [".images", ".videos"]),
+        .init("ReaderKit/Models/PhotoItem.swift:PhotoFormat", 15, .declaresAClosedList, ["enum"]),
+        .init("ReaderKit/Models/PhotoItem.swift:PhotoFormat.additionalImage", 4, .answersADetail, ["\"Image\""]),
+        .init("ReaderKit/Models/PhotoItem.swift:PhotoFormat.file", 4, .answersADetail, ["\"File\""]),
+        .init("ReaderKit/Models/PhotoItem.swift:PhotoFormat.html", 4, .answersADetail, ["\"HTML\""]),
+        .init("ReaderKit/Models/PhotoItem.swift:PhotoFormat.init", 15, .declaresAClosedList, [".file"]),
+        .init("ReaderKit/Models/PhotoItem.swift:PhotoFormat.kind", 15, .declaresAClosedList, ["\"html\"", "\"image\"", "\"markdown\"", "\"pdf\"", "\"text\"", "\"video\"", ".file", ".html", ".jpeg", ".m4v", ".markdown", ".mov", ".mp4", ".pdf", ".png", ".text", "additionalImage"]),
+        .init("ReaderKit/Models/PhotoItem.swift:PhotoFormat.markdown", 4, .answersADetail, ["\"Markdown\""]),
+        .init("ReaderKit/Models/PhotoItem.swift:PhotoFormat.pdf", 4, .answersADetail, ["\"PDF\""]),
+        .init("ReaderKit/Models/PhotoItem.swift:PhotoFormat.text", 4, .answersADetail, ["\"Text\""]),
+        .init("ReaderKit/Models/PhotoItem.swift:PhotoFormat.textExtensions", 15, .declaresAClosedList, [""]),
+        .init("ReaderKit/Models/PhotoItem.swift:PhotoItem.isImage", 10, .declaresAClosedList, [".image", "isImage"]),
+        .init("ReaderKit/Models/PhotoItem.swift:PhotoItem.isMedia", 14, .declaresAClosedList, ["isImage", "isMedia", "isVideo"]),
+        .init("ReaderKit/Models/PhotoItem.swift:PhotoItem.isVideo", 9, .declaresAClosedList, [".video", "isVideo"]),
+        .init("ReaderKit/Models/PhotoItem.swift:PhotoItem.sidecar", 14, .pairsCompanions, ["\"json\""]),
+        .init("ReaderKit/Models/PhotoItem.swift:PhotoItem.viewer", 15, .declaresAClosedList, [".page"]),
+        .init("ReaderKit/Search/DocumentFind.swift:DocumentFind.applyLibraryMarks", 11, .rendersAPage, [".markdown", ".text"]),
+        .init("ReaderKit/Search/DocumentFind.swift:DocumentFind.handOver", 11, .rendersAPage, [".text"]),
+        .init("ReaderKit/Search/DocumentTextSource.swift:PDFTextFeature", 13, .filtersASearch, ["PDFTextFeature"]),
+        .init("ReaderKit/Search/DocumentTextSource.swift:PDFTextFeature.run", 13, .filtersASearch, ["ReaderPDFText"]),
+        .init("ReaderKit/Search/DocumentTextSource.swift:ReaderPDFText", 13, .filtersASearch, ["ReaderPDFText"]),
+        .init("ReaderKit/Search/DocumentTextSource.swift:ReaderPDFText.maximumBytes", 13, .filtersASearch, ["pdf"]),
+        .init("ReaderKit/Search/DocumentTextSource.swift:ReaderPDFText.reads", 13, .filtersASearch, ["\"pdf\""]),
+        .init("ReaderKit/Search/DocumentTextSource.swift:ReaderPDFText.source", 13, .filtersASearch, ["\"pdf\""]),
+        .init("ReaderKit/Search/DocumentTextSource.swift:ReaderPDFText.text", 13, .filtersASearch, ["\"PDF\"", "PDFFileRead", "PDFReading"]),
+        .init("ReaderKit/Search/LibrarySearch.swift:FileListSearch", 13, .filtersASearch, ["PDFFileRead"]),
+        .init("ReaderKit/Search/LibrarySearch.swift:HostLibrarySearch.search", 14, .filtersASearch, ["isMedia"]),
+        .init("ReaderKit/Search/SearchText.swift:LibrarySearchAccess.read", 13, .filtersASearch, ["PDFFileRead"]),
+        .init("ReaderKit/Search/SearchText.swift:PhotoItem.searchFile", 13, .filtersASearch, ["PDFFileRead"]),
+        .init("ReaderKit/Services/AssetExporter.swift:AssetExporter.plan", 14, .pairsCompanions, ["isMedia"]),
+        .init("ReaderKit/Services/DocumentHTML.swift:DocumentHTML.markdown", 11, .rendersAPage, [".markdown", "markdown"]),
+        .init("ReaderKit/Services/DocumentHTML.swift:DocumentPageBuilder.init", 11, .rendersAPage, ["\"tsv\"", ".html", ".json", ".markdown", ".text", "markdown"]),
+        .init("ReaderKit/Services/DocumentHTML.swift:DocumentParser.opensAsText", 11, .rendersAPage, ["opensAsText"]),
+        .init("ReaderKit/Services/DocumentRenderer.swift:DocumentRenderer.copyCode", 11, .rendersAPage, ["showsMarkdown"]),
+        .init("ReaderKit/Services/DocumentRenderer.swift:DocumentRenderer.load", 11, .rendersAPage, ["opensAsText"]),
+        .init("ReaderKit/Services/DocumentRenderer.swift:DocumentRenderer.receiveOutline", 11, .rendersAPage, ["showsMarkdown"]),
+        .init("ReaderKit/Services/DocumentRenderer.swift:DocumentRenderer.schemeWork", 14, .pairsCompanions, ["isDocument"]),
+        .init("ReaderKit/Services/DocumentRenderer.swift:DocumentRenderer.showsMarkdown", 11, .rendersAPage, ["showsMarkdown"]),
+        .init("ReaderKit/Services/DocumentRenderer.swift:DocumentRenderer.webView", 14, .pairsCompanions, ["isMedia", "markdown", "showsMarkdown"]),
+        .init("ReaderKit/Services/ImageMetadataReader.swift:ImageMetadataReader.read", 9, .answersADetail, ["VideoMetadataReader", "isVideo", "readsFileFactsOnly"]),
+        .init("ReaderKit/Services/ImageMetadataReader.swift:ImageMetadataReader.readEmbedded", 9, .answersADetail, ["VideoMetadataReader", "isVideo", "video"]),
+        .init("ReaderKit/Services/ImageMetadataReader.swift:ImageMetadataReader.readSynchronously", 10, .answersADetail, [".png"]),
+        .init("ReaderKit/Services/ImageMetadataReader.swift:ImageMetadataReader.readsFileFactsOnly", 10, .answersADetail, [".image", ".page", ".pdf", ".video", "readsFileFactsOnly"]),
+        .init("ReaderKit/Services/ImageRepository.swift:ImageRepository", 12, .drawsATile, ["ImageRepository"]),
+        .init("ReaderKit/Services/ImageRepository.swift:ImageRepository.ThumbnailSource", 12, .drawsATile, ["enum"]),
+        .init("ReaderKit/Services/ImageRepository.swift:ImageRepository.image", 12, .drawsATile, [".image", "PDFReading", "isVideo"]),
+        .init("ReaderKit/Services/ImageRepository.swift:ImageRepository.thumbnailSource", 12, .drawsATile, [".image", ".pdf", "isVideo"]),
+        .init("ReaderKit/Services/PlaybackController.swift:PlaybackController.prepare", 9, .isAViewersOwnCode, ["VideoInfo", "isVideo"]),
+        .init("ReaderKit/Services/ReaderComposition.swift:MoreImageFormatsFeature", 10, .isAViewersOwnCode, ["MoreImageFormatsFeature"]),
+        .init("ReaderKit/Services/ReaderComposition.swift:PDFFileRead", 13, .filtersASearch, ["PDFFileRead"]),
+        .init("ReaderKit/Services/ReaderComposition.swift:PDFPreviewFormat", 15, .isAViewersOwnCode, ["PDFPreviewFormat"]),
+        .init("ReaderKit/Services/ReaderComposition.swift:PDFPreviewFormat.Opened.reading", 15, .isAViewersOwnCode, ["PDFReading"]),
+        .init("ReaderKit/Services/ReaderComposition.swift:PDFPreviewFormat.run", 15, .isAViewersOwnCode, [".pdf", "PDFFileRead", "PDFReading", "pdf"]),
+        .init("ReaderKit/Services/ReaderComposition.swift:ReaderComposition.descriptors", 3, .readsASettingsRow, ["", "\"HTML\"", "\"Markdown\"", "\"PDF\"", "\"Video\"", "\"file\"", "\"html\"", "\"image\"", "\"markdown\"", "\"pdf\"", "\"text\"", "\"video\"", "markdown", "moreImages", "pdf", "video"]),
+        .init("ReaderKit/Services/ReaderComposition.swift:ReaderComposition.enabledKinds", 3, .readsASettingsRow, [""]),
+        .init("ReaderKit/Services/ReaderComposition.swift:ReaderComposition.image", 12, .drawsATile, ["tileIsFirstPage"]),
+        .init("ReaderKit/Services/ReaderComposition.swift:ReaderComposition.kind", 3, .readsASettingsRow, [""]),
+        .init("ReaderKit/Services/ReaderComposition.swift:ReaderComposition.pdf", 5, .choosesAViewer, ["\"pdf\"", "pdf"]),
+        .init("ReaderKit/Services/ReaderComposition.swift:ReaderComposition.playbackSettingsID", 3, .readsASettingsRow, ["\"playback.video\"", "\"video\""]),
+        .init("ReaderKit/Services/ReaderComposition.swift:ReaderComposition.preparePlayback", 9, .holdsPerKindState, ["\"video\"", "isVideo"]),
+        .init("ReaderKit/Services/ReaderComposition.swift:ReaderComposition.showsPDF", 3, .readsASettingsRow, ["\"pdf\"", ".pdf", "showsPDF"]),
+        .init("ReaderKit/Services/ReaderComposition.swift:ReaderComposition.tileIsFirstPage", 12, .drawsATile, [".pdf", "tileIsFirstPage"]),
+        .init("ReaderKit/Services/ReaderComposition.swift:ReaderPreviewContent.pdf", 15, .declaresAClosedList, ["PDFReading", "pdf"]),
+        .init("ReaderKit/Services/ReaderComposition.swift:VideoPlaybackFormat", 9, .isAViewersOwnCode, ["VideoPlaybackFormat"]),
+        .init("ReaderKit/Services/ReaderComposition.swift:VideoPlaybackFormat.run", 9, .isAViewersOwnCode, ["isVideo"]),
+        .init("ReaderKit/Services/ReaderMediaFeatures.swift:ReaderMediaFeatures.metadataFeature", 10, .answersADetail, ["isImage", "readsImagesOnly"]),
+        .init("ReaderKit/Services/ReaderMediaFeatures.swift:ReaderMediaFeatures.videoInfo", 9, .answersADetail, ["VideoInfo", "videoInfo"]),
+        .init("ReaderKit/Services/ReaderMediaFeatures.swift:ReaderMediaOperations.image", 9, .answersADetail, ["ImageRepository"]),
+        .init("ReaderKit/Services/ReaderMediaFeatures.swift:ReaderMediaOperations.metadata", 9, .answersADetail, ["VideoMetadataReader"]),
+        .init("ReaderKit/Services/ReaderMediaFeatures.swift:ReaderMetadataFeature.init", 9, .answersADetail, ["VideoMetadataReader"]),
+        .init("ReaderKit/Services/ReaderMediaFeatures.swift:ReaderMetadataFeature.init", 10, .answersADetail, ["readsImagesOnly"]),
+        .init("ReaderKit/Services/ReaderMediaFeatures.swift:ReaderMetadataFeature.reader", 9, .answersADetail, ["VideoMetadataReader"]),
+        .init("ReaderKit/Services/ReaderMediaFeatures.swift:ReaderMetadataFeature.readsImagesOnly", 10, .answersADetail, ["readsImagesOnly"]),
+        .init("ReaderKit/Services/ReaderMediaFeatures.swift:ReaderMetadataFeature.videoInfo", 9, .answersADetail, ["VideoInfo", "videoInfo"]),
+        .init("ReaderKit/Services/ReaderMediaFeatures.swift:ReaderPlaybackFeature.prepare", 9, .answersADetail, ["videoInfo"]),
+        .init("ReaderKit/Services/ReaderMediaFeatures.swift:ReaderThumbnailsFeature.init", 9, .answersADetail, ["ImageRepository"]),
+        .init("ReaderKit/Services/ReaderMediaFeatures.swift:ReaderThumbnailsFeature.repository", 9, .answersADetail, ["ImageRepository"]),
+        .init("ReaderKit/Services/ReaderPreferences.swift:ReaderPreferenceDocument.defaultPreview", 3, .readsASettingsRow, [""]),
+        .init("ReaderKit/Services/ReaderPreferences.swift:ReaderPreferenceDocument.validate", 3, .readsASettingsRow, ["", "\"image\""]),
+        .init("ReaderKit/Services/ReaderPreferences.swift:ReaderPreferences.maximumBytes", 3, .readsASettingsRow, [""]),
+        .init("ReaderKit/Services/ReaderPreferences.swift:ReaderPreferences.setMaximumBytesStored", 3, .readsASettingsRow, [""]),
+        .init("ReaderKit/Services/ReaderPreferences.swift:ReaderPreferences.updatePreview", 3, .readsASettingsRow, [""]),
+        .init("ReaderKit/Services/ReaderPromptSearch.swift:ReaderPromptSearch.localText", 10, .filtersASearch, ["isPNG"]),
+        .init("ReaderKit/Services/ReaderSites.swift:ReaderFormatsSite.format", 3, .readsASettingsRow, [""]),
+        .init("ReaderKit/Services/RelayRemoteClient.swift:RelayRemoteClient.key", 13, .readsFromAHost, ["keysByContent"]),
+        .init("ReaderKit/Services/RelayRemoteClient.swift:RelayRemoteClient.keysByContent", 13, .readsFromAHost, [".image", ".page", ".pdf", ".video", "keysByContent"]),
+        .init("ReaderKit/Services/RelayRemoteClient.swift:RelayRemoteClient.listDirectory", 14, .pairsCompanions, ["isMedia"]),
+        .init("ReaderKit/Services/RelayRemoteClient.swift:RelayRemoteClient.resolve", 9, .readsFromAHost, ["isVideo"]),
+        .init("ReaderKit/Services/RelayRemoteClient.swift:RemoteAssetReference.sidecar", 14, .pairsCompanions, ["\"json\""]),
+        .init("ReaderKit/Services/SidecarReader.swift:SidecarReader.read", 14, .pairsCompanions, ["\"json\""]),
+        .init("ReaderKit/Services/VideoMetadataReader.swift:VideoInfo", 9, .isAViewersOwnCode, ["VideoInfo"]),
+        .init("ReaderKit/Services/VideoMetadataReader.swift:VideoMetadataReader", 9, .isAViewersOwnCode, ["VideoMetadataReader"]),
+        .init("ReaderKit/Services/VideoMetadataReader.swift:VideoMetadataReader.cache", 9, .isAViewersOwnCode, ["VideoInfo"]),
+        .init("ReaderKit/Services/VideoMetadataReader.swift:VideoMetadataReader.info", 9, .isAViewersOwnCode, ["VideoInfo"]),
+        .init("ReaderKit/Services/VideoMetadataReader.swift:VideoMetadataReader.inspect", 9, .isAViewersOwnCode, [".video", "VideoInfo"]),
+        .init("ReaderKit/Store/LibraryStore+Back.swift:LibraryStore.prepareSelection", 9, .holdsPerKindState, ["isVideo"]),
+        .init("ReaderKit/Store/LibraryStore+RowActions.swift:LibraryStore.decidedOnceShown", 3, .readsASettingsRow, [".file", "exceedsViewingLimit"]),
+        .init("ReaderKit/Store/LibraryStore+RowActions.swift:LibraryStore.exportIfNoPreview", 3, .readsASettingsRow, ["hasNoPreview"]),
+        .init("ReaderKit/Store/LibraryStore+RowActions.swift:LibraryStore.hasNoPreview", 3, .readsASettingsRow, [".file", ".pdf", "exceedsViewingLimit", "hasNoPreview", "showsPDF"]),
+        .init("ReaderKit/Store/LibraryStore+RowActions.swift:LibraryStore.hasNoPreviewOnceShown", 3, .readsASettingsRow, ["hasNoPreview"]),
+        .init("ReaderKit/Store/LibraryStore+Transfers.swift:LibraryStore.exceedsViewingLimit", 3, .readsASettingsRow, ["\"pdf\"", ".image", ".page", ".pdf", ".video", "exceedsViewingLimit", "pdf", "showsPDF", "video"]),
+        .init("ReaderKit/Store/LibraryStore.swift:LibraryStore.cancelVideoFetch", 9, .holdsPerKindState, ["cancelVideoFetch"]),
+        .init("ReaderKit/Store/LibraryStore.swift:LibraryStore.findsText", 5, .choosesAViewer, [".image", ".page", ".pdf", ".video", "findsText"]),
+        .init("ReaderKit/Store/LibraryStore.swift:LibraryStore.imageChoiceObservation", 3, .readsASettingsRow, ["imageChoiceObservation"]),
+        .init("ReaderKit/Store/LibraryStore.swift:LibraryStore.infoFlag", 5, .choosesAViewer, [".image", ".markdown", ".page", ".pdf", ".video", "showsPDF"]),
+        .init("ReaderKit/Store/LibraryStore.swift:LibraryStore.init", 3, .readsASettingsRow, ["imageChoiceObservation"]),
+        .init("ReaderKit/Store/LibraryStore.swift:LibraryStore.inspect", 9, .holdsPerKindState, ["isVideo"]),
+        .init("ReaderKit/Store/LibraryStore.swift:LibraryStore.preview", 9, .holdsPerKindState, ["isVideo"]),
+        .init("ReaderKit/Store/LibraryStore.swift:LibraryStore.refresh", 5, .choosesAViewer, ["refreshReloadsPage"]),
+        .init("ReaderKit/Store/LibraryStore.swift:LibraryStore.refreshReloadsPage", 5, .choosesAViewer, [".image", ".page", ".pdf", ".video", "refreshReloadsPage"]),
+        .init("ReaderKit/Store/LibraryStore.swift:LibraryStore.searchSummary", 9, .holdsPerKindState, ["\"file\""]),
+        .init("ReaderKit/Store/LibraryStore.swift:LibraryStore.showsSearchableDocument", 5, .choosesAViewer, ["findsText"]),
+        .init("ReaderKit/Store/LibraryStore.swift:LibraryStore.toggleContactSheet", 9, .holdsPerKindState, ["isVideo"]),
+        .init("ReaderKit/Store/LibraryStore.swift:LibraryStore.togglePlayback", 9, .holdsPerKindState, ["isVideo"]),
+        .init("ReaderViews/Views/ContactSheetWorkspace.swift:KindChips.body", 12, .drawsATile, ["\"Video\"", ".images", ".videos"]),
+        .init("ReaderViews/Views/ContactSheetWorkspace.swift:MediaCell.configure", 12, .drawsATile, ["drawsGlyphTile", "drawsPageTile", "isVideo", "videoInfo"]),
+        .init("ReaderViews/Views/ContactSheetWorkspace.swift:ReaderComposition.drawsGlyphTile", 12, .drawsATile, [".pdf", "drawsGlyphTile", "drawsPageTile"]),
+        .init("ReaderViews/Views/ContactSheetWorkspace.swift:ReaderComposition.drawsPageTile", 12, .drawsATile, [".image", ".page", ".pdf", ".video", "drawsPageTile", "showsPDF"]),
+        .init("ReaderViews/Views/ContactSheetWorkspace.swift:ReaderComposition.firstTileChip", 12, .drawsATile, [".pdf", "isVideo"]),
+        .init("ReaderViews/Views/ContactSheetWorkspace.swift:ReaderComposition.missingPictureSymbol", 12, .drawsATile, [".pdf", "isVideo"]),
+        .init("ReaderViews/Views/ContactSheetWorkspace.swift:ThumbnailCard.Page", 12, .drawsATile, ["enum"]),
+        .init("ReaderViews/Views/ContactSheetWorkspace.swift:ThumbnailCard.Page.init", 12, .drawsATile, ["\"HTML\"", ".html", ".json", ".markdown", ".text"]),
+        .init("ReaderViews/Views/ContactSheetWorkspace.swift:ThumbnailCard.drawPage", 12, .drawsATile, [".html", ".json", ".markdown", ".text"]),
+        .init("ReaderViews/Views/DocumentPreview.swift:DocumentPreview.body", 3, .readsASettingsRow, ["exceedsViewingLimit"]),
+        .init("ReaderViews/Views/DocumentPreview.swift:DocumentPreview.body", 11, .rendersAPage, [".html"]),
+        .init("ReaderViews/Views/FolderSidebar.swift:KindFilterMenu.body", 4, .declaresAClosedList, ["FileTypeFilter.allCases"]),
+        .init("ReaderViews/Views/MainWorkspace.swift:DocumentReader.body", 8, .drawsViewerChrome, [".markdown"]),
+        .init("ReaderViews/Views/MainWorkspace.swift:FileRow.body", 8, .drawsViewerChrome, ["showsCommentsButton", "showsReadingProgress", "showsSourceSwitch"]),
+        .init("ReaderViews/Views/MainWorkspace.swift:FileView.HeldPicture.window", 5, .choosesAViewer, ["pdfPages"]),
+        .init("ReaderViews/Views/MainWorkspace.swift:FileView.Place", 5, .choosesAViewer, ["enum"]),
+        .init("ReaderViews/Views/MainWorkspace.swift:FileView.body", 5, .choosesAViewer, [".pdf", "PDFReader"]),
+        .init("ReaderViews/Views/MainWorkspace.swift:FileView.heldPicture", 5, .choosesAViewer, [".pdf", "pdfPages"]),
+        .init("ReaderViews/Views/MainWorkspace.swift:FileView.hold", 5, .choosesAViewer, ["pdfPages"]),
+        .init("ReaderViews/Views/MainWorkspace.swift:FileView.pdfPages", 5, .choosesAViewer, ["pdfPages", "pdfView"]),
+        .init("ReaderViews/Views/MainWorkspace.swift:FileView.pdfView", 5, .choosesAViewer, ["ReaderPDFView", "pdfView"]),
+        .init("ReaderViews/Views/MainWorkspace.swift:FileView.place", 5, .choosesAViewer, [".image", ".page", ".pdf", ".video", "showsPDF"]),
+        .init("ReaderViews/Views/MainWorkspace.swift:FileView.readiness", 5, .choosesAViewer, [".image", ".page", ".pdf", ".video"]),
+        .init("ReaderViews/Views/MainWorkspace.swift:LoadedImageView", 10, .isAViewersOwnCode, ["LoadedImageView"]),
+        .init("ReaderViews/Views/MainWorkspace.swift:MediaStage.body", 5, .choosesAViewer, [".image", ".page", ".pdf", ".video", "LoadedImageView", "VideoStage", "isVideo"]),
+        .init("ReaderViews/Views/MainWorkspace.swift:MediaStage.mediaSize", 10, .isAViewersOwnCode, ["isImage"]),
+        .init("ReaderViews/Views/MainWorkspace.swift:MoreActions.body", 8, .drawsViewerChrome, ["isImage", "showsPageHistory"]),
+        .init("ReaderViews/Views/MainWorkspace.swift:NativeVideoPlayer", 9, .isAViewersOwnCode, ["NativeVideoPlayer"]),
+        .init("ReaderViews/Views/MainWorkspace.swift:ReaderComposition.showsCommentsButton", 8, .drawsViewerChrome, [".image", ".page", ".pdf", ".video", "showsCommentsButton", "showsPDF"]),
+        .init("ReaderViews/Views/MainWorkspace.swift:ReaderComposition.showsPageHistory", 8, .drawsViewerChrome, [".image", ".page", ".pdf", ".video", "showsPDF", "showsPageHistory"]),
+        .init("ReaderViews/Views/MainWorkspace.swift:ReaderComposition.showsReadingProgress", 8, .drawsViewerChrome, [".image", ".page", ".pdf", ".video", "showsPDF", "showsReadingProgress"]),
+        .init("ReaderViews/Views/MainWorkspace.swift:ReaderComposition.showsSourceSwitch", 8, .drawsViewerChrome, [".html", ".markdown", "showsSourceSwitch"]),
+        .init("ReaderViews/Views/MainWorkspace.swift:VideoStage", 9, .isAViewersOwnCode, ["VideoStage"]),
+        .init("ReaderViews/Views/MainWorkspace.swift:VideoStage.body", 9, .isAViewersOwnCode, ["\"video\"", "LoadedImageView", "NativeVideoPlayer", "cancelVideoFetch", "exceedsViewingLimit", "loadingVideo"]),
+        .init("ReaderViews/Views/MediaKeyboardShortcuts.swift:MediaKeyboardShortcuts.Coordinator.handle", 8, .drawsViewerChrome, ["opensFind"]),
+        .init("ReaderViews/Views/MediaKeyboardShortcuts.swift:MediaKeyboardShortcuts.opensFind", 8, .drawsViewerChrome, [".html", "opensFind"]),
+        .init("ReaderViews/Views/MetadataPanel.swift:DetailsRail.captureHeader", 10, .answersADetail, ["\"Video\"", ".image", ".page", ".pdf", ".video"]),
+        .init("ReaderViews/Views/PDFReader.swift:PDFLinkPolicy", 15, .isAViewersOwnCode, ["PDFLinkPolicy"]),
+        .init("ReaderViews/Views/PDFReader.swift:PDFLinkPolicy.pdfViewWillClick", 15, .isAViewersOwnCode, ["pdfViewWillClick"]),
+        .init("ReaderViews/Views/PDFReader.swift:PDFPages", 15, .isAViewersOwnCode, ["PDFPages"]),
+        .init("ReaderViews/Views/PDFReader.swift:PDFPages.makeNSView", 15, .isAViewersOwnCode, ["ReaderPDFView"]),
+        .init("ReaderViews/Views/PDFReader.swift:PDFPages.model", 15, .isAViewersOwnCode, ["PDFReaderModel"]),
+        .init("ReaderViews/Views/PDFReader.swift:PDFPages.updateNSView", 15, .isAViewersOwnCode, ["ReaderPDFView"]),
+        .init("ReaderViews/Views/PDFReader.swift:PDFRail", 15, .isAViewersOwnCode, ["PDFRail"]),
+        .init("ReaderViews/Views/PDFReader.swift:PDFReader", 15, .isAViewersOwnCode, ["PDFReader"]),
+        .init("ReaderViews/Views/PDFReader.swift:PDFReader.body", 15, .isAViewersOwnCode, ["PDFPages", "PDFReaderModel", "exceedsViewingLimit"]),
+        .init("ReaderViews/Views/PDFReader.swift:PDFReader.model", 15, .isAViewersOwnCode, ["PDFReaderModel"]),
+        .init("ReaderViews/Views/PDFReader.swift:PDFReader.rail", 15, .isAViewersOwnCode, ["PDFRail"]),
+        .init("ReaderViews/Views/PDFReader.swift:PDFReaderModel", 15, .isAViewersOwnCode, ["PDFReaderModel"]),
+        .init("ReaderViews/Views/PDFReader.swift:PDFReaderModel.init", 15, .isAViewersOwnCode, ["PDFReaderModel"]),
+        .init("ReaderViews/Views/PDFReader.swift:PDFReaderModel.letGoOfHidden", 15, .isAViewersOwnCode, ["pdf"]),
+        .init("ReaderViews/Views/PDFReader.swift:PDFReaderModel.load", 15, .isAViewersOwnCode, ["PDFFind", "PDFPlace", "PDFReadingFailure", "pdf"]),
+        .init("ReaderViews/Views/PDFReader.swift:PDFReaderModel.mark", 15, .isAViewersOwnCode, ["PDFPlace"]),
+        .init("ReaderViews/Views/PDFReader.swift:PDFReaderModel.outline", 15, .isAViewersOwnCode, ["PDFOutlineEntry"]),
+        .init("ReaderViews/Views/PDFReader.swift:PDFReaderModel.reading", 15, .isAViewersOwnCode, ["PDFReading"]),
+        .init("ReaderViews/Views/PDFReader.swift:PDFReaderModel.session", 15, .isAViewersOwnCode, ["PDFFind"]),
+        .init("ReaderViews/Views/PDFReader.swift:PDFReaderModel.view", 15, .isAViewersOwnCode, ["ReaderPDFView"]),
+        .init("ReaderViews/Views/PDFReader.swift:ReaderPDFView", 15, .isAViewersOwnCode, ["ReaderPDFView"]),
+        .init("ReaderViews/Views/PDFReader.swift:ReaderPDFView.fit", 15, .isAViewersOwnCode, ["PDFFit"]),
+        .init("ReaderViews/Views/PDFReader.swift:ReaderPDFView.links", 15, .isAViewersOwnCode, ["PDFLinkPolicy"]),
+        .init("ReaderViews/Views/PDFReader.swift:ReaderPDFView.model", 15, .isAViewersOwnCode, ["PDFReaderModel"]),
+        .init("RelayBar/InterfaceCheck.swift:InterfaceCheck.LibraryNames.pdf", 15, .drawsACheckOrBoard, ["pdf"]),
+        .init("RelayBar/InterfaceCheck.swift:InterfaceCheck.LibraryNames.pdfWord", 15, .drawsACheckOrBoard, ["pdfWord"]),
+        .init("RelayBar/InterfaceCheck.swift:InterfaceCheck.writeLibrary", 15, .drawsACheckOrBoard, ["pdf", "writePDF"]),
+        .init("RelayBar/InterfaceCheck.swift:InterfaceCheck.writePDF", 15, .drawsACheckOrBoard, ["writePDF"]),
+        .init("RelayBar/InterfaceCheckDriver.swift:InterfaceCheckDriver.pdfRow", 15, .drawsACheckOrBoard, ["pdf", "pdfRow", "pdfWord"]),
+        .init("RelayBar/InterfaceCheckDriver.swift:InterfaceCheckDriver.run", 15, .drawsACheckOrBoard, ["pdfRow"]),
+        .init("RelayBar/ReaderRemoteHelper.swift:ReaderRemoteHelper.script", 13, .namesAnExtension, ["\"image\"", "\"text\"", "\"txt\"", "markdown", "video"]),
+        .init("RelayBar/RemoteFileBroker.swift:RemoteFileBroker.Session.preview", 14, .pairsCompanions, ["isMedia"]),
+        .init("RelayBar/RemoteFileBroker.swift:RemoteFileBroker.companionGroups", 14, .pairsCompanions, ["isMedia"]),
+        .init("RelayBar/SettingsView.swift:ReaderSettingsSection.body", 3, .readsASettingsRow, [""]),
+    ]
+
+    /// Where a kind's word in RelayBar's sources means something else, each place with its reason.
+    /// The sites that know a kind where the scan cannot see it (surveyor ids from `viewer-stage-plan.md` part 1), each
+    /// with the step that removes it and why the scan misses it. `PluginNameScan.stale` fails on a place no longer
+    /// declared, so the stage that removes a site deletes its entry here.
+    static let handKept: [PluginNameScan.HandKept] = [
+        .init("ReaderKit/Services/ReaderComposition.swift:ReaderComposition.playback", 9, .holdsPerKindState,
+              "M35: the player of the video kind, named for what it does"),
+        .init("ReaderKit/Services/ReaderComposition.swift:ReaderComposition.playbackRegistry", 9, .choosesAViewer,
+              "M8: the registry only the video plugin fills, named for what it does"),
+        .init("ReaderKit/Services/ReaderComposition.swift:ReaderComposition.tree", 5, .choosesAViewer,
+              "M10: the core playback, documents, search and originals nodes are built for particular kinds under service names"),
+        .init("ReaderKit/Services/ReaderComposition.swift:ReaderComposition.rendering", 5, .choosesAViewer,
+              "M11: decides the rendered or source view of the document kinds through a setting key, no kind word"),
+        .init("ReaderKit/Services/ReaderComposition.swift:ReaderComposition.mayRenderStructured", 5, .choosesAViewer,
+              "M11: decides which kinds have a rendered view, through `rendering`"),
+        .init("ReaderKit/Services/ReaderComposition.swift:ReaderComposition.showDocument", 5, .choosesAViewer,
+              "M13: opens the document viewer, named for the document kinds as a group"),
+        .init("ReaderKit/Services/ReaderComposition.swift:ReaderComposition.clearPlayback", 9, .holdsPerKindState,
+              "M13: stops the video kind's player"),
+        .init("ReaderKit/Services/ReaderComposition.swift:ReaderComposition.retireSelection", 5, .holdsPerKindState,
+              "M13: retires the document and video viewers by name of what they hold"),
+        .init("ReaderKit/Services/ReaderComposition.swift:ReaderComposition.documentRenderer", 5, .holdsPerKindState,
+              "M37: the document kinds' renderer, reached from the core"),
+        .init("ReaderKit/Services/ImageMetadataReader.swift:ImageMetadataReader.read", 4, .answersADetail,
+              "M17: the Type row reads the closed list through a value, `photo.format.rawValue`"),
+        .init("ReaderKit/Services/ImageMetadataReader.swift:ImageMetadataReader.rows", 4, .answersADetail,
+              "M17: the Type row reads the closed list through a value, `photo.format.rawValue`"),
+        .init("ReaderKit/Store/LibraryStore+Back.swift:LibraryStore.loadMetadata", 4, .answersADetail,
+              "M55: the Type row reads the closed list through a value, `photo.format.rawValue`"),
+        .init("ReaderViews/Views/FolderSidebar.swift:FileTree.Coordinator.outlineView", 4, .answersADetail,
+              "M55: the tree's spoken type reads the closed list through a value, `format.rawValue`"),
+        .init("ReaderViews/Views/SearchResultsList.swift:ResultCell.configure", 4, .answersADetail,
+              "M55: a result's spoken type reads the closed list through a value, `format.rawValue`"),
+        .init("ReaderKit/Services/RelayRemoteClient.swift:RelayRemoteClient.transfer", 13, .readsFromAHost,
+              "M23: the size limit of a host read is chosen per kind through `PreviewLimits`, no kind word"),
+        .init("ReaderKit/Search/DocumentTextSource.swift:ReaderDocumentText.source", 13, .filtersASearch,
+              "M29: indexes the document kinds' text, named for the group"),
+        .init("ReaderKit/Search/DocumentTextSource.swift:DocumentTextFeature", 13, .filtersASearch,
+              "M29: the node that indexes the document kinds' text, named for the group"),
+        .init("ReaderKit/Store/LibraryStore.swift:LibraryStore.showsDocumentInfo", 8, .drawsViewerChrome,
+              "M33: a store flag for the document kinds' info panel, named for the group"),
+        .init("ReaderKit/Services/ReaderMediaFeatures.swift:OriginalsFeature", 13, .readsFromAHost,
+              "M34: the originals node serves the kinds with companions, named for what it does"),
+        .init("ReaderKit/Store/LibraryStore.swift:LibraryStore.playback", 9, .holdsPerKindState,
+              "M35: the store's reach to the video kind's player"),
+        .init("ReaderKit/Store/LibraryStore.swift:LibraryStore.togglePlayback", 8, .drawsViewerChrome,
+              "M57: Play in the menus acts on the video kind"),
+        .init("ReaderViews/ReaderMenus.swift:ReaderMenus.performCommand", 8, .drawsViewerChrome,
+              "M57: the menu's Play command, named for what it does"),
+        .init("ReaderKit/Store/LibraryStore.swift:LibraryStore.revealFind", 8, .drawsViewerChrome,
+              "M37: Find in a document, named for what it does"),
+        .init("ReaderKit/Store/LibraryStore.swift:LibraryStore.documentRenderer", 5, .holdsPerKindState,
+              "M37: the store's reach to the document kinds' renderer"),
+        .init("ReaderKit/Store/LibraryStore.swift:LibraryStore.openDocumentLink", 14, .pairsCompanions,
+              "M37: follows a link between documents, named for the group"),
+        .init("ReaderKit/Store/LibraryStore.swift:LibraryStore.canDelete", 8, .decidesAnAction,
+              "M40: Delete is offered by the file, its kind decided upstream through the selection"),
+        .init("ReaderViews/Views/DocumentPreview.swift:DocumentPreview.show", 5, .isAViewersOwnCode,
+              "M54: the document viewer's own drawing, named for the group"),
+        .init("ReaderKit/Services/DocumentFocus.swift:DocumentFocus.ownsKeys", 8, .drawsViewerChrome,
+              "M56: the document viewer's claim on keys, named for the group"),
+        .init("RelayBar/RemoteFileBroker.swift:RemoteFileBroker.originalLimit", 13, .readsFromAHost,
+              "M59: the broker's per-kind limit through `PreviewLimits.original(named:)`, no kind word"),
+        .init("RelayBar/RemoteFileBroker.swift:RemoteFileBroker.Session.comments", 13, .readsFromAHost,
+              "M59: the broker reads comments only for the document kinds, named for the comments"),
+    ]
+
+    static let notKind: [String: String] = [
+        "ReaderKit/Comments/DocumentComments.swift:DocumentComments.copyAll:markdown": "comments written out as Markdown text",
+        "ReaderKit/Comments/DocumentComments.swift:DocumentComments.markdown:markdown": "comments written out as Markdown text",
+        "ReaderKit/Models/BuiltInKinds.swift:BuiltInKinds.extensions:imagesExtension": "the reader extensions the app mounts, listed where it lists its plugins",
+        "ReaderKit/Models/BuiltInKinds.swift:BuiltInKinds.extensions:moreImagesExtension": "the reader extensions the app mounts, listed where it lists its plugins",
+        "ReaderKit/Models/BuiltInKinds.swift:BuiltInKinds.extensions:pdfExtension": "the reader extensions the app mounts, listed where it lists its plugins",
+        "ReaderKit/Models/BuiltInKinds.swift:BuiltInKinds.extensions:videoExtension": "the reader extensions the app mounts, listed where it lists its plugins",
+        "ReaderKit/Models/BuiltInKinds.swift:BuiltInKinds.moreImages:moreImages": "the reader extensions the app mounts, listed where it lists its plugins",
+        "ReaderKit/Search/LibrarySearch.swift:FileListSearch.apply:.text": "a search hit's text match (`SearchHit.Match.text`)",
+        "ReaderKit/Search/LibrarySearch.swift:FileListSearch.prepare:.text": "a search hit's text match (`SearchHit.Match.text`)",
+        "ReaderKit/Search/LibrarySearch.swift:FileListSearch.textHit:.text": "a search hit's text match (`SearchHit.Match.text`)",
+        "ReaderKit/Search/QuickOpen.swift:LibraryStore.openQuickRow:.file": "Quick Open goes to a file, not a folder (`QuickOpen.Destination.file`)",
+        "ReaderKit/Search/QuickOpen.swift:LibraryStore.quickOpenRows:.file": "Quick Open goes to a file, not a folder (`QuickOpen.Destination.file`)",
+        "ReaderKit/Search/SearchModels.swift:SearchHit.isTextMatch:.text": "a search hit's text match (`SearchHit.Match.text`)",
+        "ReaderKit/Search/SearchText.swift:LibrarySearchAccess.hostCompanionText:.text": "a key path to a value's text (`\\.text`)",
+        "ReaderKit/Search/SearchText.swift:PhotoItem.searchFile:.file": "a search reads a file, not a companion (`SearchFile.Kind.file`)",
+        "ReaderKit/Services/ExactCopyExporter.swift:ExactCopyExporter:.file": "an export replaces a file (`ExactCopyExporter.Replacement.file`)",
+        "ReaderKit/Services/ExactCopyExporter.swift:ExportDestination.init:.file": "an export replaces a file (`ExactCopyExporter.Replacement.file`)",
+        "ReaderKit/Services/ImageMetadataReader.swift:ImageMetadataReader.read:.file": "a byte count written in the file style (`ByteCountFormatter.CountStyle.file`)",
+        "ReaderKit/Services/ImageMetadataReader.swift:ImageMetadataReader:.file": "a byte count written in the file style (`ByteCountFormatter.CountStyle.file`)",
+        "ReaderKit/Services/ReaderPlugins.swift:ReaderPlugins.mounted:.images": "the reader plugins RelayBar mounts, by their constants",
+        "ReaderKit/Services/ReaderPlugins.swift:ReaderPlugins.mounted:.pdf": "the reader plugins RelayBar mounts, by their constants",
+        "ReaderKit/Services/ReaderPlugins.swift:ReaderPlugins.mounted:.video": "the reader plugins RelayBar mounts, by their constants",
+        "ReaderKit/Services/ReaderPlugins.swift:ReaderPlugins.mounted:moreImageFormats": "the reader plugins RelayBar mounts, by their constants",
+        "ReaderKit/Services/RemoteReview.swift:RelayRemoteClient.searchLibrary:.text": "a search hit's text match (`SearchHit.Match.text`)",
+        "ReaderKit/Store/LibraryStore+Back.swift:LibraryStore.loadMetadata:.file": "a byte count written in the file style (`ByteCountFormatter.CountStyle.file`)",
+        "ReaderKit/Store/LibraryStore.swift:LibraryStore.searchMarks:.text": "a search hit's text match (`SearchHit.Match.text`)",
+        "ReaderKit/Store/LibraryStore.swift:LibraryStore.treeDetail:.file": "a byte count written in the file style (`ByteCountFormatter.CountStyle.file`)",
+        "ReaderViews/ReaderMenus.swift:ReaderMenus.editItems:\"c\"": "a key's letter",
+        "ReaderViews/ReaderMenus.swift:ReaderMenus.menus:\"File\"": "the File menu's title",
+        "ReaderViews/Views/FolderSidebar.swift:ChangedDot.init:.image": "the accessibility role of a picture",
+        "ReaderViews/Views/SearchResultsList.swift:ResultCell.applyColors:.text": "a search hit's text match (`SearchHit.Match.text`)",
+        "ReaderViews/Views/SearchResultsList.swift:ResultCell.configure:.text": "a search hit's text match (`SearchHit.Match.text`)",
+        "RelayBar/InterfaceCheck.swift:InterfaceCheck.writeLibrary:.png": "a picture written as PNG",
+        "RelayBar/InterfaceCheckDriver.swift:InterfaceCheckDriver.letterCodes:\"c\"": "a key's letter",
+        "RelayBar/InterfaceCheckDriver.swift:InterfaceCheckDriver.letterCodes:\"h\"": "a key's letter",
+        "RelayBar/InterfaceCheckDriver.swift:InterfaceCheckDriver.picture:.png": "a picture written as PNG",
+        "RelayBar/InterfaceCheckDriver.swift:InterfaceCheckDriver.pointRows:\"c\"": "a key's letter",
+        "RelayBar/InterfaceCheckDriver.swift:InterfaceCheckDriver.pointRows:\"h\"": "a key's letter",
+        "RelayBar/MainMenu.swift:RelayBarMainMenu.expectedTitles:\"File\"": "the File menu's title",
+        "RelayBar/MainMenu.swift:RelayBarMainMenu.init:\"h\"": "a key's letter",
+        "RelayBar/RemoteFile.swift:SFTPListingParser.directFileEntry:.file": "a host entry that is a file, not a folder (`RemoteFileEntry.Kind.file`)",
+        "RelayBar/RemoteFile.swift:SFTPListingParser.parse:.file": "a host entry that is a file, not a folder (`RemoteFileEntry.Kind.file`)",
+        "RelayBar/RemoteFileBroker.swift:RemoteFileBroker.Session.download:.file": "a host entry that is a file, not a folder (`RemoteFileEntry.Kind.file`)",
+        "RelayBar/RemoteFileBroker.swift:RemoteFileBroker.Session.fetch:.file": "a host entry that is a file, not a folder (`RemoteFileEntry.Kind.file`)",
+        "RelayBar/RemoteFileBroker.swift:RemoteFileBroker.sftpDelete:.file": "a host entry that is a file, not a folder (`RemoteFileEntry.Kind.file`)",
+        "RelayBar/RemoteFileBroker.swift:RemoteFileBroker.sftpStats:.file": "a host entry that is a file, not a folder (`RemoteFileEntry.Kind.file`)",
+        "RelayBar/RemoteFileBroker.swift:RemoteFileBroker.sftpUnchanged:.file": "a host entry that is a file, not a folder (`RemoteFileEntry.Kind.file`)",
+        "RelayBar/SFTPRemoteFileService.swift:SFTPRemoteFileService.delete:.file": "a host entry that is a file, not a folder (`RemoteFileEntry.Kind.file`)",
+        "RelayBar/SFTPRemoteFileService.swift:SFTPRemoteFileService.uploadWithProgress:.file": "a host entry that is a file, not a folder (`RemoteFileEntry.Kind.file`)",
     ]
 
     /// Every site RelayBar's plugins use, each with an environment that builds every node a plugin brings there: a
@@ -187,21 +403,38 @@ final class PluginNameScanTests: XCTestCase {
         }
         let hits = try PluginNameScan.hits(in: Self.sources, names: names)
             + PluginNameScan.hits(in: Self.packaging, names: names)
-        let all = Self.allowed.merging(Self.later) { a, _ in a }
+        PluginNameScan.dumpIfAsked(hits, scope: "mac")
+        let allowed = Self.allowed.merging(Self.notKind) { a, _ in a }
+        let all = allowed.merging(PluginNameScan.keys(of: Self.later)) { a, _ in a }
         let unexplained = PluginNameScan.unexplained(hits, allowed: all)
-        XCTAssertEqual(unexplained, [], "A plugin named outside its own declarations:\n" + unexplained.joined(separator: "\n"))
-        XCTAssertEqual(PluginNameScan.unused(all, hits: hits), [], "allowed but no longer named")
+        XCTAssertEqual(unexplained, [], "A plugin or a kind named outside its own declarations:\n" + unexplained.joined(separator: "\n"))
+        XCTAssertEqual(PluginNameScan.unused(allowed, hits: hits), [], "allowed but no longer named")
+        XCTAssertEqual(PluginNameScan.unused(Self.later, hits: hits, names: names), [], "listed for later but no longer found")
+        XCTAssertEqual(PluginNameScan.misfiled(Self.later), [], "an entry left to the PDF stage, or a word listed twice")
+        XCTAssertEqual(try PluginNameScan.stale(Self.handKept, in: Self.sources), [], "kept by hand but no longer declared")
 
-        // The shared sources, read with RelayBar's own plugins' names.
+        // The shared sources, read with RelayBar's own plugins' names and kinds.
         let shared = try PluginNameScan.hits(in: Self.shared, names: names)
+        PluginNameScan.dumpIfAsked(shared, scope: "shared-mac")
         let sharedAllowed = PluginNameScan.sharedAllowed.merging(Self.inShared) { a, _ in a }
-            .merging(PluginNameScan.sharedLater) { a, _ in a }
-        let unexplainedShared = PluginNameScan.unexplained(shared, allowed: sharedAllowed)
-        XCTAssertEqual(unexplainedShared, [], "A RelayBar plugin named in shared code:\n" + unexplainedShared.joined(separator: "\n"))
+            .merging(PluginNameScan.sharedNotKind) { a, _ in a }
+        let unexplainedShared = PluginNameScan.unexplained(
+            shared, allowed: sharedAllowed.merging(PluginNameScan.keys(of: PluginNameScan.sharedLater)) { a, _ in a })
+        XCTAssertEqual(unexplainedShared, [], "A RelayBar plugin or kind named in shared code:\n" + unexplainedShared.joined(separator: "\n"))
         XCTAssertEqual(PluginNameScan.unused(Self.inShared, hits: shared), [], "allowed but no longer named")
-        XCTAssertEqual(PluginNameScan.unused(PluginNameScan.sharedLater, hits: shared), [], "listed for later but no longer named")
-        XCTAssertEqual(all.keys.filter { key in Self.treeBuilders.contains { key.contains(":" + $0) } }, [],
-                       "a tree builder names no plugin")
+        XCTAssertEqual(PluginNameScan.unused(PluginNameScan.sharedNotKind, hits: shared).filter { PluginNameScan.canFind($0, names: names) },
+                       [], "allowed but no longer found")
+        XCTAssertEqual(PluginNameScan.unused(PluginNameScan.sharedLater, hits: shared, names: names), [],
+                       "listed for later but no longer found")
+
+        // The trees name no plugin: what a tree builder still names is a kind, listed for later.
+        let outlines = try PluginNameScan.swiftFiles(in: Self.sources).map { SwiftOutline(try String(contentsOf: $0, encoding: .utf8)) }
+        for builder in Self.treeBuilders {
+            XCTAssertTrue(outlines.contains { outline in outline.declarations.contains { $0.place == builder } },
+                          "\(builder) is a declaration the scan reads")
+        }
+        let inTrees = hits.filter { hit in Self.treeBuilders.contains { hit.place.contains(":" + $0 + ":") || hit.place.hasSuffix(":" + $0) } }
+        XCTAssertEqual(inTrees.filter { !$0.isKind }.map(\.description), [], "a tree builder names no plugin")
     }
 
     /// A plugin is constructed only in its own file, under a `Plugins` folder.
