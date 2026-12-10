@@ -2,7 +2,7 @@
 
 This is the short record. The kernel, store and Plugins-screen work that came before the join, with its rounds of review, is described by the system specs as it now stands; the long record of those rounds was removed from this file and remains in the history of this file up to commit `7760e407`.
 
-State on 2026-12-10: RelayBar build 47 is installed with viewers, PDF, file actions, search sources and comments as plugins. Its interface check has not run (the screen was locked), so nothing is proven on screen. Build 48, with the smaller kernel and layers, builds for the Mac and the mobile simulator and is not yet notarized or installed. The mobile app is not installed on a device. Production Swift is 9,396 lines above the task's start at `8e6d4d5`.
+State on 2026-12-10: RelayBar build 48 (`071d4190`) is installed with viewers, PDF, file actions, search sources and comments as plugins, the smaller kernel and layers, and the lighter tests. Signature, ticket, Gatekeeper and `--check-remote-files` (eight steps) passed and the owner's data was unchanged; all four packages' tests pass and parity has 0 rows to fix. Its interface check had not run when this was written, so nothing is proven on screen. The mobile app builds for the simulator and is not installed on a device. Production Swift is 9,396 lines above the task's start at `8e6d4d5`.
 
 ## The join
 
