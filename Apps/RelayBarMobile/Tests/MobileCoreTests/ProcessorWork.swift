@@ -19,6 +19,9 @@ struct ProcessorWork {
     return ProcessorWork(instructions: info.ri_instructions, time: duration(usage.ru_utime) + duration(usage.ru_stime))
   }
 
+  /// Whether this machine counts instructions at all; a virtual Mac reports none.
+  static var counted: Bool { now().instructions > 0 }
+
   static func - (later: ProcessorWork, earlier: ProcessorWork) -> ProcessorWork {
     ProcessorWork(instructions: later.instructions - earlier.instructions, time: later.time - earlier.time)
   }

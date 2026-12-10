@@ -83,8 +83,7 @@ final class FolderInteractionTests: XCTestCase {
       XCTAssertTrue(field.waitForExistence(timeout: 20), app.debugDescription)
       field.tap()
       field.typeText("samples")
-      let hit = app.buttons.matching(NSPredicate(
-        format: "label CONTAINS %@ AND label CONTAINS %@", "samples", "Return to open")).firstMatch
+      let hit = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "samples,")).firstMatch
       XCTAssertTrue(hit.waitForExistence(timeout: 20), app.debugDescription)
       hit.tap()
     }

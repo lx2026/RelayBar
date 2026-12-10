@@ -45,6 +45,8 @@ import XCTest
       let name = label + ", " + kind
       print("Mobile File Search images \(name): target \(limit) (\(budget) instructions), instructions"
         + " \(samples.map(\.instructions)), median \(median), processor time \(samples.map(\.time))")
+      // A virtual Mac, as GitHub's runners are, counts no instructions: there the answers above are the whole check.
+      guard ProcessorWork.counted else { return }
       XCTAssertGreaterThan(median, 0, "instructions are counted")
       XCTAssertLessThan(median, budget, "Instructions per query: \(samples.map(\.instructions))")
     }
