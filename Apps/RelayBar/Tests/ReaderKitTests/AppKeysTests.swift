@@ -13,7 +13,7 @@ import XCTest
 @MainActor
 final class AppKeysTests: XCTestCase {
   /// What RelayBar claims: the shared table, and its actions' own keys.
-  private var claimed: Set<String> { AppKeys.claims.union(LibraryActions.reader.flatMap { $0.claims }) }
+  private var claimed: Set<String> { AppKeys.claims.union(ReaderTestHost.plugins.declaredActions.flatMap { $0.claims }) }
 
   /// The keys the shared table holds are refused for a plugin, in RelayBar as in mobile, with the reason the Plugins
   /// screen shows: every probe of `KeyProbe` is accepted or refused as both apps' tests expect, so the two Plugins
@@ -29,7 +29,7 @@ final class AppKeysTests: XCTestCase {
                                   setEnabled: { _, _ in })
     let given = Set(store.previews.fileActions(remote: false).entries.map(\.id))
     for probe in KeyProbe.allCases {
-      if probe.reason == "is already given by" { XCTAssertTrue(probe.claimsAnAppKey, "\(probe): the shared table holds its key") }
+      if probe.reason == "is already given by" { XCTAssertTrue(probe.claimsAnAppKey(ReaderTestHost.plugins), "\(probe): the shared table holds its key") }
       let trouble = composer.trouble(of: probe.descriptor)
       if probe.refused {
         guard case .failed(let reason)? = trouble?.phase else { XCTFail("\(probe) is accepted"); continue }
@@ -42,19 +42,20 @@ final class AppKeysTests: XCTestCase {
     }
   }
 
-  /// RelayBar gives the keys both apps keep (`PluginKeys.reserved`), less what its actions hold, ahead of every plugin;
-  /// its File Actions claims exactly what its declaration in the shared package says, so mobile reserves them too; and
-  /// every action a mounted plugin gives claims only keys the table or a plugin RelayBar ships declares.
+  /// RelayBar gives the keys it keeps (`[Plugin].reservedKeys`), less what its actions hold, ahead of every plugin; each
+  /// plugin gives exactly the actions it declares; and every action a mounted plugin gives claims only keys the table
+  /// or a plugin RelayBar mounts declares.
   func testRelayBarGivesTheAppsKeysAndEveryPluginsKeysAreDeclared() async throws {
     let store = try await openLibrary(plugins: ReaderTestHost.plugins, files: ["plain.txt": Data("text".utf8)])
     await store.previews.runtime.settled()
     let entries = store.previews.fileActions(remote: false).entries
     let reservation = try XCTUnwrap(entries.first { $0.isReservation }, "the app gives its keys")
     let actions = entries.filter { !$0.isReservation }
-    XCTAssertEqual(reservation.claims, PluginKeys.reserved.subtracting(actions.flatMap { $0.claims }))
-    XCTAssertEqual(Set(LibraryActions.reader.flatMap(\.claims)), PluginKeys.relayBarFileActions.claims,
-                   "File Actions claims what its declaration says")
-    let declared = AppKeys.claims.union(PluginKeys.shippedClaims(by: .relayBar))
+    XCTAssertEqual(reservation.claims, ReaderTestHost.plugins.reservedKeys.subtracting(actions.flatMap { $0.claims }))
+    XCTAssertEqual(Set(actions.filter { $0.claims != [] }.map(\.id)),
+                   Set(ReaderTestHost.plugins.declaredActions.filter { $0.claims != [] }.map(\.id)),
+                   "each plugin gives the keyed actions it declares")
+    let declared = AppKeys.claims.union(ReaderTestHost.plugins.declaredActions.flatMap(\.claims))
     for action in actions + store.previews.fileActions(remote: true).entries.filter({ !$0.isReservation }) {
       let outside = action.claims.subtracting(declared)
       XCTAssertTrue(outside.isEmpty, "\(action.id) claims \(outside.sorted().prefix(2)), which no declaration holds")
@@ -233,14 +234,36 @@ final class AppKeysTests: XCTestCase {
       XCTAssertEqual(MacKeyedAction.runs, before + (enabled ? 1 : 0), "a disabled action does not run")
     }
     let more = FileActionPlacement.viewerMenu(order: 0, separatorBefore: false)
-    for action in LibraryActions.reader where action.shortcut != nil {
+    for action in ReaderTestHost.plugins.declaredActions where action.shortcut != nil {
       let drawn = AppSurfaces.relayBar.drawnShortcut(action, at: more)
       XCTAssertEqual(drawn == nil, action.shortcut?.reach == .appMenu, action.id)
       if action.placements.contains(where: \.isAppMenu) {
         XCTAssertNotNil(AppSurfaces.relayBar.drawnShortcut(action, at: .appMenu(.file, group: 0, order: 0)), action.id)
       }
     }
-    XCTAssertEqual(Set(LibraryActions.reader.filter { $0.shortcut?.reach == .appMenu }.map(\.id)), ["export", "add-comment", "full-screen"])
+    XCTAssertEqual(Set(ReaderTestHost.plugins.declaredActions.filter { $0.shortcut?.reach == .appMenu }.map(\.id)), ["export", "add-comment", "full-screen"])
+  }
+
+  /// A made-up action costs one file and one mount line: mounted beside the reader's plugins, it is in the Media menu
+  /// for the file on show, and its key equivalent runs it.
+  func testAMadeUpActionIsInTheMenuBarAndAnswersItsKey() async throws {
+    let store = try await openLibrary(plugins: ReaderTestHost.plugins + [MadeUpAction.plugin], files: ["plain.txt": Data("text".utf8)])
+    try await waitUntil(seconds: 10) {
+      store.photos.contains { $0.name == "plain.txt" }
+        && store.previews.fileActions(remote: false).entries.contains { $0.id == MadeUpAction.action.id }
+    }
+    store.showFile(try XCTUnwrap(store.photos.first { $0.name == "plain.txt" }))
+    let menus = ReaderMenus(store: store)
+    let media = try XCTUnwrap(menus.menus().compactMap(\.submenu).first { $0.title == "Media" })
+    media.delegate?.menuNeedsUpdate?(media)
+    let item = try XCTUnwrap(media.items.first { $0.title == "Made-Up Action" })
+    XCTAssertFalse(item.isHidden)
+    XCTAssertEqual(item.keyEquivalent, "k")
+    let window = QuietWindow(size: NSSize(width: 100, height: 100), styleMask: [.titled])
+    let before = MadeUpAction.runs
+    XCTAssertTrue(media.performKeyEquivalent(with: try Self.event(.character("k"), code: 40, modifiers: [.control, .option, .command],
+                                                                  window: window)))
+    XCTAssertEqual(MadeUpAction.runs, before + 1)
   }
 
   // MARK: Probing

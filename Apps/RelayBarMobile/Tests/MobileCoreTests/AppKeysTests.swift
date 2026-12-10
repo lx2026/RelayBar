@@ -48,7 +48,7 @@ import WebKit
                                 setEnabled: { _, _ in })
   let given = Set(core.runtime.contributions(ReaderKeys.FileActions.self, realm: profile.realm).entries.map(\.id))
   for probe in KeyProbe.allCases {
-    if probe.reason == "is already given by" { #expect(probe.claimsAnAppKey, "\(probe): the shared table holds its key") }
+    if probe.reason == "is already given by" { #expect(probe.claimsAnAppKey(MobileComposition.plugins), "\(probe): the shared table holds its key") }
     let trouble = composer.trouble(of: probe.descriptor)
     if probe.refused {
       guard case .failed(let reason)? = trouble?.phase else { Issue.record("\(probe) is accepted"); continue }
@@ -82,9 +82,11 @@ private struct ProbeFeature: Feature {
   let actions = entries.filter { !$0.isReservation }
   let reservation = try #require(entries.first { $0.isReservation }, "the app gives its keys")
   let claimed = Set(entries.flatMap(\.claims))
-  #expect(reservation.claims == PluginKeys.reserved.subtracting(actions.flatMap(\.claims)))
-  #expect(Set(MobileActions.reader.flatMap(\.claims)) == PluginKeys.mobileFileActions.claims, "File Actions claims what its declaration says")
-  let declared = AppKeys.claims.union(PluginKeys.shippedClaims(by: .mobile))
+  let plugins = MobileComposition.plugins
+  #expect(reservation.claims == plugins.reservedKeys.subtracting(actions.flatMap(\.claims)))
+  #expect(Set(actions.filter { $0.claims != [] }.map(\.id)) == Set(plugins.declaredActions.filter { $0.claims != [] && $0.id != "delete" }.map(\.id)),
+          "each plugin gives the keyed actions it declares; Delete with Undo gives Delete without its keys")
+  let declared = AppKeys.claims.union(plugins.declaredActions.flatMap(\.claims))
   for action in actions {
     #expect(action.claims.isSubset(of: declared), "\(action.id) claims a key no declaration holds")
   }
@@ -170,6 +172,24 @@ private struct ProbeFeature: Feature {
     let action = try #require(registry.actions.first { $0.id == id })
     #expect(AppSurfaces.mobile.drawnShortcut(action, at: .viewerMenu(order: 0, separatorBefore: false)) == nil)
   }
+  await core.runtime.shutdown()
+}
+
+/// A made-up action costs one file and one mount line: mounted beside the app's plugins, it is in the reader's More menu
+/// for the file on show, which takes and draws its shortcut on iPad, and the item runs it.
+@Test(.timeLimit(.minutes(1))) @MainActor func aMadeUpActionIsInTheMoreMenuAndTakesItsKey() async throws {
+  let directory = URL.temporaryDirectory.appending(path: UUID().uuidString)
+  defer { try? FileManager.default.removeItem(at: directory) }
+  let (core, profile) = try await composition(directory, plugins: [MadeUpAction.plugin])
+  let registry = FileActionRegistry(core.runtime.contributions(ReaderKeys.FileActions.self, realm: profile.realm).entries)
+  let reader = readerHost(core, profile, DemoHost.report)
+  let more = MobileActionHost.shown(registry, at: .viewerMenu(order: 0, separatorBefore: false), .shown, host: reader)
+  let item = try #require(more.first { $0.action.id == MadeUpAction.action.id })
+  #expect(item.action.title(item.context) == "Made-Up Action")
+  #expect(ReaderScreen.shortcut(item.action, item.context) == MadeUpAction.action.shortcut)
+  let before = MadeUpAction.runs
+  item.action.start(item.context)
+  #expect(MadeUpAction.runs == before + 1)
   await core.runtime.shutdown()
 }
 

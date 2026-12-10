@@ -1,4 +1,5 @@
 import Composition
+import ReaderCore
 import ReaderKit
 
 extension ReaderPlugins {
@@ -15,6 +16,20 @@ extension ReaderPlugins {
         .tablePreview,
         .promptSearch,
         .comments,
-        .fileActions,
+        SharedPlugins.open,
+        SharedPlugins.delete,
+        SharedPlugins.export,
+        SharedPlugins.find,
+        SharedPlugins.fileSteps,
+        SharedPlugins.comment,
+        .archive,
+        .pinAndNext,
+        .upload,
+        .downloadFolder,
+        .original,
+        .openInDefaultApp,
+        .revealInFinder,
+        .playOriginal,
+        .windowCommands,
     ]
 }

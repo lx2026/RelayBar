@@ -33,10 +33,8 @@ import Testing
   let found = try ActionNamingScan.namings(
     ids: registered, types: ["BuiltInActions", "LibraryActions", "MobileActions"],
     definitions: [
-      "Packages/AppComposition/Sources/ReaderCore/BuiltInActions.swift",
-      "Apps/RelayBarMobile/Sources/MobileCore/MobileActions.swift",
-      // Each app's File Actions' keys, declared with the actions they belong to, where both apps read them.
-      "Packages/AppComposition/Sources/ReaderCore/Plugins/FileActionsKeys.swift",
+      // The folders whose files define actions, each an action's plugin.
+      "Packages/AppComposition/Sources/ReaderCore/Actions/", "Apps/RelayBarMobile/Sources/MobileCore/Actions/",
     ],
     folders: ["Apps/RelayBarMobile/Sources", "Packages/AppComposition/Sources"],
     allowing: [

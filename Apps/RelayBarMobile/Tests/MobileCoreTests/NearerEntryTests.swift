@@ -29,8 +29,8 @@ private struct HostOpenFeature: Feature {
         FeatureNode("host-open") { HostOpenFeature() }
       }
     }
-    let app = FeatureNode("built-in-entries") { BuiltInEntries() }
-    try runtime.set(hostFirst ? [host, app] : [app, host])
+    let app = [SharedPlugins.open].place(.site(ReaderActionSite.self), enabled: { _ in true })
+    try runtime.set(hostFirst ? [host] + app : app + [host])
     await runtime.settled()
     guard case .failed(let reason) = runtime.status("host-test/host-open")?.phase else {
       Issue.record("the host's Open loaded beside the app's: \(String(describing: runtime.status("host-test/host-open")))")
@@ -38,7 +38,7 @@ private struct HostOpenFeature: Feature {
       continue
     }
     #expect(reason.contains(BuiltInActions.open.id) && reason.contains("enclosing"), "\(reason)")
-    #expect(runtime.status("built-in-entries")?.isActive == true)
+    #expect(runtime.status("actions.open")?.isActive == true)
     let seen = runtime.contributions(ReaderKeys.FileActions.self, realm: "host-test").entries
     #expect(seen.filter { $0.id == BuiltInActions.open.id }.count == 1)
     await runtime.shutdown()

@@ -4,36 +4,6 @@ import ReaderCore
 import RelayTransport
 
 
-/// Whether Log Follow offers to follow a file: a text file, as the catalog of the mounted reader plugins names text.
-package func canFollow(_ path: String, kinds: KindCatalog) -> Bool {
-  let ext = (path as NSString).pathExtension.lowercased()
-  return Format.text.descriptor(.all(kinds)).extensions.contains(ext)
-    || ["out", "err", "text", "md", "json", "csv", "tsv"].contains(ext)
-}
-/// Delete with Undo: the shared Delete action, which the screen asks about first and gives five seconds to undo. The
-/// removal checks that this feature still runs once the wait is over, so a plugin turned off in the meantime removes
-/// nothing. Its keys are at the window and the file list, places mobile does not have (`KeyPlace`): the app's keys
-/// (`FileActionContribution.appKeys`) hold them whether or not this plugin is on, so it gives Delete without them.
-struct DeleteFeature: Feature {
-  @Contribute(ReaderKeys.FileActions.self) var actions
-  @Need(Files.self) var files
-  func run(_ context: FeatureContext) async throws {
-    try actions.add(BuiltInActions.delete.withoutKeys().offered(by: context))
-  }
-}
-/// Log Follow: a page that follows a growing file, and Follow log in a text file's row menu.
-struct LogFeature: Feature {
-  /// The page it gives, which follows a growing file.
-  static let page = "log"
-  @Constant var kinds: KindCatalog
-  @Contribute(ReaderKeys.FileActions.self) var actions
-  @Contribute(Pages.self) var pages
-  func run(_ context: FeatureContext) async throws {
-    try pages.add(.init(id: Self.page) { view, path in view.log(path) })
-    try actions.add(MobileActions.follow(kinds: kinds).offered(by: context))
-  }
-}
-
 @MainActor package final class PendingRemoval: ObservableObject {
   package init() {}
   @Published package private(set) var submitted = false
