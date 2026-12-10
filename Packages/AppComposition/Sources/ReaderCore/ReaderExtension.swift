@@ -1,8 +1,8 @@
 import Composition
 import Foundation
 
-/// The kernel's contribution keys the reader's extensions give to while they run: tools on a page, file actions, search text sources, details sections and typing fields. A kind
-/// is not among them, nor is a viewer, nor are checks and gallery boards: those are static values of an extension (`ReaderExtension`),
+/// The kernel's contribution keys the reader's extensions give to while they run: tools on a page, file actions, search text sources and typing fields. A kind
+/// is not among them, nor is a viewer, nor are settings rows: those are static values of an extension (`ReaderExtension`),
 /// read before any feature loads, because a listing on any thread, Settings > Previews with the reader closed, the
 /// interface check and the gallery need them.
 public enum ReaderKeys {
@@ -24,10 +24,6 @@ public enum ReaderKeys {
         public typealias Entry = SearchTextSourceContribution
         public static let plainName = "search source"
         public static let inherits = false
-    }
-    public enum DetailsSections: ContributionKey {
-        public typealias Entry = DetailsSectionContribution
-        public static let plainName = "details section"
     }
     public enum TypingFields: ContributionKey {
         public typealias Entry = TypingFieldEntry
@@ -53,8 +49,8 @@ public enum ReaderPlace: Hashable, Sendable { case localRoot, remoteRealm, host(
 public enum ReaderSite: PluginSite { public typealias Environment = ReaderPlace }
 
 /// What a plugin adds to the reader before any of its nodes loads: its kinds, the extensions it adds to other kinds,
-/// its Settings > Previews rows, its checks and gallery boards. A part of a plugin (`Plugin.parts`), the same value in
-/// both apps; the viewers, tools, actions, sources and sections it gives come from its nodes at `ReaderSite`.
+/// and its Settings > Previews rows. A part of a plugin (`Plugin.parts`), the same value in
+/// both apps; the viewers, tools, actions and sources it gives come from its nodes at `ReaderSite`.
 public struct ReaderExtension: PluginPart, Identifiable {
     public let id: String
     public let settings: [PreviewSetting]
@@ -63,14 +59,10 @@ public struct ReaderExtension: PluginPart, Identifiable {
     public let viewers: [FileViewerDefinition]
     /// Extensions it adds to kinds other extensions declare, on while its plugin is on.
     public let additions: [KindAddition]
-    public let checks: [ReaderCheckContribution]
-    public let boards: [GalleryBoardContribution]
 
     public init(id: String, settings: [PreviewSetting] = [], kinds: [FileKindDefinition] = [],
-                viewers: [FileViewerDefinition] = [], additions: [KindAddition] = [],
-                checks: [ReaderCheckContribution] = [], boards: [GalleryBoardContribution] = []) {
+                viewers: [FileViewerDefinition] = [], additions: [KindAddition] = []) {
         self.id = id; self.settings = settings; self.kinds = kinds; self.viewers = viewers; self.additions = additions
-        self.checks = checks; self.boards = boards
     }
 
     /// Its kinds and kind additions as a plugin declares them where it is placed, each holding from the declaration

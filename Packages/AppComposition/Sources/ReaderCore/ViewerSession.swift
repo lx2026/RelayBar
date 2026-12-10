@@ -30,17 +30,6 @@ public struct ViewerFile: Hashable, Sendable, Identifiable {
     public var isOnHost: Bool { if case .host = place { true } else { false } }
 }
 
-/// How a viewer reaches bytes. Each app implements it once; every check on data from a host stays in that
-/// implementation, never in a viewer.
-public protocol ViewerFileAccess: Sendable {
-    /// The whole file, at most `limit` bytes counted as read, cancelled with the task.
-    func read(_ file: ViewerFile, limit: Int, keepsOfflineAtMost: Int?, progress: (@Sendable (Int64) -> Void)?) async throws -> Data
-    /// A local file for a player or an app that needs a path.
-    func localFile(_ file: ViewerFile, limit: Int, progress: (@Sendable (Int64) -> Void)?) async throws -> URL
-    /// The file as it is now.
-    func stat(_ file: ViewerFile) async throws -> ViewerFile
-}
-
 public struct OutlineEntry: Hashable, Sendable {
     public let title: String
     public let level: Int

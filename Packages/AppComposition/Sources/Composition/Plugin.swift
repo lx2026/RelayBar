@@ -248,11 +248,4 @@ extension FeatureGraph {
         return node ?? Node(id: needed, name: needed, parent: nil, container: realm, isContainer: false,
                             phase: .pending("Not mounted"), generation: 0, needs: [], offers: [], plugin: plugin.id)
     }
-
-    /// Whether a plugin's declared effect is working in `realm`: the plugin's nodes are mounted there, it declares the
-    /// effect there, and any node the effect needs is running.
-    public func isWorking(_ declaration: PluginDeclaration, of plugin: PluginDescriptor, in realm: String?) -> Bool {
-        placements.declarations(in: realm).inEffect(of: plugin).contains(declaration)
-            && blocking(declaration, of: plugin, in: realm) == nil
-    }
 }
