@@ -79,6 +79,7 @@ public extension PluginNameScan {
         "ImageMetadata": "the details of every file", "ImageMetadataReader": "reads the details of every file",
         "ImageDetails": "the details of every file", "ImageFileFacts": "the file facts every details rail shows",
         "ImageFileDetails": "the file facts every details rail shows",
+        "ImageRepository": "the thumbnail store every kind's tile reads, named for pictures",
         // The Markdown and page engines' own names: shared engines every page kind is drawn with (task item 7). Where
         // a page kind is chosen is found by `DocumentPageBuilder.Kind` and the questions that read it.
         "MarkdownRenderer": "the Markdown engine", "MarkdownRenderOptions": "the Markdown engine's options",
