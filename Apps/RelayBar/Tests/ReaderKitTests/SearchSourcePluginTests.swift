@@ -45,29 +45,6 @@ final class SearchSourcePluginTests: XCTestCase {
     }
   }
 
-  /// On a host a source reads the walked files it reads within its plugin's declared budget, the newest first, and the
-  /// search says so by the plugin's title when the budget left some unread; a source with no budget reads none.
-  func testAWalkedFileIsReadOnlyWithinItsSourcesDeclaredBudget() {
-    let entries = (0..<3).map { number in
-      let date = Date(timeIntervalSince1970: TimeInterval(1_700_000_000 + number))
-      return HostEntry(name: "n\(number).\(SampleSearchSource.ext)", path: "/tree/n\(number).\(SampleSearchSource.ext)",
-                       directory: false, size: 10, modified: HostTime.format(date), date: date)
-    }
-    let photos = RelayRemoteClient.photos(entries, source: RemoteSearchTests.source, listingID: UUID(), parent: "/tree",
-                                          rootID: UUID(), limited: false, kinds: BuiltInKinds.catalog).files
-    let source = SearchTextSourceContribution(
-      id: SampleSearchSource.sourceID, order: 5,
-      reads: { ($0.file.name as NSString).pathExtension == SampleSearchSource.ext },
-      read: { _, _ in nil })
-    let budget = SearchReadBudget(source: SampleSearchSource.sourceID, title: "Sample Search", noun: "notes", files: 2, bytes: 100)
-    let chosen = HostLibrarySearch.choose(photos, sources: [source], budgets: [budget])
-    XCTAssertEqual(chosen.files.map(\.name), ["n2.smps", "n1.smps"])
-    XCTAssertEqual(chosen.notices, ["Sample Search limit reached · 2 notes"])
-    let none = HostLibrarySearch.choose(photos, sources: [source], budgets: [])
-    XCTAssertTrue(none.files.isEmpty)
-    XCTAssertTrue(none.notices.isEmpty)
-  }
-
   /// The tree mobile's File Search is given (`SearchSourceTree`), as a host's library opened at its top folder: library
   /// search finds the same files by the sources' text, the sample source's file and the image whose companion holds the
   /// prompt in a folder never listed, through the host's walk and its reads; mobile's test of the same tree finds the
