@@ -90,13 +90,13 @@ enum HeadingTracking {
       var parent: MarkdownView
       var loaded: UUID?
       var restored = false
-      let handler: DocumentSchemeHandler
+      let handler: MobileCore.DocumentSchemeHandler
       var mainURL: URL { handler.scheme.mainURL }
       var nextCapture = ContinuousClock.now
       weak var web: WKWebView?
       init(_ parent: MarkdownView) {
         self.parent = parent
-        handler = DocumentSchemeHandler(
+        handler = MobileCore.DocumentSchemeHandler(
           path: parent.path, html: parent.pageHTML, files: parent.files)
       }
 
