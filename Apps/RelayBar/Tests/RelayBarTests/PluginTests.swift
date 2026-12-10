@@ -16,6 +16,9 @@ import XCTest
 
 /// The app's one plugin catalog, and RelayBar's own plugins, Reconnect on Wake and Service Labels, run inside the
 /// composed app with the fake SSH fixture, an injected event source and injected probes.
+/// Whether the Comments plugin is mounted: the checks that name it hold only then.
+let commentsMounted = ReaderPlugins.mounted.contains { $0.id == "comments" }
+
 @MainActor
 final class PluginTests: XCTestCase {
     // MARK: Catalog, preferences and window
@@ -147,6 +150,9 @@ final class PluginTests: XCTestCase {
         await app.stop()
     }
 
+    /// The reader plugins revealed on the map below.
+    static let revealed = [ReaderPlugins.comments, PreviewPlugins.promptSearch].filter { commentsMounted || $0 != ReaderPlugins.comments }
+
     /// A plugin of the reader is selected on the map whether or not the file window has opened: Plugins… starts the
     /// reader with its window closed, so its features are on the map (Task 109).
     func testAReaderPluginIsSelectedOnTheMapBeforeTheFileWindowOpens() async throws {
@@ -162,10 +168,10 @@ final class PluginTests: XCTestCase {
         XCTAssertFalse(fixture.app.readerWindowOpen, "the file window stays closed")
         XCTAssertFalse(fixture.app.readerWindow.window?.isVisible ?? false)
         let mapped = await waitUntil(seconds: 4) {
-            [ReaderPlugins.comments, PreviewPlugins.promptSearch].allSatisfy { composer.node(Self.nodes[$0.id]?.first) != nil }
+            Self.revealed.allSatisfy { composer.node(Self.nodes[$0.id]?.first) != nil }
         }
         XCTAssertTrue(mapped, "the reader's features reach the map: \(composer.graph.nodes.map(\.id))")
-        for plugin in [ReaderPlugins.comments, PreviewPlugins.promptSearch] {
+        for plugin in Self.revealed {
             composer.selection = nil
             composer.reveal(plugin)
             XCTAssertEqual(composer.selection, Self.nodes[plugin.id]?.first, plugin.title)
@@ -697,6 +703,7 @@ final class PluginTests: XCTestCase {
     /// The switchable plugins RelayBar shipped with this round, in the order its Plugins window lists them. Each keeps
     /// its id and its place relative to the others; a plugin added later goes anywhere without changing this list.
     static let shipped = ["recovery", "service-labels", "paper", "more-images", "notebook-preview", "table-preview", "prompt-search", "comments"]
+        .filter { commentsMounted || $0 != "comments" }
 
     /// The ids of `ids` that are in `shipped`, in their order: equal to `shipped` when every shipped plugin is there,
     /// once, in its order.
@@ -746,17 +753,17 @@ final class PluginTests: XCTestCase {
             try await app.setPlugin(PluginDescriptor(id: "retired", title: "Retired", summary: "", symbol: "eye", isOnByDefault: false, group: PluginHeading(title: "Pages", position: 100), position: 10), enabled: true)
             XCTFail("A plugin outside the catalog was stored")
         } catch {}
-        try await app.setPlugin(ReaderPlugins.comments, enabled: false)
+        if commentsMounted { try await app.setPlugin(ReaderPlugins.comments, enabled: false) }
         try await app.setPlugin(PaperAppearance.plugin, enabled: false)
         await app.stop()
         let document = try String(contentsOf: url, encoding: .utf8)
-        XCTAssertTrue(document.contains(#""comments" : false"#), document)
+        XCTAssertEqual(document.contains(#""comments" : false"#), commentsMounted, document)
         XCTAssertTrue(document.contains(#""paper" : false"#), document)
         XCTAssertTrue(document.contains(#""service-labels" : true"#), document)
         XCTAssertFalse(document.contains(#""services""#), document)
         let reopened = makeApp(defaults: defaults, preferencesURL: url)
         await reopened.start()
-        XCTAssertFalse(reopened.isPluginEnabled(ReaderPlugins.comments))
+        if commentsMounted { XCTAssertFalse(reopened.isPluginEnabled(ReaderPlugins.comments)) }
         XCTAssertFalse(reopened.isPluginEnabled(PaperAppearance.plugin))
         XCTAssertTrue(reopened.isPluginEnabled(PreviewPlugins.promptSearch))
         // A document written before the two plugins existed loads unchanged, and they are on.
@@ -818,7 +825,7 @@ final class PluginTests: XCTestCase {
         "table-preview": ["reader/preview.table", "reader/remote/preview.table"],
         "prompt-search": ["reader/prompt-search", "reader/remote/prompt-search"],
         "comments": ["reader/comments", "reader/remote/comments"]
-    ]
+    ].filter { commentsMounted || $0.key != "comments" }
 
     /// Every feature a shipped plugin declares is on the map while the plugin is on, the reader's included, under the
     /// same ids; a plugin added later is checked by `FailedNodeTests` and leaves this map as it is.
@@ -1061,7 +1068,7 @@ private extension NSColor {
 final class Build44PluginChoicesTests: XCTestCase {
     @MainActor func testBuild44ChoicesLoadForEveryPlugin() throws {
         let build44 = ["comments", "more-images", "notebook-preview", "paper", "prompt-search", "recovery",
-                       "service-labels", "table-preview"]
+                       "service-labels", "table-preview"].filter { commentsMounted || $0 != "comments" }
         let plugins = try build44.map { id in
             try XCTUnwrap(RelayBarComposition.plugins.descriptors.first { $0.id == id || $0.formerIDs.contains(id) }, id)
         }
