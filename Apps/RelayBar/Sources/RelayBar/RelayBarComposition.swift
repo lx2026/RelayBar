@@ -32,7 +32,8 @@ final class RelayBarEnvironment {
     let loginService: any LoginItemServicing
     let showsWindows: Bool
     let recoveryEvents: any RecoveryEvents
-    let recoveryDebounce: Duration
+    /// Waits out the debounce of wake and network events; two seconds outside tests.
+    let recoveryDebounce: @Sendable () async throws -> Void
     let serviceProbe: any ServiceProbing
     /// AppKit requests made on the reader's behalf and around quitting.
     let shell: AppShell
@@ -45,7 +46,7 @@ final class RelayBarEnvironment {
          makeFileService: (() -> any RemoteFileServing)? = nil,
          makeUpdates: @escaping @MainActor (TunnelStore) -> any UpdateServicing,
          loginService: any LoginItemServicing, showsWindows: Bool,
-         recoveryEvents: any RecoveryEvents, recoveryDebounce: Duration, serviceProbe: any ServiceProbing,
+         recoveryEvents: any RecoveryEvents, recoveryDebounce: @escaping @Sendable () async throws -> Void, serviceProbe: any ServiceProbing,
          shell: AppShell = .live, readerStorage: ReaderStorage = .inMemory, stopDeadline: Duration = .seconds(20)) {
         self.shell = shell; self.readerStorage = readerStorage; self.stopDeadline = stopDeadline
         self.defaults = defaults; self.catalog = catalog; self.makeTunnels = makeTunnels
@@ -230,7 +231,7 @@ final class RelayBarComposition: ObservableObject {
          loginService: any LoginItemServicing = MainAppLoginItemService(),
          browser: @escaping (URL) -> Void = { ScreenEffects.open($0) },
          recoveryEvents: any RecoveryEvents = SystemRecoveryEvents(),
-         recoveryDebounce: Duration = .seconds(2),
+         recoveryDebounce: @escaping @Sendable () async throws -> Void = { try await Task.sleep(for: .seconds(2)) },
          serviceProbe: any ServiceProbing = HTTPServiceProbe(),
          shell: AppShell = .live, readerStorage: ReaderStorage = .inMemory, stopDeadline: Duration = .seconds(20),
          additionalFeatures: [FeatureNode] = [], plugins: [Plugin] = RelayBarComposition.plugins) {

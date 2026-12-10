@@ -220,16 +220,21 @@ final class LibrarySearchEngineTests: XCTestCase {
 
   func testChangedFilesWidenTheResultWithoutRestartingTheWait() async throws {
     let harness = SearchHarness(files: [searchItem("one-match.md", rootID: rootID)], rootID: rootID)
-    harness.search.wait = .milliseconds(200)
-    let started = ContinuousClock.now
+    // The wait lasts until the test ends it; how many waits began is counted, not timed.
+    let wait = OSAllocatedUnfairLock(initialState: (began: 0, ended: false))
+    harness.search.sleep = { _ in
+      wait.withLock { $0.began += 1 }
+      while !wait.withLock({ $0.ended }) { try await Task.sleep(for: .milliseconds(5)) }
+    }
     harness.type("match")
-    try await Task.sleep(for: .milliseconds(100))
+    try await waitUntil { wait.withLock { $0.began } == 1 }
     // Files arriving while the search waits neither restart nor delay it.
     harness.files.append(searchItem("two-match.md", rootID: rootID))
     harness.search.filesChanged()
+    XCTAssertEqual(harness.search.state.phase, .waiting)
+    wait.withLock { $0.ended = true }
     try await waitUntil { harness.search.state.phase == .finished }
-    let began = try XCTUnwrap(harness.published.first { $0.state.phase == .searching }).at
-    XCTAssertLessThan(started.duration(to: began), .milliseconds(280), "The wait was started again")
+    XCTAssertEqual(wait.withLock { $0.began }, 1, "The wait was started again")
     XCTAssertEqual(Set(harness.names), ["one-match.md", "two-match.md"])
     // After it finished, more files widen it at once, without the wait, and keep what it had.
     harness.files.append(searchItem("three-match.md", rootID: rootID))
@@ -237,7 +242,7 @@ final class LibrarySearchEngineTests: XCTestCase {
     let widened = ContinuousClock.now
     harness.search.filesChanged()
     try await waitUntil { Set(harness.names) == ["two-match.md", "three-match.md"] }
-    XCTAssertLessThan(widened.duration(to: .now), .milliseconds(300))
+    XCTAssertEqual(wait.withLock { $0.began }, 1, "Widening does not wait")
     XCTAssertFalse(harness.published.contains { $0.state.phase == .waiting && $0.at > widened })
   }
 

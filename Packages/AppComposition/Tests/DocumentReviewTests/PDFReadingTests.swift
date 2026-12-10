@@ -216,17 +216,15 @@ final class PDFReadingTests: XCTestCase {
 
     // A page drawn and on screen ends the wait at once, as build 44's wait did. Off screen, a draw nobody sees does
     // not; the wait ends within one poll of the view being in a window again, so no path a person can see waits longer.
-    var start = ContinuousClock.now
-    let onScreen = await reading.waitUntilDrawn(first, timeout: .seconds(5)) { true }
+    // Counted, not timed: how often the wait asks whether the view is on screen.
+    var asked = 0
+    let onScreen = await reading.waitUntilDrawn(first, timeout: .seconds(5)) { asked += 1; return true }
     XCTAssertTrue(onScreen)
-    XCTAssertLessThan(ContinuousClock.now - start, .milliseconds(50))
-    var shown = false
-    Task { @MainActor in try? await Task.sleep(for: .milliseconds(100)); shown = true }
-    start = ContinuousClock.now
-    let back = await reading.waitUntilDrawn(first, timeout: .seconds(5)) { shown }
+    XCTAssertEqual(asked, 1, "a drawn page on screen ends the wait at the first look")
+    asked = 0
+    let back = await reading.waitUntilDrawn(first, timeout: .seconds(5)) { asked += 1; return asked >= 3 }
     XCTAssertTrue(back)
-    XCTAssertGreaterThanOrEqual(ContinuousClock.now - start, .milliseconds(100))
-    XCTAssertLessThan(ContinuousClock.now - start, .milliseconds(1_000), "it ends as soon as the view is shown")
+    XCTAssertEqual(asked, 3, "it ends at the first look after the view is shown")
   }
 
   func testALockedPDFIsNamedAndADamagedOneIsNot() throws {

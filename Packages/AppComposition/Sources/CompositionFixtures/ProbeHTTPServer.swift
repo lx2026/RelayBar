@@ -74,6 +74,14 @@ public final class ProbeHTTPServer: @unchecked Sendable {
         listener.cancel()
     }
 
+    /// Stops listening and returns once the listener has let its port go.
+    public func stopped() async {
+        await withCheckedContinuation { done in
+            listener.stateUpdateHandler = { if case .cancelled = $0 { done.resume() } }
+            listener.cancel()
+        }
+    }
+
     private static func respond(to request: String, in state: OSAllocatedUnfairLock<State>) -> Data {
         state.withLock { current in
             current.requests.append(request)

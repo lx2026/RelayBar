@@ -101,13 +101,13 @@ struct FailedFolderActions: View {
   }
 }
 
-/// "Reading folder…" while the folder on show is listed. Once that has lasted `cancelDelay` it offers Cancel,
+/// "Reading folder…" while the folder on show is listed. Once that has lasted `cancelWait` it offers Cancel,
 /// which goes back to the library shown before, or to the start page.
 struct ReadingFolderView: View {
   @ObservedObject var store: LibraryStore
   @EnvironmentObject private var searchState: LibrarySearchState
-  /// Tests shorten it.
-  static var cancelDelay: Duration = .seconds(5)
+  /// Five seconds; tests end it when they choose.
+  static var cancelWait: @Sendable () async throws -> Void = { try await Task.sleep(for: .seconds(5)) }
   @State private var offersCancel = false
   var body: some View {
     VStack(spacing: 14) {
@@ -125,7 +125,7 @@ struct ReadingFolderView: View {
     // Each folder read starts the wait again.
     .task(id: "\(store.activeRootID?.uuidString ?? "")|\(store.remoteSource?.id ?? "")|\(store.selectedFolderPath)") {
       offersCancel = false
-      try? await Task.sleep(for: Self.cancelDelay)
+      try? await Self.cancelWait()
       offersCancel = !Task.isCancelled
     }
   }

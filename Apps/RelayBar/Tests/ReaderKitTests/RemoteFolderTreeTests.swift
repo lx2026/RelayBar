@@ -110,10 +110,12 @@ final class RemoteFolderTreeTests: XCTestCase {
     XCTAssertEqual(failed.nodes["/photos/A"]?.error, "Permission denied")
   }
   @MainActor func testCancellationPreventsLateProgressAndClearsLoads() async throws {
-    let fixture = TreeFixture(delay: .milliseconds(40)), tree = index(fixture)
+    // The first listing lasts until it is cancelled, so the cancel lands while it is under way, however slow the run.
+    let fixture = TreeFixture(delay: .seconds(3_600)), tree = index(fixture)
     var publishes = 0
     let task = Task { try await RemoteSubfolderScan.run(index: tree, path: "/photos") { _ in publishes += 1 } }
-    try await Task.sleep(for: .milliseconds(10)); task.cancel()
+    try await waitUntil(failing: "the scan never asked for the folder") { await !fixture.paths.isEmpty }
+    task.cancel()
     do { try await task.value; XCTFail("Expected cancellation") } catch {}
     try await Task.sleep(for: .milliseconds(50))
     XCTAssertEqual(publishes, 0)

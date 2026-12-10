@@ -35,6 +35,8 @@ import RemoteHostContracts
   /// How long after the last change to the query a search starts. Tests shorten it.
   var wait: Duration = .milliseconds(200)
   var hostWait: Duration = .milliseconds(400)
+  /// Waits out `wait` or `hostWait`; tests end it when they choose.
+  var sleep: @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
   /// The shortest time between two results handed to the views, and between two widenings for changed files.
   var interval: Duration = .milliseconds(150)
   private(set) var provider: (any LibrarySearchProvider)?
@@ -65,10 +67,10 @@ import RemoteHostContracts
     next.query = text
     next.phase = .waiting
     state = next
-    let generation = generation, wait = remote ? hostWait : wait
+    let generation = generation, wait = remote ? hostWait : wait, sleep = sleep
     running = true
     task = Task { [weak self] in
-      try? await Task.sleep(for: wait)
+      try? await sleep(wait)
       guard !Task.isCancelled, let self, self.generation == generation else { return }
       await self.run(generation)
     }

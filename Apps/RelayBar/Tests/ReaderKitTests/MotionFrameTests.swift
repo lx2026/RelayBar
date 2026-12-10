@@ -118,9 +118,10 @@ final class MotionFrameTests: XCTestCase {
     try await Task.sleep(for: .milliseconds(60))
     store.showsFolderOutline = true
     host.layoutSubtreeIfNeeded()
-    try await Task.sleep(for: .milliseconds(Int(Motion.space * 1000) + 300))
-    host.layoutSubtreeIfNeeded()
-    XCTAssertFalse(split.isSubviewCollapsed(split.arrangedSubviews[0]), "the folders column comes back")
+    try await waitUntil(seconds: 10, failing: "the folders column comes back") {
+      host.layoutSubtreeIfNeeded()
+      return !split.isSubviewCollapsed(split.arrangedSubviews[0])
+    }
 
     store.showFile(try photo("First.md"))
     for _ in 0..<5 {

@@ -22,7 +22,7 @@ final class ReconnectOnWakePluginTests: XCTestCase {
             makeTunnels: { TunnelStore(defaults: defaults, persistsRetryLimit: false) },
             makeFileService: { IdleFileService() },
             makeUpdates: { _ in UnavailableUpdateService() }, loginService: LoginItemServiceSpy(status: .notRegistered),
-            recoveryEvents: events, recoveryDebounce: .milliseconds(50),
+            recoveryEvents: events, recoveryDebounce: { try await Task.sleep(for: .milliseconds(50)) },
             plugins: RelayBarComposition.plugins.failing(RelayPlugins.recovery, node: "recovery", reason: reason))
         addTeardownBlock { await app.stop() }
         await app.start()
