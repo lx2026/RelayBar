@@ -686,7 +686,7 @@ import RemoteHostContracts
                                         folder: entry.folder, time: entry.time))
         continue
       }
-      guard let index = sources.firstIndex(where: { $0.reads(entry.file) }) else { continue }
+      guard let index = sources.firstIndex(where: { $0.isAsked(entry.file) }) else { continue }
       let candidate = Candidate(entry: entry, missing: SearchMatching.missingWords(query, in: [name, path]), source: index)
       let source = sources[index]
       if let cached = cache.entry(entry.photo.id, stamp: source.stamp(entry.file), source: source.id) {
@@ -820,7 +820,7 @@ import RemoteHostContracts
     var bySource = [[(photo: PhotoItem, candidate: SearchReadPlan.Candidate, time: Double)]](repeating: [], count: sources.count)
     for photo in files where photo.archiveID == nil && photo.companionOwnerID == nil && !photo.name.hasPrefix(".") {
       let file = photo.searchFile(root: URL(fileURLWithPath: "/"))
-      guard let index = sources.firstIndex(where: { $0.reads(file) }), sources[index].givesText(file) else { continue }
+      guard let index = sources.firstIndex(where: { $0.isAsked(file) }), sources[index].givesText(file) else { continue }
       let time = ChangeTracking.modificationDate(of: photo)?.timeIntervalSince1970 ?? -.infinity
       bySource[index].append((photo, SearchReadPlan.Candidate(file, source: sources[index]), time))
     }

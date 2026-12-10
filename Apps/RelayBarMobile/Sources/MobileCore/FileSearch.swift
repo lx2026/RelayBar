@@ -562,7 +562,10 @@ package actor NameIndex {
 
   /// Each place's folders, with their files as the sources see them where already made.
   private func folders() -> [[(key: PathKey, names: [IndexedName], files: SearchFiles?)]] {
-    trees.values.map { tree in tree.folders.map { ($0.key, $0.value, searchFiles[$0.key]) } }
+    let asks = sources.map(\.asks)
+    return trees.values.map { tree in
+      tree.folders.map { ($0.key, $0.value, searchFiles[$0.key].flatMap { $0.asks == asks ? $0 : nil }) }
+    }
   }
 
   private struct Choice: Sendable {
@@ -598,13 +601,13 @@ package actor NameIndex {
     var seen = Set<PathKey>()
     for tree in folders {
       for folder in tree {
-        let files = folder.files ?? searchFiles(folder.key, folder.names, kinds: kinds, host: host)
+        let files = folder.files ?? searchFiles(folder.key, folder.names, kinds: kinds, host: host, asks: sources.map(\.asks))
         made[folder.key] = files
         for item in files.files {
           if overlapping { guard seen.insert(item.key).inserted else { continue } }
           let searched = item.file
           // A file the first source that reads it can give no text for is not read, and takes no part of a budget.
-          guard let index = sources.firstIndex(where: { $0.reads(searched) }), sources[index].givesText(searched) else {
+          guard let index = sources.firstIndex(where: { $0.isAsked(searched) }), sources[index].givesText(searched) else {
             continue
           }
           bySource[index].append((item.key, searched, SearchReadPlan.Candidate(searched, source: sources[index]),
@@ -643,6 +646,8 @@ package actor NameIndex {
   /// companions in the folder. Made once per change of the folder's list (`apply` drops it).
   private struct SearchFiles: Sendable {
     let names: [IndexedName]
+    /// The filters of the sources it was made for; made again once they change.
+    let asks: [SearchFileFilter]
     let files: [(key: PathKey, file: SearchFile, stamp: FileStamp, modified: UInt32)]
   }
   private var searchFiles: [PathKey: SearchFiles] = [:]
@@ -650,36 +655,53 @@ package actor NameIndex {
   /// Makes the files of every folder whose list changed, off the index, so queries are answered meanwhile; a pass then
   /// chooses from them at once.
   private func prepareSearchFiles() async {
+    let asks = sources.map(\.asks)
+    guard !asks.isEmpty else { return }
     var missing: [(PathKey, [IndexedName])] = []
     for tree in trees.values {
-      for (folder, names) in tree.folders where searchFiles[folder] == nil { missing.append((folder, names)) }
+      for (folder, names) in tree.folders where searchFiles[folder]?.asks != asks { missing.append((folder, names)) }
     }
     guard !missing.isEmpty else { return }
     let kinds = kinds, host = profileID.uuidString, work = missing
     let made = await Task.detached(priority: .utility) {
-      work.map { ($0.0, Self.searchFiles($0.0, $0.1, kinds: kinds, host: host)) }
+      work.map { ($0.0, Self.searchFiles($0.0, $0.1, kinds: kinds, host: host, asks: asks)) }
     }.value
-    // A folder listed again meanwhile is made again from its new list.
-    for (folder, files) in made where trees.values.contains(where: { $0.folders[folder] == files.names }) {
+    // A folder listed again meanwhile is made again from its new list, and every folder once the sources change.
+    for (folder, files) in made where sources.map(\.asks) == files.asks
+      && trees.values.contains(where: { $0.folders[folder] == files.names }) {
       searchFiles[folder] = files
     }
   }
 
-  private nonisolated static func searchFiles(_ folderKey: PathKey, _ names: [IndexedName], kinds: PlaceKinds, host: String)
-    -> SearchFiles {
+  private nonisolated static func searchFiles(
+    _ folderKey: PathKey, _ names: [IndexedName], kinds: PlaceKinds, host: String, asks: [SearchFileFilter]
+  ) -> SearchFiles {
     let media = kinds.mediaExtensions
     let folder = String(decoding: folderKey.bytes, as: UTF8.self)
     let prefix = folder.hasSuffix("/") ? folder : folder + "/"
     // Each extension once per name, and each extension's kind once per folder.
     let exts = names.map { $0.directory ? "" : SearchFile.lowercasedExtension($0.name) }
     var kindOf: [String: FileKindID] = [:]
+    func kind(_ entry: IndexedName, _ ext: String) -> FileKindID {
+      if let known = kindOf[ext] { return known }
+      let kind = kinds.facts(forName: entry.name).id
+      kindOf[ext] = kind
+      return kind
+    }
+    // Only a file some source can be asked about is made a search file.
+    let everyFile = asks.contains(.every)
+    var admitted: [String: Bool] = [:]
+    func isAsked(_ entry: IndexedName, _ ext: String) -> Bool {
+      if everyFile { return true }
+      if let known = admitted[ext] { return known }
+      let kind = kind(entry, ext)
+      let asked = asks.contains { $0.admits(fileExtension: ext, kind: kind) }
+      admitted[ext] = asked
+      return asked
+    }
     func viewerFile(_ entry: IndexedName, _ stamp: FileStamp, _ ext: String) -> (PathKey, ViewerFile) {
       let path = prefix + entry.name
-      let kind: FileKindID
-      if let known = kindOf[ext] { kind = known } else {
-        kind = kinds.facts(forName: entry.name).id
-        kindOf[ext] = kind
-      }
+      let kind = kind(entry, ext)
       return (path.pathKey, ViewerFile(
         id: path, name: entry.name, kind: kind, place: .host(source: host, path: path),
         size: Int64(clamping: stamp.size ?? 0), modified: stamp.modified.map { Date(timeIntervalSince1970: TimeInterval($0)) },
@@ -694,8 +716,8 @@ package actor NameIndex {
       for index in names.indices where !names[index].directory { byName[names[index].name.pathKey] = index }
     }
     var files: [(key: PathKey, file: SearchFile, stamp: FileStamp, modified: UInt32)] = []
-    files.reserveCapacity(names.count)
-    for (index, entry) in names.enumerated() where !entry.directory {
+    files.reserveCapacity(everyFile ? names.count : 0)
+    for (index, entry) in names.enumerated() where !entry.directory && isAsked(entry, exts[index]) {
       guard let stamp = entry.stamp, stamp.size != nil, let modified = stamp.modified else { continue }
       let (key, file) = viewerFile(entry, stamp, exts[index])
       let own = groups.isEmpty ? [] : groups[entry.name]?.compactMap { name in
@@ -707,7 +729,7 @@ package actor NameIndex {
                                 companions: own, fileExtension: exts[index])
       files.append((key, searched, stamp, modified))
     }
-    return SearchFiles(names: names, files: files)
+    return SearchFiles(names: names, asks: asks, files: files)
   }
 
   /// Set when the sources or the places' files were taken in and nothing has chosen since.

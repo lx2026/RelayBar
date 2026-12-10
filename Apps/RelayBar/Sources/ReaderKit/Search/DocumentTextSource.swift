@@ -11,6 +11,8 @@ enum ReaderDocumentText {
   static let extensions = SearchTextMatch.extensions
   /// The largest file whose text is searched.
   static let maximumBytes = Int64(PreviewLimits.companionBytes)
+  /// The files `reads` can accept: those of its extensions.
+  static let asks = SearchFileFilter.extensions(extensions)
 
   static func reads(_ file: SearchFile) -> Bool {
     !file.file.isOnHost && !file.isArchived && !file.isCompanion && file.file.size <= maximumBytes
@@ -21,7 +23,7 @@ enum ReaderDocumentText {
   /// UTF-8. A read throws when the file changed since it was listed or cannot be read.
   @MainActor static func source(_ work: ReaderFeatureWork) -> SearchTextSourceContribution {
     SearchTextSourceContribution(
-      id: "documents", order: 0, reads: { reads($0) },
+      id: "documents", order: 0, reads: { reads($0) }, asks: asks,
       read: { file, access in
         try await work.run(roots: []) { try await access.text(of: file.file).map { SearchTextResult(text: $0) } }
       },
@@ -53,6 +55,8 @@ enum ReaderPDFText {
   static let maximumBytes = Int64(PreviewLimits.pdf)
   static let maximumCharacters = PreviewLimits.companionBytes
   static let maximumPages = 2_000
+  /// The files `reads` can accept: PDFs.
+  static let asks = SearchFileFilter.kinds(["pdf"])
 
   static func reads(_ file: SearchFile) -> Bool {
     !file.file.isOnHost && !file.isArchived && !file.isCompanion && file.file.kind == "pdf"
@@ -77,7 +81,7 @@ enum ReaderPDFText {
       try text(try await access.bytes(of: file.file, limit: Int(maximumBytes)))
     }
     return SearchTextSourceContribution(
-      id: "pdf", order: 1, reads: { reads($0) },
+      id: "pdf", order: 1, reads: { reads($0) }, asks: asks,
       read: { file, access in try await work.run(roots: []) { try await read(file, access) } },
       batch: { access in { files in try await work.readSearchBatch(files) { try await read($0, access) } } })
   }

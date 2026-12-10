@@ -50,7 +50,8 @@ extension PromptText {
             return await localText(file, access)
         }
         return SearchTextSourceContribution(
-            id: sourceID, order: sourceOrder, reads: { Self.reads($0, kinds: kinds) }, stamp: { $0.groupStamp },
+            id: sourceID, order: sourceOrder, reads: { Self.reads($0, kinds: kinds) }, asks: asks(kinds),
+            stamp: { $0.groupStamp },
             read: { file, access in try await own { try await read(file, access) } },
             batch: reads.batch.map { batch -> @Sendable (any SearchTextAccess) -> SearchTextBatch in
                 { @Sendable access in { @Sendable files in try await batch(files) { file in try await read(file, access) } } }
@@ -109,12 +110,18 @@ extension PromptText {
             return try await own { host(await access.hostCompanionText(of: file)) }
         }
         return SearchTextSourceContribution(
-            id: sourceID, order: sourceOrder, reads: { reads($0, kinds: kinds) }, givesText: { givesHostText($0) },
+            id: sourceID, order: sourceOrder, reads: { reads($0, kinds: kinds) }, asks: asks(kinds),
+            givesText: { givesHostText($0) },
             stamp: { $0.groupStamp }, cost: { hostCost($0) }, fetches: { hostFetches($0) },
             read: read,
             batch: batch.map { batch -> @Sendable (any SearchTextAccess) -> SearchTextBatch in
                 { @Sendable access in { @Sendable files in try await batch(files) { file in try await read(file, access) } } }
             })
+    }
+
+    /// The kinds `reads` accepts: those that own companions, images and videos.
+    static func asks(_ kinds: KindCatalog) -> SearchFileFilter {
+        .kinds(Set(kinds.definitions.filter { $0.pairing == .media }.map(\.id)))
     }
 
     /// What Prompt Search may read on a host for search, per host: the companions of the 2,000 newest images that have

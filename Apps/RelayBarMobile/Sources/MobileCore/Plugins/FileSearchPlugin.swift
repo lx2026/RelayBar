@@ -56,7 +56,7 @@ enum MobileDocumentText {
     own: @escaping @Sendable (@escaping @Sendable () async throws -> SearchTextResult?) async throws -> SearchTextResult?
   ) -> SearchTextSourceContribution {
     SearchTextSourceContribution(
-      id: id, order: 0, reads: { reads($0) },
+      id: id, order: 0, reads: { reads($0) }, asks: .extensions(SearchTextMatch.extensions),
       read: { file, access in try await own { try await access.text(of: file.file).map { SearchTextResult(text: $0) } } })
   }
 }

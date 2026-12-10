@@ -32,6 +32,7 @@ struct SampleSearchSourceFeature: Feature {
         try sources.add(SearchTextSourceContribution(
             id: SampleSearchSource.sourceID, order: 5,
             reads: { ($0.file.name as NSString).pathExtension == SampleSearchSource.ext && !$0.isArchived },
+            asks: .extensions([SampleSearchSource.ext]),
             read: { file, access in
                 try await reads.run { try await access.text(of: file.file).map { SearchTextResult(text: $0) } }
             }), order: 5)
