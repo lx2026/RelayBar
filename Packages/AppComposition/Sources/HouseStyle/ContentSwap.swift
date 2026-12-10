@@ -25,10 +25,14 @@ import Foundation
     /// The content last made ready: the wanted content once `.shown`, the old content while `.holding`.
     @Published public private(set) var shown: ID?
     private let delay: TimeInterval
+    private let sleep: @Sendable (TimeInterval) async throws -> Void
     private var timer: Task<Void, Never>?
 
-    /// `delay` is how long the old content may stay before the spinner; tests shorten it.
-    public init(delay: TimeInterval = Motion.spinnerDelay) { self.delay = delay }
+    /// `delay` is how long the old content may stay before the spinner; `sleep` waits it out, and tests end it at will.
+    public init(delay: TimeInterval = Motion.spinnerDelay,
+                sleep: @escaping @Sendable (TimeInterval) async throws -> Void = { try await Task.sleep(for: .seconds($0)) }) {
+        self.delay = delay; self.sleep = sleep
+    }
 
     /// The viewer wants `id` on show. `ready` says it can be drawn at once, as for content already loaded.
     public func show(_ id: ID?, ready: Bool = false) {
@@ -41,9 +45,9 @@ import Foundation
         }
         // Nothing to keep on show: the viewer waits without a spinner, then shows the spinner, as with old content.
         phase = .holding
-        let delay = delay
+        let delay = delay, sleep = sleep
         timer = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(delay))
+            try? await sleep(delay)
             guard !Task.isCancelled, let self, phase == .holding else { return }
             phase = .waiting
         }

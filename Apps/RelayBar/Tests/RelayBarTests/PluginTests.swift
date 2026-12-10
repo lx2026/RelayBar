@@ -222,7 +222,8 @@ final class PluginTests: XCTestCase {
     func testTwoEventsInsideTheDebounceWindowMakeOneAttempt() async throws {
         let ssh = try makeFakeSSHFixture(overrides: ["RELAYBAR_FAKE_SSH_FAIL_MASTER": "1"])
         let events = ManualRecoveryEvents()
-        let app = try await startApp(ssh: ssh, events: events, debounce: .milliseconds(200))
+        let held = HeldWait()
+        let app = try await startApp(ssh: ssh, events: events, debounce: { try await held.wait() })
         let store = try XCTUnwrap(app.store)
         let profile = makeProfile(port: 43_311)
         store.add(profile)
@@ -231,10 +232,12 @@ final class PluginTests: XCTestCase {
         XCTAssertTrue(waiting)
 
         events.send()
-        try await Task.sleep(for: .milliseconds(50))
         events.send()
+        let restarted = await waitUntil(seconds: 4) { held.began == 2 && held.left == 1 }
+        XCTAssertTrue(restarted, "The second event cancels the first wait and starts its own")
         XCTAssertEqual(masterCount(ssh), 1, "Nothing runs before the debounce wait ends")
-        let advanced = await waitUntil(seconds: 4) { self.attempt(store.phase(for: profile)) == 2 }
+        held.end()
+        let advanced = await waitUntil(seconds: 4) { self.attempt(store.phase(for: profile)) == 2 && self.masterCount(ssh) == 2 }
         XCTAssertTrue(advanced)
         try await Task.sleep(for: .milliseconds(400))
         XCTAssertEqual(masterCount(ssh), 2)
@@ -275,7 +278,8 @@ final class PluginTests: XCTestCase {
     func testSwitchingThePluginOffEndsTheStreamCancelsThePendingWaitAndLaterEventsDoNothing() async throws {
         let ssh = try makeFakeSSHFixture(overrides: ["RELAYBAR_FAKE_SSH_FAIL_MASTER": "1"])
         let events = ManualRecoveryEvents()
-        let app = try await startApp(ssh: ssh, events: events, debounce: .milliseconds(200))
+        let held = HeldWait()
+        let app = try await startApp(ssh: ssh, events: events, debounce: { try await held.wait() })
         let store = try XCTUnwrap(app.store)
         let profile = makeProfile(port: 43_315)
         store.add(profile)
@@ -284,11 +288,18 @@ final class PluginTests: XCTestCase {
         XCTAssertTrue(waiting)
 
         events.send()
+        let pending = await waitUntil(seconds: 4) { held.began == 1 }
+        XCTAssertTrue(pending)
         try await app.setPlugin(RelayPlugins.recovery, enabled: false)
         XCTAssertNil(app.runtime.status("recovery"))
         XCTAssertEqual(events.ended, 1, "Unloading ended the stream, which removes the observers")
+        let cancelled = await waitUntil(seconds: 4) { held.left == 1 }
+        XCTAssertTrue(cancelled, "Unloading cancelled the pending wait")
         events.send()
+        // Any wait still pending, or begun from now on, ends at once.
+        held.end()
         try await Task.sleep(for: .milliseconds(400))
+        XCTAssertEqual(held.began, 1)
         XCTAssertEqual(attempt(store.phase(for: profile)), 1)
         XCTAssertEqual(masterCount(ssh), 1)
         XCTAssertEqual(events.started, 1)
@@ -524,8 +535,7 @@ final class PluginTests: XCTestCase {
     func testTheHTTPProbeReportsAClosedPortAsNotResponding() async throws {
         let server = try await ProbeHTTPServer()
         let port = server.port
-        server.stop()
-        try await Task.sleep(for: .milliseconds(50))
+        await server.stopped()
         let label = await HTTPServiceProbe().probe(URL(string: "http://127.0.0.1:\(port)/")!)
         XCTAssertEqual(label, ServiceLabel(name: nil, isResponding: false))
     }
@@ -900,7 +910,7 @@ final class PluginTests: XCTestCase {
 
     private func makeApp(defaults: UserDefaults, preferencesURL: URL? = nil,
                          makeTunnels: (@MainActor () -> TunnelStore)? = nil,
-                         events: any RecoveryEvents = ManualRecoveryEvents(), debounce: Duration = .milliseconds(50),
+                         events: any RecoveryEvents = ManualRecoveryEvents(), debounce: @escaping @Sendable () async throws -> Void = { try await Task.sleep(for: .milliseconds(50)) },
                          probe: any ServiceProbing = RecordingProbe(label: ServiceLabel(name: nil, isResponding: true)))
         -> RelayBarComposition {
         RelayBarComposition(defaults: defaults, preferencesURL: preferencesURL, showsWindows: false,
@@ -914,7 +924,7 @@ final class PluginTests: XCTestCase {
     /// A started app whose store runs the fake SSH fixture, with a 60-second backoff. The retry limit is
     /// imported into the preference document, which the composed app applies to the store.
     private func startApp(ssh: FakeSSHFixture, maxRetryAttempts: Int = 2, events: any RecoveryEvents = ManualRecoveryEvents(),
-                          debounce: Duration = .milliseconds(50),
+                          debounce: @escaping @Sendable () async throws -> Void = { try await Task.sleep(for: .milliseconds(50)) },
                           probe: any ServiceProbing = RecordingProbe(label: ServiceLabel(name: nil, isResponding: true)))
         async throws -> RelayBarComposition {
         ssh.defaults.set(maxRetryAttempts, forKey: "sshRetryLimit.v1")
@@ -963,6 +973,20 @@ final class PluginTests: XCTestCase {
 
 
 /// Hands Reconnect on Wake streams the test pushes into, and counts the streams that started and ended.
+/// A debounce wait that lasts until the test ends it or the wait is cancelled; it counts the waits begun and left.
+final class HeldWait: Sendable {
+    private struct State { var began = 0, left = 0, ended = false }
+    private let state = OSAllocatedUnfairLock(initialState: State())
+    var began: Int { state.withLock { $0.began } }
+    var left: Int { state.withLock { $0.left } }
+    func end() { state.withLock { $0.ended = true } }
+    func wait() async throws {
+        state.withLock { $0.began += 1 }
+        defer { state.withLock { $0.left += 1 } }
+        while !state.withLock({ $0.ended }) { try await Task.sleep(for: .milliseconds(5)) }
+    }
+}
+
 final class ManualRecoveryEvents: RecoveryEvents {
     private struct State {
         var streams: [AsyncStream<Void>.Continuation] = []

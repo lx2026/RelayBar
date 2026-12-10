@@ -1,5 +1,6 @@
 import Combine
 import HouseStyle
+import os
 import SwiftUI
 import XCTest
 
@@ -67,9 +68,10 @@ final class MotionTests: XCTestCase {
 
     // MARK: One file replacing another
 
-    // The waits below are a second long so that a sleep overrunning on a busy machine does not cross them.
+    // The spinner's wait is a `TestWait`, which ends only when the test says so: no real time decides these tests.
     func testAQuickLoadKeepsTheOldContentAndNeverShowsTheSpinner() async throws {
-        let swap = ContentSwap<String>(delay: 1)
+        let wait = TestWait()
+        let swap = ContentSwap<String>(delay: 0.3) { try await wait.sleep($0) }
         swap.show("a", ready: true)
         var phases: [ContentSwap<String>.Phase] = []
         let watch = swap.$phase.sink { phases.append($0) }
@@ -78,23 +80,27 @@ final class MotionTests: XCTestCase {
         XCTAssertEqual(swap.phase, .holding)
         XCTAssertEqual(swap.shown, "a", "the old content stays on show while the new one loads")
         XCTAssertTrue(swap.isHolding)
-        try await Task.sleep(for: .milliseconds(100))
+        try await until("the wait to begin") { wait.started == 1 }
         swap.ready("b")
         XCTAssertEqual(swap.phase, .shown)
         XCTAssertEqual(swap.shown, "b")
-        try await Task.sleep(for: .milliseconds(1100))
+        wait.end()
+        try await until("the wait to end") { wait.finished == 1 }
+        await Task.yield()
         XCTAssertFalse(phases.contains(.waiting), "a load quicker than the wait never shows the spinner")
         XCTAssertEqual(phases, [.shown, .holding, .shown])
     }
 
     func testASlowLoadShowsTheSpinnerAfterTheWait() async throws {
-        let swap = ContentSwap<String>(delay: 1)
+        let wait = TestWait()
+        let swap = ContentSwap<String>(delay: 0.3) { try await wait.sleep($0) }
         swap.show("a", ready: true)
         swap.show("b")
-        try await Task.sleep(for: .milliseconds(200))
+        try await until("the wait to begin") { wait.started == 1 }
         XCTAssertEqual(swap.phase, .holding, "no spinner before the wait")
-        try await Task.sleep(for: .milliseconds(1000))
-        XCTAssertEqual(swap.phase, .waiting, "the spinner after the wait")
+        XCTAssertEqual(wait.asked, [0.3])
+        wait.end()
+        try await until("the spinner after the wait") { swap.phase == .waiting }
         swap.ready("b")
         XCTAssertEqual(swap.phase, .shown)
         XCTAssertEqual(swap.shown, "b")
@@ -128,6 +134,21 @@ final class MotionTests: XCTestCase {
         swap.show("b", ready: true)
         XCTAssertEqual(swap.phase, .shown)
         XCTAssertEqual(swap.shown, "b")
+    }
+}
+
+/// A wait that lasts until the test ends it, or until the task waiting is cancelled.
+private final class TestWait: Sendable {
+    private struct State { var asked: [TimeInterval] = []; var finished = 0; var ended = false }
+    private let state = OSAllocatedUnfairLock(initialState: State())
+    var asked: [TimeInterval] { state.withLock { $0.asked } }
+    var started: Int { state.withLock { $0.asked.count } }
+    var finished: Int { state.withLock { $0.finished } }
+    func end() { state.withLock { $0.ended = true } }
+    func sleep(_ seconds: TimeInterval) async throws {
+        state.withLock { $0.asked.append(seconds) }
+        defer { state.withLock { $0.finished += 1 } }
+        while !state.withLock({ $0.ended }) { try await Task.sleep(for: .milliseconds(1)) }
     }
 }
 

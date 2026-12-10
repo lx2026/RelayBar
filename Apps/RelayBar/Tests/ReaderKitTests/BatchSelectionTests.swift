@@ -1,4 +1,5 @@
 import Foundation
+import os
 import SwiftData
 import XCTest
 @testable import ReaderKit
@@ -75,16 +76,20 @@ final class BatchSelectionTests: XCTestCase {
     defer { try? FileManager.default.removeItem(at: root) }
     let trash = root.appendingPathComponent("TestTrash")
     try FileManager.default.createDirectory(at: trash, withIntermediateDirectories: true)
+    // The first report holds the batch until it is cancelled, so the cancel lands after the first move, however slow.
+    let reported = OSAllocatedUnfairLock(initialState: false)
     let task = Task {
       await BatchTrash.move(photos, operation: { source in
         let destination = trash.appendingPathComponent(source.lastPathComponent)
         try FileManager.default.moveItem(at: source, to: destination)
         return destination
       }, progress: { count in
-        if count == 1 { try? await Task.sleep(for: .milliseconds(100)) }
+        guard count == 1 else { return }
+        reported.withLock { $0 = true }
+        while !Task.isCancelled { try? await Task.sleep(for: .milliseconds(5)) }
       })
     }
-    try await Task.sleep(for: .milliseconds(20))
+    try await waitUntil(failing: "the first move was never reported") { reported.withLock { $0 } }
     task.cancel()
     let result = await task.value
     XCTAssertGreaterThan(result.successes.count, 0)

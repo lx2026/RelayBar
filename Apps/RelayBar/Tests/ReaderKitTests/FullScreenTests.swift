@@ -66,7 +66,7 @@ final class FullScreenTests: XCTestCase {
     placement.onFullScreenChange = { reports.append($0) }
     placement.attach(to: window)
     defer { placement.detach() }
-    await settle()
+    try await waitUntil(failing: "the first report never came") { !reports.isEmpty }
     XCTAssertEqual(reports, [false])
     NotificationCenter.default.post(name: NSWindow.didExitFullScreenNotification, object: window)
     await settle()
@@ -88,8 +88,7 @@ final class FullScreenTests: XCTestCase {
 
     store.focusEntryTimeout = 0.05
     store.beginFocusMode(watching: window)
-    try await Task.sleep(for: .milliseconds(250))
-    XCTAssertFalse(store.isFocusMode, "A window that never became full screen does not keep the viewer")
+    try await waitUntil(failing: "A window that never became full screen does not keep the viewer") { !store.isFocusMode }
 
     store.focusEntryTimeout = 0.05
     store.beginFocusMode(watching: window)

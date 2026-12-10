@@ -323,9 +323,7 @@ final class CommentsPageTests: XCTestCase {
     XCTAssertEqual(cleared, true)
     lit = try await highlights()
     XCTAssertEqual(lit, [0, 1])
-    try await Task.sleep(for: .milliseconds(1_500))
-    lit = try await highlights()
-    XCTAssertEqual(lit, [1, 0])
+    try await waitUntil(seconds: 10, failing: "the new mark never settled") { try await highlights() == [1, 0] }
     markedText = try await marked()
     XCTAssertEqual(markedText, sentence)
     let saved = try XCTUnwrap((try saved(root, "notes/report.md")["comments"] as? [[String: Any]])?.first)
@@ -475,9 +473,7 @@ final class CommentsPageTests: XCTestCase {
     XCTAssertFalse(session.comments.isEnabled)
     XCTAssertFalse(session.comments.isAvailable)
     XCTAssertTrue(session.comments.entries.isEmpty)
-    try await Task.sleep(for: .milliseconds(200))
-    let cleared = try await marks(session)
-    XCTAssertEqual(cleared, 0)
+    try await waitUntil(seconds: 10, failing: "the marks stayed on the page") { try await marks(session) == 0 }
     XCTAssertEqual(try Data(contentsOf: url), bytes)
     try await session.composition.setPlugin(ReaderPlugins.comments, enabled: true)
     session.comments.featureChanged()

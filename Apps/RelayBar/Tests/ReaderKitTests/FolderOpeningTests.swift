@@ -1,6 +1,7 @@
 import AppKit
 import RemoteHostContracts
 import OSLog
+import os
 import SwiftData
 import SwiftUI
 import XCTest
@@ -623,9 +624,11 @@ final class FolderOpeningTests: XCTestCase {
     }
     let opening = Task { await store.openRemote(HostSource(id: String(repeating: "d", count: 64), name: "Slow"), path: "/slow") }
     try await listings.waitFor("/slow")
-    let previous = ReadingFolderView.cancelDelay
-    ReadingFolderView.cancelDelay = .milliseconds(200)
-    defer { ReadingFolderView.cancelDelay = previous }
+    // The wait for Cancel lasts until the test ends it, so no timing decides what is drawn first.
+    let lasted = OSAllocatedUnfairLock(initialState: false)
+    let previous = ReadingFolderView.cancelWait
+    ReadingFolderView.cancelWait = { while !lasted.withLock({ $0 }) { try await Task.sleep(for: .milliseconds(5)) } }
+    defer { ReadingFolderView.cancelWait = previous }
     let host = NSHostingView(rootView: ReadingFolderView(store: store).observingParts(of: store).frame(width: 400, height: 300))
     let window = QuietWindow(size: NSSize(width: 400, height: 300))
     window.contentView = host
@@ -649,6 +652,7 @@ final class FolderOpeningTests: XCTestCase {
     }
     try await Task.sleep(for: .milliseconds(50))
     XCTAssertFalse(try cancelShown(), "No Cancel at first")
+    lasted.withLock { $0 = true }
     try await waitFor("Cancel") { (try? cancelShown()) == true }
     await listings.release("/slow")
     await opening.value
@@ -726,9 +730,9 @@ final class FolderOpeningTests: XCTestCase {
     await walked.shutdown()
 
     // A listing that does not come back: "Reading folder…" with Cancel.
-    let previous = ReadingFolderView.cancelDelay
-    ReadingFolderView.cancelDelay = .zero
-    defer { ReadingFolderView.cancelDelay = previous }
+    let previous = ReadingFolderView.cancelWait
+    ReadingFolderView.cancelWait = {}
+    defer { ReadingFolderView.cancelWait = previous }
     let listings = self.gate("The listing did not start")
     let reading = remoteStore { _, path in
       await listings.wait(path)

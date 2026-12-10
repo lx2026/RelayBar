@@ -11,7 +11,7 @@ enum PluginTestEnvironment {
             defaults: defaults, catalog: RemoteServerCatalog(defaults: defaults, sshConfigURL: URL(fileURLWithPath: "/nonexistent")),
             makeTunnels: { TunnelStore(defaults: defaults, persistsRetryLimit: false) },
             makeUpdates: { _ in UnavailableUpdateService() }, loginService: LoginItemServiceSpy(status: .notRegistered),
-            showsWindows: false, recoveryEvents: NoEvents(), recoveryDebounce: .milliseconds(50),
+            showsWindows: false, recoveryEvents: NoEvents(), recoveryDebounce: { try await Task.sleep(for: .milliseconds(50)) },
             serviceProbe: NoProbe())
     }
 }
