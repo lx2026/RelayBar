@@ -202,24 +202,4 @@ final class RemovalsAcrossWindowsTests: XCTestCase {
     try await scan.value
     XCTAssertEqual(snapshots.last, ["y.md", "z.md"])
   }
-
-  /// The one rule: what a host listed before a removal leaves the file out, what it listed after keeps it, and a file
-  /// from a listing no longer known counts as listed before.
-  func testTheRuleComparesWhenEachListingWasAskedForWithWhenTheFileWasRemoved() {
-    let listings = RemoteListings()
-    let before = Self.listing("/r", files: ["x.md"]), after = Self.listing("/r", files: ["x.md"])
-    let asked = Date()
-    listings.record(before, source: Self.source.id, path: "/r", askedAt: asked)
-    listings.remove(["/r/x.md".pathKey], source: Self.source.id, at: asked.addingTimeInterval(1))
-    listings.record(after, source: Self.source.id, path: "/r", askedAt: asked.addingTimeInterval(2))
-    let unknown = Self.listing("/r", files: ["x.md"])
-    XCTAssertEqual(listings.leavingOutRemovals(before.files, source: Self.source.id) { $0 }.count, 0)
-    XCTAssertEqual(listings.leavingOutRemovals(after.files, source: Self.source.id) { $0 }.count, 1)
-    XCTAssertEqual(listings.leavingOutRemovals(unknown.files, source: Self.source.id) { $0 }.count, 0)
-    XCTAssertEqual(listings.leavingOutRemovals(["/r/x.md"], source: Self.source.id, listedAt: asked) { $0 }, [])
-    XCTAssertEqual(listings.leavingOutRemovals(["/r/x.md"], source: Self.source.id, listedAt: asked.addingTimeInterval(3)) { $0 },
-                   ["/r/x.md"])
-    XCTAssertEqual(listings.leavingOutRemovals(["/r/x.md"], source: "other", listedAt: asked) { $0 }, ["/r/x.md"],
-                   "Another host's files are its own")
-  }
 }

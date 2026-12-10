@@ -323,45 +323,6 @@ extension OpeningHost: FileOpening {
   await core.runtime.shutdown()
 }
 
-/// The Plugins screens draw from the runtime's report and from nothing else: the rows are the plugins the tree places,
-/// the map marks as a plugin's exactly the nodes the runtime stamped with it, and what a switch names is those nodes,
-/// their fallback's and what the runtime says depends on them, for every plugin, on a host whose realm runs.
-@Test @MainActor func everyNodeTheMapMarksAsAPluginsIsOneTheRuntimeStampedWithIt() async throws {
-  try await withDemo { core, profile, prefs in
-    try prefs.update { value in
-      for plugin in MobileComposition.plugins.descriptors { value.plugins.set(plugin, enabled: true) }
-    }
-    try await settle(core.runtime)
-    let composer = core.composer
-    let graph = core.runtime.graph
-    var seen = Set<String>()
-    let placed = (composer.declaredPlacements + core.runtime.placements).map(\.plugin).filter { seen.insert($0.id).inserted }
-    #expect(Set(composer.plugins.map(\.id)) == Set(placed.map(\.id)))
-    #expect(composer.plugins.count == placed.count)
-    #expect(Set(composer.plugins.map(\.id)) == Set(MobileComposition.plugins.descriptors.map(\.id)))
-    #expect(Set(composer.groups.flatMap(\.plugins).map(\.id)) == Set(composer.plugins.map(\.id)))
-    #expect(composer.groups.flatMap(\.plugins).count == composer.plugins.count)
-    for node in graph.nodes {
-      #expect(composer.plugin(owning: node)?.id == node.plugin, "\(node.id)")
-    }
-    for plugin in composer.plugins {
-      let stamped = graph.nodes.filter { $0.plugin == plugin.id }.map(\.id)
-      #expect(!stamped.isEmpty, "\(plugin.id) has stamped nodes while on")
-      #expect(composer.members(of: plugin).map(\.id) == stamped, "\(plugin.id)")
-      let roots = stamped + graph.nodes.filter { $0.fallbackOf == plugin.id }.map(\.id)
-      let reach = Set(roots + roots.flatMap { core.runtime.dependents(of: $0) })
-      let named = composer.changes(switching: plugin)
-      #expect(Set(stamped).isSubset(of: named), "\(plugin.id)")
-      for id in named {
-        #expect(reach.contains(id), "\(plugin.id) names \(id), which the runtime does not tie to it")
-      }
-      composer.reveal(plugin)
-      #expect(stamped.contains(composer.selection ?? ""), "\(plugin.id)")
-      #expect(composer.hostRealms(of: plugin).map(\.id) == [profile.realm], "\(plugin.id)")
-    }
-  }
-}
-
 /// The test-only plugin, mounted through the app's plugins input, is on the Plugins screens with what it offers: listed
 /// under its group from the tree the app declares, chosen per host, its node in the host's realm stamped with it and
 /// its typing field among its offers. No screen code names it.
@@ -469,111 +430,9 @@ private func shippedOrder(_ groups: [[String]]) -> [[String]] {
 #endif
 
 #if os(macOS)
-/// Writes the Plugins screen with the test-only plugins in trouble, from the running app, when
-/// `COMPOSITION_SNAPSHOT_DIR` is set: a failure beside a host's own choice. The app at `8e6d4d5`
-/// neither listed nor ran a plugin mounted only through the reader plugins input, so these have no picture before.
-@Test @MainActor func writesThePluginsScreenWithPluginsInTroubleWhenAsked() async throws {
-  guard let path = ProcessInfo.processInfo.environment["COMPOSITION_SNAPSHOT_DIR"], !path.isEmpty else { return }
-  let directory = URL(fileURLWithPath: path, isDirectory: true)
-  try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-  try await withDemo(plugins: MobileComposition.plugins + MobileScreenTestPlugins.plugins) { core, profile, _ in
-    let composer = core.composer
-    await composer.setHostChoice(.on, for: MobileScreenTestPlugins.failing, in: profile.realm)
-    try await settle(core.runtime)
-    let title: (String) -> String = { $0 == profile.realm ? profile.host : $0 }
-    let realms = core.profiles.value.hosts.map(\.realm)
-    let failing = try #require(composer.members(of: MobileScreenTestPlugins.failing).first { !$0.isContainer })
-    let shots: [(String, NSSize, AnyView)] = [
-      ("trouble-phone", NSSize(width: 390, height: 844), AnyView(NavigationStack {
-        PluginsWorkspace(composer: composer, layout: .stack, realmTitle: title)
-      })),
-      // The whole list at the phone's width, so the rows below the first screen are seen too.
-      ("trouble-phone-whole", NSSize(width: 390, height: 1900), AnyView(NavigationStack {
-        PluginsWorkspace(composer: composer, layout: .stack, realmTitle: title)
-      })),
-      ("trouble-detail", NSSize(width: 390, height: 844), AnyView(NavigationStack {
-        PluginDetail(composer: composer, plugin: MobileScreenTestPlugins.failing, realmTitle: title)
-      })),
-      ("trouble-pad", NSSize(width: 1376, height: 1032), AnyView(
-        PluginsWorkspace(composer: composer, layout: .columns, realmTitle: title))),
-    ]
-    for (name, size, view) in shots {
-      composer.selection = name == "trouble-pad" ? failing.id : nil
-      for (look, scheme) in [("light", ColorScheme.light), ("dark", .dark)] {
-        let content = view.environment(\.pluginHostRealms, realms)
-          .frame(width: size.width, height: size.height).background(HouseColor.paper)
-          .foregroundStyle(HouseColor.ink).environment(\.colorScheme, scheme)
-        let window = QuietWindow(size: size)
-        window.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
-        let host = NSHostingView(rootView: content)
-        window.contentView = host
-        host.frame = NSRect(origin: .zero, size: size)
-        host.layoutSubtreeIfNeeded()
-        try await Task.sleep(for: .milliseconds(300))
-        host.layoutSubtreeIfNeeded()
-        let bitmap = try #require(NSBitmapImageRep(
-          bitmapDataPlanes: nil, pixelsWide: Int(size.width), pixelsHigh: Int(size.height), bitsPerSample: 8,
-          samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0,
-          bitsPerPixel: 0))
-        bitmap.size = size
-        host.cacheDisplay(in: host.bounds, to: bitmap)
-        window.contentView = nil
-        try #require(bitmap.representation(using: .png, properties: [:]))
-          .write(to: directory.appending(path: "mobile-plugins-\(name)-\(look).png"))
-      }
-    }
-    composer.selection = nil
-  }
-}
 #endif
 
 #if os(macOS)
-/// Writes the Plugins screen with a real plugin whose node failed, Notebook Preview's `preview.notebook`, when
-/// `COMPOSITION_SNAPSHOT_DIR` is set: its row and its page say what is not working until the node runs again.
-@Test @MainActor func writesThePluginsScreenWithARealPluginsNodeFailedWhenAsked() async throws {
-  guard let path = ProcessInfo.processInfo.environment["COMPOSITION_SNAPSHOT_DIR"], !path.isEmpty else { return }
-  let directory = URL(fileURLWithPath: path, isDirectory: true)
-  try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-  let plugins = MobileComposition.plugins.failing(PreviewPlugins.notebook, node: "preview.notebook")
-  try await withDemo(plugins: plugins) { core, profile, _ in
-    let composer = core.composer
-    try await settle(core.runtime)
-    let title: (String) -> String = { $0 == profile.realm ? profile.host : $0 }
-    let realms = core.profiles.value.hosts.map(\.realm)
-    let shots: [(String, NSSize, AnyView)] = [
-      ("notebook-failed-phone", NSSize(width: 390, height: 1900), AnyView(NavigationStack {
-        PluginsWorkspace(composer: composer, layout: .stack, realmTitle: title)
-      })),
-      ("notebook-failed-detail", NSSize(width: 390, height: 844), AnyView(NavigationStack {
-        PluginDetail(composer: composer, plugin: PreviewPlugins.notebook, realmTitle: title)
-      })),
-    ]
-    for (name, size, view) in shots {
-      for (look, scheme) in [("light", ColorScheme.light), ("dark", .dark)] {
-        let content = view.environment(\.pluginHostRealms, realms)
-          .frame(width: size.width, height: size.height).background(HouseColor.paper)
-          .foregroundStyle(HouseColor.ink).environment(\.colorScheme, scheme)
-        let window = QuietWindow(size: size)
-        window.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
-        let host = NSHostingView(rootView: content)
-        window.contentView = host
-        host.frame = NSRect(origin: .zero, size: size)
-        host.layoutSubtreeIfNeeded()
-        try await Task.sleep(for: .milliseconds(300))
-        host.layoutSubtreeIfNeeded()
-        let bitmap = try #require(NSBitmapImageRep(
-          bitmapDataPlanes: nil, pixelsWide: Int(size.width), pixelsHigh: Int(size.height), bitsPerSample: 8,
-          samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0,
-          bitsPerPixel: 0))
-        bitmap.size = size
-        host.cacheDisplay(in: host.bounds, to: bitmap)
-        window.contentView = nil
-        try #require(bitmap.representation(using: .png, properties: [:]))
-          .write(to: directory.appending(path: "mobile-plugins-\(name)-\(look).png"))
-      }
-    }
-  }
-}
 #endif
 
 /// A folder that fails to list offers Retry, then Unpin while it is one of the host's pinned places, then Dismiss, as

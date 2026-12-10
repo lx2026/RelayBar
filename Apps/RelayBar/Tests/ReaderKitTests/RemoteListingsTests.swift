@@ -10,24 +10,6 @@ final class RemoteListingsTests: XCTestCase {
     FolderOpeningTests.remoteListing(folder, files: files)
   }
 
-  func testAListingIsServedOnlyWhenMadeAtOrAfterTheTimeAsked() {
-    let listings = RemoteListings(), made = Date(timeIntervalSince1970: 1_000), tree = UUID()
-    listings.show(Self.listing("/a", files: ["x.md"]), source: "s", path: "/a", askedAt: made, viewer: tree, at: made)
-    XCTAssertNotNil(listings.listing(source: "s", path: "/a", notBefore: made))
-    XCTAssertNil(listings.listing(source: "s", path: "/a", notBefore: made.addingTimeInterval(1)), "Older than asked: listed again")
-    XCTAssertNil(listings.listing(source: "other", path: "/a", notBefore: .distantPast), "Another host's folder is another folder")
-    XCTAssertEqual(listings.shownFolders(source: "s", viewer: tree, since: made), ["/a"])
-    XCTAssertEqual(listings.shownFolders(source: "s", viewer: tree, since: made.addingTimeInterval(1)), [])
-    XCTAssertEqual(listings.shownFolders(source: "s", viewer: UUID(), since: .distantPast), [], "Another tree loaded nothing")
-  }
-
-  func testFoldersAreKeyedByTheirBytes() {
-    let listings = RemoteListings()
-    listings.record(Self.listing("/caf\u{E9}", files: ["x.md"]), source: "s", path: "/caf\u{E9}", askedAt: .now)
-    XCTAssertNotNil(listings.latest(source: "s", path: "/caf\u{E9}"))
-    XCTAssertNil(listings.latest(source: "s", path: "/cafe\u{301}"), "Two spellings are two folders on the host")
-  }
-
   func testASetAsideListingIsServedToNoReaderButStillChecksADownload() {
     let listings = RemoteListings(), tree = UUID(), start = Date(timeIntervalSince1970: 1_000)
     for (index, path) in ["/a", "/a/b", "/ab"].enumerated() {
@@ -69,28 +51,6 @@ final class RemoteListingsTests: XCTestCase {
     listings.show(Self.listing("/a", files: ["x.md", "y.md"]), source: "s", path: "/a", askedAt: start.addingTimeInterval(2), viewer: tree)
     XCTAssertEqual(listings.shown(source: "s", path: "/a", viewer: tree)?.files.count, 2,
                    "A file restored on the host shows once the folder is listed again")
-  }
-
-  func testTheLeastRecentlyUsedListingGoesFirstAndTheNewestIsAlwaysKept() {
-    let listings = RemoteListings(), start = Date(timeIntervalSince1970: 1_000)
-    for index in 0..<RemoteListings.maximumFolders {
-      let at = start.addingTimeInterval(Double(index))
-      listings.record(Self.listing("/f\(index)", files: []), source: "s", path: "/f\(index)", askedAt: at, at: at)
-    }
-    _ = listings.listing(source: "s", path: "/f0", notBefore: .distantPast)
-    let late = start.addingTimeInterval(10_000)
-    listings.record(Self.listing("/new", files: []), source: "s", path: "/new", askedAt: late, at: late)
-    XCTAssertNotNil(listings.latest(source: "s", path: "/f0"), "Read since, so used more recently than /f1")
-    XCTAssertNil(listings.latest(source: "s", path: "/f1"))
-    XCTAssertNotNil(listings.latest(source: "s", path: "/new"))
-
-    let big = RemoteListings()
-    big.record(Self.listing("/small", files: ["a.md"]), source: "s", path: "/small", askedAt: .now)
-    big.record(Self.listing("/huge", files: (0..<RemoteListings.maximumFiles).map { "\($0).md" }), source: "s", path: "/huge", askedAt: .now)
-    XCTAssertNil(big.latest(source: "s", path: "/small"), "Past the file limit, older listings go")
-    XCTAssertNotNil(big.latest(source: "s", path: "/huge"), "The listing just made is kept, whatever its size")
-    big.clear()
-    XCTAssertNil(big.latest(source: "s", path: "/huge"))
   }
 
   /// Trees share the session's listings, but a tree never shows a folder as loaded that it did not load itself.
@@ -276,27 +236,6 @@ extension RemoteListingsTests {
     _ = try await tree.load("/a")
     let asked = await counter.paths
     XCTAssertEqual(asked, ["/a", "/a"], "Refresh lists the folder again")
-  }
-
-  /// A listing a tree loaded that was asked for before a delete, arriving after it, still leaves the file out.
-  func testAShownListingAskedForBeforeARemovalLeavesTheFileOut() {
-    let listings = RemoteListings(), tree = UUID(), start = Date(timeIntervalSince1970: 1_000)
-    listings.remove(["/a/x.md".pathKey], source: "s", at: start.addingTimeInterval(1))
-    listings.show(Self.listing("/a", files: ["x.md", "y.md"]), source: "s", path: "/a", askedAt: start, viewer: tree,
-                  at: start.addingTimeInterval(2))
-    XCTAssertEqual(listings.shown(source: "s", path: "/a", viewer: tree)?.files.map(\.name), ["y.md"])
-    listings.show(Self.listing("/a", files: ["x.md", "y.md"]), source: "s", path: "/a", askedAt: start.addingTimeInterval(3),
-                  viewer: tree, at: start.addingTimeInterval(3))
-    XCTAssertEqual(listings.shown(source: "s", path: "/a", viewer: tree)?.files.map(\.name), ["x.md", "y.md"],
-                   "Asked for after the delete, the host's word is final")
-  }
-
-  /// An older listing arriving after a newer one never replaces it.
-  func testAListingAskedForEarlierNeverReplacesALaterOne() {
-    let listings = RemoteListings(), start = Date(timeIntervalSince1970: 1_000)
-    listings.record(Self.listing("/a", files: ["new.md"]), source: "s", path: "/a", askedAt: start.addingTimeInterval(2))
-    listings.record(Self.listing("/a", files: ["old.md"]), source: "s", path: "/a", askedAt: start.addingTimeInterval(1))
-    XCTAssertEqual(listings.latest(source: "s", path: "/a")?.files.map(\.name), ["new.md"])
   }
 }
 

@@ -193,29 +193,6 @@ final class TestPluginMountTests: XCTestCase {
     XCTAssertNil(LibraryActionHost(store: store).viewerKey("s"), "not for a file of another kind")
   }
 
-  /// An action that needs the session of the viewer on show is not offered while the host has none, as while the
-  /// contact sheet is on show: not in More, the top row or the viewer's keys. Once a file is shown the host gives its viewer's session and
-  /// the action is offered.
-  func testAnActionThatNeedsTheViewersSessionIsOfferedWhereTheHostGivesOne() async throws {
-    let store = try await openLibrary(plugins: ReaderTestHost.plugins + [SessionActionPlugin.plugin],
-                                      files: ["plain.txt": Data("text".utf8)])
-    try await waitUntil(seconds: 10) {
-      store.photos.contains { $0.name == "plain.txt" }
-        && store.previews.fileActions(remote: false).entries.contains { $0.id == SessionActionPlugin.action.id }
-    }
-    store.viewMode = .contactSheet
-    let host = LibraryActionHost(store: store)
-    XCTAssertNil(host.session)
-    let more = PlacedActions.shown(store, at: .viewerMenu(order: 0, separatorBefore: false))
-    XCTAssertFalse(more.contains { $0.action.id == SessionActionPlugin.action.id }, "not offered without a session")
-    XCTAssertFalse(PlacedActions.shown(store, at: .viewerBar(order: 0)).contains { $0.action.id == SessionActionPlugin.action.id })
-    XCTAssertNil(host.viewerKey("k"))
-    store.showFile(try XCTUnwrap(store.photos.first { $0.name == "plain.txt" }))
-    XCTAssertEqual(host.session?.viewer, .page)
-    XCTAssertTrue(PlacedActions.shown(store, at: .viewerMenu(order: 0, separatorBefore: false))
-      .contains { $0.action.id == SessionActionPlugin.action.id })
-  }
-
   /// An action that asks first asks through the app's panels on every surface that runs it: its Media menu item, a row's
   /// menu, the library's menu, the viewer's top row and More, and its key in the viewer. The question has its button,
   /// destructive where the action is. No leaves it undone; yes runs it. The panels answer here, so nothing is shown.

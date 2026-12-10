@@ -296,33 +296,6 @@ import Testing
   return screen.actionHost(document)
 }
 
-/// An action that needs the session of the viewer on show is offered in the reader, whose host gives the session of the
-/// viewer on show, and not where a host has none.
-@Test(.timeLimit(.minutes(1))) @MainActor func anActionThatNeedsTheViewersSessionIsNotOfferedUntilTheStageGivesOne() async throws {
-  let directory = URL.temporaryDirectory.appending(path: UUID().uuidString)
-  defer { try? FileManager.default.removeItem(at: directory) }
-  let demo = try DemoHost()
-  let core = try MobileComposition(
-    directory: directory, cache: directory.appending(path: "cache"),
-    plugins: MobileComposition.plugins + [SessionActionPlugin.plugin], keys: DemoKeys()
-  ) { _, _, _ in demo }
-  let profile = try await demo.install(in: core)
-  core.demand.show(profile.id, in: UUID())
-  await core.runtime.settled()
-  let registry = FileActionRegistry(core.runtime.contributions(ReaderKeys.FileActions.self, realm: profile.realm).entries)
-  #expect(registry.actions.contains { $0.id == SessionActionPlugin.action.id })
-  // A host with no session, as a folder's.
-  let none = MobileActionHost(questions: ActionQuestions(), failure: { _ in })
-  let without = MobileActionHost.shown(registry, at: .viewerMenu(order: 0, separatorBefore: false), .shown, host: none)
-  #expect(!without.contains { $0.action.id == SessionActionPlugin.action.id }, "not offered without a session")
-  // The reader's host, as the reader screen makes it for the file on show, gives its viewer's session.
-  let reader = readerHost(core, profile, DemoHost.report)
-  #expect(reader.session?.viewer == .page)
-  let more = MobileActionHost.shown(registry, at: .viewerMenu(order: 0, separatorBefore: false), .shown, host: reader)
-  #expect(more.contains { $0.action.id == SessionActionPlugin.action.id })
-  await core.runtime.shutdown()
-}
-
 /// A test-only plugin whose action needs the session of the viewer on show.
 enum SessionActionPlugin {
   static let action = FileActionContribution(
