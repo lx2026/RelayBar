@@ -398,12 +398,6 @@ public struct FileActionContribution: Identifiable, Sendable {
         return enabled(context)
     }
 
-    /// The needs not met for `context`, by name: what an action that is not offered is waiting for.
-    @MainActor public func unmetNeeds(_ context: FileActionContext) -> [String] {
-        let context = bind(context)
-        return needs.filter { !$0.isMet(context) }.map(\.name)
-    }
-
     /// The same action without its keys.
     public func withoutKeys() -> Self {
         var copy = self
@@ -596,28 +590,6 @@ public struct ActionConfirmation: Hashable, Sendable {
         }
         public var isFolder: Bool { if case .folder = self { true } else { false } }
         public var file: ViewerFile? { if case .file(let file) = self { file } else { nil } }
-    }
-}
-
-/// The viewer sessions of one kind of viewer that are open, typed: the viewer's feature registers each session it
-/// makes, and an action that the same plugin contributes reads the one on show without a cast.
-@MainActor public final class ViewerSessions<Session: ViewerSession> {
-    private var open: [ObjectIdentifier: Session] = [:]
-    public init() {}
-    /// Registers `session` for as long as `context`'s feature runs.
-    public func add(_ session: Session, in context: FeatureContext) throws {
-        let key = ObjectIdentifier(session)
-        open[key] = session
-        do {
-            try context.effect("viewer session", cancel: { [weak self] in self?.open[key] = nil }) { [weak self] in
-                self?.open[key] = nil
-            }
-        } catch { open[key] = nil; throw error }
-    }
-    /// The session the host has on show, if it is one of these.
-    public func shown(in host: any FileActionHost) -> Session? {
-        guard let shown = host.session else { return nil }
-        return open[ObjectIdentifier(shown)]
     }
 }
 

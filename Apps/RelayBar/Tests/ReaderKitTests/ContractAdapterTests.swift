@@ -211,17 +211,7 @@ final class ContractAdapterTests: XCTestCase {
       guard await context.confirm(ActionConfirmation(title: "Replace exported files?", confirm: "Replace")) else { return }
       exported += 1
     })
-    // Rotate: reaches the sample viewer's own session, typed, through the plugin's list of its sessions.
-    let sessions = ViewerSessions<SampleSession>()
-    let rotate = FileActionContribution(id: "rotate", placements: [.key(.viewer)], keys: [ActionKey("r", at: .viewer)],
-                                        title: { _ in "Rotate" }, isEnabled: { sessions.shown(in: $0.host) != nil },
-                                        perform: { context in sessions.shown(in: context.host)?.rotated += 90 })
     let host = Actions()
-    let session = SampleSession()
-    let runtime = FeatureRuntime()
-    try runtime.set([FeatureNode("sample-viewer") { SampleViewerFeature(sessions: sessions, session: session) }])
-    await runtime.settled()
-    host.session = session
 
     func context(_ action: FileActionContribution) -> FileActionContext {
       FileActionContext(scope: .shown, placement: action.placements[0], host: host)
@@ -239,20 +229,6 @@ final class ContractAdapterTests: XCTestCase {
     try await export.run(context(export))
     XCTAssertEqual(exported, 1)
     XCTAssertEqual(host.asked.map(\.title), ["Remove this saved host?", "Remove this saved host?", "Replace exported files?"])
-    XCTAssertTrue(rotate.isEnabled(context(rotate)))
-    try await rotate.run(context(rotate))
-    XCTAssertEqual(session.rotated, 90)
-    try runtime.set([])
-    await runtime.settled()
-    XCTAssertFalse(rotate.isEnabled(context(rotate)), "the session leaves the list when the feature that made it unloads")
-    _ = await runtime.shutdown()
-  }
-
-  /// The sample viewer's feature: each session it makes joins its plugin's list for as long as the feature runs.
-  private struct SampleViewerFeature: Feature {
-    @Constant var sessions: ViewerSessions<SampleSession>
-    @Constant var session: SampleSession
-    func run(_ context: FeatureContext) async throws { try sessions.add(session, in: context) }
-    static func == (a: Self, b: Self) -> Bool { a.session === b.session }
   }
 }
+

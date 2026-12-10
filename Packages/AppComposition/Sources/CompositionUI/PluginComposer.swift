@@ -222,11 +222,6 @@ public final class PluginComposer: ObservableObject {
         (graph.placements + declaredPlacements).filter { $0.plugin.id == plugin.id }
     }
 
-    /// Whether the plugin has a place in the tree, so that it has something to show on the map.
-    public func isOnMap(_ plugin: PluginDescriptor) -> Bool {
-        !placements(of: plugin).isEmpty
-    }
-
     /// Whether the plugin can be chosen for each host: the app keeps host choices and the tree places the plugin
     /// inside a host's realm.
     public func isChosenPerHost(_ plugin: PluginDescriptor) -> Bool {

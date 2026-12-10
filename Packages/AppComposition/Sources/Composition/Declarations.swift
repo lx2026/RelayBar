@@ -109,16 +109,6 @@ public struct PlaceDeclarations: Equatable, Sendable {
         inForce.filter { $0.plugin.id == plugin.id }.flatMap(\.declarations)
     }
 
-    /// The plugins whose declarations under `key` count here, in tree order: who is in effect for a capability.
-    public func plugins<K: DeclarationKey>(declaring key: K.Type) -> [PluginDescriptor] {
-        inForce.filter { $0.declarations.contains { $0.isDeclared(under: key) } }.map(\.plugin)
-    }
-
-    /// The plugins whose declarations under the same key as `declaration` count here, in tree order.
-    public func plugins(declaringKeyOf declaration: PluginDeclaration) -> [PluginDescriptor] {
-        inForce.filter { $0.declarations.contains { $0.key == declaration.key } }.map(\.plugin)
-    }
-
     /// Every value of `key` that a plugin placed here declares, mounted or not: what this place could have.
     public func placed<K: DeclarationKey>(_ key: K.Type) -> [K.Value] {
         placements.flatMap { $0.declarations.compactMap { $0.value(K.self) } }

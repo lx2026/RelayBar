@@ -92,12 +92,6 @@ enum SampleCapabilityPlugin {
   #expect(place.declares(MobileDeclarations.PinsWebsites.self), "PinsWebsites: pinned websites keep their pictures")
   #expect(place.declaring(MobileDeclarations.ReachesOtherMachines.self, true)?.id == SampleCapabilityPlugin.descriptor.id)
 
-  // The report the Plugins screens draw from names the sample plugin as the one in effect, for each capability.
-  let live = core.runtime.declarations(in: profile.realm)
-  for capability in SampleCapabilityPlugin.everyCapability {
-    let declaring = live.plugins(declaringKeyOf: capability).map(\.id)
-    #expect(declaring == [SampleCapabilityPlugin.descriptor.id], "\(capability.name): \(declaring)")
-  }
   #expect(core.composer.plugins.contains { $0.id == SampleCapabilityPlugin.descriptor.id }, "listed on the screens")
   let report = core.composer.report(of: SampleCapabilityPlugin.descriptor)
   #expect(report.places.map(\.realm) == [profile.realm])
@@ -128,7 +122,7 @@ enum SampleCapabilityPlugin {
   #expect(report.stillInEffect == "Still in effect: Saves data")
   // Behaviour reads the same catalog: the host saves data, the thumbnail limit on a costly network is nil.
   #expect(core.catalog(for: profile).savesData)
-  #expect(core.runtime.declarations(in: profile.realm).plugins(declaring: MobileDeclarations.SavesData.self).map(\.id) == [SampleCapabilityPlugin.descriptor.id])
+  #expect(core.runtime.declarations(in: profile.realm).declaring(MobileDeclarations.SavesData.self, true)?.id == SampleCapabilityPlugin.descriptor.id)
   core.transferPolicy.receive(expensive: true, constrained: false, moved: true)
   #expect(workspace(core, profile).thumbnailLimit == 0)
   await core.runtime.shutdown()

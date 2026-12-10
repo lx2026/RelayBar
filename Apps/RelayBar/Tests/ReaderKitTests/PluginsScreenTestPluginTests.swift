@@ -27,7 +27,7 @@ final class PluginsScreenTestPluginTests: XCTestCase {
     // Before the reader runs: listed from the reader's declared places, in its own group.
     XCTAssertTrue(composer.plugins.contains(plugin))
     XCTAssertEqual(composer.groups.first { $0.title == "Tests" }?.plugins, [plugin])
-    XCTAssertTrue(composer.isOnMap(plugin))
+    XCTAssertTrue(!composer.placements(of: plugin).isEmpty)
 
     try await reader.start()
     await runtime.settled()

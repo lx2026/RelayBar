@@ -315,8 +315,6 @@ import Testing
   let none = MobileActionHost(questions: ActionQuestions(), failure: { _ in })
   let without = MobileActionHost.shown(registry, at: .viewerMenu(order: 0, separatorBefore: false), .shown, host: none)
   #expect(!without.contains { $0.action.id == SessionActionPlugin.action.id }, "not offered without a session")
-  let context = FileActionContext(scope: .shown, placement: .viewerMenu(order: 0, separatorBefore: false), host: none)
-  #expect(SessionActionPlugin.action.unmetNeeds(context) == ["the viewer's session"])
   // The reader's host, as the reader screen makes it for the file on show, gives its viewer's session.
   let reader = readerHost(core, profile, DemoHost.report)
   #expect(reader.session?.viewer == .page)

@@ -210,8 +210,6 @@ final class TestPluginMountTests: XCTestCase {
     XCTAssertFalse(more.contains { $0.action.id == SessionActionPlugin.action.id }, "not offered without a session")
     XCTAssertFalse(PlacedActions.shown(store, at: .viewerBar(order: 0)).contains { $0.action.id == SessionActionPlugin.action.id })
     XCTAssertNil(host.viewerKey("k"))
-    XCTAssertEqual(SessionActionPlugin.action.unmetNeeds(host.context(.viewerMenu(order: 0, separatorBefore: false))),
-                   ["the viewer's session"])
     store.showFile(try XCTUnwrap(store.photos.first { $0.name == "plain.txt" }))
     XCTAssertEqual(host.session?.viewer, .page)
     XCTAssertTrue(PlacedActions.shown(store, at: .viewerMenu(order: 0, separatorBefore: false))

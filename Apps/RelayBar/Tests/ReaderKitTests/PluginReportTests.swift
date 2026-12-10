@@ -48,8 +48,7 @@ final class PluginReportTests: XCTestCase {
     XCTAssertEqual(report.stillInEffect, "Still in effect: Offers comments")
     // The reader's behaviour matches: it offers comments, from the same declaration, while the node has failed.
     XCTAssertTrue(reader.offersComments)
-    XCTAssertEqual(reader.declarations().plugins(declaring: ReaderDeclarations.Comments.self).map(\.id),
-                   [FailingCommentsPlugin.descriptor.id])
+    XCTAssertEqual(reader.declarations().declaring(ReaderDeclarations.Comments.self, true)?.id, FailingCommentsPlugin.descriptor.id)
     // Comments itself is off: nothing in effect, and the report says so.
     XCTAssertEqual(composer.report(of: ReaderPlugins.comments).inEffect, [])
     XCTAssertEqual(reported.filter { $0.contains(FailingCommentsPlugin.reason) }.count, 1, "the reader told it once")

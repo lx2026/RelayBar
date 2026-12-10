@@ -71,7 +71,6 @@ final class PluginReportTests: XCTestCase {
         XCTAssertEqual(report.stillInEffect, "Still in effect: Saves data")
         // What behaviour reads says the same: the place saves data, and Saver is the plugin in effect for it.
         XCTAssertTrue(runtime.declarations(in: "host").declares(SavesData.self))
-        XCTAssertEqual(runtime.declarations(in: "host").plugins(declaring: SavesData.self).map(\.id), [saver.id])
         XCTAssertEqual(report.inEffect.map(\.key), runtime.declarations(in: "host").inEffect(of: saver).map(\.name))
 
         try runtime.set(tree(false))
