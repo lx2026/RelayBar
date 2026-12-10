@@ -6,7 +6,7 @@ private struct PluginDetailSupplement: EnvironmentKey {
     static let defaultValue: @MainActor (PluginDescriptor) -> AnyView = { _ in AnyView(EmptyView()) }
 }
 public extension View {
-    /// App-owned settings for the plugin selected in either mobile layout.
+    /// App-owned settings shown on a plugin's page, such as the destinations a host allows.
     func pluginDetailSupplement<Content: View>(@ViewBuilder _ content: @escaping @MainActor (PluginDescriptor) -> Content) -> some View {
         environment(\.pluginSupplement, { AnyView(content($0)) })
     }
@@ -18,12 +18,16 @@ private extension EnvironmentValues {
     }
 }
 
-public struct MobilePluginDetail: View {
+/// A plugin's page: its switch and summary, the state of each of its features app-wide and on each host with Retry
+/// and the host's own choice, the app's settings for it, and what its features need, offer and unload with it.
+public struct PluginDetail: View {
     @Environment(\.pluginHostRealms) private var hostRealms
     @Environment(\.pluginSupplement) private var supplement
     @ObservedObject private var composer: PluginComposer
     private let plugin: PluginDescriptor
     private let realmTitle: (String) -> String
+    /// The system switch, as in the Mac window the page opens from.
+    private var nativeSwitch = false
     @Environment(\.dynamicTypeSize) private var typeSize
 
     public init(composer: PluginComposer, plugin: PluginDescriptor, realmTitle: @escaping (String) -> String = { $0 }) {
@@ -32,9 +36,15 @@ public struct MobilePluginDetail: View {
         self.realmTitle = realmTitle
     }
 
+    init(composer: PluginComposer, plugin: PluginDescriptor, realmTitle: @escaping (String) -> String, nativeSwitch: Bool) {
+        self.init(composer: composer, plugin: plugin, realmTitle: realmTitle)
+        self.nativeSwitch = nativeSwitch
+    }
+
     public var body: some View {
         let members = composer.members(of: plugin)
         let realms = composer.hostRealms(of: plugin)
+        let report = composer.report(of: plugin)
         let heading = typeSize.isAccessibilitySize
             ? AnyLayout(VStackLayout(alignment: .leading))
             : AnyLayout(HStackLayout())
@@ -44,7 +54,7 @@ public struct MobilePluginDetail: View {
                     PluginTile(symbol: plugin.symbol, size: 48)
                     Text(plugin.title).font(.title2.bold()).accessibilityAddTraits(.isHeader)
                     if !typeSize.isAccessibilitySize { Spacer(minLength: 0) }
-                    PluginSwitch(composer: composer, plugin: plugin, status: composer.statusText(plugin, hostRealms: hostRealms, realmTitle: realmTitle))
+                    PluginSwitch(composer: composer, plugin: plugin, native: nativeSwitch)
                 }
                 Text(plugin.summary)
                 if let message = composer.errorMessage { Text(message).foregroundStyle(HouseColor.failure) }
@@ -52,6 +62,7 @@ public struct MobilePluginDetail: View {
                     ForEach(members.filter { $0.container == nil }) { node in
                         FeatureStatus(node: node, title: "App") { composer.retry(node.id) }
                     }
+                    StillInEffect(report: report, realm: nil)
                     ForEach(realms) { realm in
                         let state = composer.effectiveState(for: plugin, in: realm.id)
                         VStack(alignment: .leading, spacing: 6) {
@@ -59,8 +70,12 @@ public struct MobilePluginDetail: View {
                             let local = members.filter { $0.container == realm.id }
                             ForEach(local) { node in FeatureStatus(node: node) { composer.retry(node.id) } }
                             if local.isEmpty {
-                                Text(state.isEnabled ? "No feature loaded" : "Off").font(.footnote)
+                                // A host whose tree does not place the plugin, or the plugin on or off there.
+                                let placed = report.places.contains { $0.realm == realm.id }
+                                Text(!placed && composer.isChosenPerHost(plugin) ? "Not placed on this host"
+                                     : state.isEnabled ? "No feature loaded" : "Off").font(.footnote)
                             }
+                            StillInEffect(report: report, realm: realm.id)
                             if composer.supportsHostChoices {
                                 HostChoiceRow(composer: composer, plugin: plugin, realm: realm.id, title: realmTitle(realm.id))
                             }
@@ -74,6 +89,26 @@ public struct MobilePluginDetail: View {
             .padding(20).frame(maxWidth: .infinity, alignment: .leading)
         }
         .foregroundStyle(HouseColor.ink).background(HouseColor.paper)
+    }
+}
+
+/// What the plugin still does in a place while one of its features there fails, "Still in effect: Saves data", and
+/// what it declares there but does not do until the feature it needs runs again.
+private struct StillInEffect: View {
+    let report: PluginReport
+    let realm: String?
+
+    var body: some View {
+        if let place = report.places.first(where: { $0.realm == realm }), !place.failing.isEmpty {
+            if !place.inEffect.isEmpty {
+                Text("Still in effect: " + place.inEffect.map(\.text).joined(separator: ", "))
+                    .font(.footnote).foregroundStyle(HouseColor.muted).textSelection(.enabled)
+            }
+            if !place.notWorking.isEmpty {
+                Text("Not working until fixed: " + place.notWorking.map(\.text).joined(separator: ", "))
+                    .font(.footnote).foregroundStyle(HouseColor.muted).textSelection(.enabled)
+            }
+        }
     }
 }
 

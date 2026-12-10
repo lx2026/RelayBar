@@ -6,9 +6,9 @@ private enum AddedKinds: DeclarationKey { typealias Value = String }
 private enum SavesData: DeclarationKey { typealias Value = Bool }
 
 private let extraKinds = PluginDescriptor(id: "extra-kinds", title: "Extra Kinds", summary: "Adds kinds.",
-                                          symbol: "photo", isOnByDefault: true, group: "Previews")
+                                          symbol: "photo", isOnByDefault: true, group: PluginHeading(title: "Previews", position: 100), position: 10)
 private let saver = PluginDescriptor(id: "saver", title: "Saver", summary: "Saves data.", symbol: "leaf",
-                                     isOnByDefault: true, group: "Network")
+                                     isOnByDefault: true, group: PluginHeading(title: "Network", position: 100), position: 10)
 
 /// Reads what its realm declares and records it.
 private struct KindReader: Feature {

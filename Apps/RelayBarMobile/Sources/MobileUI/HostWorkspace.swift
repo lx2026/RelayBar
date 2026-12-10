@@ -64,7 +64,6 @@ struct Route: Hashable, Codable {
 
 struct HostWorkspace: View, WorkspaceViews {
   let core: MobileComposition
-  @ObservedObject var appearance: ServicePort<HouseForm>
   @ObservedObject var thumbnailBudget: ServicePort<Int>
   /// What the plugins placed in the host's realm declare: the kinds of its files, whether it saves data.
   @ObservedObject var place: PlaceCatalog
@@ -114,7 +113,6 @@ struct HostWorkspace: View, WorkspaceViews {
     _leftAt = SceneStorage(wrappedValue: 0, "workspace.left." + profile.id.uuidString)
     _savedPad = SceneStorage("workspace." + profile.id.uuidString)
     self.switchService = switchService
-    appearance = core.runtime.port(PaperSurface.self, realm: profile.realm)
     thumbnailBudget = core.runtime.port(ThumbnailLimit.self, realm: profile.realm)
     place = core.catalog(for: profile)
     transfers = core.transferPolicy
@@ -309,7 +307,7 @@ struct HostWorkspace: View, WorkspaceViews {
       }
     }
     #if os(iOS)
-      .environment(\.hostHouseForm, appearance.value ?? .standard)
+      .environment(\.hostHouseForm, place.form)
     #endif
     .onDisappear { servicePages.suspend() }
     .background {

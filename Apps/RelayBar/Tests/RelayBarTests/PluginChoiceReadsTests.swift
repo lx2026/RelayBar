@@ -1,3 +1,4 @@
+import HouseStyle
 import CompositionFixtures
 import Foundation
 import XCTest
@@ -9,8 +10,9 @@ final class PluginChoiceReadsTests: XCTestCase {
     private let sources = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
         .deletingLastPathComponent().appendingPathComponent("Sources")
 
-    /// A read of a saved plugin choice: the choices' own answer, the app's or the composer's, or the reader's copy.
-    private let choiceRead = try! NSRegularExpression(pattern: #"[Cc]hoices\.isEnabled\(|plugins\.isEnabled\(|"#
+    /// A read of a saved plugin choice: the choices' own answer, called or handed on as a function, the app's or the
+    /// composer's, or the reader's copy.
+    private let choiceRead = try! NSRegularExpression(pattern: #"[Cc]hoices\.isEnabled\b|plugins\.isEnabled\b|"#
         + #"isEnabled\((Relay|Reader|Preview)Plugins|\.overrides\[|composer\.isEnabled\(|isPluginEnabled\(|"#
         + #"\$pluginChoices|\.enabled\(\s*[A-Za-z.]*([Pp]lugin|PaperAppearance)"#)
 
@@ -48,7 +50,8 @@ final class PluginChoiceReadsTests: XCTestCase {
     /// The scan finds a read where one is written, so an empty result means none, not a pattern that matches nothing.
     func testTheChoiceScanFindsTheReadsItLooksFor() {
         for sample in ["return pluginChoices.isEnabled(plugin) && enabled", "chosen.plugins.isEnabled(RelayPlugins.recovery)",
-                       "previews.$pluginChoices.map { $0 }", "app.isPluginEnabled(RelayPlugins.comments)",
+                       "previews.$pluginChoices.map { $0 }",
+                       "list.place(.site(Root.self), enabled: chosen.plugins.isEnabled)", "app.isPluginEnabled(ReaderPlugins.comments)",
                        "document.isEnabled(ReaderPlugins.comments)", "x.enabled(PaperAppearance.plugin, host: h)"] {
             XCTAssertNotNil(choiceRead.firstMatch(in: sample, range: NSRange(sample.startIndex..., in: sample)), sample)
         }

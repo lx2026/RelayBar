@@ -1,6 +1,8 @@
+import CompositionFixtures
 import Composition
 import CompositionUI
 import Foundation
+import PreviewSupport
 import ReaderCore
 import XCTest
 @testable import ReaderKit
@@ -9,7 +11,7 @@ import XCTest
 private enum FailingCommentsPlugin {
   static let descriptor = PluginDescriptor(
     id: "test-failing-comments", title: "Failing Comments", summary: "Declares comments; its node fails.",
-    symbol: "testtube.2", isOnByDefault: true, group: "Test")
+    symbol: "testtube.2", isOnByDefault: true, group: PluginHeading(title: "Test", position: 100), position: 10)
   static let reason = "The sample node could not start."
   struct Node: Feature {
     func run(_ context: FeatureContext) async throws { throw CompositionError(FailingCommentsPlugin.reason) }
@@ -35,8 +37,7 @@ final class PluginReportTests: XCTestCase {
     try await reader.setPlugin(ReaderPlugins.comments, enabled: false)
     await reader.runtime.settled()
 
-    let composer = PluginComposer(runtime: reader.runtime, plugins: [ReaderPlugins.comments, FailingCommentsPlugin.descriptor],
-                                  isEnabled: { _ in true }, setEnabled: { _, _ in })
+    let composer = PluginComposer(runtime: reader.runtime, isEnabled: { _ in true }, setEnabled: { _, _ in })
     let report = composer.report(of: FailingCommentsPlugin.descriptor)
     let failing = try XCTUnwrap(report.failing.first)
     XCTAssertEqual(failing.id, "test.failing-comments")

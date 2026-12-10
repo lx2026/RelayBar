@@ -30,7 +30,3 @@ func fetchTitle(_ url: URL, _ proxies: [ProxyConfiguration], _ userAgent: String
     status: fetched.response.statusCode, contentType: fetched.response.mimeType, body: fetched.body, excluding: token)
 }
 
-extension MobilePlugin {
-  /// Website Labels: a website's title names it.
-  static let websiteLabels = MobilePlugin(labelsPlugin) { _ in [FeatureNode("service-labels") { TitleFeature() }] }
-}

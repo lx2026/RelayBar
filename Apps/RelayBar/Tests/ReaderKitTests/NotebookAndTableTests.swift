@@ -1,5 +1,8 @@
+import ReaderCore
 import AppKit
+import Composition
 import CompositionFixtures
+import CompositionUI
 import DocumentReview
 import PreviewSupport
 import SwiftData
@@ -14,27 +17,9 @@ final class NotebookAndTableTests: XCTestCase {
   /// The folder the last `openLibrary` opened.
   private var root: URL!
 
-  private func openLibrary(_ files: [String: Data]) async throws -> LibraryStore {
-    let temporary = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-    let root = temporary.appendingPathComponent("Tables")
-    addTeardownBlock { try? FileManager.default.removeItem(at: temporary) }
-    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+  private func openLibrary(_ files: [String: Data], plugins: [Plugin] = ReaderTestHost.plugins) async throws -> LibraryStore {
+    let (store, root) = try await openLibraryFolder(files, plugins: plugins)
     self.root = root
-    for (name, data) in files { try data.write(to: root.appendingPathComponent(name)) }
-    let model = try ModelContainer(for: LibraryRootRecord.self, FavoriteRecord.self,
-      configurations: ModelConfiguration(isStoredInMemoryOnly: true))
-    addTeardownBlock { withExtendedLifetime(model) {} }
-    let id = UUID()
-    let bookmark = try root.bookmarkData(options: .withSecurityScope, includingResourceValuesForKeys: nil, relativeTo: nil)
-    model.mainContext.insert(LibraryRootRecord(id: id, displayName: root.lastPathComponent, bookmarkData: bookmark))
-    try model.mainContext.save()
-    let suite = "ReaderTables.\(UUID())"
-    let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-    addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
-    let store = LibraryStore(defaults: defaults, previews: ReaderComposition().startingWith(subfolders: false))
-    await store.start(modelContext: model.mainContext)
-    addTeardownBlock { await store.shutdown() }
-    await store.openRecent(id)
     return store
   }
 
@@ -80,11 +65,11 @@ final class NotebookAndTableTests: XCTestCase {
     XCTAssertFalse(try tried("Notes.txt"))
     XCTAssertFalse(previews.enabledKinds.contains("notebook") || previews.enabledKinds.contains("table"))
 
-    try await previews.setPlugin(ReaderPlugins.table, enabled: false)
+    try await previews.setPlugin(PreviewPlugins.table, enabled: false)
     XCTAssertEqual(try kind("Rows.csv"), "text", "with Table Preview off a table reads as text")
     XCTAssertFalse(try tried("Rows.csv"))
     XCTAssertTrue(try tried("Cells.ipynb"))
-    try await previews.setPlugin(ReaderPlugins.notebook, enabled: false)
+    try await previews.setPlugin(PreviewPlugins.notebook, enabled: false)
     XCTAssertEqual(try kind("Cells.ipynb"), "file", "with Notebook Preview off a notebook reads as text")
     XCTAssertFalse(try tried("Cells.ipynb"))
   }
@@ -112,7 +97,7 @@ final class NotebookAndTableTests: XCTestCase {
     store.setShowsDocumentSource(false)
     try await waitUntil(seconds: 10, failing: "the notebook is drawn again") { renderer.displayedDocument?.kind == Self.rendered(notebook) }
 
-    try await store.previews.setPlugin(ReaderPlugins.table, enabled: false)
+    try await store.previews.setPlugin(PreviewPlugins.table, enabled: false)
     let text = try await show("Rows.csv", in: store, answering: "document.querySelector('article pre')?.textContent") as? String
     XCTAssertEqual(text, String(decoding: Self.csv, as: UTF8.self), "with the plugin off the file reads as text")
     XCTAssertEqual(renderer.displayedDocument?.kind, .text)
@@ -177,26 +162,7 @@ final class NotebookAndTableTests: XCTestCase {
 
   // MARK: Review of Task 116, items 1 to 3
 
-  private func photo(_ name: String, in store: LibraryStore) throws -> PhotoItem {
-    try XCTUnwrap(store.visiblePhotos.first { $0.name == name })
-  }
-
-  /// Shows `photo` as the file view does and waits until its page is drawn, failing with the reader's error if it is
-  /// not; answers the error and the text of the page's `article pre`, nil for a page that has none.
-  private func showSettled(_ photo: PhotoItem, in store: LibraryStore) async throws -> (error: String?, text: String?) {
-    let renderer = store.documentRenderer
-    let window = QuietWindow(size: NSSize(width: 700, height: 500), styleMask: [.titled])
-    window.contentView = renderer.webView
-    defer { window.contentView = nil }
-    store.showFile(photo)
-    let path = store.documentPath(photo), location = store.documentLocation
-    store.previews.showDocument(photo, path: path, location: try XCTUnwrap(location))
-    try await waitUntil(seconds: 10, failing: "\(photo.name) is drawn: \(renderer.error ?? "no error")") {
-      renderer.isShowing(path: path, location: location)
-    }
-    let text = try await renderer.webView.evaluateJavaScript("document.querySelector('article pre')?.textContent ?? null") as? String
-    return (renderer.error, text)
-  }
+  private func photo(_ name: String, in store: LibraryStore) throws -> PhotoItem { try listedFile(name, in: store) }
 
   /// Finding A: a table or notebook within 2 MiB that the shared page refuses reads as text exactly as before Task
   /// 116, with no error; a valid one renders.
@@ -271,16 +237,16 @@ final class NotebookAndTableTests: XCTestCase {
       }
     }
     let ids = (rows: previews.settingsID(for: rows), cells: previews.settingsID(for: cells))
-    try await previews.setPlugin(ReaderPlugins.table, enabled: false)
+    try await previews.setPlugin(PreviewPlugins.table, enabled: false)
     viewFollows()
     XCTAssertNotEqual(previews.settingsID(for: rows), ids.rows, "an open table goes to text")
     XCTAssertEqual(previews.settingsID(for: cells), ids.cells)
-    try await previews.setPlugin(ReaderPlugins.notebook, enabled: false)
+    try await previews.setPlugin(PreviewPlugins.notebook, enabled: false)
     viewFollows()
     XCTAssertNotEqual(previews.settingsID(for: cells), ids.cells, "an open notebook goes to text")
-    try await previews.setPlugin(ReaderPlugins.table, enabled: true)
+    try await previews.setPlugin(PreviewPlugins.table, enabled: true)
     viewFollows()
-    try await previews.setPlugin(ReaderPlugins.notebook, enabled: true)
+    try await previews.setPlugin(PreviewPlugins.notebook, enabled: true)
     viewFollows()
     XCTAssertEqual(previews.settingsID(for: rows), ids.rows)
     XCTAssertEqual(previews.settingsID(for: cells), ids.cells)
@@ -299,7 +265,7 @@ final class NotebookAndTableTests: XCTestCase {
     }
     for (enabled, kind) in [(false, CommentPageKind.text), (true, Self.renderedCSV)] {
       let before = previews.settingsID(for: rows)
-      try await previews.setPlugin(ReaderPlugins.table, enabled: enabled)
+      try await previews.setPlugin(PreviewPlugins.table, enabled: enabled)
       XCTAssertNotEqual(previews.settingsID(for: rows), before)
       previews.showDocument(rows, path: rowsPath, location: location)
       try await waitUntil(seconds: 10, failing: "the table is drawn as \(kind)") {
@@ -334,7 +300,7 @@ final class NotebookAndTableTests: XCTestCase {
       XCTAssertEqual(decided, offered, photo.name)
     }
 
-    try await store.previews.setPlugin(ReaderPlugins.notebook, enabled: false)
+    try await store.previews.setPlugin(PreviewPlugins.notebook, enabled: false)
     _ = try await showSettled(cells, in: store)
     XCTAssertTrue(store.hasNoPreview(cells), "with Notebook Preview off, as before")
     let decided = await store.hasNoPreviewOnceShown(cells)

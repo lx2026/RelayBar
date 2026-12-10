@@ -9,8 +9,8 @@ import ReaderCore
 // Production reads the catalog of the reader plugins it mounts.
 
 extension BuiltInKinds {
-  /// Every built-in kind and addition, as the reader's own plugins declare them.
-  static let catalog = KindCatalog(extensions: extensions)
+  /// Every built-in kind and addition, as the app's own plugins declare them.
+  static let catalog = MobileComposition.plugins.catalog
 
   /// The viewer that shows a kind, as the built-in catalog names it.
   static func viewer(for kind: FileKindID) -> FileViewerDefinition { viewer(for: kind, in: catalog) }

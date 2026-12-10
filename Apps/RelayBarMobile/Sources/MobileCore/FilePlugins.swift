@@ -3,14 +3,6 @@ import Foundation
 import ReaderCore
 import RelayTransport
 
-package let logPlugin = PluginDescriptor(
-  id: "log-follow", title: "Log Follow",
-  summary: "Follow a growing text file.", symbol: "text.alignleft", isOnByDefault: false,
-  group: "Pages")
-package let deletePlugin = PluginDescriptor(
-  id: "delete-undo", title: "Delete with Undo",
-  summary: "Delete a file with five seconds to undo.", symbol: "trash", isOnByDefault: false,
-  group: "Files")
 
 /// Whether Log Follow offers to follow a file: a text file, as the catalog of the mounted reader plugins names text.
 package func canFollow(_ path: String, kinds: KindCatalog) -> Bool {
@@ -120,11 +112,3 @@ package struct LogCursor: Sendable {
   }
 }
 
-extension MobilePlugin {
-  /// Log Follow: a file menu item that follows a growing text file on the log page it gives.
-  static let logFollow = MobilePlugin(logPlugin, declares: [.declare(MobileDeclarations.Pages.self, LogFeature.page)]) { place in
-    [FeatureNode("pages.follow") { LogFeature(kinds: place.kinds) }]
-  }
-  /// Delete with Undo: a file menu item that deletes with five seconds to undo.
-  static let deleteWithUndo = MobilePlugin(deletePlugin) { _ in [FeatureNode("actions.remove") { DeleteFeature() }] }
-}

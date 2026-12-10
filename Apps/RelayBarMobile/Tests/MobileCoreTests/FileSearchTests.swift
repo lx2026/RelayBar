@@ -145,7 +145,7 @@ private func finished(_ index: NameIndex, _ query: String) async throws -> ([Nam
   defer { try? FileManager.default.removeItem(at: coreDirectory) }
   let core = try MobileComposition(
     directory: coreDirectory, cache: coreDirectory.appending(path: "cache"),
-    readerPlugins: MobileComposition.readerPlugins, keys: DemoKeys())
+    plugins: MobileComposition.plugins, keys: DemoKeys())
   defer { Task { await core.runtime.shutdown() } }
   var prefs = Preferences()
   prefs.hosts = [host]
@@ -322,7 +322,7 @@ private actor PageTrafficFixture: RemoteFiles {
   defer { try? FileManager.default.removeItem(at: directory) }
   let demo = try DemoHost()
   let cache = directory.appending(path: "cache")
-  let core = try MobileComposition(directory: directory, cache: cache, readerPlugins: MobileComposition.readerPlugins, keys: DemoKeys()) {
+  let core = try MobileComposition(directory: directory, cache: cache, plugins: MobileComposition.plugins, keys: DemoKeys()) {
     _, _, _ in demo
   }
   let profile = try await demo.install(in: core)

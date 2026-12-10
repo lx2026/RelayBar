@@ -1,4 +1,5 @@
 import PreviewSupport
+import Composition
 import RemoteHostContracts
 import AssetGrouping
 import ReaderCore
@@ -138,8 +139,8 @@ final class ReaderRemoteHelperTests: XCTestCase {
         let earlier = PreviewFileTypes.coreImages.union(PreviewFileTypes.video).union(KindAddition.shipped.flatMap(\.extensions))
             .union(PreviewFileTypes.markdown).union(PreviewFileTypes.html)
         XCTAssertTrue(ReaderRemoteHelper.script.contains(line(earlier)))
-        let kinds = KindCatalog(RelayBarComposition.readerPlugins.catalog.definitions + [SampleArchivedKind.definition],
-                                additions: RelayBarComposition.readerPlugins.catalog.additions)
+        let kinds = KindCatalog(RelayBarComposition.plugins.catalog.definitions + [SampleArchivedKind.definition],
+                                additions: RelayBarComposition.plugins.catalog.additions)
         let script = ReaderRemoteHelper.script(kinds: kinds)
         XCTAssertTrue(script.contains(line(earlier.union([SampleArchivedKind.ext]))))
 
@@ -782,13 +783,13 @@ final class MoreImageFormatsListTests: XCTestCase {
     func testTheHelperSettingsAndGroupingReadTheOneAddition() throws {
         let added = KindAddition.moreImages.extensions
         XCTAssertEqual(BuiltInKinds.moreImages, KindAddition.moreImages)
-        XCTAssertEqual(try BuiltInKinds.catalog.extensions(addedBy: ReaderPlugins.moreImages.id), added)
+        XCTAssertEqual(try BuiltInKinds.catalog.extensions(addedBy: PreviewPlugins.moreImages.id), added)
         let images = PreviewFileTypes.coreImages.union(added)
         func line(_ images: Set<String>) -> String { "IMAGES = {" + images.sorted().map { "'.\($0)'" }.joined(separator: ", ") + "}" }
         XCTAssertTrue(ReaderRemoteHelper.script.contains(line(images)), "the host helper lists every image extension")
         // The helper reads the catalog of the plugins the app mounts: an addition from any of them, the test-only
         // plugin's included, is listed as an image on a host.
-        let withSample = ReaderRemoteHelper.script(kinds: (RelayBarComposition.readerPlugins + [SampleHelperPlugin.plugin]).catalog)
+        let withSample = ReaderRemoteHelper.script(kinds: (RelayBarComposition.plugins + [SampleHelperPlugin.plugin]).catalog)
         XCTAssertTrue(withSample.contains(line(images.union([SampleHelperPlugin.ext]))))
         XCTAssertEqual(ReaderComposition.descriptors.first { $0.id == "image" }?.extensions, images)
         for ext in added { XCTAssertTrue(AssetCompanionNames.isMedia("a.\(ext)"), ext) }
@@ -798,6 +799,6 @@ final class MoreImageFormatsListTests: XCTestCase {
 /// A plugin defined only in this test target that adds an extension to the image kind.
 private enum SampleHelperPlugin {
     static let ext = "smpy"
-    static let plugin = ReaderPlugin(shared: ReaderExtension(
-        id: "test-helper-sample", additions: [KindAddition(id: "test-helper-sample", kind: "image", extensions: [ext])]))
+    static let plugin = Plugin(builtIn: "test-helper-sample", parts: [ReaderExtension(
+        id: "test-helper-sample", additions: [KindAddition(id: "test-helper-sample", kind: "image", extensions: [ext])])])
 }

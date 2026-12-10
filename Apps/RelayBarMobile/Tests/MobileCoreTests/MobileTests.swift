@@ -10,6 +10,7 @@ import RelayTransport
 import Testing
 
 @testable import MobileCore
+@testable import MobileUI
 
 private actor InitiallyLockedKeys: KeyProvider {
   let privateKey: P256.Signing.PrivateKey
@@ -72,7 +73,7 @@ private struct FakeConnection: HostConnection {
   defer { try? FileManager.default.removeItem(at: folder) }
   let remote = FakeFiles()
   let (stream, events) = AsyncStream<ConnectionEvent>.makeStream()
-  let core = try MobileComposition(directory: folder, cache: folder.appending(path: "cache"), readerPlugins: MobileComposition.readerPlugins) {
+  let core = try MobileComposition(directory: folder, cache: folder.appending(path: "cache"), plugins: MobileComposition.plugins) {
     _, _, _ in
     FakeConnection(remote: remote, stream: stream)
   }
@@ -119,7 +120,7 @@ private struct FakeConnection: HostConnection {
     demand.show(nil, in: second)
     await core.runtime.settled()
     #expect(core.runtime.status(profile.realm) == nil)
-    let restart = try MobileComposition(directory: folder, cache: folder.appending(path: "cache"), readerPlugins: MobileComposition.readerPlugins)
+    let restart = try MobileComposition(directory: folder, cache: folder.appending(path: "cache"), plugins: MobileComposition.plugins)
     do {
       await restart.runtime.settled()
       let history = restart.profiles.value.history
@@ -221,7 +222,7 @@ private struct FakeConnection: HostConnection {
     let store = server.folder.appending(path: "mobile")
     let cache = server.folder.appending(path: "cache")
     let keys = InitiallyLockedKeys(server.signingKey)
-    let core = try MobileComposition(directory: store, cache: cache, readerPlugins: MobileComposition.readerPlugins, keys: keys)
+    let core = try MobileComposition(directory: store, cache: cache, plugins: MobileComposition.plugins, keys: keys)
     let profile = Profile(host: "127.0.0.1", account: NSUserName(), port: server.port)
     let scene = UUID()
     do {
@@ -304,7 +305,7 @@ private struct FakeConnection: HostConnection {
       throw error
     }
     await core.runtime.shutdown()
-    let restart = try MobileComposition(directory: store, cache: cache, readerPlugins: MobileComposition.readerPlugins, keys: keys)
+    let restart = try MobileComposition(directory: store, cache: cache, plugins: MobileComposition.plugins, keys: keys)
     do {
       await restart.runtime.settled()
       let restored = restart.profiles.value
@@ -347,7 +348,7 @@ private struct FakeConnection: HostConnection {
   let future = Data(#"{"version":99,"preferences":{}}"#.utf8)
   try future.write(to: url)
   #expect(throws: (any Error).self) {
-    try MobileComposition(directory: folder, cache: folder.appending(path: "cache"), readerPlugins: MobileComposition.readerPlugins)
+    try MobileComposition(directory: folder, cache: folder.appending(path: "cache"), plugins: MobileComposition.plugins)
   }
   #expect(try Data(contentsOf: url) == future)
 }
@@ -447,7 +448,7 @@ private struct FakeConnection: HostConnection {
   let dir = URL.temporaryDirectory.appending(path: UUID().uuidString)
   defer { try? FileManager.default.removeItem(at: dir) }
   let demo = try DemoHost()
-  let core = try MobileComposition(directory: dir, cache: dir.appending(path: "cache"), readerPlugins: MobileComposition.readerPlugins) { _, _, _ in
+  let core = try MobileComposition(directory: dir, cache: dir.appending(path: "cache"), plugins: MobileComposition.plugins) { _, _, _ in
     demo
   }
   do {
@@ -497,13 +498,26 @@ private struct FakeConnection: HostConnection {
     #expect(core.runtime.service(Formats.self)?.descriptor(for: "report.tsv") != nil)
     #expect(core.runtime.contributions(Pages.self).entries.count == 6)
     #expect(PaperAppearance.form(core.runtime.placements) == .paper)
+    // What the host's screens draw: the catalog both read gives paper, and Places lists the pinned document.
+    let catalog = core.catalog(for: profile)
+    #expect(catalog.form == .paper)
+    #expect(catalog.canPin && prefs.value.places(for: profile.id).map(\.path).contains(doc.path))
+    // What Places reads, the host workspace's pinned list, holds the document.
+    let screen = { HostWorkspace(
+      core: core, profile: profile, profiles: core.profiles, initialRoute: nil, choose: { _ in }, resume: { _, _ in },
+      add: { _ in }, settings: {}, hosts: {}) }
+    #expect(screen().pinned.map(\.path).contains(doc.path))
     #expect(core.runtime.service(Formats.self)?.descriptor(for: "file.json") != nil)
     try prefs.update { value in
-      for option in MobileComposition.plugins { value.plugins.set(option, enabled: false) }
+      for option in MobileComposition.plugins.descriptors { value.plugins.set(option, enabled: false) }
     }
     await core.runtime.settled()
     #expect(PaperAppearance.form(core.runtime.placements) == .standard)
     #expect(!core.declarations(for: profile).declares(MobileDeclarations.PinsPlaces.self))
+    // With every plugin off the screens draw the standard form and Places lists nothing, from the same catalog.
+    #expect(catalog.form == .standard)
+    #expect(!catalog.canPin)
+    #expect(screen().pinned.isEmpty, "what Places reads lists nothing")
     #expect(!locations.entries.contains { $0.id == "prompt" })
     #expect(!actions.entries.contains { $0.id == "favourite" })
     #expect(core.runtime.service(ThumbnailLimit.self, realm: profile.realm) == nil)
@@ -550,7 +564,7 @@ private struct FakeConnection: HostConnection {
   let directory = URL.temporaryDirectory.appending(path: UUID().uuidString)
   defer { try? FileManager.default.removeItem(at: directory) }
   var core: MobileComposition? = try MobileComposition(
-    directory: directory, cache: directory.appending(path: "cache"), readerPlugins: MobileComposition.readerPlugins)
+    directory: directory, cache: directory.appending(path: "cache"), plugins: MobileComposition.plugins)
   let runtime = try #require(core?.runtime)
   await runtime.settled()
   let released = { [weak core] in core == nil }
@@ -640,7 +654,7 @@ private struct FakeConnection: HostConnection {
   try store.load()
   try store.update { $0.favourites = [host: ["/notes/a.md", "/notes/b.md"]] }
   let core = try MobileComposition(
-    directory: folder, cache: folder.appending(path: "cache"), readerPlugins: MobileComposition.readerPlugins, keys: DemoKeys())
+    directory: folder, cache: folder.appending(path: "cache"), plugins: MobileComposition.plugins, keys: DemoKeys())
   await core.runtime.settled()
   let prefs = core.profiles
   #expect(prefs.value.places(for: host).map(\.path) == ["/notes/a.md", "/notes/b.md"])
@@ -687,6 +701,7 @@ private struct Build44Preferences: Encodable {
   var destinations: [UUID: Set<Destination>]?
   var certificates: [UUID: [Destination: CertificateInfo]]?
   var plugins = PluginChoices()
+  var hostPlugins: [UUID: PluginChoices]?
 }
 
 @Test func aDocumentSavedBeforePluginSettingsLoadsEveryHostsValuesAndForgetsThemWithTheHost() throws {
@@ -763,4 +778,34 @@ private struct Build44Preferences: Encodable {
   let (picture, _) = try #require(try await page.answer(URLRequest(url: image)))
   #expect(!(picture is HTTPURLResponse) && picture.mimeType == "image/png" && picture.textEncodingName == nil)
   #expect(DocumentSchemeHandler(path: "/notes/a.md", html: "", files: nil).policy.budget.requests == .max)
+}
+
+/// The plugins keep the ids build 44 saved its choices under, so the app's and each host's choices written by build 44
+/// read as before: every plugin build 44 had, flipped from its default for the app, and back again for one host. A
+/// plugin added since is not in such a file and is not asked about.
+@Test func build44PluginChoicesLoadForTheAppAndEachHost() throws {
+  let build44 = [
+    "data-saver", "delete-undo", "favorites", "file-search", "host-network", "html-scripts", "localhost", "log-follow",
+    "more-images", "notebook-preview", "paper", "pinned-services", "prompt-search", "service-labels", "table-preview",
+  ]
+  let plugins = try build44.map { id in
+    try #require(MobileComposition.plugins.descriptors.first { $0.id == id || $0.formerIDs.contains(id) }, "\(id)")
+  }
+  let host = Profile(host: "host", account: "account")
+  // Saved under the ids build 44 wrote.
+  let app = Dictionary(uniqueKeysWithValues: zip(build44, plugins).map { ($0, !$1.isOnByDefault) })
+  let own = Dictionary(uniqueKeysWithValues: zip(build44, plugins).map { ($0, $1.isOnByDefault) })
+  // Choices as build 44 encoded them: a plain object of ids.
+  func choices(_ overrides: [String: Bool]) throws -> PluginChoices {
+    try JSONDecoder().decode(PluginChoices.self, from: JSONSerialization.data(withJSONObject: overrides))
+  }
+  var old = Build44Preferences(hosts: [host])
+  old.plugins = try choices(app)
+  old.hostPlugins = [host.id: try choices(own)]
+  let prefs = try JSONDecoder().decode(Preferences.self, from: JSONEncoder().encode(old))
+  for plugin in plugins {
+    #expect(prefs.plugins.isEnabled(plugin) == !plugin.isOnByDefault, "\(plugin.id)")
+    #expect(prefs.enabled(plugin, host: host.id) == plugin.isOnByDefault, "\(plugin.id)")
+    #expect(prefs.enabled(plugin, host: UUID()) == !plugin.isOnByDefault, "\(plugin.id)")
+  }
 }

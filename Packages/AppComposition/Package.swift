@@ -27,7 +27,7 @@ let package = Package(
         .target(name: "HouseStyle", dependencies: ["Composition"]),
         .systemLibrary(name: "CZlib"),
         .target(name: "PreviewSupport", dependencies: ["Composition", "CZlib"]),
-        .target(name: "CompositionFixtures", dependencies: ["Composition", "PreviewSupport", "HouseStyle"], resources: [.copy("PNG")]),
+        .target(name: "CompositionFixtures", dependencies: ["Composition", "CompositionUI", "PreviewSupport", "HouseStyle", "ReaderCore"], resources: [.copy("PNG")]),
         .target(name: "AssetGrouping", dependencies: ["PreviewSupport", "ReaderCore"]),
         .target(name: "MarkdownRendering", dependencies: [
             .product(name: "cmark-gfm", package: "swift-cmark"),

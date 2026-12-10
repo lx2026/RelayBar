@@ -1,3 +1,4 @@
+import ReaderCore
 import AppKit
 import Composition
 import CompositionFixtures

@@ -217,7 +217,7 @@ final class BuiltInKindsTests: XCTestCase {
   /// A kind a plugin declares only in this test target: the catalog of the built-in extensions and that plugin sees
   /// it, and the built-in catalog does not. No production file names it.
   func testAKindDeclaredOnlyInTheTestTargetIsSeenByTheCatalog() throws {
-    let plugins = BuiltInKinds.plugins + [SampleKindPlugin.plugin]
+    let plugins = ReaderTestHost.plugins + [SampleKindPlugin.plugin]
     let catalog = plugins.catalog
     XCTAssertEqual(catalog.kind(forExtension: SampleKindPlugin.ext), SampleKindPlugin.kind.id)
     XCTAssertEqual(catalog.facts(forName: "a." + SampleKindPlugin.ext).symbol, "testtube.2")
@@ -238,7 +238,7 @@ final class BuiltInKindsTests: XCTestCase {
     let base = try XCTUnwrap(ReaderComposition.descriptors.first { $0.id == "image" })
     XCTAssertEqual(ReaderPreferenceDocument().descriptor(base).extensions,
                    PreviewFileTypes.coreImages.union(KindAddition.moreImages.extensions), "the Settings row, as recorded")
-    let reader = ReaderComposition(plugins: BuiltInKinds.plugins + [SampleKindPlugin.plugin],
+    let reader = ReaderComposition(plugins: ReaderTestHost.plugins + [SampleKindPlugin.plugin],
                                    preferencesURL: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
     try await reader.start()
     await reader.runtime.settled()

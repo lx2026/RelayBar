@@ -61,7 +61,7 @@ private struct PDFConnection: HostConnection {
   #expect(Format.pdf.descriptor.title == "PDF")
   #expect(Format.pdf.descriptor.maximumBytes == Int64(PreviewLimits.pdf))
   #expect(Format.pdf.descriptor.extensions == PreviewFileTypes.pdf)
-  #expect(FormatFeature(kinds: BuiltInKinds.catalog).formats.contains(.pdf), "a PDF is built in, as video is")
+  #expect(FormatFeature.formats(of: MobileComposition.plugins).contains(.pdf), "a PDF is built in, as video is")
 }
 
 @Test @MainActor func aHostsPDFOpensFindsAndOpensOfflineAndOneOverTheLimitIsNotRead() async throws {
@@ -69,7 +69,7 @@ private struct PDFConnection: HostConnection {
   defer { try? FileManager.default.removeItem(at: folder) }
   let remote = PDFFiles()
   let (stream, events) = AsyncStream<ConnectionEvent>.makeStream()
-  let core = try MobileComposition(directory: folder, cache: folder.appending(path: "cache"), readerPlugins: MobileComposition.readerPlugins) { _, _, _ in
+  let core = try MobileComposition(directory: folder, cache: folder.appending(path: "cache"), plugins: MobileComposition.plugins) { _, _, _ in
     PDFConnection(remote: remote, stream: stream)
   }
   let profile = Profile(host: "example.invalid", account: "reader")

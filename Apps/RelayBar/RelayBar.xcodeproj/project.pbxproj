@@ -3,7 +3,7 @@
 	archiveVersion = 1;
 	classes = {
 	};
-	objectVersion = 56;
+	objectVersion = 77;
 	objects = {
 
 /* Begin PBXBuildFile section */
@@ -92,6 +92,10 @@
 		30000000000000000000003D /* StatusItemGlyph.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StatusItemGlyph.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
+/* Begin PBXFileSystemSynchronizedRootGroup section */
+		3000000000000000000000D0 /* Plugins */ = {isa = PBXFileSystemSynchronizedRootGroup; path = Plugins; sourceTree = "<group>"; };
+/* End PBXFileSystemSynchronizedRootGroup section */
+
 /* Begin PBXFrameworksBuildPhase section */
 		220000000000000000000003 /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
@@ -159,6 +163,7 @@
 		300000000000000000000035 /* RelayBarComposition.swift */,
 		300000000000000000000036 /* RelayPreferences.swift */,
 				30000000000000000000003A /* RelayPlugins.swift */,
+				3000000000000000000000D0 /* Plugins */,
 				30000000000000000000003B /* ReconnectOnWake.swift */,
 				30000000000000000000003C /* ServiceLabels.swift */,
 				30000000000000000000003D /* StatusItemGlyph.swift */,
@@ -206,6 +211,9 @@
 			);
 			dependencies = (
 			);
+			fileSystemSynchronizedGroups = (
+				3000000000000000000000D0 /* Plugins */,
+			);
 			name = RelayBar;
 			packageProductDependencies = (
 				700000000000000000000008 /* PreviewSupport */,
@@ -238,7 +246,6 @@
 				};
 			};
 			buildConfigurationList = 500000000000000000000000 /* Build configuration list for PBXProject "RelayBar" */;
-			compatibilityVersion = "Xcode 14.0";
 			developmentRegion = en;
 			hasScannedForEncodings = 0;
 			knownRegions = (
@@ -246,6 +253,7 @@
 				Base,
 			);
 			mainGroup = 120000000000000000000000;
+			preferredProjectObjectVersion = 77;
 			packageReferences = (
 				800000000000000000000005 /* AppComposition */,
 				800000000000000000000006 /* RelayBar */,

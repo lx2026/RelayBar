@@ -4,9 +4,9 @@ import Foundation
 import XCTest
 
 private let alpha = PluginDescriptor(id: "alpha", title: "Alpha", summary: "A.", symbol: "a.circle", isOnByDefault: true,
-                                     group: "One")
+                                     group: PluginHeading(title: "One", position: 100), position: 10)
 private let beta = PluginDescriptor(id: "beta", title: "Beta", summary: "B.", symbol: "b.circle", isOnByDefault: true,
-                                    group: "One", requires: ["alpha"])
+                                    group: PluginHeading(title: "One", position: 100), position: 10, requires: ["alpha"])
 
 enum Saver: ServiceKey { typealias Value = Int }
 
@@ -288,7 +288,7 @@ final class PluginKernelTests: XCTestCase {
 
     func testAChoiceSavedUnderAFormerIDIsReadAsThePlugins() throws {
         let labels = PluginDescriptor(id: "service-labels", title: "W", summary: "W.", symbol: "tag", isOnByDefault: false,
-                                      group: "Network", formerIDs: ["services"])
+                                      group: PluginHeading(title: "Network", position: 100), position: 10, formerIDs: ["services"])
         let saved = try JSONDecoder().decode(PluginChoices.self, from: Data(#"{"services": true}"#.utf8))
         let read = saved.renamingFormerIDs(of: [labels])
         XCTAssertTrue(read.isEnabled(labels))

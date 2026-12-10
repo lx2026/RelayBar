@@ -45,27 +45,5 @@ public enum PreviewLimits {
     }
 }
 
-public enum PreviewPlugins {
-    public static let moreImages = PluginDescriptor(
-        id: "more-images", title: "More Image Formats",
-        summary: "Preview BMP, GIF, HEIC, HEIF, TIFF and WebP images.",
-        symbol: "photo.stack", isOnByDefault: true, group: "Previews")
-    /// A notebook's cells and saved output, rendered; off, the file reads as text on the Mac.
-    public static let notebook = PluginDescriptor(
-        id: "notebook-preview", title: "Notebook Preview",
-        summary: "Read notebook cells and saved output.", symbol: "book", isOnByDefault: true, group: "Previews")
-    /// A CSV or TSV file as a table; off, it reads as text.
-    public static let table = PluginDescriptor(
-        id: "table-preview", title: "Table Preview", summary: "Read delimited files as tables.",
-        symbol: "tablecells", isOnByDefault: true, group: "Previews")
-    /// Website Labels, in both apps under one id. RelayBar stored it as `services` before Task 120.
-    public static let websiteLabels = PluginDescriptor(
-        id: "service-labels", title: "Website Labels",
-        summary: "Show the product name or page title of a website.", symbol: "tag", isOnByDefault: false,
-        group: "Network", formerIDs: ["services"])
-    /// Image text for search, in both apps.
-    public static let promptSearch = PluginDescriptor(
-        id: "prompt-search", title: "Prompt Search",
-        summary: "Lets search find images by the words in their prompts and notes.",
-        symbol: "text.magnifyingglass", isOnByDefault: true, group: "Pages")
-}
+/// The names of the plugins both apps share. Each is declared in its plugin's own file (`ReaderCore/Plugins`).
+public enum PreviewPlugins {}

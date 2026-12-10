@@ -6,7 +6,7 @@ import XCTest
 @testable import RelayBar
 
 @MainActor final class RemoteFileBrokerTests: XCTestCase {
-    private func fixture(kinds: KindCatalog = RelayBarComposition.readerPlugins.catalog) throws
+    private func fixture(kinds: KindCatalog = RelayBarComposition.plugins.catalog) throws
         -> (RemoteFileBroker, RemoteServerCatalog, UserDefaults, BrokerServiceFixture) {
         let name = "RemoteFileBrokerTests-\(UUID())"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
@@ -159,7 +159,7 @@ import XCTest
     func testTheBrokerActsOnTheFilesTheKindsDeclare() async throws {
         let name = "a." + SampleArchivedKind.ext
         for declared in [true, false] {
-            let plugins = RelayBarComposition.readerPlugins.catalog.definitions + (declared ? [SampleArchivedKind.definition] : [])
+            let plugins = RelayBarComposition.plugins.catalog.definitions + (declared ? [SampleArchivedKind.definition] : [])
             let (broker, _, _, service) = try fixture(kinds: KindCatalog(plugins))
             defer { broker.stop() }
             service.extraNames = [name, name + ".json"]

@@ -1,3 +1,5 @@
+import PreviewSupport
+import ReaderCore
 import AppKit
 import CompositionFixtures
 import CompositionUI
@@ -46,9 +48,12 @@ final class PluginsWindowSnapshotTests: XCTestCase {
         // As installed: the six plugins with their defaults, the reader closed.
         try write(app, selection: nil, appearance: .aqua, to: directory.appendingPathComponent("relaybar-plugins-defaults-light.png"))
         try write(app, selection: nil, appearance: .darkAqua, to: directory.appendingPathComponent("relaybar-plugins-defaults-dark.png"))
+        // The window's minimum content size.
+        try write(app, selection: nil, appearance: .aqua, size: NSSize(width: 900, height: 540),
+                  to: directory.appendingPathComponent("relaybar-plugins-minimum-light.png"))
 
         // Both plugins on.
-        try await app.setPlugin(RelayPlugins.services, enabled: true)
+        try await app.setPlugin(PreviewPlugins.websiteLabels, enabled: true)
         await app.runtime.settled()
         try write(app, selection: nil, appearance: .aqua, to: directory.appendingPathComponent("relaybar-plugins-all-on-light.png"))
         try write(app, selection: "service-labels", appearance: .aqua,
@@ -69,13 +74,45 @@ final class PluginsWindowSnapshotTests: XCTestCase {
         await app.endReader()?.value
     }
 
-    private func write(_ app: RelayBarComposition, selection: String?, appearance: NSAppearance.Name, to url: URL) throws {
-        let composer = PluginComposer(runtime: app.runtime, plugins: app.plugins,
-                                      isEnabled: { app.isPluginEnabled($0) },
-                                      setEnabled: { try await app.setPlugin($0, enabled: $1) })
+    /// A real plugin whose node failed, Notebook Preview's `preview.notebook`, with the reader running: its row and its
+    /// inspector say what is not working until the node runs again.
+    func testWritesTheWindowWithARealPluginsNodeFailed() async throws {
+        guard let path = ProcessInfo.processInfo.environment["RELAYBAR_SNAPSHOT_DIR"], !path.isEmpty else {
+            throw XCTSkip("Set RELAYBAR_SNAPSHOT_DIR to write Plugins window snapshots.")
+        }
+        let directory = URL(fileURLWithPath: path, isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let fixture = try HostFixture(
+            showsWindows: false,
+            plugins: RelayBarComposition.plugins.failing(PreviewPlugins.notebook, node: "preview.notebook"))
+        addTeardownBlock { await fixture.close() }
+        var arguments = UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)
+        let shownScrollBars = arguments["AppleShowScrollBars"] as? String
+        addTeardownBlock {
+            var restored = UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)
+            restored["AppleShowScrollBars"] = shownScrollBars
+            UserDefaults.standard.setVolatileDomain(restored, forName: UserDefaults.argumentDomain)
+        }
+        arguments["AppleShowScrollBars"] = "WhenScrolling"
+        UserDefaults.standard.setVolatileDomain(arguments, forName: UserDefaults.argumentDomain)
+        await fixture.app.start()
+        await fixture.app.startReaderClosed()
+        await fixture.app.runtime.settled()
+        XCTAssertNotNil(fixture.app.makePluginComposer().report(of: PreviewPlugins.notebook).notWorking)
+        try write(fixture.app, selection: nil, appearance: .aqua,
+                  to: directory.appendingPathComponent("relaybar-plugins-notebook-failed-light.png"))
+        try write(fixture.app, selection: "reader/preview.notebook", appearance: .aqua,
+                  to: directory.appendingPathComponent("relaybar-plugins-notebook-failed-selected-light.png"))
+        try write(fixture.app, selection: "reader/preview.notebook", appearance: .darkAqua,
+                  to: directory.appendingPathComponent("relaybar-plugins-notebook-failed-selected-dark.png"))
+    }
+
+    private func write(_ app: RelayBarComposition, selection: String?, appearance: NSAppearance.Name,
+                       size: NSSize = NSSize(width: 1180, height: 720), to url: URL) throws {
+        let composer = app.makePluginComposer()
         composer.selection = selection
-        let bounds = NSRect(x: 0, y: 0, width: 1180, height: 720)
-        let host = NSHostingView(rootView: PluginComposerView(composer: composer)
+        let bounds = NSRect(origin: .zero, size: size)
+        let host = NSHostingView(rootView: PluginsWorkspace(composer: composer, layout: .window)
             .background(Color(nsColor: .windowBackgroundColor)))
         let window = QuietWindow(size: bounds.size)
         window.appearance = NSAppearance(named: appearance)
@@ -84,7 +121,8 @@ final class PluginsWindowSnapshotTests: XCTestCase {
         host.layoutSubtreeIfNeeded()
         RunLoop.main.run(until: Date().addingTimeInterval(0.5))
         host.layoutSubtreeIfNeeded()
-        let bitmap = try XCTUnwrap(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 2360, pixelsHigh: 1440,
+        let bitmap = try XCTUnwrap(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(size.width * 2),
+                                                    pixelsHigh: Int(size.height * 2),
                                                     bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
                                                     colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
         bitmap.size = bounds.size

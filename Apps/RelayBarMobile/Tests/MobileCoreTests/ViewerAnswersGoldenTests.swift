@@ -114,7 +114,7 @@ private struct Config {
 private let configs: [Config] =
   [Config(name: "default", plugin: nil)]
   + ["more-images", "notebook-preview", "table-preview", "html-scripts"].map { id in
-    let plugin = MobileComposition.plugins.first { $0.id == id }!
+    let plugin = MobileComposition.plugins.descriptors.first { $0.id == id }!
     return Config(name: "\(id) off", plugin: plugin)
   }
 
@@ -154,7 +154,7 @@ private let configs: [Config] =
   let dir = URL.temporaryDirectory.appending(path: UUID().uuidString)
   defer { try? FileManager.default.removeItem(at: dir) }
   let demo = try DemoHost()
-  let core = try MobileComposition(directory: dir, cache: dir.appending(path: "cache"), readerPlugins: MobileComposition.readerPlugins, keys: DemoKeys()) { _, _, _ in
+  let core = try MobileComposition(directory: dir, cache: dir.appending(path: "cache"), plugins: MobileComposition.plugins, keys: DemoKeys()) { _, _, _ in
     demo
   }
   do {

@@ -58,17 +58,6 @@ package struct MediaSource: Sendable {
   }
 }
 
-package let dataSaverPlugin = PluginDescriptor(
-  id: "data-saver", title: "Data Saver", summary: "Reduce remote data use.", symbol: "leaf", isOnByDefault: true,
-  group: "Network")
-
-extension MobilePlugin {
-  /// Data Saver: the realm saves data, which holds transfers back on a costly network, gives no thumbnails there and
-  /// defers the file index; its node follows the network for the thumbnail budget.
-  static let dataSaver = MobilePlugin(dataSaverPlugin, declares: [.declare(MobileDeclarations.SavesData.self, true)]) {
-    place in [FeatureNode("thumbnail-budget") { ThumbnailPolicyFeature(policy: place.policy) }]
-  }
-}
 
 extension TransferPolicy {
   /// The largest file a host's thumbnail is made from: none on a costly network while the place saves data. Known from

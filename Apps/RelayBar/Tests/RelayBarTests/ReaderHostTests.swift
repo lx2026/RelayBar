@@ -1,6 +1,8 @@
+import PreviewSupport
 import AppKit
 import Composition
 import CompositionFixtures
+import ReaderCore
 import ReaderViews
 @testable import ReaderKit
 import XCTest
@@ -540,8 +542,8 @@ final class ReaderHostTests: XCTestCase {
         let fixture = try HostFixture(showsWindows: false)
         addTeardownBlock { await fixture.close() }
         await fixture.app.start()
-        try await fixture.app.setPlugin(RelayPlugins.comments, enabled: false)
-        try await fixture.app.setPlugin(RelayPlugins.promptSearch, enabled: false)
+        try await fixture.app.setPlugin(ReaderPlugins.comments, enabled: false)
+        try await fixture.app.setPlugin(PreviewPlugins.promptSearch, enabled: false)
         XCTAssertNil(fixture.app.reader)
         await fixture.app.openReaderNow()
         let session = try XCTUnwrap(fixture.app.reader)
@@ -552,7 +554,7 @@ final class ReaderHostTests: XCTestCase {
         XCTAssertFalse(session.composition.offersComments)
         XCTAssertNotNil(fixture.app.runtime.status("reader/documents"), "the rest of the reader runs")
 
-        try await fixture.app.setPlugin(RelayPlugins.comments, enabled: true)
+        try await fixture.app.setPlugin(ReaderPlugins.comments, enabled: true)
         await fixture.app.runtime.settled()
         XCTAssertEqual(fixture.app.runtime.status("reader/comments")?.isActive, true)
         XCTAssertTrue(session.composition.offersComments)
@@ -563,7 +565,7 @@ final class ReaderHostTests: XCTestCase {
         XCTAssertNil(fixture.app.runtime.status("reader/comments"))
         XCTAssertTrue(session.composition.offersComments, "offered while the plugin is on and its feature is not running")
         try await session.composition.exclude("comments", false)
-        try await fixture.app.setPlugin(RelayPlugins.comments, enabled: false)
+        try await fixture.app.setPlugin(ReaderPlugins.comments, enabled: false)
         await fixture.app.runtime.settled()
         XCTAssertNil(fixture.app.runtime.status("reader/comments"))
         XCTAssertFalse(session.composition.offersComments)
@@ -654,7 +656,8 @@ final class HostFixture {
 
     init(profiles: [Tunnel] = [], showsWindows: Bool = true, readerDeadline: Duration = .seconds(10),
          stopDeadline: Duration = .seconds(20), additionalFeatures: [FeatureNode] = [],
-         fileService: any RemoteFileServing = IdleFileService()) throws {
+         fileService: any RemoteFileServing = IdleFileService(),
+         plugins: [Plugin] = RelayBarComposition.plugins) throws {
         QuietWindow.prepareTestProcess()
         let suite = "ReaderHost.\(UUID())", defaults = UserDefaults(suiteName: suite)!
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(suite)
@@ -676,7 +679,7 @@ final class HostFixture {
             shell: shell.makeShell(),
             readerStorage: ReaderStorage(preferencesURL: nil, catalogURL: nil, defaults: readerDefaults,
                                          shutdownDeadline: readerDeadline),
-            stopDeadline: stopDeadline, additionalFeatures: additionalFeatures)
+            stopDeadline: stopDeadline, additionalFeatures: additionalFeatures, plugins: plugins)
     }
 
     func close() async {

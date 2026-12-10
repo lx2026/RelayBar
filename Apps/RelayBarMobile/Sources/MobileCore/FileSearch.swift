@@ -4,9 +4,6 @@ import Foundation
 import PreviewSupport
 import RelayTransport
 
-package let fileSearchPlugin = PluginDescriptor(
-  id: "file-search", title: "File Search", summary: "Find files and folders by name and search document text in Places.",
-  symbol: "doc.text.magnifyingglass", isOnByDefault: true, group: "Pages")
 
 package enum FileSearch: ServiceKey { package typealias Value = NameIndex }
 
@@ -755,21 +752,3 @@ extension IndexedFiles: RangeFiles where Base: RangeFiles {
   }
 }
 
-extension MobilePlugin {
-  /// File Search: the host's files indexed by name and document text; while it is off, plain browsing.
-  static let fileSearch = MobilePlugin(
-    fileSearchPlugin, declares: [.declare(MobileDeclarations.IndexesFiles.self, true)]
-  ) { place in
-    guard let host = place.host else { return [] }
-    let choices = place.choices
-    return [
-      FeatureNode("search.files") {
-        SearchFilesFeature(
-          profile: host, directory: place.searchDirectory, home: choices.homeFolders?[host.id],
-          places: choices.places(for: host.id).filter { $0.directory == true }.map(\.path), pins: place.pins)
-      }
-    ]
-  } fallback: { _ in
-    [FeatureNode("browse.files") { PlainFilesFeature() }]
-  }
-}

@@ -1,3 +1,4 @@
+import PreviewSupport
 import AppKit
 import Combine
 import Composition
@@ -25,16 +26,16 @@ final class ReaderFirstPaintTests: XCTestCase {
         let fixture = try HostFixture(showsWindows: false)
         addTeardownBlock { await fixture.close() }
         await fixture.app.start()
-        try await fixture.app.setPlugin(RelayPlugins.moreImages, enabled: true)
+        try await fixture.app.setPlugin(PreviewPlugins.moreImages, enabled: true)
         await fixture.app.runtime.settled()
 
         // The fact: with RelayBar's own plugins placed and the reader's not, a reader composition on the same runtime
         // first publishes the additions without More Image Formats, though its plugin is on.
         let placed = fixture.app.runtime.placements
         XCTAssertFalse(placed.isEmpty, "RelayBar's own plugins are placed")
-        XCTAssertFalse(placed.contains { $0.plugin.id == RelayPlugins.moreImages.id }, "the reader's are not yet")
+        XCTAssertFalse(placed.contains { $0.plugin.id == PreviewPlugins.moreImages.id }, "the reader's are not yet")
         let probe = ReaderComposition(
-            runtime: fixture.app.runtime, at: "first-paint-probe", plugins: RelayBarComposition.readerPlugins,
+            runtime: fixture.app.runtime, at: "first-paint-probe", plugins: RelayBarComposition.plugins,
             preferencesURL: folder.appendingPathComponent("probe.json"))
         var published: [Set<String>] = []
         let watching = probe.activeAdditionChanges.sink { published.append($0) }
@@ -52,7 +53,7 @@ final class ReaderFirstPaintTests: XCTestCase {
         }
         defer { rows.cancel() }
         XCTAssertTrue(fixture.app.runtime.placements.contains {
-            $0.plugin.id == RelayPlugins.moreImages.id && $0.isActive
+            $0.plugin.id == PreviewPlugins.moreImages.id && $0.isActive
         }, "the reader's More Image Formats is placed before any folder is listed")
         await store.openRoot(folder)
         let listed = await waitUntil(seconds: 10, every: .milliseconds(10)) { store.photos.count >= 2 }

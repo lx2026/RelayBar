@@ -13,7 +13,7 @@ import Testing
 enum SampleCapabilityPlugin {
   static let descriptor = PluginDescriptor(
     id: "test-capabilities", title: "Sample Capabilities", summary: "Declares host capabilities for a test.",
-    symbol: "testtube.2", isOnByDefault: true, group: "Test")
+    symbol: "testtube.2", isOnByDefault: true, group: PluginHeading(title: "Test", position: 100), position: 10)
   static let reason = "The sample node could not start."
 
   struct Node: Feature {
@@ -23,8 +23,10 @@ enum SampleCapabilityPlugin {
     }
   }
 
-  static func plugin(_ declares: [PluginDeclaration], fails: Bool = false) -> MobilePlugin {
-    MobilePlugin(descriptor, declares: declares) { _ in [FeatureNode("test.capabilities") { Node(fails: fails) }] }
+  static func plugin(_ declares: [PluginDeclaration], fails: Bool = false) -> Plugin {
+    Plugin(describedBy: descriptor, declares: declares, nodes: [
+      .at(MobileSites.Host.self) { _ in [FeatureNode("test.capabilities") { Node(fails: fails) }] }
+    ])
   }
 
   /// Every capability a host's realm reads from what its plugins declare.
@@ -37,12 +39,12 @@ enum SampleCapabilityPlugin {
   static let appsOwn = [dataSaverPlugin, favoritesPlugin, pinsPlugin, fileSearchPlugin, networkPlugin, logPlugin]
 }
 
-@MainActor private func composition(adding plugins: [MobilePlugin]) async throws -> (MobileComposition, Profile, URL) {
+@MainActor private func composition(adding plugins: [Plugin]) async throws -> (MobileComposition, Profile, URL) {
   let directory = URL.temporaryDirectory.appending(path: UUID().uuidString)
   let demo = try DemoHost()
   let core = try MobileComposition(
-    directory: directory, cache: directory.appending(path: "cache"), readerPlugins: MobileComposition.readerPlugins,
-    addedPlugins: plugins, keys: DemoKeys()
+    directory: directory, cache: directory.appending(path: "cache"), plugins: MobileComposition.plugins + plugins,
+    keys: DemoKeys()
   ) { _, _, _ in demo }
   let profile = try await demo.install(in: core)
   return (core, profile, directory)
@@ -182,24 +184,29 @@ private func productionFilesNaming(_ names: [String]) throws -> [String] {
 /// Every offer the Plugins screens list for any plugin has a reader in production, with every plugin on and a host
 /// shown: a feature that needs or collects it, or a screen that reads it through the runtime.
 @Test(.timeLimit(.minutes(1))) @MainActor func everyOfferAPluginIsListedWithHasAReader() async throws {
+  QuietWindow.prepareTestProcess()
   let (core, profile, directory) = try await composition(adding: [])
   defer { try? FileManager.default.removeItem(at: directory) }
   try core.profiles.update { value in
-    for plugin in MobileComposition.plugins { value.plugins.set(plugin, enabled: true) }
+    for plugin in MobileComposition.plugins.descriptors { value.plugins.set(plugin, enabled: true) }
   }
   try await show(core, profile)
-  let offers = MobileComposition.plugins.flatMap { plugin in
-    core.composer.report(of: plugin).offers.map {
-      OfferReaders.Offer(plugin: plugin.title, service: $0.service, readers: $0.readers)
-    }
-  }
+  // The host's screens read what the plugins offer as a person opens them: the workspace, a folder, a document, and
+  // a website on another machine, which asks before it loads anything.
+  let workspace = workspace(core, profile)
+  _ = workspace.resolvers
+  _ = workspace.pins
+  _ = workspace.folder("/")
+  _ = workspace.reader("/notes.md")
+  let browser = ServiceBrowser()
+  let address = try #require(ServiceAddress.external("http://dashboard:6006/", profile: profile))
+  await browser.start(
+    core: core, profile: profile, address: address, generation: 1, routes: [.privateName, .network],
+    requested: nil, remembered: nil, saveTitle: { _ in })
+  browser.stop()
+  let offers = OfferReaders.offers(core.composer)
   #expect(!offers.isEmpty)
-  let repository = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-    .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-  let roots = ["Apps/RelayBarMobile/Sources", "Packages/AppComposition/Sources"].map(repository.appendingPathComponent)
-  #expect(try OfferReaders.unread(offers, sources: roots) == [])
-  // An offer nothing reads is caught.
-  let unread = OfferReaders.Offer(plugin: "Sample", service: "NothingReadsThisKey", readers: 0)
-  #expect(try OfferReaders.unread([unread], sources: roots) == [unread])
+  let unread = OfferReaders.unread(offers, runtime: core.runtime)
+  #expect(unread == [], "\(unread)")
   await core.runtime.shutdown()
 }
