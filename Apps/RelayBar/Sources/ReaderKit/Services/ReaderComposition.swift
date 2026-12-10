@@ -263,6 +263,12 @@ public final class ReaderComposition: ObservableObject {
     }
     /// True while a session is available to the shell, from RelayBar or from a fixture.
     public var remoteAvailable: Bool { remoteAccess.value != nil }
+    /// True once the reader's features have loaded; false again once it stops.
+    public var isStarted: Bool { started }
+    /// The file actions the plugins that are on declare: what `fileActions` holds once the reader has started.
+    public var declaredFileActions: [FileActionContribution] {
+        plugins.filter { $0.descriptor.map(pluginChoices.isEnabled) ?? true }.declaredActions
+    }
     private var documentSession: PreviewSession<ReaderPreviewContent>?
     private var playbackSession: PreviewSession<ReaderPreviewContent>?
     let searchReadPriority = SearchReadPriority()

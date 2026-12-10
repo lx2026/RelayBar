@@ -266,6 +266,28 @@ final class AppKeysTests: XCTestCase {
     XCTAssertEqual(MadeUpAction.runs, before + 1)
   }
 
+  /// The menu bar's keys are there the moment the window opens, before the reader's plugins have loaded, and again in
+  /// the menus drawn each time the window opens again.
+  func testMenuKeysAreThereBeforeTheReaderStartsAndAfterTheWindowReopens() async throws {
+    let suite = "ReaderMenuKeys.\(UUID())"
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+    addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+    let store = LibraryStore(defaults: defaults)
+    let menus = ReaderMenus(store: store)
+    let keys: [(String, NSEvent.ModifierFlags)] = [("o", [.command, .shift]), ("w", .command), ("z", .command)]
+    func item(_ key: String, _ modifiers: NSEvent.ModifierFlags, in tops: [NSMenuItem]) -> NSMenuItem? {
+      tops.compactMap(\.submenu).flatMap(\.items).first { $0.keyEquivalent == key && $0.keyEquivalentModifierMask == modifiers }
+    }
+    let first = menus.menus()
+    XCTAssertFalse(store.previews.isStarted)
+    for (key, modifiers) in keys { XCTAssertNotNil(item(key, modifiers, in: first), "\(key) before the reader starts") }
+    XCTAssertTrue(menus.validateMenuItem(try XCTUnwrap(item("o", [.command, .shift], in: first))), "Open Folder… works at once")
+    try await store.previews.start()
+    let again = menus.menus()
+    for (key, modifiers) in keys { XCTAssertNotNil(item(key, modifiers, in: again), "\(key) in the menus drawn again") }
+    await store.previews.stop()
+  }
+
   // MARK: Probing
 
   /// Each press of every key with every modifier that `send` keeps from the next responder.

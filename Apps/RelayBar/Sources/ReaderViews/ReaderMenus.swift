@@ -31,6 +31,7 @@ public final class ReaderMenus: NSObject, NSMenuItemValidation, NSMenuDelegate {
       items.delegate = self
       return (menu, items)
     }
+    shown = []
     refill()
     // A plugin that starts, stops or is switched changes the actions; the menus follow at once, so a key equivalent
     // works before any menu is opened.
@@ -52,11 +53,16 @@ public final class ReaderMenus: NSObject, NSMenuItemValidation, NSMenuDelegate {
     LibraryActionHost(store: store, broughtForward: { [weak self] in self?.broughtForward() })
   }
 
-  private var allActions: FileActionRegistry { FileActionRegistry(store.previews.fileActions(remote: true).entries) }
+  /// The actions the menus draw and validate: the running plugins' once the reader has started; until then those its
+  /// plugins that are on declare, so each key works the moment the window is key.
+  private func registry(remote: Bool) -> FileActionRegistry {
+    FileActionRegistry(store.previews.isStarted ? store.previews.fileActions(remote: remote).entries
+                                                : store.previews.declaredFileActions)
+  }
 
   /// Rebuilds each menu's items when the actions or their placements changed.
   private func refill() {
-    let registry = allActions
+    let registry = self.registry(remote: true)
     let signature = built.flatMap { menu, _ in
       registry.items(for: .appMenu(menu, group: 0, order: 0)).map { "\(menu.rawValue).\($0.action.id).\($0.placement.group)" }
     }
@@ -110,7 +116,7 @@ public final class ReaderMenus: NSObject, NSMenuItemValidation, NSMenuDelegate {
 
   public func menuNeedsUpdate(_ menu: NSMenu) {
     refill()
-    let registry = host.registry
+    let registry = self.registry(remote: store.isRemote)
     let host = host
     for separator in menu.items where separator.isSeparatorItem {
       guard let id = separator.representedObject as? String else { continue }
@@ -128,7 +134,7 @@ public final class ReaderMenus: NSObject, NSMenuItemValidation, NSMenuDelegate {
   }
 
   public func validateMenuItem(_ item: NSMenuItem) -> Bool {
-    guard let id = item.representedObject as? String, let (action, placement) = Self.found(id, in: host.registry) else {
+    guard let id = item.representedObject as? String, let (action, placement) = Self.found(id, in: registry(remote: store.isRemote)) else {
       item.isHidden = item.representedObject is String
       return false
     }
@@ -150,7 +156,7 @@ public final class ReaderMenus: NSObject, NSMenuItemValidation, NSMenuDelegate {
 
   /// Performs the item's command if it is enabled now; a key equivalent is validated first, but a direct call is not.
   @objc public func performCommand(_ sender: NSMenuItem) {
-    guard let id = sender.representedObject as? String, let (action, placement) = Self.found(id, in: host.registry),
+    guard let id = sender.representedObject as? String, let (action, placement) = Self.found(id, in: registry(remote: store.isRemote)),
           validate(action, placement, sender) else { return }
     action.start(host.context(placement))
   }
