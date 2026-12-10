@@ -24,6 +24,15 @@ import Testing
   func service<Service>(_ type: Service.Type) -> Service? { nil }
 }
 
+/// Comments is a tool on a page the app's plugins declare, with the reader's views for it, and it says Comment for a
+/// passage chosen on the page.
+@Test @MainActor func mobileCommentsIsAPageToolWithItsOwnViews() {
+  let tools = PageTools(MobileComposition.plugins.pageTools)
+  #expect(tools.made.map(\.definition.id) == [CommentsTool.id])
+  #expect(tools.views(ReaderPageTools.views).map(\.views.id) == [CommentsTool.id])
+  #expect(tools.contextMenu.isEmpty, "no passage is chosen")
+}
+
 @Test @MainActor func mobileRemoveHostAsksFirst() async throws {
   var removed = 0
   let removal = FileActionContribution(

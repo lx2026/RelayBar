@@ -48,6 +48,97 @@ import WebKit
     let empty = try await store.searchState.quickOpenRows("")
     XCTAssertEqual(empty.first?.title, "plan.md")
   }
+
+  func testHostHitOpensMarkedAndCommentSaveMergesAnExternalEdit() async throws {
+    let root = try makeSearchLibrary(self, [:])
+    let fixture = ReviewPeer(root)
+    let client = RelayRemoteClient(kinds: BuiltInKinds.catalog, host: fixture.host, cacheRoot: root.appendingPathComponent("cache"))
+    let session = SessionDoubles(client)
+    let composition = ReaderComposition(preferencesURL: root.appendingPathComponent("prefs.json"), remoteSession: session)
+    let (store, catalog) = try await openSearchStore(self, root, composition: composition)
+    await store.openRemote(RemoteSearchTests.source, path: "/docs")
+    let host = NSHostingView(rootView: ReaderRootView(store: store, modelContainer: catalog))
+    let window = QuietWindow(size: NSSize(width: 1000, height: 700), styleMask: [.titled])
+    window.contentView = host; window.orderInOffscreen()
+    defer { window.orderOut(nil); window.contentView = nil }
+    XCTAssertNil(store.remoteFolders?.cachedFiles(at: "/docs/nested"))
+    await store.searchState.prepareQuickOpen()
+    XCTAssertEqual(store.searchState.quickOpenStatus, "Folder limit reached.")
+    XCTAssertEqual(store.searchState.search.hostWait, .milliseconds(400))
+    for typed in ["a", "7"] {
+      try await searchAndSettle(store, typed)
+      XCTAssertEqual(store.searchState.searchResults.map(\.photo.name), ["a7.txt"])
+      XCTAssertTrue(store.searchState.searchSummary.notices.contains("Type another character to search the host"))
+    }
+    let shortQueryWalks = await fixture.searches
+    XCTAssertEqual(shortQueryWalks, 0)
+    for typed in ["海", "é"] { try await searchAndSettle(store, typed) }
+    store.searchState.setSearchQuery("superseded")
+    for _ in 0..<200 where !(await fixture.pending) { try await Task.sleep(for: .milliseconds(10)) }
+    let pending = await fixture.pending
+    XCTAssertTrue(pending)
+    try await searchAndSettle(store, "harbor")
+    let cancelled = await fixture.cancelled
+    XCTAssertTrue(cancelled, "The superseded host search was cancelled")
+    let hit = try XCTUnwrap(store.searchState.searchResults.first)
+    XCTAssertEqual(hit.photo.name, "plan.md")
+    XCTAssertEqual(hit.match, .text(snippet: "The harbor keeper.", line: 3))
+    XCTAssertEqual(store.searchState.searchSummary.notices, ["Folder limit reached."])
+    store.setViewMode(.contactSheet)
+    store.updateGridSelection([hit.id], currentID: hit.id)
+    store.inspect(try XCTUnwrap(store.selectedPhoto, "An unlisted host result is selectable in the grid"))
+    let renderer = store.documentRenderer, comments = composition.comments
+    try await waitUntil { renderer.displayedDocument?.path == "nested/plan.md" && comments.isAvailable }
+    var painted = 0
+    for _ in 0..<100 where painted == 0 {
+      painted = try await renderer.webView.evaluateJavaScript("CSS.highlights.get('reader-library-hit')?.size ?? 0",
+        in: nil, contentWorld: .defaultClient) as? Int ?? 0
+      if painted == 0 { try await Task.sleep(for: .milliseconds(20)) }
+    }
+    XCTAssertEqual(painted, 1)
+    _ = try await renderer.webView.evaluateJavaScript("""
+      (() => { const r=document.createRange(); r.selectNodeContents(document.querySelector('article p'));
+      getSelection().removeAllRanges(); getSelection().addRange(r); return true })()
+      """)
+    try await waitUntil { comments.canAdd }
+    comments.beginAdding()
+    let saved = await comments.saveDraft("Please verify this.")
+    XCTAssertTrue(saved, comments.message ?? "")
+    try await waitUntil { comments.entries.count == 2 }
+    XCTAssertEqual(Set(comments.entries.map(\.comment.body)), ["External note", "Please verify this."])
+    let attempts = await fixture.saves
+    XCTAssertEqual(attempts, 2)
+    let searches = await fixture.searches
+    XCTAssertEqual(searches, 4, "Opening a listed hit must not repeat the host search")
+    renderer.appIsActive = { false }
+    let before = await fixture.statCount
+    await renderer.pollWhileActive()
+    let inactive = await fixture.statCount
+    XCTAssertEqual(inactive, before)
+    renderer.appIsActive = { true }
+    let reads = await fixture.readCount
+    await renderer.pollWhileActive()
+    let unchanged = await fixture.readCount
+    XCTAssertEqual(unchanged, reads)
+    try await fixture.externalReply()
+    await renderer.pollWhileActive()
+    let changed = await fixture.readCount
+    XCTAssertEqual(changed, reads + 1)
+    XCTAssertEqual(comments.entries.first?.comment.body, "Updated externally")
+    renderer.find.open()
+    renderer.find.setQuery("keeper")
+    session.withdraw()
+    await composition.runtime.settled()
+    try await waitUntil { !comments.isAvailable }
+    XCTAssertEqual(store.searchState.searchQuery, "")
+    XCTAssertTrue(store.searchState.searchResults.isEmpty)
+    XCTAssertNil(store.searchState.searchMarks)
+    XCTAssertTrue(renderer.find.isOpen)
+    XCTAssertEqual(renderer.find.query, "keeper")
+    let remaining = try await renderer.webView.evaluateJavaScript("CSS.highlights.has('reader-library-hit')",
+      in: nil, contentWorld: .defaultClient)
+    XCTAssertEqual(remaining as? Bool, false)
+  }
 }
 
 private actor ReviewPeer {
