@@ -300,7 +300,6 @@ struct ReaderFeature: Feature {
     .moreImageFormats,
     .notebookPreview,
     .tablePreview,
-    .pdf,
     .fileActions,
     .htmlScripts,
     .deleteWithUndo,
